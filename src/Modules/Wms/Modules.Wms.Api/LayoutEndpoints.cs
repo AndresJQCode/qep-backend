@@ -36,6 +36,14 @@ internal static class LayoutEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Reemplaza la geometría (spec 2026-12-06 §2.3); la versión va en el cuerpo, como el resto de las escrituras de WMS.
+        // La vista previa no escribe: responde 200 con los conflictos aunque la generación fallaría (spec §2.4).
+        layout.MapPost("/racks/preview", PreviewRacksAsync)
+            .RequireAuthorization(WmsPermissions.WarehouseManage)
+            .Accepts<RackBlockRequest>("application/json")
+            .Produces<RackBlockPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         layout.MapPut("/", ReplaceAsync)
             .RequireAuthorization(WmsPermissions.WarehouseManage)
             .Accepts<ReplaceLayoutRequest>("application/json")
@@ -70,6 +78,10 @@ internal static class LayoutEndpoints
     private static async Task<IResult> ReplaceAsync(
         Guid tenantId, Guid warehouseId, ReplaceLayoutRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(ReplaceWarehouseLayoutCommand.From(tenantId, warehouseId, request), cancellationToken));
+
+    private static async Task<IResult> PreviewRacksAsync(
+        Guid tenantId, Guid warehouseId, RackBlockRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewRackBlockQuery(tenantId, warehouseId, request), cancellationToken));
 
     private static async Task<IResult> GetBinAsync(
         Guid tenantId, Guid warehouseId, Guid locationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

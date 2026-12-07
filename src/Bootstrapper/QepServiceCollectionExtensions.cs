@@ -1509,6 +1509,9 @@ public static class QepServiceCollectionExtensions
             ICommandHandler<Modules.Wms.Application.ReplaceWarehouseLayoutCommand, Modules.Wms.Application.LayoutDto>,
             Modules.Wms.Application.ReplaceWarehouseLayoutHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.PreviewRackBlockQuery, Modules.Wms.Application.RackBlockPreviewDto>,
+            Modules.Wms.Application.PreviewRackBlockHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();
         services.AddScoped<

@@ -1,5 +1,7 @@
 using BuildingBlocks.Application;
 using FluentValidation;
+using Modules.Tenancy.Application;
+using Modules.Wms.Domain;
 using Modules.Wms.Domain.Warehousing;
 
 namespace Modules.Wms.Application;
@@ -60,6 +62,51 @@ public sealed class RackBlockRequestValidator : AbstractValidator<RackBlockReque
             .Must(pattern => RackBlockCodePattern.TryParse(pattern, out _))
             .WithMessage("El patrón sólo admite {aisle}, {side}, {rack}, {bay}, {level} y {position}, con cada llave cerrada.");
     }
+}
+
+/// <summary>
+/// <c>POST …/layout/racks/preview</c> (spec 2026-12-06 §2.4): lo que la generación haría, sin escribir nada. Permiso → validador → bodega propia (ajena o
+/// inexistente es 403, nunca 404) → bodega y plano <b>sin candado ni transacción</b>: es una lectura y la pantalla la repite mientras el usuario
+/// mueve parámetros. Los conflictos (cruce, fuera del edificio, código tomado, demasiadas ubicaciones) viajan en <c>conflicts</c> con 200: la pantalla
+/// necesita verlos todos a la vez. Sí son error la validación (422) y una zona que no es una <c>Zone</c> de la bodega (<c>wms.location.parent_invalid</c>).
+/// </summary>
+public sealed class PreviewRackBlockHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
+    IWarehouseLayoutRepository layouts,
+    IValidator<RackBlockRequest> validator)
+    : IQueryHandler<PreviewRackBlockQuery, RackBlockPreviewDto>
+{
+    public async Task<RackBlockPreviewDto> HandleAsync(PreviewRackBlockQuery query, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        await authorization.EnsureAsync(
+            executionContext, query.TenantId, WmsPermissions.WarehouseManage, warehouseId: query.WarehouseId, ct: cancellationToken);
+        await validator.ValidateAndThrowAsync(query.Request, cancellationToken);
+
+        var warehouse = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
+            ?? throw WmsAuthorization.Denied();
+        var layout = await layouts.FindAsync(query.TenantId, query.WarehouseId, cancellationToken);
+
+        var plan = RackBlockPlan.Create(RackBlockSpecs.From(query.Request));
+        var conflicts = plan.Check(warehouse, layout);
+
+        return new RackBlockPreviewDto(
+            [.. plan.Elements.Select(LayoutDtoMapper.ToDto)],
+            plan.LocationCount,
+            plan.SampleCodes(RackBlockPlan.SampleSize),
+            [.. conflicts.Select(RackBlockConflicts.ToDto)]);
+    }
+}
+
+internal static class RackBlockConflicts
+{
+    /// <summary>Lo que la pantalla resalta: con un cruce, el elemento <b>existente</b> (el que se nombra); con lo demás, el del conflicto.</summary>
+    public static RackBlockConflictDto ToDto(RackBlockConflict conflict) =>
+        conflict.Code == WmsErrorCodes.LayoutOverlap
+            ? new RackBlockConflictDto(conflict.Code, conflict.OtherElementId, conflict.OtherElementName, conflict.LocationCode)
+            : new RackBlockConflictDto(conflict.Code, conflict.ElementId, conflict.ElementName, conflict.LocationCode);
 }
 
 /// <summary>Del cuerpo ya validado al plan puro del dominio. Aquí se parsea lo que el validador aceptó: el rol, las clases y el patrón.</summary>

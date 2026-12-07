@@ -68,6 +68,67 @@ public sealed class WarehouseLayoutWriteApiTests
     private static JsonElement ElementNamed(JsonElement layout, string name) =>
         ElementsOf(layout).Single(element => element.GetProperty("name").GetString() == name);
 
+    private static string RacksUrl(Guid warehouseId) => $"{LayoutUrl(warehouseId)}/racks";
+
+    /// <summary>El cuerpo de la vista previa y de la generación: un pasillo A01 de dos lados con dos estanterías por lado, dos módulos, tres niveles
+    /// y dos posiciones (65 ubicaciones), salvo lo que cada prueba cambie.</summary>
+    private static Dictionary<string, object?> Block(
+        Guid zoneId,
+        int racksPerSide = 2,
+        int sides = 2,
+        int baysPerRack = 2,
+        int levels = 3,
+        int positionsPerLevel = 2,
+        decimal originX = 2m,
+        decimal originZ = 2m,
+        decimal rotationDeg = 0m,
+        string role = "Storage",
+        string aisleCode = "A01",
+        decimal bayWidthM = 1m,
+        decimal levelHeightM = 1.5m,
+        object? capacity = null,
+        string[]? storageClasses = null,
+        string? codePattern = null) =>
+        new()
+        {
+            ["zoneId"] = zoneId,
+            ["aisleCode"] = aisleCode,
+            ["racksPerSide"] = racksPerSide,
+            ["sides"] = sides,
+            ["baysPerRack"] = baysPerRack,
+            ["levels"] = levels,
+            ["positionsPerLevel"] = positionsPerLevel,
+            ["bayWidthM"] = bayWidthM,
+            ["depthM"] = 1m,
+            ["levelHeightM"] = levelHeightM,
+            ["aisleWidthM"] = 3m,
+            ["origin"] = new { x = originX, z = originZ },
+            ["rotationDeg"] = rotationDeg,
+            ["role"] = role,
+            ["storageClasses"] = storageClasses,
+            ["capacity"] = capacity,
+            ["codePattern"] = codePattern,
+        };
+
+    private static Task<HttpResponseMessage> PreviewAsync(HttpClient client, Guid warehouseId, object body) =>
+        client.PostAsJsonAsync($"{RacksUrl(warehouseId)}/preview", body, Ct);
+
+    /// <summary>Una bodega con una zona «ZONA-A» y un plano de 40 × 60 m sin elementos: lo que la generación necesita.</summary>
+    private static async Task<(WarehouseDto Warehouse, Guid Zone, HttpClient Manager)> ArrangeBlockAsync(
+        QepApiFactory factory, bool withLayout = true, params object[] elements)
+    {
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var zone = await CreateLocationAsync(manager, warehouse.Id, null, "ZONA-A", "Zone");
+        if (withLayout)
+        {
+            var put = await PutAsync(manager, warehouse.Id, 0, Building(), elements);
+            Assert.True(put.StatusCode == HttpStatusCode.OK, await BodyAsync(put));
+        }
+
+        return (warehouse, zone, manager);
+    }
+
     [Fact]
     public async Task PuttingAFirstLayoutWithVersionZeroCreatesItAndGetReturnsTheSame()
     {
@@ -285,5 +346,149 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.Equal(HttpStatusCode.Forbidden, put.StatusCode);
         Assert.Equal(0L, await CountAsync(database, "warehouse_layouts"));
         Assert.Equal(0, await CountAuditEntriesAsync(factory, Updated, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task PreviewCountsTheLocationsAndWritesNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var locations = await CountAsync(database, "locations");
+        var version = await VersionInDatabaseAsync(database, warehouse.Id);
+
+        var response = await PreviewAsync(manager, warehouse.Id, Block(zone));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var preview = await JsonOfAsync(response);
+        // 1 pasillo + 4 estanterías + 4·3 niveles + 4·3·2·2 bins.
+        Assert.Equal(65, preview.GetProperty("locationCount").GetInt64());
+        Assert.Equal(
+            ["A01-I01-01-1-1", "A01-I01-01-1-2", "A01-I01-02-1-1", "A01-I01-02-1-2", "A01-I01-01-2-1"],
+            preview.GetProperty("sampleCodes").EnumerateArray().Select(code => code.GetString()));
+        Assert.Empty(preview.GetProperty("conflicts").EnumerateArray());
+        var elements = ElementsOf(preview);
+        Assert.Equal(["A01-D01", "A01-D02", "A01-I01", "A01-I02"], elements.Select(element => element.GetProperty("name").GetString()).Order(StringComparer.Ordinal));
+        var first = elements.Single(element => element.GetProperty("name").GetString() == "A01-I01");
+        Assert.Equal((2m, 2m, 2m, 1m, 4.5m), (first.GetProperty("x").GetDecimal(), first.GetProperty("z").GetDecimal(), first.GetProperty("widthM").GetDecimal(), first.GetProperty("depthM").GetDecimal(), first.GetProperty("heightM").GetDecimal()));
+        Assert.Equal((3, 4), (first.GetProperty("levels").GetInt32(), first.GetProperty("positions").GetInt32()));
+        // Nada se escribió: ni ubicaciones, ni elementos, ni versión, ni auditoría.
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(0L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(version, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Updated, warehouse.Id.ToString()));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, "wms.layout.racks_generated", warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task PreviewReportsEveryConflictWith200()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var zone = await CreateLocationAsync(manager, warehouse.Id, null, "ZONA-A", "Zone");
+        // Un código que el pasillo quiere usar, y una estantería existente que la primera del bloque pisa.
+        await CreateLocationAsync(manager, warehouse.Id, zone, "A01", "Aisle");
+        var existing = ElementNamed(
+            await JsonOfAsync(await PutAsync(manager, warehouse.Id, 0, Building(20m, 20m, 8m), Element("Rack", "Existente", 18.5m, 0m, widthM: 1m))), "Existente")
+            .GetProperty("id").GetGuid();
+
+        // Dos estanterías de 2 m desde x = 18: la primera toca la pared y pisa a la existente; la segunda se sale del edificio.
+        var response = await PreviewAsync(
+            manager, warehouse.Id, Block(zone, racksPerSide: 2, sides: 1, baysPerRack: 1, bayWidthM: 2m, levels: 1, levelHeightM: 3m, positionsPerLevel: 1, originX: 18m, originZ: 0m));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var conflicts = (await JsonOfAsync(response)).GetProperty("conflicts").EnumerateArray().ToList();
+        Assert.Equal(
+            ["wms.layout.out_of_building", "wms.layout.overlap", "wms.location.code_taken"],
+            conflicts.Select(conflict => conflict.GetProperty("code").GetString()));
+        Assert.Equal("A01-I02", conflicts[0].GetProperty("elementName").GetString());
+        Assert.Equal(existing, conflicts[1].GetProperty("elementId").GetGuid());
+        Assert.Equal("Existente", conflicts[1].GetProperty("elementName").GetString());
+        Assert.Equal("A01-I01", conflicts[1].GetProperty("locationCode").GetString());
+        Assert.Equal("A01", conflicts[2].GetProperty("locationCode").GetString());
+    }
+
+    [Fact]
+    public async Task PreviewWithoutALayoutReportsOutOfBuilding()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory, withLayout: false);
+
+        var response = await PreviewAsync(manager, warehouse.Id, Block(zone));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var conflict = Assert.Single((await JsonOfAsync(response)).GetProperty("conflicts").EnumerateArray());
+        Assert.Equal("wms.layout.out_of_building", conflict.GetProperty("code").GetString());
+        Assert.Equal(JsonValueKind.Null, conflict.GetProperty("elementId").ValueKind);
+    }
+
+    [Fact]
+    public async Task PreviewOverTheCapReportsTooManyLocations()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+
+        var response = await PreviewAsync(
+            manager, warehouse.Id, Block(zone, racksPerSide: 10, sides: 2, baysPerRack: 10, levels: 10, positionsPerLevel: 3));
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var preview = await JsonOfAsync(response);
+        // 1 pasillo + 20 estanterías + 200 niveles + 6 000 bins: no se arma ni un código.
+        Assert.Equal(6221, preview.GetProperty("locationCount").GetInt64());
+        Assert.Empty(preview.GetProperty("sampleCodes").EnumerateArray());
+        Assert.Empty(ElementsOf(preview));
+        var conflict = Assert.Single(preview.GetProperty("conflicts").EnumerateArray());
+        Assert.Equal("wms.layout.too_many_locations", conflict.GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task PreviewUnderAZoneOfAnotherKindOrWithBadDataIs422()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var aisle = await CreateLocationAsync(manager, warehouse.Id, zone, "PASILLO-1", "Aisle");
+
+        var notAZone = await PreviewAsync(manager, warehouse.Id, Block(aisle));
+        var unknown = await PreviewAsync(manager, warehouse.Id, Block(Guid.NewGuid()));
+        var systemRole = await PreviewAsync(manager, warehouse.Id, Block(zone, role: "Transit"));
+        var badSides = await PreviewAsync(manager, warehouse.Id, Block(zone, sides: 3));
+        var badPattern = await PreviewAsync(manager, warehouse.Id, Block(zone, codePattern: "{aisle}-{floor}"));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, notAZone.StatusCode);
+        Assert.Equal("wms.location.parent_invalid", await CodeOfAsync(notAZone));
+        Assert.Equal("wms.location.parent_invalid", await CodeOfAsync(unknown));
+        Assert.Equal("wms.location.role_not_allowed", await CodeOfAsync(systemRole));
+        Assert.Equal("validation.failed", await CodeOfAsync(badSides));
+        Assert.Contains("Sides", (await JsonOfAsync(badSides)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
+        Assert.Contains("CodePattern", (await JsonOfAsync(badPattern)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
+    }
+
+    [Fact]
+    public async Task PreviewOfAForeignWarehouseOrWithoutManageIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        await SeedCallerMembershipAsync(factory, OtherTenantId, OtherSubjectId);
+        var foreign = await CreateWarehouseAsync(CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions), "MED", OtherTenantId);
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+
+        var foreignWarehouse = await PreviewAsync(manager, foreign.Id, Block(zone));
+        var missing = await PreviewAsync(manager, Guid.CreateVersion7(), Block(zone));
+        var reader = await PreviewAsync(CreateReader(factory), warehouse.Id, Block(zone));
+
+        Assert.All(new[] { foreignWarehouse, missing, reader }, response => Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode));
+        Assert.Equal("authorization.denied", await CodeOfAsync(foreignWarehouse));
     }
 }
