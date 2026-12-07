@@ -36,6 +36,10 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWmsProvisioner, WmsProvisioner>();
         services.AddScoped<IWarehouseRepository, WarehouseRepository>();
         services.AddScoped<IOwnerRepository, OwnerRepository>();
+        // Spec 2026-12-07 (equipos de picking): los tipos y equipos, y la siembra única de los seis tipos de nacimiento.
+        services.AddScoped<IEquipmentTypeRepository, EquipmentTypeRepository>();
+        services.AddScoped<IEquipmentRepository, EquipmentRepository>();
+        services.AddScoped<IEquipmentTypeSeeds, EquipmentTypeSeeds>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
