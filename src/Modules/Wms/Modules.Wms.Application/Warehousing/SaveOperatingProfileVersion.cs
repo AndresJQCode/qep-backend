@@ -1,8 +1,6 @@
 using System.Globalization;
 using BuildingBlocks.Application;
-using FluentValidation;
 using Modules.Tenancy.Application;
-using Modules.Wms.Domain;
 using Modules.Wms.Domain.Warehousing;
 using static Modules.Wms.Application.WmsAuditActions;
 
@@ -11,7 +9,7 @@ namespace Modules.Wms.Application;
 /// <summary>
 /// <c>POST /warehouses/{warehouseId}/operating-profile/versions</c> (spec 2026-12-07 §3.4). Aplanado (S25): la clave del mapa
 /// <c>errors</c> es <c>profile.…</c> y no <c>request.profile.…</c>. El perfil llega sin validar: lo revisa
-/// <see cref="OperatingProfileValidator"/> y, si falla, el handler lanza <c>WmsDomainException</c> con el mapa por campo.
+/// <see cref="OperatingProfileDraftValidator"/>, que lanza <c>WmsDomainException</c> con el mapa por campo.
 /// </summary>
 public sealed record SaveOperatingProfileVersionCommand(
     Guid TenantId,
@@ -39,8 +37,7 @@ public sealed class SaveOperatingProfileVersionHandler(
     WmsAuthorization authorization,
     WmsCaller caller,
     IWarehouseRepository warehouses,
-    IValidator<SaveOperatingProfileVersionCommand> validator,
-    OperatingProfileReferences references,
+    OperatingProfileDraftValidator drafts,
     IOperatingProfileRepository versions,
     OperatingProfileComposer composer,
     IWmsUnitOfWork unitOfWork,
@@ -49,9 +46,6 @@ public sealed class SaveOperatingProfileVersionHandler(
     IClock clock)
     : ICommandHandler<SaveOperatingProfileVersionCommand, OperatingProfileDto>
 {
-    private const string InvalidMessage = "El perfil tiene datos que corregir.";
-    private static readonly string[] RepeatedCutoff = ["Ese horario de corte está repetido."];
-
     public async Task<OperatingProfileDto> HandleAsync(SaveOperatingProfileVersionCommand command, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(command);
@@ -62,7 +56,7 @@ public sealed class SaveOperatingProfileVersionHandler(
             ?? throw WmsAuthorization.Denied();
         var member = await caller.RequireAsync(command.TenantId, cancellationToken);
 
-        var settings = await EnsureValidAsync(command, warehouse, cancellationToken);
+        var settings = await drafts.ValidateAsync(command.TenantId, warehouse, command.Profile, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await unitOfWork.LockAsync($"operating-profile:{command.WarehouseId:N}", cancellationToken);
@@ -105,46 +99,6 @@ public sealed class SaveOperatingProfileVersionHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return dto;
     }
-
-    /// <summary>Forma, cortes repetidos, objetivos y referencias, en ese orden y cada uno con su código; todos llevan <c>errors</c>
-    /// por campo, que es el único 422 que el formulario sabe leer para marcar el input.</summary>
-    private async Task<OperatingProfileSettings> EnsureValidAsync(
-        SaveOperatingProfileVersionCommand command, Warehouse warehouse, CancellationToken cancellationToken)
-    {
-        var result = await validator.ValidateAsync(command, cancellationToken);
-        if (!result.IsValid)
-        {
-            throw Invalid(result.Errors
-                .GroupBy(failure => failure.PropertyName, StringComparer.Ordinal)
-                .ToDictionary(group => group.Key, group => group.Select(failure => failure.ErrorMessage).Distinct().ToArray(), StringComparer.Ordinal));
-        }
-
-        // El validador ya exigió el perfil y sus listas.
-        var request = command.Profile!;
-        var repeated = OperatingProfileChecks.CutoffDuplicates(request.CutoffTimes!);
-        if (repeated.Count > 0)
-        {
-            throw new WmsDomainException(
-                WmsErrorCodes.OperatingProfileCutoffDuplicated,
-                "Hay horarios de corte repetidos.",
-                repeated.ToDictionary(index => $"profile.cutoffTimes[{index}]", _ => RepeatedCutoff, StringComparer.Ordinal));
-        }
-
-        if (OperatingProfileChecks.GoalsProblem(request.Goals) is { } goals)
-        {
-            throw new WmsDomainException(
-                WmsErrorCodes.OperatingProfileGoalsIncomplete,
-                "Ordena todos los objetivos.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["profile.goals"] = [goals] });
-        }
-
-        var settings = OperatingProfileMapper.ToSettings(request);
-        var problems = await references.FindProblemsAsync(command.TenantId, warehouse, settings, cancellationToken);
-        return problems.Count == 0 ? settings : throw Invalid(problems);
-    }
-
-    private static WmsDomainException Invalid(IReadOnlyDictionary<string, string[]> errors) =>
-        new(WmsErrorCodes.OperatingProfileInvalid, InvalidMessage, errors);
 
     private void Audit(
         SaveOperatingProfileVersionCommand command,
