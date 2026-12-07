@@ -38,7 +38,7 @@ internal sealed class LayoutBinFilter
 
     public IReadOnlyCollection<LayoutDisplayState> DisplayStates { get; init; } = [];
 
-    public Guid? VariantId { get; init; }
+    public IReadOnlyCollection<Guid> VariantIds { get; init; } = [];
 
     public bool OnlyWithStock { get; init; }
 
@@ -308,6 +308,15 @@ internal static class LayoutBinProjector
         return attention;
     }
 
+    /// <summary>Las variantes que hay en el plano, una vez cada una: la misma regla con la que <see cref="Filter"/> resalta ubicaciones,
+    /// para que marcar una variante de la lista siempre pinte algo.</summary>
+    internal static IReadOnlyList<Guid> VariantsOf(IEnumerable<LayoutLeaf> leaves)
+    {
+        ArgumentNullException.ThrowIfNull(leaves);
+
+        return [.. leaves.SelectMany(leaf => leaf.VariantIds).Distinct()];
+    }
+
     public static IEnumerable<LayoutLeaf> Filter(IEnumerable<LayoutLeaf> leaves, LayoutBinFilter filter)
     {
         ArgumentNullException.ThrowIfNull(leaves);
@@ -319,7 +328,7 @@ internal static class LayoutBinProjector
             && (filter.RackIds.Count == 0 || filter.RackIds.Any(leaf.AncestorIds.Contains))
             && (filter.Roles.Count == 0 || filter.Roles.Contains(leaf.Location.Role))
             && (filter.DisplayStates.Count == 0 || filter.DisplayStates.Contains(leaf.State))
-            && (filter.VariantId is not { } variant || leaf.VariantIds.Contains(variant))
+            && (filter.VariantIds.Count == 0 || filter.VariantIds.Any(leaf.VariantIds.Contains))
             && (!filter.OnlyWithStock || leaf.Units > 0)
             && (!filter.OnlyEmpty || leaf.Units <= 0)
             && (filter.Level is not { } level || leaf.Level == level)

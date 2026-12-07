@@ -12,8 +12,23 @@ public sealed class ListLayoutBinsValidatorTests
         IReadOnlyList<string>? roles = null,
         IReadOnlyList<string>? displayStates = null,
         int? level = null,
-        string? occupancyBand = null) =>
-        new(Guid.CreateVersion7(), Guid.CreateVersion7(), [], [], [], roles ?? [], displayStates ?? [], null, false, false, level, occupancyBand);
+        string? occupancyBand = null,
+        IReadOnlyList<Guid>? variantIds = null) =>
+        new(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), [], [], [], roles ?? [], displayStates ?? [], variantIds ?? [], false, false, level,
+            occupancyBand);
+
+    [Fact]
+    public void AHundredVariantsAreValidAndOneMoreIsAnErrorOnVariantId()
+    {
+        static IReadOnlyList<Guid> Ids(int count) => [.. Enumerable.Range(0, count).Select(_ => Guid.CreateVersion7())];
+
+        var atTheLimit = new ListLayoutBinsValidator().Validate(Query(variantIds: Ids(100)));
+        var over = new ListLayoutBinsValidator().Validate(Query(variantIds: Ids(101)));
+
+        Assert.True(atTheLimit.IsValid);
+        Assert.Equal("VariantId", Assert.Single(over.Errors).PropertyName);
+    }
 
     [Fact]
     public void NoFiltersIsValid() => Assert.True(new ListLayoutBinsValidator().Validate(Query()).IsValid);

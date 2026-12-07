@@ -593,7 +593,8 @@ public sealed class InventoryLedgerPostingTests
         }
 
         public Task<WmsVariantPage> SearchVariantsAsync(
-            Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct) =>
+            Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
+            CancellationToken ct) =>
             throw new NotSupportedException("This double only serves GetVariantsAsync.");
 
         public Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(

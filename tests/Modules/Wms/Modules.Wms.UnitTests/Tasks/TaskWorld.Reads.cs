@@ -70,9 +70,10 @@ internal sealed partial class TaskWorld
     private sealed class FakeCatalog(TaskWorld world) : IWmsCatalogReader
     {
         public Task<WmsVariantPage> SearchVariantsAsync(
-            Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct)
+            Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
+            CancellationToken ct)
         {
-            world.CatalogSearches.Add((search, activeOnly, page, pageSize));
+            world.CatalogSearches.Add((search, activeOnly, onlyVariantIds, page, pageSize));
             return Task.FromResult(new WmsVariantPage([.. world.CatalogHits], world.CatalogHits.Count));
         }
 

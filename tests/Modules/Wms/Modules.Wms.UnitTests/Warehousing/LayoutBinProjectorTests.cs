@@ -194,6 +194,35 @@ public sealed class LayoutBinProjectorTests
     }
 
     [Fact]
+    public void VariantsOfAreTheDistinctVariantsOfTheDrawableLeaves()
+    {
+        var w = new Warehouse();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var offPlan = Guid.NewGuid();
+        var virtualOnly = Guid.NewGuid();
+        var loose = Guid.NewGuid();
+        var locations = w.Locations();
+        // Sin padre ni elemento: no está en el plano.
+        locations.Add(Loc(loose, null, "LOOSE", LocationKind.Bin));
+
+        var leaves = LayoutBinProjector.Project(
+            locations,
+            w.Elements(),
+            new[]
+            {
+                Stock(w.Bin1A, 1, 0, 0, first),
+                Stock(w.Bin1B, 1, 0, 0, first, second),
+                Stock(loose, 1, 0, 0, offPlan),
+                Stock(w.VirtualBin, 1, 0, 0, virtualOnly),
+            }.ToDictionary(fact => fact.LocationId));
+
+        var variants = LayoutBinProjector.VariantsOf(leaves);
+
+        Assert.Equal(new[] { first, second }.Order().ToList(), variants.Order().ToList());
+    }
+
+    [Fact]
     public void TotalsCountEveryLeafAndTheOccupancyIsTheShareWithStock()
     {
         var w = new Warehouse();
@@ -476,7 +505,7 @@ public sealed class LayoutBinProjectorTests
         var variant = Guid.NewGuid();
         var leaves = Project(w, Stock(w.Bin1A, 10, 0, 0, variant), Stock(w.Bin2A, 2, 0, 0, Guid.NewGuid()));
 
-        var withVariant = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { VariantId = variant }).ToList();
+        var withVariant = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { VariantIds = [variant] }).ToList();
         var occupied = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { DisplayStates = [LayoutDisplayState.Occupied] }).ToList();
         var withStock = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OnlyWithStock = true }).ToList();
         var empty = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OnlyEmpty = true }).ToList();
@@ -489,6 +518,30 @@ public sealed class LayoutBinProjectorTests
         Assert.Equal(2, empty.Count);
         Assert.Empty(picking);
         Assert.Equal(4, storage.Count);
+    }
+
+    [Fact]
+    public void TheVariantFilterMatchesABinHoldingAnyOfTheVariantsAndStillAddsUpWithTheOtherFilters()
+    {
+        var w = new Warehouse();
+        var first = Guid.NewGuid();
+        var second = Guid.NewGuid();
+        var absent = Guid.NewGuid();
+        var pickingBin = Guid.NewGuid();
+        var locations = w.Locations();
+        locations.Add(Loc(pickingBin, w.Level1, "B-1C", LocationKind.Bin, LocationRole.Picking));
+        var leaves = LayoutBinProjector.Project(
+            locations,
+            w.Elements(),
+            new[] { Stock(w.Bin1A, 1, 0, 0, first), Stock(pickingBin, 1, 0, 0, second) }.ToDictionary(fact => fact.LocationId));
+
+        List<Guid> Found(LayoutBinFilter filter) =>
+            [.. LayoutBinProjector.Filter(leaves, filter).Select(leaf => leaf.Location.Id).Order()];
+
+        Assert.Equal(new[] { w.Bin1A, pickingBin }.Order().ToList(), Found(new LayoutBinFilter { VariantIds = [first, second] }));
+        Assert.Empty(Found(new LayoutBinFilter { VariantIds = [absent] }));
+        Assert.Equal([pickingBin], Found(new LayoutBinFilter { VariantIds = [first, second], Roles = [LocationRole.Picking] }));
+        Assert.Equal(leaves.Count, Found(new LayoutBinFilter { VariantIds = [] }).Count);
     }
 
     [Fact]

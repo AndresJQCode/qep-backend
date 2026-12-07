@@ -30,6 +30,13 @@ internal static class LayoutEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // La lista de productos del filtro del visor. Va con wms.stock.read: revela qué hay en la bodega, como GET /stock.
+        layout.MapGet("/products", ListProductsAsync)
+            .RequireAuthorization(WmsPermissions.StockRead)
+            .Produces<LayoutProductPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         layout.MapGet("/bins/{locationId:guid}", GetBinAsync)
             .RequireAuthorization(WmsPermissions.DocumentRead)
             .Produces<LayoutBinDetailDto>()
@@ -88,7 +95,7 @@ internal static class LayoutEndpoints
         [FromQuery] Guid[]? rackId,
         [FromQuery] string[]? role,
         [FromQuery] string[]? displayState,
-        Guid? variantId,
+        [FromQuery] Guid[]? variantId,
         bool? onlyWithStock,
         bool? onlyEmpty,
         int? level,
@@ -104,11 +111,23 @@ internal static class LayoutEndpoints
                 rackId ?? [],
                 role ?? [],
                 displayState ?? [],
-                variantId,
+                variantId ?? [],
                 onlyWithStock is true,
                 onlyEmpty is true,
                 level,
                 occupancyBand),
+            cancellationToken));
+
+    private static async Task<IResult> ListProductsAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        string? search,
+        int? page,
+        int? pageSize,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListLayoutProductsQuery(tenantId, warehouseId, search, page ?? 1, pageSize ?? WmsPaging.DefaultPageSize),
             cancellationToken));
 
     private static async Task<IResult> ReplaceAsync(

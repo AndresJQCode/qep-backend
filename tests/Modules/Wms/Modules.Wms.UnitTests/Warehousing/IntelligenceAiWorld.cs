@@ -231,7 +231,8 @@ internal sealed class IntelligenceAiWorld : IWarehouseAiAnalyst, IIntelligenceAi
         Task.FromResult<IReadOnlyList<WmsVariantSnapshot>>([]);
 
     public Task<WmsVariantPage> SearchVariantsAsync(
-        Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct) =>
+        Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
+        CancellationToken ct) =>
         throw new NotSupportedException();
 
     public Task<IReadOnlyList<WmsVariantSnapshot>> FindVariantsByCodesAsync(

@@ -517,6 +517,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `warehouse_layouts.updated_at` con el `created_at` de la versión activa: **un camino que cambie el plano sin `Bump` lo deja mintiendo**, y
   una prueba que siembre `updated_at` con `now()` de SQL mezcla dos relojes. Conexiones entre pasillos y sentido de circulación no viajan
   hasta que algo los guarde.
+- **`layout/products` y `layout/bins?variantId=` comparten la regla de «qué hay en el plano» por `LayoutBinProjector`** (`VariantsOf` y
+  `Filter` sobre las mismas hojas, spec 2026-12-07 `wms-studio-filtro-productos`): no se calcula con SQL aparte, o la lista ofrece una
+  variante que no resalta nada. Catalog sólo busca, ordena y pagina dentro de esos ids (`onlyVariantIds`).
 - **IA de la reubicación (spec 2026-12-07 `wms-reubicacion-ia`): la IA sólo propone parámetros; el motor de la rebanada 7 calcula y una
   persona aprueba.** Ni las rutas de IA ni `IntelligenceAiRunner` reciben tareas, ledger ni recibos, y sólo la explicación lee propuestas
   (`IntelligenceAiHandlerDependenciesTests`). Lo que sale hacia el proveedor es `IntelligenceBrief`: ningún `Guid`, nombre, documento ni
