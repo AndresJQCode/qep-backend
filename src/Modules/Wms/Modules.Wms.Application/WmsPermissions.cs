@@ -84,4 +84,10 @@ public static class WmsPermissions
     /// <summary>Ver la productividad de los operarios de una bodega (spec 2026-12-02 de productividad del supervisor, D-1): aparte de
     /// <see cref="TaskManage"/> a propósito, repartir tareas no es ver el rendimiento de las personas.</summary>
     public const string ProductivityRead = "wms.productivity.read";
+
+    /// <summary>Ver el perfil operativo de una bodega y lo que QEP calcula de su historial (Warehouse Intelligence, D3).</summary>
+    public const string IntelligenceRead = "wms.intelligence.read";
+
+    /// <summary>Guardar y activar versiones del perfil operativo (Warehouse Intelligence, D3). Activar no crea ni cambia tareas.</summary>
+    public const string IntelligenceManage = "wms.intelligence.manage";
 }

@@ -453,7 +453,8 @@ public sealed class CompositionRootTests
         // + el de ajustes de compras (purchases.settings.manage, spec 2026-12-03).
         // + el de gestionar recepciones (wms.receipt.manage, spec WMS 2026-12-04, aprobado por el owner).
         // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
-        Assert.Equal(143, PermissionConstants().Length);
+        // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
+        Assert.Equal(145, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1081,6 +1082,9 @@ public sealed class CompositionRootTests
             (WmsPermissions.ShipmentDispatch, "wms.shipment", "Despacho de pedidos", "dispatch"),
             // Productividad del supervisor §8.1 (D-1, aprobado por el owner, 2026-12-02): ver las cifras de los operarios.
             (WmsPermissions.ProductivityRead, "wms.productivity", "Productividad de operarios", "read"),
+            // Perfil operativo de la bodega (D3, aprobado por el owner, 2026-12-06): ver y configurar. Sólo `admin`, ninguna plantilla.
+            (WmsPermissions.IntelligenceRead, "wms.intelligence", "Inteligencia de bodega", "read"),
+            (WmsPermissions.IntelligenceManage, "wms.intelligence", "Inteligencia de bodega", "manage"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
