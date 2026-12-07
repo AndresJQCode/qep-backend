@@ -18,6 +18,7 @@ namespace Modules.Wms.Application;
 /// </remarks>
 public sealed partial class WmsModuleActivation(
     PrincipalWarehouseProvisioner principal,
+    IEquipmentTypeSeeds equipmentTypeSeeds,
     IWmsUnitOfWork unitOfWork,
     ILogger<WmsModuleActivation> logger)
     : ITenantModulesActivated
@@ -46,7 +47,25 @@ public sealed partial class WmsModuleActivation(
             unitOfWork.DiscardPendingChanges();
             LogSeedFailed(logger, tenantId.Value, exception);
         }
+
+        // Spec 2026-12-07 §3.2: los tipos de equipo, aparte de la principal: el fallo de una semilla no deshace la otra. La
+        // reparación es la primera llamada a cualquiera de las rutas de tipos (P-8).
+        try
+        {
+            await equipmentTypeSeeds.EnsureAsync(tenantId.Value, cancellationToken);
+        }
+        catch (Exception exception)
+            when (exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+        {
+            LogEquipmentSeedFailed(logger, tenantId.Value, exception);
+        }
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "The equipment types of tenant {TenantId} were not seeded when wms was turned on. The first call to the equipment "
+            + "type routes seeds them.")]
+    private static partial void LogEquipmentSeedFailed(ILogger logger, Guid tenantId, Exception exception);
 
     [LoggerMessage(
         Level = LogLevel.Error,

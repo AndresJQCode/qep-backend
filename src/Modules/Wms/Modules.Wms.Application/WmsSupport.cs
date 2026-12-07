@@ -85,6 +85,13 @@ internal static class WmsNotFound
     public static ResourceNotFoundException Owner(Guid id) =>
         new(WmsErrorCodes.OwnerNotFound, $"Owner '{id}' was not found.");
 
+    // DP-1 del spec 2026-12-07: dos 404 fuera del contrato aprobado, para un id que no está en el tenant (o un equipo de otra bodega).
+    public static ResourceNotFoundException EquipmentType(Guid id) =>
+        new(WmsErrorCodes.EquipmentTypeNotFound, $"Equipment type '{id}' was not found.");
+
+    public static ResourceNotFoundException Equipment(Guid id) =>
+        new(WmsErrorCodes.EquipmentNotFound, $"Equipment '{id}' was not found.");
+
     public static ResourceNotFoundException Incident(Guid id) =>
         new(WmsErrorCodes.IncidentNotFound, $"Incident '{id}' was not found.");
 

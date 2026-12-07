@@ -267,4 +267,14 @@ public static class WmsErrorCodes
 
     /// <summary>422 (spec 2026-12-02 de productividad del supervisor §6.3): más tareas cerradas en la ventana que el tope; se acota el período.</summary>
     public const string ProductivityTooManyTasks = "wms.productivity.too_many_tasks";
+
+    // Equipos de picking (spec 2026-12-07 §3.1). Los dos 409 salen por ResourceConflictException desde Infrastructure (por nombre de
+    // índice) y el 422 de un tipo con equipos, por consulta previa o por la FK.
+    public const string EquipmentTypeNameTaken = "wms.equipment_type.name_taken"; // 409
+    public const string EquipmentTypeInUse = "wms.equipment_type.in_use";         // 422
+    public const string EquipmentCodeTaken = "wms.equipment.code_taken";          // 409
+
+    // DP-1 (fuera del contrato aprobado): 404 de un tipo o equipo que no está en el tenant, por ResourceNotFoundException en Application.
+    public const string EquipmentTypeNotFound = "wms.equipment_type.not_found";
+    public const string EquipmentNotFound = "wms.equipment.not_found";
 }
