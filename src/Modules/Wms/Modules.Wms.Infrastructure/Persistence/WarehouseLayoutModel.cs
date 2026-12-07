@@ -12,6 +12,10 @@ internal static class WarehouseLayoutModel
 {
     private const string Schema = WmsDbContext.Schema;
 
+    /// <summary>La clave primaria del plano (una fila por bodega): dos <c>PUT</c> con <c>version = 0</c> a la vez chocan aquí y <c>WmsUnitOfWork</c> lo
+    /// traduce a 412. El nombre es el que EF le da por convención: el modelo no cambia.</summary>
+    public const string LayoutPrimaryKey = "PK_warehouse_layouts";
+
     public const string LayoutWarehouseForeignKey = "FK_warehouse_layouts_warehouse";
     public const string ElementLayoutForeignKey = "FK_layout_elements_layout";
     public const string ElementLocationForeignKey = "FK_layout_elements_location";
@@ -53,7 +57,7 @@ internal static class WarehouseLayoutModel
         element.Property(value => value.WarehouseId).HasColumnName("warehouse_id");
         element.Property(value => value.Kind).HasColumnName("kind").HasConversion<string>().HasMaxLength(8);
         element.Property(value => value.LocationId).HasColumnName("location_id");
-        element.Property(value => value.Name).HasColumnName("name").HasMaxLength(80);
+        element.Property(value => value.Name).HasColumnName("name").HasMaxLength(LayoutElement.NameMaxLength);
         element.Property(value => value.XM).HasColumnName("x_m").HasPrecision(9, 3);
         element.Property(value => value.ZM).HasColumnName("z_m").HasPrecision(9, 3);
         element.Property(value => value.WidthM).HasColumnName("width_m").HasPrecision(9, 3);

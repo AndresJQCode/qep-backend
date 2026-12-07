@@ -7,8 +7,9 @@ using Modules.Wms.Application;
 namespace Modules.Wms.Api;
 
 /// <summary>
-/// El plano de la bodega para el visor (spec 2026-12-06, Warehouse Studio rebanada 1). Sólo lecturas, con <c>wms.document.read</c>: ver la
-/// bodega es lo mismo que ver sus ubicaciones. Cuelga del grupo <c>/wms</c> de <see cref="WmsEndpoints"/>.
+/// El plano de la bodega (spec 2026-12-06, Warehouse Studio). Las lecturas de la rebanada 1 van con <c>wms.document.read</c>: ver la bodega es lo mismo
+/// que ver sus ubicaciones. Las escrituras de la rebanada 2 (reemplazar el plano, generar estanterías y borrar un elemento) van con
+/// <c>wms.warehouse.manage</c>, como el alta de ubicaciones. Cuelga del grupo <c>/wms</c> de <see cref="WmsEndpoints"/>.
 /// </summary>
 internal static class LayoutEndpoints
 {
@@ -33,6 +34,15 @@ internal static class LayoutEndpoints
             .Produces<LayoutBinDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Reemplaza la geometría (spec 2026-12-06 §2.3); la versión va en el cuerpo, como el resto de las escrituras de WMS.
+        layout.MapPut("/", ReplaceAsync)
+            .RequireAuthorization(WmsPermissions.WarehouseManage)
+            .Accepts<ReplaceLayoutRequest>("application/json")
+            .Produces<LayoutDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static async Task<IResult> GetAsync(
@@ -56,6 +66,10 @@ internal static class LayoutEndpoints
             new ListLayoutBinsQuery(
                 tenantId, warehouseId, zoneId, aisleId, rackId, role, displayState, variantId, onlyWithStock is true, onlyEmpty is true),
             cancellationToken));
+
+    private static async Task<IResult> ReplaceAsync(
+        Guid tenantId, Guid warehouseId, ReplaceLayoutRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(ReplaceWarehouseLayoutCommand.From(tenantId, warehouseId, request), cancellationToken));
 
     private static async Task<IResult> GetBinAsync(
         Guid tenantId, Guid warehouseId, Guid locationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
