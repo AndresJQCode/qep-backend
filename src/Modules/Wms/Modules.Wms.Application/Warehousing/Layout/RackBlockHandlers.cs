@@ -11,12 +11,14 @@ namespace Modules.Wms.Application;
 /// <summary><c>POST …/layout/racks/preview</c>: no escribe. Es una consulta (<c>IQuery</c>) aunque la ruta sea <c>POST</c>, porque lleva un cuerpo.</summary>
 public sealed record PreviewRackBlockQuery(Guid TenantId, Guid WarehouseId, RackBlockRequest Request) : IQuery<RackBlockPreviewDto>;
 
-/// <summary><c>POST …/layout/racks</c> (ruta IK): crea el árbol <c>Aisle</c> › <c>Rack</c> › <c>Level</c> › <c>Bin</c> y su geometría en una transacción.</summary>
+/// <summary><c>POST …/layout/racks</c> (ruta IK): crea el árbol <c>Aisle</c> › <c>Rack</c> › <c>Level</c> › <c>Bin</c> (y la <c>Zone</c> encima, con
+/// <c>newZone</c>) y su geometría en una transacción.</summary>
 public sealed record GenerateRackBlockCommand(Guid TenantId, Guid WarehouseId, RackBlockRequest Request) : ICommand<LayoutDto>;
 
 /// <summary>
 /// El validador de los dos: la vista previa y la generación aplican las mismas reglas (spec 2026-12-06 §2.4), sin repetirlas. Claves de
-/// <c>errors</c> planas, las de las propiedades del cuerpo: <c>ZoneId</c>, <c>AisleCode</c>, <c>RacksPerSide</c>, <c>Sides</c> (distinto de 1 y 2),
+/// <c>errors</c> planas, las de las propiedades del cuerpo: <c>ZoneId</c> (falta la zona o es vacía), <c>NewZone</c> (viene junto con
+/// <c>zoneId</c>), <c>NewZone.Code</c>, <c>AisleCode</c>, <c>RacksPerSide</c>, <c>Sides</c> (distinto de 1 y 2),
 /// <c>BaysPerRack</c>, <c>Levels</c>, <c>PositionsPerLevel</c>, <c>BayWidthM</c>, <c>DepthM</c>, <c>LevelHeightM</c>, <c>AisleWidthM</c>, <c>Origin</c>,
 /// <c>Origin.X</c>, <c>Origin.Z</c>, <c>RotationDeg</c>, <c>Role</c>, <c>StorageClasses[i]</c>, <c>Capacity.*</c> y <c>CodePattern</c> (token desconocido o llave sin
 /// cerrar). El tope de ubicaciones y los conflictos no son del validador: viajan por <c>RackBlockPlan</c>.
@@ -25,7 +27,20 @@ public sealed class RackBlockRequestValidator : AbstractValidator<RackBlockReque
 {
     public RackBlockRequestValidator()
     {
-        RuleFor(request => request.ZoneId).NotEmpty();
+        When(request => request.ZoneId is null && request.NewZone is null, () =>
+            RuleFor(request => request.ZoneId).NotNull().WithMessage("Elige una zona existente o escribe el código de una nueva."));
+        // Sobre el valor y no sobre el Guid?: NotEmpty en un anulable sólo mira el nulo y deja pasar el id vacío.
+        When(request => request.ZoneId is not null, () =>
+            RuleFor(request => request.ZoneId!.Value).NotEmpty().OverridePropertyName(nameof(RackBlockRequest.ZoneId)));
+        When(request => request.NewZone is not null, () =>
+        {
+            RuleFor(request => request.NewZone)
+                .Must((request, _) => request.ZoneId is null)
+                .WithMessage("Elige una zona existente o crea una nueva, no las dos.");
+            RuleFor(request => request.NewZone!.Code)
+                .Must(code => !string.IsNullOrWhiteSpace(code) && code.Trim().Length <= LocationCodes.MaxLength)
+                .WithMessage($"El código de la zona es obligatorio y tiene como máximo {LocationCodes.MaxLength} caracteres.");
+        });
         RuleFor(request => request.AisleCode)
             .Must(code => !string.IsNullOrWhiteSpace(code) && code.Trim().Length <= LocationCodes.MaxLength)
             .WithMessage($"El código del pasillo es obligatorio y tiene como máximo {LocationCodes.MaxLength} caracteres.");
@@ -96,8 +111,9 @@ public sealed class PreviewRackBlockHandler(
         var conflicts = plan.Check(warehouse, layout);
 
         return new RackBlockPreviewDto(
-            [.. plan.Elements.Select(LayoutDtoMapper.ToDto)],
+            [.. plan.ElementsToCreate.Select(LayoutDtoMapper.ToDto)],
             plan.LocationCount,
+            plan.BinCount,
             plan.SampleCodes(RackBlockPlan.SampleSize),
             [.. conflicts.Select(RackBlockConflicts.ToDto)]);
     }
@@ -164,9 +180,26 @@ public sealed class GenerateRackBlockHandler(
         // Las ubicaciones primero, dentro de la transacción: la FK de layout_elements.location_id la creó la migración a mano y EF no la conoce, así
         // que no sabe que tiene que insertar las ubicaciones antes que los elementos.
         await unitOfWork.FlushAsync(cancellationToken);
-        plane.AddRacks(plan.Elements, now);
+        plane.AddRacks(plan.Elements, plan.ZoneElement, now);
 
         var bins = plan.Nodes.Where(node => node.Kind == LocationKind.Bin).ToList();
+        var changes = new Dictionary<string, string?>
+        {
+            ["zoneId"] = plan.ZoneId.Value.ToString(),
+            ["aisleId"] = plan.AisleId.Value.ToString(),
+            ["aisleCode"] = plan.Aisle.Code,
+            ["rackElementIds"] = string.Join(',', plan.Elements.Select(element => element.Id)),
+            ["locationCount"] = plan.LocationCount.ToString(CultureInfo.InvariantCulture),
+            ["firstCode"] = bins[0].Code,
+            ["lastCode"] = bins[^1].Code,
+        };
+        // Sólo cuando el bloque crea su zona: con una existente la auditoría queda como siempre.
+        if (plan.ZoneElement is { } zoneElement)
+        {
+            changes["zoneCode"] = zoneElement.Name;
+            changes["zoneElementId"] = zoneElement.Id.ToString();
+        }
+
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,
@@ -174,16 +207,7 @@ public sealed class GenerateRackBlockHandler(
             LayoutRacksGenerated,
             Resources.WarehouseLayout,
             command.WarehouseId.ToString(),
-            new Dictionary<string, string?>
-            {
-                ["zoneId"] = command.Request.ZoneId.ToString(),
-                ["aisleId"] = plan.AisleId.Value.ToString(),
-                ["aisleCode"] = plan.Nodes[0].Code,
-                ["rackElementIds"] = string.Join(',', plan.Elements.Select(element => element.Id)),
-                ["locationCount"] = plan.LocationCount.ToString(CultureInfo.InvariantCulture),
-                ["firstCode"] = bins[0].Code,
-                ["lastCode"] = bins[^1].Code,
-            },
+            changes,
             now);
 
         await unitOfWork.FlushAsync(cancellationToken);
@@ -215,7 +239,7 @@ internal static class RackBlockSpecs
             : LocationCapacity.None;
 
         return new RackBlockSpec(
-            new LocationId(request.ZoneId),
+            request.ZoneId is { } zoneId ? new LocationId(zoneId) : null,
             request.AisleCode ?? string.Empty,
             request.RacksPerSide,
             request.Sides,
@@ -232,6 +256,7 @@ internal static class RackBlockSpecs
             LocationRules.Parse<LocationRole>(request.Role ?? string.Empty),
             LocationRules.Classes(request.StorageClasses),
             capacity,
-            request.CodePattern);
+            request.CodePattern,
+            request.NewZone?.Code);
     }
 }

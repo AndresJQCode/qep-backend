@@ -240,6 +240,43 @@ public sealed class WarehouseLayoutTests
     }
 
     [Fact]
+    public void AddRacksWithAZoneAddsBothAndBumpsOnce()
+    {
+        var layout = NewLayout();
+        var zone = Zone("ZONA-N", 0m, 0m, Guid.NewGuid());
+
+        layout.AddRacks([Rack("R1", 1m, 1m), Rack("R2", 5m, 1m)], zone, Later);
+
+        Assert.Equal(2, layout.Version);
+        Assert.Equal(Later, layout.UpdatedAt);
+        Assert.Equal(["ZONA-N", "R1", "R2"], layout.Elements.Select(element => element.Name));
+        Assert.Equal(LayoutElementKind.Zone, layout.FindElement(zone.Id!.Value)!.Kind);
+    }
+
+    [Fact]
+    public void AddRacksRejectsAZoneCrossingAnotherZone()
+    {
+        var layout = NewLayout(Zone("Existente", 0m, 0m));
+
+        var exception = Assert.Throws<LayoutOverlapException>(
+            () => layout.AddRacks([Rack("R1", 12m, 1m)], Zone("ZONA-N", 5m, 5m, Guid.NewGuid()), Later));
+
+        Assert.Equal("Existente", exception.ProblemExtensions["otherElementName"]);
+        Assert.Single(layout.Elements);
+        Assert.Equal(1, layout.Version);
+    }
+
+    [Fact]
+    public void AddRacksRejectsAZoneDraftOfAnotherKind()
+    {
+        var layout = NewLayout();
+
+        Assert.Throws<ArgumentException>(() => layout.AddRacks([Rack("R1", 1m, 1m)], Rack("R2", 5m, 1m), Later));
+        Assert.Empty(layout.Elements);
+        Assert.Equal(1, layout.Version);
+    }
+
+    [Fact]
     public void RemoveElementBumpsTheVersion()
     {
         var layout = NewLayout(Rack("R1", 1m, 1m), Rack("R2", 5m, 1m));

@@ -5,6 +5,10 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-07 — Mergeado a `develop`, sin push: **rotación, recorrido y clase ABC por ubicación (WMS)** en `GET …/intelligence/bins`, para colorear
   el plano con las mismas cifras que la propuesta (rama `feature/wms-inteligencia-bins`, tarjeta `b83D2yPk`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **`binCount` en la vista previa del bloque de estanterías** (la pantalla dibuja las posiciones sin calcularlas; campo aditivo, sin migración)
+  (rama `feature/wms-preview-bincount`, tarjeta `lIMpgNYl`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **el generador de estanterías puede crear la zona del bloque** (`newZone` en vez de `zoneId`, misma transacción); además corrige una prueba que dejó `develop` sin compilar
+  (rama `feature/wms-zona-del-bloque`, tarjeta `4J63FNB5`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **escritura del plano y generador de estanterías** (`PUT /layout`, vista previa, generación idempotente y borrado de elementos; habilita el editor de Warehouse Studio);
   sin migración (rama `feature/wms-plano-bodega`, tarjeta `Lblpbjie`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **agregados del visor en `/layout/bins`** (conteo por estado, grupos por zona/pasillo/estantería, atención, filtros multivalor y últimos movimientos en la ficha);
