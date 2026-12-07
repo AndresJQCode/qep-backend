@@ -332,6 +332,18 @@ internal sealed class InMemoryConversationQueries : IConversationQueries
         return Task.FromResult<IReadOnlyList<ConversationRow>>(items.Take(take).ToList());
     }
 
+    /// <summary>Cuántas veces se pidió el conteo agrupado: la prueba del handler lo usa para amarrar el «sin N+1».</summary>
+    public int CountOpenByAssigneeCalls { get; private set; }
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountOpenByAssigneeAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        CountOpenByAssigneeCalls++;
+        return Task.FromResult<IReadOnlyDictionary<Guid, int>>(Rows
+            .Where(row => row.TenantId == tenantId && row.Status == ConversationStatus.Open && row.AssignedMemberId is not null)
+            .GroupBy(row => row.AssignedMemberId!.Value)
+            .ToDictionary(group => group.Key, group => group.Count()));
+    }
+
     public Task<ConversationCountsDto> CountsAsync(Guid tenantId, Guid? memberId, CancellationToken cancellationToken)
     {
         var open = Rows.Where(row => row.TenantId == tenantId && row.Status == ConversationStatus.Open).ToList();

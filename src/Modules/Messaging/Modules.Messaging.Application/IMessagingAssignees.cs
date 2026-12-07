@@ -6,8 +6,10 @@ public sealed record AssigneeDto(Guid MemberId, string DisplayName);
 
 /// <summary>Un ítem de <c>GET /messaging/assignees</c>. <c>IsMe</c> sigue la regla de <c>AssignedToDto.IsMe</c> (D-F1): el SPA
 /// no conoce su propia membresía, y el diálogo de transferir no ofrece a quien llama (para quedarse con la conversación
-/// está «Tomar»).</summary>
-public sealed record AssigneeItemDto(Guid MemberId, string DisplayName, bool IsMe);
+/// está «Tomar»). <c>OpenConversations</c> (spec 2026-12-06) son las conversaciones <c>Open</c> asignadas a la persona —la misma definición
+/// que <c>mine</c> de <c>/conversations/counts</c>—: viaja siempre, <c>0</c> si no tiene ninguna, para que el selector de transferir muestre
+/// «N abiertas» sin pedir el conteo por persona ni conocer cómo se calcula.</summary>
+public sealed record AssigneeItemDto(Guid MemberId, string DisplayName, bool IsMe, int OpenConversations);
 
 public sealed record AssigneesDto(IReadOnlyList<AssigneeItemDto> Items);
 

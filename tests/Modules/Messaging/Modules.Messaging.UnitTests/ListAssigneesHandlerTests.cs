@@ -20,7 +20,7 @@ public sealed class ListAssigneesHandlerTests
 
         var result = await handler.HandleAsync(new ListAssigneesQuery(Tenant), TestContext.Current.CancellationToken);
 
-        Assert.Equal([new AssigneeItemDto(ana, "Ana", IsMe: true), new AssigneeItemDto(luis, "Luis", IsMe: false)], result.Items);
+        Assert.Equal([new AssigneeItemDto(ana, "Ana", IsMe: true, OpenConversations: 0), new AssigneeItemDto(luis, "Luis", IsMe: false, OpenConversations: 0)], result.Items);
     }
 
     [Fact]
@@ -31,13 +31,13 @@ public sealed class ListAssigneesHandlerTests
 
         var result = await handler.HandleAsync(new ListAssigneesQuery(Tenant), TestContext.Current.CancellationToken);
 
-        Assert.Equal([new AssigneeItemDto(ana, "Ana", IsMe: false)], result.Items);
+        Assert.Equal([new AssigneeItemDto(ana, "Ana", IsMe: false, OpenConversations: 0)], result.Items);
     }
 
     private static ListAssigneesHandler Handler(Guid user, FakeMembershipDirectory membership, params AssigneeDto[] items)
     {
         var context = new FakeExecutionContext(Tenant, user, MessagingPermissions.ConversationManage);
-        return new ListAssigneesHandler(new StubAssignees(items), new FakeTenantModules(), context, new CallerMembership(membership, context));
+        return new ListAssigneesHandler(new StubAssignees(items), new InMemoryConversationQueries(), new FakeTenantModules(), context, new CallerMembership(membership, context));
     }
 
     private sealed class StubAssignees(IReadOnlyList<AssigneeDto> items) : IMessagingAssignees

@@ -37,6 +37,44 @@ public sealed class AssigneesApiTests
         Assert.Equal([owner], mine);
     }
 
+    /// <summary>Spec 2026-12-06 B1 (criterio 8): sólo cuentan las abiertas asignadas a la persona, del tenant de la ruta; el mismo número
+    /// que <c>mine</c> de los contadores de la bandeja.</summary>
+    [Fact]
+    public async Task OpenConversationsCountOnlyOpenOnesAssignedToEachPerson()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var tenant = await RegisterTenantAsync(factory);
+        var other = await RegisterTenantAsync(factory);
+        await EnableMessagingAsync(connectionString, tenant.TenantId);
+        var (beatriz, _) = await SeedMemberAsync(connectionString, tenant.TenantId, "Beatriz", "advisor");
+        var (foreign, _) = await SeedMemberAsync(connectionString, other.TenantId, "Elena", "advisor");
+        var owner = await OwnerMembershipIdAsync(connectionString, tenant);
+        var connection = await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
+        var otherConnection = await SeedWhatsAppConnectionAsync(factory, other.TenantId, "Ajena", "333", "444");
+        var openOne = await SeedConversationAsync(factory, tenant.TenantId, connection, "573000000001");
+        var openTwo = await SeedConversationAsync(factory, tenant.TenantId, connection, "573000000002");
+        var resolved = await SeedConversationAsync(factory, tenant.TenantId, connection, "573000000003");
+        await SeedConversationAsync(factory, tenant.TenantId, connection, "573000000004");
+        var foreignOpen = await SeedConversationAsync(factory, other.TenantId, otherConnection, "573000000005");
+        const string assign = "UPDATE messaging.conversations SET assigned_member_id = @m, assigned_at = now() WHERE id = @id";
+        await ExecuteAsync(connectionString, assign, ("m", beatriz), ("id", openOne));
+        await ExecuteAsync(connectionString, assign, ("m", beatriz), ("id", openTwo));
+        await ExecuteAsync(connectionString, assign, ("m", beatriz), ("id", resolved));
+        await ExecuteAsync(connectionString, "UPDATE messaging.conversations SET status = 'Resolved' WHERE id = @id", ("id", resolved));
+        await ExecuteAsync(connectionString, assign, ("m", foreign), ("id", foreignOpen));
+        using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagePermissions);
+
+        var body = await client.GetFromJsonAsync<JsonElement>(AssigneesUrl(tenant.TenantId), TestContext.Current.CancellationToken);
+
+        var open = body.GetProperty("items").EnumerateArray()
+            .ToDictionary(item => item.GetProperty("memberId").GetGuid(), item => item.GetProperty("openConversations").GetInt32());
+        Assert.Equal(2, open[beatriz]);
+        Assert.Equal(0, open[owner]);
+        Assert.Equal(2, open.Count);
+    }
+
     [Fact]
     public async Task ReadingAssigneesNeedsManage()
     {
