@@ -30,6 +30,12 @@ internal static class LayoutEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Las ubicaciones que se pueden atar a una mesa de trabajo (spec 2026-12-07).
+        layout.MapGet("/station-locations", ListStationLocationsAsync)
+            .RequireAuthorization(WmsPermissions.DocumentRead)
+            .Produces<StationLocationsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         // La lista de productos del filtro del visor. Va con wms.stock.read: revela qué hay en la bodega, como GET /stock.
         layout.MapGet("/products", ListProductsAsync)
             .RequireAuthorization(WmsPermissions.StockRead)
@@ -85,6 +91,10 @@ internal static class LayoutEndpoints
     private static async Task<IResult> GetAsync(
         Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetWarehouseLayoutQuery(tenantId, warehouseId), cancellationToken));
+
+    private static async Task<IResult> ListStationLocationsAsync(
+        Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListStationLocationsQuery(tenantId, warehouseId), cancellationToken));
 
     private static async Task<IResult> ListBinsAsync(
         Guid tenantId,

@@ -598,6 +598,141 @@ public sealed class WarehouseLayoutApiTests
         Assert.Equal(3, layout.GetProperty("elements").GetArrayLength());
     }
 
+    // Spec 2026-12-07 (mesa de trabajo) criterios 4 a 6: GET …/layout/station-locations.
+    private static string StationLocationsUrl(Guid warehouseId) => $"{LayoutUrl(warehouseId)}/station-locations";
+
+    private static async Task<(Guid Warehouse, Guid Zone, HttpClient Manager)> ArrangeStationsAsync(QepApiFactory factory)
+    {
+        var manager = CreateManager(factory);
+        var warehouse = (await CreateWarehouseAsync(manager)).Id;
+        var zone = await LayoutTestSupport.CreateLocationAsync(manager, warehouse, null, "A", "Zone");
+        return (warehouse, zone, manager);
+    }
+
+    private static async Task<Guid> CreatePackingBinAsync(HttpClient manager, Guid warehouseId, Guid zone, string code)
+    {
+        var response = await manager.PostAsJsonAsync(
+            $"{WmsUrl()}/warehouses/{warehouseId}/locations",
+            new LocationRequest(zone, code, "Bin", "Packing", false, false, null, null, null, 0, null),
+            Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        return (await response.Content.ReadFromJsonAsync<LocationDto>(Ct))!.Id;
+    }
+
+    private static List<(Guid LocationId, string Code, Guid? ElementId)> StationItems(JsonElement body) =>
+    [
+        .. body.GetProperty("items").EnumerateArray().Select(item => (
+            item.GetProperty("locationId").GetGuid(),
+            item.GetProperty("code").GetString()!,
+            item.GetProperty("elementId").ValueKind == JsonValueKind.Null ? (Guid?)null : item.GetProperty("elementId").GetGuid())),
+    ];
+
+    [Fact]
+    public async Task StationLocationsListThePackingBinsByCodeWithTheirElement()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
+        var pack2 = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-2");
+        var pack10 = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-10");
+        var pack1 = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-1");
+        await LayoutTestSupport.CreateLocationAsync(manager, warehouse, zone, "ALM-1", "Bin", stores: true);
+        var put = await manager.PutAsJsonAsync(
+            LayoutUrl(warehouse),
+            new
+            {
+                version = 0,
+                building = new { widthM = 40m, lengthM = 60m, heightM = 8m },
+                elements = new[]
+                {
+                    new
+                    {
+                        kind = "Station", locationId = pack1, name = "Mesa 1", x = 2m, z = 2m, widthM = 2m, depthM = 1m, heightM = 1m,
+                        rotationDeg = 0m,
+                    },
+                },
+            },
+            Ct);
+        Assert.True(put.StatusCode == HttpStatusCode.OK, await BodyAsync(put));
+        var station = JsonDocument.Parse(await BodyAsync(put)).RootElement.GetProperty("elements")[0].GetProperty("id").GetGuid();
+
+        var body = await GetJsonAsync(manager, StationLocationsUrl(warehouse));
+
+        // Orden ordinal por código; ni el bin de almacenamiento, ni la zona, ni las ubicaciones de la semilla.
+        Assert.Equal([(pack1, "PACK-1", station), (pack10, "PACK-10", null), (pack2, "PACK-2", (Guid?)null)], StationItems(body));
+    }
+
+    [Fact]
+    public async Task StationLocationsIgnoreTheStatus()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
+        var pack = await CreatePackingBinAsync(manager, warehouse, zone, "PACK-1");
+        var location = (await ListLocationsAsync(manager, warehouse)).Single(value => value.Id == pack);
+        var blocked = await manager.PutAsJsonAsync(
+            $"{WmsUrl()}/warehouses/{warehouse}/locations/{pack}",
+            new UpdateLocationRequest(
+                location.ParentId, location.Code, location.Kind, location.Role, false, false, null, null, null, 0, null, "Blocked",
+                location.Version),
+            Ct);
+        Assert.True(blocked.StatusCode == HttpStatusCode.OK, await BodyAsync(blocked));
+
+        var body = await GetJsonAsync(manager, StationLocationsUrl(warehouse));
+
+        Assert.Equal([(pack, "PACK-1", (Guid?)null)], StationItems(body));
+    }
+
+    [Fact]
+    public async Task StationLocationsOfANewWarehouseAreEmpty()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+
+        var body = await GetJsonAsync(manager, StationLocationsUrl(warehouse.Id));
+
+        Assert.Empty(body.GetProperty("items").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task StationLocationsOfAForeignWarehouseOrWithoutPermissionAreForbidden()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        using var outsider = CreateClient(factory, SubjectId, TenantId, Modules.Wms.Application.WmsPermissions.StockRead);
+
+        var foreign = await manager.GetAsync(StationLocationsUrl(Guid.NewGuid()), Ct);
+        var withoutPermission = await outsider.GetAsync(StationLocationsUrl(warehouse.Id), Ct);
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (foreign.StatusCode, withoutPermission.StatusCode));
+        // El código lo pone el handler (bodega ajena). Sin el permiso responde antes la política de la ruta, con el cuerpo vacío, como en
+        // las demás lecturas del plano.
+        Assert.Equal("authorization.denied", await CodeOfAsync(foreign));
+    }
+
+    [Fact]
+    public async Task ADocumentReaderCanReadTheStationLocations()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeStationsAsync(factory);
+        await CreatePackingBinAsync(manager, warehouse, zone, "PACK-1");
+        using var reader = CreateReader(factory);
+
+        var body = await GetJsonAsync(reader, StationLocationsUrl(warehouse));
+
+        Assert.Single(body.GetProperty("items").EnumerateArray());
+    }
+
     [Fact]
     public async Task FiveThousandLocationsAnswerFromTheSameThreeQueries()
     {
