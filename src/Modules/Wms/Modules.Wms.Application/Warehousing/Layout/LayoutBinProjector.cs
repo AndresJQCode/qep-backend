@@ -55,6 +55,11 @@ internal sealed class LayoutBinFilter
 /// </summary>
 internal static class LayoutBinProjector
 {
+    /// <summary>Qué ubicaciones se dibujan: los <c>Bin</c> y los <c>Dock</c> no virtuales. Estar en el plano pide además un elemento
+    /// propio o de un ancestro (<see cref="Project"/>).</summary>
+    internal static bool IsDrawableLeaf(LayoutLocationFact location) =>
+        !location.IsVirtual && location.Kind is LocationKind.Bin or LocationKind.Dock;
+
     public static IReadOnlyList<LayoutLeaf> Project(
         IReadOnlyList<LayoutLocationFact> locations,
         IReadOnlyDictionary<Guid, Guid> elementByLocation,
@@ -65,12 +70,10 @@ internal static class LayoutBinProjector
         ArgumentNullException.ThrowIfNull(stockByLocation);
 
         var byId = locations.ToDictionary(location => location.Id);
-        var leafKinds = new[] { LocationKind.Bin, LocationKind.Dock };
-        var isLeaf = (LayoutLocationFact location) => !location.IsVirtual && leafKinds.Contains(location.Kind);
 
         // El orden de los hermanos es por código ordinal: el mismo que verá quien genere la estantería.
         var position = locations
-            .Where(isLeaf)
+            .Where(IsDrawableLeaf)
             .GroupBy(location => location.ParentId ?? Guid.Empty)
             .SelectMany(group => group
                 .OrderBy(location => location.Code, StringComparer.Ordinal)
@@ -86,7 +89,7 @@ internal static class LayoutBinProjector
             .ToDictionary(entry => entry.Id, entry => entry.Ordinal);
 
         var leaves = new List<LayoutLeaf>();
-        foreach (var location in locations.Where(isLeaf).OrderBy(location => location.Path, StringComparer.Ordinal))
+        foreach (var location in locations.Where(IsDrawableLeaf).OrderBy(location => location.Path, StringComparer.Ordinal))
         {
             Guid? elementId = null;
             var level = 1;
