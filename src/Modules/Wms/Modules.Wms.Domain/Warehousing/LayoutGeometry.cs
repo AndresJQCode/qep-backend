@@ -16,6 +16,14 @@ public sealed record LayoutPlacedElement(Guid Id, string Name, LayoutElementKind
 /// <summary>Un punto del plano en metros desde la esquina del edificio. <c>double</c>: el giro no es exacto en <c>decimal</c>.</summary>
 public readonly record struct LayoutPoint(double X, double Z);
 
+/// <summary>La caja alineada a los ejes que encierra una huella. Sólo es un filtro barato antes de <see cref="LayoutGeometry.Overlaps"/>: dos
+/// huellas con cajas que no se tocan no se cruzan; las que sí, las decide el SAT.</summary>
+public readonly record struct LayoutBounds(double MinX, double MaxX, double MinZ, double MaxZ)
+{
+    public bool Meets(LayoutBounds other) =>
+        MinX <= other.MaxX && other.MinX <= MaxX && MinZ <= other.MaxZ && other.MinZ <= MaxZ;
+}
+
 /// <summary>
 /// La geometría pura del plano (spec 2026-12-06 §2.2): esquinas con el pivote de la esquina mínima, si un elemento cabe en el edificio y si dos
 /// huellas se cruzan (ejes separadores sobre los dos rectángulos girados, no cajas alineadas a los ejes). No lee nada: la prueban
@@ -62,6 +70,13 @@ public static class LayoutGeometry
         var x = (double)footprint.X;
         var z = (double)footprint.Z;
         return [.. turned.Select(point => new LayoutPoint(x + point.X - minX, z + point.Z - minZ))];
+    }
+
+    public static LayoutBounds BoundsOf(LayoutFootprint footprint)
+    {
+        var corners = Corners(footprint);
+        return new LayoutBounds(
+            corners.Min(corner => corner.X), corners.Max(corner => corner.X), corners.Min(corner => corner.Z), corners.Max(corner => corner.Z));
     }
 
     /// <summary>

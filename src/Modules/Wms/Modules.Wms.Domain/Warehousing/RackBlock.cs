@@ -327,18 +327,29 @@ public sealed class RackBlockPlan
         return conflicts;
     }
 
+    /// <summary>La comprobación completa contra una bodega y su plano (<c>null</c> = sin plano): primero lo que es error
+    /// (<see cref="EnsureCreatableIn"/>), después los conflictos.</summary>
+    public IReadOnlyList<RackBlockConflict> Check(Warehouse warehouse, WarehouseLayout? layout)
+    {
+        EnsureCreatableIn(warehouse);
+        return Check(
+            warehouse.Locations.Select(location => location.Code).ToHashSet(StringComparer.Ordinal),
+            layout?.Building,
+            layout?.Placed() ?? []);
+    }
+
     private IEnumerable<RackBlockConflict> FindOverlaps(List<LayoutFootprint> footprints, IReadOnlyList<LayoutPlacedElement> placed)
     {
         // El filtro por caja alineada a los ejes evita llamar al SAT en los miles de pares que están lejos; el SAT decide los que no.
-        var ownBounds = footprints.Select(footprint => BoundsOf(LayoutGeometry.Corners(footprint))).ToList();
-        var placedBounds = placed.Select(element => BoundsOf(LayoutGeometry.Corners(element.Footprint))).ToList();
+        var ownBounds = footprints.Select(LayoutGeometry.BoundsOf).ToList();
+        var placedBounds = placed.Select(element => LayoutGeometry.BoundsOf(element.Footprint)).ToList();
 
         for (var index = 0; index < Elements.Count; index++)
         {
             var rack = Elements[index];
             var crossed = Enumerable.Range(0, placed.Count).FirstOrDefault(
                 other => LayoutGeometry.Collides(LayoutElementKind.Rack, placed[other].Kind)
-                    && Meets(ownBounds[index], placedBounds[other])
+                    && ownBounds[index].Meets(placedBounds[other])
                     && LayoutGeometry.Overlaps(footprints[index], placed[other].Footprint),
                 -1);
             if (crossed >= 0)
@@ -349,7 +360,7 @@ public sealed class RackBlockPlan
             }
 
             var earlier = Enumerable.Range(0, index).FirstOrDefault(
-                other => Meets(ownBounds[index], ownBounds[other]) && LayoutGeometry.Overlaps(footprints[index], footprints[other]), -1);
+                other => ownBounds[index].Meets(ownBounds[other]) && LayoutGeometry.Overlaps(footprints[index], footprints[other]), -1);
             if (earlier >= 0)
             {
                 yield return new RackBlockConflict(
@@ -360,12 +371,6 @@ public sealed class RackBlockPlan
 
     private static LayoutFootprint Footprint(LayoutElementDraft element) =>
         new(element.X, element.Z, element.WidthM, element.DepthM, element.HeightM, element.RotationDeg);
-
-    private static (double MinX, double MaxX, double MinZ, double MaxZ) BoundsOf(IReadOnlyList<LayoutPoint> corners) =>
-        (corners.Min(corner => corner.X), corners.Max(corner => corner.X), corners.Min(corner => corner.Z), corners.Max(corner => corner.Z));
-
-    private static bool Meets((double MinX, double MaxX, double MinZ, double MaxZ) first, (double MinX, double MaxX, double MinZ, double MaxZ) second) =>
-        first.MinX <= second.MaxX && second.MinX <= first.MaxX && first.MinZ <= second.MaxZ && second.MinZ <= first.MaxZ;
 
     private static RackBlockPlan Build(RackBlockSpec spec, RackBlockCodePattern pattern, long count)
     {
