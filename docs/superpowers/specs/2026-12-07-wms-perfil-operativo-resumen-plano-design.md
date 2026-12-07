@@ -462,7 +462,13 @@ Cobertura: criterio 1 → paso 4 (las cinco pruebas + `OperatingProfile*` en ver
 pruebas; 64 en verde). La roja es `OperatingProfileFactsReaderTests.TheReaderReadsTheMigratedSchema`, que no toca el código de esta rama:
 compara un instante de .NET (100 ns) con el que devuelve PostgreSQL (microsegundos).
 
-**No probado:** el gate (`test-feature.ps1`), la suite completa y la pantalla del asistente contra este contrato.
+Después, el gate (`test-feature.ps1`) quedó en verde: arquitectura 390, unitarias de Wms 2.197 e integración del resumen 5.
+
+**No probado:** la suite completa y la pantalla del asistente contra este contrato.
 
 Sin desviaciones de §2. De lo que §8 dejaba a criterio, `elementByLocation` quedó en `LayoutBinProjector.ElementByLocation`, que ahora usan
 también las rutas (`LayoutRouteIndex`).
+
+Desviaciones en las pruebas de §6: la prueba de `changedSinceActive` cambia el plano por la API antes de guardar la activa, porque
+`ArrangePlanAsync` sella `updated_at` con el reloj de la base y sin ese cambio mezclaría dos relojes; `EveryPendingKeyHasTextAndDetail`
+quedó en `EveryPendingKeyHasItsTextAndDetail` y `NoPendingKeyIsLeftWithoutText`.
