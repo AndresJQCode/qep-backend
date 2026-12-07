@@ -724,6 +724,14 @@ internal sealed partial class WmsUnitOfWork(
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The shift schedule was created by another request.", exception);
         }
+        // Spec 2026-12-06 §2.7: el plano de una bodega lo crea quien tiene el candado warehouse-layout:{id}; si dos lo crearan a la vez sin él (las
+        // dos leyeron «sin plano», versión 0), la perdedora es el mismo 412 de una versión vieja. El índice único de la ubicación sólo llega
+        // si algo escribió por fuera del candado: lo mismo, es «recarga».
+        catch (DbUpdateException exception) when (UniqueViolation.Is(
+            exception, WarehouseLayoutModel.LayoutPrimaryKey, WarehouseLayoutModel.ElementLocationIndex))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "The warehouse layout was changed by another request.", exception);
+        }
         catch (DbUpdateException exception) when (UniqueViolation.Is(exception, WmsDbContext.AssignmentModePrimaryKey))
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The assignment mode was written by another request.", exception);

@@ -29,26 +29,8 @@ internal sealed class WarehouseLayoutReadStore(WmsDbContext dbContext) : IWareho
             return new LayoutDto(0, null, []);
         }
 
-        // Por nombre y luego por id: el orden es estable entre lecturas, que es lo que el visor compara al repintar.
-        var elements = layout.Elements
-            .OrderBy(element => element.Name, StringComparer.Ordinal)
-            .ThenBy(element => element.Id)
-            .Select(element => new LayoutElementDto(
-                element.Id,
-                element.Kind.ToString(),
-                element.LocationId,
-                element.Name,
-                element.XM,
-                element.ZM,
-                element.WidthM,
-                element.DepthM,
-                element.HeightM,
-                element.RotationDeg,
-                element.Levels,
-                element.Positions))
-            .ToList();
-
-        return new LayoutDto(layout.Version, new LayoutBuildingDto(layout.WidthM, layout.LengthM, layout.HeightM), elements);
+        // El mismo mapeo que devuelven las escrituras del plano: lo que un PUT responde es lo que este GET leería después.
+        return LayoutDtoMapper.ToDto(layout);
     }
 
     public async Task<IReadOnlyList<LayoutLocationFact>> ListLocationsAsync(

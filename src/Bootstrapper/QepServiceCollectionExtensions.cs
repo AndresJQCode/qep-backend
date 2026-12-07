@@ -1504,6 +1504,19 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetLayoutBinQuery, Modules.Wms.Application.LayoutBinDetailDto>,
             Modules.Wms.Application.GetLayoutBinHandler>();
+        // Spec 2026-12-06 (plano de la bodega, rebanada 2). Los validadores entran con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReplaceWarehouseLayoutCommand, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.ReplaceWarehouseLayoutHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.PreviewRackBlockQuery, Modules.Wms.Application.RackBlockPreviewDto>,
+            Modules.Wms.Application.PreviewRackBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.GenerateRackBlockCommand, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.GenerateRackBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteLayoutElementCommand, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.DeleteLayoutElementHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();
