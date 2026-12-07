@@ -65,6 +65,11 @@ internal static class SimulationRecommender
                 "MeetCutoffs" => ordered.ThenBy(run => -(run.CutoffCompliancePct ?? 0m)),
                 "ShortenTravel" => ordered.ThenBy(run => run.DistanceM),
                 "BalanceWorkload" => ordered.ThenBy(Spread),
+                "ShortenPickingTime" => ordered.ThenBy(run => run.PickingMinutes + run.SortingMinutes),
+                "MoreLinesPerHour" => ordered.ThenBy(run => -(run.LinesPerHour ?? 0m)),
+                "ShortenSortingTime" => ordered.ThenBy(run => run.SortingMinutes),
+                // La congestión se mide como la maqueta: cuántos viajes se meten a los pasillos.
+                "ReduceAisleCongestion" => ordered.ThenBy(run => run.OperatorLoad.Sum(item => item.Trips)),
                 _ => ordered,
             };
         }
