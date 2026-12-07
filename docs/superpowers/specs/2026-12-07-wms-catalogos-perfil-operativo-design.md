@@ -107,6 +107,12 @@ Todo en el módulo `Wms`, sin capa ni patrón nuevo, sin migración y sin tocar 
   - `DiagnosisRules` evalúa siempre la cobertura de zonas (`no_operator_for_zone`, `Blocking`, paso 6). Una versión guardada que antes se
     activaba sin la regla puede responder 422 `wms.operating_profile.has_blocking_findings` al activarla (la regla de `wms.md` ya avisa que
     una regla `Blocking` cambia qué se puede activar).
+  - **Un perfil sin ningún operario que recoja no se activa si las ubicaciones de picking están dentro de una zona** (422
+    `has_blocking_findings`, un `no_operator_for_zone` `Blocking` por zona). Es lo que hace la maqueta: `_diag()` (líneas 863-864) bloquea
+    por turno, sin mirar ninguna regla, cuando `_pickers()` no encuentra a nadie que recoja en la zona de picking, y un perfil sin operarios
+    da cero en cada turno. Si las ubicaciones de picking no tienen zona, sigue siendo el `Warning` de hoy (el backend no tiene una zona que
+    nombrar). Verificado al retomar el plan (2026-12-07): D-3 se mantiene; lo que faltaba eran las pruebas de integración que activan un
+    perfil sin operario en una bodega con zona (paso 10).
 - **D-4. Dos reglas nuevas heredan el cálculo que ya existía**, porque el significado del cálculo es el de la regla nueva:
   - `NoMixCutoffs` («Pedidos de cortes de despacho distintos» no se combinan) es lo que el simulador ya hacía con `NoGroupPastCutoff`
     (`sameCutoff`: un grupo sólo junta pedidos del mismo corte). Cambia la clave que lee, no el cálculo.
@@ -352,6 +358,12 @@ Pruebas (`tests/Modules/Wms/`):
 | `Modules.Wms.IntegrationTests/OperatingProfileApiTests.Save.cs` | Claves vigentes y lectura de una versión vieja (paso 8). |
 | `Modules.Wms.IntegrationTests/OperatingProfileDiagnosisApiTests.cs` | `ZoneRule` desaparece: la cobertura es fija (paso 8). |
 | `Modules.Wms.IntegrationTests/OperatingProfileSimulationApiTests.cs` | `rulesNotSimulated` con claves vigentes (paso 8). |
+| `Modules.Wms.IntegrationTests/OperatingProfileTestSupport.cs` | Helper `Picker(Guid memberId)`: un operario que recoge, sin turno, sin zonas (son todas) y sin tipos de equipo (paso 10). |
+| `Modules.Wms.IntegrationTests/OperatingProfileApiTests.Save.cs` | `TheActiveVersionReturnsItsProfileAsSaved` usa `Picker(member)` en vez del objeto en línea (paso 10). |
+| `Modules.Wms.IntegrationTests/OperatingProfileApiTests.Activate.cs` | `ActivatingCreatesOrChangesNoTask` y `ReactivatingTheActiveVersionSkipsTheDiagnosis` activan con un operario que recoge (paso 10). |
+| `Modules.Wms.IntegrationTests/WmsLedgerSeeding.cs` | `LedgerSetup` suma `Guid MemberId` al final: la membresía que `ArrangeAsync` ya siembra (paso 10). |
+| `Modules.Wms.IntegrationTests/RelocationTestSupport.cs` | `ActivateProfileAsync(QepApiFactory factory, Site site)` activa con `Picker(site.Setup.MemberId)` (paso 10). |
+| `Modules.Wms.IntegrationTests/RelocationProposalApiTests.cs`, `RelocationProposalApiTests.Approve.cs`, `RelocationProposalApiTests.AiAssisted.cs`, `IntelligenceAiApiTests.cs`, `IntelligenceSummaryApiTests.cs` | Sólo la llamada: `ActivateProfileAsync(factory, site)` en vez de `(factory, site.Warehouse)` (17 llamadas; paso 10). |
 
 Quedan como están, a propósito (son datos guardados, no pasan por el validador, y prueban que una versión vieja se lee):
 `WmsDbContextMappingTests.cs`, `OperatingProfileVersionTests.cs`, `RelocationSnapshotLoaderTests.cs`, `IntelligenceAiWorld.cs`,
@@ -594,8 +606,8 @@ Primero (RED por valores; correr filtrado por nombre):
   `WmsUserReferenceProbeTests`, una versión activa con `Allocation "Fefo"`, `SplitPolicy "KeepUrgentWhole"`, `Rules
   ["NoFragileUnderHeavy", "NoFragileWithBulky"]`, `Sorting` con `IdMethod "PutToLight"` y `Checks ["WeighOrder"]`, y los 7 objetivos
   viejos; el `GET` responde 200 con `active.profile` según D-5 (`["NoFragileWithBulky"]`, `"Fifo"`, `"SplitAny"`, `"PrintedLabel"`,
-  `[]`, los 7 objetivos de `ToDtoCompletesOldGoalsWithTheCurrentOnes`); y guardar ese `active.profile` tal cual responde 200 (el
-  borrador que precarga la pantalla es válido).
+  `[]`, los 7 objetivos de `ToDtoCompletesOldGoalsWithTheCurrentOnes`); y guardar ese `active.profile` tal cual responde 201 (el
+  borrador que precarga la pantalla es válido; guardar crea una versión, así que es 201, no 200 como decía este paso).
 - `MissingOrExtraGoalsAre422GoalsIncomplete`: `[.. seven, "MeetCutoffs"]` sigue sirviendo; agregar el caso de los 7 viejos → 422
   `goals_incomplete`.
 - `OperatingProfileDiagnosisApiTests`: quitar `ZoneRule`; las pruebas que la usaban pasan igual sin regla (la cobertura es fija).
@@ -608,8 +620,85 @@ GREEN: ningún cambio de producción nuevo; si una prueba queda roja, la causa e
 
 **Paso 9. Documentación.** Los tres cambios de la tabla «Documentación» de §5, en un commit `docs:`. Sin `docs/estado.md`.
 
+**Paso 10. Las pruebas que activan un perfil lo hacen con un operario que recoge (D-3).**
+
+Agregado al retomar el plan: con D-3, activar `ValidProfile()` (sin operarios) en una bodega cuyos bins están dentro de la zona `A` da
+422 `has_blocking_findings` (`no_operator_for_zone` `Blocking`). Afecta a toda prueba que activa en una bodega sembrada con
+`WmsLedgerSeeding.ArrangeAsync` (crea la zona `A` y el bin `A-01-02`), `RelocationTestSupport.ArrangeSiteAsync` (zona `A`, pasillos y
+bins de picking) o `ArrangeBatchAsync` de `OperatingProfileApiTests.Activate.cs` (zona `A` y el bin `A-01`). Las demás pruebas que
+activan (`OperatingProfileApiTests*` con `CreateWarehouseAsync` y sin bins) no tienen ubicaciones de picking y no cambian. Inventario
+verificado con `grep` de `activate: true`, `ActivateAsync(`, `ActivateRequest(` y `ActivateProfileAsync` en `tests/Modules/Wms`, y de
+`operating-profile` en el resto de `tests/` (sin usos fuera de WMS).
+
+RED (ya observado por el implementador del bloque 3; se captura literal, filtrado por nombre, antes de tocar nada):
+
+- `OperatingProfileApiTests.ActivatingCreatesOrChangesNoTask` y `OperatingProfileApiTests.ReactivatingTheActiveVersionSkipsTheDiagnosis`:
+  422 `has_blocking_findings` en el guardado con `activate: true`.
+- `IntelligenceSummaryApiTests.MetricsMatchTheSeededWarehouse`: 422 en `ActivateProfileAsync`.
+
+GREEN (sólo pruebas; ningún cambio de producción):
+
+```csharp
+// OperatingProfileTestSupport
+/// <summary>Un operario que recoge, sin turno, sin zonas elegidas (son todas) y sin tipos de equipo: el mínimo para que activar no
+/// bloquee por <c>no_operator_for_zone</c> (D-3).</summary>
+public static object Picker(Guid memberId) =>
+    new { memberId, picks = true, shiftId = (Guid?)null, zoneLocationIds = Array.Empty<Guid>(), equipmentTypeIds = Array.Empty<Guid>() };
+
+// WmsLedgerSeeding: LedgerSetup(…, Guid VariantId, Guid MemberId); ArrangeAsync guarda lo que devuelve SeedCallerMembershipAsync.
+
+// RelocationTestSupport
+public static async Task ActivateProfileAsync(QepApiFactory factory, Site site)
+{
+    using var intelligence = OperatingProfileTestSupport.CreateIntelligence(factory);
+    await OperatingProfileTestSupport.SaveAsync(
+        intelligence,
+        site.Warehouse,
+        OperatingProfileTestSupport.ValidProfile(profile => profile["operators"] = new[] { OperatingProfileTestSupport.Picker(site.Setup.MemberId) }),
+        activate: true);
+}
+```
+
+- Las 17 llamadas a `ActivateProfileAsync(factory, site.Warehouse)` pasan a `ActivateProfileAsync(factory, site)` (tabla de §5).
+- `ActivatingCreatesOrChangesNoTask`: los dos `SaveAsync` llevan `ValidProfile(profile => profile["operators"] = new[] { Picker(s.MemberId) })`
+  (la versión 2 también se activa). Sus afirmaciones no cambian.
+- `ReactivatingTheActiveVersionSkipsTheDiagnosis`: `var member = await SeedCallerMembershipAsync(factory);` y cada `BatchProfile(zone, cart)`
+  se guarda con `profile["operators"] = new[] { Picker(member) }` asignado sobre el diccionario que devuelve (no cambia la firma de
+  `BatchProfile`: un parámetro opcional `Guid?` antes de `params Guid[]` tomaría el `cart`). El `Blocking` sigue siendo
+  `["no_equipment_for_mode"]`. El `Warning` pasa de `["locations_off_route", "no_operator_for_zone"]` a `["locations_off_route"]`: con
+  D-3 ese aviso ya no puede salir en una bodega con zona (sin operario es `Blocking` y la versión 1 ni se activaría), así que la
+  afirmación cambia porque cambió el escenario, no para que pase. El comentario «la lista viaja entera» se conserva: la lista sigue
+  trayendo el `Warning` de `locations_off_route`.
+- `TheActiveVersionReturnsItsProfileAsSaved`: el operario en línea pasa a `Picker(member)`.
+
+Mientras se itera: las tres pruebas del RED filtradas por nombre. Al cerrar el bloque, una vez cada clase, en fila (no dos corridas de
+integración a la vez): `OperatingProfileApiTests`, `IntelligenceSummaryApiTests`, `IntelligenceAiApiTests` y `RelocationProposalApiTests`
+(sus tres archivos parciales). El gate en `-DryRun` sólo filtra `OperatingProfile*`; quien cierra la rama corre aparte las clases de
+`Relocation*` e `Intelligence*` si el gate no las incluye. Commit `test:`.
+
 Cobertura de criterios: 1 → pasos 1, 2, 8; 2 → pasos 1, 2, 8; 3 → pasos 1, 8; 4 → pasos 1, 8; 5 → pasos 1, 8; 6 → pasos 1, 8; 7 →
-pasos 3, 4, 8 (y 5 a 7 para que ningún cálculo pierda una restricción).
+pasos 3, 4, 8 (y 5 a 7 para que ningún cálculo pierda una restricción; 10 para que las pruebas que activan respeten D-3).
+
+### Desviaciones aceptadas (registradas al retomar el plan, 2026-12-07)
+
+Las reportó el implementador del bloque 3; se aceptan y van al comentario de cierre de la tarjeta:
+
+1. **RED del paso 4 restaurando por un momento el catálogo anterior.** El paso 1 ya había cambiado el catálogo, así que las pruebas del
+   validador pasaban de entrada; el RED se demostró volviendo un momento al catálogo viejo. Válido: prueba que la prueba distingue.
+2. **`OperatorsOnlyInTheirZones` se conservó como constante hasta el paso 7**, para que `src` compilara entre bloques. Se borra en el
+   paso 7 (verificado: ya no está en `src`).
+3. **La versión vieja del paso 8 se siembra con objetivos vigentes** (el dominio no deja nacer otra cosa) y los objetivos viejos se
+   escriben con un `UPDATE` del `jsonb` **sólo en la prueba** (no es una migración). Guardar el perfil leído responde 201, no 200: el
+   paso 8 quedó corregido.
+4. **`TheActiveVersionReturnsItsProfileAsSaved` suma un operario que recoge**: la prueba activa en una bodega con zona y, por D-3, sin
+   operario sería 422. Cambió el escenario, no la afirmación.
+5. **El equipo de la simulación de integración se crea sin restricciones**: con D-3 las restricciones del equipo se aplican siempre, y
+   el escenario de esa prueba no las necesita. Cambió el escenario, no la afirmación.
+6. **`OperatingProfileApiTests.ReactivatingTheActiveVersionSkipsTheDiagnosis` cambia su `Warning`** (paso 10, con su motivo).
+
+Fuera de la rama: `OperatingProfileFactsReaderTests.TheReaderReadsTheMigratedSchema` salió roja por precisión de fechas (`…6034137`
+frente a `…6034130`: Postgres guarda microsegundos y .NET compara ticks). La rama no toca el lector de datos ni `Infrastructure`;
+quien cierra la rama lo demuestra corriéndola aparte sobre `develop`, y si falla allá va a una tarjeta propia. El implementador no la toca.
 
 ## 7. Atajos prohibidos
 
