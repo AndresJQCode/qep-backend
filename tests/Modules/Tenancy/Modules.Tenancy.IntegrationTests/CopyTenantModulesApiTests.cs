@@ -28,14 +28,14 @@ public sealed class CopyTenantModulesApiTests
         var (source, _) = await RegisterAsync(factory);
         var (target, targetOwner) = await RegisterAsync(factory);
         using var client = OperatorClient(factory);
-        await ChangeModulesAsync(client, source, "active", "contract", "pos", "wms");
+        await ChangeModulesAsync(client, source, "active", "contract", "wms");
         await ChangeModulesAsync(client, target, "inactive", "cancellation", "reporting");
-        await ChangeModulesAsync(client, target, "active", "contract", "messaging");
+        await ChangeModulesAsync(client, target, "active", "contract", "pos");
         using var member = StubClient(
-            factory, targetOwner, target, "reporting.all_advisors.read", "messaging.conversation.read", "advisorship.read");
+            factory, targetOwner, target, "reporting.all_advisors.read", "pos.sale.read", "advisorship.read");
         var before = await EffectivePermissionsAsync(member, target);
         Assert.DoesNotContain("reporting.all_advisors.read", before);
-        Assert.Contains("messaging.conversation.read", before);
+        Assert.Contains("pos.sale.read", before);
 
         var preview = await GetJsonAsync(client, Url($"tenants/{target}/modules/copy-preview?sourceTenantId={source}"));
 
@@ -44,8 +44,8 @@ public sealed class CopyTenantModulesApiTests
             preview.EnumerateObject().Select(property => property.Name));
         Assert.Equal(source, preview.GetProperty("sourceTenantId").GetGuid());
         Assert.Equal("Modules Test Org", preview.GetProperty("sourceDisplayName").GetString());
-        Assert.Equal(["reporting", "pos", "wms"], Strings(preview.GetProperty("toActivate")));
-        Assert.Equal(["messaging"], Strings(preview.GetProperty("toDeactivate")));
+        Assert.Equal(["reporting", "wms"], Strings(preview.GetProperty("toActivate")));
+        Assert.Equal(["pos"], Strings(preview.GetProperty("toDeactivate")));
         Assert.Equal(
             ["catalog", "customers", "companies", "quotations", "orders", "shopify"],
             Strings(preview.GetProperty("unchanged")));
@@ -64,9 +64,8 @@ public sealed class CopyTenantModulesApiTests
             module => module.GetProperty("key").GetString()!,
             module => (Status: module.GetProperty("status").GetString(), Source: module.GetProperty("source").GetString()));
         Assert.Equal(("active", "signup"), modules["reporting"]);
-        Assert.Equal(("active", "operator"), modules["pos"]);
         Assert.Equal(("active", "operator"), modules["wms"]);
-        Assert.Equal("inactive", modules["messaging"].Status);   // el origen no lo tiene: se apaga
+        Assert.Equal("inactive", modules["pos"].Status);   // el origen no lo tiene: se apaga
 
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -78,8 +77,7 @@ public sealed class CopyTenantModulesApiTests
             Assert.Single(batch.Select(change => change.BatchId).Distinct());
             Assert.Equal(
                 [
-                    ("messaging", "inactive", ChangeReason.Cancellation),
-                    ("pos", "active", ChangeReason.Courtesy),
+                    ("pos", "inactive", ChangeReason.Cancellation),
                     ("reporting", "active", ChangeReason.Courtesy),
                     ("wms", "active", ChangeReason.Courtesy),
                 ],
@@ -90,7 +88,7 @@ public sealed class CopyTenantModulesApiTests
                 .SingleAsync(TestContext.Current.CancellationToken);
             Assert.Contains("reporting:inactive->active", audited, StringComparison.Ordinal);
             Assert.Contains("wms:none->active", audited, StringComparison.Ordinal);
-            Assert.Contains("messaging:active->inactive", audited, StringComparison.Ordinal);
+            Assert.Contains("pos:active->inactive", audited, StringComparison.Ordinal);
             Assert.Contains("activationReason:courtesy", audited, StringComparison.Ordinal);
             Assert.Contains("deactivationReason:cancellation", audited, StringComparison.Ordinal);
             Assert.Contains($"source:{source}", audited, StringComparison.Ordinal);
@@ -99,14 +97,14 @@ public sealed class CopyTenantModulesApiTests
         var history = await GetJsonAsync(client, Url($"tenants/{target}/history"));
         var newest = history.GetProperty("items")[0];
         Assert.Equal("module", newest.GetProperty("kind").GetString());
-        Assert.Equal(4, newest.GetProperty("changes").GetArrayLength());
+        Assert.Equal(3, newest.GetProperty("changes").GetArrayLength());
 
         // El origen no cambia: sigue con su único lote.
         Assert.Equal(1, (await GetJsonAsync(client, Url($"tenants/{source}/history"))).GetProperty("total").GetInt32());
         // Los permisos reflejan los módulos nuevos y apagados, y las plantillas de rol de bodega quedan sembradas.
         var after = await EffectivePermissionsAsync(member, target);
         Assert.Contains("reporting.all_advisors.read", after);
-        Assert.DoesNotContain("messaging.conversation.read", after);
+        Assert.DoesNotContain("pos.sale.read", after);
         var roles = await GetJsonAsync(member, $"/api/v1/tenants/{target}/authorization/roles");
         Assert.Contains("warehouse_supervisor", roles.EnumerateArray().Select(role => role.GetProperty("role").GetString()));
 
