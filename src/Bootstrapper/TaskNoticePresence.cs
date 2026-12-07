@@ -9,4 +9,7 @@ internal sealed class TaskNoticePresence(IAppMemberPresence presence) : ITaskNot
 {
     public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
         presence.IsConnectedAsync(tenantId, memberId, cancellationToken);
+
+    public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        presence.IsActiveAsync(tenantId, memberId, cancellationToken);
 }

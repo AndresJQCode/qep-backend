@@ -186,6 +186,25 @@ public sealed class ConversationPushTests
         Assert.Equal(("Sent", 1), (done.Status, done.Attempts));
     }
 
+    // Spec 2026-12-07 A16: a tab forgotten in the background keeps the member «connected» but not «active», and must not stop the push.
+    [Fact]
+    public async Task AConnectedButInactiveMemberGetsThePush()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        rig.Presence.Active = false;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        var now = DateTimeOffset.UtcNow;
+        await rig.InsertDeliveryAsync(member, Guid.CreateVersion7(), now);
+
+        await rig.RunAsync(now);
+
+        Assert.Single(rig.Sender.Sent);
+        var done = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Sent", null), (done.Status, done.SkipReason));
+    }
+
     [Fact]
     public async Task AMemberStillConnectedAtTheSecondLookIsSkippedForGood()
     {
@@ -588,6 +607,12 @@ public sealed class ConversationPushTests
         public bool Connected { get; set; }
 
         public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) => Task.FromResult(Connected);
+
+        // Spec 2026-12-07 §2.6: «active» defaults to «connected», so the tests that never say otherwise keep their meaning.
+        public bool? Active { get; set; }
+
+        public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(Active ?? Connected);
     }
 
     private sealed class ThrowingNames : IInAppNotificationNames

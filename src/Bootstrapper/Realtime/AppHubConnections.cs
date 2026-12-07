@@ -115,6 +115,50 @@ internal sealed class AppHubConnections
         return false;
     }
 
+    /// <summary>Spec 2026-12-07 §2.1: whether the member has at least one connection on this pod that is not hidden. A connection is born
+    /// not hidden, so one whose client never reports its visibility (Android, an old web) counts as active while it exists.</summary>
+    public bool HasActiveMember(Guid tenantId, Guid memberId)
+    {
+        foreach (var entry in _connections.Values)
+        {
+            if (entry.TenantId == tenantId && entry.MemberId == memberId && !entry.Hidden)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <returns><c>false</c> when the connection is unknown or already in that state: there is nothing to write.</returns>
+    public bool TrySetHidden(string connectionId, bool hidden)
+    {
+        if (!_connections.TryGetValue(connectionId, out var entry))
+        {
+            return false;
+        }
+
+        lock (entry.Topics)
+        {
+            if (entry.Hidden == hidden)
+            {
+                return false;
+            }
+
+            entry.Hidden = hidden;
+            return true;
+        }
+    }
+
+    /// <summary>The connections that are not hidden, by tenant: what the shared presence heartbeat renews in the active keys.</summary>
+    public IReadOnlyDictionary<Guid, IReadOnlyList<(Guid MemberId, string ConnectionId)>> ActiveSnapshot() =>
+        _connections
+            .Where(pair => !pair.Value.Hidden)
+            .GroupBy(pair => pair.Value.TenantId)
+            .ToDictionary(
+                group => group.Key,
+                group => (IReadOnlyList<(Guid MemberId, string ConnectionId)>)group.Select(pair => (pair.Value.MemberId, pair.Key)).ToList());
+
     /// <summary>The distinct members connected to this pod, by tenant: what the shared presence heartbeat rewrites.</summary>
     public IReadOnlyDictionary<Guid, IReadOnlyList<Guid>> Snapshot() =>
         _connections.Values
@@ -125,6 +169,9 @@ internal sealed class AppHubConnections
 
     private sealed record Entry(Guid TenantId, Guid MemberId)
     {
+        /// <summary>Written under <c>lock (Topics)</c>; read without it, so it is volatile.</summary>
+        public volatile bool Hidden;
+
         public HashSet<string> Topics { get; } = new(StringComparer.Ordinal);
     }
 }
