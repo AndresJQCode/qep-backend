@@ -9,12 +9,9 @@ namespace Modules.Wms.Application;
 internal static class OperatingProfileResources
 {
     // Claves de OperatingProfileCatalog.Rules que el cálculo mira.
-    public const string RespectEquipmentCapacity = "RespectEquipmentCapacity";
-    public const string RespectEquipmentRestrictions = "RespectEquipmentRestrictions";
-    public const string OperatorsOnlyInTheirZones = "OperatorsOnlyInTheirZones";
-    public const string OperatorsOnlyWithTheirEquipment = "OperatorsOnlyWithTheirEquipment";
-    public const string UrgentNeverWaitsForGroup = "UrgentNeverWaitsForGroup";
-    public const string NoGroupPastCutoff = "NoGroupPastCutoff";
+    public const string UrgentOrdersFirst = "UrgentOrdersFirst";
+    public const string NoMixCutoffs = "NoMixCutoffs";
+    public const string ReleaseOnMaxWait = "ReleaseOnMaxWait";
 
     /// <summary>Los equipos del perfil que existen en la bodega y están activos.</summary>
     public static IReadOnlyList<Equipment> UsableEquipment(OperatingProfileSettings profile, IEnumerable<Equipment> equipment) =>

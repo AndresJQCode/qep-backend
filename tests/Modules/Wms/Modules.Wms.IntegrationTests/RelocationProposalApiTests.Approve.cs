@@ -27,7 +27,7 @@ public sealed partial class RelocationProposalApiTests
         PostgreSqlContainer database, QepApiFactory factory)
     {
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         var client = CreatePlanner(factory);
         var id = (await CalculateAsync(client, site.Warehouse)).GetProperty("id").GetGuid();
         return (site, client, id);
@@ -92,7 +92,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory, fastByLot: true);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         // Una Move manual sobre el producto lento deja su movimiento inválido.
         await CreateAsync(site.Setup.Manager, Body(site.Setup, [Line(site.Slow, site.Far3A, site.Far2A, 1)]));
         using var client = CreatePlanner(factory);
@@ -201,7 +201,7 @@ public sealed partial class RelocationProposalApiTests
         using var __ = factory;
         var (site, client, id) = await ArrangeDraftAsync(database, factory);
         using var _c = client;
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
 
         await AssertStaleWithoutTasksAsync(database, client, site.Warehouse, id, 0);
     }
@@ -214,7 +214,7 @@ public sealed partial class RelocationProposalApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         // Una Move manual sobre cada origen deja todos los movimientos inválidos.
         await CreateAsync(
             site.Setup.Manager,

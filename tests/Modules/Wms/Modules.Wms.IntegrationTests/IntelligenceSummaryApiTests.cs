@@ -79,7 +79,7 @@ public sealed class IntelligenceSummaryApiTests
         await using var _ = database;
         using var __ = factory;
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         using var client = CreatePlanner(factory);
 
         var summary = await ReadSummaryAsync(client, site.Warehouse);

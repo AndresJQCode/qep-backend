@@ -228,10 +228,14 @@ internal static class RelocationTestSupport
             ("at", occurredAt));
 
     /// <summary>Guarda y activa una versión del perfil operativo por la API.</summary>
-    public static async Task ActivateProfileAsync(QepApiFactory factory, Guid warehouseId)
+    public static async Task ActivateProfileAsync(QepApiFactory factory, Site site)
     {
         using var intelligence = OperatingProfileTestSupport.CreateIntelligence(factory);
-        await OperatingProfileTestSupport.SaveAsync(intelligence, warehouseId, activate: true);
+        await OperatingProfileTestSupport.SaveAsync(
+            intelligence,
+            site.Warehouse,
+            OperatingProfileTestSupport.ValidProfile(profile => profile["operators"] = new[] { OperatingProfileTestSupport.Picker(site.Setup.MemberId) }),
+            activate: true);
     }
 
     /// <summary>Lo que ninguna lectura ni cálculo puede cambiar: tareas, movimientos y saldos.</summary>

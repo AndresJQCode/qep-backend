@@ -66,6 +66,11 @@ internal sealed record DayRun(
 /// </summary>
 internal static class WarehouseSimulator
 {
+    // Las cuatro restricciones fijas: no son reglas del catálogo, así que viajan como código y no se prenden ni se apagan.
+    public const string EquipmentCapacity = "equipment_capacity";
+    public const string EquipmentRestrictions = "equipment_restrictions";
+    public const string OperatorZones = "operator_zones";
+    public const string OperatorEquipment = "operator_equipment";
     public const string MaxOrdersPerGroup = "max_orders_per_group";
     public const string SortingPositions = "sorting_positions";
     public const string EquipmentCompartments = "equipment_compartments";
@@ -74,7 +79,10 @@ internal static class WarehouseSimulator
 
     private static readonly string[] ReasonOrder =
     [
-        .. OperatingProfileCatalog.Rules.Select(rule => rule.Key),
+        EquipmentCapacity,
+        EquipmentRestrictions,
+        OperatorZones,
+        OperatorEquipment,
         MaxOrdersPerGroup,
         SortingPositions,
         EquipmentCompartments,
@@ -82,24 +90,32 @@ internal static class WarehouseSimulator
         NoEquipmentForMode,
     ];
 
-    private static readonly string[] NotSimulated = ["NoFragileUnderHeavy", "NoFragileWithBulky", "SpecialHandlingByQualifiedStaff"];
+    // Las reglas del catálogo que el cálculo aplica; las demás prendidas salen en RulesNotSimulated. ReleaseOnMaxWait se cumple
+    // siempre: M-10 limita cada grupo a la espera máxima con o sin la regla.
+    private static readonly string[] Simulated =
+    [
+        OperatingProfileResources.UrgentOrdersFirst,
+        OperatingProfileResources.NoMixCutoffs,
+        OperatingProfileResources.ReleaseOnMaxWait,
+    ];
 
     /// <summary>Un pedido por viaje no tiene tamaño de grupo (DV-9).</summary>
     public static IReadOnlyList<int> GroupSizes(PickingMode mode, IReadOnlyList<int>? requested) =>
         mode == PickingMode.SingleOrder ? [1] : [.. (requested ?? []).Distinct().Order()];
 
-    /// <summary>Las reglas activas que la simulación no mira (M-12): tratan de cómo se apila o de quién está habilitado.</summary>
+    /// <summary>Las reglas activas que la simulación no mira (M-12), en el orden del catálogo.</summary>
     public static IReadOnlyList<string> RulesNotSimulated(OperatingProfileSettings profile) =>
-        [.. NotSimulated.Where(profile.Rules.Contains)];
+        [.. OperatingProfileCatalog.Rules.Select(rule => rule.Key).Where(key => profile.Rules.Contains(key) && !Simulated.Contains(key))];
 
-    /// <summary>Los motivos de descarte sin repetir y en un orden fijo: las reglas del catálogo y después los demás.</summary>
+    /// <summary>Los motivos de descarte sin repetir y en un orden fijo: las restricciones fijas y después los demás.</summary>
     public static IReadOnlyList<string> OrderReasons(IEnumerable<string> reasons)
     {
         var present = reasons.ToHashSet(StringComparer.Ordinal);
         return [.. ReasonOrder.Where(present.Contains)];
     }
 
-    /// <summary>La operación de hoy con los mismos pedidos: uno por viaje, por <c>Path</c>, a pie y sin aplicar reglas.</summary>
+    /// <summary>La operación de hoy con los mismos pedidos: uno por viaje, por <c>Path</c>, a pie y sin aplicar reglas ni
+    /// restricciones.</summary>
     public static DayRun Baseline(SimulationSetup setup, SimulationDay day)
     {
         ArgumentNullException.ThrowIfNull(setup);
@@ -110,7 +126,7 @@ internal static class WarehouseSimulator
             Mode = PickingMode.SingleOrder,
             Assignment = SimulationAssignment.Balanced,
         };
-        return Simulate(baseline, day, 1, PickRouteKind.Path);
+        return Simulate(baseline, day, 1, PickRouteKind.Path, enforceConstraints: false);
     }
 
     public static DayRun Run(SimulationSetup setup, SimulationDay day, int groupSize)
@@ -120,14 +136,16 @@ internal static class WarehouseSimulator
             setup,
             day,
             groupSize,
-            setup.Route == SimulationRoute.SShape ? PickRouteKind.SShape : PickRouteKind.Shortest);
+            setup.Route == SimulationRoute.SShape ? PickRouteKind.SShape : PickRouteKind.Shortest,
+            enforceConstraints: true);
     }
 
-    private static DayRun Simulate(SimulationSetup setup, SimulationDay day, int groupSize, PickRouteKind route)
+    private static DayRun Simulate(
+        SimulationSetup setup, SimulationDay day, int groupSize, PickRouteKind route, bool enforceConstraints)
     {
         ArgumentNullException.ThrowIfNull(day);
 
-        var run = new RunState(setup, day.Date, groupSize);
+        var run = new RunState(setup, day.Date, groupSize, enforceConstraints);
         var orders = Orders(setup, day);
         var candidates = OperatingProfileResources.UsableEquipment(setup.Profile, setup.Equipment)
             .Where(item => item.PickingModes.Contains(setup.Mode))
@@ -209,9 +227,9 @@ internal static class WarehouseSimulator
     /// <summary>M-10: la semilla es el pedido más antiguo sin grupo y sólo la acompañan los liberados dentro de la espera máxima.</summary>
     private static List<List<SimOrder>> Group(SimulationSetup setup, List<SimOrder> orders, int groupSize)
     {
-        var urgentAlone = setup.Profile.Rules.Contains(OperatingProfileResources.UrgentNeverWaitsForGroup);
+        var urgentAlone = setup.Profile.Rules.Contains(OperatingProfileResources.UrgentOrdersFirst);
         var sameCutoff = setup.Grouping == SimulationGrouping.Cutoff
-            || setup.Profile.Rules.Contains(OperatingProfileResources.NoGroupPastCutoff);
+            || setup.Profile.Rules.Contains(OperatingProfileResources.NoMixCutoffs);
         var wait = TimeSpan.FromMinutes(setup.Profile.MaxGroupWaitMin);
 
         var pending = orders.ToList();
@@ -321,11 +339,12 @@ internal static class WarehouseSimulator
         public int Lines { get; set; }
     }
 
-    /// <summary>El estado de una corrida: operarios, acumulados y reglas rotas. Los pedidos son propios de cada corrida.</summary>
+    /// <summary>El estado de una corrida: operarios, acumulados y restricciones rotas. Los pedidos son propios de cada corrida.</summary>
     private sealed class RunState
     {
         private readonly SimulationSetup _setup;
         private readonly int _groupSize;
+        private readonly bool _enforceConstraints;
         private readonly List<Picker> _pickers;
         private readonly List<string> _reasons = [];
         private readonly List<SimulationTrip> _trips = [];
@@ -334,10 +353,11 @@ internal static class WarehouseSimulator
         private decimal _picking;
         private decimal _sorting;
 
-        public RunState(SimulationSetup setup, DateOnly day, int groupSize)
+        public RunState(SimulationSetup setup, DateOnly day, int groupSize, bool enforceConstraints)
         {
             _setup = setup;
             _groupSize = groupSize;
+            _enforceConstraints = enforceConstraints;
             var start = ShiftScheduleCalculator.ToUtc(day, TimeOnly.MinValue, setup.Zone);
             IReadOnlyList<SimulationOperator> bag = setup.Operators.Count > 0 ? setup.Operators : [new(null, null, [], [])];
             _pickers = [.. bag.Select(who => new Picker(who, start))];
@@ -384,7 +404,7 @@ internal static class WarehouseSimulator
             }
 
             var chosen = candidates[0];
-            if (Applies(OperatingProfileResources.RespectEquipmentRestrictions))
+            if (_enforceConstraints)
             {
                 var lines = part.SelectMany(portion => portion.Lines).ToList();
                 var able = candidates.FirstOrDefault(item => item.Restrictions.All(restriction => restriction switch
@@ -397,7 +417,7 @@ internal static class WarehouseSimulator
                 }));
                 if (able is null)
                 {
-                    Break(OperatingProfileResources.RespectEquipmentRestrictions);
+                    Break(EquipmentRestrictions);
                 }
                 else
                 {
@@ -418,7 +438,7 @@ internal static class WarehouseSimulator
         {
             if (equipment is null
                 || (equipment.MaxWeightKg is null && equipment.MaxVolumeL is null)
-                || !Applies(OperatingProfileResources.RespectEquipmentCapacity))
+                || !_enforceConstraints)
             {
                 return [part];
             }
@@ -452,7 +472,7 @@ internal static class WarehouseSimulator
                     Close();
                     current.Add(portion);
                 }
-                else if (CanSplit(portion.Order))
+                else if (CanSplit())
                 {
                     var taken = new List<SimLine>();
                     foreach (var line in portion.Lines)
@@ -471,7 +491,7 @@ internal static class WarehouseSimulator
                         taken.Add(line);
                         if (!Fits([line]))
                         {
-                            Break(OperatingProfileResources.RespectEquipmentCapacity);
+                            Break(EquipmentCapacity);
                         }
                     }
 
@@ -479,7 +499,7 @@ internal static class WarehouseSimulator
                 }
                 else
                 {
-                    Break(OperatingProfileResources.RespectEquipmentCapacity);
+                    Break(EquipmentCapacity);
                     Close();
                     current.Add(portion);
                     Close();
@@ -553,16 +573,15 @@ internal static class WarehouseSimulator
 
         private static TimeSpan Minutes(decimal minutes) => TimeSpan.FromTicks((long)(minutes * TimeSpan.TicksPerMinute));
 
-        private bool Applies(string rule) => _setup.Profile.Rules.Contains(rule);
-
-        private void Break(string rule)
+        private void Break(string constraint)
         {
             _rulesBroken++;
-            _reasons.Add(rule);
+            _reasons.Add(constraint);
         }
 
-        private bool CanSplit(SimOrder order) =>
-            _setup.Profile.SplitPolicy == "SplitAny" || (_setup.Profile.SplitPolicy == "KeepUrgentWhole" && !order.Urgent);
+        // KeepWholesaleWhole se simula como SplitAny: el pedido simulado no trae su tipo (SimulationOrderFact), así que no se sabe cuál
+        // es mayorista.
+        private bool CanSplit() => _setup.Profile.SplitPolicy is "SplitAny" or "KeepWholesaleWhole";
 
         private decimal SortingMinutes(List<SimLine> lines) =>
             _setup.Mode switch
@@ -573,21 +592,19 @@ internal static class WarehouseSimulator
                 _ => 0m,
             };
 
-        /// <summary>M-11: entre los habilitados, el que se libera antes; sin ninguno se rompe la regla y va el que se libera antes.</summary>
+        /// <summary>M-11: entre los habilitados, el que se libera antes; sin ninguno se rompe la restricción y va el que se libera
+        /// antes.</summary>
         private Picker ChoosePicker(List<SimLine> lines, Equipment? equipment)
         {
             var zones = lines
                 .Select(line => _setup.Index.ZonesOf(line.Stop.LocationId))
                 .Where(chain => chain.Count > 0)
                 .ToList();
-            var byZone = Applies(OperatingProfileResources.OperatorsOnlyInTheirZones);
-            var byEquipment = Applies(OperatingProfileResources.OperatorsOnlyWithTheirEquipment);
-
             bool KnowsZones(Picker picker) =>
-                !byZone || zones.All(chain => OperatingProfileResources.CoversZone(picker.Who.ZoneLocationIds, chain));
+                !_enforceConstraints || zones.All(chain => OperatingProfileResources.CoversZone(picker.Who.ZoneLocationIds, chain));
 
             bool KnowsEquipment(Picker picker) =>
-                !byEquipment
+                !_enforceConstraints
                 || equipment is null
                 || picker.Who.EquipmentTypeIds.Count == 0
                 || picker.Who.EquipmentTypeIds.Contains(equipment.TypeId);
@@ -601,12 +618,12 @@ internal static class WarehouseSimulator
                 var onlyTogether = zoneCovered && equipmentCovered;
                 if (!zoneCovered || onlyTogether)
                 {
-                    Break(OperatingProfileResources.OperatorsOnlyInTheirZones);
+                    Break(OperatorZones);
                 }
 
                 if (!equipmentCovered || onlyTogether)
                 {
-                    Break(OperatingProfileResources.OperatorsOnlyWithTheirEquipment);
+                    Break(OperatorEquipment);
                 }
 
                 able = _pickers;

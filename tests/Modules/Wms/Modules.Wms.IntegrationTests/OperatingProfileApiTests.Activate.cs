@@ -191,8 +191,9 @@ public sealed partial class OperatingProfileApiTests
 
         const string snapshot = "SELECT coalesce(string_agg(id::text || ':' || version::text || ':' || status, ',' ORDER BY id), '') FROM wms.tasks";
         var before = await ScalarAsync<string>(database, snapshot);
-        await SaveAsync(client, s.WarehouseId, activate: true);
-        await SaveAsync(client, s.WarehouseId);
+        var body = ValidProfile(profile => profile["operators"] = new[] { Picker(s.MemberId) });
+        await SaveAsync(client, s.WarehouseId, body, activate: true);
+        await SaveAsync(client, s.WarehouseId, body);
 
         await ActivateAsync(client, s.WarehouseId, 2);
 
@@ -344,13 +345,15 @@ public sealed partial class OperatingProfileApiTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        await SeedCallerMembershipAsync(factory);
+        var member = await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
         var (zone, cart) = await ArrangeBatchAsync(manager, warehouse.Id);
-        await SaveAsync(client, warehouse.Id, BatchProfile(zone, cart), activate: true);
-        await SaveAsync(client, warehouse.Id, BatchProfile(zone, cart));
+        var profile = BatchProfile(zone, cart);
+        profile["operators"] = new[] { Picker(member) };
+        await SaveAsync(client, warehouse.Id, profile, activate: true);
+        await SaveAsync(client, warehouse.Id, profile);
         // Se borra el equipo que las dos versiones nombran: desde ahora ese perfil guardado bloquea (el id que ya no existe se ignora).
         var deleted = await manager.SendAsync(
             Equipment.Write(HttpMethod.Delete, $"{Equipment.EquipmentUrl(warehouse.Id)}/{cart}"), Ct);
@@ -359,7 +362,7 @@ public sealed partial class OperatingProfileApiTests
             await client.SendAsync(ActivateRequest(warehouse.Id, 2), Ct), HttpStatusCode.UnprocessableEntity);
         Assert.Equal(["no_equipment_for_mode"], CodesOf(blocked, "Blocking"));
         // La lista viaja entera: el bin sin plano también va, como advertencia.
-        Assert.Equal(["locations_off_route", "no_operator_for_zone"], CodesOf(blocked, "Warning"));
+        Assert.Equal(["locations_off_route"], CodesOf(blocked, "Warning"));
         var counts = await RowCountsAsync(database);
         var rows = await VersionRowsAsync(database);
 

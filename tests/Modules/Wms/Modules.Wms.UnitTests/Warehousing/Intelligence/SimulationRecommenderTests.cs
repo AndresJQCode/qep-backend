@@ -6,21 +6,22 @@ namespace Modules.Wms.UnitTests.Warehousing.Intelligence;
 public sealed class SimulationRecommenderTests
 {
     private static SimulationRunDto Run(
-        int groupSize, decimal distance = 100, decimal picking = 50, decimal? compliance = 90, decimal[]? loads = null) =>
+        int groupSize, decimal distance = 100, decimal picking = 50, decimal? compliance = 90, decimal[]? loads = null,
+        decimal sorting = 0, decimal linesPerHour = 40, int trips = 1) =>
         new(
             groupSize,
             distance,
             picking,
-            0,
-            40,
+            sorting,
+            linesPerHour,
             compliance,
-            [.. (loads ?? [50]).Select(minutes => new OperatorLoadDto(Guid.NewGuid(), "Op", 1, 1, minutes, 0))],
+            [.. (loads ?? [50]).Select(minutes => new OperatorLoadDto(Guid.NewGuid(), "Op", trips, 1, minutes, 0))],
             0,
             false,
             []);
 
     private static SimulationRunDto Discarded(int groupSize) =>
-        new(groupSize, null, null, null, null, null, [], 1, true, ["RespectEquipmentCapacity"]);
+        new(groupSize, null, null, null, null, null, [], 1, true, ["equipment_capacity"]);
 
     private static DayRun Day(
         decimal distance, decimal picking, int lines, int cutoffOrders, int met, decimal anaMinutes, decimal betoMinutes,
@@ -51,9 +52,26 @@ public sealed class SimulationRecommenderTests
             Run(8, distance: 95, compliance: 70, loads: [50, 50]),
         ];
 
-        Assert.Equal(2, SimulationRecommender.Recommend(runs, ["UrgentFirst", "MeetCutoffs", "ShortenTravel"]));
-        Assert.Equal(4, SimulationRecommender.Recommend(runs, ["PickAccuracy", "ShortenTravel", "MeetCutoffs"]));
+        Assert.Equal(2, SimulationRecommender.Recommend(runs, ["Unknown", "MeetCutoffs", "ShortenTravel"]));
+        Assert.Equal(4, SimulationRecommender.Recommend(runs, ["Unknown", "ShortenTravel", "MeetCutoffs"]));
         Assert.Equal(8, SimulationRecommender.Recommend(runs, ["BalanceWorkload", "ShortenTravel"]));
+    }
+
+    [Theory]
+    [InlineData("ShortenPickingTime", 8)]
+    [InlineData("MoreLinesPerHour", 4)]
+    [InlineData("ShortenSortingTime", 2)]
+    [InlineData("ReduceAisleCongestion", 4)]
+    public void EveryMockupGoalIsMeasurable(string goal, int expected)
+    {
+        SimulationRunDto[] runs =
+        [
+            Run(2, picking: 60, sorting: 0, linesPerHour: 30, trips: 5),
+            Run(4, picking: 40, sorting: 30, linesPerHour: 50, trips: 3),
+            Run(8, picking: 45, sorting: 5, linesPerHour: 40, trips: 4),
+        ];
+
+        Assert.Equal(expected, SimulationRecommender.Recommend(runs, [goal]));
     }
 
     [Fact]
@@ -96,14 +114,14 @@ public sealed class SimulationRecommenderTests
     {
         var run = SimulationRecommender.Combine(
         [
-            Day(100, 20, 3, 0, 0, 20, 0, rulesBroken: 2, reasons: ["OperatorsOnlyInTheirZones"]),
+            Day(100, 20, 3, 0, 0, 20, 0, rulesBroken: 2, reasons: ["operator_zones"]),
             Day(100, 20, 3, 0, 0, 20, 0),
-            Day(100, 20, 3, 0, 0, 20, 0, rulesBroken: 1, reasons: ["RespectEquipmentCapacity", "OperatorsOnlyInTheirZones"]),
+            Day(100, 20, 3, 0, 0, 20, 0, rulesBroken: 1, reasons: ["equipment_capacity", "operator_zones"]),
         ]);
 
         Assert.True(run.Discarded);
         Assert.Equal(3, run.RulesBroken);
-        Assert.Equal(["RespectEquipmentCapacity", "OperatorsOnlyInTheirZones"], run.DiscardReasons);
+        Assert.Equal(["equipment_capacity", "operator_zones"], run.DiscardReasons);
         Assert.Equal(
             (null, null, null, null, null),
             (run.DistanceM, run.PickingMinutes, run.SortingMinutes, run.LinesPerHour, run.CutoffCompliancePct));

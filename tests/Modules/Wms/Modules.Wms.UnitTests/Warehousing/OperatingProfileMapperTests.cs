@@ -17,7 +17,7 @@ public sealed class OperatingProfileMapperTests
             30,
             20,
             ["Zone", "Bin"],
-            "Fefo",
+            "Fifo",
             [],
             null,
             [],
@@ -28,12 +28,12 @@ public sealed class OperatingProfileMapperTests
     [Fact]
     public void CutoffsAreSortedAndListsKeepTheirAgreedOrder()
     {
-        var goals = new[] { "UseEquipmentCapacity", "MeetCutoffs", "UrgentFirst", "PickAccuracy", "ShortenTravel", "CompleteOrders", "BalanceWorkload" };
+        var goals = new[] { "ReduceAisleCongestion", "MeetCutoffs", "ShortenPickingTime", "MoreLinesPerHour", "ShortenTravel", "ShortenSortingTime", "BalanceWorkload" };
         var request = Request() with
         {
             CutoffTimes = ["15:30", "06:00", "10:00"],
             PickFromLocationTypes = ["Bin", "Zone", "Bin", "Rack"],
-            Rules = ["NoGroupPastCutoff", "NoFragileUnderHeavy", "NoGroupPastCutoff", "RespectEquipmentCapacity"],
+            Rules = ["ReplanOnUrgentOrder", "NoMixWholesale", "ReplanOnUrgentOrder", "StrictFefo"],
             EquipmentIds = [EquipmentB, EquipmentA],
             Operators =
             [
@@ -47,11 +47,11 @@ public sealed class OperatingProfileMapperTests
 
         Assert.Equal(["06:00", "10:00", "15:30"], settings.CutoffTimes);
         Assert.Equal(["Zone", "Rack", "Bin"], settings.PickFromLocationTypes);
-        Assert.Equal(["NoFragileUnderHeavy", "RespectEquipmentCapacity", "NoGroupPastCutoff"], settings.Rules);
+        Assert.Equal(["NoMixWholesale", "StrictFefo", "ReplanOnUrgentOrder"], settings.Rules);
         Assert.Equal([EquipmentB, EquipmentA], settings.EquipmentIds);
         Assert.Equal([MemberB, MemberA], settings.Operators.Select(item => item.MemberId));
         Assert.Equal(goals, settings.Goals);
-        Assert.Equal((30, 20, "Fefo", "SplitAny"), (settings.CutoffMarginMin, settings.MaxGroupWaitMin, settings.Allocation, settings.SplitPolicy));
+        Assert.Equal((30, 20, "Fifo", "SplitAny"), (settings.CutoffMarginMin, settings.MaxGroupWaitMin, settings.Allocation, settings.SplitPolicy));
         Assert.Null(settings.Sorting);
     }
 
@@ -90,5 +90,54 @@ public sealed class OperatingProfileMapperTests
         Assert.Empty(item.EquipmentTypeIds);
         Assert.Empty(dto.EquipmentIds);
         Assert.Empty(dto.Rules);
+        Assert.Equal(("Fifo", "SplitAny"), (dto.Allocation, dto.SplitPolicy));
+        Assert.Equal(OperatingProfileCatalog.Goals, dto.Goals);
+    }
+
+    private static readonly string[] OldGoals =
+        ["MeetCutoffs", "UrgentFirst", "PickAccuracy", "ShortenTravel", "CompleteOrders", "BalanceWorkload", "UseEquipmentCapacity"];
+
+    /// <summary>Una versión guardada antes de que el catálogo cambiara: la lectura no puede devolver lo que ya no se ofrece.</summary>
+    private static OperatingProfileSettings Saved() => OperatingProfileMapper.ToSettings(Request());
+
+    [Fact]
+    public void ToDtoDropsRetiredRulesAndChecks()
+    {
+        var saved = Saved() with
+        {
+            Rules = ["NoFragileUnderHeavy", "NoFragileWithBulky", "RespectEquipmentCapacity"],
+            Sorting = new SortingSettings(null, 10, 2, 5, "PrintedLabel", ["WeighOrder", "CountUnits", "ScanEachUnit"], 1, 2, 300),
+        };
+
+        var dto = OperatingProfileMapper.ToDto(saved);
+
+        Assert.Equal(["NoFragileWithBulky"], dto.Rules);
+        Assert.Equal(["CountUnits", "ScanEachUnit"], dto.Sorting!.Checks);
+    }
+
+    [Fact]
+    public void ToDtoCompletesOldGoalsWithTheCurrentOnes()
+    {
+        var dto = OperatingProfileMapper.ToDto(Saved() with { Goals = OldGoals });
+
+        Assert.Equal(
+            ["MeetCutoffs", "ShortenTravel", "BalanceWorkload", "ShortenPickingTime", "MoreLinesPerHour", "ShortenSortingTime", "ReduceAisleCongestion"],
+            dto.Goals);
+        Assert.Null(OperatingProfileChecks.GoalsProblem(dto.Goals));
+    }
+
+    [Fact]
+    public void ToDtoReplacesARetiredChoiceWithTheDefault()
+    {
+        var saved = Saved() with
+        {
+            Allocation = "Fefo",
+            SplitPolicy = "KeepUrgentWhole",
+            Sorting = new SortingSettings(null, 10, 2, 5, "PutToLight", [], 1, 2, 300),
+        };
+
+        var dto = OperatingProfileMapper.ToDto(saved);
+
+        Assert.Equal(("Fifo", "SplitAny", "PrintedLabel"), (dto.Allocation, dto.SplitPolicy, dto.Sorting!.IdMethod));
     }
 }

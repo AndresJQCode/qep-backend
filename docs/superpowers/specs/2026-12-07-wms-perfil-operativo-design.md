@@ -503,6 +503,8 @@ La comprobación corre **antes** del candado: no lee nada que el candado proteja
 
 ## 6. Catálogos (claves y textos)
 
+Reemplazado por `2026-12-07-wms-catalogos-perfil-operativo-design.md` §2.4 (tarjeta Y1tbITwQ).
+
 **Decisión menor (M-1):** el contrato pide las listas con «su clave y su texto» pero no fija valores ni textos, y la maqueta no se pudo
 leer (está en `qep-frontend` de otro PC). Estos son los valores del spec; si la maqueta muestra otros, la tarjeta de frontend se bloquea
 con la pregunta y se cambian **acá** (es una constante y un diccionario: sin migración, porque las claves viven en el `jsonb` y una clave

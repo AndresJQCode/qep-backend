@@ -23,7 +23,6 @@ public sealed class DiagnosisRulesTests
                 Sorting = ProfileSamples.Sorting(SortingZone),
                 EquipmentIds = [Equipment[0].Id],
                 Operators = [ProfileSamples.Operator(Member)],
-                Rules = ["OperatorsOnlyInTheirZones"],
             };
         }
 
@@ -105,7 +104,7 @@ public sealed class DiagnosisRulesTests
     }
 
     [Fact]
-    public void AZoneWithoutAnEnabledPickerBlocksStepSixWhenTheRuleIsOn()
+    public void AZoneWithoutAnEnabledPickerBlocksStepSix()
     {
         var scenario = new Scenario();
         var other = scenario.Plan.Location("OTRA", LocationKind.Zone);
@@ -140,12 +139,15 @@ public sealed class DiagnosisRulesTests
     }
 
     [Fact]
-    public void NobodyPickingWithoutTheRuleIsOnlyAWarning()
+    public void NobodyPickingInUnzonedLocationsIsOnlyAWarning()
     {
         var scenario = new Scenario();
+        var rack = scenario.Plan.Location("R9", LocationKind.Rack);
+        scenario.Plan.Location("D1", LocationKind.Dock, rack, allowsPicking: true);
+        scenario.Plan.Element(rack, 10, 0);
         scenario.Profile = scenario.Profile with
         {
-            Rules = [],
+            PickFromLocationTypes = ["Dock"],
             Operators = [ProfileSamples.Operator(scenario.Member, picks: false)],
         };
 
@@ -155,6 +157,25 @@ public sealed class DiagnosisRulesTests
             (DiagnosisCodes.NoOperatorForZone, DiagnosisSeverity.Warning, 6), (finding.Code, finding.Severity, finding.Step));
         Assert.Null(finding.Params["zoneLocationId"]);
         Assert.Null(finding.Params["zoneCode"]);
+    }
+
+    [Fact]
+    public void NobodyPickingWithZonedLocationsBlocksEachZone()
+    {
+        var scenario = new Scenario();
+        var other = scenario.Plan.Location("OTRA", LocationKind.Zone);
+        scenario.Plan.Location("B9", LocationKind.Bin, other, allowsPicking: true);
+        scenario.Plan.Element(other, 10, 0, kind: "Zone");
+        scenario.Profile = scenario.Profile with { Operators = [ProfileSamples.Operator(scenario.Member, picks: false)] };
+
+        var findings = scenario.Evaluate();
+
+        Assert.Equal(2, findings.Count);
+        Assert.All(findings, finding => Assert.Equal(
+            (DiagnosisCodes.NoOperatorForZone, DiagnosisSeverity.Blocking, 6), (finding.Code, finding.Severity, finding.Step)));
+        Assert.Equal(
+            ["OTRA", "PICK"],
+            findings.Select(finding => (string)finding.Params["zoneCode"]!).Order(StringComparer.Ordinal));
     }
 
     [Fact]

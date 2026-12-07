@@ -6,7 +6,8 @@ namespace Modules.Wms.Application;
 /// Del cuerpo al perfil que se guarda y del perfil al DTO (spec 2026-12-07). <see cref="ToSettings"/> normaliza lo que
 /// <c>OperatingProfileValidator</c> deja pasar: los cortes salen ascendentes, y los tipos de ubicación y las reglas, sin repetir y en
 /// el orden canónico; objetivos, equipos y operarios conservan el orden recibido (el orden de los objetivos es el dato). Se llama
-/// sólo con un cuerpo que ya pasó el validador.
+/// sólo con un cuerpo que ya pasó el validador. <see cref="ToDto"/> lleva lo guardado al catálogo vigente: una versión vieja puede
+/// traer claves que ya no se ofrecen (ver <see cref="OperatingProfileSettingsDto"/>).
 /// </summary>
 internal static class OperatingProfileMapper
 {
@@ -47,7 +48,7 @@ internal static class OperatingProfileMapper
             settings.CutoffMarginMin,
             settings.MaxGroupWaitMin,
             [.. settings.PickFromLocationTypes],
-            settings.Allocation,
+            OfferedOrDefault(settings.Allocation, OperatingProfileCatalog.Allocations),
             [.. settings.EquipmentIds],
             settings.Sorting is { } sorting
                 ? new OperatingProfileSortingDto(
@@ -55,18 +56,30 @@ internal static class OperatingProfileMapper
                     sorting.Positions,
                     sorting.SimultaneousGroups,
                     sorting.MaxOrdersPerGroup,
-                    sorting.IdMethod,
-                    [.. sorting.Checks],
+                    OfferedOrDefault(sorting.IdMethod, OperatingProfileCatalog.IdMethods),
+                    Offered(sorting.Checks, OperatingProfileCatalog.Checks),
                     sorting.Readers,
                     sorting.Staff,
                     sorting.UnitsPerHour)
                 : null,
             [.. settings.Operators.Select(item => new OperatingProfileOperatorDto(
                 item.MemberId, item.Picks, item.ShiftId, [.. item.ZoneLocationIds], [.. item.EquipmentTypeIds]))],
-            [.. settings.Rules],
-            settings.SplitPolicy,
-            [.. settings.Goals]);
+            [.. OperatingProfileCatalog.Rules.Select(rule => rule.Key).Where(settings.Rules.Contains)],
+            OfferedOrDefault(settings.SplitPolicy, OperatingProfileCatalog.SplitPolicies),
+            CompleteGoals(settings.Goals));
     }
+
+    /// <summary>Lo guardado que todavía se ofrece, en el orden guardado.</summary>
+    private static List<string> Offered(IReadOnlyList<string> saved, IReadOnlyList<string> catalog) =>
+        [.. saved.Where(catalog.Contains)];
+
+    /// <summary>Los objetivos vigentes en el orden guardado y después los que falten, en el del catálogo: siempre una permutación.</summary>
+    private static List<string> CompleteGoals(IReadOnlyList<string> saved) =>
+        [.. Offered(saved, OperatingProfileCatalog.Goals).Union(OperatingProfileCatalog.Goals, StringComparer.Ordinal)];
+
+    /// <summary>La primera opción de cada catálogo es la de defecto.</summary>
+    private static string OfferedOrDefault(string saved, IReadOnlyList<string> catalog) =>
+        catalog.Contains(saved) ? saved : catalog[0];
 
     private static OperatingProfileOverrides ToOverrides(OperatingProfileOverridesRequest? request) =>
         request is null

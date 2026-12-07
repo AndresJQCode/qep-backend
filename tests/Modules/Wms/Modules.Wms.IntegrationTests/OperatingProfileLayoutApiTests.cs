@@ -127,7 +127,8 @@ public sealed class OperatingProfileLayoutApiTests
         // La siembra sella el plano con el reloj de la base: este cambio lo deja sellado con el de la aplicación, el mismo del perfil.
         var versionBefore = await ChangePlanAsync(plan.Setup.Manager, warehouseId, 9m);
 
-        var saved = await SaveAsync(client, warehouseId, activate: true);
+        var body = ValidProfile(profile => profile["operators"] = new[] { Picker(plan.Setup.MemberId) });
+        var saved = await SaveAsync(client, warehouseId, body, activate: true);
 
         Assert.False(LayoutOf(saved).GetProperty("changedSinceActive").GetBoolean());
         Assert.False(LayoutOf(await ReadProfileAsync(client, warehouseId)).GetProperty("changedSinceActive").GetBoolean());
@@ -149,7 +150,9 @@ public sealed class OperatingProfileLayoutApiTests
         var warehouseId = plan.Setup.WarehouseId;
         using var client = CreateIntelligence(factory);
 
-        var saved = LayoutOf(await SaveAsync(client, warehouseId));
+        var body = ValidProfile(profile => profile["operators"] = new[] { Picker(plan.Setup.MemberId) });
+
+        var saved = LayoutOf(await SaveAsync(client, warehouseId, body));
         var afterSave = LayoutOf(await ReadProfileAsync(client, warehouseId));
         var activated = LayoutOf(await ActivateAsync(client, warehouseId, 1));
         var afterActivate = LayoutOf(await ReadProfileAsync(client, warehouseId));

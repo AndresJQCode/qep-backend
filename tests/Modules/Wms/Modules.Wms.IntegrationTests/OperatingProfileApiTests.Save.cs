@@ -2,7 +2,9 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Warehousing;
 using Equipment = Modules.Wms.IntegrationTests.EquipmentTestSupport;
 using static Modules.Wms.IntegrationTests.OperatingProfileTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -15,10 +17,12 @@ public sealed partial class OperatingProfileApiTests
     private static readonly string[] OneDay = ["Monday"];
     private static readonly string[] UnsortedCutoffs = ["15:30", "09:00"];
     private static readonly string[] UnsortedKinds = ["Bin", "Rack", "Bin"];
-    private static readonly string[] UnsortedRules = ["NoGroupPastCutoff", "NoFragileUnderHeavy"];
+    private static readonly string[] UnsortedRules = ["NoMixCutoffs", "NoMixWholesale"];
     private static readonly string[] TwoChecks = ["CountUnits", "ScanEachUnit"];
     private static readonly string[] OneBadCutoff = ["10:00", "25:00"];
     private static readonly string[] RepeatedCutoffs = ["10:00", "15:00", "10:00", "15:00", "10:00"];
+    private static readonly string[] OldGoals =
+        ["MeetCutoffs", "UrgentFirst", "PickAccuracy", "ShortenTravel", "CompleteOrders", "BalanceWorkload", "UseEquipmentCapacity"];
 
     [Fact]
     public async Task SavingWithoutActivatingAddsASavedVersionAndKeepsActiveAsItWas()
@@ -103,7 +107,7 @@ public sealed partial class OperatingProfileApiTests
         var (database, factory) = await OpenAsync();
         await using var _ = database;
         using var __ = factory;
-        await SeedCallerMembershipAsync(factory);
+        var member = await SeedCallerMembershipAsync(factory);
         using var manager = CreateManager(factory);
         using var client = CreateIntelligence(factory);
         var warehouse = await CreateWarehouseAsync(manager, "BOG");
@@ -112,14 +116,16 @@ public sealed partial class OperatingProfileApiTests
         var body = ValidProfile(profile =>
         {
             profile["equipmentIds"] = new[] { cart };
+            // Activar pide también quien recoja en la zona del bin: sin zonas elegidas son todas.
+            profile["operators"] = new[] { Picker(member) };
             // Fuera de orden a propósito: los cortes vuelven ascendentes, los tipos de ubicación y las reglas en el orden canónico y
             // los objetivos en el orden que se eligió (es el dato).
             profile["cutoffTimes"] = UnsortedCutoffs;
             profile["pickFromLocationTypes"] = UnsortedKinds;
             profile["rules"] = UnsortedRules;
             profile["goals"] = OperatingProfileCatalogGoalsReversed();
-            profile["allocation"] = "Fifo";
-            profile["splitPolicy"] = "KeepAllWhole";
+            profile["allocation"] = "NearestLocation";
+            profile["splitPolicy"] = "KeepWholesaleWhole";
             profile["overrides"] = new { ordersPerDay = 12.5m, linesPerOrder = (decimal?)null, unitsPerLine = (decimal?)null, urgentPercent = 7.5m, productsByClass = new { a = 1, b = 2, c = 3 } };
             profile["sorting"] = new
             {
@@ -127,7 +133,7 @@ public sealed partial class OperatingProfileApiTests
                 positions = 10,
                 simultaneousGroups = 2,
                 maxOrdersPerGroup = 5,
-                idMethod = "PutToLight",
+                idMethod = "NumberedPosition",
                 checks = TwoChecks,
                 readers = 1,
                 staff = 2,
@@ -140,24 +146,73 @@ public sealed partial class OperatingProfileApiTests
         var profile = reading.GetProperty("active").GetProperty("profile");
         Assert.Equal(["09:00", "15:30"], StringsOf(profile.GetProperty("cutoffTimes")));
         Assert.Equal(["Rack", "Bin"], StringsOf(profile.GetProperty("pickFromLocationTypes")));
-        Assert.Equal(["NoFragileUnderHeavy", "NoGroupPastCutoff"], StringsOf(profile.GetProperty("rules")));
+        Assert.Equal(["NoMixWholesale", "NoMixCutoffs"], StringsOf(profile.GetProperty("rules")));
         Assert.Equal(OperatingProfileCatalogGoalsReversed(), StringsOf(profile.GetProperty("goals")));
-        Assert.Equal(("Fifo", "KeepAllWhole"), (profile.GetProperty("allocation").GetString(), profile.GetProperty("splitPolicy").GetString()));
+        Assert.Equal(("NearestLocation", "KeepWholesaleWhole"), (profile.GetProperty("allocation").GetString(), profile.GetProperty("splitPolicy").GetString()));
         var overrides = profile.GetProperty("overrides");
         Assert.Equal((12.5m, 7.5m), (overrides.GetProperty("ordersPerDay").GetDecimal(), overrides.GetProperty("urgentPercent").GetDecimal()));
         Assert.Equal(JsonValueKind.Null, overrides.GetProperty("linesPerOrder").ValueKind);
         Assert.Equal(3, overrides.GetProperty("productsByClass").GetProperty("c").GetInt32());
         var sorting = profile.GetProperty("sorting");
-        Assert.Equal(("PutToLight", 300), (sorting.GetProperty("idMethod").GetString(), sorting.GetProperty("unitsPerHour").GetInt32()));
+        Assert.Equal(("NumberedPosition", 300), (sorting.GetProperty("idMethod").GetString(), sorting.GetProperty("unitsPerHour").GetInt32()));
         Assert.Equal(["CountUnits", "ScanEachUnit"], StringsOf(sorting.GetProperty("checks")));
         Assert.Equal(cart, Assert.Single(profile.GetProperty("equipmentIds").EnumerateArray()).GetGuid());
         Assert.Equal(zone, sorting.GetProperty("zoneLocationId").GetGuid());
-        Assert.Empty(profile.GetProperty("operators").EnumerateArray());
+        Assert.Equal(member, Assert.Single(profile.GetProperty("operators").EnumerateArray()).GetProperty("memberId").GetGuid());
         // Lo que lee GET es lo mismo que respondió guardar.
         Assert.Equal(profile.GetRawText(), (await ReadProfileAsync(client, warehouse.Id)).GetProperty("active").GetProperty("profile").GetRawText());
     }
 
     private static string[] OperatingProfileCatalogGoalsReversed() => [.. Modules.Wms.Domain.Warehousing.OperatingProfileCatalog.Goals.Reverse()];
+
+    [Fact]
+    public async Task AVersionSavedWithRetiredKeysReadsWithTheCurrentCatalog()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        // La ruta ya no acepta estas claves: la versión se siembra como la dejó el catálogo anterior.
+        var old = new OperatingProfileSettings(
+            new OperatingProfileOverrides(null, null, null, null, null),
+            [], 0, 0, ["Bin"], "Fefo", [],
+            new SortingSettings(null, 10, 2, 5, "PutToLight", ["WeighOrder"], 1, 2, 300),
+            [],
+            ["NoFragileUnderHeavy", "NoFragileWithBulky"],
+            "KeepUrgentWhole",
+            OperatingProfileCatalog.Goals);
+        var now = DateTimeOffset.UtcNow;
+        var version = OperatingProfileVersion.Save(Guid.CreateVersion7(), Guid.Parse(TenantId), warehouse.Id, 1, old, member, now);
+        version.Activate(member, now);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<IOperatingProfileRepository>().Add(version);
+            await scope.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        // El dominio sólo deja nacer una versión con los objetivos vigentes: los viejos se escriben en la fila, como quedaron.
+        await ExecuteAsync(
+            database,
+            "UPDATE wms.operating_profile_versions SET profile = jsonb_set(profile, '{goals}', to_jsonb(@goals)) WHERE number = 1",
+            ("goals", OldGoals));
+
+        var profile = (await ReadProfileAsync(client, warehouse.Id)).GetProperty("active").GetProperty("profile");
+
+        Assert.Equal(["NoFragileWithBulky"], StringsOf(profile.GetProperty("rules")));
+        var sorting = profile.GetProperty("sorting");
+        Assert.Equal(
+            ("Fifo", "SplitAny", "PrintedLabel"),
+            (profile.GetProperty("allocation").GetString(), profile.GetProperty("splitPolicy").GetString(), sorting.GetProperty("idMethod").GetString()));
+        Assert.Empty(sorting.GetProperty("checks").EnumerateArray());
+        Assert.Equal(
+            ["MeetCutoffs", "ShortenTravel", "BalanceWorkload", "ShortenPickingTime", "MoreLinesPerHour", "ShortenSortingTime", "ReduceAisleCongestion"],
+            StringsOf(profile.GetProperty("goals")));
+        // El borrador que precarga la pantalla es válido tal cual.
+        await SaveAsync(client, warehouse.Id, profile);
+    }
 
     [Fact]
     public async Task ASavedVersionNeverChanges()
@@ -209,7 +264,7 @@ public sealed partial class OperatingProfileApiTests
                 positions = 0,
                 simultaneousGroups = 2,
                 maxOrdersPerGroup = 5,
-                idMethod = "PutToLight",
+                idMethod = "PrintedLabel",
                 checks = Array.Empty<string>(),
                 readers = 1,
                 staff = 2,
@@ -261,6 +316,7 @@ public sealed partial class OperatingProfileApiTests
             seven[..6],
             [.. seven, "MeetCutoffs"],
             [.. seven[..6], "Unknown"],
+            OldGoals,
             [],
             null,
         })

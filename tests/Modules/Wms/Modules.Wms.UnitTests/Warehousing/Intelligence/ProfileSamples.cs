@@ -14,7 +14,7 @@ internal static class ProfileSamples
             0,
             120,
             ["Bin"],
-            "Fefo",
+            "Fifo",
             [],
             null,
             [],

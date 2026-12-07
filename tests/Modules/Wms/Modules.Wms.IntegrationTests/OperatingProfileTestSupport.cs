@@ -53,17 +53,22 @@ internal static class OperatingProfileTestSupport
             ["cutoffMarginMin"] = 30,
             ["maxGroupWaitMin"] = 20,
             ["pickFromLocationTypes"] = new[] { "Bin" },
-            ["allocation"] = "Fefo",
+            ["allocation"] = "Fifo",
             ["equipmentIds"] = Array.Empty<Guid>(),
             ["sorting"] = null,
             ["operators"] = Array.Empty<object>(),
-            ["rules"] = new[] { "NoFragileUnderHeavy" },
+            ["rules"] = new[] { "NoFragileWithBulky" },
             ["splitPolicy"] = "SplitAny",
             ["goals"] = OperatingProfileCatalog.Goals.ToArray(),
         };
         edit?.Invoke(profile);
         return profile;
     }
+
+    /// <summary>Un operario que recoge, sin turno, sin zonas elegidas (son todas) y sin tipos de equipo: el mínimo para que activar no
+    /// bloquee por <c>no_operator_for_zone</c> (D-3).</summary>
+    public static object Picker(Guid memberId) =>
+        new { memberId, picks = true, shiftId = (Guid?)null, zoneLocationIds = Array.Empty<Guid>(), equipmentTypeIds = Array.Empty<Guid>() };
 
     public static HttpRequestMessage SaveRequest(Guid warehouseId, object? profile, bool activate = false, string? key = null, string tenantId = TenantId)
     {

@@ -34,7 +34,7 @@ public sealed partial class RelocationProposalApiTests
         var ai = new FakeWarehouseAiAnalyst();
         var (database, factory) = await OpenAsync(configureServices: ai.Register);
         var site = await ArrangeSiteAsync(database, factory);
-        await ActivateProfileAsync(factory, site.Warehouse);
+        await ActivateProfileAsync(factory, site);
         return (database, factory, site, CreatePlanner(factory), ai);
     }
 

@@ -58,8 +58,12 @@ public sealed class OperatingProfileComposer(
     public static OperatingProfileCatalogsDto Catalogs() =>
         new(
             [.. OperatingProfileCatalog.Rules.Select(rule => new RuleCatalogItemDto(
-                rule.Key, OperatingProfileCatalogTexts.Rules[rule.Key], rule.Group))],
-            Items(OperatingProfileCatalog.RuleGroups, OperatingProfileCatalogTexts.RuleGroups),
+                rule.Key,
+                OperatingProfileCatalogTexts.Rules[rule.Key],
+                rule.Group,
+                OperatingProfileCatalogTexts.RuleSummaries.GetValueOrDefault(rule.Key)))],
+            [.. OperatingProfileCatalog.RuleGroups.Select(key => new RuleGroupCatalogItemDto(
+                key, OperatingProfileCatalogTexts.RuleGroups[key], OperatingProfileCatalogTexts.RuleGroupNotes.GetValueOrDefault(key)))],
             Items(OperatingProfileCatalog.Goals, OperatingProfileCatalogTexts.Goals),
             Items(OperatingProfileCatalog.PickingModes, OperatingProfileCatalogTexts.PickingModes),
             Items(OperatingProfileCatalog.IdMethods, OperatingProfileCatalogTexts.IdMethods),
