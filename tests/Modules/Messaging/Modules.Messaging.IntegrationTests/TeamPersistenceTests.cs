@@ -102,6 +102,40 @@ public sealed class TeamPersistenceTests
         Assert.Equal("concurrency.conflict", error.Code);
     }
 
+    /// <summary>Revisión de la rama 2026-12-06: un guardado que agrega personas a un equipo que otro pedido ya borró choca primero con la FK de
+    /// <c>team_members</c> (EF inserta antes de actualizar <c>teams</c>), no con el token de versión. Es la misma carrera: 412, no 500.</summary>
+    [Fact]
+    public async Task AddingMembersToATeamDeletedMeanwhileIsAConcurrencyConflict()
+    {
+        await using var lease = await RentAsync();
+        using var factory = FactoryFor(lease.Database.GetConnectionString());
+        var tenantId = Guid.CreateVersion7();
+        var team = Team.Create(tenantId, "Ventas", Now);
+        await SaveAsync(factory, team);
+
+        using var editScope = factory.Services.CreateScope();
+        var editRepository = editScope.ServiceProvider.GetRequiredService<ITeamRepository>();
+        var edited = await editRepository.FindAsync(tenantId, team.Id, Ct);
+        Assert.NotNull(edited);
+
+        using (var deleteScope = factory.Services.CreateScope())
+        {
+            var deleteRepository = deleteScope.ServiceProvider.GetRequiredService<ITeamRepository>();
+            var deleted = await deleteRepository.FindAsync(tenantId, team.Id, Ct);
+            Assert.NotNull(deleted);
+            deleteRepository.Remove(deleted);
+            await deleteScope.ServiceProvider.GetRequiredService<IMessagingUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        edited.Update("Ventas norte", Now.AddMinutes(1));
+        editRepository.AddMember(TeamMember.Create(team.Id, Guid.CreateVersion7(), tenantId, Now.AddMinutes(1)));
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => editScope.ServiceProvider.GetRequiredService<IMessagingUnitOfWork>().SaveChangesAsync(Ct));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+    }
+
     [Fact]
     public async Task ListMembershipsReturnsEveryTeamOfEachMemberOnlyForTheTenant()
     {

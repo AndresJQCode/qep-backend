@@ -243,6 +243,15 @@ internal static class MessagingSaveChanges
         {
             throw new RequestConcurrencyException("concurrency.conflict", "Another request changed the members of the team first.", exception);
         }
+        // Lo mismo cuando otro pedido borró el equipo mientras éste le agregaba personas: el INSERT de team_members choca con la FK antes de
+        // que el UPDATE de teams llegue al token de versión. Es la misma versión vieja (412), no un 500.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.ForeignKeyViolation &&
+                  string.Equals(postgres.ConstraintName, MessagingDbContext.TeamMembersTeamForeignKey, StringComparison.Ordinal))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "Another request deleted the team first.", exception);
+        }
     }
 
     /// <summary>Por nombre de índice, como el resto: otro 23505 de <c>message_templates</c> no es una imagen tomada. Spec 2026-11-20: el
