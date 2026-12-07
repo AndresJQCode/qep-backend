@@ -116,7 +116,35 @@ public sealed class MessagingCustomerDirectoryCompanyTests
         var found = await Adapter(companies, refs: refs).FindRefsAsync(Tenant, [Beto], TestContext.Current.CancellationToken);
 
         Assert.Null(found[Beto].Company);
+        Assert.Null(found[Beto].IdentificationType);
+        Assert.Null(found[Beto].IdentificationNumber);
         Assert.Equal(new CustomerRefDto(Beto, "Beto", false), found[Beto]);
+    }
+
+    // Spec 2026-12-06: el documento sale de la misma proyección que el nombre y no se pierde al pegar la empresa.
+    [Fact]
+    public async Task FindRefsCarriesTheIdentificationAndKeepsTheCompany()
+    {
+        var companies = new CountingCompanies(new() { [Ana] = Acme });
+        var refs = new Dictionary<Guid, CustomerWhatsAppRef> { [Ana] = new(Ana, "Ana", true, true, "CC", "1.020.334.118") };
+
+        var found = await Adapter(companies, refs: refs).FindRefsAsync(Tenant, [Ana], TestContext.Current.CancellationToken);
+
+        Assert.Equal("CC", found[Ana].IdentificationType);
+        Assert.Equal("1.020.334.118", found[Ana].IdentificationNumber);
+        Assert.Equal(Acme.Id, found[Ana].Company!.Id);
+    }
+
+    [Fact]
+    public async Task MatchCarriesTheIdentification()
+    {
+        var companies = new CountingCompanies([]);
+        var matches = new Dictionary<string, CustomerPhoneMatch> { ["+573001112233"] = new(Ana, "Ana", true, "NIT", "900.123.456-1") };
+
+        var found = await Adapter(companies, matches).MatchAsync(Tenant, ["573001112233"], TestContext.Current.CancellationToken);
+
+        Assert.Equal("NIT", found["573001112233"].IdentificationType);
+        Assert.Equal("900.123.456-1", found["573001112233"].IdentificationNumber);
     }
 
     [Fact]
