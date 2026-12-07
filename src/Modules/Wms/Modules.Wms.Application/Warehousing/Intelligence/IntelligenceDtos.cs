@@ -1,6 +1,28 @@
+using Modules.Wms.Domain.Warehousing;
+
 namespace Modules.Wms.Application;
 
 // Spec 2026-12-07 (diagnóstico y simulación) §4.2: respuestas backend for frontend del paso 9 del asistente.
+
+/// <summary>Cuerpo del diagnóstico: el borrador sin guardar, con la forma de guardar.</summary>
+public sealed record DiagnoseOperatingProfileRequest(OperatingProfileSettingsRequest? Profile);
+
+/// <summary>
+/// El paso 9 dibuja una tarjeta por hallazgo y el texto lo pone el frontend por código. <c>Blocking</c> ya viene calculado: el botón
+/// «Aprobar y activar» se apaga con él.
+/// </summary>
+public sealed record OperatingProfileDiagnosisDto(IReadOnlyList<DiagnosisFindingDto> Findings, bool Blocking)
+{
+    internal static OperatingProfileDiagnosisDto Of(IReadOnlyList<DiagnosisFinding> findings) =>
+        new(
+            [.. findings.Select(finding => new DiagnosisFindingDto(
+                finding.Code, finding.Severity.ToString(), finding.Step, finding.Params))],
+            DiagnosisRules.IsBlocking(findings));
+}
+
+/// <summary><c>Params</c> (claves camelCase escritas a mano) lleva lo que el texto nombra (zona, cuántas ubicaciones) para que la pantalla
+/// no consulte nada más; <c>Step</c> es el paso donde se corrige.</summary>
+public sealed record DiagnosisFindingDto(string Code, string Severity, int Step, IReadOnlyDictionary<string, object?> Params);
 
 /// <summary>
 /// Una corrida con las métricas ya redondeadas: la pantalla compara la línea base contra las corridas sin calcular nada. Distancia y

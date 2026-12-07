@@ -27,6 +27,14 @@ internal static class OperatingProfileEndpoints
             .Produces<OperatingProfileFactsDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        // POST porque el borrador va en el cuerpo, pero no escribe: sin Idempotency-Key y con el permiso de lectura.
+        group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/diagnosis", DiagnoseAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceRead)
+            .Accepts<DiagnoseOperatingProfileRequest>("application/json")
+            .Produces<OperatingProfileDiagnosisDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // IK (spec §5.4): repetir con la misma clave y cuerpo devuelve la respuesta guardada con 200.
         group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/versions", SaveAsync)
             .RequireIdempotencyKey()
@@ -47,6 +55,15 @@ internal static class OperatingProfileEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed);
     }
+
+    private static async Task<IResult> DiagnoseAsync(
+        Guid tenantId,
+        Guid warehouseId,
+        DiagnoseOperatingProfileRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new DiagnoseOperatingProfileQuery(tenantId, warehouseId, request.Profile), cancellationToken));
 
     private static async Task<IResult> ActivateAsync(
         Guid tenantId, Guid warehouseId, int number, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

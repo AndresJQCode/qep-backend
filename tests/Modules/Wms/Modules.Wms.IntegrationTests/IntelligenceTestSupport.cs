@@ -70,6 +70,25 @@ internal static class IntelligenceTestSupport
         return (order, pick);
     }
 
+    /// <summary>Cuántas filas hay en todo lo que una escritura de WMS tocaría: sirve para comprobar que algo no dejó nada.</summary>
+    public static async Task<IReadOnlyDictionary<string, long>> RowCountsAsync(PostgreSqlContainer database)
+    {
+        string[] tables =
+        [
+            "wms.operating_profile_versions", "wms.outbound_orders", "wms.tasks", "wms.task_lines", "wms.task_events",
+            "wms.operation_receipts", "wms.stock_balances", "wms.equipment", "wms.equipment_types", "wms.variant_profiles",
+        ];
+        var counts = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var table in tables)
+        {
+            counts[table] = await ScalarAsync<long>(database, $"SELECT count(*) FROM {table}");
+        }
+
+        // Sólo la auditoría de WMS: la de otros módulos puede llegar tarde por el outbox de la siembra.
+        counts["audit.entries"] = await ScalarAsync<long>(database, "SELECT count(*) FROM audit.entries WHERE action LIKE 'wms.%'");
+        return counts;
+    }
+
     /// <summary>Las medidas del perfil logístico de una variante, por SQL: crea la fila o la corrige.</summary>
     public static async Task SeedMeasuresAsync(
         PostgreSqlContainer database, Guid tenantId, Guid variantId, decimal? weightKg, decimal? volumeM3, bool fragile = false) =>
