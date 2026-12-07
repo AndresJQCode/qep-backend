@@ -40,7 +40,7 @@ public static class OperatorEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        // Spec 2026-12-07: copiar a este tenant los módulos efectivos de otro. La vista previa es lectura de la consola;
+        // Spec 2026-12-07: dejar los módulos de este tenant iguales a los efectivos de otro. La vista previa es lectura de la consola;
         // la copia, el mismo permiso que modules/changes. El origen va en la query o en el cuerpo.
         group.MapGet("/tenants/{targetTenantId:guid}/modules/copy-preview", PreviewModuleCopyAsync)
             .RequireAuthorization(OperatorPermissions.TenantsRead)
@@ -211,7 +211,8 @@ public static class OperatorEndpoints
     {
         var result = await dispatcher.SendAsync(
             new CopyTenantModulesCommand(
-                new TenantId(tenantId), new TenantId(targetTenantId), request.SourceTenantId, request.Reason, request.Note),
+                new TenantId(tenantId), new TenantId(targetTenantId), request.SourceTenantId, request.ActivationReason,
+                request.DeactivationReason, request.Note),
             cancellationToken);
         return Results.Ok(result);
     }
@@ -286,9 +287,11 @@ public static class OperatorEndpoints
 public sealed record ChangeTenantModulesRequest(
     IReadOnlyList<TenantModuleChangeInput>? Changes, string? Reason, string? Note);
 
-/// <summary>Spec 2026-12-07: <c>reason</c> es <c>contract</c>, <c>courtesy</c> o <c>correction</c> (la copia sólo
-/// activa). Todo nullable por la misma razón que <see cref="ChangeTenantModulesRequest"/>.</summary>
-public sealed record CopyTenantModulesRequest(Guid? SourceTenantId, string? Reason, string? Note);
+/// <summary>Spec 2026-12-07: <c>activationReason</c> es <c>contract</c>, <c>courtesy</c> o <c>correction</c>;
+/// <c>deactivationReason</c>, <c>nonpayment</c>, <c>cancellation</c> o <c>correction</c>. Cada uno hace falta sólo si la
+/// copia cambia algo en su dirección. Todo nullable por la misma razón que <see cref="ChangeTenantModulesRequest"/>.</summary>
+public sealed record CopyTenantModulesRequest(
+    Guid? SourceTenantId, string? ActivationReason, string? DeactivationReason, string? Note);
 
 /// <summary>Plan 2026-10-21: un proveedor por pedido (<c>provider</c> = <c>zenvia</c>), <c>status</c>
 /// <c>active</c> o <c>inactive</c>. Todo nullable por la misma razón que <see cref="ChangeTenantModulesRequest"/>:

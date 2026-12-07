@@ -5,7 +5,7 @@ using Modules.Tenancy.Domain;
 namespace Modules.Tenancy.Application;
 
 /// <summary>Spec 2026-12-07: lo que haría la copia, para que el diálogo muestre exactamente lo que se va a prender sin que
-/// la pantalla sepa qué es efectivo ni reste lo que el destino ya tiene.</summary>
+/// la pantalla sepa qué es efectivo ni calcule la diferencia.</summary>
 public sealed record GetModuleCopyPreviewQuery(TenantId TenantId, TenantId TargetTenantId, Guid? SourceTenantId)
     : IQuery<OperatorModuleCopyPreviewDto>;
 
@@ -44,6 +44,7 @@ public sealed class GetModuleCopyPreviewHandler(
             source.TenantId,
             source.DisplayName,
             copy.ToActivate.Select(key => key.Value).ToArray(),
-            copy.AlreadyActive.Select(key => key.Value).ToArray());
+            copy.ToDeactivate.Select(key => key.Value).ToArray(),
+            copy.Unchanged.Select(key => key.Value).ToArray());
     }
 }

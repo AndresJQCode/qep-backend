@@ -28,6 +28,9 @@ public sealed class GetModuleCopyPreviewHandlerTests
         [
             State(TenantModuleKeys.Catalog),
             State(TenantModuleKeys.Companies, TenantModuleStatus.Inactive),
+            State(TenantModuleKeys.Messaging),
+            // Activo sin dependencias (par roto): el origen no lo tiene efectivo, así que se apaga.
+            State(TenantModuleKeys.Quotations),
         ]);
         return reader;
     }
@@ -85,12 +88,26 @@ public sealed class GetModuleCopyPreviewHandlerTests
     }
 
     [Fact]
-    public async Task ThePreviewListsWhatWouldBeActivatedAndWhatIsAlreadyActive()
+    public async Task ThePreviewListsWhatWouldBeTurnedOnTurnedOffAndKept()
     {
         var preview = await AskAsync(Reader(), Target, Source.Value);
 
         Assert.Equal((Source.Value, "Piloto"), (preview.SourceTenantId, preview.SourceDisplayName));
         Assert.Equal(["companies", "wms"], preview.ToActivate);
-        Assert.Equal(["catalog"], preview.AlreadyActive);
+        Assert.Equal(["quotations", "messaging"], preview.ToDeactivate);
+        Assert.Equal(["catalog"], preview.Unchanged);
+    }
+
+    [Fact]
+    public async Task ASourceWithoutModulesShowsEverythingAsTurnedOff()
+    {
+        var reader = Reader();
+        reader.Snapshots[Source] = OperatorSnapshots.Of(Source, []);
+
+        var preview = await AskAsync(reader, Target, Source.Value);
+
+        Assert.Empty(preview.ToActivate);
+        Assert.Equal(["catalog", "quotations", "messaging"], preview.ToDeactivate);
+        Assert.Empty(preview.Unchanged);
     }
 }
