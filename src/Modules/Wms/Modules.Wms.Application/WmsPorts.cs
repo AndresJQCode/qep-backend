@@ -241,6 +241,19 @@ public interface IEquipmentRepository
 }
 
 /// <summary>
+/// Lo que el historial de salidas de una bodega da en una ventana (spec 2026-12-07 §3.4 y §7): pedidos liberados y no cancelados,
+/// sus líneas no canceladas y cuántos pedidos tienen un <c>Pick</c> urgente. <c>LinesPerVariant</c> trae una cifra por variante con
+/// líneas, en cualquier orden. <c>OperatingProfileFactsCalculator</c> la convierte en los datos del paso 2.
+/// </summary>
+public sealed record OperatingProfileFactsSample(
+    int Orders,
+    DateTimeOffset? FirstReleasedAt,
+    int Lines,
+    decimal Units,
+    int UrgentOrders,
+    IReadOnlyList<int> LinesPerVariant);
+
+/// <summary>
 /// Los seis tipos de equipo de nacimiento (Carro de picking, Estibador manual, Transpaleta eléctrica, Canastilla, Contenedor y
 /// Montacargas), una sola vez por tenant: la marca vive en <c>wms.equipment_type_seeds</c>, así que un tipo renombrado o borrado no
 /// vuelve (spec 2026-12-07 §4.3). Idempotente y segura ante dos llamadas a la vez; es el segundo caso de P-8 (un GET que escribe).
