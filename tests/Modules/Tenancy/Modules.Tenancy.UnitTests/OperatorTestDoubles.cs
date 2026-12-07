@@ -172,3 +172,21 @@ internal sealed class RecordingModulesActivated(List<string> steps) : ITenantMod
         return Task.CompletedTask;
     }
 }
+
+/// <summary>El lector fijo que además anota cada <c>FindAsync</c> en la lista compartida: la copia lee el origen después
+/// de tomar el candado del destino (spec 2026-12-07).</summary>
+internal sealed class StepsOperatorTenantReader(List<string> steps, IOperatorTenantReader inner) : IOperatorTenantReader
+{
+    public Task<OperatorTenantListing> ListAsync(string? search, int page, int pageSize, CancellationToken cancellationToken) =>
+        inner.ListAsync(search, page, pageSize, cancellationToken);
+
+    public Task<OperatorTenantSnapshot?> FindAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        steps.Add($"read-snapshot:{tenantId}");
+        return inner.FindAsync(tenantId, cancellationToken);
+    }
+
+    public Task<TenantChangeBatchPage> ListHistoryAsync(
+        TenantId tenantId, TenantModuleKey? moduleKey, int page, int pageSize, CancellationToken cancellationToken) =>
+        inner.ListHistoryAsync(tenantId, moduleKey, page, pageSize, cancellationToken);
+}
