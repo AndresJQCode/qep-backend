@@ -1594,6 +1594,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetOperatingProfileFactsQuery, Modules.Wms.Application.OperatingProfileFactsDto>,
             Modules.Wms.Application.GetOperatingProfileFactsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetSimulationDatasetsQuery, Modules.Wms.Application.SimulationDatasetsDto>,
+            Modules.Wms.Application.GetSimulationDatasetsHandler>();
         // Spec 2026-12-07 (diagnóstico y simulación): son consultas aunque la ruta sea POST.
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.DiagnoseOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDiagnosisDto>,

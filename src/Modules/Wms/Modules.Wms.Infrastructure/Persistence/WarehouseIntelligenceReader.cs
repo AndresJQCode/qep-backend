@@ -60,6 +60,19 @@ internal sealed class WarehouseIntelligenceReader(WmsDbContext dbContext) : IWar
               AND status <> 'Cancelled' AND released_at >= {from} AND released_at < {until}
             """).ToListAsync(ct)).Single();
 
+    public async Task<IReadOnlyList<DayOrderCount>> CountOrdersByDayAsync(
+        Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, string timeZoneId, CancellationToken ct) =>
+        await dbContext.Database.SqlQuery<DayOrderCount>($"""
+            SELECT d.day AS "Day", count(*)::int AS "Orders"
+            FROM (
+                SELECT (released_at AT TIME ZONE {timeZoneId})::date AS day
+                FROM wms.outbound_orders
+                WHERE tenant_id = {tenantId} AND warehouse_id = {warehouseId}
+                  AND status <> 'Cancelled' AND released_at >= {from} AND released_at < {until}) d
+            GROUP BY d.day
+            ORDER BY d.day
+            """).ToListAsync(ct);
+
     public async Task<IReadOnlyList<SimulationOrderFact>> ListOrdersAsync(
         Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
         await dbContext.Database.SqlQuery<SimulationOrderFact>($"""

@@ -48,6 +48,14 @@ public sealed record DiagnosisStepIssuesDto(int Step, int Issues);
 public sealed record DiagnosisFindingDto(
     string Code, string Severity, int Step, IReadOnlyDictionary<string, object?> Params, string Group);
 
+/// <summary>Los conjuntos que se pueden simular, siempre los tres y en el orden en que se muestran (también en cero: una fila que
+/// desaparece obligaría a la pantalla a conocer el enum).</summary>
+public sealed record SimulationDatasetsDto(IReadOnlyList<SimulationDatasetDto> Datasets);
+
+/// <summary><c>OrdersPerDay</c> es el promedio por día con pedidos (1 decimal) y <c>Days</c> cuántos son: la pantalla no lee el
+/// historial para contarlos. El texto viaja porque la pantalla no lo escribe.</summary>
+public sealed record SimulationDatasetDto(string Key, string Text, decimal OrdersPerDay, int Days);
+
 /// <summary>Cuerpo de la simulación: el borrador y la estrategia, con los enums por nombre.</summary>
 public sealed record SimulateOperatingProfileRequest(
     OperatingProfileSettingsRequest? Profile,
