@@ -811,9 +811,10 @@ public sealed class PasswordAuthApiTests
             Guid ownerUserId,
             TenantRegistrationData data,
             IReadOnlyList<Modules.Tenancy.Domain.TenantModuleKey> modules,
+            IReadOnlyCollection<Modules.Tenancy.Domain.TenantModuleKey> hiddenInMenu,
             string correlationId,
             CancellationToken cancellationToken) =>
-            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, correlationId, cancellationToken);
+            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, hiddenInMenu, correlationId, cancellationToken);
 
         public Task<Guid> RegisterMemberWorkspaceAsync(
             Modules.Tenancy.Domain.TenantId originTenantId,
@@ -842,9 +843,10 @@ public sealed class PasswordAuthApiTests
             Guid ownerUserId,
             TenantRegistrationData data,
             IReadOnlyList<Modules.Tenancy.Domain.TenantModuleKey> modules,
+            IReadOnlyCollection<Modules.Tenancy.Domain.TenantModuleKey> hiddenInMenu,
             string correlationId,
             CancellationToken cancellationToken) =>
-            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, correlationId, cancellationToken);
+            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, hiddenInMenu, correlationId, cancellationToken);
 
         public Task<Guid> RegisterMemberWorkspaceAsync(
             Modules.Tenancy.Domain.TenantId originTenantId,

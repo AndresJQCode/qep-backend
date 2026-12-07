@@ -2334,6 +2334,11 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<DeleteBusinessHoursCommand, bool>, DeleteBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<DuplicateBusinessHoursCommand, BusinessHoursDto>, DuplicateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<SetDefaultBusinessHoursCommand, BusinessHoursDto>, SetDefaultBusinessHoursHandler>();
+        // Spec 2026-12-06: los equipos de la bandeja. Sin registrar el handler, la ruta responde 500.
+        services.AddScoped<IQueryHandler<ListTeamsQuery, TeamListDto>, ListTeamsHandler>();
+        services.AddScoped<ICommandHandler<CreateTeamCommand, TeamDto>, CreateTeamHandler>();
+        services.AddScoped<ICommandHandler<UpdateTeamCommand, TeamDto>, UpdateTeamHandler>();
+        services.AddScoped<ICommandHandler<DeleteTeamCommand, bool>, DeleteTeamHandler>();
         // Spec 2026-10-29 §5: estado y reintento de la importación del historial por coexistencia. Sin estos registros, 500.
         services.AddScoped<IQueryHandler<GetHistorySyncQuery, HistorySyncDto>, GetHistorySyncHandler>();
         services.AddScoped<ICommandHandler<RetryHistorySyncCommand, HistorySyncDto>, RetryHistorySyncHandler>();
@@ -3628,6 +3633,8 @@ public static class QepServiceCollectionExtensions
                 MessagingPermissions.ResolutionReasonManage,
                 // Spec 2026-10-21 D-H8: el horario decide cuándo atiende el asistente en nombre de la empresa; de fábrica sólo en admin.
                 MessagingPermissions.BusinessHoursManage,
+                // Spec 2026-12-06 D3: los equipos de la bandeja son configuración del negocio; de fábrica sólo en admin.
+                MessagingPermissions.TeamManage,
                 // Spec 2026-10-14 D-T5: las plantillas de WhatsApp se gestionan desde QEP; de fábrica sólo en admin.
                 MessagingPermissions.TemplateManage,
                 // Spec 2026-10-13 D32: el embudo de ventas completo. De núcleo; la capacidad pipeline la revisa cada handler.
@@ -4677,6 +4684,17 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.business_hours", "Horarios de atención", "manage"),
+        });
+        // Spec 2026-12-06 D3: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
+        services.AddSingleton(new PermissionDefinition(
+            MessagingPermissions.TeamManage,
+            "Administrar equipos",
+            "Permite crear, editar y borrar los equipos de la bandeja y elegir quién pertenece a cada uno.",
+            "Messaging",
+            "low",
+            RequiredModules: [])
+        {
+            Shape = new("messaging.team", "Equipos", "manage"),
         });
         // Spec 2026-10-14 §4.6: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -5840,6 +5858,10 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 MessagingPermissions.BusinessHoursManage,
                 policy => AddPermissionRequirement(policy, MessagingPermissions.BusinessHoursManage))
+            // Spec 2026-12-06: sin esta política, RequireAuthorization(TeamManage) no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
+            .AddPolicy(
+                MessagingPermissions.TeamManage,
+                policy => AddPermissionRequirement(policy, MessagingPermissions.TeamManage))
             // Spec 2026-10-14: sin esta política, RequireAuthorization(TemplateManage) no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
             .AddPolicy(
                 MessagingPermissions.TemplateManage,

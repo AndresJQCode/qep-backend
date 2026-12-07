@@ -112,10 +112,12 @@ public sealed class TenantRegistrationService(
         Guid ownerUserId,
         TenantRegistrationData data,
         IReadOnlyList<TenantModuleKey> modules,
+        IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string correlationId,
         CancellationToken cancellationToken)
     {
         EnsureClosedModuleSet(modules);
+        EnsureHiddenModulesAreGranted(modules, hiddenInMenu);
 
         // El candado del tenant reservado serializa dos aceptaciones simultáneas (doble clic, dos pestañas): la segunda
         // espera, ve el tenant de la primera y termina sin escribir.
@@ -135,7 +137,8 @@ public sealed class TenantRegistrationService(
             throw new InvalidOperationException($"The reserved tenant {tenantId} already exists with another owner.");
         }
 
-        AddOwnedTenant(tenantId, ownerUserId, data, modules, TenantModuleSources.Invitation, correlationId, clock.UtcNow);
+        AddOwnedTenant(
+            tenantId, ownerUserId, data, modules, hiddenInMenu, TenantModuleSources.Invitation, correlationId, clock.UtcNow);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await scope.CommitAsync(cancellationToken);
@@ -174,7 +177,7 @@ public sealed class TenantRegistrationService(
 
         var tenantId = TenantId.New();
         AddOwnedTenant(
-            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, TenantModuleSources.Signup, correlationId, now);
+            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, correlationId, now);
         // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
         auditRecorder.Record(
             originTenantId.Value,
@@ -258,6 +261,7 @@ public sealed class TenantRegistrationService(
         Guid ownerUserId,
         TenantRegistrationData data,
         IReadOnlyCollection<TenantModuleKey> modules,
+        IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string moduleSource,
         string correlationId,
         DateTimeOffset now)
@@ -277,7 +281,14 @@ public sealed class TenantRegistrationService(
 
         foreach (var key in modules)
         {
-            tenantModuleRepository.Add(TenantModule.Create(tenantId, key, moduleSource, now, note: null));
+            var row = TenantModule.Create(tenantId, key, moduleSource, now, note: null);
+            if (hiddenInMenu.Contains(key))
+            {
+                // La fila nace activa, así que la regla «esconder exige activa» se cumple.
+                row.ChangeMenuVisibility(true);
+            }
+
+            tenantModuleRepository.Add(row);
         }
 
         var owner = Membership.CreateActive(membershipId, ownerUserId, tenantId, AdminRoles, Origin, now);
@@ -326,6 +337,31 @@ public sealed class TenantRegistrationService(
         foreach (var step in provisioning)
         {
             await step.ProvisionAsync(tenantId, cancellationToken);
+        }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-06: lo que se esconde lo pide otro módulo, así que tampoco se confía en ello. Una clave que no se concede o
+    /// que no admite esconderse es un error de programación de quien llama (500), no del usuario; falla antes del candado.
+    /// </summary>
+    private static void EnsureHiddenModulesAreGranted(
+        IReadOnlyList<TenantModuleKey> modules, IReadOnlyCollection<TenantModuleKey> hiddenInMenu)
+    {
+        ArgumentNullException.ThrowIfNull(hiddenInMenu);
+        foreach (var key in hiddenInMenu)
+        {
+            if (!modules.Contains(key))
+            {
+                throw new ArgumentException(
+                    $"The module '{key.Value}' cannot be hidden from the menu because the tenant is not granted it.",
+                    nameof(hiddenInMenu));
+            }
+
+            if (!TenantModule.SupportsMenuHiding(key))
+            {
+                throw new ArgumentException(
+                    $"The module '{key.Value}' cannot be hidden from the menu.", nameof(hiddenInMenu));
+            }
         }
     }
 
