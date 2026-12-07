@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **copiar los módulos de un tenant a otro desde la consola de la plataforma** (espejo: prende y apaga), merge `f4154a928`, sin gate:
+  `CopyTenantModulesApiTests` no ha corrido (rama `feature/copiar-modulos-tenant`, tarjeta `fnch1xCo`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **rotación, recorrido y clase ABC por ubicación (WMS)** en `GET …/intelligence/bins`, para colorear
   el plano con las mismas cifras que la propuesta (rama `feature/wms-inteligencia-bins`, tarjeta `b83D2yPk`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **`binCount` en la vista previa del bloque de estanterías** (la pantalla dibuja las posiciones sin calcularlas; campo aditivo, sin migración)
