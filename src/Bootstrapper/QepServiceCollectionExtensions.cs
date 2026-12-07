@@ -2334,6 +2334,11 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<DeleteBusinessHoursCommand, bool>, DeleteBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<DuplicateBusinessHoursCommand, BusinessHoursDto>, DuplicateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<SetDefaultBusinessHoursCommand, BusinessHoursDto>, SetDefaultBusinessHoursHandler>();
+        // Spec 2026-12-06: los equipos de la bandeja. Sin registrar el handler, la ruta responde 500.
+        services.AddScoped<IQueryHandler<ListTeamsQuery, TeamListDto>, ListTeamsHandler>();
+        services.AddScoped<ICommandHandler<CreateTeamCommand, TeamDto>, CreateTeamHandler>();
+        services.AddScoped<ICommandHandler<UpdateTeamCommand, TeamDto>, UpdateTeamHandler>();
+        services.AddScoped<ICommandHandler<DeleteTeamCommand, bool>, DeleteTeamHandler>();
         // Spec 2026-10-29 §5: estado y reintento de la importación del historial por coexistencia. Sin estos registros, 500.
         services.AddScoped<IQueryHandler<GetHistorySyncQuery, HistorySyncDto>, GetHistorySyncHandler>();
         services.AddScoped<ICommandHandler<RetryHistorySyncCommand, HistorySyncDto>, RetryHistorySyncHandler>();
