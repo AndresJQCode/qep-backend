@@ -109,7 +109,7 @@ public sealed class ListLayoutBinsHandler(
             RackIds = query.RackIds,
             Roles = ParseAll<LocationRole>(query.Roles),
             DisplayStates = ParseAll<LayoutDisplayState>(query.DisplayStates),
-            VariantId = query.VariantId,
+            VariantIds = query.VariantId is { } variantId ? [variantId] : [],
             OnlyWithStock = query.OnlyWithStock,
             OnlyEmpty = query.OnlyEmpty,
             Level = query.Level,
