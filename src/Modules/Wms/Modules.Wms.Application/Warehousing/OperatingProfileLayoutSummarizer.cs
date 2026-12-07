@@ -46,7 +46,12 @@ public static class OperatingProfileLayoutSummarizer
 
         int ElementsOf(LayoutElementKind kind) => layout.Elements.Count(element => element.Kind == kind.ToString());
 
-        var pending = PendingOf(hasLayout, leaves.Count);
+        var pending = PendingOf(
+            hasLayout,
+            leaves,
+            outside: hasLayout ? locations.Count(LayoutBinProjector.IsDrawableLeaf) - leaves.Count : 0,
+            unlinkedRacks: layout.Elements.Count(
+                element => element.Kind == nameof(LayoutElementKind.Rack) && element.LocationId is null));
         var status = pending.Any(item => item.Severity == nameof(DiagnosisSeverity.Blocking))
             ? OperatingProfileLayoutStatus.Incomplete
             : OperatingProfileLayoutStatus.Complete;
@@ -69,7 +74,9 @@ public static class OperatingProfileLayoutSummarizer
             pending);
     }
 
-    private static List<OperatingProfileLayoutPendingDto> PendingOf(bool hasLayout, int locations)
+    /// <summary>Sólo los avisos que aplican, en el orden del enum. La severidad es fija por clave.</summary>
+    private static List<OperatingProfileLayoutPendingDto> PendingOf(
+        bool hasLayout, IReadOnlyList<LayoutLeaf> leaves, int outside, int unlinkedRacks)
     {
         var pending = new List<OperatingProfileLayoutPendingDto>();
 
@@ -84,9 +91,30 @@ public static class OperatingProfileLayoutSummarizer
         {
             Add(OperatingProfileLayoutPendingKey.NoLayout, DiagnosisSeverity.Blocking);
         }
-        else if (locations == 0)
+        else if (leaves.Count == 0)
         {
             Add(OperatingProfileLayoutPendingKey.NoLocationsInLayout, DiagnosisSeverity.Blocking);
+        }
+
+        if (outside > 0)
+        {
+            Add(OperatingProfileLayoutPendingKey.LocationsOutsideLayout, DiagnosisSeverity.Warning, outside);
+        }
+
+        if (unlinkedRacks > 0)
+        {
+            Add(OperatingProfileLayoutPendingKey.UnlinkedRacks, DiagnosisSeverity.Warning, unlinkedRacks);
+        }
+
+        var blocked = LayoutBinProjector.TotalsOf(leaves).ByDisplayState.Blocked;
+        if (blocked > 0)
+        {
+            Add(OperatingProfileLayoutPendingKey.BlockedLocations, DiagnosisSeverity.Info, blocked);
+        }
+
+        if (leaves.Count > 0 && leaves.All(leaf => leaf.Location.Role != LocationRole.Packing))
+        {
+            Add(OperatingProfileLayoutPendingKey.NoPackingStation, DiagnosisSeverity.Info);
         }
 
         return pending;

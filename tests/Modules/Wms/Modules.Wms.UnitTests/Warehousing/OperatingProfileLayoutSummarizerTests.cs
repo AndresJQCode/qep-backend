@@ -170,4 +170,123 @@ public sealed class OperatingProfileLayoutSummarizerTests
     [Fact]
     public void VersionIsTheLayoutVersion() =>
         Assert.Equal(7, Summarize(new LayoutDto(7, new LayoutBuildingDto(1, 1, 1), []), []).Version);
+
+    [Fact]
+    public void PendingFollowsTheFixedOrderAndOnlyListsWhatApplies()
+    {
+        var zone = Guid.NewGuid();
+        List<LayoutLocationFact> locations =
+        [
+            Loc(zone, null, "Z", LocationKind.Zone),
+            Loc(Guid.NewGuid(), zone, "B", LocationKind.Bin, status: LocationStatus.Blocked),
+            Loc(Guid.NewGuid(), null, "OUT1", LocationKind.Bin),
+            Loc(Guid.NewGuid(), null, "OUT2", LocationKind.Bin),
+        ];
+
+        var summary = Summarize(
+            Layout(Element(LayoutElementKind.Zone, zone), Element(LayoutElementKind.Rack)), locations);
+
+        Assert.Equal(["LocationsOutsideLayout", "UnlinkedRacks", "BlockedLocations", "NoPackingStation"], Keys(summary));
+        Assert.Equal(["Warning", "Warning", "Info", "Info"], summary.Pending.Select(item => item.Severity));
+        Assert.Equal("2 ubicaciones fuera del plano", summary.Pending[0].Text);
+        Assert.Equal("Complete", summary.Status);
+    }
+
+    [Fact]
+    public void NoLocationsInLayoutIsBlockingAndComesWithOutsideWhenTheyExist()
+    {
+        var summary = Summarize(Layout(), [Loc(Guid.NewGuid(), null, "OUT", LocationKind.Bin)]);
+
+        Assert.Equal(["NoLocationsInLayout", "LocationsOutsideLayout"], Keys(summary));
+        Assert.Equal("Blocking", summary.Pending[0].Severity);
+        Assert.Equal("Incomplete", summary.Status);
+    }
+
+    [Fact]
+    public void ACompleteLayoutWithPackingAndNothingElseHasNoPending()
+    {
+        var zone = Guid.NewGuid();
+        List<LayoutLocationFact> locations =
+        [
+            Loc(zone, null, "Z", LocationKind.Zone),
+            Loc(Guid.NewGuid(), zone, "K", LocationKind.Bin, LocationRole.Packing),
+        ];
+
+        var summary = Summarize(Layout(Element(LayoutElementKind.Zone, zone)), locations);
+
+        Assert.Empty(summary.Pending);
+        Assert.Equal("Complete", summary.Status);
+    }
+
+    [Theory]
+    [InlineData(OperatingProfileLayoutPendingKey.LocationsOutsideLayout, 1, "1 ubicación fuera del plano")]
+    [InlineData(OperatingProfileLayoutPendingKey.LocationsOutsideLayout, 2199, "2.199 ubicaciones fuera del plano")]
+    [InlineData(OperatingProfileLayoutPendingKey.UnlinkedRacks, 1, "1 estantería sin ubicación")]
+    [InlineData(OperatingProfileLayoutPendingKey.UnlinkedRacks, 3, "3 estanterías sin ubicación")]
+    [InlineData(OperatingProfileLayoutPendingKey.BlockedLocations, 1, "1 ubicación bloqueada")]
+    [InlineData(OperatingProfileLayoutPendingKey.BlockedLocations, 73, "73 ubicaciones bloqueadas")]
+    public void TextsAreSingularForOneAndPluralWithSpanishThousands(OperatingProfileLayoutPendingKey key, int count, string expected)
+    {
+        var zone = Guid.NewGuid();
+        List<LayoutLocationFact> locations = [Loc(zone, null, "Z", LocationKind.Zone)];
+        List<LayoutElementDto> elements = [Element(LayoutElementKind.Zone, zone)];
+        for (var index = 0; index < count; index++)
+        {
+            switch (key)
+            {
+                case OperatingProfileLayoutPendingKey.LocationsOutsideLayout:
+                    locations.Add(Loc(Guid.NewGuid(), null, "OUT" + index, LocationKind.Bin));
+                    break;
+                case OperatingProfileLayoutPendingKey.UnlinkedRacks:
+                    elements.Add(Element(LayoutElementKind.Rack));
+                    break;
+                default:
+                    locations.Add(Loc(Guid.NewGuid(), zone, "B" + index, LocationKind.Bin, status: LocationStatus.Blocked));
+                    break;
+            }
+        }
+
+        var summary = Summarize(Layout([.. elements]), locations);
+
+        Assert.Equal(expected, summary.Pending.Single(item => item.Key == key.ToString()).Text);
+    }
+
+    [Theory]
+    [InlineData(
+        OperatingProfileLayoutPendingKey.NoLayout,
+        "La bodega no tiene plano",
+        "Dibújala en el editor de bodega. Sin plano, QEP no puede calcular recorridos ni capacidades.")]
+    [InlineData(
+        OperatingProfileLayoutPendingKey.NoLocationsInLayout,
+        "Ninguna ubicación está en el plano",
+        "Ata las zonas, estanterías o muelles del plano a sus ubicaciones en el editor de bodega. Sin eso, QEP no puede calcular recorridos ni capacidades.")]
+    [InlineData(
+        OperatingProfileLayoutPendingKey.LocationsOutsideLayout,
+        "1 ubicación fuera del plano",
+        "No cuelgan de ningún elemento del plano: QEP no las tiene en cuenta para calcular recorridos.")]
+    [InlineData(
+        OperatingProfileLayoutPendingKey.UnlinkedRacks,
+        "1 estantería sin ubicación",
+        "Están dibujadas en el plano pero no atadas a una ubicación del WMS: QEP no sabe qué guardan.")]
+    [InlineData(
+        OperatingProfileLayoutPendingKey.BlockedLocations,
+        "1 ubicación bloqueada",
+        "Están bloqueadas en el WMS: el diagnóstico no las cuenta para picking.")]
+    [InlineData(
+        OperatingProfileLayoutPendingKey.NoPackingStation,
+        "No hay estación de empaque en el plano",
+        "Los recorridos empiezan y terminan en un muelle del plano o, si no hay, en la esquina del edificio.")]
+    public void EveryPendingKeyHasItsTextAndDetail(OperatingProfileLayoutPendingKey key, string text, string detail)
+    {
+        Assert.Equal(text, OperatingProfileLayoutTexts.Text(key, 1));
+        Assert.Equal(detail, OperatingProfileLayoutTexts.Detail(key));
+    }
+
+    [Fact]
+    public void NoPendingKeyIsLeftWithoutText() =>
+        Assert.All(Enum.GetValues<OperatingProfileLayoutPendingKey>(), key =>
+        {
+            Assert.NotEmpty(OperatingProfileLayoutTexts.Text(key, 2));
+            Assert.NotEmpty(OperatingProfileLayoutTexts.Detail(key));
+        });
 }
