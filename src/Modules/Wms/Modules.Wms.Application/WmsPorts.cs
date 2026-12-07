@@ -259,6 +259,15 @@ public interface IOperatingProfileRepository
 }
 
 /// <summary>
+/// Lo lee de <c>wms.outbound_orders</c> y <c>wms.tasks</c> (esquema propio, SQL en Infrastructure): el historial de la ventana, sin
+/// calcular nada. <c>OperatingProfileFactsCalculator</c> lo convierte en los datos del paso 2.
+/// </summary>
+public interface IOperatingProfileFactsReader
+{
+    Task<OperatingProfileFactsSample> ReadAsync(Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
+}
+
+/// <summary>
 /// Lo que el historial de salidas de una bodega da en una ventana (spec 2026-12-07 §3.4 y §7): pedidos liberados y no cancelados,
 /// sus líneas no canceladas y cuántos pedidos tienen un <c>Pick</c> urgente. <c>LinesPerVariant</c> trae una cifra por variante con
 /// líneas, en cualquier orden. <c>OperatingProfileFactsCalculator</c> la convierte en los datos del paso 2.

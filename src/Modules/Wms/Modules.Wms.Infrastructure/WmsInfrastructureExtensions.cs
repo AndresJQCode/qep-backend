@@ -40,8 +40,9 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IEquipmentTypeRepository, EquipmentTypeRepository>();
         services.AddScoped<IEquipmentRepository, EquipmentRepository>();
         services.AddScoped<IEquipmentTypeSeeds, EquipmentTypeSeeds>();
-        // Spec 2026-12-07 (perfil operativo): las versiones.
+        // Spec 2026-12-07 (perfil operativo): las versiones y el lector del historial que alimenta `facts`.
         services.AddScoped<IOperatingProfileRepository, OperatingProfileRepository>();
+        services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
