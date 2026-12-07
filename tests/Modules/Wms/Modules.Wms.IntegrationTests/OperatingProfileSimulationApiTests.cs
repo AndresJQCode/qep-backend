@@ -335,6 +335,84 @@ public sealed class OperatingProfileSimulationApiTests
     }
 
     [Fact]
+    public async Task EveryRunCarriesTheNewMetrics()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        await SeedYesterdayAsync(factory, plan);
+        using var client = CreateIntelligenceReader(factory);
+
+        var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile));
+
+        Assert.Equal("1.0.0", simulation.GetProperty("engineVersion").GetString());
+        Assert.Matches("^PRM-[0-9A-F]{6}$", simulation.GetProperty("profileFingerprint").GetString()!);
+        Assert.Equal(
+            (decimal)simulation.GetProperty("orders").GetInt32() / simulation.GetProperty("days").GetInt32(),
+            simulation.GetProperty("ordersPerDay").GetDecimal());
+        var baseline = simulation.GetProperty("baseline");
+        foreach (var name in new[]
+        {
+            "groups", "averageGroupSize", "limitedBy", "peakEquipment", "sortingPositionsUsedPct", "sortingRateUsedPct",
+        })
+        {
+            Assert.Equal(JsonValueKind.Null, baseline.GetProperty(name).ValueKind);
+        }
+
+        Assert.True(baseline.GetProperty("distanceKm").GetDecimal() >= 0);
+        Assert.Equal(JsonValueKind.Number, baseline.GetProperty("pickingHours").ValueKind);
+        Assert.Equal(JsonValueKind.Number, baseline.GetProperty("sortingHours").ValueKind);
+        // Sin operarios en el perfil no hay a quién: la hora pico se pasa.
+        Assert.Equal(0, baseline.GetProperty("peakOperators").GetProperty("available").GetInt32());
+        Assert.True(baseline.GetProperty("exceedsPeakResources").GetBoolean());
+
+        var run = Assert.Single(simulation.GetProperty("runs").EnumerateArray());
+        Assert.True(run.GetProperty("groups").GetDecimal() >= 1);
+        Assert.True(run.GetProperty("averageGroupSize").GetDecimal() >= 1);
+        // El carro tiene cuatro compartimentos y hay tres unidades: sobran para esta hora.
+        Assert.Equal(3, run.GetProperty("peakEquipment").GetProperty("available").GetInt32());
+        // Clasificando en el equipo no hay zona de clasificación que usar.
+        Assert.Equal(JsonValueKind.Null, run.GetProperty("sortingPositionsUsedPct").ValueKind);
+        Assert.Equal(JsonValueKind.Null, run.GetProperty("sortingRateUsedPct").ValueKind);
+    }
+
+    [Fact]
+    public async Task ASimulatedStrategySavesAndActivates()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        await SeedYesterdayAsync(factory, plan);
+        profile["operators"] = new[] { Picker(plan.Setup.MemberId) };
+        using var client = CreateIntelligence(factory);
+
+        var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile));
+        var strategy = new
+        {
+            mode = "BatchSortOnCart",
+            grouping = "Proximity",
+            route = "Shortest",
+            assignment = "Balanced",
+            groupSize = Assert.Single(simulation.GetProperty("runs").EnumerateArray()).GetProperty("groupSize").GetInt32(),
+            fingerprint = simulation.GetProperty("profileFingerprint").GetString(),
+        };
+        profile["strategy"] = strategy;
+
+        var saved = await SaveAsync(client, plan.Setup.WarehouseId, profile, activate: true);
+
+        Assert.Equal(strategy.fingerprint, saved.GetProperty("active").GetProperty("fingerprint").GetString());
+
+        // Con un corte cambiado después de simular, la estrategia ya no es de este perfil.
+        profile["cutoffTimes"] = new[] { "11:00" };
+        var stale = await JsonAsync(
+            await client.SendAsync(SaveRequest(plan.Setup.WarehouseId, profile, activate: true), Ct),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("wms.operating_profile.strategy_stale", stale.GetProperty("code").GetString());
+    }
+
+    [Fact]
     public async Task SimulationWritesNothing()
     {
         var (database, factory) = await OpenAsync();

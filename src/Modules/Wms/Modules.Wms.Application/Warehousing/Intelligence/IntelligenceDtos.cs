@@ -70,7 +70,9 @@ public sealed record SimulateOperatingProfileRequest(
 /// La línea base y las corridas sobre los mismos pedidos, con la recomendación ya elegida: la pantalla no calcula nada.
 /// <c>ExcludedOrders</c>, <c>Days</c>, <c>From</c> y <c>To</c> explican un total que no cierra con lo que la bodega despachó.
 /// <c>RulesNotSimulated</c> son claves de <c>catalogs.rules</c>: toda regla prendida salvo las tres que el cálculo aplica
-/// (<c>UrgentOrdersFirst</c>, <c>NoMixCutoffs</c> y <c>ReleaseOnMaxWait</c>), en el orden del catálogo.
+/// (<c>UrgentOrdersFirst</c>, <c>NoMixCutoffs</c> y <c>ReleaseOnMaxWait</c>), en el orden del catálogo. <c>EngineVersion</c> y
+/// <c>ProfileFingerprint</c> (la huella del borrador sin estrategia) son lo que la pantalla guarda como <c>strategy.fingerprint</c> al
+/// elegir: no los puede calcular. <c>OrdersPerDay</c> son los pedidos simulados por día simulado.
 /// </summary>
 public sealed record OperatingProfileSimulationDto(
     SimulationRunDto Baseline,
@@ -82,7 +84,10 @@ public sealed record OperatingProfileSimulationDto(
     int Days,
     DateTimeOffset From,
     DateTimeOffset To,
-    IReadOnlyList<string> RulesNotSimulated);
+    IReadOnlyList<string> RulesNotSimulated,
+    string EngineVersion,
+    string ProfileFingerprint,
+    decimal OrdersPerDay);
 
 /// <summary>
 /// Una corrida con las métricas ya redondeadas: la pantalla compara la línea base contra las corridas sin calcular nada. Distancia y

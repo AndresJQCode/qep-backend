@@ -151,10 +151,7 @@ public sealed class SimulateOperatingProfileHandler(
             zone,
             schedule?.Shifts ?? []);
 
-        var baseline = SimulationRecommender.Combine(setup, [.. days.Select(day => WarehouseSimulator.Baseline(setup, day))], true);
-        var runs = WarehouseSimulator.GroupSizes(mode, query.GroupSizes)
-            .Select(size => SimulationRecommender.Combine(setup, [.. days.Select(day => WarehouseSimulator.Run(setup, day, size))], false))
-            .ToList();
+        var (baseline, runs) = SimulationBatch.Run(setup, days, query.GroupSizes, cancellationToken);
 
         return new OperatingProfileSimulationDto(
             baseline,
@@ -166,7 +163,10 @@ public sealed class SimulateOperatingProfileHandler(
             days.Count,
             from,
             to,
-            WarehouseSimulator.RulesNotSimulated(settings));
+            WarehouseSimulator.RulesNotSimulated(settings),
+            SimulationAssumptions.EngineVersion,
+            OperatingProfileFingerprint.Of(settings),
+            Math.Round((decimal)simulated.Count / days.Count, 1, MidpointRounding.AwayFromZero));
     }
 
     private async Task<IReadOnlyList<SimulationWindow>> WindowsAsync(
