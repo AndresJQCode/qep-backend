@@ -89,7 +89,19 @@ public static class WmsAuditActions
 
         /// <summary>La productividad de una persona; el id del recurso es su membresía.</summary>
         public const string OperatorProductivity = "wms.operator_productivity";
+
+        /// <summary>Spec 2026-12-07: el catálogo de tipos de equipo del tenant y los equipos de una bodega.</summary>
+        public const string EquipmentType = "wms.equipment_type";
+        public const string Equipment = "wms.equipment";
     }
+
+    // Equipos de picking (spec 2026-12-07 §3.2). La siembra de los seis tipos no se audita (S-3): es una escritura del sistema.
+    public const string EquipmentTypeCreated = "wms.equipment_type.created";
+    public const string EquipmentTypeUpdated = "wms.equipment_type.updated";
+    public const string EquipmentTypeDeleted = "wms.equipment_type.deleted";
+    public const string EquipmentCreated = "wms.equipment.created";
+    public const string EquipmentUpdated = "wms.equipment.updated";
+    public const string EquipmentDeleted = "wms.equipment.deleted";
 
     /// <summary>Spec 2026-12-02 de productividad del supervisor §8.2: quién vio las cifras del equipo (recurso = la bodega) o de una persona.</summary>
     public const string ProductivityViewed = "wms.productivity.viewed";
@@ -196,6 +208,48 @@ public interface IWarehouseRepository
     Task<Location?> FindLocationByCodeAsync(Guid tenantId, WarehouseId warehouseId, string code, CancellationToken ct);
 }
 
+/// <summary>Un tipo de equipo con el dato que la pantalla necesita para ofrecer «Eliminar»: si algún equipo del tenant lo usa.</summary>
+public sealed record EquipmentTypeUsage(EquipmentType Type, bool InUse);
+
+public interface IEquipmentTypeRepository
+{
+    void Add(EquipmentType type);
+
+    void Remove(EquipmentType type);
+
+    /// <summary>Rastreado, para renombrarlo o borrarlo; <c>null</c> si no está en el tenant.</summary>
+    Task<EquipmentType?> FindAsync(Guid tenantId, Guid id, CancellationToken ct);
+
+    /// <summary>Sin rastreo y con <c>InUse</c> calculado en la misma consulta; por nombre sin mayúsculas y luego por id.</summary>
+    Task<IReadOnlyList<EquipmentTypeUsage>> ListAsync(Guid tenantId, CancellationToken ct);
+
+    /// <summary>Al menos un equipo del tenant, de cualquier bodega y estado, tiene este tipo (lo mismo que frena la FK).</summary>
+    Task<bool> IsInUseAsync(Guid tenantId, Guid id, CancellationToken ct);
+}
+
+public interface IEquipmentRepository
+{
+    void Add(Equipment equipment);
+
+    void Remove(Equipment equipment);
+
+    /// <summary>Rastreado; <c>null</c> si no existe en esa bodega del tenant (un equipo de otra bodega tampoco aparece).</summary>
+    Task<Equipment?> FindAsync(Guid tenantId, Guid warehouseId, Guid id, CancellationToken ct);
+
+    /// <summary>Sin rastreo, sólo los de la bodega, por código.</summary>
+    Task<IReadOnlyList<Equipment>> ListAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+}
+
+/// <summary>
+/// Los seis tipos de equipo de nacimiento (Carro de picking, Estibador manual, Transpaleta eléctrica, Canastilla, Contenedor y
+/// Montacargas), una sola vez por tenant: la marca vive en <c>wms.equipment_type_seeds</c>, así que un tipo renombrado o borrado no
+/// vuelve (spec 2026-12-07 §4.3). Idempotente y segura ante dos llamadas a la vez; es el segundo caso de P-8 (un GET que escribe).
+/// </summary>
+public interface IEquipmentTypeSeeds
+{
+    Task EnsureAsync(Guid tenantId, CancellationToken ct);
+}
+
 public interface IOwnerRepository
 {
     void Add(Owner owner);
@@ -246,8 +300,9 @@ public interface IIdentifierRepository
 /// <summary>
 /// El único escritor del Self y de las seis unidades de sistema (S5): <c>INSERT … ON CONFLICT DO NOTHING</c> en una transacción
 /// propia. Tenancy no avisa al prender un módulo, así que se provisiona en el primer acceso; los handlers de dueños, unidades y
-/// perfiles lo llaman tras autorizar, listados incluidos (P-8: la primera excepción a «un GET no escribe»; la segunda y última es
-/// <see cref="TeamProductivityAudit"/>, que deja quién vio la productividad de quién).
+/// perfiles lo llaman tras autorizar, listados incluidos (P-8: la primera excepción a «un GET no escribe»; la segunda es
+/// <see cref="TeamProductivityAudit"/>, que deja quién vio la productividad de quién, y la tercera <see cref="IEquipmentTypeSeeds"/>,
+/// que siembra los tipos de equipo con su propia marca).
 /// </summary>
 public interface IWmsProvisioner
 {

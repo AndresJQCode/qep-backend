@@ -87,6 +87,22 @@ internal static class EquipmentRules
             && normalized.All(c => c is (>= 'A' and <= 'Z') or (>= '0' and <= '9') or '.' or '_' or '-');
     }
 
+    /// <summary>Una bodega ajena o inexistente es 403, nunca 404: el 404 confirmaría que el id existe en otro tenant. Misma semántica
+    /// que <c>WmsWarehouseFilter.EnsureOwnedAsync</c>, pero con la consulta liviana, sin cargar el árbol de ubicaciones.</summary>
+    public static async Task EnsureWarehouseAsync(IWarehouseRepository warehouses, Guid tenantId, Guid warehouseId, CancellationToken ct)
+    {
+        if (!await warehouses.ExistsAsync(tenantId, new WarehouseId(warehouseId), ct))
+        {
+            throw WmsAuthorization.Denied();
+        }
+    }
+
+    /// <summary>La FK <c>type_id</c> no mira el tenant (igual que <c>task_lines.lot_id</c>), así que el tipo se busca acá: uno
+    /// inexistente o de otro tenant es 422 <c>validation.failed</c> con <c>errors.TypeId</c> (S-18).</summary>
+    public static async Task<EquipmentType> RequireTypeAsync(IEquipmentTypeRepository types, Guid tenantId, Guid typeId, CancellationToken ct) =>
+        await types.FindAsync(tenantId, typeId, ct)
+            ?? throw new ValidationException([new FluentValidation.Results.ValidationFailure("TypeId", "The equipment type does not exist.")]);
+
     public static IRuleBuilderOptions<T, string> MustBeAnEquipmentName<T>(this IRuleBuilder<T, string> rule) =>
         rule.Must(name => !string.IsNullOrWhiteSpace(name) && name.Trim().Length <= Equipment.NameMaxLength)
             .WithMessage($"The name is required and has at most {Equipment.NameMaxLength} characters.");

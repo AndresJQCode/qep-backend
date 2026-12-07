@@ -1,4 +1,8 @@
 using BuildingBlocks.Application;
+using FluentValidation;
+using Modules.Tenancy.Application;
+using Modules.Wms.Domain.Warehousing;
+using static Modules.Wms.Application.WmsAuditActions;
 
 namespace Modules.Wms.Application;
 
@@ -34,3 +38,59 @@ public sealed record CreateEquipmentCommand(
 }
 
 public sealed class CreateEquipmentValidator : EquipmentFieldsValidator<CreateEquipmentCommand>;
+
+/// <summary>No hay comprobación previa del código: el índice único <c>(warehouse_id, code)</c> es la única autoridad y
+/// <c>WmsUnitOfWork</c> lo traduce a 409 <c>wms.equipment.code_taken</c>. El tipo sí se busca, porque la FK no mira el tenant (S-18).</summary>
+public sealed class CreateEquipmentHandler(
+    IExecutionContext executionContext,
+    WmsAuthorization authorization,
+    IWarehouseRepository warehouses,
+    IEquipmentTypeRepository types,
+    IEquipmentRepository equipment,
+    IWmsUnitOfWork unitOfWork,
+    IWmsAuditRecorder auditRecorder,
+    IClock clock,
+    IValidator<CreateEquipmentCommand> validator)
+    : ICommandHandler<CreateEquipmentCommand, EquipmentDto>
+{
+    public async Task<EquipmentDto> HandleAsync(CreateEquipmentCommand command, CancellationToken cancellationToken)
+    {
+        await authorization.EnsureAsync(
+            executionContext, command.TenantId, WmsPermissions.WarehouseManage, warehouseId: command.WarehouseId, ct: cancellationToken);
+        await EquipmentRules.EnsureWarehouseAsync(warehouses, command.TenantId, command.WarehouseId, cancellationToken);
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+        var type = await EquipmentRules.RequireTypeAsync(types, command.TenantId, command.TypeId, cancellationToken);
+
+        var now = clock.UtcNow;
+        var item = Equipment.Create(
+            Guid.CreateVersion7(),
+            command.TenantId,
+            command.WarehouseId,
+            command.TypeId,
+            command.Code,
+            command.Name,
+            command.Quantity,
+            command.MaxWeightKg,
+            command.MaxVolumeL,
+            command.LengthCm,
+            command.WidthCm,
+            command.HeightCm,
+            command.Compartments,
+            EquipmentRules.ParseAll<EquipmentRestriction>(command.Restrictions),
+            EquipmentRules.ParseAll<PickingMode>(command.PickingModes),
+            LocationRules.Parse<EquipmentStatus>(command.Status),
+            EquipmentRules.ToDomain(command.BasePosition),
+            now);
+        equipment.Add(item);
+
+        var fields = EquipmentRules.Snapshot(item);
+        fields["equipmentId"] = item.Id.ToString();
+        fields["warehouseId"] = item.WarehouseId.ToString();
+        auditRecorder.Record(
+            command.TenantId, executionContext.SubjectId, WmsActorType.Human, EquipmentCreated, Resources.Equipment, item.Id.ToString(), fields, now);
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return EquipmentRules.ToDto(item, type.Name);
+    }
+}

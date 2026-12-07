@@ -273,4 +273,8 @@ public static class WmsErrorCodes
     public const string EquipmentTypeNameTaken = "wms.equipment_type.name_taken"; // 409
     public const string EquipmentTypeInUse = "wms.equipment_type.in_use";         // 422
     public const string EquipmentCodeTaken = "wms.equipment.code_taken";          // 409
+
+    // DP-1 (fuera del contrato aprobado): 404 de un tipo o equipo que no está en el tenant, por ResourceNotFoundException en Application.
+    public const string EquipmentTypeNotFound = "wms.equipment_type.not_found";
+    public const string EquipmentNotFound = "wms.equipment.not_found";
 }
