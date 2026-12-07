@@ -206,8 +206,8 @@ public sealed class WarehouseTaskDtoComposerTests
 
         Assert.Equal(("Manual", (string?)null), (moveDto.SourceType, moveDto.SourceNumber));
         Assert.Equal(("Incident", (string?)null), (countDto.SourceType, countDto.SourceNumber));
-        Assert.DoesNotContain("outbound-order-numbers", world.Log);
-        Assert.DoesNotContain("inbound-document-numbers", world.Log);
+        Assert.Empty(world.OutboundNumberReads);
+        Assert.Empty(world.ReceiptNumberReads);
     }
 
     [Fact]
@@ -240,6 +240,33 @@ public sealed class WarehouseTaskDtoComposerTests
         Assert.Null(pickDto.SourceNumber);
         Assert.Null(putawayDto.SourceNumber);
         Assert.Null(blankDto.SourceNumber);
+    }
+
+    // Una página de la lista resuelve los números de todas sus tareas de una vez: una lectura por tipo de origen, no una por fila.
+    [Fact]
+    public async Task SummariesResolveSourceNumbersWithOneReadPerSourceType()
+    {
+        var world = new TaskWorld();
+        var (orderA, orderB, receiptId) = (Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+        world.OutboundNumbers[orderA] = "10233";
+        world.OutboundNumbers[orderB] = "10234";
+        world.ReceiptNumbers[receiptId] = "OC-0042";
+        var tasks = new[]
+        {
+            world.AddPickOf(orderA),
+            world.AddPickOf(orderA),
+            world.AddPickOf(orderB),
+            world.AddPutawayOf(receiptId),
+            world.AddTask(),
+        };
+
+        var summaries = await world.Composer().ComposeSummariesAsync(TaskWorld.Tenant, tasks, Ct);
+
+        Assert.Equal(["10233", "10233", "10234", "OC-0042", null], summaries.Select(item => item.SourceNumber));
+        var orders = Assert.Single(world.OutboundNumberReads);
+        Assert.Equal(2, orders.Count);
+        Assert.True(new HashSet<Guid> { orderA, orderB }.SetEquals(orders));
+        Assert.Equal([receiptId], Assert.Single(world.ReceiptNumberReads).ToArray());
     }
 
     [Fact]

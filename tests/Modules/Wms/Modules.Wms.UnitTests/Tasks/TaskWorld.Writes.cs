@@ -161,13 +161,12 @@ internal sealed partial class TaskWorld
         new(new FakeOutbound(this), new PickReleases(null!, null!), Repository(), Ledger(), null!);
 
     // Sólo responde por el pedido de Quotations de un pedido de salida (lo único que el candado del documento le pide) y por los
-    // números de los pedidos, que anota en Log y en OutboundNumberReads con los ids pedidos.
+    // números de los pedidos, que anota en OutboundNumberReads con los ids pedidos (aparte de Log, que fija el orden de los bloqueos).
     private sealed class FakeOutbound(TaskWorld world) : Modules.Wms.Application.IOutboundOrderRepository
     {
         public Task<IReadOnlyDictionary<Guid, string>> FindOrderNumbersAsync(
             Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
         {
-            world.Log.Add("outbound-order-numbers");
             world.OutboundNumberReads.Add(ids);
             return Task.FromResult<IReadOnlyDictionary<Guid, string>>(
                 tenantId == Tenant
@@ -209,13 +208,12 @@ internal sealed partial class TaskWorld
             throw new NotSupportedException();
     }
 
-    // Sólo responde por los números de los documentos de entrada, que anota en Log y en ReceiptNumberReads con los ids pedidos.
+    // Sólo responde por los números de los documentos de entrada, que anota en ReceiptNumberReads con los ids pedidos (aparte de Log, que fija el orden de los bloqueos).
     private sealed class FakeReceiptRepository(TaskWorld world) : Modules.Wms.Application.IReceiptRepository
     {
         public Task<IReadOnlyDictionary<Guid, string>> FindDocumentNumbersAsync(
             Guid tenantId, IReadOnlyCollection<Guid> receiptIds, CancellationToken cancellationToken)
         {
-            world.Log.Add("inbound-document-numbers");
             world.ReceiptNumberReads.Add(receiptIds);
             return Task.FromResult<IReadOnlyDictionary<Guid, string>>(
                 tenantId == Tenant

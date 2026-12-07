@@ -325,10 +325,11 @@ public sealed class WarehouseTaskDtoComposer(
             cancellationToken);
         var names = await NamesAsync(tenantId, tasks.SelectMany(MembersOf), cancellationToken);
         var now = clock.UtcNow;
+        var sourceNumbers = await SourceNumbersAsync(tenantId, tasks, cancellationToken);
 
         return
         [
-            .. tasks.Select(task => ToSummary(task, codes, names, now, AllowedActionsOf(task), new Dictionary<Guid, string>())),
+            .. tasks.Select(task => ToSummary(task, codes, names, now, AllowedActionsOf(task), sourceNumbers)),
         ];
     }
 
