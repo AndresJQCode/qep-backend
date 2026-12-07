@@ -260,10 +260,11 @@ public sealed class ReplaceWarehouseLayoutHandler(
             }
 
             var location = warehouse.FindLocation(new LocationId(locationId));
-            if (location is not { IsVirtual: false } || location.Kind != LocationKindOf(LocationRules.Parse<LayoutElementKind>(requests[index].Kind!)))
+            if (location is not { IsVirtual: false } || !Fits(LocationRules.Parse<LayoutElementKind>(requests[index].Kind!), location))
             {
                 failures.Add(new ValidationFailure(
-                    $"elements[{index}].locationId", "La ubicación debe ser de esta bodega, no virtual, y del mismo tipo que el elemento."));
+                    $"elements[{index}].locationId",
+                    "La ubicación debe ser de esta bodega, no virtual, y la que pide el elemento: para una mesa de trabajo, un bin de empaque."));
             }
         }
 
@@ -283,13 +284,18 @@ public sealed class ReplaceWarehouseLayoutHandler(
             request.HeightM,
             request.RotationDeg);
 
-    /// <summary>La ubicación que corresponde a cada tipo de elemento: <c>Rack</c>→<c>Rack</c>, <c>Zone</c>→<c>Zone</c>, <c>Dock</c>→<c>Dock</c>.</summary>
-    private static LocationKind LocationKindOf(LayoutElementKind kind) =>
+    /// <summary>
+    /// Si la ubicación corresponde al tipo del elemento: <c>Rack</c>→<c>Rack</c>, <c>Zone</c>→<c>Zone</c>, <c>Dock</c>→<c>Dock</c> y <c>Station</c> →
+    /// un <c>Bin</c> con rol <c>Packing</c>.
+    /// </summary>
+    private static bool Fits(LayoutElementKind kind, Location location) =>
         kind switch
         {
-            LayoutElementKind.Rack => LocationKind.Rack,
-            LayoutElementKind.Zone => LocationKind.Zone,
-            _ => LocationKind.Dock,
+            LayoutElementKind.Rack => location.Kind == LocationKind.Rack,
+            LayoutElementKind.Zone => location.Kind == LocationKind.Zone,
+            LayoutElementKind.Dock => location.Kind == LocationKind.Dock,
+            LayoutElementKind.Station => location is { Kind: LocationKind.Bin, Role: LocationRole.Packing },
+            _ => false,
         };
 
     /// <summary>La foto que va a la auditoría: el edificio y los elementos en texto legible (tipo, nombre, posición, medidas y giro).</summary>

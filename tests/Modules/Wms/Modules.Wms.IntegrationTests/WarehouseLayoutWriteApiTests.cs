@@ -56,11 +56,11 @@ public sealed class WarehouseLayoutWriteApiTests
     }
 
     private static async Task<Guid> CreateLocationAsync(
-        HttpClient manager, Guid warehouseId, Guid? parent, string code, string kind, string tenantId = TenantId)
+        HttpClient manager, Guid warehouseId, Guid? parent, string code, string kind, string tenantId = TenantId, string role = "Storage")
     {
         var response = await manager.PostAsJsonAsync(
             $"{WmsUrl(tenantId)}/warehouses/{warehouseId}/locations",
-            new LocationRequest(parent, code, kind, "Storage", false, false, null, null, null, 0, null),
+            new LocationRequest(parent, code, kind, role, false, false, null, null, null, 0, null),
             Ct);
         Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
         return (await response.Content.ReadFromJsonAsync<LocationDto>(Ct))!.Id;
@@ -198,6 +198,37 @@ public sealed class WarehouseLayoutWriteApiTests
             database, "SELECT changed_fields::text FROM audit.entries WHERE action = @a", ("a", Updated));
         Assert.Contains("building", changed, StringComparison.Ordinal);
         Assert.Contains("elements", changed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task AStationOnAPackingBinIsSavedAndReadBack()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var zone = await CreateLocationAsync(manager, warehouse.Id, null, "A", "Zone");
+        var pack = await CreateLocationAsync(manager, warehouse.Id, zone, "PACK-1", "Bin", role: "Packing");
+
+        var response = await PutAsync(
+            manager,
+            warehouse.Id,
+            0,
+            Building(),
+            Element("Station", "Mesa 1", 2m, 2m, locationId: pack, widthM: 1.6m, depthM: 0.8m, heightM: 0.9m, rotationDeg: 90m));
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var station = ElementNamed(await GetLayoutAsync(manager, warehouse.Id), "Mesa 1");
+        Assert.Equal("Station", station.GetProperty("kind").GetString());
+        Assert.Equal(pack, station.GetProperty("locationId").GetGuid());
+        Assert.Equal(
+            (1.6m, 0.8m, 0.9m, 90m),
+            (station.GetProperty("widthM").GetDecimal(), station.GetProperty("depthM").GetDecimal(),
+                station.GetProperty("heightM").GetDecimal(), station.GetProperty("rotationDeg").GetDecimal()));
+        Assert.Equal(1L, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(1L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Updated, warehouse.Id.ToString()));
     }
 
     [Fact]

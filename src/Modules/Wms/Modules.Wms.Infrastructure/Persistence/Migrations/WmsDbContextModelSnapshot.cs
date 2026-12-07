@@ -3116,7 +3116,7 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_layout_elements_grid", "(levels IS NULL OR levels > 0) AND (positions IS NULL OR positions > 0)");
 
-                            t.HasCheckConstraint("CK_layout_elements_kind", "kind IN ('Rack','Zone','Dock')");
+                            t.HasCheckConstraint("CK_layout_elements_kind", "kind IN ('Rack','Zone','Dock','Station')");
 
                             t.HasCheckConstraint("CK_layout_elements_size", "width_m > 0 AND depth_m > 0 AND height_m > 0");
                         });
