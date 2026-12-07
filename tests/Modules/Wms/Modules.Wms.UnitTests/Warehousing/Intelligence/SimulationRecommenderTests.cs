@@ -298,4 +298,29 @@ public sealed class SimulationRecommenderTests
         Assert.Equal((null, null, null, null), (run.PeakOperators, run.PeakEquipment, run.SortingPositionsUsedPct, run.SortingRateUsedPct));
         Assert.False(run.ExceedsPeakResources);
     }
+
+    [Fact]
+    public void TheRecommendationPrefersRunsWithinThePeakResources()
+    {
+        SimulationRunDto[] runs = [Run(2, distance: 80) with { ExceedsPeakResources = true }, Run(4, distance: 100)];
+
+        Assert.Equal(4, SimulationRecommender.Recommend(runs, ["ShortenTravel"]));
+    }
+
+    [Fact]
+    public void WithoutAnyWithinThePeakResourcesAnyNotDiscardedCounts()
+    {
+        SimulationRunDto[] runs =
+        [
+            Discarded(1),
+            Run(2, distance: 80) with { ExceedsPeakResources = true },
+            Run(4, distance: 100) with { ExceedsPeakResources = true },
+        ];
+
+        Assert.Equal(2, SimulationRecommender.Recommend(runs, ["ShortenTravel"]));
+    }
+
+    /// <summary>La línea base no entra en las corridas: con ninguna no hay sugerida aunque la base no se pase.</summary>
+    [Fact]
+    public void TheBaselineIsNeverRecommended() => Assert.Null(SimulationRecommender.Recommend([], ["ShortenTravel"]));
 }

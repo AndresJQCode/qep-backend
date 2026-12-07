@@ -128,15 +128,18 @@ internal static class SimulationRecommender
         return new SimulationLimitDto(code, ofEquipment && WarehouseSimulator.Candidates(setup) is [var capEquipment, ..] ? capEquipment.Name : null);
     }
 
-    /// <summary>Entre las no descartadas, por los objetivos medibles en el orden del perfil; después menos minutos y grupo más chico.
-    /// Compara los valores ya redondeados, los que la persona ve.</summary>
+    /// <summary>Entre las no descartadas que no se pasan de los recursos de la hora pico (si todas se pasan, entre todas las no
+    /// descartadas), por los objetivos medibles en el orden del perfil; después menos minutos y grupo más chico. Compara los valores ya
+    /// redondeados, los que la persona ve. Sólo recibe las corridas: la línea base nunca es la sugerida.</summary>
     public static int? Recommend(IReadOnlyList<SimulationRunDto> runs, IReadOnlyList<string> goals)
     {
         ArgumentNullException.ThrowIfNull(runs);
         ArgumentNullException.ThrowIfNull(goals);
 
+        var usable = runs.Where(run => !run.Discarded).ToList();
+        var within = usable.Where(run => !run.ExceedsPeakResources).ToList();
         // Cada puntaje es «menor es mejor».
-        var ordered = runs.Where(run => !run.Discarded).OrderBy(_ => 0);
+        var ordered = (within.Count > 0 ? within : usable).OrderBy(_ => 0);
         foreach (var goal in goals)
         {
             ordered = goal switch
