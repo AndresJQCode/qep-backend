@@ -192,7 +192,12 @@ public sealed record ActiveTenantResponse(
     /// <summary>Si la persona puede crear un workspace desde este tenant (spec 2026-12-02): el interruptor que mueve la consola de
     /// operador. Viaja acá porque el menú lo ve todo miembro y `cashier` no puede leer `/settings`. Es una pista para dibujar la
     /// entrada, no una autorización: `POST …/workspaces` lo relee de la base, y acá no cuenta el tope de 24 horas.</summary>
-    bool CanCreateWorkspaces);
+    bool CanCreateWorkspaces,
+    /// <summary>El nombre de la persona en la membresía de este tenant (`Membership.DisplayName`), `null` si la membresía no lo
+    /// tiene. Viaja en la sesión porque Identity no guarda nombre y la app Android saluda por él («Hola, Laura») y dibuja la
+    /// inicial antes de pedir nada más; sin él sólo tiene el correo. Es por tenant porque la persona puede llamarse distinto en
+    /// cada uno.</summary>
+    string? MemberDisplayName = null);
 
 /// <summary>The effective customer field policy of a tenant: when the document and the city are required.</summary>
 public sealed record SessionCustomerFieldPolicyResponse(
