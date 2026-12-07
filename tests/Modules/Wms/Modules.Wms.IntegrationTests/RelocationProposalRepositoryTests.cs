@@ -32,6 +32,35 @@ public sealed class RelocationProposalRepositoryTests
     }
 
     [Fact]
+    public async Task AnAiAssistedProposalRoundTrips()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var now = new DateTimeOffset(2026, 12, 7, 15, 0, 0, TimeSpan.Zero);
+        var metrics = new RelocationMetrics(null, null, null);
+        var requestId = Guid.CreateVersion7();
+        var proposal = RelocationProposal.CreateDraft(
+            Guid.CreateVersion7(), s.TenantId, s.WarehouseId, RelocationObjective.LessTravel, RelocationScope.ClassA, 5,
+            new RelocationRules(false, false), 1, 1, now.AddDays(-90), now, 0, "Dock", metrics, metrics, [], Guid.CreateVersion7(), now,
+            new RelocationAiOrigin(requestId, ["Mueve la clase A.", "Revisa el pasillo 2."]));
+
+        await using (var save = factory.Services.CreateAsyncScope())
+        {
+            save.ServiceProvider.GetRequiredService<IRelocationProposalRepository>().Add(proposal);
+            await save.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        await using var read = factory.Services.CreateAsyncScope();
+        var stored = await read.ServiceProvider.GetRequiredService<IRelocationProposalRepository>()
+            .FindUntrackedAsync(s.TenantId, s.WarehouseId, proposal.Id, Ct);
+
+        Assert.Equal((RelocationOrigin.AiAssisted, (Guid?)requestId), (stored!.Origin, stored.AiRequestId));
+        Assert.Equal(["Mueve la clase A.", "Revisa el pasillo 2."], stored.AiExplanation);
+    }
+
+    [Fact]
     public async Task AProposalRoundTripsAndApprovingStoresTheTaskOfEachValidMove()
     {
         var (database, factory) = await OpenAsync();

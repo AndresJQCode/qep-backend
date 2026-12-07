@@ -22,6 +22,9 @@ public sealed class RelocationProposalTests
             savedMetersPerDay: 1.5m);
 
     private static RelocationProposal Draft(int maxMoves = 10, params RelocationMove[] moves) =>
+        DraftWith(null, maxMoves, moves);
+
+    private static RelocationProposal DraftWith(RelocationAiOrigin? ai, int maxMoves = 10, params RelocationMove[] moves) =>
         RelocationProposal.CreateDraft(
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -40,7 +43,34 @@ public sealed class RelocationProposalTests
             new RelocationMetrics(8m, 0.8m, 100m),
             moves,
             Guid.NewGuid(),
-            Now);
+            Now,
+            ai);
+
+    [Fact]
+    public void AnAiAssistedDraftKeepsItsExplanationAndRequest()
+    {
+        var requestId = Guid.NewGuid();
+
+        var proposal = DraftWith(new RelocationAiOrigin(requestId, ["Primero.", "Segundo."]), moves: [Move(1)]);
+
+        Assert.Equal(RelocationOrigin.AiAssisted, proposal.Origin);
+        Assert.Equal(requestId, proposal.AiRequestId);
+        Assert.Equal(["Primero.", "Segundo."], proposal.AiExplanation);
+        Assert.Throws<ArgumentException>(() => DraftWith(new RelocationAiOrigin(requestId, [])));
+        Assert.Throws<ArgumentException>(() => DraftWith(new RelocationAiOrigin(requestId, ["a", " "])));
+        Assert.Throws<ArgumentException>(() => DraftWith(new RelocationAiOrigin(requestId, [.. Enumerable.Repeat("a", 7)])));
+        Assert.Throws<ArgumentException>(() => DraftWith(new RelocationAiOrigin(Guid.Empty, ["a"])));
+    }
+
+    [Fact]
+    public void ARulesDraftHasNoAiExplanation()
+    {
+        var proposal = Draft(moves: [Move(1)]);
+
+        Assert.Equal(RelocationOrigin.Rules, proposal.Origin);
+        Assert.Null(proposal.AiExplanation);
+        Assert.Null(proposal.AiRequestId);
+    }
 
     [Fact]
     public void ADraftExpiresTwentyFourHoursAfterItWasCreated()

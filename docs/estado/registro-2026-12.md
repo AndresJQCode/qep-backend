@@ -5,6 +5,12 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-07 — Mergeado a `develop`, sin push: **mesa de trabajo (`Station`) en el plano de la bodega** (el `PUT` crea su ubicación `Packing`; migración aditiva; habilita dibujarla en Warehouse Studio)
   (rama `feature/wms-plano-mesa-trabajo`, tarjeta `j1dovKOd`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **reubicación asistida por IA y analista de la bodega (WMS)**; la IA sólo propone parámetros y explica, no toca inventario. Merge `6b2ff02a5`,
+  sin gate; sus unitarias, las de arquitectura y 48 de integración pasaron después sobre `f4154a928` (rama `feature/wms-reubicacion-ia`, tarjeta `Db6dkaWs`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **copiar los módulos de un tenant a otro desde la consola de la plataforma** (espejo: prende y apaga), merge `f4154a928`, sin gate:
+  `CopyTenantModulesApiTests` no ha corrido (rama `feature/copiar-modulos-tenant`, tarjeta `fnch1xCo`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **rotación, recorrido y clase ABC por ubicación (WMS)** en `GET …/intelligence/bins`, para colorear
+  el plano con las mismas cifras que la propuesta (rama `feature/wms-inteligencia-bins`, tarjeta `b83D2yPk`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **`binCount` en la vista previa del bloque de estanterías** (la pantalla dibuja las posiciones sin calcularlas; campo aditivo, sin migración)
   (rama `feature/wms-preview-bincount`, tarjeta `lIMpgNYl`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **el generador de estanterías puede crear la zona del bloque** (`newZone` en vez de `zoneId`, misma transacción); además corrige una prueba que dejó `develop` sin compilar

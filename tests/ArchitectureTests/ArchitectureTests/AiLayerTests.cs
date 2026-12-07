@@ -62,6 +62,8 @@ public sealed class AiLayerTests
     [InlineData("Modules.Identity")]
     [InlineData("Modules.Quotations")]
     [InlineData("Modules.Catalog")]
+    // Spec 2026-12-07: Ai ofrece el análisis estructurado sin saber nada de bodegas.
+    [InlineData("Modules.Wms")]
     public void NoLayerReferencesAnotherBusinessModule(string forbiddenPrefix)
     {
         foreach (var assembly in new[] { Domain, Application, Infrastructure, Api })

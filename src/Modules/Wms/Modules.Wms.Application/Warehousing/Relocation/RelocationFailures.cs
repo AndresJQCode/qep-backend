@@ -11,6 +11,15 @@ internal static class RelocationFailures
     public static WmsDomainException NoActiveProfile() =>
         new(RelocationErrorCodes.NoActiveProfile, "Activa un perfil operativo de la bodega antes de calcular.");
 
+    public static WmsDomainException AiRequestInvalid()
+    {
+        const string Message = "Esa recomendación no se puede usar: pide una nueva.";
+        return new WmsDomainException(
+            IntelligenceAiErrorCodes.RelocationAiRequestInvalid,
+            Message,
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { ["AiRequestId"] = [Message] });
+    }
+
     public static ResourceNotFoundException NotFound() =>
         new(RelocationErrorCodes.ProposalNotFound, "No encontramos esa propuesta en esta bodega.");
 

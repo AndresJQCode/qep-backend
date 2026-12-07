@@ -14,7 +14,12 @@ public enum RelocationProposalStatus
 public enum RelocationOrigin
 {
     Rules,
+    AiAssisted,
 }
+
+/// <summary>De qué recomendación de la IA nació una propuesta (spec 2026-12-07, reubicación asistida por IA, §7.3): la fila del
+/// registro y los párrafos que la persona vio. Los parámetros no van aquí: mandan los que la persona confirmó (DV-9).</summary>
+public sealed record RelocationAiOrigin(Guid RequestId, IReadOnlyList<string> Paragraphs);
 
 public enum RelocationObjective
 {
@@ -134,6 +139,9 @@ public sealed class RelocationProposal
 {
     public const int MaxMovesLimit = 200;
 
+    // Una respuesta del analista trae hasta 6 párrafos y también puede originar la propuesta.
+    private const int MaxAiParagraphs = 6;
+
     /// <summary>La vigencia de una propuesta (§6.10).</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromHours(24);
 
@@ -152,6 +160,12 @@ public sealed class RelocationProposal
     public RelocationProposalStatus Status { get; private set; }
 
     public RelocationOrigin Origin { get; private set; }
+
+    /// <summary>Los párrafos de la recomendación con que se confirmó; <c>null</c> en <c>Rules</c>.</summary>
+    public IReadOnlyList<string>? AiExplanation { get; private set; }
+
+    /// <summary>La fila del registro de esa recomendación; <c>null</c> en <c>Rules</c>. Sin FK.</summary>
+    public Guid? AiRequestId { get; private set; }
 
     public RelocationObjective Objective { get; private set; }
 
@@ -215,7 +229,8 @@ public sealed class RelocationProposal
         RelocationMetrics after,
         IReadOnlyList<RelocationMove> moves,
         Guid createdBy,
-        DateTimeOffset now)
+        DateTimeOffset now,
+        RelocationAiOrigin? ai = null)
     {
         ArgumentNullException.ThrowIfNull(rules);
         ArgumentNullException.ThrowIfNull(travelOrigin);
@@ -238,13 +253,24 @@ public sealed class RelocationProposal
             throw new ArgumentException("There are more valid moves than maxMoves.", nameof(moves));
         }
 
+        if (ai is not null
+            && (ai.RequestId == Guid.Empty
+                || ai.Paragraphs.Count is < 1 or > MaxAiParagraphs
+                || ai.Paragraphs.Any(string.IsNullOrWhiteSpace)))
+        {
+            throw new ArgumentException(
+                $"An AI origin carries its request and 1 to {MaxAiParagraphs} non-blank paragraphs.", nameof(ai));
+        }
+
         var proposal = new RelocationProposal
         {
             Id = id,
             TenantId = tenantId,
             WarehouseId = warehouseId,
             Status = RelocationProposalStatus.Draft,
-            Origin = RelocationOrigin.Rules,
+            Origin = ai is null ? RelocationOrigin.Rules : RelocationOrigin.AiAssisted,
+            AiExplanation = ai is null ? null : [.. ai.Paragraphs],
+            AiRequestId = ai?.RequestId,
             Objective = objective,
             Scope = scope,
             MaxMoves = maxMoves,

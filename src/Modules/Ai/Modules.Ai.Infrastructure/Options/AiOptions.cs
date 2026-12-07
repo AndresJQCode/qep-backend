@@ -31,6 +31,9 @@ public sealed class AiOptions
     /// <summary>Spec 2026-11-17 (copiloto) D-C11: <c>Ai:Copilot</c>.</summary>
     public AiCopilotOptions Copilot { get; set; } = new();
 
+    /// <summary>Spec 2026-12-07 §5.4: <c>Ai:Analysis</c>, el análisis estructurado que consumen otros módulos.</summary>
+    public AiAnalysisOptions Analysis { get; set; } = new();
+
     /// <summary>Los mensajes nombran la clave de configuración que falla; ninguno lleva un valor secreto (aquí no hay ninguno).</summary>
     public IReadOnlyList<string> Validate()
     {
@@ -58,6 +61,7 @@ public sealed class AiOptions
         }
 
         Copilot.Validate(failures);
+        Analysis.Validate(failures);
 
         if (AiProvider.TryParse(DefaultProvider, out _)
             && Providers.TryGetValue(DefaultProvider, out var defaultProvider)
@@ -189,6 +193,22 @@ public sealed class AiCopilotOptions
             {
                 failures.Add($"{path}:{key} must be greater than zero.");
             }
+        }
+    }
+}
+
+public sealed class AiAnalysisOptions
+{
+    /// <summary>El tope de salida de la única llamada de un análisis.</summary>
+    public int MaxOutputTokens { get; set; } = 4000;
+
+    public AiAnalysisLimits ToLimits() => new(MaxOutputTokens);
+
+    internal void Validate(List<string> failures)
+    {
+        if (MaxOutputTokens < 1)
+        {
+            failures.Add("Ai:Analysis:MaxOutputTokens must be greater than zero.");
         }
     }
 }

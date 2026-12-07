@@ -38,6 +38,7 @@ public static class WmsEndpoints
         HandlingUnitEndpoints.Map(group);
         ProductivityEndpoints.Map(group);
         RelocationEndpoints.Map(group);
+        IntelligenceAiEndpoints.Map(group);
 
         return endpoints;
     }

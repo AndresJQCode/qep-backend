@@ -349,4 +349,29 @@ public sealed class WmsUserReferenceProbeTests
                 await WithMemberInAsync("UPDATE wms.relocation_proposals SET resolved_by = @member WHERE id = @id"),
                 await WithMemberInAsync(null)));
     }
+
+    /// <summary>Spec 2026-12-07 (reubicación asistida por IA) §7.5: <c>intelligence_ai_requests.member_id</c> es una membresía y el
+    /// registro nombra a quien preguntó.</summary>
+    [Fact]
+    public async Task AnAiRequestByTheUserRetainsIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        var membership = await ScalarAsync<Guid>(database, "SELECT id FROM tenancy.memberships WHERE user_id = @user", ("user", user));
+        Assert.False(await HasReferencesAsync(factory, user));
+
+        await using (var save = factory.Services.CreateAsyncScope())
+        {
+            save.ServiceProvider.GetRequiredService<IIntelligenceAiRequestRepository>().Add(IntelligenceAiRequest.Start(
+                Guid.CreateVersion7(), s.TenantId, s.WarehouseId, IntelligenceAiKind.Recommendation, membership, null, null,
+                DateTimeOffset.UtcNow));
+            await save.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        Assert.True(await HasReferencesAsync(factory, user));
+        Assert.False(await HasReferencesAsync(factory, Guid.CreateVersion7()));
+    }
 }

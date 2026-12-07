@@ -43,6 +43,50 @@ public sealed class CreateRelocationProposalValidatorTests
     public void MaxMovesOutsideOneToTwoHundredIsAFieldError(int? maxMoves) =>
         Assert.Equal([("MaxMoves", "El máximo de movimientos va de 1 a 200.")], Errors(Command(maxMoves: maxMoves)));
 
+    private static CreateRelocationProposalCommand Confirmed(string? origin, Guid? aiRequestId) =>
+        CreateRelocationProposalCommand.From(
+            Guid.NewGuid(), Guid.NewGuid(),
+            new CreateRelocationProposalRequest("LessTravel", "All", 10, null, origin, aiRequestId));
+
+    // Spec 2026-12-07 (reubicación asistida por IA) §4.2.
+    [Theory]
+    [InlineData("rules")]
+    [InlineData("Manual")]
+    [InlineData("")]
+    [InlineData("1")]
+    public void OriginIsRulesOrAiAssisted(string origin) =>
+        Assert.Equal([("Origin", "El origen es Rules o AiAssisted.")], Errors(Confirmed(origin, null)));
+
+    [Fact]
+    public void AiAssistedNeedsAnAiRequestId()
+    {
+        Assert.Empty(Errors(Confirmed("AiAssisted", Guid.NewGuid())));
+        foreach (var missing in new Guid?[] { null, Guid.Empty })
+        {
+            Assert.Equal(
+                [("AiRequestId", "Con AiAssisted, manda el aiRequestId de la recomendación.")],
+                Errors(Confirmed("AiAssisted", missing)));
+        }
+    }
+
+    [Theory]
+    [InlineData("Rules")]
+    [InlineData(null)]
+    public void RulesForbidsAnAiRequestId(string? origin) =>
+        Assert.Equal(
+            [("AiRequestId", "Sólo una propuesta AiAssisted lleva aiRequestId.")],
+            Errors(Confirmed(origin, Guid.NewGuid())));
+
+    [Fact]
+    public void AMissingOriginMeansRules()
+    {
+        var command = Command();
+
+        Assert.Null(command.AiRequestId);
+        Assert.Empty(Errors(command));
+        Assert.Empty(Errors(Confirmed("Rules", null)));
+    }
+
     [Fact]
     public void MissingRulesMeansBothOff()
     {
