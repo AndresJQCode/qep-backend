@@ -58,7 +58,17 @@ public sealed record OperatingProfileSettingsDto(
     IReadOnlyList<OperatingProfileOperatorDto> Operators,
     IReadOnlyList<string> Rules,
     string SplitPolicy,
-    IReadOnlyList<string> Goals);
+    IReadOnlyList<string> Goals,
+    OperatingProfileStrategyDto? Strategy = null);
+
+/// <summary>La estrategia de picking elegida en el paso 9, tal como se guardó; <c>null</c> si la versión no eligió ninguna.</summary>
+public sealed record OperatingProfileStrategyDto(
+    string Mode,
+    string Grouping,
+    string Route,
+    string Assignment,
+    int GroupSize,
+    string Fingerprint);
 
 /// <summary>Las correcciones a lo que QEP calculó del historial; <c>null</c> es «sin corrección», que no es lo mismo que cero.</summary>
 public sealed record OperatingProfileOverridesDto(
@@ -145,7 +155,7 @@ public sealed record SaveOperatingProfileRequest(OperatingProfileSettingsRequest
 /// <summary>
 /// Los mismos campos que <see cref="OperatingProfileSettingsDto"/>, todos nulables para que el validador nombre el que falta (un
 /// campo ausente llega <c>null</c> aunque el record lo declare no nulo). Las listas son obligatorias aunque vayan vacías; sólo
-/// <c>Overrides</c> y <c>Sorting</c> pueden ser <c>null</c>.
+/// <c>Overrides</c>, <c>Sorting</c> y <c>Strategy</c> pueden ser <c>null</c> (ausente es <c>null</c>).
 /// </summary>
 public sealed record OperatingProfileSettingsRequest(
     OperatingProfileOverridesRequest? Overrides,
@@ -159,7 +169,16 @@ public sealed record OperatingProfileSettingsRequest(
     IReadOnlyList<OperatingProfileOperatorRequest>? Operators,
     IReadOnlyList<string>? Rules,
     string? SplitPolicy,
-    IReadOnlyList<string>? Goals);
+    IReadOnlyList<string>? Goals,
+    OperatingProfileStrategyRequest? Strategy = null);
+
+public sealed record OperatingProfileStrategyRequest(
+    string? Mode,
+    string? Grouping,
+    string? Route,
+    string? Assignment,
+    int? GroupSize,
+    string? Fingerprint);
 
 public sealed record OperatingProfileOverridesRequest(
     decimal? OrdersPerDay,

@@ -140,4 +140,23 @@ public sealed class OperatingProfileMapperTests
 
         Assert.Equal(("Fifo", "SplitAny", "PrintedLabel"), (dto.Allocation, dto.SplitPolicy, dto.Sorting!.IdMethod));
     }
+
+    [Fact]
+    public void TheStrategyTravelsAsSavedAndAbsentIsNull()
+    {
+        var settings = OperatingProfileMapper.ToSettings(Request() with
+        {
+            Strategy = new OperatingProfileStrategyRequest("BatchSortAfter", "Cutoff", "Shortest", "Balanced", 12, "PRM-DD4657"),
+        });
+
+        Assert.Equal(
+            new OperatingProfileStrategy("BatchSortAfter", "Cutoff", "Shortest", "Balanced", 12, "PRM-DD4657"), settings.Strategy);
+        Assert.Equal(
+            new OperatingProfileStrategyDto("BatchSortAfter", "Cutoff", "Shortest", "Balanced", 12, "PRM-DD4657"),
+            OperatingProfileMapper.ToDto(settings).Strategy);
+
+        var without = OperatingProfileMapper.ToSettings(Request());
+        Assert.Null(without.Strategy);
+        Assert.Null(OperatingProfileMapper.ToDto(without).Strategy);
+    }
 }

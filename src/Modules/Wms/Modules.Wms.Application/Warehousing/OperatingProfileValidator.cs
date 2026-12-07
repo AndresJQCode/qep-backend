@@ -42,7 +42,38 @@ public sealed class OperatingProfileValidator : AbstractValidator<SaveOperatingP
             ValidateOperators(profile.Operators, context);
             ValidateRules(profile.Rules, context);
             ValidateKey(profile.SplitPolicy, OperatingProfileCatalog.SplitPolicies, "profile.splitPolicy", context);
+            if (profile.Strategy is { } strategy)
+            {
+                ValidateStrategy(strategy, context);
+            }
         });
+
+    /// <summary>La estrategia elegida, igual para guardar, diagnosticar y simular. Los nombres van exactos (ordinal): un
+    /// <c>Enum.TryParse</c> aceptaría «0» o mayúsculas distintas.</summary>
+    private static void ValidateStrategy(OperatingProfileStrategyRequest strategy, ValidationContext<SaveOperatingProfileVersionCommand> context)
+    {
+        ValidateKey(strategy.Mode, OperatingProfileCatalog.PickingModes, "profile.strategy.mode", context);
+        ValidateKey(strategy.Grouping, OperatingProfileCatalog.SimulationGroupings, "profile.strategy.grouping", context);
+        ValidateKey(strategy.Route, OperatingProfileCatalog.SimulationRoutes, "profile.strategy.route", context);
+        ValidateKey(strategy.Assignment, OperatingProfileCatalog.SimulationAssignments, "profile.strategy.assignment", context);
+
+        if (strategy.Mode == nameof(PickingMode.SingleOrder))
+        {
+            if (strategy.GroupSize != 1)
+            {
+                context.AddFailure("profile.strategy.groupSize", "Pedido por pedido lleva grupos de 1.");
+            }
+        }
+        else
+        {
+            CheckRange(strategy.GroupSize, 1, 100, "profile.strategy.groupSize", context);
+        }
+
+        if (!OperatingProfileStrategy.IsFingerprint(strategy.Fingerprint))
+        {
+            context.AddFailure("profile.strategy.fingerprint", "La huella no tiene la forma de una huella de QEP.");
+        }
+    }
 
     private static void ValidateOverrides(OperatingProfileOverridesRequest? overrides, ValidationContext<SaveOperatingProfileVersionCommand> context)
     {

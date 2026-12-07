@@ -29,7 +29,16 @@ internal static class OperatingProfileMapper
             [.. (request.Operators ?? []).Select(ToOperator)],
             [.. OperatingProfileCatalog.Rules.Select(rule => rule.Key).Where(rules.Contains)],
             request.SplitPolicy ?? string.Empty,
-            [.. request.Goals ?? []]);
+            [.. request.Goals ?? []],
+            request.Strategy is { } strategy
+                ? new OperatingProfileStrategy(
+                    strategy.Mode ?? string.Empty,
+                    strategy.Grouping ?? string.Empty,
+                    strategy.Route ?? string.Empty,
+                    strategy.Assignment ?? string.Empty,
+                    strategy.GroupSize.GetValueOrDefault(),
+                    strategy.Fingerprint ?? string.Empty)
+                : null);
     }
 
     public static OperatingProfileSettingsDto ToDto(OperatingProfileSettings settings)
@@ -66,7 +75,11 @@ internal static class OperatingProfileMapper
                 item.MemberId, item.Picks, item.ShiftId, [.. item.ZoneLocationIds], [.. item.EquipmentTypeIds]))],
             [.. OperatingProfileCatalog.Rules.Select(rule => rule.Key).Where(settings.Rules.Contains)],
             OfferedOrDefault(settings.SplitPolicy, OperatingProfileCatalog.SplitPolicies),
-            CompleteGoals(settings.Goals));
+            CompleteGoals(settings.Goals),
+            settings.Strategy is { } strategy
+                ? new OperatingProfileStrategyDto(
+                    strategy.Mode, strategy.Grouping, strategy.Route, strategy.Assignment, strategy.GroupSize, strategy.Fingerprint)
+                : null);
     }
 
     /// <summary>Lo guardado que todavía se ofrece, en el orden guardado.</summary>
