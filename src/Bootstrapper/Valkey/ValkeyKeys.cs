@@ -21,6 +21,11 @@ internal static class ValkeyKeys
     /// Not <see cref="Presence"/>: that one is the inbox's «Conectados».</summary>
     public static RedisKey AppOnline(Guid tenantId) => $"{Prefix}rt:online:{tenantId:D}";
 
+    /// <summary>Spec 2026-12-07 §2.3: the connections of one member that count as active, a sorted set with one entry per connection id,
+    /// scored by its activity mark. One key per member so the push gate reads it with a single <c>ZCOUNT</c>. Apart from <see cref="AppOnline"/>:
+    /// a pod from before this change keeps writing that one in its old format during a rolling update.</summary>
+    public static RedisKey AppActive(Guid tenantId, Guid memberId) => $"{Prefix}rt:active:{tenantId:D}:{memberId:D}";
+
     public static RedisKey RateLimit(string policy, string partition, long windowStartUnixSeconds) =>
         $"{Prefix}rl:{policy}:{partition}:{windowStartUnixSeconds}".ToLowerInvariant();
 

@@ -100,6 +100,25 @@ public sealed class PushDeliveryTests
         Assert.Equal(("Sent", 1), (done.Status, done.Attempts));
     }
 
+    // Spec 2026-12-07 A17: the same gate serves the bell push; a connected-but-inactive member (hidden tab) is pushed on the first look.
+    [Fact]
+    public async Task AConnectedButInactiveMemberGetsTheBellPush()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        rig.Presence.Active = false;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        await rig.NoticeAsync(member, "Assigned");
+        var now = DateTimeOffset.UtcNow;
+
+        await rig.RunAsync(now);
+
+        Assert.Single(rig.Sender.Sent);
+        var done = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Sent", null), (done.Status, done.SkipReason));
+    }
+
     [Fact]
     public async Task AMemberStillConnectedAtTheSecondLookIsSkippedForGood()
     {
@@ -708,6 +727,12 @@ public sealed class PushDeliveryTests
 
         public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             Throws ? throw new InvalidOperationException("Presence is down.") : Task.FromResult(Connected);
+
+        // Spec 2026-12-07 §2.6: «active» defaults to «connected», so the tests that never say otherwise keep their meaning.
+        public bool? Active { get; set; }
+
+        public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Throws ? throw new InvalidOperationException("Presence is down.") : Task.FromResult(Active ?? Connected);
     }
 
     /// <summary>Records every send; the provider is faked because there is no FCM in the tests (that one is checked by hand).</summary>

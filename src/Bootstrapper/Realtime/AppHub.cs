@@ -121,7 +121,7 @@ internal sealed partial class AppHub : Hub
         _connections.Register(Context.ConnectionId, tenantId, memberId.Value);
         try
         {
-            _memberPresence.Connected(tenantId, memberId.Value);
+            _memberPresence.Connected(tenantId, memberId.Value, Context.ConnectionId);
         }
         catch (Exception failure)
         {
@@ -152,7 +152,7 @@ internal sealed partial class AppHub : Hub
                 try
                 {
                     // After the removal above, so HasMember sees the member's other tabs.
-                    _memberPresence.Disconnected(tenantId, memberId);
+                    _memberPresence.Disconnected(tenantId, memberId, Context.ConnectionId);
                 }
                 catch (Exception failure)
                 {
@@ -270,6 +270,30 @@ internal sealed partial class AppHub : Hub
             ? await _presence.SetComposingAsync(tenantId, topic, memberId, Context.ConnectionId, Context.ConnectionAborted)
             : await _presence.ClearAsync(tenantId, topic, memberId, Context.ConnectionId, Context.ConnectionAborted);
         await AnnounceAsync(tenantId, topic, present, Context.ConnectionAborted);
+    }
+
+    /// <summary>
+    /// Spec 2026-12-07 §2.5: the web reports <c>visible</c> on every <c>visibilitychange</c> and once after each (re)connection, because a
+    /// connection is born active. Android never calls it, so its connection counts as active while it exists. Repeating the state writes
+    /// nothing. It never fails because of Valkey and it is not a connection event for the observers: hiding a tab is not closing QEP.
+    /// </summary>
+    public async Task ReportVisibility(bool visible)
+    {
+        var (tenantId, memberId) = Identity();
+        if (!_connections.TrySetHidden(Context.ConnectionId, !visible))
+        {
+            return;
+        }
+
+        try
+        {
+            // CancellationToken.None: a tab closing mid-call must not leave the write half done (same as the cleanup on disconnect).
+            await _memberPresence.VisibilityChangedAsync(tenantId, memberId, Context.ConnectionId, visible, CancellationToken.None);
+        }
+        catch (Exception failure)
+        {
+            LogMemberPresenceFailed(_logger, failure);
+        }
     }
 
     // Unsubscribe: a tab closing mid-call cancels ConnectionAborted, and the cleanup must still run to the end.

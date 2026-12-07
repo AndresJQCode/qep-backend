@@ -161,6 +161,10 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
             return;
         }
 
+        // Only an ACTIVE connection counts (spec 2026-12-07): a tab the browser reports as hidden, forgotten on another PC, must not stop the
+        // push to the phone. A connection that never reports (Android in the foreground, an old web) counts as active. Task notice escalation
+        // keeps asking «connected»: WMS and the escalation read IsConnectedAsync on purpose (spec §1.3). The skip reason stays «connected»,
+        // now meaning «connected and active».
         // The bell and the hub already told a connected member. But a phone that just left the app still looks connected until the hub
         // times it out (30 s), so the first look waits until PresenceRecheck after the row was written and only the second one is
         // definitive (owner's decision 2026-11-28, Trello card 6WesunL9). The wait is anchored on created_at, so it happens once: a row
@@ -169,7 +173,7 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         // entry either, but a connected member already hears it live in the inbox, so it waits for presence like a bell notice (D-4,
         // spec 2026-12-04 §2.5).
         if ((delivery.InAppNotificationId is not null || delivery.ConversationId is not null)
-            && await IsConnectedAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
+            && await IsActiveAsync(services.GetRequiredService<ITaskNoticePresence>(), delivery, cancellationToken))
         {
             var recheckAt = delivery.CreatedAt + PresenceRecheck;
             await FinishAsync(
@@ -307,11 +311,11 @@ internal partial class PushDeliveryProcessor(IServiceScopeFactory scopeFactory, 
         }
     }
 
-    private async Task<bool> IsConnectedAsync(ITaskNoticePresence presence, PushDelivery delivery, CancellationToken cancellationToken)
+    private async Task<bool> IsActiveAsync(ITaskNoticePresence presence, PushDelivery delivery, CancellationToken cancellationToken)
     {
         try
         {
-            return await presence.IsConnectedAsync(delivery.TenantId, delivery.MemberId, cancellationToken);
+            return await presence.IsActiveAsync(delivery.TenantId, delivery.MemberId, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
