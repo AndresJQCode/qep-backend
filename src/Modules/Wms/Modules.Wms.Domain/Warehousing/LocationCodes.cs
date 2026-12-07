@@ -26,6 +26,10 @@ public static class LocationCodes
     /// <c>EN-MANO-1</c>, <c>EN-MANO-2</c>…: la bodega la reconoce por id, no por este texto.</summary>
     public const string Handling = "EN-MANO";
 
+    /// <summary>Prefijo del código que el backend le pone al bin de empaque de una mesa de trabajo nueva cuando no le escriben uno
+    /// (<c>MESA-01</c>, <c>MESA-02</c>…, spec 2026-12-07).</summary>
+    public const string StationPrefix = "MESA";
+
     public const int MaxLength = 32;
 
     /// <summary><c>Trim</c> + mayúsculas, y solo <c>[A-Z0-9._-]{1,32}</c>. <paramref name="invalidCode"/> es el código de error del
