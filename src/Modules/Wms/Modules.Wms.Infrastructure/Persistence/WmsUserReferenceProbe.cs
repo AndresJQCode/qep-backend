@@ -10,7 +10,7 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// <c>task_events.member_id</c>, <c>incidents.reported_by/resolved_by</c>, <c>incident_events.member_id</c> y
 /// <c>operator_availability_events.member_id</c>, <c>operator_shifts.member_id</c>, <c>operator_shift_extensions.member_id</c>, y desde T7 <c>handling_units.created_by</c> y
 /// <c>outbound_orders.packed_by/shipped_by</c>, y desde el perfil operativo <c>operating_profile_versions.created_by/activated_by/superseded_by</c>;
-/// los <c>memberId</c> dentro de su <c>jsonb</c> no retienen) guardan la <b>membresía</b> (<c>WmsCaller.RequireAsync</c>) y
+/// los <c>memberId</c> dentro de su <c>jsonb</c> no retienen, y desde la reubicación <c>relocation_proposals.created_by/resolved_by</c>) guardan la <b>membresía</b> (<c>WmsCaller.RequireAsync</c>) y
 /// <c>adjustments.proposed_by/approved_by/rejected_by</c> guardan el <b>usuario</b> (<c>SubjectId</c>). Por eso la sonda
 /// resuelve las membresías del usuario, como <c>PosUserReferenceProbe</c>, y compara cada columna con su id.
 /// </summary>
@@ -53,6 +53,9 @@ internal sealed class WmsUserReferenceProbe(
                 OR EXISTS (
                     SELECT 1 FROM wms.operating_profile_versions
                     WHERE created_by = ANY({membershipIds}) OR activated_by = ANY({membershipIds}) OR superseded_by = ANY({membershipIds}))
+                OR EXISTS (
+                    SELECT 1 FROM wms.relocation_proposals
+                    WHERE created_by = ANY({membershipIds}) OR resolved_by = ANY({membershipIds}))
                 OR EXISTS (
                     SELECT 1 FROM wms.adjustments
                     WHERE proposed_by = {userId} OR approved_by = {userId} OR rejected_by = {userId})) AS "Value"

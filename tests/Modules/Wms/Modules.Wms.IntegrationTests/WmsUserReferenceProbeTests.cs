@@ -300,4 +300,53 @@ public sealed class WmsUserReferenceProbeTests
                 await WithMemberInAsync("UPDATE wms.operating_profile_versions SET superseded_by = @member WHERE number = 1"),
                 await WithMemberInAsync(null)));
     }
+
+    // Spec 2026-12-07 (reubicación de placas) §3.3: quien calculó, aprobó o descartó una propuesta es historia y retiene al usuario.
+    [Fact]
+    public async Task AProposalCreatedOrResolvedByTheUserRetainsIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        Guid membership;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IMembershipDirectory>();
+            membership = Assert.Single(await directory.ListMembershipIdsByUserAsync(user, Ct));
+        }
+
+        var stranger = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        var metrics = new RelocationMetrics(null, null, null);
+        var proposal = RelocationProposal.CreateDraft(
+            Guid.CreateVersion7(), s.TenantId, s.WarehouseId, RelocationObjective.LessTravel, RelocationScope.All, 10,
+            new RelocationRules(false, false), 1, 1, now.AddDays(-90), now, 0, "BuildingCorner", metrics, metrics, [], stranger, now);
+        proposal.Discard(stranger, now);
+        await using (var save = factory.Services.CreateAsyncScope())
+        {
+            save.ServiceProvider.GetRequiredService<IRelocationProposalRepository>().Add(proposal);
+            await save.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        // Todo a nombre de un extraño y, si se pide, una sola columna con la membresía.
+        async Task<bool> WithMemberInAsync(string? update)
+        {
+            await ExecuteAsync(
+                database,
+                "UPDATE wms.relocation_proposals SET created_by = @stranger, resolved_by = @stranger WHERE id = @id; " + update,
+                ("id", proposal.Id),
+                ("stranger", stranger),
+                ("member", membership));
+            return await HasReferencesAsync(factory, user);
+        }
+
+        Assert.Equal(
+            (true, true, false),
+            (
+                await WithMemberInAsync("UPDATE wms.relocation_proposals SET created_by = @member WHERE id = @id"),
+                await WithMemberInAsync("UPDATE wms.relocation_proposals SET resolved_by = @member WHERE id = @id"),
+                await WithMemberInAsync(null)));
+    }
 }
