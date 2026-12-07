@@ -372,4 +372,167 @@ public sealed partial class OperatingProfileApiTests
         Assert.Equal(counts, await RowCountsAsync(database));
         Assert.Equal(rows, await VersionRowsAsync(database));
     }
+
+    /// <summary>Una versión como la dejaba el código anterior a la estrategia: sin <c>strategy</c> en el <c>jsonb</c> ni huella en las
+    /// columnas.</summary>
+    private static Task<int> InsertLegacyVersionAsync(
+        Testcontainers.PostgreSql.PostgreSqlContainer database, Guid warehouseId, Guid member, int number, bool active) =>
+        ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.operating_profile_versions
+                (id, tenant_id, warehouse_id, number, status, profile, created_by, created_at, activated_by, activated_at, version)
+            VALUES (@id, @t, @w, @n, CASE WHEN @active THEN 'Active' ELSE 'Saved' END,
+                '{"overrides":{},"cutoffTimes":[],"cutoffMarginMin":0,"maxGroupWaitMin":0,"pickFromLocationTypes":["Bin"],"allocation":"Fifo",
+                  "equipmentIds":[],"sorting":null,"operators":[],"rules":[],"splitPolicy":"SplitAny",
+                  "goals":["MeetCutoffs","ShortenPickingTime","ShortenTravel","MoreLinesPerHour","BalanceWorkload","ShortenSortingTime","ReduceAisleCongestion"]}'::jsonb,
+                @by, now(), CASE WHEN @active THEN @by END, CASE WHEN @active THEN now() END, 1)
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("t", Guid.Parse(TenantId)),
+            ("w", warehouseId),
+            ("n", number),
+            ("active", active),
+            ("by", member));
+
+    private static Dictionary<string, object?> WithoutStrategy() => ValidProfile(profile => profile["strategy"] = null);
+
+    /// <summary>La estrategia de otro perfil: la huella no es la del que se guarda.</summary>
+    private static Dictionary<string, object?> WithStaleStrategy()
+    {
+        var profile = ValidProfile();
+        profile["strategy"] = StrategyFor(ValidProfile(other => other["cutoffMarginMin"] = 59));
+        return profile;
+    }
+
+    private static async Task AssertNothingWrittenAsync(
+        Testcontainers.PostgreSql.PostgreSqlContainer database,
+        string code,
+        params Func<Task<HttpResponseMessage>>[] attempts)
+    {
+        var counts = await RowCountsAsync(database);
+        var rows = await VersionRowsAsync(database);
+        foreach (var attempt in attempts)
+        {
+            var problem = await JsonAsync(await attempt(), HttpStatusCode.UnprocessableEntity);
+            Assert.Equal(code, problem.GetProperty("code").GetString());
+        }
+
+        Assert.Equal(counts, await RowCountsAsync(database));
+        Assert.Equal(rows, await VersionRowsAsync(database));
+    }
+
+    [Fact]
+    public async Task ActivatingWithoutStrategyIs422StrategyRequiredAndWritesNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await SaveAsync(client, warehouse.Id, activate: true);
+        await SaveAsync(client, warehouse.Id, WithoutStrategy());
+
+        await AssertNothingWrittenAsync(
+            database,
+            "wms.operating_profile.strategy_required",
+            () => client.SendAsync(SaveRequest(warehouse.Id, WithoutStrategy(), activate: true), Ct),
+            () => client.SendAsync(ActivateRequest(warehouse.Id, 2), Ct));
+    }
+
+    [Fact]
+    public async Task ActivatingWithAStaleStrategyIs422StrategyStaleAndWritesNothing()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await SaveAsync(client, warehouse.Id, activate: true);
+        await SaveAsync(client, warehouse.Id, WithStaleStrategy());
+
+        await AssertNothingWrittenAsync(
+            database,
+            "wms.operating_profile.strategy_stale",
+            () => client.SendAsync(SaveRequest(warehouse.Id, WithStaleStrategy(), activate: true), Ct),
+            () => client.SendAsync(ActivateRequest(warehouse.Id, 2), Ct));
+    }
+
+    [Fact]
+    public async Task BlockingFindingsAnswerBeforeTheStrategy()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        var blocked = BatchProfile();
+        blocked["strategy"] = null;
+
+        await AssertNothingWrittenAsync(
+            database,
+            "wms.operating_profile.has_blocking_findings",
+            () => client.SendAsync(SaveRequest(warehouse.Id, blocked, activate: true), Ct));
+    }
+
+    [Fact]
+    public async Task SavingWithoutActivatingAcceptsAStaleStrategy()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+
+        var reading = await SaveAsync(client, warehouse.Id, WithStaleStrategy());
+
+        Assert.Equal("Saved", VersionOf(reading, 1).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AVersionSavedBeforeTheFingerprintAnswersStrategyRequired()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await InsertLegacyVersionAsync(database, warehouse.Id, member, 1, active: false);
+
+        await AssertNothingWrittenAsync(
+            database,
+            "wms.operating_profile.strategy_required",
+            () => client.SendAsync(ActivateRequest(warehouse.Id, 1), Ct));
+    }
+
+    [Fact]
+    public async Task ReactivatingTheActiveVersionWithoutStrategySkipsTheGate()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await InsertLegacyVersionAsync(database, warehouse.Id, member, 1, active: true);
+        var counts = await RowCountsAsync(database);
+        var rows = await VersionRowsAsync(database);
+
+        var reading = await ActivateAsync(client, warehouse.Id, 1);
+
+        Assert.Equal(1, reading.GetProperty("active").GetProperty("number").GetInt32());
+        Assert.Equal(counts, await RowCountsAsync(database));
+        Assert.Equal(rows, await VersionRowsAsync(database));
+    }
 }

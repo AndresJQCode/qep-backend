@@ -13,7 +13,8 @@ public sealed record ActivateOperatingProfileVersionCommand(Guid TenantId, Guid 
 /// tenant (403) → membresía → transacción y el mismo candado de guardar → la versión de <b>esta</b> bodega (404
 /// <c>version_not_found</c>; el número de otra bodega tampoco aparece) → si ya está activa, se responde la lectura sin escribir ni
 /// auditar (por eso la ruta no pide <c>Idempotency-Key</c>: repetirla es inocuo) → el diagnóstico del perfil guardado, que tolera ids
-/// que ya no existen (422 <c>has_blocking_findings</c> sin escribir; la que ya está activa no lo corre) → reemplazar la activa y enviarlo antes de activar
+/// que ya no existen (422 <c>has_blocking_findings</c> sin escribir) y la estrategia contra la huella guardada (422
+/// <c>strategy_required</c>/<c>strategy_stale</c>; la que ya está activa no corre ninguna de las dos) → reemplazar la activa y enviarlo antes de activar
 /// (el índice parcial no le dice a EF en qué orden escribir) → auditar y guardar. No crea ni cambia tareas.
 /// </summary>
 public sealed class ActivateOperatingProfileVersionHandler(
@@ -49,7 +50,8 @@ public sealed class ActivateOperatingProfileVersionHandler(
             return await composer.ComposeAsync(command.TenantId, command.WarehouseId, cancellationToken);
         }
 
-        await diagnostician.EnsureActivatableAsync(command.TenantId, warehouse, version.Profile, cancellationToken);
+        await diagnostician.EnsureActivatableAsync(
+            command.TenantId, warehouse, version.Profile, version.ProfileFingerprint, cancellationToken);
 
         var now = clock.UtcNow;
         var previous = await versions.FindActiveAsync(command.TenantId, command.WarehouseId, cancellationToken);

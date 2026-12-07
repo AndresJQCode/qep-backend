@@ -62,7 +62,7 @@ public sealed class SaveOperatingProfileVersionHandler(
         var fingerprint = OperatingProfileFingerprint.Of(settings);
         if (command.Activate)
         {
-            await diagnostician.EnsureActivatableAsync(command.TenantId, warehouse, settings, cancellationToken);
+            await diagnostician.EnsureActivatableAsync(command.TenantId, warehouse, settings, fingerprint, cancellationToken);
         }
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
