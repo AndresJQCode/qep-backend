@@ -326,6 +326,53 @@ public sealed class WarehouseLayoutApiTests
     }
 
     [Fact]
+    public async Task RepeatedVariantIdsKeepTheBinsHoldingAnyAndAddUpWithTheOtherFilters()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var second = await CreateVariantAsync(factory, "V2", null, [12]);
+        var third = await CreateVariantAsync(factory, "V3", null, [12]);
+        await StockAsync(factory, p.Setup, p.Bin1A, 4);
+        await StockAsync(factory, p.Setup, p.Bin1B, 3, variant: second);
+        await StockAsync(factory, p.Setup, p.Bin2A, 2, variant: third);
+        var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
+
+        var all = await GetJsonAsync(p.Setup.Manager, url);
+        var either = await GetJsonAsync(p.Setup.Manager, $"{url}?variantId={p.Setup.VariantId}&variantId={second}");
+        var upstairs = await GetJsonAsync(p.Setup.Manager, $"{url}?variantId={p.Setup.VariantId}&variantId={second}&level=2");
+
+        Assert.Equal(
+            new[] { p.Bin1A, p.Bin1B }.Order().ToList(),
+            either.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("locationId").GetGuid()).Order().ToList());
+        Assert.Empty(upstairs.GetProperty("items").EnumerateArray());
+        Assert.Equal(all.GetProperty("totals").GetRawText(), either.GetProperty("totals").GetRawText());
+        Assert.Equal(all.GetProperty("totals").GetRawText(), upstairs.GetProperty("totals").GetRawText());
+    }
+
+    [Fact]
+    public async Task MoreThanAHundredVariantIdsIs422OnVariantId()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var url = LayoutUrl(p.Setup.WarehouseId) + "/bins";
+        string Query(int count) => string.Join('&', Enumerable.Range(0, count).Select(_ => $"variantId={Guid.NewGuid()}"));
+
+        var atTheLimit = await p.Setup.Manager.GetAsync($"{url}?{Query(100)}", Ct);
+        var over = await p.Setup.Manager.GetAsync($"{url}?{Query(101)}", Ct);
+
+        Assert.True(atTheLimit.StatusCode == HttpStatusCode.OK, await BodyAsync(atTheLimit));
+        var body = await BodyAsync(over);
+        Assert.True(over.StatusCode == HttpStatusCode.UnprocessableEntity, body);
+        using var document = JsonDocument.Parse(body);
+        Assert.Equal("validation.failed", document.RootElement.GetProperty("code").GetString());
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("VariantId", out var _errors), body);
+    }
+
+    [Fact]
     public async Task AnUnknownRoleOrStateIs422WithItsField()
     {
         var (database, factory) = await OpenAsync();

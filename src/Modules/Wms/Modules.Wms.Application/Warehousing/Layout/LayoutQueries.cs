@@ -35,7 +35,7 @@ public sealed record ListLayoutBinsQuery(
     IReadOnlyList<Guid> RackIds,
     IReadOnlyList<string> Roles,
     IReadOnlyList<string> DisplayStates,
-    Guid? VariantId,
+    IReadOnlyList<Guid> VariantIds,
     bool OnlyWithStock,
     bool OnlyEmpty,
     int? Level,
@@ -48,8 +48,15 @@ public sealed record ListLayoutBinsQuery(
 /// </summary>
 public sealed class ListLayoutBinsValidator : AbstractValidator<ListLayoutBinsQuery>
 {
+    /// <summary>Cuántas variantes se pueden marcar a la vez en el visor: más que eso es una URL enorme, no un filtro.</summary>
+    public const int MaxVariantIds = 100;
+
     public ListLayoutBinsValidator()
     {
+        RuleFor(query => query.VariantIds)
+            .Must(ids => ids.Count <= MaxVariantIds)
+            .OverridePropertyName("VariantId")
+            .WithMessage($"Puedes filtrar por {MaxVariantIds} variantes como máximo.");
         RuleFor(query => query.Roles)
             .Must(values => values.All(value => string.IsNullOrEmpty(value) || LayoutEnumNames.TryParse<LocationRole>(value, out _)))
             .OverridePropertyName("Role")
@@ -109,7 +116,7 @@ public sealed class ListLayoutBinsHandler(
             RackIds = query.RackIds,
             Roles = ParseAll<LocationRole>(query.Roles),
             DisplayStates = ParseAll<LayoutDisplayState>(query.DisplayStates),
-            VariantIds = query.VariantId is { } variantId ? [variantId] : [],
+            VariantIds = query.VariantIds,
             OnlyWithStock = query.OnlyWithStock,
             OnlyEmpty = query.OnlyEmpty,
             Level = query.Level,
