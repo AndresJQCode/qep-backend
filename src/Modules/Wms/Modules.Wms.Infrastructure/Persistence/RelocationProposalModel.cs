@@ -10,7 +10,8 @@ namespace Modules.Wms.Infrastructure.Persistence;
 /// Las propuestas de reubicación y sus movimientos (spec 2026-12-07 §3.3). Cabecera y tabla hija: un movimiento sólo cambia su
 /// <c>task_id</c> al aprobar y con <c>jsonb</c> habría que reescribir la lista entera. Mismo criterio que
 /// <see cref="OperatingProfileModel"/>: enums como texto y la FK a bodega la crea la migración a mano (el agregado guarda
-/// <see cref="Guid"/>). Los movimientos no tienen FK a ubicaciones, placas ni tareas: la propuesta es historia.
+/// <see cref="Guid"/>). Los movimientos no tienen FK a ubicaciones, placas ni tareas: la propuesta es historia. Tampoco
+/// <c>ai_request_id</c> la tiene hacia el registro de la IA.
 /// </summary>
 internal static class RelocationProposalModel
 {
@@ -38,7 +39,11 @@ internal static class RelocationProposalModel
         proposal.ToTable("relocation_proposals", Schema, table =>
         {
             table.HasCheckConstraint("CK_relocation_proposals_status", "status IN ('Draft','Approved','Discarded','Stale')");
-            table.HasCheckConstraint("CK_relocation_proposals_origin", "origin IN ('Rules')");
+            table.HasCheckConstraint("CK_relocation_proposals_origin", "origin IN ('Rules','AiAssisted')");
+            table.HasCheckConstraint(
+                "CK_relocation_proposals_ai",
+                "(origin = 'Rules' AND ai_explanation IS NULL AND ai_request_id IS NULL) "
+                + "OR (origin = 'AiAssisted' AND ai_explanation IS NOT NULL AND ai_request_id IS NOT NULL)");
             table.HasCheckConstraint("CK_relocation_proposals_objective", "objective IN ('LessTravel','Ergonomics','Balance')");
             table.HasCheckConstraint("CK_relocation_proposals_scope", "scope IN ('ClassA','ClassAB','All')");
             table.HasCheckConstraint("CK_relocation_proposals_max_moves", "max_moves BETWEEN 1 AND 200");
@@ -49,8 +54,14 @@ internal static class RelocationProposalModel
                 + "OR (status = 'Stale' AND resolved_at IS NOT NULL AND resolved_by IS NULL)");
         });
         proposal.HasKey(value => value.Id);
-        proposal.Ignore(value => value.AiExplanation);
-        proposal.Ignore(value => value.AiRequestId);
+        proposal.Property(value => value.AiExplanation)
+            .HasColumnName("ai_explanation")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                paragraphs => JsonSerializer.Serialize(paragraphs, JsonOptions),
+                json => JsonSerializer.Deserialize<List<string>>(json, JsonOptions)!,
+                ComparerOf<IReadOnlyList<string>?, List<string>>());
+        proposal.Property(value => value.AiRequestId).HasColumnName("ai_request_id");
         proposal.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
         proposal.Property(value => value.TenantId).HasColumnName("tenant_id");
         proposal.Property(value => value.WarehouseId).HasColumnName("warehouse_id");

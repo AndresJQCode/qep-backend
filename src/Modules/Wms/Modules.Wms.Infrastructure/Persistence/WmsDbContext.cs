@@ -97,6 +97,9 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
     /// <summary>Propuestas de reubicación (spec 2026-12-07): la tabla hija de movimientos se lee con ellas.</summary>
     public DbSet<RelocationProposal> RelocationProposals => Set<RelocationProposal>();
 
+    /// <summary>El registro de las llamadas de IA de la bodega (spec 2026-12-07, reubicación asistida por IA).</summary>
+    public DbSet<IntelligenceAiRequest> IntelligenceAiRequests => Set<IntelligenceAiRequest>();
+
     public DbSet<Owner> Owners => Set<Owner>();
 
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
@@ -148,6 +151,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         EquipmentModel.Configure(modelBuilder);
         OperatingProfileModel.Configure(modelBuilder);
         RelocationProposalModel.Configure(modelBuilder);
+        IntelligenceAiRequestModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
