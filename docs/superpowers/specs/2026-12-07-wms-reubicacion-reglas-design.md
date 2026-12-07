@@ -671,7 +671,7 @@ GROUP BY m.variant_id, m.from_location_id;
 -- Líneas abiertas de tareas abiertas
 SELECT tl.from_location_id, tl.to_location_id, tl.variant_id, tl.handling_unit_id
 FROM wms.task_lines tl JOIN wms.tasks t ON t.id = tl.task_id
-WHERE t.tenant_id = @t AND t.warehouse_id = @w AND t.status NOT IN ('Done','Cancelled') AND tl.status = 'Open';
+WHERE t.tenant_id = @t AND t.warehouse_id = @w AND t.status NOT IN ('Done','Cancelled') AND tl.line_status = 'Open';
 
 -- Rasgos de las ubicaciones
 SELECT id, allows_picking, storage_classes FROM wms.locations WHERE tenant_id = @t AND warehouse_id = @w;
@@ -838,6 +838,10 @@ Ninguna cambia una ruta, un permiso ni un código aprobado. Lo que se interpreta
 | DV-17 | Códigos y acciones de auditoría en clases propias (`RelocationErrorCodes`, `RelocationAudit`) | §3.2, §3.8 | Evitar el choque de merge con la rebanada 6 al final de `WmsErrorCodes`/`WmsAuditActions`. |
 | DV-18 | El perfil se usa para la clase ABC (`productsByClass`), `basedOnProfileVersion` y el «stale»; sus reglas (`rules[]`, p. ej. `NoFragileUnderHeavy`) **no** entran al motor | §6.4, §6.10 | Esas reglas son de picking y empaque, y el motor sólo tiene las del contrato. Sumarlas es catálogo nuevo de `rules` en otra tarjeta. |
 | DV-19 | El lector tiene un método más, `ListHandlingUnitLocationsAsync` (ubicaciones con una placa no cerrada) | §3.5, §6.1, §6.6 | §6.6 pide rechazar un destino con una placa no cerrada aunque esté vacía, y ninguna lectura la veía: el plano cuenta las placas desde los saldos con existencias. Interno, no cambia el contrato. |
+| DV-20 | Aprobar pide todos los números de tarea de una vez (`NextNumbersAsync`), no uno por tarea con `NextNumberAsync` | §6.11 pasos 7 y 8 | `NextNumberAsync` cuenta las tareas ya guardadas: repetido sin guardar daría el mismo número. |
+| DV-21 | Aprobar hace una lectura sin rastreo antes de la transacción, para crear los perfiles de variante por defecto | §6.11 paso 2 | El 404 `proposal_not_found` puede salir de esa lectura. |
+| DV-22 | «Cambió `AllowsPicking`» se comprueba comparando el destino con el origen de ahora | §6.10 punto 4 | La propuesta no guarda el valor original: si los dos cambian juntos, no se detecta. |
+| DV-23 | Las líneas de picking de una ubicación se reparten cuando dos dueños tienen allí la misma variante (`RelocationRotation.ShareOf`) | §6.4 | El historial de movimientos no guarda el dueño. |
 
 **No hay preguntas abiertas para el owner:** nada de esto es una decisión de producto nueva, el `Up` no borra datos, no hay secretos y
 nada es externo. DV-1 es la que más le conviene mirar en «Code Review».
