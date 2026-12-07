@@ -46,7 +46,7 @@ public static class ValkeyServiceCollectionExtensions
         });
 
         var valkey = configuration.GetSection(ValkeyOptions.SectionName).Get<ValkeyOptions>() ?? new ValkeyOptions();
-        AddPresence(services, IsOn(valkey, ValkeyArea.Presence));
+        AddPresence(services, configuration, IsOn(valkey, ValkeyArea.Presence));
         AddSessionCaches(services, IsOn(valkey, ValkeyArea.Sessions));
         AddPermissionsCache(services, IsOn(valkey, ValkeyArea.Permissions));
 
@@ -147,9 +147,14 @@ public static class ValkeyServiceCollectionExtensions
     /// <c>qep:presence:{tenantId}</c>, un latido lo mantiene cada 30 s y el lector ve los de todos los pods, con el registro
     /// local de respaldo si Valkey falla.
     /// </summary>
-    private static void AddPresence(IServiceCollection services, bool shared)
+    private static void AddPresence(IServiceCollection services, IConfiguration configuration, bool shared)
     {
         services.AddSingleton<MessagingPresence>();
+        // Spec 2026-12-07 §2.4: the inactivity threshold of the push gate, validated at startup in both paths (the area off included).
+        services.AddOptions<AppPresenceOptions>()
+            .Bind(configuration.GetSection(AppPresenceOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<AppPresenceOptions>, AppPresenceOptionsValidator>();
         // The app hub's «está respondiendo» (spec 2026-11-15 §5.3, plan N11): the same area. The pod-local registry always exists,
         // as the registry when the area is off and as the fallback of the shared one when Valkey fails.
         services.AddSingleton<LocalRealtimePresence>();
