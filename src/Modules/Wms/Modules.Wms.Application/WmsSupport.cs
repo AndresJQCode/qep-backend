@@ -92,6 +92,10 @@ internal static class WmsNotFound
     public static ResourceNotFoundException Equipment(Guid id) =>
         new(WmsErrorCodes.EquipmentNotFound, $"Equipment '{id}' was not found.");
 
+    // Spec 2026-12-07 (perfil operativo): un número de versión que no es de esta bodega (o <= 0).
+    public static ResourceNotFoundException OperatingProfileVersion(int number) =>
+        new(WmsErrorCodes.OperatingProfileVersionNotFound, $"Operating profile version '{number}' was not found.");
+
     public static ResourceNotFoundException Incident(Guid id) =>
         new(WmsErrorCodes.IncidentNotFound, $"Incident '{id}' was not found.");
 

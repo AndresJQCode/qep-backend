@@ -3298,6 +3298,91 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Wms.Domain.Warehousing.OperatingProfileVersion", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ActivatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("activated_at");
+
+                    b.Property<Guid?>("ActivatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("activated_by");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CreatedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("created_by");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("integer")
+                        .HasColumnName("number");
+
+                    b.Property<string>("Profile")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("profile");
+
+                    b.Property<short>("SchemaVersion")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("smallint")
+                        .HasDefaultValue((short)1)
+                        .HasColumnName("schema_version");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("status");
+
+                    b.Property<DateTimeOffset?>("SupersededAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("superseded_at");
+
+                    b.Property<Guid?>("SupersededBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("superseded_by");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.Property<Guid>("WarehouseId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("warehouse_id");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId" }, "IX_operating_profile_versions_active")
+                        .IsUnique()
+                        .HasFilter("status = 'Active'");
+
+                    b.HasIndex(new[] { "TenantId", "WarehouseId", "Number" }, "IX_operating_profile_versions_number")
+                        .IsUnique();
+
+                    b.ToTable("operating_profile_versions", "wms", t =>
+                        {
+                            t.HasCheckConstraint("CK_operating_profile_versions_number", "number >= 1");
+
+                            t.HasCheckConstraint("CK_operating_profile_versions_profile", "jsonb_typeof(profile) = 'object'");
+
+                            t.HasCheckConstraint("CK_operating_profile_versions_stamps", "(status = 'Saved' AND activated_at IS NULL AND activated_by IS NULL AND superseded_at IS NULL AND superseded_by IS NULL) OR (status = 'Active' AND activated_at IS NOT NULL AND activated_by IS NOT NULL AND superseded_at IS NULL AND superseded_by IS NULL) OR (status = 'Superseded' AND activated_at IS NOT NULL AND activated_by IS NOT NULL AND superseded_at IS NOT NULL AND superseded_by IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_operating_profile_versions_status", "status IN ('Saved','Active','Superseded')");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Wms.Domain.Warehousing.Owner", b =>
                 {
                     b.Property<Guid>("Id")
@@ -3443,6 +3528,18 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("numeric(10,2)")
                         .HasColumnName("height_cm");
 
+                    b.Property<bool>("IsBulky")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_bulky");
+
+                    b.Property<bool>("IsFragile")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_fragile");
+
                     b.Property<decimal?>("LengthCm")
                         .HasPrecision(10, 2)
                         .HasColumnType("numeric(10,2)")
@@ -3451,6 +3548,12 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("ProductId")
                         .HasColumnType("uuid")
                         .HasColumnName("product_id");
+
+                    b.Property<bool>("SpecialHandling")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("special_handling");
 
                     b.Property<string>("StorageClass")
                         .HasMaxLength(32)

@@ -15,4 +15,8 @@ public sealed record ProfileChanges(
     decimal? HeightCm,
     string? StorageClass,
     UomCode? DisplayUom,
-    IReadOnlyList<(string Code, decimal Factor, string? Barcode)> Conversions);
+    IReadOnlyList<(string Code, decimal Factor, string? Barcode)> Conversions,
+    ProductHandling? Handling = null);
+
+/// <summary>Marcas de manejo del producto (spec 2026-12-07, perfil operativo). Un <c>null</c> deja el valor actual; al crear, <c>null</c> es <c>false</c>.</summary>
+public sealed record ProductHandling(bool? IsFragile, bool? IsBulky, bool? SpecialHandling);

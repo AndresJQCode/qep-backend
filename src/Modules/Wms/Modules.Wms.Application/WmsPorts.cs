@@ -93,7 +93,14 @@ public static class WmsAuditActions
         /// <summary>Spec 2026-12-07: el catálogo de tipos de equipo del tenant y los equipos de una bodega.</summary>
         public const string EquipmentType = "wms.equipment_type";
         public const string Equipment = "wms.equipment";
+
+        /// <summary>Spec 2026-12-07 (perfil operativo): una versión del perfil; el id del recurso es el de la versión.</summary>
+        public const string OperatingProfile = "wms.operating_profile";
     }
+
+    // Perfil operativo (spec 2026-12-07 §10). El perfil no va en la auditoría: ya está guardado, inmutable, en la fila de la versión.
+    public const string OperatingProfileSaved = "wms.operating_profile.saved";
+    public const string OperatingProfileActivated = "wms.operating_profile.activated";
 
     // Equipos de picking (spec 2026-12-07 §3.2). La siembra de los seis tipos no se audita (S-3): es una escritura del sistema.
     public const string EquipmentTypeCreated = "wms.equipment_type.created";
@@ -239,6 +246,46 @@ public interface IEquipmentRepository
     /// <summary>Sin rastreo, sólo los de la bodega, por código.</summary>
     Task<IReadOnlyList<Equipment>> ListAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
 }
+
+/// <summary>Las versiones del perfil operativo de una bodega (spec 2026-12-07 §3.4). Todo por tenant y bodega.</summary>
+public interface IOperatingProfileRepository
+{
+    void Add(OperatingProfileVersion version);
+
+    /// <summary>Sin rastreo, de la más nueva a la más vieja.</summary>
+    Task<IReadOnlyList<OperatingProfileVersion>> ListAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+
+    /// <summary>Rastreada; <c>null</c> si el número no existe en esa bodega (el de otra bodega del tenant tampoco aparece).</summary>
+    Task<OperatingProfileVersion?> FindAsync(Guid tenantId, Guid warehouseId, int number, CancellationToken ct);
+
+    /// <summary>Rastreada; <c>null</c> si la bodega no tiene versión activa.</summary>
+    Task<OperatingProfileVersion?> FindActiveAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+
+    /// <summary>El mayor número de la bodega; 0 sin versiones.</summary>
+    Task<int> MaxNumberAsync(Guid tenantId, Guid warehouseId, CancellationToken ct);
+}
+
+/// <summary>
+/// Lo lee de <c>wms.outbound_orders</c> y <c>wms.tasks</c> (esquema propio, SQL en Infrastructure): el historial de la ventana, sin
+/// calcular nada. <c>OperatingProfileFactsCalculator</c> lo convierte en los datos del paso 2.
+/// </summary>
+public interface IOperatingProfileFactsReader
+{
+    Task<OperatingProfileFactsSample> ReadAsync(Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
+}
+
+/// <summary>
+/// Lo que el historial de salidas de una bodega da en una ventana (spec 2026-12-07 §3.4 y §7): pedidos liberados y no cancelados,
+/// sus líneas no canceladas y cuántos pedidos tienen un <c>Pick</c> urgente. <c>LinesPerVariant</c> trae una cifra por variante con
+/// líneas, en cualquier orden. <c>OperatingProfileFactsCalculator</c> la convierte en los datos del paso 2.
+/// </summary>
+public sealed record OperatingProfileFactsSample(
+    int Orders,
+    DateTimeOffset? FirstReleasedAt,
+    int Lines,
+    decimal Units,
+    int UrgentOrders,
+    IReadOnlyList<int> LinesPerVariant);
 
 /// <summary>
 /// Los seis tipos de equipo de nacimiento (Carro de picking, Estibador manual, Transpaleta eléctrica, Canastilla, Contenedor y

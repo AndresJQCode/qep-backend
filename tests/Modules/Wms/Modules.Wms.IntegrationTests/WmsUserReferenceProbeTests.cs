@@ -1,7 +1,9 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
+using Modules.Wms.Application;
 using Modules.Wms.Domain.Control;
+using Modules.Wms.Domain.Warehousing;
 using Modules.Wms.IntegrationTests.Incidents;
 using Modules.Wms.IntegrationTests.Tasks;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
@@ -240,5 +242,62 @@ public sealed class WmsUserReferenceProbeTests
 
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operator_shift_extensions"));
         Assert.True(await HasReferencesAsync(factory, user));
+    }
+
+    // Spec 2026-12-07 (perfil operativo) M-14: quien guardó, activó o reemplazó una versión es historia y retiene al usuario; los
+    // memberId dentro del jsonb no cuentan.
+    [Fact]
+    public async Task AVersionCreatedActivatedOrSupersededByTheUserRetainsIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var user = Guid.Parse(SubjectId);
+        Guid membership;
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var directory = scope.ServiceProvider.GetRequiredService<IMembershipDirectory>();
+            membership = Assert.Single(await directory.ListMembershipIdsByUserAsync(user, Ct));
+        }
+
+        var stranger = Guid.CreateVersion7();
+        var now = DateTimeOffset.UtcNow;
+        var profile = new OperatingProfileSettings(
+            new OperatingProfileOverrides(null, null, null, null, null),
+            [], 0, 0, ["Bin"], "Fefo", [],
+            null,
+            // El usuario sólo aparece dentro del jsonb: no retiene.
+            [new OperatorQualification(membership, true, null, [], [])],
+            [], "SplitAny", [.. OperatingProfileCatalog.Goals]);
+        var version = OperatingProfileVersion.Save(Guid.CreateVersion7(), s.TenantId, s.WarehouseId, 1, profile, stranger, now);
+        version.Activate(stranger, now);
+        version.Supersede(stranger, now);
+        await using (var save = factory.Services.CreateAsyncScope())
+        {
+            save.ServiceProvider.GetRequiredService<IOperatingProfileRepository>().Add(version);
+            await save.ServiceProvider.GetRequiredService<IWmsUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        // Todo a nombre de un extraño y, si se pide, una sola columna con la membresía.
+        async Task<bool> WithMemberInAsync(string? update)
+        {
+            await ExecuteAsync(
+                database,
+                "UPDATE wms.operating_profile_versions SET created_by = @stranger, activated_by = @stranger, superseded_by = @stranger "
+                + "WHERE number = 1; "
+                + update,
+                ("stranger", stranger),
+                ("member", membership));
+            return await HasReferencesAsync(factory, user);
+        }
+
+        Assert.Equal(
+            (true, true, true, false),
+            (
+                await WithMemberInAsync("UPDATE wms.operating_profile_versions SET created_by = @member WHERE number = 1"),
+                await WithMemberInAsync("UPDATE wms.operating_profile_versions SET activated_by = @member WHERE number = 1"),
+                await WithMemberInAsync("UPDATE wms.operating_profile_versions SET superseded_by = @member WHERE number = 1"),
+                await WithMemberInAsync(null)));
     }
 }

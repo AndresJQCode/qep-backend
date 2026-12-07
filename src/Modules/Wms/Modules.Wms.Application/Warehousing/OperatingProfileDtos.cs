@@ -1,0 +1,172 @@
+namespace Modules.Wms.Application;
+
+// Spec 2026-12-07 (perfil operativo de la bodega). Las respuestas son backend for frontend: la pantalla del asistente dibuja con lo que
+// lee, sin escribir un texto de regla, objetivo o modalidad ni resolver una membresía. Los enums y las claves de catálogo viajan por
+// nombre y las colecciones vuelven siempre como arreglo (vacío, nunca null).
+
+/// <summary>
+/// La lectura entera del asistente: la activa con su perfil (para precargar los pasos 1 a 8), la lista de versiones del paso 10 y los
+/// catálogos con sus textos, para que la pantalla no escriba ni un texto de regla, objetivo o modalidad. La responden también guardar y
+/// activar: la lista se repinta sin otra llamada.
+/// </summary>
+public sealed record OperatingProfileDto(
+    OperatingProfileActiveDto? Active,
+    IReadOnlyList<OperatingProfileVersionDto> Versions,
+    OperatingProfileCatalogsDto Catalogs);
+
+/// <summary>
+/// Una fila de la lista del paso 10, de la más nueva a la más vieja. Los nombres los resuelve el servidor (la pantalla no ve
+/// membresías). <c>SupersededAt</c>/<c>SupersededByName</c> dicen quién y cuándo la reemplazó; <c>ActivatedByName</c>, quién la activó.
+/// </summary>
+public sealed record OperatingProfileVersionDto(
+    int Number,
+    string Status,
+    string? CreatedByName,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ActivatedAt,
+    string? ActivatedByName,
+    DateTimeOffset? SupersededAt,
+    string? SupersededByName);
+
+/// <summary>La versión activa con su perfil: sin él el asistente no podría precargar los pasos.</summary>
+public sealed record OperatingProfileActiveDto(
+    int Number,
+    string Status,
+    string? CreatedByName,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? ActivatedAt,
+    string? ActivatedByName,
+    OperatingProfileSettingsDto Profile);
+
+/// <summary>
+/// Misma forma que el cuerpo: la pantalla precarga el borrador con lo que lee y lo devuelve tal cual. Las listas vuelven siempre
+/// (vacías, nunca null) y en el orden que se guardó (cortes ascendentes, objetivos en el orden elegido).
+/// </summary>
+public sealed record OperatingProfileSettingsDto(
+    OperatingProfileOverridesDto Overrides,
+    IReadOnlyList<string> CutoffTimes,
+    int CutoffMarginMin,
+    int MaxGroupWaitMin,
+    IReadOnlyList<string> PickFromLocationTypes,
+    string Allocation,
+    IReadOnlyList<Guid> EquipmentIds,
+    OperatingProfileSortingDto? Sorting,
+    IReadOnlyList<OperatingProfileOperatorDto> Operators,
+    IReadOnlyList<string> Rules,
+    string SplitPolicy,
+    IReadOnlyList<string> Goals);
+
+/// <summary>Las correcciones a lo que QEP calculó del historial; <c>null</c> es «sin corrección», que no es lo mismo que cero.</summary>
+public sealed record OperatingProfileOverridesDto(
+    decimal? OrdersPerDay,
+    decimal? LinesPerOrder,
+    decimal? UnitsPerLine,
+    decimal? UrgentPercent,
+    ProductClassCountsDto? ProductsByClass);
+
+public sealed record OperatingProfileSortingDto(
+    Guid? ZoneLocationId,
+    int Positions,
+    int SimultaneousGroups,
+    int MaxOrdersPerGroup,
+    string IdMethod,
+    IReadOnlyList<string> Checks,
+    int Readers,
+    int Staff,
+    int UnitsPerHour);
+
+public sealed record OperatingProfileOperatorDto(
+    Guid MemberId,
+    bool Picks,
+    Guid? ShiftId,
+    IReadOnlyList<Guid> ZoneLocationIds,
+    IReadOnlyList<Guid> EquipmentTypeIds);
+
+public sealed record CatalogItemDto(string Key, string Text);
+
+/// <summary>Una regla con su grupo: el paso 7 las agrupa sin que la pantalla conozca la clasificación.</summary>
+public sealed record RuleCatalogItemDto(string Key, string Text, string Group);
+
+/// <summary>
+/// Las listas que ofrece el asistente, con clave y texto, en el orden en que se muestran. <c>PickingModes</c> son las «modalidades»
+/// del contrato (los mismos nombres de <c>PickingMode</c> de los equipos); <c>FactSources</c> traduce la <c>source</c> de cada dato
+/// calculado.
+/// </summary>
+public sealed record OperatingProfileCatalogsDto(
+    IReadOnlyList<RuleCatalogItemDto> Rules,
+    IReadOnlyList<CatalogItemDto> RuleGroups,
+    IReadOnlyList<CatalogItemDto> Goals,
+    IReadOnlyList<CatalogItemDto> PickingModes,
+    IReadOnlyList<CatalogItemDto> IdMethods,
+    IReadOnlyList<CatalogItemDto> Checks,
+    IReadOnlyList<CatalogItemDto> SplitPolicies,
+    IReadOnlyList<CatalogItemDto> Allocations,
+    IReadOnlyList<CatalogItemDto> FactSources);
+
+/// <summary>
+/// Lo que QEP calcula del historial. Cada dato trae su fuente y el tamaño de la muestra porque el paso 2 los muestra junto al valor y
+/// deja corregirlo; con muestra 0 el valor es <c>null</c> (no 0: cero pedidos al día no es lo mismo que «no sé»).
+/// </summary>
+public sealed record OperatingProfileFactsDto(
+    int WindowDays,
+    DateTimeOffset From,
+    DateTimeOffset To,
+    FactDto<decimal?> OrdersPerDay,
+    FactDto<decimal?> LinesPerOrder,
+    FactDto<decimal?> UnitsPerLine,
+    FactDto<decimal?> UrgentPercent,
+    FactDto<ProductClassCountsDto?> ProductsByClass);
+
+public sealed record FactDto<T>(T Value, string Source, int SampleSize);
+
+/// <summary>La clasificación ABC es un reparto de productos, no un número.</summary>
+public sealed record ProductClassCountsDto(int A, int B, int C);
+
+/// <summary>Cuerpo de <c>POST /operating-profile/versions</c>: el perfil de la versión y si se activa al guardar.</summary>
+public sealed record SaveOperatingProfileRequest(OperatingProfileSettingsRequest? Profile, bool Activate) : IIdempotentRequest;
+
+/// <summary>
+/// Los mismos campos que <see cref="OperatingProfileSettingsDto"/>, todos nulables para que el validador nombre el que falta (un
+/// campo ausente llega <c>null</c> aunque el record lo declare no nulo). Las listas son obligatorias aunque vayan vacías; sólo
+/// <c>Overrides</c> y <c>Sorting</c> pueden ser <c>null</c>.
+/// </summary>
+public sealed record OperatingProfileSettingsRequest(
+    OperatingProfileOverridesRequest? Overrides,
+    IReadOnlyList<string>? CutoffTimes,
+    int? CutoffMarginMin,
+    int? MaxGroupWaitMin,
+    IReadOnlyList<string>? PickFromLocationTypes,
+    string? Allocation,
+    IReadOnlyList<Guid>? EquipmentIds,
+    OperatingProfileSortingRequest? Sorting,
+    IReadOnlyList<OperatingProfileOperatorRequest>? Operators,
+    IReadOnlyList<string>? Rules,
+    string? SplitPolicy,
+    IReadOnlyList<string>? Goals);
+
+public sealed record OperatingProfileOverridesRequest(
+    decimal? OrdersPerDay,
+    decimal? LinesPerOrder,
+    decimal? UnitsPerLine,
+    decimal? UrgentPercent,
+    ProductClassCountsRequest? ProductsByClass);
+
+public sealed record ProductClassCountsRequest(int? A, int? B, int? C);
+
+public sealed record OperatingProfileSortingRequest(
+    Guid? ZoneLocationId,
+    int? Positions,
+    int? SimultaneousGroups,
+    int? MaxOrdersPerGroup,
+    string? IdMethod,
+    IReadOnlyList<string>? Checks,
+    int? Readers,
+    int? Staff,
+    int? UnitsPerHour);
+
+public sealed record OperatingProfileOperatorRequest(
+    Guid? MemberId,
+    bool? Picks,
+    Guid? ShiftId,
+    IReadOnlyList<Guid>? ZoneLocationIds,
+    IReadOnlyList<Guid>? EquipmentTypeIds);

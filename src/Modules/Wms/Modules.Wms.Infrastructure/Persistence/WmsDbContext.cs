@@ -92,6 +92,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
 
     public DbSet<Equipment> Equipment => Set<Equipment>();
 
+    public DbSet<OperatingProfileVersion> OperatingProfileVersions => Set<OperatingProfileVersion>();
+
     public DbSet<Owner> Owners => Set<Owner>();
 
     public DbSet<UnitOfMeasure> UnitsOfMeasure => Set<UnitOfMeasure>();
@@ -141,6 +143,7 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         HandlingUnitModel.Configure(modelBuilder);
         WarehouseLayoutModel.Configure(modelBuilder);
         EquipmentModel.Configure(modelBuilder);
+        OperatingProfileModel.Configure(modelBuilder);
     }
 
     // Los enums van como texto y los `version` como bigint fijado a mano: un cambio futuro del tipo CLR no cambia el esquema. Los
@@ -343,6 +346,10 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
         profile.Property(value => value.BaseUomPrecision).HasColumnName("base_uom_precision");
         profile.Property(value => value.Tracking).HasColumnName("tracking").HasConversion<string>().HasMaxLength(16);
         profile.Property(value => value.TracksExpiry).HasColumnName("tracks_expiry");
+        // Spec 2026-12-07 (perfil operativo): el DEFAULT cubre a los pods viejos, que no las conocen (como outbound_orders.partial).
+        profile.Property(value => value.IsFragile).HasColumnName("is_fragile").HasDefaultValue(false);
+        profile.Property(value => value.IsBulky).HasColumnName("is_bulky").HasDefaultValue(false);
+        profile.Property(value => value.SpecialHandling).HasColumnName("special_handling").HasDefaultValue(false);
         profile.Property(value => value.WeightKg).HasColumnName("weight_kg").HasPrecision(12, 3);
         profile.Property(value => value.VolumeM3).HasColumnName("volume_m3").HasPrecision(12, 6);
         profile.Property(value => value.LengthCm).HasColumnName("length_cm").HasPrecision(10, 2);
