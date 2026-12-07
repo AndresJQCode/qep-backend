@@ -1509,6 +1509,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Wms.Application.GetIntelligenceSummaryQuery, Modules.Wms.Application.IntelligenceSummaryDto>,
             Modules.Wms.Application.GetIntelligenceSummaryHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceBinsQuery, Modules.Wms.Application.IntelligenceBinsDto>,
+            Modules.Wms.Application.GetIntelligenceBinsHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CreateRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
             Modules.Wms.Application.CreateRelocationProposalHandler>();
         services.AddScoped<
