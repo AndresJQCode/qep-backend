@@ -107,6 +107,18 @@ public sealed class RelocationGeometryTests
         Assert.Equal([new RelocationPoint(0, 0)], bare.Points);
     }
 
+    [Fact]
+    public void AStationIsThePackingOrigin()
+    {
+        var station = Element("Station", x: 4, z: 6, width: 2, depth: 1);
+        var dock = Element("Dock", x: 20, z: 0, width: 4, depth: 2);
+
+        var origins = RelocationGeometry.OriginsOf(Layout(station, dock), [Leaf(station, role: LocationRole.Packing)]);
+
+        Assert.Equal("Packing", origins.TravelOrigin);
+        Assert.Equal([new RelocationPoint(5, 6.5m)], origins.Points);
+    }
+
     [Theory]
     [InlineData(2, 5, 4, true)]
     [InlineData(2, 5, 5, false)]

@@ -22,6 +22,12 @@ public sealed class LayoutWriteValidatorTests
         decimal rotationDeg = 0m) =>
         new(id, kind, locationId, name, x, z, widthM, depthM, heightM, rotationDeg);
 
+    private static LayoutElementRequest Station(
+        Guid? id = null, Guid? locationId = null, LayoutElementNewLocationRequest? newLocation = null) =>
+        Element(id, "Station", locationId, "Mesa 1") with { NewLocation = newLocation };
+
+    private static LayoutElementNewLocationRequest NewLocation(string? code = "PACK-2") => new(code, Guid.NewGuid());
+
     private static ReplaceWarehouseLayoutCommand Replace(
         LayoutBuildingRequest? building, params LayoutElementRequest?[] elements) =>
         new(TenantId, WarehouseId, 0, building, elements);
@@ -85,6 +91,7 @@ public sealed class LayoutWriteValidatorTests
 
     [Theory]
     [InlineData("rack")]
+    [InlineData("station")]
     [InlineData("1")]
     [InlineData("")]
     [InlineData(null)]
@@ -247,4 +254,41 @@ public sealed class LayoutWriteValidatorTests
     [InlineData(null)]
     [InlineData("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")]
     public void ANewZoneCodeIsRequiredAndShort(string? code) => AssertKey(Validate(NewZoneBlock(code)), "NewZone.Code");
+
+    [Fact]
+    public void ANewStationNeedsALocationOrANewOne()
+    {
+        AssertKey(Validate(Replace(Building, Station())), "elements[0].locationId");
+        // Una mesa existente a la que le borraron su ubicación se sigue guardando.
+        Assert.True(Validate(Replace(Building, Station(Guid.NewGuid()))).IsValid);
+    }
+
+    [Fact]
+    public void ANewLocationOnlyGoesOnAStationAndNotWithALocationId()
+    {
+        AssertKey(Validate(Replace(Building, Element() with { NewLocation = NewLocation() })), "elements[0].newLocation");
+        AssertKey(Validate(Replace(Building, Station(locationId: Guid.NewGuid(), newLocation: NewLocation()))), "elements[0].newLocation");
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    [InlineData("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")]
+    public void ANewLocationCodeIsRequiredAndShort(string? code) =>
+        AssertKey(Validate(Replace(Building, Station(newLocation: NewLocation(code)))), "elements[0].newLocation.code");
+
+    [Fact]
+    public void ANewLocationNeedsAZone()
+    {
+        foreach (var zoneId in new Guid?[] { null, Guid.Empty })
+        {
+            var station = Station(newLocation: new LayoutElementNewLocationRequest("PACK-2", zoneId));
+
+            AssertKey(Validate(Replace(Building, station)), "elements[0].newLocation.zoneId");
+        }
+    }
+
+    [Fact]
+    public void AStationWithANewLocationIsValid() => Assert.True(Validate(Replace(Building, Station(newLocation: NewLocation()))).IsValid);
 }

@@ -6,6 +6,9 @@ public enum LayoutElementKind
     Rack,
     Zone,
     Dock,
+
+    /// <summary>Una mesa de trabajo (puesto de empaque), atada a un <c>Bin</c> con rol <c>Packing</c> y dibujada dentro de su zona.</summary>
+    Station,
 }
 
 /// <summary>

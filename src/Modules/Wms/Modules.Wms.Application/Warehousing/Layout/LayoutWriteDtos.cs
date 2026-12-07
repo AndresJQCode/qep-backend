@@ -11,9 +11,13 @@ public sealed record LayoutBuildingRequest(decimal WidthM, decimal LengthM, deci
 
 /// <summary>
 /// Un elemento del plano tal como el editor lo manda. <c>Id</c> nulo es un elemento nuevo (el servidor le da el suyo); con id, el existente.
-/// <c>Kind</c> (<c>Rack</c>, <c>Zone</c> o <c>Dock</c>) y <c>LocationId</c> llegan como los vuelve a leer <c>GET …/layout</c>. <c>X</c> y <c>Z</c> son la esquina
+/// <c>Kind</c> (<c>Rack</c>, <c>Zone</c>, <c>Dock</c> o <c>Station</c>) y <c>LocationId</c> llegan como los vuelve a leer <c>GET …/layout</c>. <c>X</c> y <c>Z</c> son la esquina
 /// mínima de la huella ya girada, la misma que el visor dibuja: mover y girar no obliga al editor a convertir pivotes. Texto y enums llegan
 /// como texto para que un valor malo sea un 422 con su campo y no un error de enlace.
+/// <para>Backend for frontend: una mesa de trabajo (<c>Station</c>) nueva trae <c>NewLocation</c> en vez de <c>LocationId</c> y su ubicación se crea en el
+/// mismo <c>PUT</c>, para que el editor no haga antes un <c>POST …/locations</c> que dejaría una ubicación huérfana si el plano falla. La respuesta
+/// trae el <c>locationId</c> nuevo en el elemento, y el editor lo manda en el siguiente <c>PUT</c>. Va al final; <c>PUT …/layout</c> no usa
+/// <c>Idempotency-Key</c>, así que no hace falta omitirlo al serializar.</para>
 /// </summary>
 public sealed record LayoutElementRequest(
     Guid? Id,
@@ -25,12 +29,19 @@ public sealed record LayoutElementRequest(
     decimal WidthM,
     decimal DepthM,
     decimal HeightM,
-    decimal RotationDeg);
+    decimal RotationDeg,
+    LayoutElementNewLocationRequest? NewLocation = null);
+
+/// <summary>
+/// La ubicación que nace con una mesa de trabajo nueva: un <c>Bin</c> con rol <c>Packing</c>. <c>Code</c> es el de la ubicación y <c>ZoneId</c> la zona
+/// de la que cuelga: un bin no va en la raíz, y deducir la zona por la geometría adivinaría con mesas a caballo entre dos zonas.
+/// </summary>
+public sealed record LayoutElementNewLocationRequest(string? Code, Guid? ZoneId);
 
 /// <summary>
 /// Cuerpo de <c>PUT …/warehouses/{id}/layout</c>: el plano entero (edificio y elementos). <c>Version</c> es la que el editor leyó (<c>0</c> si la
-/// bodega todavía no tiene plano, y entonces lo crea); una vieja es 412. Los elementos que faltan salen del plano. Nunca crea, edita ni borra
-/// ubicaciones: mover una estantería no cambia los códigos de sus ubicaciones.
+/// bodega todavía no tiene plano, y entonces lo crea); una vieja es 412. Los elementos que faltan salen del plano. Sólo crea la ubicación de una
+/// mesa de trabajo nueva (<c>NewLocation</c>); nunca edita ni borra ubicaciones: mover una estantería no cambia los códigos de sus ubicaciones.
 /// </summary>
 public sealed record ReplaceLayoutRequest(long Version, LayoutBuildingRequest? Building, IReadOnlyList<LayoutElementRequest?>? Elements);
 

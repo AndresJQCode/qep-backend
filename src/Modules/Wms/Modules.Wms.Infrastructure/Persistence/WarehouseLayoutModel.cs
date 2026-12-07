@@ -47,7 +47,7 @@ internal static class WarehouseLayoutModel
         var element = modelBuilder.Entity<LayoutElement>();
         element.ToTable("layout_elements", Schema, table =>
         {
-            table.HasCheckConstraint("CK_layout_elements_kind", "kind IN ('Rack','Zone','Dock')");
+            table.HasCheckConstraint("CK_layout_elements_kind", "kind IN ('Rack','Zone','Dock','Station')");
             table.HasCheckConstraint("CK_layout_elements_size", "width_m > 0 AND depth_m > 0 AND height_m > 0");
             table.HasCheckConstraint("CK_layout_elements_grid", "(levels IS NULL OR levels > 0) AND (positions IS NULL OR positions > 0)");
         });

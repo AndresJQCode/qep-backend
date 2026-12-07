@@ -105,6 +105,17 @@ public sealed class LayoutGeometryTests
         Assert.True(LayoutGeometry.Collides(LayoutElementKind.Dock, LayoutElementKind.Dock));
     }
 
+    [Theory]
+    [InlineData(LayoutElementKind.Rack, true)]
+    [InlineData(LayoutElementKind.Dock, true)]
+    [InlineData(LayoutElementKind.Station, true)]
+    [InlineData(LayoutElementKind.Zone, false)]
+    public void AStationCollidesWithRacksDocksAndStationsButNotWithZones(LayoutElementKind other, bool collides)
+    {
+        Assert.Equal(collides, LayoutGeometry.Collides(LayoutElementKind.Station, other));
+        Assert.Equal(collides, LayoutGeometry.Collides(other, LayoutElementKind.Station));
+    }
+
     [Fact]
     public void TheExceptionsCarryTheirCodeAndExtensions()
     {
