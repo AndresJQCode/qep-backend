@@ -187,6 +187,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeTenantModulesCommand, OperatorTenantDetailDto>,
             ChangeTenantModulesHandler>();
+        // Spec 2026-12-07: copiar módulos entre tenants. Los validadores entran con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<CopyTenantModulesCommand, OperatorTenantDetailDto>,
+            CopyTenantModulesHandler>();
+        services.AddScoped<
+            IQueryHandler<GetModuleCopyPreviewQuery, OperatorModuleCopyPreviewDto>,
+            GetModuleCopyPreviewHandler>();
         services.AddScoped<
             ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>,
             ChangeTenantProviderHandler>();

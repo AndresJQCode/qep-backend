@@ -40,6 +40,23 @@ public static class OperatorEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-07: dejar los módulos de este tenant iguales a los efectivos de otro. La vista previa es lectura de la consola;
+        // la copia, el mismo permiso que modules/changes. El origen va en la query o en el cuerpo.
+        group.MapGet("/tenants/{targetTenantId:guid}/modules/copy-preview", PreviewModuleCopyAsync)
+            .RequireAuthorization(OperatorPermissions.TenantsRead)
+            .Produces<OperatorModuleCopyPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/tenants/{targetTenantId:guid}/modules/copy", CopyModulesAsync)
+            .RequireAuthorization(OperatorPermissions.ModulesManage)
+            .Accepts<CopyTenantModulesRequest>("application/json")
+            .Produces<OperatorTenantDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Plan 2026-10-21: mismo permiso que los módulos (operator.modules.manage).
         group.MapPost("/tenants/{targetTenantId:guid}/providers/changes", ChangeProviderAsync)
             .RequireAuthorization(OperatorPermissions.ModulesManage)
@@ -172,6 +189,34 @@ public static class OperatorEndpoints
         return Results.Ok(result);
     }
 
+    private static async Task<IResult> PreviewModuleCopyAsync(
+        Guid tenantId,
+        Guid targetTenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        Guid? sourceTenantId = null)
+    {
+        var result = await dispatcher.QueryAsync(
+            new GetModuleCopyPreviewQuery(new TenantId(tenantId), new TenantId(targetTenantId), sourceTenantId),
+            cancellationToken);
+        return Results.Ok(result);
+    }
+
+    private static async Task<IResult> CopyModulesAsync(
+        Guid tenantId,
+        Guid targetTenantId,
+        CopyTenantModulesRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.SendAsync(
+            new CopyTenantModulesCommand(
+                new TenantId(tenantId), new TenantId(targetTenantId), request.SourceTenantId, request.ActivationReason,
+                request.DeactivationReason, request.Note),
+            cancellationToken);
+        return Results.Ok(result);
+    }
+
     private static async Task<IResult> ChangeProviderAsync(
         Guid tenantId,
         Guid targetTenantId,
@@ -241,6 +286,12 @@ public static class OperatorEndpoints
 /// <c>note: null</c> cuando la nota queda en blanco.</summary>
 public sealed record ChangeTenantModulesRequest(
     IReadOnlyList<TenantModuleChangeInput>? Changes, string? Reason, string? Note);
+
+/// <summary>Spec 2026-12-07: <c>activationReason</c> es <c>contract</c>, <c>courtesy</c> o <c>correction</c>;
+/// <c>deactivationReason</c>, <c>nonpayment</c>, <c>cancellation</c> o <c>correction</c>. Cada uno hace falta sólo si la
+/// copia cambia algo en su dirección. Todo nullable por la misma razón que <see cref="ChangeTenantModulesRequest"/>.</summary>
+public sealed record CopyTenantModulesRequest(
+    Guid? SourceTenantId, string? ActivationReason, string? DeactivationReason, string? Note);
 
 /// <summary>Plan 2026-10-21: un proveedor por pedido (<c>provider</c> = <c>zenvia</c>), <c>status</c>
 /// <c>active</c> o <c>inactive</c>. Todo nullable por la misma razón que <see cref="ChangeTenantModulesRequest"/>:

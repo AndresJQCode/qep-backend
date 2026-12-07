@@ -78,3 +78,14 @@ public sealed record OperatorHistoryBatchDto(
 /// <param name="ProviderKey">Sólo en un cambio de proveedor. Al final, para no mover el orden posicional del
 /// resto.</param>
 public sealed record OperatorHistoryChangeDto(string? ModuleKey, string? FromStatus, string ToStatus, string? ProviderKey);
+
+/// <summary>Spec 2026-12-07: la vista previa de la copia de módulos. Claves en el orden de <c>TenantModuleKeys.All</c>.
+/// <paramref name="ToActivate"/> y <paramref name="ToDeactivate"/> dicen además qué motivos tiene que pedir la pantalla;
+/// los dos vacíos es una respuesta válida: deshabilita «Copiar» en vez de mandar un POST que daría
+/// <c>tenancy.modules.no_changes</c>.</summary>
+/// <param name="SourceDisplayName">Para titular el diálogo sin pedir el detalle del origen.</param>
+/// <param name="ToDeactivate">Lo que la copia apaga en el destino: sus usuarios pierden el acceso.</param>
+/// <param name="Unchanged">Activos en el destino que se conservan.</param>
+public sealed record OperatorModuleCopyPreviewDto(
+    Guid SourceTenantId, string SourceDisplayName, IReadOnlyList<string> ToActivate, IReadOnlyList<string> ToDeactivate,
+    IReadOnlyList<string> Unchanged);
