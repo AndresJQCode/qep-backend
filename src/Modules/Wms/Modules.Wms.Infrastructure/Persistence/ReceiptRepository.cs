@@ -32,6 +32,26 @@ internal sealed class ReceiptRepository(WmsDbContext dbContext) : IReceiptReposi
             .Select(receipt => (Guid?)receipt.InboundDocumentId)
             .SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyDictionary<Guid, string>> FindDocumentNumbersAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> receiptIds, CancellationToken cancellationToken)
+    {
+        if (receiptIds.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var wanted = receiptIds.Distinct().ToArray();
+        return await dbContext.Set<Receipt>()
+            .AsNoTracking()
+            .Where(receipt => receipt.TenantId == tenantId && wanted.Contains(receipt.Id))
+            .Join(
+                dbContext.Set<InboundDocument>().Where(document => document.TenantId == tenantId),
+                receipt => receipt.InboundDocumentId,
+                document => document.Id,
+                (receipt, document) => new { receipt.Id, document.SourceNumber })
+            .ToDictionaryAsync(row => row.Id, row => row.SourceNumber, cancellationToken);
+    }
+
     public Task<Receipt?> GetAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
         dbContext.Set<Receipt>().FirstOrDefaultAsync(receipt => receipt.TenantId == tenantId && receipt.Id == id, cancellationToken);
 

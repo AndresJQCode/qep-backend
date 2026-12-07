@@ -28,6 +28,21 @@ internal sealed class OutboundOrderRepository(WmsDbContext dbContext) : IOutboun
             .Select(order => (Guid?)order.OrderId)
             .SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyDictionary<Guid, string>> FindOrderNumbersAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var wanted = ids.Distinct().ToArray();
+        return await dbContext.Set<OutboundOrder>()
+            .AsNoTracking()
+            .Where(order => order.TenantId == tenantId && wanted.Contains(order.Id))
+            .ToDictionaryAsync(order => order.Id, order => order.OrderNumber, cancellationToken);
+    }
+
     public async Task<OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken)
     {
         if (dbContext.Set<OutboundOrder>().Local.FirstOrDefault(order => order.TenantId == tenantId && order.Id == id) is { } tracked)

@@ -67,6 +67,18 @@ internal sealed partial class TaskWorld
     /// <summary>El pedido de Quotations de cada pedido de salida: sólo con esto una tarea que nació de uno toma el candado del documento.</summary>
     public Dictionary<Guid, Guid> OrderOfOutbound { get; } = [];
 
+    /// <summary>El número de cada pedido de salida que existe en este mundo (<c>wms.outbound_orders.order_number</c>).</summary>
+    public Dictionary<Guid, string> OutboundNumbers { get; } = [];
+
+    /// <summary>El número del documento de entrada de cada recepción que existe en este mundo.</summary>
+    public Dictionary<Guid, string> ReceiptNumbers { get; } = [];
+
+    /// <summary>Los ids que se pidieron al leer números de pedidos de salida, una lista por llamada.</summary>
+    public List<IReadOnlyCollection<Guid>> OutboundNumberReads { get; } = [];
+
+    /// <summary>Los ids que se pidieron al leer números de documentos de entrada, una lista por llamada.</summary>
+    public List<IReadOnlyCollection<Guid>> ReceiptNumberReads { get; } = [];
+
     public WarehouseTask Add(WarehouseTask task)
     {
         Tasks.Add(task);
@@ -96,11 +108,40 @@ internal sealed partial class TaskWorld
         return task;
     }
 
+    /// <summary>Un picking publicado (T6) del pedido de salida dado.</summary>
+    public WarehouseTask AddPickOf(Guid outboundOrderId)
+    {
+        var task = WarehouseTask.CreatePick(
+            Tenant, $"TSK-20261126-{Tasks.Count + 1:D4}", Warehouse.Id, Owner, [PickLine()], outboundOrderId, null, Start);
+        Tasks.Add(task);
+        return task;
+    }
+
+    /// <summary>Un almacenamiento dirigido de lo recibido en la recepción dada.</summary>
+    public WarehouseTask AddPutawayOf(Guid receiptId)
+    {
+        var task = WarehouseTask.CreatePutaway(
+            Tenant, $"TSK-20261126-{Tasks.Count + 1:D4}", Warehouse.Id, Owner, [WarehouseTaskLine.CreatePutaway(Variant, null, From, 5)],
+            TaskSourceType.Receipt, receiptId, Start);
+        Tasks.Add(task);
+        return task;
+    }
+
+    /// <summary>Un conteo de verificación nacido de una novedad.</summary>
+    public WarehouseTask AddCountOfIncident(Guid incidentId)
+    {
+        var task = WarehouseTask.CreateCount(
+            Tenant, $"TSK-20261126-{Tasks.Count + 1:D4}", Warehouse.Id, Owner,
+            [WarehouseTaskLine.CreateCount(Variant, null, StockStatus.Available, From)], TaskSourceType.Incident, incidentId, Start);
+        Tasks.Add(task);
+        return task;
+    }
+
     private Location AddLocation(LocationId? parent, string code, LocationKind kind, bool allowsStorage) =>
         Warehouse.AddLocation(
             LocationId.New(), parent, code, kind, LocationRole.Storage, allowsStorage, false, LocationCapacity.None, 0, [], Start);
 
     public WarehouseTaskDtoComposer Composer() =>
         new(Context(), new FakeWarehouses(this), new FakeCatalog(this), new FakeLots(this), new FakeProfiles(this), new FakeMembers(this), new FakeClock(this), CandidateReader(), new FakeOutbound(this), new FakeHandlingUnits(this), HandlingUnitComposer(),
-            new PackFinishReader(null!, new FakeWarehouses(this), new FakeHandlingUnits(this), new FakeIncidents(this), null!), SerialUnits());
+            new PackFinishReader(null!, new FakeWarehouses(this), new FakeHandlingUnits(this), new FakeIncidents(this), null!), SerialUnits(), new FakeReceiptRepository(this));
 }
