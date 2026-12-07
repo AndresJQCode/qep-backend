@@ -373,8 +373,10 @@ Los comandos (`restore` / `format` / `build` / `test`) están en
   desarrollo en horas de trabajo:** son horas de Docker y RAM que frenan a las sesiones. El resultado se refleja en la
   tarjeta de estado de las pruebas (<https://trello.com/c/Z2ITgmYe>), en su lista, comparado con la corrida anterior. El
   Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, un motor de contenedores con al menos 12 GB
-  de RAM (hoy Kiri, con `run-all-tests.ps1 -Engine Kiri`) y el
-  plugin `qcode-dev-ai` (`turno.ps1`, `tablero-pruebas.ps1`).
+  de RAM y el plugin `qcode-dev-ai` (`turno.ps1`, `tablero-pruebas.ps1`).
+- **Motor de contenedores** (decisión del owner, 2026-12-07): Docker Desktop, en Windows y en el Mac; es el valor por
+  defecto de `test-feature.ps1` y `run-all-tests.ps1`. Kiri sólo se usa si se pide con `-Engine Kiri` en esa corrida: no se
+  exporta `DOCKER_HOST` a mano hacia Kiri. Un `docker info` colgado en Kiri tuvo el turno del gate más de tres horas.
 - **`main` sólo recibe un commit con reporte completo en verde** y el árbol limpio, según el encabezado de
   `TestResults\report.md`. `develop` puede quedar roto hasta esa corrida; lo que ahí falle se corrige antes de `main`.
 
