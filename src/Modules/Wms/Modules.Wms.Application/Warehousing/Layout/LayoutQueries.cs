@@ -88,11 +88,11 @@ public sealed class ListLayoutBinsHandler(
 
         var filter = new LayoutBinFilter
         {
-            ZoneId = query.ZoneId,
-            AisleId = query.AisleId,
-            RackId = query.RackId,
-            Role = Parse<LocationRole>(query.Role),
-            DisplayState = Parse<LayoutDisplayState>(query.DisplayState),
+            ZoneIds = query.ZoneId is { } zone ? [zone] : [],
+            AisleIds = query.AisleId is { } aisle ? [aisle] : [],
+            RackIds = query.RackId is { } rack ? [rack] : [],
+            Roles = Parse<LocationRole>(query.Role) is { } role ? [role] : [],
+            DisplayStates = Parse<LayoutDisplayState>(query.DisplayState) is { } state ? [state] : [],
             VariantId = query.VariantId,
             OnlyWithStock = query.OnlyWithStock,
             OnlyEmpty = query.OnlyEmpty,

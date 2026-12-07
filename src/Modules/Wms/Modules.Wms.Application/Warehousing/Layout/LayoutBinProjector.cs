@@ -27,21 +27,26 @@ internal sealed record LayoutGroups(
 
 internal sealed class LayoutBinFilter
 {
-    public Guid? ZoneId { get; init; }
+    // Un conjunto vacío es «sin filtro». Dentro de un conjunto los valores son O; entre filtros distintos, Y.
+    public IReadOnlyCollection<Guid> ZoneIds { get; init; } = [];
 
-    public Guid? AisleId { get; init; }
+    public IReadOnlyCollection<Guid> AisleIds { get; init; } = [];
 
-    public Guid? RackId { get; init; }
+    public IReadOnlyCollection<Guid> RackIds { get; init; } = [];
 
-    public LocationRole? Role { get; init; }
+    public IReadOnlyCollection<LocationRole> Roles { get; init; } = [];
 
-    public LayoutDisplayState? DisplayState { get; init; }
+    public IReadOnlyCollection<LayoutDisplayState> DisplayStates { get; init; } = [];
 
     public Guid? VariantId { get; init; }
 
     public bool OnlyWithStock { get; init; }
 
     public bool OnlyEmpty { get; init; }
+
+    public int? Level { get; init; }
+
+    public LayoutOccupancyBand? OccupancyBand { get; init; }
 }
 
 /// <summary>
@@ -296,13 +301,15 @@ internal static class LayoutBinProjector
         ArgumentNullException.ThrowIfNull(filter);
 
         return leaves.Where(leaf =>
-            (filter.ZoneId is not { } zone || leaf.AncestorIds.Contains(zone))
-            && (filter.AisleId is not { } aisle || leaf.AncestorIds.Contains(aisle))
-            && (filter.RackId is not { } rack || leaf.AncestorIds.Contains(rack))
-            && (filter.Role is not { } role || leaf.Location.Role == role)
-            && (filter.DisplayState is not { } state || leaf.State == state)
+            (filter.ZoneIds.Count == 0 || filter.ZoneIds.Any(leaf.AncestorIds.Contains))
+            && (filter.AisleIds.Count == 0 || filter.AisleIds.Any(leaf.AncestorIds.Contains))
+            && (filter.RackIds.Count == 0 || filter.RackIds.Any(leaf.AncestorIds.Contains))
+            && (filter.Roles.Count == 0 || filter.Roles.Contains(leaf.Location.Role))
+            && (filter.DisplayStates.Count == 0 || filter.DisplayStates.Contains(leaf.State))
             && (filter.VariantId is not { } variant || leaf.VariantIds.Contains(variant))
             && (!filter.OnlyWithStock || leaf.Units > 0)
-            && (!filter.OnlyEmpty || leaf.Units <= 0));
+            && (!filter.OnlyEmpty || leaf.Units <= 0)
+            && (filter.Level is not { } level || leaf.Level == level)
+            && (filter.OccupancyBand is not { } band || LayoutDisplayStates.BandOf(leaf.OccupancyPct) == band));
     }
 }

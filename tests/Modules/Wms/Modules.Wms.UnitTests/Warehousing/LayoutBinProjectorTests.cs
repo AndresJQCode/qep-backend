@@ -421,10 +421,10 @@ public sealed class LayoutBinProjectorTests
         var w = new Warehouse();
         var leaves = Project(w);
 
-        var byRack = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackId = w.Rack }).ToList();
-        var byAisle = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { AisleId = w.Aisle }).ToList();
-        var byZone = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { ZoneId = w.Zone }).ToList();
-        var byOtherRack = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackId = Guid.NewGuid() }).ToList();
+        var byRack = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackIds = [w.Rack] }).ToList();
+        var byAisle = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { AisleIds = [w.Aisle] }).ToList();
+        var byZone = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { ZoneIds = [w.Zone] }).ToList();
+        var byOtherRack = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackIds = [Guid.NewGuid()] }).ToList();
 
         Assert.Equal(3, byRack.Count);
         Assert.DoesNotContain(byRack, leaf => leaf.Location.Id == w.Floor);
@@ -441,11 +441,11 @@ public sealed class LayoutBinProjectorTests
         var leaves = Project(w, Stock(w.Bin1A, 10, 0, 0, variant), Stock(w.Bin2A, 2, 0, 0, Guid.NewGuid()));
 
         var withVariant = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { VariantId = variant }).ToList();
-        var occupied = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { DisplayState = LayoutDisplayState.Occupied }).ToList();
+        var occupied = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { DisplayStates = [LayoutDisplayState.Occupied] }).ToList();
         var withStock = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OnlyWithStock = true }).ToList();
         var empty = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OnlyEmpty = true }).ToList();
-        var picking = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Role = LocationRole.Picking }).ToList();
-        var storage = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Role = LocationRole.Storage }).ToList();
+        var picking = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Roles = [LocationRole.Picking] }).ToList();
+        var storage = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Roles = [LocationRole.Storage] }).ToList();
 
         Assert.Equal(w.Bin1A, Assert.Single(withVariant).Location.Id);
         Assert.Equal(2, occupied.Count);
@@ -453,6 +453,79 @@ public sealed class LayoutBinProjectorTests
         Assert.Equal(2, empty.Count);
         Assert.Empty(picking);
         Assert.Equal(4, storage.Count);
+    }
+
+    [Fact]
+    public void RepeatedValuesOfAFilterAreOrAndDifferentFiltersAreAnd()
+    {
+        var w = new Warehouse();
+        var blockedInRack = Guid.NewGuid();
+        var blockedOnFloor = Guid.NewGuid();
+        var locations = w.Locations();
+        locations.Add(Loc(blockedInRack, w.Level1, "B-1C", LocationKind.Bin, status: LocationStatus.Blocked));
+        locations.Add(Loc(blockedOnFloor, w.Zone, "FLOOR-X", LocationKind.Bin, status: LocationStatus.Blocked));
+        var leaves = LayoutBinProjector.Project(
+            locations, w.Elements(), new Dictionary<Guid, LayoutStockFact> { [w.Bin1A] = Stock(w.Bin1A, 10) });
+
+        var either = LayoutBinProjector.Filter(
+            leaves, new LayoutBinFilter { DisplayStates = [LayoutDisplayState.Occupied, LayoutDisplayState.Blocked] }).ToList();
+        var eitherInTheRack = LayoutBinProjector.Filter(
+            leaves,
+            new LayoutBinFilter
+            {
+                DisplayStates = [LayoutDisplayState.Occupied, LayoutDisplayState.Blocked],
+                RackIds = [w.Rack],
+            }).ToList();
+        var twoRacks = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackIds = [Guid.NewGuid(), w.Rack] }).ToList();
+
+        Assert.Equal(
+            new[] { w.Bin1A, blockedInRack, blockedOnFloor }.Order().ToList(),
+            either.Select(leaf => leaf.Location.Id).Order().ToList());
+        Assert.Equal(
+            new[] { w.Bin1A, blockedInRack }.Order().ToList(),
+            eitherInTheRack.Select(leaf => leaf.Location.Id).Order().ToList());
+        Assert.Equal(4, twoRacks.Count);
+    }
+
+    [Fact]
+    public void TheLevelFilterKeepsOnlyThatLevel()
+    {
+        var w = new Warehouse();
+        var leaves = Project(w);
+
+        var levelTwo = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Level = 2 }).ToList();
+        var levelOne = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Level = 1 }).ToList();
+
+        Assert.Equal(w.Bin2A, Assert.Single(levelTwo).Location.Id);
+        Assert.Equal(
+            new[] { w.Bin1A, w.Bin1B, w.Floor }.Order().ToList(),
+            levelOne.Select(leaf => leaf.Location.Id).Order().ToList());
+    }
+
+    [Fact]
+    public void TheOccupancyBandFilterUsesTheLeafPercent()
+    {
+        var w = new Warehouse();
+        var third = Guid.NewGuid();
+        var empty = Guid.NewGuid();
+        var locations = w.Locations();
+        locations.Add(Loc(third, w.Level1, "B-1C", LocationKind.Bin, maxUnits: 10));
+        locations.Add(Loc(empty, w.Level1, "B-1D", LocationKind.Bin, maxUnits: 10));
+        var leaves = LayoutBinProjector.Project(
+            locations,
+            w.Elements(),
+            new[] { Stock(w.Bin1A, 4), Stock(w.Bin1B, 6), Stock(third, 9) }.ToDictionary(fact => fact.LocationId));
+
+        Ids(LayoutOccupancyBand.Low, w.Bin1A);
+        Ids(LayoutOccupancyBand.Mid, w.Bin1B);
+        Ids(LayoutOccupancyBand.High, third);
+
+        void Ids(LayoutOccupancyBand band, Guid expected)
+        {
+            var found = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OccupancyBand = band }).ToList();
+            Assert.Equal(expected, Assert.Single(found).Location.Id);
+            Assert.DoesNotContain(found, leaf => leaf.Location.Id == empty);
+        }
     }
 
     [Fact]
