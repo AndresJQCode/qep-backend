@@ -180,6 +180,36 @@ public sealed class WarehouseTaskDtoComposerTests
         Assert.Equal(5m, dto.Events[3].Quantity);
     }
 
+    // La app dibuja «Pedido 10233» sin pedir la ficha del pedido de salida (BFF): el número viaja en la tarea.
+    [Fact]
+    public async Task APickShowsTheOrderNumberOfItsOutboundOrder()
+    {
+        var world = new TaskWorld();
+        var outboundOrderId = Guid.NewGuid();
+        world.OutboundNumbers[outboundOrderId] = "10233";
+        var pick = world.AddPickOf(outboundOrderId);
+
+        var dto = await world.Composer().ComposeAsync(pick, TaskWorld.Member, withEvents: false, Ct);
+
+        Assert.Equal(("OutboundOrder", "10233"), (dto.SourceType, dto.SourceNumber));
+    }
+
+    [Fact]
+    public async Task ATaskWithoutADocumentHasNoSourceNumber()
+    {
+        var world = new TaskWorld();
+        var move = world.AddTask();
+        var count = world.AddCountOfIncident(Guid.NewGuid());
+
+        var moveDto = await world.Composer().ComposeAsync(move, null, withEvents: false, Ct);
+        var countDto = await world.Composer().ComposeAsync(count, null, withEvents: false, Ct);
+
+        Assert.Equal(("Manual", (string?)null), (moveDto.SourceType, moveDto.SourceNumber));
+        Assert.Equal(("Incident", (string?)null), (countDto.SourceType, countDto.SourceNumber));
+        Assert.DoesNotContain("outbound-order-numbers", world.Log);
+        Assert.DoesNotContain("inbound-document-numbers", world.Log);
+    }
+
     [Fact]
     public async Task UrgencyShowsInTheEffectivePriority()
     {

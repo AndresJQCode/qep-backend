@@ -160,9 +160,21 @@ internal sealed partial class TaskWorld
     public PickCancellationReleaser PickReleaser() =>
         new(new FakeOutbound(this), new PickReleases(null!, null!), Repository(), Ledger(), null!);
 
-    // Sólo responde por el pedido de Quotations de un pedido de salida: es lo único que el candado del documento le pide.
+    // Sólo responde por el pedido de Quotations de un pedido de salida (lo único que el candado del documento le pide) y por los
+    // números de los pedidos, que anota en Log y en OutboundNumberReads con los ids pedidos.
     private sealed class FakeOutbound(TaskWorld world) : Modules.Wms.Application.IOutboundOrderRepository
     {
+        public Task<IReadOnlyDictionary<Guid, string>> FindOrderNumbersAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken)
+        {
+            world.Log.Add("outbound-order-numbers");
+            world.OutboundNumberReads.Add(ids);
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(
+                tenantId == Tenant
+                    ? world.OutboundNumbers.Where(entry => ids.Contains(entry.Key)).ToDictionary(entry => entry.Key, entry => entry.Value)
+                    : new Dictionary<Guid, string>());
+        }
+
         public Task<Guid?> FindSourceOrderIdAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
             Task.FromResult(world.OrderOfOutbound.TryGetValue(id, out var orderId) ? (Guid?)orderId : null);
 
