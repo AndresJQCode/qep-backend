@@ -1504,6 +1504,31 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetLayoutBinQuery, Modules.Wms.Application.LayoutBinDetailDto>,
             Modules.Wms.Application.GetLayoutBinHandler>();
+        // Spec 2026-12-07 (equipos de picking): los ocho handlers, uno por uno (no hay auto-registro). Los validadores entran solos.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListEquipmentTypesQuery, Modules.Wms.Application.EquipmentTypesDto>,
+            Modules.Wms.Application.ListEquipmentTypesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateEquipmentTypeCommand, Modules.Wms.Application.EquipmentTypeDto>,
+            Modules.Wms.Application.CreateEquipmentTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateEquipmentTypeCommand, Modules.Wms.Application.EquipmentTypeDto>,
+            Modules.Wms.Application.UpdateEquipmentTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteEquipmentTypeCommand, bool>,
+            Modules.Wms.Application.DeleteEquipmentTypeHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListWarehouseEquipmentQuery, Modules.Wms.Application.WarehouseEquipmentDto>,
+            Modules.Wms.Application.ListWarehouseEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateEquipmentCommand, Modules.Wms.Application.EquipmentDto>,
+            Modules.Wms.Application.CreateEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateEquipmentCommand, Modules.Wms.Application.EquipmentDto>,
+            Modules.Wms.Application.UpdateEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteEquipmentCommand, bool>,
+            Modules.Wms.Application.DeleteEquipmentHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();

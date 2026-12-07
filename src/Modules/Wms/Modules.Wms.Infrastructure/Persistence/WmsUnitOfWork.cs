@@ -702,6 +702,30 @@ internal sealed partial class WmsUnitOfWork(
 
             throw new WmsDomainException(WmsErrorCodes.IdentifierValueTaken, "This identifier is already assigned.", exception);
         }
+        // Equipos de picking (spec 2026-12-07 §3.3): por nombre de índice, sin comprobación previa en el handler; el índice es la única
+        // autoridad (dos peticiones a la vez la pasarían). 409 y no 422: el contrato los pide así.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, EquipmentModel.TypeNameIndex))
+        {
+            throw new ResourceConflictException(
+                WmsErrorCodes.EquipmentTypeNameTaken, "An equipment type with this name already exists.", exception);
+        }
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, EquipmentModel.CodeIndex))
+        {
+            throw new ResourceConflictException(
+                WmsErrorCodes.EquipmentCodeTaken, "A piece of equipment with this code already exists in the warehouse.", exception);
+        }
+        // 23001 (borrar un tipo con equipos, RESTRICT) es «en uso»; 23503 (guardar un equipo cuyo tipo se borró en paralelo) es un
+        // TypeId que ya no existe: el mismo 422 de campo que el handler da cuando el tipo no está.
+        catch (DbUpdateException exception) when (ForeignKeyViolation.Is(exception, EquipmentModel.TypeForeignKey))
+        {
+            if (exception.InnerException is PostgresException { SqlState: PostgresErrorCodes.ForeignKeyViolation })
+            {
+                throw new FluentValidation.ValidationException(
+                    [new FluentValidation.Results.ValidationFailure("TypeId", "The equipment type does not exist.")]);
+            }
+
+            throw new WmsDomainException(WmsErrorCodes.EquipmentTypeInUse, "The equipment type has equipment and cannot be removed.", exception);
+        }
         // Borrar el padre de una FK RESTRICT da 23001, no 23503: ForeignKeyViolation reconoce las dos.
         catch (DbUpdateException exception) when (ForeignKeyViolation.Is(exception, WmsDbContext.LocationParentForeignKey))
         {

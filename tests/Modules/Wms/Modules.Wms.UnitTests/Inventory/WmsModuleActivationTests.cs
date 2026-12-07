@@ -123,6 +123,86 @@ public sealed class WmsModuleActivationTests
         Assert.Empty(world.Logger.Errors);
     }
 
+    // Spec 2026-12-07 §3.2: los seis tipos de equipo nacen al prender wms, en un try/catch propio.
+    [Fact]
+    public async Task TurningOnWmsSeedsTheEquipmentTypes()
+    {
+        var world = new World();
+
+        await world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Wms], Ct);
+
+        Assert.Equal([Tenant.Value], world.EquipmentSeeds.Tenants);
+        Assert.Single(world.Warehouses.All);
+        Assert.Empty(world.Logger.Errors);
+    }
+
+    [Fact]
+    public async Task AFailedEquipmentSeedIsLoggedAndKeepsThePrincipal()
+    {
+        var world = new World();
+        world.EquipmentSeeds.Failure = new InvalidOperationException("The seeds failed.");
+
+        await world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Wms], Ct);
+
+        Assert.Single(world.Warehouses.All);
+        var error = Assert.Single(world.Logger.Errors);
+        Assert.Contains(Tenant.Value.ToString(), error.Message, StringComparison.Ordinal);
+        Assert.Same(world.EquipmentSeeds.Failure, error.Exception);
+    }
+
+    [Fact]
+    public async Task AFailedPrincipalDoesNotStopTheEquipmentSeed()
+    {
+        var world = new World();
+        world.Provisioner.Failure = new InvalidOperationException("The database is down.");
+
+        await world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Wms], Ct);
+
+        Assert.Equal([Tenant.Value], world.EquipmentSeeds.Tenants);
+        Assert.Single(world.Logger.Errors);
+    }
+
+    [Fact]
+    public async Task AnEquipmentSeedCancellationRequestedByTheCallerEscapes()
+    {
+        var world = new World();
+        using var cancellation = new CancellationTokenSource();
+        await cancellation.CancelAsync();
+        world.EquipmentSeeds.Failure = new OperationCanceledException(cancellation.Token);
+
+        await Assert.ThrowsAsync<OperationCanceledException>(
+            () => world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Wms], cancellation.Token));
+
+        Assert.Empty(world.Logger.Errors);
+    }
+
+    [Fact]
+    public async Task TurningOnOtherModulesSeedsNoEquipmentTypes()
+    {
+        var world = new World();
+
+        await world.Activation.OnActivatedAsync(Tenant, [TenantModuleKeys.Pos, TenantModuleKeys.Suppliers], Ct);
+
+        Assert.Empty(world.EquipmentSeeds.Tenants);
+    }
+
+    private sealed class FakeEquipmentSeeds : IEquipmentTypeSeeds
+    {
+        public List<Guid> Tenants { get; } = [];
+        public Exception? Failure { get; set; }
+
+        public Task EnsureAsync(Guid tenantId, CancellationToken ct)
+        {
+            if (Failure is not null)
+            {
+                throw Failure;
+            }
+
+            Tenants.Add(tenantId);
+            return Task.CompletedTask;
+        }
+    }
+
     private sealed class World
     {
         public World(TenantRegionalSettings? regional = null)
@@ -131,8 +211,10 @@ public sealed class WmsModuleActivationTests
             UnitOfWork.Warehouses = Warehouses;
             Tenants = new FakeTenantDirectory(regional);
             Activation = new WmsModuleActivation(
-                new PrincipalWarehouseProvisioner(Warehouses, Provisioner, Audit, UnitOfWork, clock, Tenants), UnitOfWork, Logger);
+                new PrincipalWarehouseProvisioner(Warehouses, Provisioner, Audit, UnitOfWork, clock, Tenants), EquipmentSeeds, UnitOfWork, Logger);
         }
+
+        public FakeEquipmentSeeds EquipmentSeeds { get; } = new();
 
         public FakeTenantDirectory Tenants { get; }
 
