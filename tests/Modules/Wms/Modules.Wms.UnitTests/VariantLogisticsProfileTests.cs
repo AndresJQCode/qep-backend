@@ -52,6 +52,50 @@ public sealed class VariantLogisticsProfileTests
         Assert.Equal(0, units.BaseUomPrecision);
     }
 
+    // Spec 2026-12-07 (perfil operativo) §3.3: frágil, voluminoso y manejo especial empiezan en false.
+    [Fact]
+    public void HandlingFlagsStartFalse()
+    {
+        var profile = NewProfile();
+
+        Assert.False(profile.IsFragile);
+        Assert.False(profile.IsBulky);
+        Assert.False(profile.SpecialHandling);
+    }
+
+    [Fact]
+    public void ANullHandlingKeepsTheCurrentFlags()
+    {
+        var profile = NewProfile(Changes() with { Handling = new ProductHandling(true, true, true) });
+
+        profile.Update(Changes(weightKg: 2m), false, Now);
+
+        Assert.True(profile.IsFragile);
+        Assert.True(profile.IsBulky);
+        Assert.True(profile.SpecialHandling);
+    }
+
+    [Fact]
+    public void HandlingFlagsChangeOneByOne()
+    {
+        var profile = NewProfile();
+
+        profile.Update(Changes() with { Handling = new ProductHandling(true, null, null) }, false, Now);
+        Assert.True(profile.IsFragile);
+        Assert.False(profile.IsBulky);
+        Assert.False(profile.SpecialHandling);
+
+        profile.Update(Changes() with { Handling = new ProductHandling(null, true, null) }, false, Now);
+        Assert.True(profile.IsFragile);
+        Assert.True(profile.IsBulky);
+        Assert.False(profile.SpecialHandling);
+
+        profile.Update(Changes() with { Handling = new ProductHandling(false, null, true) }, false, Now);
+        Assert.False(profile.IsFragile);
+        Assert.True(profile.IsBulky);
+        Assert.True(profile.SpecialHandling);
+    }
+
     [Fact]
     public void ChangingTrackingWithStockRequiresIdentification()
     {

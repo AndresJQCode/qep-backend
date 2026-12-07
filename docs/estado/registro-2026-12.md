@@ -15,6 +15,15 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   de entrada de la tarea) para la app de bodega; aditivo, sin migración, a lo sumo dos lecturas por composición (rama `feature/task-source-number`, tarjeta `KlG40grX`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **documento del cliente (`identificationType`/`identificationNumber`) en el `customer` de la
   conversación**, para «Datos del contacto» en Android; aditivo, sin migración (rama `feature/customer-document-in-conversation`, tarjeta `gLyQTQjo`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **reubicación con motor de reglas (WMS)**: indicadores, propuesta determinista y aprobación que
+  crea tareas `Move`; mueve saldo suelto, no placas (rama `feature/wms-reubicacion-reglas`, tarjeta `U1uPkBT2`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **diagnóstico y simulación de picking (WMS)**; activar un perfil con hallazgos `Blocking`
+  ahora responde 422 (rama `feature/wms-diagnostico-simulacion`, tarjeta `X0SDZwDW`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **perfil operativo de la bodega (WMS)**, versionado y activable, con `facts` de 90 días y permisos
+  `wms.intelligence.*`; habilita diagnóstico y reubicación (merge `062f2a97c`, tarjeta `B3MxGphC`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **el push de mensaje entrante sólo se omite si el miembro tiene una conexión activa** (`ReportVisibility` del hub, presencia activa en Valkey; una pestaña oculta ya no frena el push al celular) (rama `feature/push-presencia-activa`, tarjeta `CV4CxYM4`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **equipos de picking del WMS** (tipos de equipo por tenant con seis semillas y equipos por
+  bodega; migración aditiva `AddPickingEquipment`; 404 propios fuera del contrato) (rama `feature/wms-equipos-picking`, tarjeta `ofmacSOE`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **un `PUT` de equipo que choca con su borrado en paralelo responde 412, no 500**
   (`FK_team_members_team` traducida; hallazgo de la revisión de `16VCWOo0`, rama `fix/messaging-team-fk-conflict`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **`activeTenants[].memberDisplayName` en la sesión** (`GET /auth/me`, `POST /auth/session` y

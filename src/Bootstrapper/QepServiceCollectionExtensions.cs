@@ -1517,6 +1517,68 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.DeleteLayoutElementCommand, Modules.Wms.Application.LayoutDto>,
             Modules.Wms.Application.DeleteLayoutElementHandler>();
+        // Spec 2026-12-07 (reubicación de placas): el resumen del modo Inteligencia y las propuestas.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceSummaryQuery, Modules.Wms.Application.IntelligenceSummaryDto>,
+            Modules.Wms.Application.GetIntelligenceSummaryHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.CreateRelocationProposalHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetRelocationProposalQuery, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.GetRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ApproveRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.ApproveRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.DiscardRelocationProposalHandler>();
+        // Spec 2026-12-07 (equipos de picking): los ocho handlers, uno por uno (no hay auto-registro). Los validadores entran solos.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListEquipmentTypesQuery, Modules.Wms.Application.EquipmentTypesDto>,
+            Modules.Wms.Application.ListEquipmentTypesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateEquipmentTypeCommand, Modules.Wms.Application.EquipmentTypeDto>,
+            Modules.Wms.Application.CreateEquipmentTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateEquipmentTypeCommand, Modules.Wms.Application.EquipmentTypeDto>,
+            Modules.Wms.Application.UpdateEquipmentTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteEquipmentTypeCommand, bool>,
+            Modules.Wms.Application.DeleteEquipmentTypeHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListWarehouseEquipmentQuery, Modules.Wms.Application.WarehouseEquipmentDto>,
+            Modules.Wms.Application.ListWarehouseEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateEquipmentCommand, Modules.Wms.Application.EquipmentDto>,
+            Modules.Wms.Application.CreateEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateEquipmentCommand, Modules.Wms.Application.EquipmentDto>,
+            Modules.Wms.Application.UpdateEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteEquipmentCommand, bool>,
+            Modules.Wms.Application.DeleteEquipmentHandler>();
+        // Spec 2026-12-07 (perfil operativo): la lectura entera del asistente y lo que QEP calcula del historial.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.GetOperatingProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatingProfileFactsQuery, Modules.Wms.Application.OperatingProfileFactsDto>,
+            Modules.Wms.Application.GetOperatingProfileFactsHandler>();
+        // Spec 2026-12-07 (diagnóstico y simulación): son consultas aunque la ruta sea POST.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.DiagnoseOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDiagnosisDto>,
+            Modules.Wms.Application.DiagnoseOperatingProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.SimulateOperatingProfileQuery, Modules.Wms.Application.OperatingProfileSimulationDto>,
+            Modules.Wms.Application.SimulateOperatingProfileHandler>();
+        // Spec 2026-12-07 (perfil operativo): guardar una versión. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.SaveOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.SaveOperatingProfileVersionHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ActivateOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.ActivateOperatingProfileVersionHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();
@@ -3752,7 +3814,10 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.PickPerform,
                 WmsPermissions.PackPerform,
                 WmsPermissions.ShipmentDispatch,
-                WmsPermissions.ProductivityRead
+                WmsPermissions.ProductivityRead,
+                // Spec 2026-12-07 (perfil operativo): sólo admin; ninguna plantilla los lleva.
+                WmsPermissions.IntelligenceRead,
+                WmsPermissions.IntelligenceManage
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -5454,6 +5519,27 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.productivity", "Productividad de operarios", "read"),
         });
+        // Spec 2026-12-07 (perfil operativo, D3 aprobado por el owner): ver y configurar el perfil operativo de la bodega.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.IntelligenceRead,
+            "Ver el perfil operativo de las bodegas",
+            "Permite ver cómo está configurada la operación de cada bodega y las cifras que QEP calcula de su historial.",
+            "Bodegas",
+            "low",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.intelligence", "Inteligencia de bodega", "read"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.IntelligenceManage,
+            "Configurar el perfil operativo de las bodegas",
+            "Permite guardar y activar versiones del perfil operativo de cada bodega.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.intelligence", "Inteligencia de bodega", "manage"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.InventoryEventsManage,
             "Gestionar eventos de inventario detenidos",
@@ -6124,6 +6210,13 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.ProductivityRead,
                 policy => AddPermissionRequirement(policy, WmsPermissions.ProductivityRead))
+            // Spec 2026-12-07 (perfil operativo). Sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            .AddPolicy(
+                WmsPermissions.IntelligenceRead,
+                policy => AddPermissionRequirement(policy, WmsPermissions.IntelligenceRead))
+            .AddPolicy(
+                WmsPermissions.IntelligenceManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.IntelligenceManage))
             .AddPolicy(
                 WmsPermissions.InventoryEventsManage,
                 policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage))

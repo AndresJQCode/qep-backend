@@ -33,6 +33,9 @@ internal static class VariantProfileDtoMapper
                 .Select(conversion => new UomConversionDto(stored ? conversion.Id : Guid.Empty, conversion.Code, conversion.Factor, conversion.Barcode))
                 .ToList(),
             hasStock,
-            stored ? profile.Version : 0);
+            stored ? profile.Version : 0,
+            profile.IsFragile,
+            profile.IsBulky,
+            profile.SpecialHandling);
     }
 }

@@ -102,3 +102,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `qep_valkey_fallbacks_total{area=…}` subiendo. Las primitivas de presencia y limitadores las cubre `ValkeyAclTests`; sesiones,
   permisos, timbres, líder del muestreador y compuerta del toque, `ValkeyAclCompatibilityTests` (las dos en `Bootstrapper.UnitTests`),
   que exige el efecto en Valkey **y** cero respaldos con los adaptadores reales. Un área nueva suma la suya. Si falla, es un hallazgo: la ACL no se relaja.
+- **La presencia del hub de la app tiene dos preguntas, y no se intercambian** (spec `2026-12-07-push-presencia-activa-design.md`).
+  `IAppMemberPresence.IsActiveAsync` (conexión **no oculta**, `qep:rt:active:{tenantId}:{memberId}`, umbral
+  `AppPresence:InactivityThresholdSeconds`) la lee **sólo** la compuerta del push (`PushDeliveryProcessor`, por `ITaskNoticePresence`).
+  `IsConnectedAsync` (cualquier conexión, `qep:rt:online:{tenantId}`) la leen WMS (`WmsOperatorReachability`: señal, reclamos,
+  autoasignación) y el escalamiento de avisos de tarea. Cambiar `IsConnectedAsync` a «sólo activas» marcaría «Sin señal» y vencería los
+  reclamos de un operario que sólo cambió de pestaña. Una conexión nace activa y sólo `AppHub.ReportVisibility(false)` la oculta: Android
+  nunca lo llama. La entrada activa es de la conexión (`Disconnected` la quita siempre) y `ReportVisibility` espera su escritura; un
+  `ZCOUNT` es el único comando nuevo contra Valkey (`TheActivePresencePrimitivesPassTheProductionAcl`). Quien toque cualquiera de las dos lee
+  § 1.3 del spec.

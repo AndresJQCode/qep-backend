@@ -67,4 +67,82 @@ public sealed class WmsDbContextMappingTests
         Assert.Equal(("region_id", "uuid", true), (region.GetColumnName(), region.GetColumnType(), region.IsNullable));
         Assert.DoesNotContain(warehouse.GetForeignKeys(), fk => fk.Properties.Contains(region));
     }
+
+    // Spec 2026-12-07 (perfil operativo) §3.2: el perfil va en jsonb, los dos índices únicos garantizan número por bodega y una sola
+    // activa, y las tres columnas de manejo del producto nacen en false.
+    [Fact]
+    public void TheOperatingProfileVersionIsMappedToItsTableWithJsonbAndBothUniqueIndexes()
+    {
+        using var context = new WmsDbContext(
+            new DbContextOptionsBuilder<WmsDbContext>()
+                .UseNpgsql("Host=localhost;Database=none", npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", WmsDbContext.Schema))
+                .Options);
+        var model = context.GetService<IDesignTimeModel>().Model;
+
+        var version = model.FindEntityType(typeof(OperatingProfileVersion))!;
+        Assert.Equal(("operating_profile_versions", "wms"), (version.GetTableName(), version.GetSchema()));
+
+        var profile = version.FindProperty(nameof(OperatingProfileVersion.Profile))!;
+        Assert.Equal(("profile", "jsonb", false), (profile.GetColumnName(), profile.GetColumnType(), profile.IsNullable));
+        Assert.Equal("character varying(16)", version.FindProperty(nameof(OperatingProfileVersion.Status))!.GetColumnType());
+        Assert.True(version.FindProperty(nameof(OperatingProfileVersion.Version))!.IsConcurrencyToken);
+
+        var number = version.GetIndexes().Single(index => index.GetDatabaseName() == "IX_operating_profile_versions_number");
+        Assert.True(number.IsUnique);
+        Assert.Equal(["tenant_id", "warehouse_id", "number"], number.Properties.Select(property => property.GetColumnName()));
+
+        var active = version.GetIndexes().Single(index => index.GetDatabaseName() == "IX_operating_profile_versions_active");
+        Assert.True(active.IsUnique);
+        Assert.Equal("status = 'Active'", active.GetFilter());
+        Assert.Equal(["tenant_id", "warehouse_id"], active.Properties.Select(property => property.GetColumnName()));
+
+        var checks = version.GetCheckConstraints().Select(check => check.Name ?? string.Empty).Order(StringComparer.Ordinal).ToArray();
+        Assert.Equal(
+            [
+                "CK_operating_profile_versions_number",
+                "CK_operating_profile_versions_profile",
+                "CK_operating_profile_versions_stamps",
+                "CK_operating_profile_versions_status",
+            ],
+            checks);
+
+        var variant = model.FindEntityType(typeof(VariantLogisticsProfile))!;
+        foreach (var (name, column) in new[]
+        {
+            (nameof(VariantLogisticsProfile.IsFragile), "is_fragile"),
+            (nameof(VariantLogisticsProfile.IsBulky), "is_bulky"),
+            (nameof(VariantLogisticsProfile.SpecialHandling), "special_handling"),
+        })
+        {
+            var property = variant.FindProperty(name)!;
+            Assert.Equal((column, false, (object?)false), (property.GetColumnName(), property.IsNullable, property.GetDefaultValue()));
+        }
+    }
+
+    [Fact]
+    public void TheProfileJsonRoundTripsInCamelCaseAndToleratesUnknownProperties()
+    {
+        using var context = new WmsDbContext(
+            new DbContextOptionsBuilder<WmsDbContext>()
+                .UseNpgsql("Host=localhost;Database=none", npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", WmsDbContext.Schema))
+                .Options);
+        var property = context.GetService<IDesignTimeModel>().Model
+            .FindEntityType(typeof(OperatingProfileVersion))!.FindProperty(nameof(OperatingProfileVersion.Profile))!;
+        var converter = property.GetValueConverter()!;
+        var zone = Guid.CreateVersion7();
+        var settings = new OperatingProfileSettings(
+            new OperatingProfileOverrides(1.5m, null, null, null, new ProductClassCounts(1, 2, 3)),
+            ["07:00", "15:30"], 10, 20, ["Rack"], "Fefo", [Guid.CreateVersion7()],
+            new SortingSettings(zone, 10, 2, 5, "PrintedLabel", ["CountUnits"], 1, 2, 300),
+            [new OperatorQualification(Guid.CreateVersion7(), true, null, [zone], [])],
+            ["NoGroupPastCutoff"], "SplitAny", [.. OperatingProfileCatalog.Goals]);
+
+        var json = (string)converter.ConvertToProvider(settings)!;
+
+        Assert.Contains("\"cutoffTimes\":[\"07:00\",\"15:30\"]", json, StringComparison.Ordinal);
+        Assert.Equal(settings.Goals, ((OperatingProfileSettings)converter.ConvertFromProvider(json)!).Goals);
+        Assert.Equal(zone, ((OperatingProfileSettings)converter.ConvertFromProvider(json)!).Sorting!.ZoneLocationId);
+        var newer = json.Replace("{\"overrides\"", "{\"somethingNew\":1,\"overrides\"", StringComparison.Ordinal);
+        Assert.Equal("Fefo", ((OperatingProfileSettings)converter.ConvertFromProvider(newer)!).Allocation);
+    }
 }

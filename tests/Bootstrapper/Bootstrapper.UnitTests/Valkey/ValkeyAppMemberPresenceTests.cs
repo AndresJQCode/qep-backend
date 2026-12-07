@@ -103,6 +103,142 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
         Assert.False(await pod.Presence.IsConnectedAsync(tenant, Guid.NewGuid(), Ct));
     }
 
+    // Spec 2026-12-07 §2.3: «active» lives in qep:rt:active:{tenantId}:{memberId}, one entry per connection, scored by its activity mark.
+    [Fact]
+    public async Task AHiddenConnectionIsNotActiveOnAnotherPod()
+    {
+        var clock = new ManualTimeProvider();
+        await using var podA = await Pod.StartAsync(ConnectionString(), clock);
+        await using var podB = await Pod.StartAsync(ConnectionString(), clock);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        podA.Open("a-1", tenant, member);
+        await PollActiveAsync(podB, tenant, member, expected: true);
+
+        await podA.HideAsync("a-1", tenant, member);
+
+        Assert.False(await podB.Presence.IsActiveAsync(tenant, member, Ct));
+        // WMS and the escalation keep reading the old question: a hidden tab is still QEP open.
+        Assert.True(await podB.Presence.IsConnectedAsync(tenant, member, Ct));
+    }
+
+    [Fact]
+    public async Task AVisibleTabOnAnotherPodKeepsTheMemberActive()
+    {
+        var clock = new ManualTimeProvider();
+        await using var podA = await Pod.StartAsync(ConnectionString(), clock);
+        await using var podB = await Pod.StartAsync(ConnectionString(), clock);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        podA.Open("a-1", tenant, member);
+        podB.Open("b-1", tenant, member);
+        await PollActiveAsync(podA, tenant, member, expected: true);
+        await Task.Delay(300, Ct);
+
+        await podA.HideAsync("a-1", tenant, member);
+
+        Assert.True(await podA.Presence.IsActiveAsync(tenant, member, Ct));
+        await podB.HideAsync("b-1", tenant, member);
+        Assert.False(await podA.Presence.IsActiveAsync(tenant, member, Ct));
+    }
+
+    [Fact]
+    public async Task WithoutHeartbeatActivityExpiresAtTheThreshold()
+    {
+        var clock = new ManualTimeProvider();
+        await using var pod = await Pod.StartAsync(ConnectionString(), clock);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        pod.Open("a-1", tenant, member);
+        await PollActiveAsync(pod, tenant, member, expected: true);
+
+        clock.Advance(TimeSpan.FromSeconds(61));
+
+        Assert.False(await pod.Presence.IsActiveAsync(tenant, member, Ct));
+        Assert.True(await pod.Presence.IsConnectedAsync(tenant, member, Ct));
+    }
+
+    [Fact]
+    public async Task TheHeartbeatRefreshesOnlyConnectionsThatAreNotHidden()
+    {
+        var clock = new ManualTimeProvider();
+        await using var pod = await Pod.StartAsync(ConnectionString(), clock);
+        var tenant = Guid.NewGuid();
+        var hiddenMember = Guid.NewGuid();
+        var visibleMember = Guid.NewGuid();
+        pod.Open("a-1", tenant, hiddenMember);
+        pod.Open("a-2", tenant, visibleMember);
+        await PollActiveAsync(pod, tenant, hiddenMember, expected: true);
+        await PollActiveAsync(pod, tenant, visibleMember, expected: true);
+        await pod.HideAsync("a-1", tenant, hiddenMember);
+
+        clock.Advance(TimeSpan.FromSeconds(45));
+        await pod.Heartbeat.BeatAsync(Ct);
+        clock.Advance(TimeSpan.FromSeconds(45));
+
+        // 90 s after its first mark, the visible one is alive because the beat renewed it; the hidden one was not brought back.
+        Assert.True(await pod.Presence.IsActiveAsync(tenant, visibleMember, Ct));
+        Assert.False(await pod.Presence.IsActiveAsync(tenant, hiddenMember, Ct));
+    }
+
+    [Fact]
+    public async Task ClosingATabRemovesOnlyItsActiveEntry()
+    {
+        var clock = new ManualTimeProvider();
+        await using var pod = await Pod.StartAsync(ConnectionString(), clock);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        pod.Open("a-1", tenant, member);
+        pod.Open("a-2", tenant, member);
+        await PollActiveAsync(pod, tenant, member, expected: true);
+        await Task.Delay(300, Ct);
+
+        pod.Close("a-1", tenant, member);
+        await Task.Delay(300, Ct);
+        Assert.True(await pod.Presence.IsActiveAsync(tenant, member, Ct));
+
+        pod.Close("a-2", tenant, member);
+        await PollActiveAsync(pod, tenant, member, expected: false);
+    }
+
+    [Fact]
+    public async Task TheThresholdComesFromTheOptions()
+    {
+        var clock = new ManualTimeProvider();
+        await using var pod = await Pod.StartAsync(ConnectionString(), clock, thresholdSeconds: 45);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        pod.Open("a-1", tenant, member);
+        await PollActiveAsync(pod, tenant, member, expected: true);
+
+        clock.Advance(TimeSpan.FromSeconds(44));
+        Assert.True(await pod.Presence.IsActiveAsync(tenant, member, Ct));
+
+        clock.Advance(TimeSpan.FromSeconds(2));
+        Assert.False(await pod.Presence.IsActiveAsync(tenant, member, Ct));
+    }
+
+    [Fact]
+    public async Task ActiveFallsBackToThisPodWhenValkeyIsDown()
+    {
+        await using var container = await ValkeyTestServer.StartAsync(withProductionAcl: false, Ct);
+        var clock = new ManualTimeProvider();
+        await using var pod = await Pod.StartAsync(ValkeyTestServer.ConnectionString(container, asQep: false), clock);
+        var tenant = Guid.NewGuid();
+        var visible = Guid.NewGuid();
+        var hidden = Guid.NewGuid();
+        pod.Open("a-1", tenant, visible);
+        pod.Open("a-2", tenant, hidden);
+        await PollActiveAsync(pod, tenant, visible, expected: true);
+        await pod.HideAsync("a-2", tenant, hidden);
+
+        await container.StopAsync(Ct);
+
+        Assert.True(await pod.Presence.IsActiveAsync(tenant, visible, Ct));
+        Assert.False(await pod.Presence.IsActiveAsync(tenant, hidden, Ct));
+        Assert.False(await pod.Presence.IsActiveAsync(tenant, Guid.NewGuid(), Ct));
+    }
+
     private string ConnectionString() => ValkeyTestServer.ConnectionString(server.Container, asQep: false);
 
     private static async Task PollAsync(Pod pod, Guid tenant, Guid member, bool expected)
@@ -114,6 +250,22 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
             if (connected == expected || DateTime.UtcNow >= deadline)
             {
                 Assert.True(connected == expected, $"Presence did not reach {expected} within {PollTimeout}.");
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+    }
+
+    private static async Task PollActiveAsync(Pod pod, Guid tenant, Guid member, bool expected)
+    {
+        var deadline = DateTime.UtcNow + PollTimeout;
+        while (true)
+        {
+            var active = await pod.Presence.IsActiveAsync(tenant, member, Ct);
+            if (active == expected || DateTime.UtcNow >= deadline)
+            {
+                Assert.True(active == expected, $"Active did not reach {expected} within {PollTimeout}.");
                 return;
             }
 
@@ -146,7 +298,7 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
 
         public AppPresenceHeartbeatWorker Heartbeat { get; }
 
-        public static async Task<Pod> StartAsync(string connectionString, TimeProvider clock)
+        public static async Task<Pod> StartAsync(string connectionString, TimeProvider clock, int thresholdSeconds = 60)
         {
             var configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Valkey"] = connectionString })
@@ -160,26 +312,36 @@ public sealed class ValkeyAppMemberPresenceTests(ValkeyPlainServer server) : ICl
             await connection.StartAsync(Ct);
 
             var connections = new AppHubConnections();
+            var presenceOptions = Options.Create(new AppPresenceOptions { InactivityThresholdSeconds = thresholdSeconds });
             return new Pod(
                 provider,
                 connection,
                 connections,
-                new ValkeyAppMemberPresence(new LocalAppMemberPresence(connections), connections, gateway, clock),
-                new AppPresenceHeartbeatWorker(connections, gateway, clock));
+                new ValkeyAppMemberPresence(new LocalAppMemberPresence(connections), connections, gateway, clock, presenceOptions),
+                new AppPresenceHeartbeatWorker(connections, gateway, clock, presenceOptions));
         }
 
         /// <summary>What the hub does on connect: register, then announce.</summary>
         public void Open(string connectionId, Guid tenantId, Guid memberId)
         {
             _connections.Register(connectionId, tenantId, memberId);
-            Presence.Connected(tenantId, memberId);
+            Presence.Connected(tenantId, memberId, connectionId);
+        }
+
+        /// <summary>What <c>AppHub.ReportVisibility(false)</c> does: the registry first, then the awaited write, only when the state changed.</summary>
+        public async Task HideAsync(string connectionId, Guid tenantId, Guid memberId)
+        {
+            if (_connections.TrySetHidden(connectionId, hidden: true))
+            {
+                await Presence.VisibilityChangedAsync(tenantId, memberId, connectionId, visible: false, Ct);
+            }
         }
 
         /// <summary>What the hub does on disconnect: drop from the registry first, so <c>HasMember</c> sees the other tabs.</summary>
         public void Close(string connectionId, Guid tenantId, Guid memberId)
         {
             _connections.Remove(connectionId);
-            Presence.Disconnected(tenantId, memberId);
+            Presence.Disconnected(tenantId, memberId, connectionId);
         }
 
         public async ValueTask DisposeAsync()

@@ -594,6 +594,9 @@ public sealed class AutoAssignmentEngineTests
             services.AddSingleton<IWmsOperatorReachability>(this);
         }
 
+        public Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct) =>
             Task.FromResult<IReadOnlyList<Guid>>(
                 permission is WmsPermissions.DocumentRead or WmsPermissions.PutawayPerform ? [.. Operators.Distinct()] : []);
