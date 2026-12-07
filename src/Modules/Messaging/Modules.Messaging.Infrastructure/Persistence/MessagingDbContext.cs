@@ -129,6 +129,10 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     /// <c>concurrency.conflict</c>.</summary>
     public const string TeamMembersPrimaryKey = "PK_team_members";
 
+    /// <summary>La FK de <c>team_members</c> al equipo. Agregar personas a un equipo que otro pedido ya borró choca aquí antes que con el
+    /// token de versión de <c>teams</c> (EF inserta antes de actualizar): sale como <c>concurrency.conflict</c>, no como 500.</summary>
+    public const string TeamMembersTeamForeignKey = "FK_team_members_team";
+
     /// <summary>Spec 2026-10-21 D-H10: la PK de <c>connection_business_hours</c> (una conexión, un horario). La carrera entre dos asignaciones de la
     /// misma conexión sale como <c>concurrency.conflict</c>.</summary>
     public const string ConnectionBusinessHoursPrimaryKey = "PK_connection_business_hours";
@@ -857,7 +861,7 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         member.Property(value => value.AddedAt).HasColumnName("added_at");
         // CASCADE: borrar un equipo borra su pertenencia en la misma transacción (D4).
         member.HasOne<Team>().WithMany().HasForeignKey(value => value.TeamId)
-            .HasConstraintName("FK_team_members_team").OnDelete(DeleteBehavior.Cascade);
+            .HasConstraintName(TeamMembersTeamForeignKey).OnDelete(DeleteBehavior.Cascade);
         member.HasIndex(value => new { value.TenantId, value.MemberId }, "IX_team_members_tenant_member");
     }
 
