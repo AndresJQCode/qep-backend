@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **el generador de estanterías puede crear la zona del bloque** (`newZone` en vez de `zoneId`, misma transacción); además corrige una prueba que dejó `develop` sin compilar
+  (rama `feature/wms-zona-del-bloque`, tarjeta `4J63FNB5`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **escritura del plano y generador de estanterías** (`PUT /layout`, vista previa, generación idempotente y borrado de elementos; habilita el editor de Warehouse Studio);
   sin migración (rama `feature/wms-plano-bodega`, tarjeta `Lblpbjie`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **agregados del visor en `/layout/bins`** (conteo por estado, grupos por zona/pasillo/estantería, atención, filtros multivalor y últimos movimientos en la ficha);

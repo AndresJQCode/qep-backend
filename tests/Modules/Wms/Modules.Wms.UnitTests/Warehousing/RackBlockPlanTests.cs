@@ -29,6 +29,11 @@ public sealed class RackBlockPlanTests
             Capacity: LocationCapacity.None,
             CodePattern: null);
 
+    /// <summary>El bloque de <see cref="Spec()"/> con la zona que se pida: la existente, una nueva por código, o una combinación inválida.</summary>
+    private static RackBlockSpec Spec(LocationId? zoneId, string? newZoneCode) => Spec() with { ZoneId = zoneId, NewZoneCode = newZoneCode };
+
+    private static RackBlockSpec WithNewZone(string code = "zona-a") => Spec(zoneId: null, newZoneCode: code);
+
     private static IReadOnlyList<RackBlockConflict> Check(
         RackBlockPlan plan,
         LayoutBuilding? building = null,
@@ -339,6 +344,144 @@ public sealed class RackBlockPlanTests
         Assert.Equal(
             WmsErrorCodes.LocationRoleNotAllowed,
             Assert.Throws<WmsDomainException>(() => RackBlockPlan.Create(Spec() with { ZoneId = zone.Id, Role = LocationRole.Transit }).EnsureCreatableIn(warehouse)).Code);
+    }
+
+    [Fact]
+    public void ANewZoneHangsTheAisleAndIsCountedFirst()
+    {
+        var plan = RackBlockPlan.Create(WithNewZone());
+
+        var zone = plan.Nodes[0];
+        Assert.Equal((LocationKind.Zone, "ZONA-A", (LocationId?)null, LocationRole.Storage), (zone.Kind, zone.Code, zone.ParentId, zone.Role));
+        Assert.True(zone is { AllowsStorage: false, AllowsPicking: false });
+        Assert.Equal(LocationCapacity.None, zone.Capacity);
+        Assert.Empty(zone.StorageClasses);
+        var aisle = plan.Nodes.Single(node => node.Kind == LocationKind.Aisle);
+        Assert.Equal(zone.Id, aisle.ParentId);
+        Assert.Equal(aisle.Id, plan.AisleId);
+        Assert.Equal(46L, plan.LocationCount);
+        Assert.Equal(46, plan.Nodes.Count);
+        Assert.True(plan.CreatesZone);
+        Assert.Equal(zone.Id, plan.ZoneId);
+    }
+
+    [Theory]
+    [InlineData(2, 0, 0, 0, 5)]
+    [InlineData(1, 0, 0, 0, 1)]
+    [InlineData(2, 1, 2, 90, 5)]
+    public void TheNewZoneEnvelopsTheBlock(int sides, int originX, int originZ, int rotation, int depth)
+    {
+        var plan = RackBlockPlan.Create(WithNewZone() with { Sides = sides, OriginX = originX, OriginZ = originZ, RotationDeg = rotation });
+
+        var zone = Assert.IsType<LayoutElementDraft>(plan.ZoneElement);
+        Assert.Equal((LayoutElementKind.Zone, (Guid?)plan.Nodes[0].Id.Value, "ZONA-A"), (zone.Kind, zone.LocationId, zone.Name));
+        Assert.Equal(((decimal)originX, (decimal)originZ, 4m, (decimal)depth), (zone.X, zone.Z, zone.WidthM, zone.DepthM));
+        Assert.Equal((2m, (decimal)rotation), (zone.HeightM, zone.RotationDeg));
+        Assert.NotNull(zone.Id);
+        var outer = LayoutGeometry.Corners(Footprint(zone));
+        Assert.All(plan.Elements.SelectMany(rack => LayoutGeometry.Corners(Footprint(rack))), corner =>
+        {
+            Assert.InRange(corner.X, outer.Min(point => point.X) - 1e-9, outer.Max(point => point.X) + 1e-9);
+            Assert.InRange(corner.Z, outer.Min(point => point.Z) - 1e-9, outer.Max(point => point.Z) + 1e-9);
+        });
+    }
+
+    [Fact]
+    public void WithAnExistingZoneNothingChanges()
+    {
+        var zoneId = LocationId.New();
+
+        var plan = RackBlockPlan.Create(Spec(zoneId, newZoneCode: null));
+
+        Assert.Null(plan.ZoneElement);
+        Assert.False(plan.CreatesZone);
+        Assert.Equal(zoneId, plan.ZoneId);
+        Assert.Equal((LocationKind.Aisle, (LocationId?)zoneId), (plan.Nodes[0].Kind, plan.Nodes[0].ParentId));
+        Assert.Equal(45L, plan.LocationCount);
+        Assert.Equal(45, plan.Nodes.Count);
+    }
+
+    [Fact]
+    public void AZoneChoiceNeedsExactlyOne()
+    {
+        Assert.Throws<ArgumentException>(() => RackBlockPlan.Create(Spec(LocationId.New(), "ZONA-A")));
+        Assert.Throws<ArgumentException>(() => RackBlockPlan.Create(Spec(zoneId: null, newZoneCode: null)));
+    }
+
+    [Fact]
+    public void ANewZoneCodeThatIsTakenOrRepeatsTheAisleIsCodeTaken()
+    {
+        var taken = Assert.Single(Check(RackBlockPlan.Create(WithNewZone()), existingCodes: ["ZONA-A"]));
+        var repeated = Assert.Single(Check(RackBlockPlan.Create(WithNewZone("a01"))));
+
+        Assert.Equal((WmsErrorCodes.LocationCodeTaken, "ZONA-A"), (taken.Code, taken.LocationCode));
+        Assert.Equal((WmsErrorCodes.LocationCodeTaken, "A01"), (repeated.Code, repeated.LocationCode));
+    }
+
+    [Fact]
+    public void AnInvalidNewZoneCodeIsCodeInvalid()
+    {
+        var conflict = Assert.Single(Check(RackBlockPlan.Create(WithNewZone("zona a"))));
+
+        Assert.Equal((WmsErrorCodes.LocationCodeInvalid, "ZONA A"), (conflict.Code, conflict.LocationCode));
+    }
+
+    [Fact]
+    public void ANewZoneCrossingAnotherZoneOverlapsButNotItsOwnRacks()
+    {
+        var plan = RackBlockPlan.Create(WithNewZone());
+        var existing = new LayoutPlacedElement(Guid.NewGuid(), "Otra zona", LayoutElementKind.Zone, new LayoutFootprint(1m, 1m, 2m, 2m, 1m, 0m));
+
+        var conflict = Assert.Single(Check(plan, placed: [existing]));
+
+        Assert.Equal(WmsErrorCodes.LayoutOverlap, conflict.Code);
+        Assert.Equal(plan.ZoneElement!.Id, conflict.ElementId);
+        Assert.Equal((existing.Id, "Otra zona"), (conflict.OtherElementId!.Value, conflict.OtherElementName));
+        Assert.Empty(Check(plan));
+    }
+
+    [Fact]
+    public void ANewZoneOutOfTheBuildingIsReportedBeforeItsRacks()
+    {
+        var plan = RackBlockPlan.Create(WithNewZone() with { OriginX = 8m, OriginZ = 8m });
+
+        var conflict = Check(plan).First(item => item.Code == WmsErrorCodes.LayoutOutOfBuilding);
+
+        Assert.Equal((plan.ZoneElement!.Id, "ZONA-A"), (conflict.ElementId, conflict.ElementName));
+    }
+
+    [Fact]
+    public void WithoutABuildingTheConflictStillNamesTheAisle()
+    {
+        var plan = RackBlockPlan.Create(WithNewZone());
+
+        var conflict = Assert.Single(plan.Check(new HashSet<string>(), building: null, []));
+
+        Assert.Equal((WmsErrorCodes.LayoutOutOfBuilding, "A01"), (conflict.Code, conflict.ElementName));
+    }
+
+    [Fact]
+    public void TheCapCountsTheNewZone()
+    {
+        // El bloque de ExactlyTheCapIsNotTooMany (5 000 con una zona existente) se pasa del tope al crear la zona.
+        var plan = RackBlockPlan.Create(WithNewZone() with { Sides = 1, RacksPerSide = 1, BaysPerRack = 1, Levels = 1, PositionsPerLevel = 4997 });
+
+        Assert.Equal(5001L, plan.LocationCount);
+        Assert.True(plan.IsOverCap);
+        Assert.Null(plan.ZoneElement);
+        Assert.Equal(WmsErrorCodes.LayoutTooManyLocations, Assert.Single(Check(plan)).Code);
+    }
+
+    [Fact]
+    public void ANewZoneSkipsTheZoneLookup()
+    {
+        var warehouse = WarehouseTests.NewWarehouse();
+
+        RackBlockPlan.Create(WithNewZone()).EnsureCreatableIn(warehouse);
+
+        Assert.Equal(
+            WmsErrorCodes.LocationParentInvalid,
+            Assert.Throws<WmsDomainException>(() => RackBlockPlan.Create(Spec(LocationId.New(), newZoneCode: null)).EnsureCreatableIn(warehouse)).Code);
     }
 
     [Fact]

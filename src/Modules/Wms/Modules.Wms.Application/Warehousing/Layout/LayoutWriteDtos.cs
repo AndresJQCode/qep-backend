@@ -1,3 +1,5 @@
+using System.Text.Json.Serialization;
+
 namespace Modules.Wms.Application;
 
 // Spec 2026-12-06 (plano de la bodega, Warehouse Studio rebanada 2). Las escrituras son backend for frontend: cada una responde el plano
@@ -44,9 +46,13 @@ public sealed record RackBlockCapacityRequest(decimal? MaxWeightKg, decimal? Max
 /// <c>{aisle}-{side}{rack}-{bay}-{level}-{position}</c>. <c>Role</c> es el de las ubicaciones creadas; las banderas de almacenar y pickear se
 /// derivan de él, así el asistente no pregunta dos veces. Implementa <see cref="IIdempotentRequest"/>: la ruta de generación es IK y el
 /// hash del reintento sale de este cuerpo.
+/// <para>El pasillo cuelga de una zona: <c>ZoneId</c> (existente) y <c>NewZone</c> (se crea con el bloque, con su <c>Role</c> y su envolvente como
+/// geometría) son <b>excluyentes</b> y hace falta exactamente uno, para que la pantalla no tenga que crear la zona en otra petición.
+/// <c>NewZone</c> va al final y se omite al serializar cuando es nulo: el hash de idempotencia sale de este cuerpo serializado, y un
+/// <c>"newZone":null</c> cambiaría el de toda petición con <c>zoneId</c> (un reintento a caballo del despliegue chocaría con su propio recibo).</para>
 /// </summary>
 public sealed record RackBlockRequest(
-    Guid ZoneId,
+    Guid? ZoneId,
     string? AisleCode,
     int RacksPerSide,
     int Sides,
@@ -62,20 +68,26 @@ public sealed record RackBlockRequest(
     string? Role,
     IReadOnlyList<string>? StorageClasses,
     RackBlockCapacityRequest? Capacity,
-    string? CodePattern) : IIdempotentRequest;
+    string? CodePattern,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    RackBlockNewZoneRequest? NewZone = null) : IIdempotentRequest;
+
+/// <summary>La zona que la generación crea junto con el bloque. <c>Code</c> es el de su ubicación (y el nombre de su elemento en el plano).</summary>
+public sealed record RackBlockNewZoneRequest(string? Code);
 
 /// <summary>
 /// Un problema que la generación tendría. <c>Code</c> es el de su error (<c>wms.layout.out_of_building</c>, <c>wms.layout.overlap</c>,
 /// <c>wms.location.code_invalid</c>, <c>wms.location.code_taken</c> o <c>wms.layout.too_many_locations</c>). <c>ElementId</c> y <c>ElementName</c> nombran el
-/// elemento que la pantalla resalta: el existente con el que se cruza (<c>overlap</c>) o la estantería del bloque que se sale
+/// elemento que la pantalla resalta: el existente con el que se cruza (<c>overlap</c>) o la estantería (o la zona nueva) del bloque que se sale
 /// (<c>out_of_building</c>); <c>LocationCode</c> es el código de la estantería o de la ubicación involucrada. De los códigos viaja el primero de
 /// cada clase: un patrón malo daría miles de filas iguales.
 /// </summary>
 public sealed record RackBlockConflictDto(string Code, Guid? ElementId, string? ElementName, string? LocationCode);
 
 /// <summary>
-/// La vista previa de una generación, sin escribir nada: <c>Elements</c> son las estanterías que se dibujarían (sus ids son de muestra, no se
-/// guardan), <c>LocationCount</c> cuántas ubicaciones crearía (la pantalla no multiplica niveles por posiciones), <c>SampleCodes</c> los primeros
+/// La vista previa de una generación, sin escribir nada: <c>Elements</c> son los elementos que se dibujarían (la zona nueva primero, si se pide
+/// <c>newZone</c>, y las estanterías; sus ids son de muestra, no se guardan), <c>LocationCount</c> cuántas ubicaciones crearía, la zona nueva
+/// incluida (la pantalla no multiplica niveles por posiciones ni suma la zona), <c>SampleCodes</c> los primeros
 /// códigos de bin en orden de generación y <c>Conflicts</c> todos los problemas a la vez (vacía si se puede generar). Un conflicto no es un error:
 /// la respuesta es 200.
 /// </summary>

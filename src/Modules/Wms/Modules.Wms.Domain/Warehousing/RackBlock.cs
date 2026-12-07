@@ -7,9 +7,11 @@ namespace Modules.Wms.Domain.Warehousing;
 /// Lo que el generador pide (spec 2026-12-06 §2.4): un pasillo con <see cref="Sides"/> lados de <see cref="RacksPerSide"/> estanterías, cada
 /// una con <see cref="BaysPerRack"/> módulos, <see cref="Levels"/> niveles y <see cref="PositionsPerLevel"/> posiciones por nivel y módulo.
 /// <see cref="OriginX"/> y <see cref="OriginZ"/> son la esquina mínima de la huella <b>del bloque</b> ya girado (el mismo pivote de un elemento).
+/// El pasillo cuelga de una zona: <b>exactamente una</b> de <see cref="ZoneId"/> (existente) o <see cref="NewZoneCode"/> (se crea con el bloque,
+/// con el <see cref="Role"/> del bloque y su envolvente como geometría).
 /// </summary>
 public sealed record RackBlockSpec(
-    LocationId ZoneId,
+    LocationId? ZoneId,
     string AisleCode,
     int RacksPerSide,
     int Sides,
@@ -26,7 +28,8 @@ public sealed record RackBlockSpec(
     LocationRole Role,
     IReadOnlyList<string> StorageClasses,
     LocationCapacity Capacity,
-    string? CodePattern);
+    string? CodePattern,
+    string? NewZoneCode = null);
 
 /// <summary>Una ubicación que la generación crearía, en orden padre → hijo. <see cref="Code"/> está normalizado; si no se pudo normalizar
 /// (<see cref="CodeIsValid"/> falso) queda el texto armado, para nombrarlo en el conflicto.</summary>
@@ -44,7 +47,7 @@ public sealed record RackBlockNode(
 
 /// <summary>
 /// Un problema de la generación. La vista previa los lista todos con 200; la generación lanza el primero como su excepción de dominio
-/// (<see cref="ToException"/>). <see cref="ElementId"/> y <see cref="ElementName"/> son la estantería del bloque afectada;
+/// (<see cref="ToException"/>). <see cref="ElementId"/> y <see cref="ElementName"/> son la estantería (o la zona nueva) del bloque afectada;
 /// <see cref="OtherElementId"/> y <see cref="OtherElementName"/> con cuál se cruza; <see cref="LocationCode"/> el código involucrado.
 /// </summary>
 public sealed record RackBlockConflict(
@@ -180,8 +183,8 @@ public sealed class RackBlockCodePattern
 
 /// <summary>
 /// El plan puro del generador de estanterías (spec 2026-12-06 §2.4): de un <see cref="RackBlockSpec"/> saca, sin leer la base, el árbol
-/// <c>Aisle</c> › <c>Rack</c> › <c>Level</c> › <c>Bin</c> con sus códigos, la geometría de cada estantería, cuántas ubicaciones crea y los
-/// conflictos. <b>Una sola</b> comprobación (<see cref="Check(IReadOnlySet{string}, LayoutBuilding?, IReadOnlyList{LayoutPlacedElement})"/>)
+/// <c>Aisle</c> › <c>Rack</c> › <c>Level</c> › <c>Bin</c> (con la <c>Zone</c> encima si se crea una) con sus códigos, la geometría de cada
+/// estantería (y de la zona nueva), cuántas ubicaciones crea y los conflictos. <b>Una sola</b> comprobación (<see cref="Check(IReadOnlySet{string}, LayoutBuilding?, IReadOnlyList{LayoutPlacedElement})"/>)
 /// sirve a la vista previa y a la generación: la primera lista todo, la segunda lanza el primero.
 /// </summary>
 public sealed class RackBlockPlan
@@ -198,29 +201,45 @@ public sealed class RackBlockPlan
         RackBlockSpec spec,
         long locationCount,
         IReadOnlyList<RackBlockNode> nodes,
-        IReadOnlyList<LayoutElementDraft> elements)
+        IReadOnlyList<LayoutElementDraft> elements,
+        LayoutElementDraft? zoneElement = null)
     {
         Spec = spec;
         LocationCount = locationCount;
         Nodes = nodes;
         Elements = elements;
+        ZoneElement = zoneElement;
     }
 
     public RackBlockSpec Spec { get; }
 
-    /// <summary>Las filas de <c>Location</c> que se crearían: <c>1 + racks + racks·levels + racks·levels·bays·positions</c>, saturado en
-    /// <see cref="long.MaxValue"/> si el producto no cabe.</summary>
+    /// <summary>Las filas de <c>Location</c> que se crearían: <c>1 + racks + racks·levels + racks·levels·bays·positions</c>, más una si se crea la
+    /// zona, saturado en <see cref="long.MaxValue"/> si el producto no cabe.</summary>
     public long LocationCount { get; }
 
     public bool IsOverCap => LocationCount > MaxLocations;
 
-    /// <summary>Las ubicaciones en orden padre → hijo (el pasillo primero). Vacío si pasa del tope: no se arman 50 000 códigos para decir que sobran.</summary>
+    /// <summary>Las ubicaciones en orden padre → hijo (la zona nueva primero, si la hay; después el pasillo). Vacío si pasa del tope: no se arman
+    /// 50 000 códigos para decir que sobran.</summary>
     public IReadOnlyList<RackBlockNode> Nodes { get; }
 
     /// <summary>Un elemento por estantería, con id propio y atado a la ubicación de su estantería. Vacío si pasa del tope.</summary>
     public IReadOnlyList<LayoutElementDraft> Elements { get; }
 
-    public LocationId AisleId => Nodes[0].Id;
+    /// <summary>La geometría de la zona nueva: la envolvente del bloque. Nulo con una zona existente o si pasa del tope.</summary>
+    public LayoutElementDraft? ZoneElement { get; }
+
+    /// <summary>Todo lo que el plano recibiría, la zona nueva primero.</summary>
+    public IReadOnlyList<LayoutElementDraft> ElementsToCreate => ZoneElement is null ? Elements : [ZoneElement, .. Elements];
+
+    public bool CreatesZone => Spec.NewZoneCode is not null;
+
+    /// <summary>La zona de la que cuelga el pasillo: la existente o la que se crea.</summary>
+    public LocationId ZoneId => Spec.ZoneId ?? Nodes[0].Id;
+
+    public RackBlockNode Aisle => Nodes.First(node => node.Kind == LocationKind.Aisle);
+
+    public LocationId AisleId => Aisle.Id;
 
     /// <summary>Cuántas ubicaciones crearía una especificación, sin armarla. Calculado en <c>long</c> y saturado: ningún producto desborda.</summary>
     public static long Count(RackBlockSpec spec)
@@ -229,7 +248,8 @@ public sealed class RackBlockPlan
         var racks = Multiply(spec.Sides, spec.RacksPerSide);
         var levels = Multiply(racks, spec.Levels);
         var bins = Multiply(Multiply(levels, spec.BaysPerRack), spec.PositionsPerLevel);
-        return Add(Add(Add(1, racks), levels), bins);
+        // El pasillo, y la zona si se crea.
+        return Add(Add(Add(spec.NewZoneCode is null ? 1 : 2, racks), levels), bins);
     }
 
     public static RackBlockPlan Create(RackBlockSpec spec)
@@ -238,6 +258,12 @@ public sealed class RackBlockPlan
         if (spec.RacksPerSide < 1 || spec.Sides is < 1 or > 2 || spec.BaysPerRack < 1 || spec.Levels < 1 || spec.PositionsPerLevel < 1)
         {
             throw new ArgumentOutOfRangeException(nameof(spec), "The block needs at least one of everything and one or two sides.");
+        }
+
+        // Red del dominio: el validador ya da el campo.
+        if ((spec.ZoneId is null) == (spec.NewZoneCode is null))
+        {
+            throw new ArgumentException("The block needs exactly one of an existing zone or a new zone code.", nameof(spec));
         }
 
         if (!RackBlockCodePattern.TryParse(spec.CodePattern, out var pattern))
@@ -261,7 +287,7 @@ public sealed class RackBlockPlan
     public void EnsureCreatableIn(Warehouse warehouse)
     {
         ArgumentNullException.ThrowIfNull(warehouse);
-        if (warehouse.FindLocation(Spec.ZoneId) is not { Kind: LocationKind.Zone })
+        if (Spec.ZoneId is { } zoneId && warehouse.FindLocation(zoneId) is not { Kind: LocationKind.Zone })
         {
             throw new WmsDomainException(WmsErrorCodes.LocationParentInvalid, "El pasillo debe colgar de una zona de esta bodega.");
         }
@@ -278,10 +304,10 @@ public sealed class RackBlockPlan
     }
 
     /// <summary>
-    /// Los problemas de la generación, en este orden: <c>too_many_locations</c> → <c>out_of_building</c> (por estantería; sin plano, una sola
-    /// vez) → <c>overlap</c> (contra el plano y entre las estanterías del bloque) → <c>code_invalid</c> → <c>code_taken</c> (contra los
-    /// códigos de la bodega y dentro del bloque). Con <c>too_many_locations</c> no se arma lo demás. De los códigos se informa el primero de
-    /// cada clase: un patrón malo daría miles de filas iguales.
+    /// Los problemas de la generación, en este orden: <c>too_many_locations</c> → <c>out_of_building</c> (la zona nueva y luego cada estantería;
+    /// sin plano, una sola vez) → <c>overlap</c> (contra el plano y entre los elementos del bloque) → <c>code_invalid</c> → <c>code_taken</c>
+    /// (contra los códigos de la bodega y dentro del bloque, zona nueva incluida). Con <c>too_many_locations</c> no se arma lo demás. De los
+    /// códigos se informa el primero de cada clase: un patrón malo daría miles de filas iguales.
     /// </summary>
     public IReadOnlyList<RackBlockConflict> Check(
         IReadOnlySet<string> existingCodes, LayoutBuilding? building, IReadOnlyList<LayoutPlacedElement> placed)
@@ -295,24 +321,25 @@ public sealed class RackBlockPlan
         }
 
         var conflicts = new List<RackBlockConflict>();
-        var footprints = Elements.Select(Footprint).ToList();
+        var subjects = ElementsToCreate;
+        var footprints = subjects.Select(Footprint).ToList();
 
         if (building is not { } size)
         {
-            conflicts.Add(new RackBlockConflict(WmsErrorCodes.LayoutOutOfBuilding, null, Nodes[0].Code, Nodes[0].Code));
+            conflicts.Add(new RackBlockConflict(WmsErrorCodes.LayoutOutOfBuilding, null, Aisle.Code, Aisle.Code));
         }
         else
         {
-            for (var index = 0; index < Elements.Count; index++)
+            for (var index = 0; index < subjects.Count; index++)
             {
                 if (!LayoutGeometry.FitsIn(size, footprints[index]))
                 {
                     conflicts.Add(new RackBlockConflict(
-                        WmsErrorCodes.LayoutOutOfBuilding, Elements[index].Id, Elements[index].Name, Elements[index].Name));
+                        WmsErrorCodes.LayoutOutOfBuilding, subjects[index].Id, subjects[index].Name, subjects[index].Name));
                 }
             }
 
-            conflicts.AddRange(FindOverlaps(footprints, placed));
+            conflicts.AddRange(FindOverlaps(subjects, footprints, placed));
         }
 
         var invalid = Nodes.FirstOrDefault(node => !node.CodeIsValid);
@@ -342,33 +369,38 @@ public sealed class RackBlockPlan
             layout?.Placed() ?? []);
     }
 
-    private IEnumerable<RackBlockConflict> FindOverlaps(List<LayoutFootprint> footprints, IReadOnlyList<LayoutPlacedElement> placed)
+    private static IEnumerable<RackBlockConflict> FindOverlaps(
+        IReadOnlyList<LayoutElementDraft> subjects, List<LayoutFootprint> footprints, IReadOnlyList<LayoutPlacedElement> placed)
     {
         // El filtro por caja alineada a los ejes evita llamar al SAT en los miles de pares que están lejos; el SAT decide los que no.
         var ownBounds = footprints.Select(LayoutGeometry.BoundsOf).ToList();
         var placedBounds = placed.Select(element => LayoutGeometry.BoundsOf(element.Footprint)).ToList();
 
-        for (var index = 0; index < Elements.Count; index++)
+        for (var index = 0; index < subjects.Count; index++)
         {
-            var rack = Elements[index];
+            var subject = subjects[index];
             var crossed = Enumerable.Range(0, placed.Count).FirstOrDefault(
-                other => LayoutGeometry.Collides(LayoutElementKind.Rack, placed[other].Kind)
+                other => LayoutGeometry.Collides(subject.Kind, placed[other].Kind)
                     && ownBounds[index].Meets(placedBounds[other])
                     && LayoutGeometry.Overlaps(footprints[index], placed[other].Footprint),
                 -1);
             if (crossed >= 0)
             {
                 yield return new RackBlockConflict(
-                    WmsErrorCodes.LayoutOverlap, rack.Id, rack.Name, rack.Name, placed[crossed].Id, placed[crossed].Name);
+                    WmsErrorCodes.LayoutOverlap, subject.Id, subject.Name, subject.Name, placed[crossed].Id, placed[crossed].Name);
                 continue;
             }
 
+            // Collides descarta el par zona nueva–estantería: las estanterías viven dentro de su zona.
             var earlier = Enumerable.Range(0, index).FirstOrDefault(
-                other => ownBounds[index].Meets(ownBounds[other]) && LayoutGeometry.Overlaps(footprints[index], footprints[other]), -1);
+                other => LayoutGeometry.Collides(subject.Kind, subjects[other].Kind)
+                    && ownBounds[index].Meets(ownBounds[other])
+                    && LayoutGeometry.Overlaps(footprints[index], footprints[other]),
+                -1);
             if (earlier >= 0)
             {
                 yield return new RackBlockConflict(
-                    WmsErrorCodes.LayoutOverlap, rack.Id, rack.Name, rack.Name, Elements[earlier].Id, Elements[earlier].Name);
+                    WmsErrorCodes.LayoutOverlap, subject.Id, subject.Name, subject.Name, subjects[earlier].Id, subjects[earlier].Name);
             }
         }
     }
@@ -388,7 +420,18 @@ public sealed class RackBlockPlan
 
         var nodes = new List<RackBlockNode>((int)count);
         var elements = new List<LayoutElementDraft>(spec.Sides * spec.RacksPerSide);
-        var aisle = NewNode(spec.ZoneId, aisleCode.Text, aisleCode.Valid, LocationKind.Aisle, spec.Role, false, false, LocationCapacity.None, []);
+        var zoneId = spec.ZoneId;
+        LayoutElementDraft? zoneElement = null;
+        if (spec.NewZoneCode is { } rawZoneCode)
+        {
+            var zoneCode = Normalize(rawZoneCode);
+            var zone = NewNode(null, zoneCode.Text, zoneCode.Valid, LocationKind.Zone, spec.Role, false, false, LocationCapacity.None, []);
+            nodes.Add(zone);
+            zoneId = zone.Id;
+            zoneElement = Envelope(spec, zone);
+        }
+
+        var aisle = NewNode(zoneId, aisleCode.Text, aisleCode.Valid, LocationKind.Aisle, spec.Role, false, false, LocationCapacity.None, []);
         nodes.Add(aisle);
 
         var geometry = new BlockGeometry(spec);
@@ -446,11 +489,26 @@ public sealed class RackBlockPlan
             }
         }
 
-        return new RackBlockPlan(spec, count, nodes, elements);
+        return new RackBlockPlan(spec, count, nodes, elements, zoneElement);
     }
 
+    /// <summary>La huella del bloque entero, la misma que <see cref="BlockGeometry"/> usa: el origen ya es la esquina mínima de la huella girada,
+    /// que es el pivote de un elemento.</summary>
+    private static LayoutElementDraft Envelope(RackBlockSpec spec, RackBlockNode zone) =>
+        new(
+            Guid.CreateVersion7(),
+            LayoutElementKind.Zone,
+            zone.Id.Value,
+            zone.Code,
+            LayoutGeometry.RoundMeters(spec.OriginX),
+            LayoutGeometry.RoundMeters(spec.OriginZ),
+            LayoutGeometry.RoundMeters(spec.RacksPerSide * spec.BaysPerRack * spec.BayWidthM),
+            LayoutGeometry.RoundMeters(spec.Sides == 1 ? spec.DepthM : (2 * spec.DepthM) + spec.AisleWidthM),
+            LayoutGeometry.RoundMeters(spec.Levels * spec.LevelHeightM),
+            LayoutGeometry.RoundDegrees(spec.RotationDeg));
+
     private static RackBlockNode NewNode(
-        LocationId parentId,
+        LocationId? parentId,
         string code,
         bool valid,
         LocationKind kind,
