@@ -1316,6 +1316,60 @@ public sealed class WarehouseLayoutWriteApiTests
     }
 
     [Fact]
+    public async Task DeletingAnUnusedStationRemovesItAndItsPackingBin()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, _, manager) = await ArrangeStationAsync(factory);
+        var put = await PutAsync(manager, warehouse.Id, 0, Building(), NewStation(zone, "PACK-2"));
+        Assert.True(put.StatusCode == HttpStatusCode.OK, await BodyAsync(put));
+        var station = ElementNamed(await JsonOfAsync(put), "Mesa 1").GetProperty("id").GetGuid();
+        var locations = await CountAsync(database, "locations");
+
+        var response = await DeleteAsync(manager, warehouse.Id, station);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var layout = await JsonOfAsync(response);
+        Assert.Empty(ElementsOf(layout));
+        Assert.Equal(2, layout.GetProperty("version").GetInt64());
+        Assert.Equal(2L, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(0L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(locations - 1, await CountAsync(database, "locations"));
+        Assert.DoesNotContain(await ListLocationsAsync(manager, warehouse.Id), location => location.Code == "PACK-2");
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Deleted, warehouse.Id.ToString()));
+        var changed = JsonDocument.Parse(await ScalarAsync<string>(
+            database, "SELECT changed_fields::text FROM audit.entries WHERE action = @a", ("a", Deleted))).RootElement;
+        Assert.Equal("Station", changed.GetProperty("kind").GetString());
+        Assert.Equal("1", changed.GetProperty("deletedLocationCount").GetString());
+    }
+
+    [Fact]
+    public async Task AStationWithStockIsNotDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var zone = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == "A").Id;
+        var put = await PutAsync(s.Manager, s.WarehouseId, 0, Building(), NewStation(zone, "PACK-2"));
+        Assert.True(put.StatusCode == HttpStatusCode.OK, await BodyAsync(put));
+        var station = ElementNamed(await JsonOfAsync(put), "Mesa 1");
+        var pack = station.GetProperty("locationId").GetGuid();
+        await StockAsync(factory, s, pack, 3);
+        var locations = await CountAsync(database, "locations");
+
+        var response = await DeleteAsync(s.Manager, s.WarehouseId, station.GetProperty("id").GetGuid());
+
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, await BodyAsync(response));
+        Assert.Equal("wms.layout.element_in_use", await CodeOfAsync(response));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(pack, ElementNamed(await GetLayoutAsync(s.Manager, s.WarehouseId), "Mesa 1").GetProperty("locationId").GetGuid());
+        Assert.Equal(1L, await VersionInDatabaseAsync(database, s.WarehouseId));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, Deleted, s.WarehouseId.ToString()));
+    }
+
+    [Fact]
     public async Task AnElementWithAnOpenHandlingUnitIsNotDeleted()
     {
         var (database, factory) = await OpenAsync();
