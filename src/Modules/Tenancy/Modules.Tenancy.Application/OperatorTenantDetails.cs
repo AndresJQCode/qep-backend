@@ -31,7 +31,8 @@ internal static class OperatorTenantDetails
                     TenantModuleKeys.DependenciesOf(key).Select(dependency => dependency.Value).ToArray(),
                     row?.StatusChangedAt,
                     row?.Source,
-                    snapshot.LastModuleReasons.TryGetValue(key, out var reason) ? TenantChangeVocabulary.ToText(reason) : null);
+                    snapshot.LastModuleReasons.TryGetValue(key, out var reason) ? TenantChangeVocabulary.ToText(reason) : null,
+                    row?.HiddenInMenu ?? false);
             })
             .ToArray();
         var providerRows = snapshot.Providers.ToDictionary(provider => provider.Key, StringComparer.Ordinal);

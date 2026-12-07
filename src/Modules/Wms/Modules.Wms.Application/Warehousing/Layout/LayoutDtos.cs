@@ -1,0 +1,88 @@
+namespace Modules.Wms.Application;
+
+// Spec 2026-12-06 (plano de la bodega para el visor, Warehouse Studio rebanada 1). Las lecturas son backend for frontend: cada
+// campo es lo que la pantalla dibuja y nada se cuenta del lado del cliente.
+
+/// <summary>Medidas del edificio en metros. Sin plano la bodega no tiene edificio: <see cref="LayoutDto.Building"/> es <c>null</c>.</summary>
+public sealed record LayoutBuildingDto(decimal WidthM, decimal LengthM, decimal HeightM);
+
+/// <summary>
+/// Un elemento del plano. <c>X</c> y <c>Z</c> son metros desde la esquina del edificio y <c>RotationDeg</c> grados sobre el eje
+/// vertical. <c>Kind</c> es <c>Rack</c>, <c>Zone</c> o <c>Dock</c>. <c>LocationId</c> es nulo si el elemento no está atado a una
+/// ubicación; <c>Levels</c> y <c>Positions</c> son nulos donde no aplican (una zona no tiene niveles).
+/// </summary>
+public sealed record LayoutElementDto(
+    Guid Id,
+    string Kind,
+    Guid? LocationId,
+    string Name,
+    decimal X,
+    decimal Z,
+    decimal WidthM,
+    decimal DepthM,
+    decimal HeightM,
+    decimal RotationDeg,
+    int? Levels,
+    int? Positions);
+
+/// <summary><c>Version</c> es la del plano (0 si todavía no hay). Sin plano: <c>Building</c> nulo y <c>Elements</c> vacío.</summary>
+public sealed record LayoutDto(long Version, LayoutBuildingDto? Building, IReadOnlyList<LayoutElementDto> Elements);
+
+/// <summary>
+/// Una ubicación hoja dibujable con su estado de pantalla. <c>DisplayState</c> lo decide el backend (spec §4) y
+/// <c>OccupancyPct</c> va de 0 a 100. <c>Units</c> suma lo que hay físicamente (todos los estados de saldo).
+/// </summary>
+public sealed record LayoutBinDto(
+    Guid LocationId,
+    string Code,
+    Guid ElementId,
+    int Level,
+    int Position,
+    string Role,
+    string DisplayState,
+    decimal OccupancyPct,
+    decimal Units,
+    int HandlingUnitCount);
+
+/// <summary>Los totales de toda la bodega, sin los filtros de la consulta: la pantalla no cuenta ni recuenta al filtrar.</summary>
+public sealed record LayoutBinTotalsDto(int All, int Available, int Occupied, int Blocked, decimal OccupancyPct);
+
+public sealed record LayoutBinsDto(IReadOnlyList<LayoutBinDto> Items, LayoutBinTotalsDto Totals);
+
+/// <summary>Una línea de existencias de la ficha. Producto y variante salen de Catalog y pueden faltar si ya no existe.</summary>
+public sealed record LayoutBinStockDto(
+    Guid VariantId,
+    string? ProductName,
+    string? VariantName,
+    string? VariantCode,
+    Guid? LotId,
+    string? LotCode,
+    string Status,
+    decimal OnHand,
+    decimal Reserved,
+    Guid? HandlingUnitId);
+
+public sealed record LayoutBinHandlingUnitDto(Guid Id, string Code, string Status);
+
+/// <summary>La ficha de una ubicación del visor: dónde está (zona, pasillo, estantería, nivel, posición), cómo está y qué guarda.</summary>
+public sealed record LayoutBinDetailDto(
+    Guid LocationId,
+    string Code,
+    string Path,
+    string Kind,
+    string Role,
+    string Status,
+    string DisplayState,
+    string? ZoneCode,
+    string? AisleCode,
+    string? RackCode,
+    string? LevelCode,
+    int? Level,
+    int? Position,
+    int? MaxUnits,
+    decimal? MaxWeightKg,
+    decimal? MaxVolumeM3,
+    decimal OccupancyPct,
+    decimal Units,
+    IReadOnlyList<LayoutBinStockDto> Stock,
+    IReadOnlyList<LayoutBinHandlingUnitDto> HandlingUnits);

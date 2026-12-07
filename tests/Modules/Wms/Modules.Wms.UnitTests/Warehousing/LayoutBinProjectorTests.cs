@@ -1,0 +1,248 @@
+using Modules.Wms.Application;
+using Modules.Wms.Domain.Warehousing;
+
+namespace Modules.Wms.UnitTests;
+
+/// <summary>Spec 2026-12-06 §4: qué ubicaciones son hojas dibujables, a qué elemento cuelgan, su nivel y posición, los totales y los filtros.</summary>
+public sealed class LayoutBinProjectorTests
+{
+    private static LayoutLocationFact Loc(
+        Guid id,
+        Guid? parent,
+        string code,
+        LocationKind kind,
+        LocationRole role = LocationRole.Storage,
+        LocationStatus status = LocationStatus.Active,
+        bool isVirtual = false,
+        bool allowsStorage = true,
+        int? maxUnits = null) =>
+        new(id, parent, code, "BOG/" + code, kind, role, status, isVirtual, allowsStorage, maxUnits, null, null);
+
+    private static LayoutStockFact Stock(Guid location, decimal onHand, decimal reserved = 0, int units = 0, params Guid[] variants) =>
+        new(location, onHand, reserved, units, variants);
+
+    // Zona Z → pasillo A → estantería R → niveles L2 y L1 (a propósito desordenados) → bins.
+    private sealed class Warehouse
+    {
+        public Guid Zone = Guid.NewGuid();
+        public Guid Aisle = Guid.NewGuid();
+        public Guid Rack = Guid.NewGuid();
+        public Guid Level1 = Guid.NewGuid();
+        public Guid Level2 = Guid.NewGuid();
+        public Guid Bin1A = Guid.NewGuid();
+        public Guid Bin1B = Guid.NewGuid();
+        public Guid Bin2A = Guid.NewGuid();
+        public Guid Floor = Guid.NewGuid();
+        public Guid VirtualBin = Guid.NewGuid();
+        public Guid RackElement = Guid.NewGuid();
+        public Guid ZoneElement = Guid.NewGuid();
+
+        public List<LayoutLocationFact> Locations() =>
+        [
+            Loc(Zone, null, "Z", LocationKind.Zone),
+            Loc(Aisle, Zone, "A", LocationKind.Aisle),
+            Loc(Rack, Aisle, "R", LocationKind.Rack),
+            Loc(Level2, Rack, "L2", LocationKind.Level),
+            Loc(Level1, Rack, "L1", LocationKind.Level),
+            Loc(Bin1B, Level1, "B-1B", LocationKind.Bin, maxUnits: 10),
+            Loc(Bin1A, Level1, "B-1A", LocationKind.Bin, maxUnits: 10),
+            Loc(Bin2A, Level2, "B-2A", LocationKind.Bin),
+            Loc(Floor, Zone, "FLOOR", LocationKind.Bin),
+            Loc(VirtualBin, Zone, "VIRT", LocationKind.Bin, isVirtual: true),
+        ];
+
+        public Dictionary<Guid, Guid> Elements() => new() { [Rack] = RackElement, [Zone] = ZoneElement };
+    }
+
+    private static IReadOnlyList<LayoutLeaf> Project(Warehouse w, params LayoutStockFact[] stock) =>
+        LayoutBinProjector.Project(w.Locations(), w.Elements(), stock.ToDictionary(fact => fact.LocationId));
+
+    [Fact]
+    public void OnlyNonVirtualBinsAndDocksWithAnElementAreDrawnAndEachOnce()
+    {
+        var w = new Warehouse();
+
+        var leaves = Project(w);
+
+        Assert.Equal(4, leaves.Count);
+        Assert.DoesNotContain(leaves, leaf => leaf.Location.Id == w.VirtualBin);
+        Assert.Equal(leaves.Count, leaves.Select(leaf => leaf.Location.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void ABinWithoutAnyElementUpTheTreeIsNotDrawn()
+    {
+        var w = new Warehouse();
+
+        var leaves = LayoutBinProjector.Project(w.Locations(), new Dictionary<Guid, Guid>(), new Dictionary<Guid, LayoutStockFact>());
+
+        Assert.Empty(leaves);
+    }
+
+    [Fact]
+    public void TheNearestElementWinsOverTheOneOfTheZone()
+    {
+        var w = new Warehouse();
+
+        var leaves = Project(w);
+
+        Assert.All(leaves.Where(leaf => leaf.Location.Id != w.Floor), leaf => Assert.Equal(w.RackElement, leaf.ElementId));
+        Assert.Equal(w.ZoneElement, leaves.Single(leaf => leaf.Location.Id == w.Floor).ElementId);
+    }
+
+    [Fact]
+    public void ADockWithItsOwnElementIsDrawn()
+    {
+        var zone = Guid.NewGuid();
+        var dock = Guid.NewGuid();
+        var element = Guid.NewGuid();
+
+        var leaves = LayoutBinProjector.Project(
+            [Loc(zone, null, "Z", LocationKind.Zone), Loc(dock, zone, "D1", LocationKind.Dock, LocationRole.Receiving)],
+            new Dictionary<Guid, Guid> { [dock] = element },
+            new Dictionary<Guid, LayoutStockFact>());
+
+        var leaf = Assert.Single(leaves);
+        Assert.Equal(element, leaf.ElementId);
+        Assert.Equal(1, leaf.Level);
+        Assert.Equal(1, leaf.Position);
+    }
+
+    [Fact]
+    public void TheLevelIsTheOrdinalOfTheLevelAncestorByCodeAndFloorBinsAreLevelOne()
+    {
+        var w = new Warehouse();
+
+        var leaves = Project(w).ToDictionary(leaf => leaf.Location.Id);
+
+        Assert.Equal(1, leaves[w.Bin1A].Level);
+        Assert.Equal(2, leaves[w.Bin2A].Level);
+        Assert.Equal(1, leaves[w.Floor].Level);
+    }
+
+    [Fact]
+    public void ThePositionIsTheOrdinalByCodeAmongTheSiblings()
+    {
+        var w = new Warehouse();
+
+        var leaves = Project(w).ToDictionary(leaf => leaf.Location.Id);
+
+        Assert.Equal(1, leaves[w.Bin1A].Position);
+        Assert.Equal(2, leaves[w.Bin1B].Position);
+        Assert.Equal(1, leaves[w.Bin2A].Position);
+    }
+
+    [Fact]
+    public void TheLeavesComeOrderedByPath()
+    {
+        var w = new Warehouse();
+
+        var paths = Project(w).Select(leaf => leaf.Location.Path).ToList();
+
+        Assert.Equal(paths.Order(StringComparer.Ordinal).ToList(), paths);
+    }
+
+    [Fact]
+    public void TheStateUnitsAndPercentComeFromTheStock()
+    {
+        var w = new Warehouse();
+        var variant = Guid.NewGuid();
+
+        var leaf = Project(w, Stock(w.Bin1A, 4, 0, 2, variant)).Single(value => value.Location.Id == w.Bin1A);
+
+        Assert.Equal(LayoutDisplayState.Partial, leaf.State);
+        Assert.Equal(4m, leaf.Units);
+        Assert.Equal(40m, leaf.OccupancyPct);
+        Assert.Equal(2, leaf.HandlingUnitCount);
+        Assert.Contains(variant, leaf.VariantIds);
+    }
+
+    [Fact]
+    public void TotalsCountEveryLeafAndTheOccupancyIsTheShareWithStock()
+    {
+        var w = new Warehouse();
+        var leaves = Project(w, Stock(w.Bin1A, 10), Stock(w.Bin2A, 2));
+
+        var totals = LayoutBinProjector.TotalsOf(leaves);
+
+        Assert.Equal(4, totals.All);
+        Assert.Equal(2, totals.Available);
+        Assert.Equal(2, totals.Occupied);
+        Assert.Equal(0, totals.Blocked);
+        Assert.Equal(50m, totals.OccupancyPct);
+    }
+
+    [Fact]
+    public void TotalsOfNoLeavesAreZero()
+    {
+        var totals = LayoutBinProjector.TotalsOf([]);
+
+        Assert.Equal(new LayoutBinTotalsDto(0, 0, 0, 0, 0m), totals);
+    }
+
+    [Fact]
+    public void ABlockedLeafCountsAsBlockedAndNotAsAvailable()
+    {
+        var zone = Guid.NewGuid();
+        var bin = Guid.NewGuid();
+        var element = Guid.NewGuid();
+        var leaves = LayoutBinProjector.Project(
+            [Loc(zone, null, "Z", LocationKind.Zone), Loc(bin, zone, "B", LocationKind.Bin, status: LocationStatus.Blocked)],
+            new Dictionary<Guid, Guid> { [zone] = element },
+            new Dictionary<Guid, LayoutStockFact>());
+
+        var totals = LayoutBinProjector.TotalsOf(leaves);
+
+        Assert.Equal(1, totals.Blocked);
+        Assert.Equal(0, totals.Available);
+    }
+
+    [Fact]
+    public void FiltersByTheAncestorAReturnOnlyWhatHangsFromIt()
+    {
+        var w = new Warehouse();
+        var leaves = Project(w);
+
+        var byRack = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackId = w.Rack }).ToList();
+        var byAisle = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { AisleId = w.Aisle }).ToList();
+        var byZone = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { ZoneId = w.Zone }).ToList();
+        var byOtherRack = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { RackId = Guid.NewGuid() }).ToList();
+
+        Assert.Equal(3, byRack.Count);
+        Assert.DoesNotContain(byRack, leaf => leaf.Location.Id == w.Floor);
+        Assert.Equal(3, byAisle.Count);
+        Assert.Equal(4, byZone.Count);
+        Assert.Empty(byOtherRack);
+    }
+
+    [Fact]
+    public void FiltersByRoleStateVariantAndStock()
+    {
+        var w = new Warehouse();
+        var variant = Guid.NewGuid();
+        var leaves = Project(w, Stock(w.Bin1A, 10, 0, 0, variant), Stock(w.Bin2A, 2, 0, 0, Guid.NewGuid()));
+
+        var withVariant = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { VariantId = variant }).ToList();
+        var occupied = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { DisplayState = LayoutDisplayState.Occupied }).ToList();
+        var withStock = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OnlyWithStock = true }).ToList();
+        var empty = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { OnlyEmpty = true }).ToList();
+        var picking = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Role = LocationRole.Picking }).ToList();
+        var storage = LayoutBinProjector.Filter(leaves, new LayoutBinFilter { Role = LocationRole.Storage }).ToList();
+
+        Assert.Equal(w.Bin1A, Assert.Single(withVariant).Location.Id);
+        Assert.Equal(2, occupied.Count);
+        Assert.Equal(2, withStock.Count);
+        Assert.Equal(2, empty.Count);
+        Assert.Empty(picking);
+        Assert.Equal(4, storage.Count);
+    }
+
+    [Fact]
+    public void NoFilterKeepsEverything()
+    {
+        var w = new Warehouse();
+        var leaves = Project(w);
+
+        Assert.Equal(leaves.Count, LayoutBinProjector.Filter(leaves, new LayoutBinFilter()).Count());
+    }
+}

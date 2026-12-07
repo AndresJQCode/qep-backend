@@ -3,6 +3,24 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-06 — Mergeado a `develop`, sin push: **un `PUT` de equipo que choca con su borrado en paralelo responde 412, no 500**
+  (`FK_team_members_team` traducida; hallazgo de la revisión de `16VCWOo0`, rama `fix/messaging-team-fk-conflict`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **`activeTenants[].memberDisplayName` en la sesión** (`GET /auth/me`, `POST /auth/session` y
+  login), el nombre de la persona en cada tenant para saludar en Android; aditivo, sin migración (rama `feature/auth-me-member-display-name`, tarjeta `l0DDkC50`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **equipos de la bandeja** (CRUD en `/messaging/teams`, permiso `messaging.team.manage`) y
+  `teams[]` + `openConversations` en `GET messaging/assignees`; migración aditiva `AddTeams` (rama `feature/messaging-teams`, tarjeta `16VCWOo0`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **el tenant de un distribuidor nace con `catalog` escondido del menú** al aceptar la
+  invitación de un mayorista; alta atómica, sin migración (rama `feature/distribuidor-oculta-productos`, tarjeta `OQjk4nVF`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **plano de la bodega para el visor** (`GET …/layout`, `…/layout/bins` y la ficha de una ubicación, con el estado de
+  pantalla calculado en el backend; migración aditiva `AddWarehouseLayout`; rama `feature/wms-warehouse-layout`, tarjeta `5TlXk8TD`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **8 pruebas de integración de Wms otra vez en verde**; 7 rebobinaban migraciones y
+  `DeleteExistingWarehouses` les borraba lo sembrado (rama `fix/wms-pruebas-migracion`, pedido directo del owner, sin tarjeta).
+- 2026-12-05 — Mergeado a `develop`, sin push: **el chatbot responde a stickers, y a reacciones sólo si ya atendía**
+  (WhatsApp; nunca arrancan un flujo): la ingesta no los encolaba (rama `fix/chatbot-emoji`, tarjeta `uFOT8PQV`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **el operador puede esconder `catalog` del menú de un tenant** sin apagarlo (Compras
+  depende de él); `hiddenInMenu` en los GET de módulos (rama `feature/catalog-menu-visibility`, tarjeta `lWULWlin`).
+- 2026-12-05 — Mergeado a `develop`, sin push: **PDF de cotización y pedido con el símbolo de la moneda en cada celda de dinero de la
+  tabla**, para que una cuenta en dólares diga su moneda (rama `feature/pdf-currency-symbol-in-table`, tarjeta `LKAzJ7nH`).
 - 2026-12-05 — Mergeado a `develop`, sin push: **contraentrega fase 2**, sale `shipping.cashOnDelivery` del contrato y el medio llega sólo por
   `paymentMode`; no desplegar antes del frontend `LQVSACtj` (rama `feature/payment-mode-fase-2`, tarjeta `WgV0XqIX`).
 - 2026-12-05 — `paymentMode` tras juntar los dos `develop` (`da0e9cb98`): `estado.md` y el spec de la fase 1 al día, y sale

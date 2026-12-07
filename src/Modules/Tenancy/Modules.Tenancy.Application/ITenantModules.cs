@@ -13,6 +13,14 @@ public interface ITenantModules
     Task<TenantModuleSet?> FindAsync(Guid tenantId, CancellationToken cancellationToken);
 }
 
+/// <summary>Spec 2026-12-05: qué módulos de un tenant esconden su entrada del menú. Puerto aparte de <see cref="ITenantModules"/>
+/// porque ese tiene decenas de dobles de prueba y la visibilidad no es enforcement.</summary>
+public interface ITenantModuleMenuVisibility
+{
+    /// <summary>Las claves con fila y <c>hidden_in_menu = true</c>, sin mirar el estado de la fila.</summary>
+    Task<IReadOnlySet<TenantModuleKey>> ListHiddenAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
 /// <summary>Se commitea con <see cref="ITenancyUnitOfWork"/>.</summary>
 public interface ITenantModuleRepository
 {

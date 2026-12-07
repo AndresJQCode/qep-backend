@@ -18,6 +18,7 @@ public static class WmsEndpoints
 
         WarehouseEndpoints.Map(group);
         LocationEndpoints.Map(group);
+        LayoutEndpoints.Map(group);
         OwnerEndpoints.Map(group);
         UomEndpoints.Map(group);
         VariantProfileEndpoints.Map(group);

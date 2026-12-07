@@ -31,7 +31,8 @@ public sealed class TaskEventRecordedAtMigrationTests
         var before = context.Database.GetMigrations().Single(m => m.EndsWith("_AddTaskBoardIndexes", StringComparison.Ordinal));
 
         await migrator.MigrateAsync(before, Ct);
-        await migrator.MigrateAsync(null, Ct);
+        // Hasta antes de DeleteExistingWarehouses: subir a la última borraría la tarea sembrada (WmsMigrationRewind).
+        await migrator.MigrateAsync(WmsMigrationRewind.LastBeforeWarehouseReset(context), Ct);
 
         Assert.True(await ScalarAsync<long>(database, "SELECT count(*) FROM wms.task_events WHERE task_id = @id", ("id", task.Id)) > 0);
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.task_events WHERE recorded_at <> occurred_at"));

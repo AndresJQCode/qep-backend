@@ -223,7 +223,8 @@ public sealed class InboundReopenReleasesAdvisorTests
     }
 
     // Un entrante que el bot no lee (acá una ubicación y una reacción) también reabre y también suelta al asesor: si lo conservara, el
-    // siguiente texto del cliente encontraría una abierta con asesor y el bot no volvería a entrar.
+    // siguiente texto del cliente encontraría una abierta con asesor y el bot no volvería a entrar. La reacción no se encola porque
+    // reabre una resuelta: el asistente no estaba atendiendo y una reacción nunca arranca un flujo (owner, 2026-12-05).
     [Theory]
     [InlineData("location", 0L)]
     [InlineData("reaction", 1L)]

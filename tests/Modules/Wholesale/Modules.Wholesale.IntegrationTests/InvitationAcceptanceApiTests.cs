@@ -561,6 +561,63 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Empty(again.EnabledModules);
     }
 
+    // Spec 2026-12-06 (tarjeta OQjk4nVF): el distribuidor nuevo nace con «Productos» (catalog) escondido del menú, y lo que lee el
+    // frontend (GET .../modules) lo refleja. suppliers y purchases quedan visibles; el reintento no toca nada.
+    [Fact]
+    public async Task NewTenantIsBornWithCatalogHiddenFromTheMenuAndTheRestVisible()
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+
+        var response = await AcceptNewTenantAsync(userId, token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var accepted = (await response.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!;
+        using var session = WholesaleApiHarness.CreateSession(Factory, userId, accepted.TenantId);
+        var read = await session.GetAsync($"/api/v1/tenants/{accepted.TenantId}/modules", Ct);
+        Assert.Equal(HttpStatusCode.OK, read.StatusCode);
+        using var body = JsonDocument.Parse(await read.Content.ReadAsStringAsync(Ct));
+        var flags = body.RootElement.GetProperty("modules").EnumerateArray()
+            .ToDictionary(
+                module => module.GetProperty("key").GetString()!,
+                module => (module.GetProperty("enabled").GetBoolean(), module.GetProperty("hiddenInMenu").GetBoolean()));
+        Assert.Equal((true, true), flags["catalog"]);
+        Assert.Equal((true, false), flags["suppliers"]);
+        Assert.Equal((true, false), flags["purchases"]);
+        await AssertHiddenInMenuAsync(accepted.TenantId, expectedHidden: ["catalog"]);
+
+        // El reintento es la misma respuesta y no cambia la visibilidad.
+        var again = (await (await AcceptNewTenantAsync(userId, token)).Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!;
+        Assert.Equal((accepted.TenantId, false), (again.TenantId, again.Created));
+        await AssertHiddenInMenuAsync(accepted.TenantId, expectedHidden: ["catalog"]);
+    }
+
+    [Fact]
+    public async Task LinkTenantDoesNotHideAnyModuleFromTheMenu()
+    {
+        var mine = await WholesaleApiHarness.NewTenantAsync(Factory, [TenantModuleKeys.Catalog, TenantModuleKeys.Customers]);
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, WholesaleApiHarness.EmailOf(mine));
+        using var session = WholesaleApiHarness.CreateSession(Factory, mine.SubjectId, mine.TenantId);
+
+        var response = await session.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "LinkTenant", tenantId = mine.TenantId }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        await AssertHiddenInMenuAsync(mine.TenantId, expectedHidden: []);
+    }
+
+    /// <summary>Qué filas de <c>tenancy.tenant_modules</c> tienen <c>hidden_in_menu</c>: lo guardado, no lo que cuenta la API.</summary>
+    private async Task AssertHiddenInMenuAsync(Guid tenantId, string[] expectedHidden)
+    {
+        var hidden = await WholesaleApiHarness.RowsAsync<string>(
+            Factory,
+            $"""
+            SELECT module_key AS "Value" FROM tenancy.tenant_modules
+            WHERE tenant_id = {tenantId} AND hidden_in_menu ORDER BY module_key
+            """);
+        Assert.Equal(expectedHidden, hidden);
+    }
+
     [Fact]
     public async Task LinkTenantEnablesSuppliersAndPurchasesAndKeepsTheRest()
     {

@@ -28,6 +28,7 @@ public static class TenancyInfrastructureExtensions
                     "platform")));
         services.AddScoped<ITenantRepository, TenantRepository>();
         services.AddScoped<ITenantModules, TenantModules>();
+        services.AddScoped<ITenantModuleMenuVisibility, TenantModuleMenuVisibility>();
         services.AddScoped<ITenantModuleRepository, TenantModuleRepository>();
         services.AddScoped<ITenantProviders, TenantProviders>();
         services.AddScoped<ITenantProviderRepository, TenantProviderRepository>();

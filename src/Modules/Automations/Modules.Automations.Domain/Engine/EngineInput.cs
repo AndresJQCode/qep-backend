@@ -67,4 +67,8 @@ public static class CustomerMessageKinds
     public const string Video = "Video";
     public const string Audio = "Audio";
     public const string Unsupported = "Unsupported";
+    public const string Sticker = "Sticker";
+
+    /// <summary>La reacción con emoji (<c>Text</c> trae el emoji); la que quita la reacción no se encola.</summary>
+    public const string Reaction = "Reaction";
 }

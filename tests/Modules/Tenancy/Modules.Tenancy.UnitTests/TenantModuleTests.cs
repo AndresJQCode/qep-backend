@@ -60,4 +60,56 @@ public sealed class TenantModuleTests
         Assert.Equal("tenancy.modules.no_changes",
             Assert.Throws<TenantDomainException>(() => module.Deactivate(DateTimeOffset.UnixEpoch)).Code);
     }
+
+    private static TenantModule CatalogRow() =>
+        TenantModule.Create(TenantId.New(), TenantModuleKeys.Catalog, TenantModuleSources.Signup, DateTimeOffset.UnixEpoch, null);
+
+    [Fact]
+    public void ANewRowIsShownInTheMenu()
+    {
+        Assert.False(CatalogRow().HiddenInMenu);
+    }
+
+    [Fact]
+    public void ChangeMenuVisibilityMovesTheFlagAndSaysSo()
+    {
+        var module = CatalogRow();
+
+        Assert.True(module.ChangeMenuVisibility(hidden: true));
+        Assert.True(module.HiddenInMenu);
+        Assert.True(module.ChangeMenuVisibility(hidden: false));
+        Assert.False(module.HiddenInMenu);
+    }
+
+    [Fact]
+    public void TheSameValueIsNotAChange()
+    {
+        var module = CatalogRow();
+
+        Assert.False(module.ChangeMenuVisibility(hidden: false));
+        module.ChangeMenuVisibility(hidden: true);
+        Assert.False(module.ChangeMenuVisibility(hidden: true));
+        Assert.True(module.HiddenInMenu);
+    }
+
+    [Fact]
+    public void HidingAnInactiveRowIsRefusedButShowingItIsNot()
+    {
+        var module = CatalogRow();
+        module.ChangeMenuVisibility(hidden: true);
+        module.Deactivate(DateTimeOffset.UnixEpoch);
+
+        Assert.True(module.ChangeMenuVisibility(hidden: false));
+
+        var error = Assert.Throws<TenantDomainException>(() => module.ChangeMenuVisibility(hidden: true));
+        Assert.Equal("tenancy.modules.menu_hiding_requires_active", error.Code);
+        Assert.False(module.HiddenInMenu);
+    }
+
+    [Fact]
+    public void OnlyCatalogSupportsMenuHidingForNow()
+    {
+        Assert.True(TenantModule.SupportsMenuHiding(TenantModuleKeys.Catalog));
+        Assert.False(TenantModule.SupportsMenuHiding(TenantModuleKeys.Orders));
+    }
 }
