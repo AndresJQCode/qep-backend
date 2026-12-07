@@ -94,6 +94,45 @@ public sealed class OperatingProfileDiagnosisApiTests
     }
 
     [Fact]
+    public async Task TheDiagnosisCarriesGroupSummaryStepsAndUsableModes()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeCoherentAsync(database, factory);
+        profile["sorting"] = Sorting(null);
+        using var client = CreateIntelligenceReader(factory);
+
+        var diagnosis = await DiagnoseAsync(client, plan.Setup.WarehouseId, profile);
+
+        var finding = Assert.Single(diagnosis.GetProperty("findings").EnumerateArray());
+        Assert.Equal("MissingInformation", finding.GetProperty("group").GetString());
+        var summary = diagnosis.GetProperty("summary");
+        Assert.Equal((1, 0), (summary.GetProperty("blocking").GetInt32(), summary.GetProperty("warnings").GetInt32()));
+        var step = Assert.Single(diagnosis.GetProperty("steps").EnumerateArray());
+        Assert.Equal((5, 1), (step.GetProperty("step").GetInt32(), step.GetProperty("issues").GetInt32()));
+        // El carro del perfil clasifica en el equipo (4 compartimientos) y no clasificando después.
+        Assert.Equal(["BatchSortOnCart"], StringsOf(diagnosis.GetProperty("usableModes")));
+    }
+
+    [Fact]
+    public async Task TheDiagnosisAcceptsAStrategyAndIgnoresIt()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeCoherentAsync(database, factory);
+        using var client = CreateIntelligenceReader(factory);
+        var withStrategy = new Dictionary<string, object?>(profile) { ["strategy"] = StrategyFor(profile) };
+
+        var without = await PostAsync(client, DiagnosisUrl(plan.Setup.WarehouseId), new { profile });
+        var with = await PostAsync(client, DiagnosisUrl(plan.Setup.WarehouseId), new { profile = withStrategy });
+
+        Assert.Equal(HttpStatusCode.OK, with.StatusCode);
+        Assert.Equal(await BodyAsync(without), await BodyAsync(with));
+    }
+
+    [Fact]
     public async Task PickLocationsOutsideTheLayoutAreAWarning()
     {
         var (database, factory) = await OpenAsync();

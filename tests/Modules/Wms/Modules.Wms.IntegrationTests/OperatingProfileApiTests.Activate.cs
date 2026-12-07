@@ -283,6 +283,11 @@ public sealed partial class OperatingProfileApiTests
         Assert.Equal("wms.operating_profile.has_blocking_findings", problem.GetProperty("code").GetString());
         // La lista entera, con la forma del diagnóstico y en su orden (paso 4 antes que el 5).
         Assert.Equal(["no_equipment_for_mode", "no_sorting_zone"], CodesOf(problem, "Blocking"));
+        Assert.Equal(
+            ["UnusableStrategy", "MissingInformation"],
+            problem.GetProperty("findings").EnumerateArray()
+                .Where(finding => finding.GetProperty("severity").GetString() == "Blocking")
+                .Select(finding => finding.GetProperty("group").GetString()!));
         var sorting = problem.GetProperty("findings")[1];
         Assert.Equal(5, sorting.GetProperty("step").GetInt32());
         Assert.Empty(sorting.GetProperty("params").EnumerateObject());
