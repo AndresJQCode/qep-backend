@@ -455,3 +455,14 @@ Cobertura: criterio 1 → paso 4 (las cinco pruebas + `OperatingProfile*` en ver
 - La forma interna de `OperatingProfileLayoutTexts` (diccionario por clave o `switch`), mientras los textos sean los de §2.3.
 - El orden de las tres lecturas en el composer y si `GetLayoutUpdatedAtAsync` usa EF (`Select(value => value.UpdatedAt)`) o SQL.
 - La redacción de los comentarios XML, en español colombiano y tuteando.
+
+## 9. Probado / No probado
+
+**Probado:** unitarias de Wms (2.197), arquitectura de Wms, `dotnet build src/Api` e integración filtrada por `OperatingProfile` (65
+pruebas; 64 en verde). La roja es `OperatingProfileFactsReaderTests.TheReaderReadsTheMigratedSchema`, que no toca el código de esta rama:
+compara un instante de .NET (100 ns) con el que devuelve PostgreSQL (microsegundos).
+
+**No probado:** el gate (`test-feature.ps1`), la suite completa y la pantalla del asistente contra este contrato.
+
+Sin desviaciones de §2. De lo que §8 dejaba a criterio, `elementByLocation` quedó en `LayoutBinProjector.ElementByLocation`, que ahora usan
+también las rutas (`LayoutRouteIndex`).
