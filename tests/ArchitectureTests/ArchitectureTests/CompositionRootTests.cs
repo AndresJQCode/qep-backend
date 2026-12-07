@@ -452,7 +452,8 @@ public sealed class CompositionRootTests
         // + los dos de Coordinadora (coordinadora.settings.manage, coordinadora.shipment.manage, spec 2026-11-21).
         // + el de ajustes de compras (purchases.settings.manage, spec 2026-12-03).
         // + el de gestionar recepciones (wms.receipt.manage, spec WMS 2026-12-04, aprobado por el owner).
-        Assert.Equal(142, PermissionConstants().Length);
+        // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
+        Assert.Equal(143, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -673,6 +674,24 @@ public sealed class CompositionRootTests
         Assert.DoesNotContain(MessagingPermissions.BusinessHoursManage, FactoryPermissions(provider, "billing"));
         Assert.DoesNotContain(MessagingPermissions.BusinessHoursManage, FactoryPermissions(provider, "cashier"));
         var definition = Assert.Single(catalog.ListPermissions(), candidate => candidate.Permission == MessagingPermissions.BusinessHoursManage);
+        Assert.Equal("Messaging", definition.Category);
+        Assert.Empty(definition.RequiredModules!);
+    }
+
+    /// <summary>Spec 2026-12-06 D3 y D6 (autorizado por el owner): de núcleo y de fábrica sólo en <c>admin</c>: los equipos son configuración
+    /// del negocio, como los horarios y las plantillas. Leerlos pide <c>messaging.conversation.read</c>.</summary>
+    [Fact]
+    public void AdminCarriesTeamManageAndAdvisorDoesNot()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
+
+        Assert.Equal("messaging.team.manage", MessagingPermissions.TeamManage);
+        Assert.Contains(MessagingPermissions.TeamManage, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(MessagingPermissions.TeamManage, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(MessagingPermissions.TeamManage, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(MessagingPermissions.TeamManage, FactoryPermissions(provider, "cashier"));
+        var definition = Assert.Single(catalog.ListPermissions(), candidate => candidate.Permission == MessagingPermissions.TeamManage);
         Assert.Equal("Messaging", definition.Category);
         Assert.Empty(definition.RequiredModules!);
     }

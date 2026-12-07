@@ -121,6 +121,14 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     /// carrera entre dos «predeterminado» sale como 409 <c>default_conflict</c>.</summary>
     public const string BusinessHoursDefaultIndex = "IX_business_hours_tenant_default";
 
+    /// <summary>Spec 2026-12-06 §2: único por <c>(tenant_id, lower(name))</c>. Va en la migración con SQL —EF no modela índices por
+    /// expresión— y <c>MessagingSaveChanges</c> lo traduce por este nombre a 409 <c>messaging.team.name_taken</c>.</summary>
+    public const string TeamNameIndex = "IX_teams_tenant_name";
+
+    /// <summary>Spec 2026-12-06 §2: la PK <c>(team_id, member_id)</c>. La carrera entre dos guardados que agregan a la misma persona sale como
+    /// <c>concurrency.conflict</c>.</summary>
+    public const string TeamMembersPrimaryKey = "PK_team_members";
+
     /// <summary>Spec 2026-10-21 D-H10: la PK de <c>connection_business_hours</c> (una conexión, un horario). La carrera entre dos asignaciones de la
     /// misma conexión sale como <c>concurrency.conflict</c>.</summary>
     public const string ConnectionBusinessHoursPrimaryKey = "PK_connection_business_hours";
@@ -223,6 +231,12 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     /// <summary>Spec 2026-10-21 §5.1: los horarios de atención del tenant.</summary>
     public DbSet<BusinessHoursSchedule> BusinessHours => Set<BusinessHoursSchedule>();
 
+    /// <summary>Spec 2026-12-06 §2: los equipos de la bandeja.</summary>
+    public DbSet<Team> Teams => Set<Team>();
+
+    /// <summary>Spec 2026-12-06 §2: quién pertenece a cada equipo.</summary>
+    public DbSet<TeamMember> TeamMembers => Set<TeamMember>();
+
     /// <summary>Spec 2026-10-21 §5.1: qué horario atiende cada conexión.</summary>
     public DbSet<ConnectionBusinessHours> ConnectionBusinessHours => Set<ConnectionBusinessHours>();
 
@@ -265,6 +279,7 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         ConfigureQuickReplyOrder(modelBuilder);
         ConfigureResolutionReason(modelBuilder);
         ConfigureBusinessHours(modelBuilder);
+        ConfigureTeams(modelBuilder);
         ConfigureAutomationInbox(modelBuilder);
         ConfigureBotDelegation(modelBuilder);
         ConfigureConnectionBots(modelBuilder);
@@ -817,6 +832,33 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         assignment.HasOne<BusinessHoursSchedule>().WithMany().HasForeignKey(value => value.ScheduleId)
             .HasConstraintName("FK_connection_business_hours_schedule").OnDelete(DeleteBehavior.Restrict);
         assignment.HasIndex(value => value.ScheduleId, "IX_connection_business_hours_schedule");
+    }
+
+    /// <summary>Spec 2026-12-06 §2. El único del nombre (<c>lower(name)</c>) va en la migración con SQL, así que acá no se declara. La persona es
+    /// de Tenancy (otro schema): <c>member_id</c> es referencia blanda, sin FK.</summary>
+    private static void ConfigureTeams(ModelBuilder modelBuilder)
+    {
+        var team = modelBuilder.Entity<Team>();
+        team.ToTable("teams", Schema);
+        team.HasKey(value => value.Id);
+        team.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        team.Property(value => value.TenantId).HasColumnName("tenant_id");
+        team.Property(value => value.Name).HasColumnName("name").HasMaxLength(Team.NameMaxLength);
+        team.Property(value => value.CreatedAt).HasColumnName("created_at");
+        team.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        team.Property(value => value.Version).HasColumnName("version").IsConcurrencyToken();
+
+        var member = modelBuilder.Entity<TeamMember>();
+        member.ToTable("team_members", Schema);
+        member.HasKey(value => new { value.TeamId, value.MemberId }).HasName(TeamMembersPrimaryKey);
+        member.Property(value => value.TeamId).HasColumnName("team_id").ValueGeneratedNever();
+        member.Property(value => value.MemberId).HasColumnName("member_id").ValueGeneratedNever();
+        member.Property(value => value.TenantId).HasColumnName("tenant_id");
+        member.Property(value => value.AddedAt).HasColumnName("added_at");
+        // CASCADE: borrar un equipo borra su pertenencia en la misma transacción (D4).
+        member.HasOne<Team>().WithMany().HasForeignKey(value => value.TeamId)
+            .HasConstraintName("FK_team_members_team").OnDelete(DeleteBehavior.Cascade);
+        member.HasIndex(value => new { value.TenantId, value.MemberId }, "IX_team_members_tenant_member");
     }
 
     private static bool SameWeekly(IReadOnlyList<WeekdayHours>? left, IReadOnlyList<WeekdayHours>? right) =>

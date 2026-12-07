@@ -15,6 +15,11 @@ public static class WholesaleModuleSets
         TenantModuleKeys.Catalog, TenantModuleKeys.Suppliers, TenantModuleKeys.Purchases,
     ];
 
+    /// <summary>Tarjeta OQjk4nVF (spec 2026-12-06): de <see cref="InvitedDistributor"/>, lo que nace escondido del menú del
+    /// distribuidor. <c>catalog</c> no se quita porque <c>purchases</c> depende de él (<c>TenantModuleKeys.Dependencies</c>), así
+    /// que nace activo pero sin entrada «Productos» en el menú. Tenancy lo valida contra <c>TenantModule.SupportsMenuHiding</c>.</summary>
+    public static readonly IReadOnlyList<TenantModuleKey> InvitedDistributorHiddenInMenu = [TenantModuleKeys.Catalog];
+
     /// <summary>D-5: lo que un tenant existente necesita para vincularse. <c>catalog</c> va porque <c>purchases</c> depende de él.</summary>
     public static readonly IReadOnlyList<TenantModuleKey> LinkedDistributorRequired =
     [

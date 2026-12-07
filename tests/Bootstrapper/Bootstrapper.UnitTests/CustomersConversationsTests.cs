@@ -24,6 +24,9 @@ public sealed class CustomersConversationsTests
         public Task<ConversationCountsDto> CountsAsync(Guid tenantId, Guid? memberId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyDictionary<Guid, int>> CountOpenByAssigneeAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<bool> HasResolvedEventSinceAsync(Guid tenantId, Guid conversationId, DateTimeOffset since, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

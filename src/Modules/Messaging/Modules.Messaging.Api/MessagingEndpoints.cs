@@ -306,6 +306,8 @@ public static class MessagingEndpoints
         group.MapResolutionReasonEndpoints();
         // Spec 2026-10-21 §5: horarios de atención.
         group.MapBusinessHoursEndpoints();
+        // Spec 2026-12-06: equipos de la bandeja.
+        group.MapTeamEndpoints();
         // Spec 2026-10-28: reporte de mensajería.
         group.MapMessagingReportEndpoints();
         group.MapTemplateManagementEndpoints();
