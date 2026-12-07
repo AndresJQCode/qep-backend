@@ -3,8 +3,11 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Application;
+using Modules.Wms.Domain.Inventory;
 using Testcontainers.PostgreSql;
+using static Modules.Wms.IntegrationTests.Tasks.TaskApiSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
+using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
 namespace Modules.Wms.IntegrationTests;
 
@@ -17,6 +20,7 @@ public sealed class WarehouseLayoutWriteApiTests
 {
     private const string Updated = "wms.layout.updated";
     private const string Generated = "wms.layout.racks_generated";
+    private const string Deleted = "wms.layout.element_deleted";
 
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
@@ -796,5 +800,244 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.Equal(secondLocation, ElementNamed(swapped, "A01-I01").GetProperty("locationId").GetGuid());
         Assert.Equal(firstLocation, ElementNamed(swapped, "A01-I02").GetProperty("locationId").GetGuid());
         Assert.Equal(3L, await VersionInDatabaseAsync(database, warehouse.Id));
+    }
+
+    private static Task<HttpResponseMessage> DeleteAsync(HttpClient client, Guid warehouseId, Guid elementId) =>
+        client.DeleteAsync($"{LayoutUrl(warehouseId)}/elements/{elementId}", Ct);
+
+    /// <summary>Una estantería generada (dos niveles, cuatro bins) colgada de la zona «A» del montaje del ledger, con la que se pueden mover
+    /// existencias, placas y tareas. <c>RackElement</c> es su elemento del plano y <c>Bin</c> su primer bin.</summary>
+    private sealed record GeneratedRack(LedgerSetup Setup, Guid RackElement, Guid Bin, long LocationCount);
+
+    private static async Task<GeneratedRack> ArrangeRackAsync(PostgreSqlContainer database, QepApiFactory factory)
+    {
+        var s = await ArrangeAsync(database, factory);
+        var zone = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == "A").Id;
+        var put = await PutAsync(s.Manager, s.WarehouseId, 0, Building());
+        Assert.True(put.StatusCode == HttpStatusCode.OK, await BodyAsync(put));
+        var generate = await GenerateAsync(
+            s.Manager, s.WarehouseId, Block(zone, racksPerSide: 1, sides: 1, baysPerRack: 1, levels: 2, positionsPerLevel: 2));
+        Assert.True(generate.StatusCode == HttpStatusCode.Created, await BodyAsync(generate));
+        var element = ElementNamed(await JsonOfAsync(generate), "A01-I01").GetProperty("id").GetGuid();
+        var bin = (await ListLocationsAsync(s.Manager, s.WarehouseId)).Single(location => location.Code == "A01-I01-01-1-1").Id;
+        return new GeneratedRack(s, element, bin, await CountAsync(database, "locations"));
+    }
+
+    private static async Task AssertInUseAndUntouchedAsync(
+        PostgreSqlContainer database, QepApiFactory factory, GeneratedRack rack)
+    {
+        var response = await DeleteAsync(rack.Setup.Manager, rack.Setup.WarehouseId, rack.RackElement);
+
+        Assert.True(response.StatusCode == HttpStatusCode.UnprocessableEntity, await BodyAsync(response));
+        Assert.Equal("wms.layout.element_in_use", await CodeOfAsync(response));
+        Assert.Equal(rack.LocationCount, await CountAsync(database, "locations"));
+        Assert.Equal(1L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(2L, await VersionInDatabaseAsync(database, rack.Setup.WarehouseId));
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, Deleted, rack.Setup.WarehouseId.ToString()));
+    }
+
+    [Fact]
+    public async Task DeletingAnUnusedRackRemovesItAndItsLocations()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (warehouse, zone, manager) = await ArrangeBlockAsync(factory);
+        var generated = await JsonOfAsync(await GenerateAsync(manager, warehouse.Id, Block(zone)));
+        var rack = ElementNamed(generated, "A01-I01").GetProperty("id").GetGuid();
+        var count = await CountAsync(database, "locations");
+
+        var response = await DeleteAsync(manager, warehouse.Id, rack);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var layout = await JsonOfAsync(response);
+        Assert.Equal(3, layout.GetProperty("version").GetInt64());
+        Assert.Equal(["A01-D01", "A01-D02", "A01-I02"], ElementsOf(layout).Select(element => element.GetProperty("name").GetString()));
+        // La estantería, sus 3 niveles y 12 bins; el pasillo queda.
+        Assert.Equal(count - 16, await CountAsync(database, "locations"));
+        var locations = await ListLocationsAsync(manager, warehouse.Id);
+        Assert.Contains(locations, location => location.Code == "A01");
+        Assert.DoesNotContain(locations, location => location.Code.StartsWith("A01-I01", StringComparison.Ordinal));
+        Assert.Equal(3L, await VersionInDatabaseAsync(database, warehouse.Id));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Deleted, warehouse.Id.ToString()));
+        var changed = JsonDocument.Parse(await ScalarAsync<string>(
+            database, "SELECT changed_fields::text FROM audit.entries WHERE action = @a", ("a", Deleted))).RootElement;
+        Assert.Equal(rack.ToString(), changed.GetProperty("elementId").GetString());
+        Assert.Equal("16", changed.GetProperty("deletedLocationCount").GetString());
+        Assert.Equal("A01-I01", changed.GetProperty("name").GetString());
+    }
+
+    [Fact]
+    public async Task AnElementWithStockIsNotDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var rack = await ArrangeRackAsync(database, factory);
+        await StockAsync(factory, rack.Setup, rack.Bin, 3);
+
+        await AssertInUseAndUntouchedAsync(database, factory, rack);
+    }
+
+    [Fact]
+    public async Task AnElementWithAnOpenHandlingUnitIsNotDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var rack = await ArrangeRackAsync(database, factory);
+        await SeedHandlingUnitAsync(database, rack.Setup, rack.Bin);
+
+        await AssertInUseAndUntouchedAsync(database, factory, rack);
+    }
+
+    [Fact]
+    public async Task AnElementWithAClosedHandlingUnitIsAlsoInUse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var rack = await ArrangeRackAsync(database, factory);
+        // La FK de la placa hacia la ubicación es RESTRICT: aunque ya esté cerrada, la ubicación no se puede borrar.
+        await SeedHandlingUnitAsync(database, rack.Setup, rack.Bin, "Closed");
+
+        await AssertInUseAndUntouchedAsync(database, factory, rack);
+    }
+
+    [Fact]
+    public async Task AnElementWithAnOpenTaskIsNotDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var rack = await ArrangeRackAsync(database, factory);
+        await StockAsync(factory, rack.Setup, rack.Setup.BinA, 5);
+        await CreateAsync(rack.Setup.Manager, Body(rack.Setup, [Line(rack.Setup.VariantId, rack.Setup.BinA, rack.Bin, 2)]));
+
+        await AssertInUseAndUntouchedAsync(database, factory, rack);
+    }
+
+    [Fact]
+    public async Task AnElementWithMovementHistoryIsNotDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var rack = await ArrangeRackAsync(database, factory);
+        // Entra y sale: el bin queda vacío pero con movimientos, y el ledger es inmutable.
+        await StockAsync(factory, rack.Setup, rack.Bin, 3);
+        await PostAsync(factory, Batch(
+            rack.Setup,
+            Entry(rack.Setup, rack.Bin, StockStatus.Available, rack.Setup.BinA, StockStatus.Available, 3)));
+
+        await AssertInUseAndUntouchedAsync(database, factory, rack);
+    }
+
+    [Fact]
+    public async Task AZoneWhoseSubtreeHoldsAnotherElementIsInUse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var zone = await CreateLocationAsync(manager, warehouse.Id, null, "ZONA-A", "Zone");
+        var put = await JsonOfAsync(await PutAsync(
+            manager, warehouse.Id, 0, Building(), Element("Zone", "Zona A", 0m, 0m, locationId: zone, widthM: 30m, depthM: 40m, heightM: 0.1m)));
+        var zoneElement = ElementNamed(put, "Zona A").GetProperty("id").GetGuid();
+        var generate = await GenerateAsync(manager, warehouse.Id, Block(zone, racksPerSide: 1, sides: 1));
+        Assert.True(generate.StatusCode == HttpStatusCode.Created, await BodyAsync(generate));
+        var locations = await CountAsync(database, "locations");
+
+        var response = await DeleteAsync(manager, warehouse.Id, zoneElement);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.layout.element_in_use", await CodeOfAsync(response));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(2L, await CountAsync(database, "layout_elements"));
+    }
+
+    [Fact]
+    public async Task TheReceivingZoneStaysProtectedWhenItsElementIsDeleted()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var receiving = (await ListLocationsAsync(manager, warehouse.Id)).Single(location => location.Code == "RECEPCION").Id;
+        var put = await JsonOfAsync(await PutAsync(
+            manager, warehouse.Id, 0, Building(), Element("Zone", "Recepción", 0m, 0m, locationId: receiving, widthM: 10m, depthM: 10m, heightM: 0.1m)));
+        var locations = await CountAsync(database, "locations");
+
+        var response = await DeleteAsync(manager, warehouse.Id, ElementNamed(put, "Recepción").GetProperty("id").GetGuid());
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.location.virtual_immutable", await CodeOfAsync(response));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(1L, await CountAsync(database, "layout_elements"));
+    }
+
+    [Fact]
+    public async Task AnUnknownElementIs200WithTheLayout()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+
+        var withoutLayout = await DeleteAsync(manager, warehouse.Id, Guid.CreateVersion7());
+        await PutAsync(manager, warehouse.Id, 0, Building(), Element("Rack", "R1", 1m, 1m));
+        var withLayout = await DeleteAsync(manager, warehouse.Id, Guid.CreateVersion7());
+
+        Assert.Equal((HttpStatusCode.OK, HttpStatusCode.OK), (withoutLayout.StatusCode, withLayout.StatusCode));
+        Assert.Equal(0, (await JsonOfAsync(withoutLayout)).GetProperty("version").GetInt64());
+        var layout = await JsonOfAsync(withLayout);
+        Assert.Equal(1, layout.GetProperty("version").GetInt64());
+        Assert.Equal("R1", Assert.Single(ElementsOf(layout)).GetProperty("name").GetString());
+        Assert.Equal(0, await CountAuditEntriesAsync(factory, Deleted, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task DeletingAnElementWithoutLocationOnlyRemovesTheElement()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var put = await JsonOfAsync(await PutAsync(manager, warehouse.Id, 0, Building(), Element("Dock", "Muelle libre", 1m, 1m)));
+        var locations = await CountAsync(database, "locations");
+
+        var response = await DeleteAsync(manager, warehouse.Id, ElementNamed(put, "Muelle libre").GetProperty("id").GetGuid());
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Empty(ElementsOf(await JsonOfAsync(response)));
+        Assert.Equal(locations, await CountAsync(database, "locations"));
+        Assert.Equal(0L, await CountAsync(database, "layout_elements"));
+        Assert.Equal(1, await CountAuditEntriesAsync(factory, Deleted, warehouse.Id.ToString()));
+    }
+
+    [Fact]
+    public async Task DeletingAForeignWarehouseOrWithoutManageIs403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        await SeedCallerMembershipAsync(factory, OtherTenantId, OtherSubjectId);
+        var foreign = await CreateWarehouseAsync(CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions), "MED", OtherTenantId);
+        var manager = CreateManager(factory);
+        var warehouse = await CreateWarehouseAsync(manager);
+        var put = await JsonOfAsync(await PutAsync(manager, warehouse.Id, 0, Building(), Element("Rack", "R1", 1m, 1m)));
+        var element = ElementNamed(put, "R1").GetProperty("id").GetGuid();
+
+        var foreignDelete = await DeleteAsync(manager, foreign.Id, element);
+        var reader = await DeleteAsync(CreateReader(factory), warehouse.Id, element);
+
+        Assert.Equal((HttpStatusCode.Forbidden, HttpStatusCode.Forbidden), (foreignDelete.StatusCode, reader.StatusCode));
+        Assert.Equal("authorization.denied", await CodeOfAsync(foreignDelete));
+        Assert.Equal(1L, await CountAsync(database, "layout_elements"));
     }
 }

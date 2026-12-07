@@ -55,6 +55,7 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWarehouseLayoutReadStore, WarehouseLayoutReadStore>();
         // Escritura del plano de la bodega (spec 2026-12-06 §2.3).
         services.AddScoped<IWarehouseLayoutRepository, WarehouseLayoutRepository>();
+        services.AddScoped<ILayoutElementUsageProbe, LayoutElementUsageProbe>();
         services.AddScoped<StockReadQueries>();
         services.AddScoped<IStockReadQueries>(provider => provider.GetRequiredService<StockReadQueries>());
         services.AddScoped<IMovementReader>(provider => provider.GetRequiredService<StockReadQueries>());

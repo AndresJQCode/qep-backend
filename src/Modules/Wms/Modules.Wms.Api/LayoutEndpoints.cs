@@ -64,6 +64,14 @@ internal static class LayoutEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Borrar es idempotente: un elemento que no está responde 200 con el plano (spec §2.5).
+        layout.MapDelete("/elements/{elementId:guid}", DeleteElementAsync)
+            .RequireAuthorization(WmsPermissions.WarehouseManage)
+            .Produces<LayoutDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
 
     private static async Task<IResult> GetAsync(
@@ -102,6 +110,10 @@ internal static class LayoutEndpoints
         var layout = await dispatcher.SendAsync(new GenerateRackBlockCommand(tenantId, warehouseId, request), cancellationToken);
         return Results.Created($"/api/v1/tenants/{tenantId}/wms/warehouses/{warehouseId}/layout", layout);
     }
+
+    private static async Task<IResult> DeleteElementAsync(
+        Guid tenantId, Guid warehouseId, Guid elementId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new DeleteLayoutElementCommand(tenantId, warehouseId, elementId), cancellationToken));
 
     private static async Task<IResult> GetBinAsync(
         Guid tenantId, Guid warehouseId, Guid locationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
