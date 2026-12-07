@@ -25,7 +25,7 @@ public sealed class RelocationGeometryTests
         var locationId = id ?? Guid.NewGuid();
         var location = new LayoutLocationFact(
             locationId, null, "B", "BOG/" + locationId, LocationKind.Bin, role, LocationStatus.Active, false, true, null, null, null);
-        return new LayoutLeaf(location, element.Id, level, position, [], 0, 0, 0, [], LayoutDisplayState.Available, 0);
+        return new LayoutLeaf(location, element.Id, level, position, [], 0, 0, 0, [], LayoutDisplayState.Available, 0, null, null, null);
     }
 
     private static LayoutDto Layout(params LayoutElementDto[] elements) => new(1, new LayoutBuildingDto(50, 50, 8), elements);
