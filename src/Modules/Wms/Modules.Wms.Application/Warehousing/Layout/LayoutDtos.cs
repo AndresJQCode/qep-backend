@@ -45,7 +45,18 @@ public sealed record LayoutBinDto(
     int HandlingUnitCount);
 
 /// <summary>Los totales de toda la bodega, sin los filtros de la consulta: la pantalla no cuenta ni recuenta al filtrar.</summary>
-public sealed record LayoutBinTotalsDto(int All, int Available, int Occupied, int Blocked, decimal OccupancyPct);
+public sealed record LayoutBinTotalsDto(
+    int All,
+    int Available,
+    int Occupied,
+    int Blocked,
+    decimal OccupancyPct,
+    LayoutDisplayStateCountsDto ByDisplayState,
+    int WithStock);
+
+/// <summary>Cuántas hojas hay en cada uno de los siete estados, cada una con su propio estado y sin sumar otros.</summary>
+public sealed record LayoutDisplayStateCountsDto(
+    int Available, int Occupied, int Partial, int Reserved, int Blocked, int Inactive, int Quarantine);
 
 public sealed record LayoutBinsDto(IReadOnlyList<LayoutBinDto> Items, LayoutBinTotalsDto Totals);
 

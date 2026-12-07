@@ -177,7 +177,61 @@ public sealed class LayoutBinProjectorTests
     {
         var totals = LayoutBinProjector.TotalsOf([]);
 
-        Assert.Equal(new LayoutBinTotalsDto(0, 0, 0, 0, 0m), totals);
+        Assert.Equal(new LayoutBinTotalsDto(0, 0, 0, 0, 0m, new LayoutDisplayStateCountsDto(0, 0, 0, 0, 0, 0, 0), 0), totals);
+        Assert.Equal(0, totals.WithStock);
+    }
+
+    [Fact]
+    public void TotalsBreakDownEverySevenStatesWithoutAddingThemAndCountTheLeavesWithStock()
+    {
+        var zone = Guid.NewGuid();
+        var element = Guid.NewGuid();
+        var available = Guid.NewGuid();
+        var occupied = Guid.NewGuid();
+        var partial = Guid.NewGuid();
+        var reservedA = Guid.NewGuid();
+        var reservedB = Guid.NewGuid();
+        var blocked = Guid.NewGuid();
+        var inactive = Guid.NewGuid();
+        var quarantine = Guid.NewGuid();
+        var leaves = LayoutBinProjector.Project(
+            [
+                Loc(zone, null, "Z", LocationKind.Zone),
+                Loc(available, zone, "B-AVAILABLE", LocationKind.Bin),
+                Loc(occupied, zone, "B-OCCUPIED", LocationKind.Bin),
+                Loc(partial, zone, "B-PARTIAL", LocationKind.Bin, maxUnits: 10),
+                Loc(reservedA, zone, "B-RESERVED-A", LocationKind.Bin),
+                Loc(reservedB, zone, "B-RESERVED-B", LocationKind.Bin),
+                Loc(blocked, zone, "B-BLOCKED", LocationKind.Bin, status: LocationStatus.Blocked),
+                Loc(inactive, zone, "B-INACTIVE", LocationKind.Bin, allowsStorage: false),
+                Loc(quarantine, zone, "B-QUARANTINE", LocationKind.Bin, LocationRole.Quarantine),
+            ],
+            new Dictionary<Guid, Guid> { [zone] = element },
+            new[]
+            {
+                Stock(occupied, 5),
+                Stock(partial, 4),
+                Stock(reservedA, 3, 3),
+                Stock(reservedB, 3, 3),
+                Stock(quarantine, 2),
+            }.ToDictionary(fact => fact.LocationId));
+
+        var totals = LayoutBinProjector.TotalsOf(leaves);
+
+        var states = totals.ByDisplayState;
+        Assert.Equal(1, states.Available);
+        Assert.Equal(1, states.Occupied);
+        Assert.Equal(1, states.Partial);
+        Assert.Equal(2, states.Reserved);
+        Assert.Equal(1, states.Blocked);
+        Assert.Equal(1, states.Inactive);
+        Assert.Equal(1, states.Quarantine);
+        Assert.Equal(
+            totals.All,
+            states.Available + states.Occupied + states.Partial + states.Reserved + states.Blocked + states.Inactive + states.Quarantine);
+        Assert.Equal(4, totals.Occupied);
+        Assert.Equal(5, totals.WithStock);
+        Assert.Equal(62.5m, totals.OccupancyPct);
     }
 
     [Fact]

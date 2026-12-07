@@ -139,13 +139,28 @@ internal static class LayoutBinProjector
 
         var all = leaves.Count;
         var withStock = leaves.Count(leaf => leaf.Units > 0);
+        int InState(LayoutDisplayState state) => leaves.Count(leaf => leaf.State == state);
+
         return new LayoutBinTotalsDto(
             all,
-            leaves.Count(leaf => leaf.State == LayoutDisplayState.Available),
+            InState(LayoutDisplayState.Available),
             leaves.Count(leaf => leaf.State is LayoutDisplayState.Occupied or LayoutDisplayState.Partial or LayoutDisplayState.Reserved),
-            leaves.Count(leaf => leaf.State == LayoutDisplayState.Blocked),
-            all == 0 ? 0m : Math.Round(withStock * 100m / all, 1, MidpointRounding.AwayFromZero));
+            InState(LayoutDisplayState.Blocked),
+            ShareWithStock(withStock, all),
+            new LayoutDisplayStateCountsDto(
+                InState(LayoutDisplayState.Available),
+                InState(LayoutDisplayState.Occupied),
+                InState(LayoutDisplayState.Partial),
+                InState(LayoutDisplayState.Reserved),
+                InState(LayoutDisplayState.Blocked),
+                InState(LayoutDisplayState.Inactive),
+                InState(LayoutDisplayState.Quarantine)),
+            withStock);
     }
+
+    /// <summary>Hojas con existencias sobre hojas, de 0 a 100 y a un decimal: la fórmula de <c>totals.occupancyPct</c> y de cada grupo.</summary>
+    private static decimal ShareWithStock(int withStock, int all) =>
+        all == 0 ? 0m : Math.Round(withStock * 100m / all, 1, MidpointRounding.AwayFromZero);
 
     public static IEnumerable<LayoutLeaf> Filter(IEnumerable<LayoutLeaf> leaves, LayoutBinFilter filter)
     {
