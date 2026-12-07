@@ -438,6 +438,7 @@ public sealed class WarehouseLayoutApiTests
         Assert.Equal(10, detail.GetProperty("maxUnits").GetInt32());
         Assert.Equal(10m, detail.GetProperty("units").GetDecimal());
         Assert.Equal("Occupied", detail.GetProperty("displayState").GetString());
+        Assert.Equal(JsonValueKind.Array, detail.GetProperty("recentMovements").ValueKind);
         var stock = detail.GetProperty("stock").EnumerateArray().ToList();
         Assert.Equal(2, stock.Count);
         Assert.Equal(10m, stock.Sum(line => line.GetProperty("onHand").GetDecimal()));
@@ -445,6 +446,78 @@ public sealed class WarehouseLayoutApiTests
         Assert.Equal(unit, Assert.Single(detail.GetProperty("handlingUnits").EnumerateArray()).GetProperty("id").GetGuid());
         var counted = await GetJsonAsync(p.Setup.Manager, $"{LayoutUrl(p.Setup.WarehouseId)}/bins");
         Assert.Equal(1, BinOf(counted, p.Bin1A).GetProperty("handlingUnitCount").GetInt32());
+    }
+
+    [Fact]
+    public async Task TheDetailListsTheTenMostRecentMovementsNewestFirst()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var s = p.Setup;
+        var now = DateTimeOffset.UtcNow;
+        // Del más viejo al más nuevo: una recepción, un traslado hacia otro bin y once entradas más hacia Bin1A.
+        await PostAsync(factory, Batch(s, Entry(
+            s, s.Supplier, StockStatus.Available, p.Bin1A, StockStatus.Available, 4, MovementReason.Receipt, occurredAt: now - TimeSpan.FromHours(3))));
+        await PostAsync(factory, Batch(s, Entry(
+            s, p.Bin1A, StockStatus.Available, p.Bin1B, StockStatus.Available, 1, MovementReason.InternalMove, occurredAt: now - TimeSpan.FromHours(2))));
+        for (var i = 0; i < 11; i++)
+        {
+            await PostAsync(factory, Batch(s, Entry(
+                s,
+                s.Supplier,
+                StockStatus.Available,
+                p.Bin1A,
+                StockStatus.Available,
+                1,
+                MovementReason.Putaway,
+                occurredAt: now - TimeSpan.FromHours(1) + TimeSpan.FromSeconds(i))));
+        }
+
+        var detail = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin1A}");
+
+        var movements = detail.GetProperty("recentMovements").EnumerateArray().ToList();
+        Assert.Equal(10, movements.Count);
+        var dates = movements.Select(movement => movement.GetProperty("occurredAt").GetDateTimeOffset()).ToList();
+        Assert.Equal(dates.OrderByDescending(date => date).ToList(), dates);
+        Assert.All(movements, movement => Assert.Equal("Putaway", movement.GetProperty("reason").GetString()));
+        var newest = movements[0];
+        Assert.Equal(1m, newest.GetProperty("quantity").GetDecimal());
+        Assert.Equal("RK-1-L1-B1", newest.GetProperty("toLocationCode").GetString());
+        Assert.False(string.IsNullOrEmpty(newest.GetProperty("fromLocationCode").GetString()));
+        Assert.Equal(s.VariantId, newest.GetProperty("variantId").GetGuid());
+        Assert.False(string.IsNullOrEmpty(newest.GetProperty("productName").GetString()));
+        Assert.False(string.IsNullOrEmpty(newest.GetProperty("variantCode").GetString()));
+        // La recepción y el traslado quedaron fuera del límite de diez.
+        Assert.DoesNotContain(movements, movement => movement.GetProperty("reason").GetString() is "Receipt" or "InternalMove");
+    }
+
+    [Fact]
+    public async Task TheDetailOfAMoveShowsBothEndsAndTheDetailOfABinWithoutMovementsHasAnEmptyList()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var p = await ArrangePlanAsync(database, factory);
+        var s = p.Setup;
+        await PostAsync(factory, Batch(s, Entry(
+            s, s.Supplier, StockStatus.Available, p.Bin1A, StockStatus.Available, 4, MovementReason.Receipt)));
+        await PostAsync(factory, Batch(s, Entry(
+            s, p.Bin1A, StockStatus.Available, p.Bin1B, StockStatus.Available, 1, MovementReason.InternalMove)));
+
+        var from = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin1A}");
+        var to = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin1B}");
+        var untouched = await GetJsonAsync(s.Manager, $"{LayoutUrl(s.WarehouseId)}/bins/{p.Bin2A}");
+
+        // Un movimiento entra a una ubicación y sale de la otra: aparece en las dos fichas, con origen y destino.
+        var move = from.GetProperty("recentMovements").EnumerateArray()
+            .Single(movement => movement.GetProperty("reason").GetString() == "InternalMove");
+        Assert.Equal("RK-1-L1-B1", move.GetProperty("fromLocationCode").GetString());
+        Assert.Equal("RK-1-L1-B2", move.GetProperty("toLocationCode").GetString());
+        Assert.Equal(2, from.GetProperty("recentMovements").GetArrayLength());
+        Assert.Equal("InternalMove", Assert.Single(to.GetProperty("recentMovements").EnumerateArray()).GetProperty("reason").GetString());
+        Assert.Empty(untouched.GetProperty("recentMovements").EnumerateArray());
     }
 
     [Fact]

@@ -109,6 +109,23 @@ public sealed record LayoutBinStockDto(
 
 public sealed record LayoutBinHandlingUnitDto(Guid Id, string Code, string Status);
 
+/// <summary>
+/// Un movimiento del ledger que entra o sale de la ubicación de la ficha. Sin dirección <c>In</c>/<c>Out</c>: la lectura trae los códigos
+/// de origen y destino y no sus ids, y el código sólo es único por bodega, así que comparar códigos podría mentir; la pantalla escribe
+/// «desde → hacia». <c>ProductName</c> y <c>VariantCode</c> salen de Catalog y pueden faltar si la variante ya no existe.
+/// </summary>
+public sealed record LayoutBinMovementDto(
+    Guid Id,
+    DateTimeOffset OccurredAt,
+    string Reason,
+    decimal Quantity,
+    string FromLocationCode,
+    string ToLocationCode,
+    Guid VariantId,
+    string? ProductName,
+    string? VariantCode,
+    string? LotCode);
+
 /// <summary>La ficha de una ubicación del visor: dónde está (zona, pasillo, estantería, nivel, posición), cómo está y qué guarda.</summary>
 public sealed record LayoutBinDetailDto(
     Guid LocationId,
@@ -130,4 +147,5 @@ public sealed record LayoutBinDetailDto(
     decimal OccupancyPct,
     decimal Units,
     IReadOnlyList<LayoutBinStockDto> Stock,
-    IReadOnlyList<LayoutBinHandlingUnitDto> HandlingUnits);
+    IReadOnlyList<LayoutBinHandlingUnitDto> HandlingUnits,
+    IReadOnlyList<LayoutBinMovementDto> RecentMovements);

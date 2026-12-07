@@ -194,9 +194,13 @@ public sealed class GetLayoutBinHandler(
     WmsAuthorization authorization,
     IWarehouseRepository warehouses,
     IWarehouseLayoutReadStore store,
+    IStockReadQueries stockQueries,
     IWmsCatalogReader catalog)
     : IQueryHandler<GetLayoutBinQuery, LayoutBinDetailDto>
 {
+    /// <summary>Cuántos movimientos recientes trae la ficha: los que caben en el panel de «Últimos movimientos» de la maqueta.</summary>
+    internal const int RecentMovementsLimit = 10;
+
     public async Task<LayoutBinDetailDto> HandleAsync(GetLayoutBinQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
@@ -216,8 +220,19 @@ public sealed class GetLayoutBinHandler(
 
         var balances = await store.ListBalancesAsync(query.TenantId, query.LocationId, cancellationToken);
         var units = await store.ListHandlingUnitsAsync(query.TenantId, query.LocationId, cancellationToken);
+
+        // Reusa la lectura del ledger de GET /stock/movements (ya filtra origen o destino por ubicación y ordena del más nuevo al más
+        // viejo): una sola consulta más, y sólo después de comprobar la bodega y la hoja.
+        var movements = (await stockQueries.ListMovementsAsync(
+            new MovementFilter(
+                query.TenantId, query.WarehouseId, null, query.LocationId, null, null, null, null, null, null, null, RecentMovementsLimit),
+            cancellationToken)).Rows;
+
+        // Una sola llamada a Catalog para las variantes de los saldos y las de los movimientos.
         var variants = (await catalog.GetVariantsAsync(
-            query.TenantId, [.. balances.Select(balance => balance.VariantId).Distinct()], cancellationToken))
+            query.TenantId,
+            [.. balances.Select(balance => balance.VariantId).Concat(movements.Select(movement => movement.VariantId)).Distinct()],
+            cancellationToken))
             .ToDictionary(snapshot => snapshot.VariantId);
 
         var stock = balances.Select(balance =>
@@ -256,6 +271,21 @@ public sealed class GetLayoutBinHandler(
             leaf.OccupancyPct,
             leaf.Units,
             stock,
-            units.Select(unit => new LayoutBinHandlingUnitDto(unit.Id, unit.Code, unit.Status)).ToList());
+            units.Select(unit => new LayoutBinHandlingUnitDto(unit.Id, unit.Code, unit.Status)).ToList(),
+            movements.Select(movement =>
+            {
+                var variant = variants.GetValueOrDefault(movement.VariantId);
+                return new LayoutBinMovementDto(
+                    movement.Id,
+                    movement.OccurredAt,
+                    movement.Reason,
+                    movement.Quantity,
+                    movement.FromLocationCode,
+                    movement.ToLocationCode,
+                    movement.VariantId,
+                    variant?.ProductName,
+                    variant?.Code,
+                    movement.LotCode);
+            }).ToList());
     }
 }
