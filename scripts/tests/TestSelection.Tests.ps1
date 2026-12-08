@@ -269,5 +269,15 @@ Assert-Equal "motor kiri en el Mac: nombre" "Kiri" $kiriMac.Name
 $kiriDefault = Get-ContainerEngine -Engine Kiri -OnWindows $false
 Assert-Equal "motor kiri en el Mac: socket por defecto en el home" "-e,DOCKER_HOST=unix://$(Join-Path $HOME '.kiri/run/docker.sock')" ($kiriDefault.TestArguments -join ",")
 
+# Sin -Engine, el motor sale del sistema (decisión del owner, 2026-12-08).
+$onWindows = Get-ContainerEngine -OnWindows $true
+Assert-Equal "motor por defecto en Windows: Kiri" "Kiri" $onWindows.Name
+Assert-Equal "motor por defecto en Windows: DOCKER_HOST de Kiri" "-e,DOCKER_HOST=npipe://./pipe/kiri" ($onWindows.TestArguments -join ",")
+$onMac = Get-ContainerEngine -OnWindows $false
+Assert-Equal "motor por defecto en el Mac: Docker Desktop" "Docker" $onMac.Name
+Assert-Equal "motor por defecto en el Mac: dotnet test sin variables" "" ($onMac.TestArguments -join ",")
+Assert-Equal "explícito manda en Windows" "Docker" (Get-ContainerEngine -Engine Docker -OnWindows $true).Name
+Assert-Equal "explícito manda en el Mac" "Kiri" (Get-ContainerEngine -Engine Kiri -OnWindows $false).Name
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green

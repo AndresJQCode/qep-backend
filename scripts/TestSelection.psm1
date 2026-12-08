@@ -338,8 +338,9 @@ function Invoke-ParallelRuns {
     return $results
 }
 
-# El motor de contenedores de las pruebas de integración. Docker (por defecto) es el que esté activo, Docker Desktop
-# en el PC y en el Mac. Kiri es opcional, probado en Windows y en el Mac (2026-12-04, Kiri 0.3.0).
+# El motor de contenedores de las pruebas de integración. Sin -Engine lo decide el sistema: Kiri en Windows y Docker
+# (el contexto activo, Docker Desktop) en el Mac; un -Engine explícito manda en los dos (decisión del owner,
+# 2026-12-08). Kiri está probado en Windows y en el Mac (2026-12-04, Kiri 0.3.0).
 # - TestArguments van a `dotnet test`: `-e` le pasa DOCKER_HOST al host de pruebas sin tocar la sesión de quien corre
 #   el script. En Windows, Testcontainers sólo acepta `npipe://./pipe/kiri`; con DOCKER_CONTEXT=kiri, o con la forma de
 #   cuatro barras, cae a Docker Desktop sin avisar. En el Mac, Kiri expone el socket Unix `~/.kiri/run/docker.sock`
@@ -348,11 +349,14 @@ function Invoke-ParallelRuns {
 # - InfoArguments van a `docker info`: el contexto `kiri` trae la forma que acepta el CLI en los dos sistemas.
 function Get-ContainerEngine {
     param(
-        [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker",
+        [ValidateSet("Docker", "Kiri")][string]$Engine,
         [bool]$OnWindows = ($PSVersionTable.PSEdition -eq "Desktop" -or $IsWindows),
         [string]$KiriSocket = (Join-Path $HOME ".kiri/run/docker.sock")
     )
 
+    if (-not $PSBoundParameters.ContainsKey("Engine")) {
+        $Engine = if ($OnWindows) { "Kiri" } else { "Docker" }
+    }
     if ($Engine -eq "Docker") {
         return [pscustomobject]@{
             Name          = "Docker"
