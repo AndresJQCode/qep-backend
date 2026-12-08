@@ -60,7 +60,8 @@ Un módulo `Pos` dentro del monolito que permita a un cajero:
   tiene un campo de código de barras/EAN aparte (ver `DECISIÓN-PENDIENTE`).
 - Pagos `Cash`, `Card`, `Transfer`, divididos en hasta 5 líneas.
 - Descuento por línea sólo con el permiso `pos.sale.discount`.
-- Anulación con motivo mientras la caja de la venta siga abierta.
+- Anulación con motivo, también con la caja ya cerrada, sin cambiar su arqueo. Cambiado por
+  `2026-12-08-pos-anular-caja-cerrada-design.md`.
 - Rol de sistema `cashier` ("Cajero"), reservado en `SystemRoleKeys`, y seis permisos `pos.*`.
 - Frontend: pantalla de caja a pantalla completa, apertura y cierre de caja, listado de ventas,
   listado de cajas, ticket de 80 mm por `window.print`.
