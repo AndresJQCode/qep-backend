@@ -27,6 +27,7 @@ public static class CompaniesInfrastructureExtensions
         services.AddScoped<ICompaniesUnitOfWork, CompaniesUnitOfWork>();
         services.AddScoped<ICompaniesAuditPublisher, CompaniesAuditPublisher>();
         services.AddScoped<ICompanyProvisioning, CompanyProvisioning>();
+        services.AddScoped<ICompanyEmailCompletion, CompanyEmailCompletion>();
 
         return services;
     }
