@@ -1,7 +1,10 @@
+using System.Data;
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Purchases.Application;
+using Modules.Purchases.Domain;
 using Npgsql;
 
 namespace Modules.Purchases.Infrastructure.Persistence;
@@ -12,7 +15,7 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveHoldingSupplierReferencesAsync(cancellationToken);
         }
         // Traducido acá y no en Application, que no referencia EF Core.
         catch (DbUpdateConcurrencyException exception)
@@ -35,6 +38,54 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
         {
             throw new RequestConcurrencyException(
                 "concurrency.conflict", "The purchases settings were created by another request.", exception);
+        }
+    }
+
+    // Spec 2026-12-08: el lado del escritor de SupplierReferenceLock. Una orden nueva, o que cambia de proveedor, toma el
+    // compartido de ese proveedor y después, en sentencia aparte, comprueba que siga: si el borrado ganó la carrera, el candado
+    // espera su commit y aquí no se guarda nada. Los demás guardados no cambian el proveedor y no lo toman.
+    private async Task SaveHoldingSupplierReferencesAsync(CancellationToken cancellationToken)
+    {
+        // Ordenados para tomar los candados siempre en el mismo orden.
+        var references = dbContext.ChangeTracker.Entries<PurchaseOrder>()
+            .Where(entry => entry.State == EntityState.Added
+                || (entry.State == EntityState.Modified && entry.Property(order => order.SupplierId).IsModified))
+            .Select(entry => (entry.Entity.TenantId, entry.Entity.SupplierId))
+            .Distinct()
+            .Order()
+            .ToList();
+        if (references.Count == 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            return;
+        }
+
+        // Sin transacción (el PUT) se abre aquí: la que abriría SaveChanges empieza después de los candados.
+        await using var own = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
+        var isolation = dbContext.Database.CurrentTransaction!.GetDbTransaction().IsolationLevel;
+        if (isolation is not (IsolationLevel.ReadCommitted or IsolationLevel.Unspecified))
+        {
+            throw new InvalidOperationException(
+                $"The supplier reference lock needs a READ COMMITTED transaction; this one is {isolation}.");
+        }
+
+        foreach (var (tenantId, supplierId) in references)
+        {
+            await dbContext.Database.ExecuteSqlAsync(SupplierReferenceLock.Shared(tenantId, supplierId), cancellationToken);
+            if (!await dbContext.Database
+                .SqlQuery<bool>(SupplierReferenceLock.Exists(tenantId, supplierId))
+                .SingleAsync(cancellationToken))
+            {
+                throw new ResourceNotFoundException("suppliers.supplier.not_found", $"Supplier '{supplierId}' was not found.");
+            }
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        if (own is not null)
+        {
+            await own.CommitAsync(cancellationToken);
         }
     }
 
