@@ -386,6 +386,17 @@ public interface IWholesaleSupplierLinker
 }
 
 /// <summary>
+/// Spec 2026-12-08: llena el correo que le falta a la empresa facturadora; adaptador en Bootstrapper sobre Companies. Una empresa
+/// que ya tiene correo no se toca.
+/// </summary>
+public interface IWholesaleBillingCompanyEmail
+{
+    /// <summary>Corre dentro de la transacción abierta del módulo y confirma o se revierte con ella.</summary>
+    Task FillMissingAsync(
+        Guid tenantId, Guid companyId, string email, Guid actorUserId, CancellationToken cancellationToken);
+}
+
+/// <summary>
 /// El cliente del distribuidor en el tenant del mayorista (D-7); adaptador sobre Customers. Idempotente por documento: si ya
 /// existe se reutiliza, sin actualizarlo. Devuelve el id del cliente. Ciudad, dirección y nombre del contacto del distribuidor
 /// también van al cliente (decisión del owner, 2026-11-24): la ciudad y la dirección a la ficha, el contacto como etiqueta de la

@@ -1,4 +1,6 @@
+using BuildingBlocks.Application;
 using Modules.Wholesale.Application;
+using Modules.Wholesale.Domain;
 
 namespace Modules.Wholesale.UnitTests;
 
@@ -22,4 +24,94 @@ public sealed class DistributorBillingCompanyEmailTests
         Assert.True(options.Companies.Single(company => company.Id == _world.Company.Id).HasEmail);
         Assert.False(options.Companies.Single(company => company.Id == without.Id).HasEmail);
     }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("  ")]
+    public async Task InviteWithACompanyWithoutEmailAndNoBillingCompanyEmailIs422CompanyEmailRequired(string? billingCompanyEmail)
+    {
+        var company = _world.Companies.Add("Sin correo SAS", email: null);
+        var command = _world.InviteCommand() with { BillingCompanyId = company.Id, BillingCompanyEmail = billingCompanyEmail };
+
+        var error = await Assert.ThrowsAsync<WholesaleDomainException>(() => _world.InviteHandler().HandleAsync(command, Ct));
+
+        Assert.Equal("wholesale.distributor.company_email_required", error.Code);
+        Assert.Empty(_world.CallLog);
+        Assert.Empty(_world.Distributors.Distributors);
+        Assert.Empty(_world.Audit.Entries);
+    }
+
+    [Fact]
+    public async Task InviteWithBillingCompanyEmailFillsTheCompanyInsideTheInvitationTransaction()
+    {
+        var world = ManagerOfCompanies();
+        var company = world.Companies.Add("Sin correo SAS", email: null);
+        var command = world.InviteCommand() with { BillingCompanyId = company.Id, BillingCompanyEmail = " pagos@mayorista.co " };
+
+        var detail = await world.InviteHandler().HandleAsync(command, Ct);
+
+        Assert.Equal(["BeginTransaction", Filled(world, company), "Save", "Commit", "Dispose"], world.CallLog);
+        Assert.Equal((company.Id, company.Name), (detail.BillingCompany.Id, detail.BillingCompany.Name));
+    }
+
+    // Si la invitación falla, la empresa no cambia: el llenado vive en una transacción que no se confirma.
+    [Fact]
+    public async Task InviteWhoseSaveFailsDoesNotCommitTheCompanyEmail()
+    {
+        var world = ManagerOfCompanies();
+        var company = world.Companies.Add("Sin correo SAS", email: null);
+        var command = world.InviteCommand() with { BillingCompanyId = company.Id, BillingCompanyEmail = "pagos@mayorista.co" };
+        world.UnitOfWork.FailNextSaveWith = new ResourceConflictException(
+            "wholesale.distributor.identification_taken", "Taken.");
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => world.InviteHandler().HandleAsync(command, Ct));
+
+        Assert.Equal("wholesale.distributor.identification_taken", error.Code);
+        Assert.Equal(["BeginTransaction", Filled(world, company), "Dispose"], world.CallLog);
+    }
+
+    // Una empresa con correo nunca se sobrescribe, y mandar uno no exige el permiso de Empresas.
+    [Fact]
+    public async Task InviteWithACompanyThatHasEmailIgnoresBillingCompanyEmail()
+    {
+        var command = _world.InviteCommand() with { BillingCompanyEmail = "otro@mayorista.co" };
+
+        await _world.InviteHandler().HandleAsync(command, Ct);
+
+        Assert.Equal(["BeginTransaction", "Save", "Commit", "Dispose"], _world.CallLog);
+    }
+
+    [Fact]
+    public async Task InviteWithBillingCompanyEmailWithoutCompanyManageIs403CompanyEmailForbidden()
+    {
+        var company = _world.Companies.Add("Sin correo SAS", email: null);
+        var command = _world.InviteCommand() with { BillingCompanyId = company.Id, BillingCompanyEmail = "pagos@mayorista.co" };
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => _world.InviteHandler().HandleAsync(command, Ct));
+
+        Assert.Equal("wholesale.distributor.company_email_forbidden", error.Code);
+        Assert.Empty(_world.CallLog);
+        Assert.Empty(_world.Distributors.Distributors);
+    }
+
+    [Fact]
+    public async Task TheCompanyEmailCheckRunsAfterTheCompanyAndBeforeTheCity()
+    {
+        var inactive = _world.Companies.Add("Inactiva SAS", isActive: false, email: null);
+        var without = _world.Companies.Add("Sin correo SAS", email: null);
+
+        var invalid = await Assert.ThrowsAsync<WholesaleDomainException>(() => _world.InviteHandler().HandleAsync(
+            _world.InviteCommand() with { BillingCompanyId = inactive.Id }, Ct));
+        var required = await Assert.ThrowsAsync<WholesaleDomainException>(() => _world.InviteHandler().HandleAsync(
+            _world.InviteCommand() with { BillingCompanyId = without.Id, CityId = Guid.CreateVersion7() }, Ct));
+
+        Assert.Equal("wholesale.distributor.company_invalid", invalid.Code);
+        Assert.Equal("wholesale.distributor.company_email_required", required.Code);
+    }
+
+    private static DistributorWorld ManagerOfCompanies() => new(
+        WholesalePermissions.DistributorRead, WholesalePermissions.DistributorManage, WholesalePermissions.CompanyManage);
+
+    private static string Filled(DistributorWorld world, WholesaleCompanyRef company) =>
+        $"FillCompanyEmail({world.Tenant},{company.Id},pagos@mayorista.co,{world.Context.SubjectId})";
 }

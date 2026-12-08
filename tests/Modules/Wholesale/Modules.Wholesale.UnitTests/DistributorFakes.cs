@@ -221,6 +221,19 @@ internal sealed class FakeCompanyLookup : IWholesaleCompanyLookup
         Task.FromResult<IReadOnlyList<WholesaleCompanyRef>>(Companies.Where(company => company.IsActive).ToList());
 }
 
+/// <summary>El puerto hacia Companies que llena el correo faltante: anota en el log compartido, con el actor.</summary>
+internal sealed class FakeBillingCompanyEmail : IWholesaleBillingCompanyEmail
+{
+    public List<string> Log { get; init; } = [];
+
+    public Task FillMissingAsync(
+        Guid tenantId, Guid companyId, string email, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        Log.Add($"FillCompanyEmail({tenantId},{companyId},{email},{actorUserId})");
+        return Task.CompletedTask;
+    }
+}
+
 /// <summary>Geografía en memoria: sólo las ciudades que se siembran existen; <c>Calls</c> anota cada búsqueda.</summary>
 internal sealed class FakeCityLookup : IWholesaleCityLookup
 {
