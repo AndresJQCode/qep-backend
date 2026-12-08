@@ -109,7 +109,7 @@ public sealed class QuotationPriceRoundingTests
     public void ChargedFreightOutsidePesosFollowsTheRule()
     {
         var freight = FreightAmounts.For(
-            FreightChargeMode.Charged, 12.50m, 0, "USD", new PriceRounding(0, PriceRoundingMode.Up));
+            FreightChargeMode.Charged, 12.50m, 0, "USD", billingCountry: null, new PriceRounding(0, PriceRoundingMode.Up));
 
         Assert.Equal(new FreightAmounts(13m, 0m), freight);
     }
