@@ -31,6 +31,13 @@ public sealed class QuotationChangeSummaryTests
         BillingWithholdingTaxRateIds: billingWithholdingTaxRateIds ?? [],
         BillingVatSurplus: billingVatSurplus);
 
+    // Decisión del owner 2026-12-07: el historial dice qué pedido arrastró la anulación.
+    [Fact]
+    public void VoidedByOrderCancellationNamesTheOrder() =>
+        Assert.Equal(
+            "Anulada: se anuló el pedido PED-2026-0007.",
+            QuotationChangeSummary.VoidedByOrderCancellation("PED-2026-0007"));
+
     [Fact]
     public void TurningStorePickupOnSaysSoInsteadOfGoingBackToTheCustomer()
     {

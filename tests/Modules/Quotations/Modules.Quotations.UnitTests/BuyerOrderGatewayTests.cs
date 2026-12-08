@@ -94,7 +94,8 @@ public sealed class BuyerOrderGatewayTests
         IQuotationGeographyLookup? geography = null,
         IQuotationProductLookup? products = null) =>
         new(
-            orders, unitOfWork ?? new NoOpQuotationsUnitOfWork(), _audit, _lifecycle, new FixedClock(Now),
+            orders, new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            unitOfWork ?? new NoOpQuotationsUnitOfWork(), _audit, _lifecycle, new FixedClock(Now),
             geography ?? new StubQuotationGeographyLookup(
                 new Dictionary<Guid, string> { [City] = "Cali" },
                 departmentNames: new Dictionary<Guid, string> { [Department] = "Valle del Cauca" }),

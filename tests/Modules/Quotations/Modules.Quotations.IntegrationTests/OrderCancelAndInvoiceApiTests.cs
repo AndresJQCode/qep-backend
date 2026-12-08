@@ -13,9 +13,9 @@ namespace Modules.Quotations.IntegrationTests;
 /// <summary>Anular, facturar y revertir la facturación de un pedido.</summary>
 public sealed class OrderCancelAndInvoiceApiTests(SharedQuotationsHost sharedHost) : OrderApiTests, IClassFixture<SharedQuotationsHost>
 {
-    // Spec 2026-09-16: anular desde Pending deja quién, cuándo y por qué, lo persiste, no toca la
-    // cotización (decisión 3) y lo audita. Los nombres de los campos se leen del JSON crudo: son el
-    // contrato que consume el frontend.
+    // Spec 2026-09-16: anular desde Pending deja quién, cuándo y por qué, lo persiste y lo audita.
+    // La cotización queda anulada con él (decisión del owner, 2026-12-07). Los nombres de los campos
+    // se leen del JSON crudo: son el contrato que consume el frontend.
     [Fact]
     public async Task CancelAPendingOrderReturnsItCancelledWithWhoWhenAndWhy()
     {
@@ -63,12 +63,95 @@ public sealed class OrderCancelAndInvoiceApiTests(SharedQuotationsHost sharedHos
         var fetchedQuotation = await client.GetFromJsonAsync<QuotationResponse>(
             $"{QuotationsUrl(tenantId)}/{quotation.Id}", TestContext.Current.CancellationToken);
         Assert.NotNull(fetchedQuotation);
-        Assert.Equal("Converted", fetchedQuotation.Status);
+        Assert.Equal("Voided", fetchedQuotation.Status);
 
         var auditMessages = await OutboxMessagesAsync(factory, "platform.audit.recorded.v1");
         var cancelled = Assert.Single(
             auditMessages, message => ActionOf(message) == "quotation.order.cancelled");
         Assert.Equal(order.Id.ToString(), EntityIdOf(cancelled));
+    }
+
+    // Decisión del owner, 2026-12-07: anular el pedido anula su cotización, con historial y auditoría,
+    // y los eventos del pedido no cambian.
+    [Fact]
+    public async Task CancelAConvertedOrderVoidsItsQuotationWithAHistoryEntry()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, CancellerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var quotation = await CreateSentQuotationAsync(client, factory, tenantId, clientId, productId);
+        var created = await ReadOrderAsync(await client.PostAsJsonAsync(
+            OrderUrl(tenantId, quotation.Id),
+            new ConvertQuotationToOrderRequest(null, []),
+            TestContext.Current.CancellationToken));
+
+        var cancelled = await ReadOrderAsync(await client.PostAsJsonAsync(
+            OrderCancelUrl(tenantId, created.Id),
+            new CancelOrderRequest("El cliente desistió"),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("Cancelled", cancelled.Status);
+        var fetchedQuotation = await client.GetFromJsonAsync<QuotationResponse>(
+            $"{QuotationsUrl(tenantId)}/{quotation.Id}", TestContext.Current.CancellationToken);
+        Assert.NotNull(fetchedQuotation);
+        Assert.Equal("Voided", fetchedQuotation.Status);
+
+        var history = await QuotationHistoryAsync(client, tenantId, quotation.Id);
+        var entry = Assert.Single(history.Items, item => item.EventType == "Voided");
+        Assert.Equal($"Anulada: se anuló el pedido {created.OrderNumber}.", entry.Details);
+        Assert.NotNull(entry.MemberId);
+
+        var voided = Assert.Single(
+            await OutboxMessagesAsync(factory, "platform.audit.recorded.v1"),
+            message => ActionOf(message) == "quotation.quotation.voided");
+        Assert.Equal(quotation.Id.ToString(), EntityIdOf(voided));
+        Assert.Single(await OutboxMessagesAsync(factory, "quotations.order.cancelled.v1"));
+    }
+
+    // Un pedido manual no tiene cotización: se anula como siempre.
+    [Fact]
+    public async Task CancelAManualOrderWorksAsBeforeWithoutQuotation()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, CancellerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var productId = await CreateProductWithScalesAsync(client, tenantId);
+        var billing = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var createResponse = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/orders",
+            new CreateOrderRequest(
+                clientId, "Transferencia", null, false, null, null,
+                new QuotationBillingAccountRequest(billing.CompanyId, billing.BankName, billing.AccountNumber, billing.Currency),
+                [new OrderEditItemRequest(productId, 1m)], []),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, createResponse.StatusCode);
+        var created = await createResponse.Content.ReadFromJsonAsync<OrderDetailResponse>(
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(created);
+
+        var cancelled = await ReadOrderAsync(await client.PostAsJsonAsync(
+            OrderCancelUrl(tenantId, created.Order.Id),
+            new CancelOrderRequest("El cliente desistió"),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("Cancelled", cancelled.Status);
+        Assert.Equal("El cliente desistió", cancelled.CancellationReason);
+        Assert.Null(cancelled.QuotationId);
+        Assert.DoesNotContain(
+            await OutboxMessagesAsync(factory, "platform.audit.recorded.v1"),
+            message => ActionOf(message) == "quotation.quotation.voided");
+    }
+
+    private static async Task<QuotationHistoryResponse> QuotationHistoryAsync(
+        HttpClient client, Guid tenantId, Guid quotationId)
+    {
+        var history = await client.GetFromJsonAsync<QuotationHistoryResponse>(
+            $"{QuotationsUrl(tenantId)}/{quotationId}/history", TestContext.Current.CancellationToken);
+        Assert.NotNull(history);
+        return history;
     }
 
     // Decisiones 1 y 2: un pagado también se anula, y conserva quién lo marcó como pagado y cuándo.
@@ -402,5 +485,13 @@ public sealed class OrderCancelAndInvoiceApiTests(SharedQuotationsHost sharedHos
         Assert.NotNull(order);
         Assert.Equal(("Open", true, "FullPaymentReceived"), (order.Status, order.Invoiced, order.PaymentStatus));
         Assert.Null(order.CancellationReason);
+
+        // Una anulación rechazada no toca la cotización (decisión del owner, 2026-12-07).
+        var fetchedQuotation = await client.GetFromJsonAsync<QuotationResponse>(
+            $"{QuotationsUrl(tenantId)}/{quotation.Id}", TestContext.Current.CancellationToken);
+        Assert.NotNull(fetchedQuotation);
+        Assert.Equal("Converted", fetchedQuotation.Status);
+        var history = await QuotationHistoryAsync(client, tenantId, quotation.Id);
+        Assert.DoesNotContain(history.Items, item => item.EventType == "Voided");
     }
 }

@@ -1151,6 +1151,92 @@ public sealed class QuotationTests
         Assert.Equal(QuotationStatus.Converted, quotation.Status);
     }
 
+    // Decisión del owner 2026-12-07: anular un pedido anula su cotización de origen. Es un camino
+    // aparte de Void, que sigue rechazando una convertida (la prueba de arriba).
+    [Fact]
+    public void VoidForCancelledOrderVoidsAConvertedQuotation()
+    {
+        var quotation = ConvertibleSentQuotation();
+        quotation.ConvertToOrder(AdvisorId, Now.AddHours(1), QuotationProductSnapshot.None);
+        var versionBefore = quotation.Version;
+        var canceller = new MemberId(Guid.CreateVersion7());
+
+        var voided = quotation.VoidForCancelledOrder(canceller, Now.AddHours(2));
+
+        Assert.True(voided);
+        Assert.Equal(QuotationStatus.Voided, quotation.Status);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(canceller, quotation.UpdatedBy);
+        Assert.Equal(Now.AddHours(2), quotation.UpdatedAt);
+    }
+
+    // Las convertidas antes del 2026-09-13 quedaron en Sent, sin backfill.
+    [Fact]
+    public void VoidForCancelledOrderVoidsALegacySentQuotation()
+    {
+        var quotation = ConvertibleSentQuotation();
+
+        var voided = quotation.VoidForCancelledOrder(AdvisorId, Now.AddHours(2));
+
+        Assert.True(voided);
+        Assert.Equal(QuotationStatus.Voided, quotation.Status);
+    }
+
+    [Fact]
+    public void VoidForCancelledOrderWithoutMemberKeepsTheLastEditor()
+    {
+        var quotation = ConvertibleSentQuotation();
+        quotation.ConvertToOrder(AdvisorId, Now.AddHours(1), QuotationProductSnapshot.None);
+        var lastEditor = quotation.UpdatedBy;
+
+        var voided = quotation.VoidForCancelledOrder(voidedBy: null, Now.AddHours(2));
+
+        Assert.True(voided);
+        Assert.Equal(QuotationStatus.Voided, quotation.Status);
+        Assert.Equal(lastEditor, quotation.UpdatedBy);
+    }
+
+    [Fact]
+    public void VoidForCancelledOrderIsANoOpOnAVoidedQuotation()
+    {
+        var quotation = ConvertibleSentQuotation();
+        quotation.VoidForCancelledOrder(AdvisorId, Now.AddHours(1));
+        var versionBefore = quotation.Version;
+
+        var voided = quotation.VoidForCancelledOrder(AdvisorId, Now.AddHours(2));
+
+        Assert.False(voided);
+        Assert.Equal(QuotationStatus.Voided, quotation.Status);
+        Assert.Equal(versionBefore, quotation.Version);
+    }
+
+    [Fact]
+    public void VoidForCancelledOrderLeavesAnExpiredQuotationAlone()
+    {
+        var quotation = ConvertibleSentQuotation();
+        MoveTo(quotation, QuotationStatus.Expired);
+        var versionBefore = quotation.Version;
+
+        var voided = quotation.VoidForCancelledOrder(AdvisorId, Now.AddDays(61));
+
+        Assert.False(voided);
+        Assert.Equal(QuotationStatus.Expired, quotation.Status);
+        Assert.Equal(versionBefore, quotation.Version);
+    }
+
+    [Fact]
+    public void VoidForCancelledOrderLeavesADraftAlone()
+    {
+        var quotation = NewQuotation();
+        var versionBefore = quotation.Version;
+
+        var voided = quotation.VoidForCancelledOrder(AdvisorId, Now.AddHours(1));
+
+        Assert.False(voided);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+        Assert.Equal(versionBefore, quotation.Version);
+    }
+
     // EnsureSendable es lo que SendQuotationHandler llama antes de firmar el PDF y de hablar con
     // WhatsApp: una convertida tiene que caerse ahí, antes de cualquier efecto externo.
     [Fact]
