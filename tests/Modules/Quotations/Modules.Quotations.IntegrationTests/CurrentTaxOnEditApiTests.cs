@@ -85,6 +85,69 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
         Assert.Equal(1_915.97m, saved.FreightTaxAmount);
     }
 
+    [Fact]
+    public async Task EditingOnlyTheNotesOfAnEditableOrderMovesEveryLineAndTheFreightToTheCurrentRate()
+    {
+        var fx = await SetUpAsync();
+        var order = await CreateOrderAsync(fx);
+        Assert.Equal(252_000m, order.Order.Total);
+        await RaiseRatesTo20Async(fx);
+
+        using var response = await SaveOrderAsync(fx, order, "Entregar en la mañana");
+
+        var saved = await ReadAsync<OrderDetailResponse>(response, HttpStatusCode.OK);
+        Assert.Equal(2, saved.Items.Count);
+        Assert.All(saved.Items, item => Assert.Equal((20, 20_000m), (item.TaxPercentage, item.TaxAmount)));
+        Assert.Equal(2_000m, saved.Order.FreightTaxAmount);
+        Assert.Equal(252_000m, saved.Order.Total);
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAnOrderEditGivesWhatTheSaveLeaves()
+    {
+        var fx = await SetUpAsync();
+        var order = await CreateOrderAsync(fx);
+        await RaiseRatesTo20Async(fx);
+
+        using var previewResponse = await fx.Client.PostAsJsonAsync(
+            $"{OrderUrl(fx, order)}/preview",
+            OrderEditBody(fx, "Entregar en la mañana"),
+            TestContext.Current.CancellationToken);
+        var preview = await ReadAsync<OrderDetailResponse>(previewResponse, HttpStatusCode.OK);
+        using var saveResponse = await SaveOrderAsync(fx, order, "Entregar en la mañana");
+        var saved = await ReadAsync<OrderDetailResponse>(saveResponse, HttpStatusCode.OK);
+
+        Assert.All(preview.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.Equal(
+            (saved.Order.Subtotal, saved.Order.TaxAmount, saved.Order.FreightTaxAmount, saved.Order.RetentionAmount,
+                saved.Order.NetTotal, saved.Order.Total),
+            (preview.Order.Subtotal, preview.Order.TaxAmount, preview.Order.FreightTaxAmount, preview.Order.RetentionAmount,
+                preview.Order.NetTotal, preview.Order.Total));
+        Assert.Equal(
+            saved.Items.OrderBy(item => item.VariantId).Select(item => item.TaxPercentage),
+            preview.Items.OrderBy(item => item.VariantId).Select(item => item.TaxPercentage));
+    }
+
+    [Fact]
+    public async Task APreparedOrderKeepsItsRate()
+    {
+        var fx = await SetUpAsync();
+        var order = await CreateOrderAsync(fx);
+        using var prepared = await fx.Client.PostAsync(
+            $"{OrderUrl(fx, order)}/prepare", content: null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, prepared.StatusCode);
+        await RaiseRatesTo20Async(fx);
+
+        using var response = await SaveOrderAsync(fx, order, "Entregar en la mañana");
+
+        var problem = await ReadAsync<JsonElement>(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("order.order.not_editable", problem.GetProperty("code").GetString());
+        using var read = await fx.Client.GetAsync(OrderUrl(fx, order), TestContext.Current.CancellationToken);
+        var stored = await ReadAsync<OrderDetailResponse>(read, HttpStatusCode.OK);
+        Assert.All(stored.Items, item => Assert.Equal(19, item.TaxPercentage));
+        Assert.Equal(1_915.97m, stored.Order.FreightTaxAmount);
+    }
+
     // ---- Fixture ----
 
     private sealed record Fixture(
@@ -151,6 +214,35 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
             Content = JsonContent.Create(SaveBody(fx, quotation, notes)),
         };
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{quotation.Version}\"");
+        return await fx.Client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    private static string OrderUrl(Fixture fx, OrderDetailResponse order) =>
+        $"/api/v1/tenants/{fx.TenantId}/orders/{order.Order.Id}";
+
+    private static OrderEditItemRequest[] OrderLines(Fixture fx) =>
+        [new(fx.FirstProductId, 1m), new(fx.SecondProductId, 1m)];
+
+    private static async Task<OrderDetailResponse> CreateOrderAsync(Fixture fx)
+    {
+        using var response = await fx.Client.PostAsJsonAsync(
+            $"/api/v1/tenants/{fx.TenantId}/orders",
+            new CreateOrderRequest(
+                fx.ClientId, "Transferencia", null, false, null, null, fx.Account, OrderLines(fx), [], ChargedFreight),
+            TestContext.Current.CancellationToken);
+        return await ReadAsync<OrderDetailResponse>(response, HttpStatusCode.Created);
+    }
+
+    private static SaveOrderEditsRequest OrderEditBody(Fixture fx, string notes) =>
+        new(OrderLines(fx), null, notes, Shipping: ChargedFreight);
+
+    private static async Task<HttpResponseMessage> SaveOrderAsync(Fixture fx, OrderDetailResponse order, string notes)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, OrderUrl(fx, order))
+        {
+            Content = JsonContent.Create(OrderEditBody(fx, notes)),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{order.Order.Version}\"");
         return await fx.Client.SendAsync(request, TestContext.Current.CancellationToken);
     }
 

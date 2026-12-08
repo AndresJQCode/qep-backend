@@ -178,6 +178,10 @@ public sealed class PreviewOrderEditsHandler(
             order.SetPaymentMode(paymentMode, payment.ErrorFieldKey, updatedBy, now);
         }
 
+        // Mismo lugar que el guardado (spec 2026-12-08): la vista previa muestra el impuesto vigente que el guardado dejaría.
+        await CurrentTaxRefresh.RefreshAsync(
+            order, pricingLookup, shippingResolver, query.TenantId, now, cancellationToken);
+
         // Mismo lugar que el guardado (spec retenciones por UVT §5.4): la vista previa muestra la UVT que el guardado dejaría.
         await TaxUnitRefresh.RefreshAsync(
             order, withholdingLookup, TaxUnitRefresh.DocumentDate(tenantClock, query.TenantId, order.CreatedAt),

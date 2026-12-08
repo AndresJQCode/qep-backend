@@ -307,6 +307,11 @@ public sealed class SaveOrderEditsHandler(
                     shippingBefore, paymentBefore, order.ShippingDetails, order.PaymentMode, format)
                 : null;
 
+            // Spec 2026-12-08: toda línea y el envío al impuesto vigente, aunque el cuerpo no los haya tocado. Como la UVT,
+            // sin historial propio y se guarda aunque sea lo único que cambió.
+            var taxesChanged = await CurrentTaxRefresh.RefreshAsync(
+                order, pricingLookup, shippingResolver, command.TenantId, now, cancellationToken);
+
             // Spec retenciones por UVT §5.4: la UVT vigente, después de las ediciones y antes de recalcular el estado de pago
             // (una retención que deja de aplicar sube el neto). Sin historial propio, pero se guarda aunque sea lo único que
             // cambió: si no, el pedido seguiría con la UVT vieja después de «guardar».
@@ -317,7 +322,7 @@ public sealed class SaveOrderEditsHandler(
             var proofsChanged = removedProofIds.Length > 0 || corrections.Count > 0 || attachedInputs.Length > 0;
             if (itemEdits.Count == 0 && !proofsChanged && !notesChanged && !orderDateChanged && !floorChanged && !retailChanged
                 && !deliveryChanged && !shippingChanged && !billingChanged && !accountChanged && !withholdingsChanged
-                && !taxUnitsChanged)
+                && !taxUnitsChanged && !taxesChanged)
             {
                 // Nada cambió: ni versión nueva ni historial. El cliente recibe lo que ya tenía.
                 return await OrderDetails.LoadAsync(
