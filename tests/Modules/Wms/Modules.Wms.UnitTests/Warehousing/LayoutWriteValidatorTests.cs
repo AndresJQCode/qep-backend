@@ -273,10 +273,14 @@ public sealed class LayoutWriteValidatorTests
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
-    [InlineData(null)]
     [InlineData("ZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZZ")]
-    public void ANewLocationCodeIsRequiredAndShort(string? code) =>
+    public void AWrittenNewLocationCodeIsNotBlankAndShort(string code) =>
         AssertKey(Validate(Replace(Building, Station(newLocation: NewLocation(code)))), "elements[0].newLocation.code");
+
+    // Spec 2026-12-07 (mesa de trabajo) criterio 3: sin código lo asigna el backend.
+    [Fact]
+    public void ANewLocationWithoutCodeIsValid() =>
+        Assert.True(Validate(Replace(Building, Station(newLocation: new LayoutElementNewLocationRequest(null, Guid.NewGuid())))).IsValid);
 
     [Fact]
     public void ANewLocationNeedsAZone()

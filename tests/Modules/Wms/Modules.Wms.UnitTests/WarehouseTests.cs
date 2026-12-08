@@ -391,6 +391,65 @@ public sealed class WarehouseTests
         Assert.Null(old.FindLocation(impostor.Id));
     }
 
+    // Spec 2026-12-07 (mesa de trabajo) criterio 2: la ubicación de una mesa nueva sin código toma el primer MESA-NN libre.
+    private static Location AddZone(Warehouse warehouse) =>
+        warehouse.AddLocation(LocationId.New(), null, "A", LocationKind.Zone, LocationRole.Storage, false, false, LocationCapacity.None, 0, [], Now);
+
+    private static void AddPackingBin(Warehouse warehouse, Location zone, string code) =>
+        warehouse.AddLocation(LocationId.New(), zone.Id, code, LocationKind.Bin, LocationRole.Packing, false, false, LocationCapacity.None, 0, [], Now);
+
+    [Fact]
+    public void StationLocationCodeStartsAtMesa01() => Assert.Equal("MESA-01", NewWarehouse().NextStationLocationCode());
+
+    [Fact]
+    public void StationLocationCodeTakesTheFirstFreeNumber()
+    {
+        var warehouse = NewWarehouse();
+        var zone = AddZone(warehouse);
+        AddPackingBin(warehouse, zone, "MESA-01");
+        AddPackingBin(warehouse, zone, "MESA-03");
+
+        Assert.Equal("MESA-02", warehouse.NextStationLocationCode());
+
+        AddPackingBin(warehouse, zone, "MESA-02");
+        Assert.Equal("MESA-04", warehouse.NextStationLocationCode());
+    }
+
+    [Fact]
+    public void StationLocationCodeSeesALowercaseCodeAsTaken()
+    {
+        var warehouse = NewWarehouse();
+        AddPackingBin(warehouse, AddZone(warehouse), "mesa-01");
+
+        Assert.Equal("MESA-02", warehouse.NextStationLocationCode());
+    }
+
+    [Fact]
+    public void StationLocationCodePassesNinetyNine()
+    {
+        var warehouse = NewWarehouse();
+        var zone = AddZone(warehouse);
+        for (var number = 1; number <= 99; number++)
+        {
+            AddPackingBin(warehouse, zone, $"MESA-{number:00}");
+        }
+
+        Assert.Equal("MESA-100", warehouse.NextStationLocationCode());
+    }
+
+    [Fact]
+    public void StationLocationCodeDoesNotCreateAnything()
+    {
+        var warehouse = NewWarehouse();
+        var count = warehouse.Locations.Count;
+
+        var first = warehouse.NextStationLocationCode();
+        var second = warehouse.NextStationLocationCode();
+
+        Assert.Equal(first, second);
+        Assert.Equal(count, warehouse.Locations.Count);
+    }
+
     [Fact]
     public void HandlingRoleCannotBeSetThroughTheApi()
     {

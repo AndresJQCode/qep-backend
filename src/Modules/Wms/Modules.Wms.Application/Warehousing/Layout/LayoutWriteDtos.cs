@@ -33,7 +33,8 @@ public sealed record LayoutElementRequest(
     LayoutElementNewLocationRequest? NewLocation = null);
 
 /// <summary>
-/// La ubicación que nace con una mesa de trabajo nueva: un <c>Bin</c> con rol <c>Packing</c>. <c>Code</c> es el de la ubicación y <c>ZoneId</c> la zona
+/// La ubicación que nace con una mesa de trabajo nueva: un <c>Bin</c> con rol <c>Packing</c>. <c>Code</c> es el de la ubicación; nulo o ausente, el
+/// backend le asigna el primer <c>MESA-NN</c> libre, para que la pantalla no tenga que adivinar cuál está libre. <c>ZoneId</c> es la zona
 /// de la que cuelga: un bin no va en la raíz, y deducir la zona por la geometría adivinaría con mesas a caballo entre dos zonas.
 /// </summary>
 public sealed record LayoutElementNewLocationRequest(string? Code, Guid? ZoneId);
