@@ -8,6 +8,7 @@ using Modules.Catalog.Application;
 using Modules.Catalog.Domain;
 using Modules.Companies.Application;
 using Modules.Companies.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
@@ -720,12 +721,19 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         using var other = CreateClient(factory, OtherSubjectId, OtherTenantId, ManagePermissions);
         await AddCompanyAsync(factory, TenantId, "CO");
         await AddCompanyAsync(factory, TenantId, "ES");
+        await AddCompanyAsync(factory, TenantId, "PT");
 
         var options = await ReadOptionsAsync(client, TenantId);
         var empty = await ReadOptionsAsync(other, OtherTenantId);
 
-        // ES existe como empresa pero no como país de impuestos: la pantalla sólo ve lo que se puede elegir.
-        var colombia = Assert.Single(options.Countries);
+        // PT existe como empresa pero no como país de impuestos: la pantalla sólo ve lo que se puede elegir.
+        Assert.Equal(["CO", "ES"], options.Countries.Select(country => country.Country).ToArray());
+        var spain = options.Countries[1];
+        Assert.Equal(["IVA", "Retencion"], spain.Types.Select(type => type.Type).ToArray());
+        Assert.Equal(new TaxRateTypeOptionDto("Retencion", "Withholds", true, false, "National"), spain.Types[1]);
+        var colombia = options.Countries[0];
+        // Sin valores cargados no se lee el calendario: este tenant no tiene fila en tenancy.tenants y responde 200.
+        Assert.Null(colombia.TaxUnitValue);
         Assert.Equal("CO", colombia.Country);
         Assert.Equal("UVT", colombia.TaxUnit);
         Assert.Equal("COP", colombia.Currency);
@@ -739,6 +747,100 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         Assert.True(retefuente.AllowsFraction);
         Assert.True(retefuente.AllowsMinimumBase);
         Assert.Empty(empty.Countries);
+    }
+
+    // El valor de la UVT lo elige el backend con el año de Bogotá, y viaja con estos nombres.
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-1, false)]
+    public async Task OptionsCarryTheTaxUnitValueOfTheCurrentOrPreviousYear(int offset, bool isCurrentYear)
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
+        await SeedTenantAsync(factory, TenantId);
+        await AddCompanyAsync(factory, TenantId, "CO");
+        var year = CurrentYearInBogota();
+        await AddTaxUnitValueAsync(factory, "CO", year + offset, 49799m);
+
+        var json = await client.GetStringAsync(
+            $"/api/v1/tenants/{TenantId}/catalog/tax-rate-options", TestContext.Current.CancellationToken);
+
+        Assert.SkipWhen(year != CurrentYearInBogota(), "El año cambió durante la prueba.");
+        using var body = JsonDocument.Parse(json);
+        var value = body.RootElement.GetProperty("countries")[0].GetProperty("taxUnitValue");
+        Assert.Equal(year + offset, value.GetProperty("year").GetInt32());
+        Assert.Equal(49799m, value.GetProperty("value").GetDecimal());
+        Assert.Equal(isCurrentYear, value.GetProperty("isCurrentYear").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ASpanishCompanyEnablesIvaAndRetencion()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
+        await AddCompanyAsync(factory, TenantId, "ES");
+
+        var iva = await PostTaxRateAsync(
+            client, new { name = "IVA 21 %", percentage = 21, type = "IVA", country = "ES" });
+        var retencion = await PostTaxRateAsync(
+            client, new { name = "Retención IRPF 15 %", percentage = 15, type = "Retencion", country = "ES" });
+
+        Assert.Equal(HttpStatusCode.Created, iva.StatusCode);
+        Assert.Equal("ES", (await ReadTaxRateAsync(iva)).Country);
+        Assert.Equal(HttpStatusCode.Created, retencion.StatusCode);
+        var created = await ReadTaxRateAsync(retencion);
+        Assert.Equal("Retencion", created.Type);
+        Assert.Equal("Withholds", created.Behavior);
+        Assert.Null(created.MinimumBaseUnit);
+    }
+
+    // La retención española es nacional y sin base: responde los mismos códigos que el IVA colombiano.
+    [Theory]
+    [InlineData("Retencion", "ES")]
+    [InlineData("IVA", "CO")]
+    public async Task ANationalRateWithoutBaseRejectsACityAndAMinimumBase(string type, string country)
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
+        await AddCompanyAsync(factory, TenantId, country);
+        var cityId = await FindSeededCityIdAsync(factory);
+
+        var withCity = await PostTaxRateAsync(client, new { name = "Tasa", percentage = 15, type, country, cityId });
+        var withBase = await PostTaxRateAsync(client, new { name = "Tasa", percentage = 15, type, country, minimumBase = 4 });
+
+        using var cityProblem = await AssertProblemCodeAsync(withCity, "catalog.tax_rate.city_not_allowed");
+        using var baseProblem = await AssertProblemCodeAsync(withBase, "catalog.tax_rate.minimum_base_not_allowed");
+    }
+
+    private static int CurrentYearInBogota() =>
+        TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("America/Bogota")).Year;
+
+    // El calendario del tenant sale de su fila en tenancy.tenants, y con fila el stub enmascara por módulos: nace con todos.
+    private static async Task SeedTenantAsync(QepApiFactory factory, string tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var id = new Modules.Tenancy.Domain.TenantId(Guid.Parse(tenantId));
+        var now = DateTimeOffset.UtcNow;
+        tenancy.Tenants.Add(Modules.Tenancy.Domain.Tenant.Create(
+            id,
+            $"tax-{id.Value:N}",
+            "Tax Rate Tests",
+            "es-CO",
+            "America/Bogota",
+            "yyyy-MM-dd",
+            Modules.Tenancy.Domain.MembershipId.New(),
+            now));
+        foreach (var key in Modules.Tenancy.Domain.TenantModuleKeys.All)
+        {
+            tenancy.TenantModules.Add(Modules.Tenancy.Domain.TenantModule.Create(
+                id, key, Modules.Tenancy.Domain.TenantModuleSources.Seed, now, note: null));
+        }
+
+        await tenancy.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     [Fact]
@@ -1033,7 +1135,12 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
             [new CompanyBankAccount { BankName = "Bancolombia", AccountNumber = $"CTA-{country}", Currency = "COP" }],
             "900111222",
             country,
-            isColombia ? CompanyDocumentType.Nit : CompanyDocumentType.Nif,
+            country switch
+            {
+                "CO" => CompanyDocumentType.Nit,
+                "ES" => CompanyDocumentType.Nif,
+                _ => CompanyDocumentType.TaxId,
+            },
             isColombia ? await FindSeededCityIdAsync(factory) : null,
             isColombia ? null : "Madrid",
             new CompanyContactInfo(),

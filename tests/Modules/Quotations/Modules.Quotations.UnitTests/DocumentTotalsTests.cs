@@ -60,7 +60,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void ChargedFreightInCopAddsItsOwnSubtotalAndTax()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
 
         var totals = DocumentTotals.Compute(OneLine, freight, appliesVatSurplus: false, []);
 
@@ -74,14 +74,14 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void FreeAndOnDeliveryFreightAddNothing()
     {
-        Assert.Equal(FreightAmounts.Zero, FreightAmounts.For(FreightChargeMode.Free, 0m, 19, "COP", PriceRounding.LegacyFor("COP")));
-        Assert.Equal(FreightAmounts.Zero, FreightAmounts.For(FreightChargeMode.OnDelivery, 20_000m, 19, "COP", PriceRounding.LegacyFor("COP")));
+        Assert.Equal(FreightAmounts.Zero, FreightAmounts.For(FreightChargeMode.Free, 0m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP")));
+        Assert.Equal(FreightAmounts.Zero, FreightAmounts.For(FreightChargeMode.OnDelivery, 20_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP")));
     }
 
     [Fact]
     public void ChargedFreightOutsideCopHasNoTax()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 30m, 19, "USD", PriceRounding.LegacyFor("USD"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 30m, 19, "USD", billingCountry: null, PriceRounding.LegacyFor("USD"));
 
         Assert.Equal(new FreightAmounts(30m, 0m), freight);
     }
@@ -89,7 +89,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void VatSurplusZeroesTheFreightTaxToo()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
 
         var totals = DocumentTotals.Compute(OneLine, freight, appliesVatSurplus: true, []);
 
@@ -102,7 +102,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void RegressionRetefuenteTwoAndAHalfGivesTodaysNumbers()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
 
         var totals = DocumentTotals.Compute(OneLine, freight, appliesVatSurplus: false, [Retefuente]);
 
@@ -115,7 +115,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void TwoWithholdingsOnSubtotalWithoutVatNorFreight()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 20_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 20_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
         var reteIca = Rate("ReteICA", 0.966m);
 
         var totals = DocumentTotals.Compute(
@@ -217,7 +217,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void NoWithholdingsMeansNetEqualsTotal()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
 
         var totals = DocumentTotals.Compute(OneLine, freight, appliesVatSurplus: false, []);
 
@@ -243,7 +243,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void MixedDocumentWithholdsEachRateOnItsScopeBase()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
 
         var totals = DocumentTotals.Compute(Mixed, freight, appliesVatSurplus: false, [RetefuenteGoods, RetefuenteServices]);
 
@@ -261,7 +261,7 @@ public sealed class DocumentTotalsTests
     public void AllScopeRatesReproduceTodaysTotals()
     {
         var all = Rate("Retefuente", 2.5m);
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
         LineAmountsView[] untyped = [new(1_000_000m, 0m, 190_000m), new(500_000m, 0m, 95_000m)];
 
         var mixed = DocumentTotals.Compute(Mixed, freight, appliesVatSurplus: false, [all]);
@@ -306,7 +306,7 @@ public sealed class DocumentTotalsTests
     [Fact]
     public void ProductsTotalLeavesTheFreightOut()
     {
-        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", PriceRounding.LegacyFor("COP"));
+        var freight = FreightAmounts.For(FreightChargeMode.Charged, 15_000m, 19, "COP", billingCountry: null, PriceRounding.LegacyFor("COP"));
 
         var totals = DocumentTotals.Compute(OneLine, freight, appliesVatSurplus: false, []);
 

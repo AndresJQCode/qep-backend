@@ -51,8 +51,8 @@ public sealed class UpdateQuotationSettingsHandler(
     {
         // Authorise before validating: a caller from another tenant must not get the field map.
         QuotationsAuthorization.EnsureAuthorized(executionContext, command.TenantId, TenancyPermissions.SettingsUpdate);
-        await TenantModuleGuard.EnsureEnabledAsync(
-            tenantModules, command.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Quotations, cancellationToken);
+        await TenantModuleGuard.EnsureAnyEnabledAsync(
+            tenantModules, command.TenantId, QuotationsModuleSets.QuotationsOrOrders, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
         var settings = QuotationSettings.Create(command.MinimumUnits, command.MinimumTotals!);

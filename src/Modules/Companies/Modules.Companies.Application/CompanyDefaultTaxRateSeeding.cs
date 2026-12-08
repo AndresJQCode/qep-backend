@@ -1,5 +1,5 @@
+using BuildingBlocks.Domain.Taxes;
 using Microsoft.Extensions.Logging;
-using Modules.Companies.Domain;
 
 namespace Modules.Companies.Application;
 
@@ -9,9 +9,9 @@ namespace Modules.Companies.Application;
 /// </summary>
 internal static partial class CompanyDefaultTaxRateSeeding
 {
-    /// <summary>Sólo una empresa colombiana que cobra IVA las necesita.</summary>
+    /// <summary>Sólo las necesita una empresa que cobra IVA en un país con tasas por defecto.</summary>
     public static bool Applies(bool chargesVat, string country) =>
-        chargesVat && country == Company.ColombiaCountryCode;
+        chargesVat && TaxCountries.Find(country)?.VatDefaults is not null;
 
     /// <summary>
     /// Corre después de guardar la empresa. Un fallo se loguea y no sube: la empresa es lo que el usuario pidió, y las tasas
@@ -21,22 +21,23 @@ internal static partial class CompanyDefaultTaxRateSeeding
         ICompanyDefaultTaxRates defaultTaxRates,
         ILogger logger,
         Guid tenantId,
+        string country,
         Guid actorId,
         CancellationToken cancellationToken)
     {
         try
         {
-            await defaultTaxRates.EnsureColombianVatAsync(tenantId, actorId, cancellationToken);
+            await defaultTaxRates.EnsureDefaultVatAsync(tenantId, country, actorId, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             // Sólo el tipo: el mensaje de una excepción de base puede traer valores de la fila.
-            LogSeedFailed(logger, tenantId, exception.GetType().FullName ?? exception.GetType().Name);
+            LogSeedFailed(logger, country, tenantId, exception.GetType().FullName ?? exception.GetType().Name);
         }
     }
 
     [LoggerMessage(
         Level = LogLevel.Warning,
-        Message = "The default Colombian VAT rates of tenant {TenantId} could not be seeded ({ExceptionType}); the company was saved.")]
-    private static partial void LogSeedFailed(ILogger logger, Guid tenantId, string exceptionType);
+        Message = "The default VAT rates of country {Country} for tenant {TenantId} could not be seeded ({ExceptionType}); the company was saved.")]
+    private static partial void LogSeedFailed(ILogger logger, string country, Guid tenantId, string exceptionType);
 }
