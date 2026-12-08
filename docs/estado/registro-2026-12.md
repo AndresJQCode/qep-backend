@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-08 — Mergeado a `develop`, sin push: **el alta de tenant y de workspace ya no exige `slug` y guarda el nombre del owner (`ownerName`)**
+  (rama `feature/registro-slug-opcional`, tarjeta `3IVIwqGp`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **el catálogo de roles ya no ofrece permisos de capacidades apagadas** (y un rol que sólo tenga esos permisos no se puede asignar)
   (rama `feature/catalogo-roles-modulos`, tarjeta `bjYqBWyZ`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **aviso al arrancar sin `Terms:CurrentVersion`, y el token `#{…}#` del pipeline cuenta como sin versión** (antes se aceptaba como versión)

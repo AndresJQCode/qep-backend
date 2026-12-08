@@ -629,6 +629,8 @@ ningún pod ni frontend viejo en producción. Nunca en la misma release que las 
   (tarjeta `mWTnie2K`).
 - Un registro de tenant que falla después de aprovisionar deja el usuario en `identity.users` sin membresía
   (`RegistrationEndpoints.cs:89-104`).
+- Un owner de Google ya vinculado que vuelve a llamar `register-tenant` (doble envío o segundo tenant) recibe `500`:
+  `OwnerProvisioningService` reinserta el vínculo y choca con `IX_provider_links_provider_subject`. Sin tarjeta todavía.
 - Datos del distribuidor al aceptar: la marca `acceptance_started_at` no se borra (un fallo posterior bloquea el documento
   hasta borrar y reinvitar), borrar y reinvitar con otro documento puede duplicar, y los vínculos a medias anteriores a
   `AddDistributorAcceptanceStartedAt` no se detectan hasta reintentarse.
