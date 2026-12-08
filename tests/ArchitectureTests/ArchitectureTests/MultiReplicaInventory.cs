@@ -227,6 +227,8 @@ public static class MultiReplicaInventory
             "Bootstrapper/ApiKeys/ExternalApiCallLogWriter.cs:26 — drena el canal en memoria de su propio pod"),
         new("Modules.Tenancy.Infrastructure.OperatorTenantStartupWarning", WorkerClassification.PerPod,
             "Modules/Tenancy/Modules.Tenancy.Infrastructure/OperatorTenantStartupWarning.cs:29-37 — sólo advierte en el log al arrancar"),
+        new("Modules.Identity.Infrastructure.TermsVersionStartupWarning", WorkerClassification.PerPod,
+            "Modules/Identity/Modules.Identity.Infrastructure/TermsVersionStartupWarning.cs:32-49 — sólo advierte en el log al arrancar"),
         new("Bootstrapper.Valkey.ValkeyConnection", WorkerClassification.PerPod,
             "Bootstrapper/Valkey/ValkeyConnection.cs:19-35 — el multiplexer de Valkey de cada pod"),
         new("Bootstrapper.Valkey.Presence.PresenceHeartbeatWorker", WorkerClassification.PerPod,

@@ -32,8 +32,9 @@ public static class IdentityInfrastructureExtensions
         services.AddScoped<IEmailChallenges, EmailChallengeService>();
         // Spec 2026-11-19: términos aceptados por usuario. Sin ValidateOnStart a propósito: Terms:CurrentVersion es
         // decisión pendiente del owner y una clave requerida rompería todos los hosts de prueba. Sin valor, el servicio
-        // falla cerrado al usarse (identity.terms.unavailable).
+        // falla cerrado al usarse (identity.terms.unavailable) y TermsVersionStartupWarning lo advierte al arrancar.
         services.AddOptions<TermsOptions>().Bind(configuration.GetSection(TermsOptions.SectionName));
+        services.AddHostedService<TermsVersionStartupWarning>();
         services.AddScoped(provider => provider.GetRequiredService<IOptionsSnapshot<TermsOptions>>().Value);
         services.AddScoped<ITermsAcceptanceRepository, TermsAcceptanceRepository>();
         services.AddScoped<ITermsAcceptances, TermsAcceptanceService>();
