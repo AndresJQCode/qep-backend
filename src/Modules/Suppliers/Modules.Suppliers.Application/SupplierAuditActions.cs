@@ -15,4 +15,7 @@ public static class SupplierAuditActions
 
     /// <summary>Spec 2026-11-17 (mayorista), D-24: el proveedor quedó vinculado a un mayorista al aceptar su invitación.</summary>
     public const string Linked = "suppliers.supplier.linked";
+
+    /// <summary>Spec 2026-12-07: el mayorista eliminó la relación y el proveedor quedó sin vínculo.</summary>
+    public const string Unlinked = "suppliers.supplier.unlinked";
 }
