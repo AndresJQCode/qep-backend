@@ -117,6 +117,8 @@ public sealed class ExportSuppliersHandlerTests
 
         public void Add(Supplier supplier) => throw new NotSupportedException();
 
+        public void Remove(Supplier supplier) => throw new NotSupportedException();
+
         public Task<Supplier?> FindByLinkedTenantAsync(Guid tenantId, Guid linkedTenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
@@ -215,5 +217,11 @@ public sealed class ExportSuppliersHandlerTests
         }
 
         public void DiscardPendingChanges() => throw new NotSupportedException();
+
+        public Task<ISuppliersTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task LockSupplierReferencesAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

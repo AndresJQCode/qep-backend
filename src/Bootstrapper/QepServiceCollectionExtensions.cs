@@ -424,6 +424,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<DeactivateSupplierCommand, SupplierResponse>,
             DeactivateSupplierHandler>();
+        services.AddScoped<ICommandHandler<DeleteSupplierCommand, bool>, DeleteSupplierHandler>();
         services.AddScoped<
             ICommandHandler<ExportSuppliersCommand, ExportSuppliersResult>,
             ExportSuppliersHandler>();
@@ -3220,6 +3221,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Purchases.Application.IPurchasesProductImages, PurchasesProductImages>();
         // Y la adenda del contrato: el estado de la relación con el mayorista en la lista y el detalle de proveedores.
         services.AddScoped<ISupplierRelationshipLookup, SuppliersWholesaleRelationshipLookup>();
+        // Spec 2026-12-08: si el proveedor tiene órdenes de compra, para eliminarlo y para el canDelete de su detalle.
+        services.AddScoped<ISupplierPurchaseOrders, SupplierPurchaseOrders>();
 
         // Wholesale, spec 2026-11-17: Catalog, Companies, Tenancy, Suppliers y Customers entran por puertos del módulo.
         services.AddScoped<Modules.Wholesale.Application.IWholesaleCatalogReader, WholesaleCatalogReader>();

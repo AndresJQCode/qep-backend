@@ -12,6 +12,9 @@ public interface ISupplierRepository
 
     void Add(Supplier supplier);
 
+    /// <summary>Spec 2026-12-08: borra la fila; las cuentas bancarias y los contactos se van con ella (FK en cascada).</summary>
+    void Remove(Supplier supplier);
+
     /// <summary>Spec 2026-11-17 (mayorista): el proveedor de este tenant vinculado a <paramref name="linkedTenantId"/>, con
     /// tracking (puede escribirse a continuación).</summary>
     Task<Supplier?> FindByLinkedTenantAsync(Guid tenantId, Guid linkedTenantId, CancellationToken cancellationToken);

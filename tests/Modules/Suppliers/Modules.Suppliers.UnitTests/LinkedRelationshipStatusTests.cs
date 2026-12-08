@@ -116,6 +116,8 @@ public sealed class LinkedRelationshipStatusTests
 
         public void Add(Supplier supplier) => throw new NotSupportedException();
 
+        public void Remove(Supplier supplier) => throw new NotSupportedException();
+
         public Task<Supplier?> FindByLinkedTenantAsync(Guid tenantId, Guid linkedTenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

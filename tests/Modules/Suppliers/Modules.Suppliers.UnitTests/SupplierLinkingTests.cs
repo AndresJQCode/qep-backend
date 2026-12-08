@@ -220,6 +220,8 @@ public sealed class SupplierLinkingTests
 
         public void Add(Supplier supplier) => Added.Add(supplier);
 
+        public void Remove(Supplier supplier) => throw new NotSupportedException();
+
         public Task<Supplier?> GetAsync(Guid tenantId, SupplierId supplierId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
@@ -280,6 +282,12 @@ public sealed class SupplierLinkingTests
         }
 
         public void DiscardPendingChanges() => Discards++;
+
+        public Task<ISuppliersTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task LockSupplierReferencesAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class NoPhones : ISupplierPhoneNormalizer
