@@ -27,13 +27,31 @@ public interface ITermsAcceptances
 
 /// <summary>
 /// Sección <c>Terms</c>. Sin validador de arranque a propósito: una clave requerida rompería todos los hosts de prueba. Sin
-/// valor, el servicio falla cerrado en el momento de usarlo.
+/// valor, el servicio falla cerrado en el momento de usarlo y el arranque lo advierte (<c>TermsVersionStartupWarning</c>).
+/// El token <c>#{…}#</c> sin resolver del pipeline cuenta como sin valor (<see cref="ResolvedCurrentVersion"/>).
 /// </summary>
 public sealed class TermsOptions
 {
     public const string SectionName = "Terms";
 
     public string? CurrentVersion { get; init; }
+
+    /// <summary>La versión vigente recortada, o null si no hay: ausente, en blanco, o el token <c>#{…}#</c> que deja el
+    /// pipeline cuando la variable no está en el grupo. Método y no propiedad, como <c>MetaAppOptions</c>.</summary>
+    public string? ResolvedCurrentVersion()
+    {
+        var value = CurrentVersion?.Trim();
+        return string.IsNullOrEmpty(value) || IsUnresolvedPipelineToken(value) ? null : value;
+    }
+
+    /// <summary>Lo que el pipeline deja cuando una variable no existe: <c>#{NOMBRE}#</c> literal.</summary>
+    public static bool IsUnresolvedPipelineToken(string? value)
+    {
+        var trimmed = value?.Trim();
+        return trimmed is not null
+            && trimmed.StartsWith("#{", StringComparison.Ordinal)
+            && trimmed.EndsWith("}#", StringComparison.Ordinal);
+    }
 }
 
 public interface ITermsAcceptanceRepository
