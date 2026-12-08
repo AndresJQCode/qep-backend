@@ -327,6 +327,33 @@ public sealed class ShippingResolverTests
     }
 
     [Fact]
+    public async Task TheCurrentFreightRateIsTheTenantPercentage()
+    {
+        var (resolver, _) = Resolver(rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, true));
+
+        var percentage = await resolver.CurrentFreightTaxPercentageAsync(TenantId, TestContext.Current.CancellationToken);
+
+        Assert.Equal(19, percentage);
+    }
+
+    [Fact]
+    public async Task TheCurrentFreightRateIsNullWithoutAConfiguredRate()
+    {
+        var (resolver, _) = Resolver(
+            rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, true), configureRate: false);
+
+        Assert.Null(await resolver.CurrentFreightTaxPercentageAsync(TenantId, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task TheCurrentFreightRateIsNullWhenTheRateIsInactive()
+    {
+        var (resolver, _) = Resolver(rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, false));
+
+        Assert.Null(await resolver.CurrentFreightTaxPercentageAsync(TenantId, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task ChargedWithoutTaxRateIsRejected()
     {
         var (resolver, _) = Resolver();
