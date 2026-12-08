@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
 using Npgsql;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
@@ -298,6 +301,34 @@ public sealed class RegistrationApiTests
         Assert.Equal("0", await CountUsersAsync(database.GetConnectionString(), email));
     }
 
+    // Spec 2026-12-08: dos altas a la vez reciben la misma sugerencia; la que pierde el índice pide otra.
+    [Fact]
+    public async Task TwoRegistrationsRacingForTheSameGeneratedSlugBothSucceed()
+    {
+        var race = new SlugRace();
+        await using var database = await StartDatabaseAsync();
+        // Host propio: reemplaza las sugerencias.
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        using var raced = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(race.Install));
+        using var firstOwner = CreateOwnerClient(raced, NewEmail());
+        using var secondOwner = CreateOwnerClient(raced, NewEmail());
+        var body = new { displayName = "Carrera Central" };
+
+        var responses = await Task.WhenAll(
+            firstOwner.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken),
+            secondOwner.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var slugs = await QueryRowAsync(
+            connection,
+            "SELECT string_agg(slug, ',' ORDER BY slug) FROM tenancy.tenants WHERE display_name = @name",
+            ("name", body.displayName));
+        Assert.Equal("carrera-central,carrera-central-2", slugs![0]);
+        Assert.True(race.Calls >= 3, $"Only {race.Calls} suggestions: nobody retried.");
+    }
+
     private static async Task<string> SlugOfAsync(NpgsqlConnection connection, Guid tenantId) =>
         (await QueryRowAsync(connection, "SELECT slug FROM tenancy.tenants WHERE id = @id", ("id", tenantId)))![0];
 
@@ -359,7 +390,7 @@ public sealed class RegistrationApiTests
         return values;
     }
 
-    private static HttpClient CreateOwnerClient(QepApiFactory factory, string email)
+    private static HttpClient CreateOwnerClient(WebApplicationFactory<Program> factory, string email)
     {
         var client = factory.CreateClient();
         // El owner entró con Google (email verificado simulado por el stub de desarrollo).
@@ -405,6 +436,33 @@ public sealed class RegistrationApiTests
             builder.UseSetting(
                 "Registration:PublicTenantSignupEnabled",
                 signupEnabled ? "true" : "false");
+        }
+    }
+}
+
+/// <summary>Las dos primeras sugerencias devuelven la misma, como dos altas que leen antes de que ninguna guarde.</summary>
+internal sealed class SlugRace
+{
+    private int _calls;
+    private string? _first;
+
+    public int Calls => Volatile.Read(ref _calls);
+
+    public void Install(IServiceCollection services)
+    {
+        var original = services.Last(descriptor => descriptor.ServiceType == typeof(ITenantSlugSuggestions));
+        services.Remove(original);
+        services.AddScoped<ITenantSlugSuggestions>(provider => new Stale(
+            (ITenantSlugSuggestions)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!), this));
+    }
+
+    private sealed class Stale(ITenantSlugSuggestions inner, SlugRace race) : ITenantSlugSuggestions
+    {
+        public async Task<string> SuggestAsync(string displayName, CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref race._calls);
+            var suggested = await inner.SuggestAsync(displayName, cancellationToken);
+            return call <= 2 ? Interlocked.CompareExchange(ref race._first, suggested, null) ?? suggested : suggested;
         }
     }
 }

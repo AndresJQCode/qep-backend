@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
@@ -215,7 +216,7 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         var problem = await empty.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
         Assert.Equal(
-            ["DisplayName", "Slug"],
+            ["DisplayName"],
             problem.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
 
         foreach (var (body, code) in new (object, string)[]
@@ -256,6 +257,85 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         Assert.Equal(2, await dbContext.Memberships.CountAsync(membership => membership.UserId == owner.UserId, Ct));
         Assert.Equal(2, (await AuditOfAsync(dbContext, created)).Count);
+    }
+
+    // Spec 2026-12-08: sin slug se genera del nombre, y el owner del workspace conserva el nombre que tiene en el origen.
+    [Fact]
+    public async Task AWorkspaceWithoutSlugGetsOneFromItsNameAndTheOwnerKeepsTheOriginName()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory, "Ana Origen");
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+
+        var response = await PostAsync(owner.Client, owner.TenantId, new { displayName = "Bodega Norte" });
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var created = (await response.Content.ReadFromJsonAsync<WorkspacePayload>(Ct))!;
+        Assert.Equal("bodega-norte", await SlugOfAsync(factory, created.TenantId));
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Equal(
+            "Ana Origen",
+            await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+                .SqlQuery<string>($"""
+                    SELECT display_name AS "Value" FROM tenancy.memberships
+                    WHERE tenant_id = {created.TenantId} AND user_id = {owner.UserId}
+                    """)
+                .SingleAsync(Ct));
+    }
+
+    // Sin slug, el doble clic se reconoce por la persona y el nombre.
+    [Fact]
+    public async Task TwoEqualRequestsWithoutSlugAtOnceCreateOneWorkspace()
+    {
+        var factory = Factory();
+        var owner = await RegisterAsync(factory);
+        await SetSwitchAsync(factory, owner.TenantId, allowed: true);
+        var body = new { displayName = "Tienda Doble" };
+
+        var responses = await Task.WhenAll(
+            PostAsync(owner.Client, owner.TenantId, body), PostAsync(owner.Client, owner.TenantId, body));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        var ids = new List<Guid>();
+        foreach (var response in responses)
+        {
+            ids.Add((await response.Content.ReadFromJsonAsync<WorkspacePayload>(Ct))!.TenantId);
+        }
+
+        var created = Assert.Single(ids.Distinct());
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Assert.Equal(2, await dbContext.Memberships.CountAsync(membership => membership.UserId == owner.UserId, Ct));
+        Assert.Equal(2, (await AuditOfAsync(dbContext, created)).Count);
+    }
+
+    // El reintento corre dentro de la transacción del candado: el guardado que pierde el slug vuelve a su savepoint.
+    [Fact]
+    public async Task TwoPeopleRacingForTheSameGeneratedSlugBothGetAWorkspace()
+    {
+        var race = new SlugRace();
+        await using var database = await StartDatabaseAsync();
+        // Host propio: reemplaza las sugerencias.
+        using var factory = new RealAuthFactory(database.GetConnectionString());
+        using var raced = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(race.Install));
+        var one = await RegisterAsync(raced);
+        var other = await RegisterAsync(raced);
+        await SetSwitchAsync(raced, one.TenantId, allowed: true);
+        await SetSwitchAsync(raced, other.TenantId, allowed: true);
+        var body = new { displayName = "Carrera Tienda" };
+
+        var responses = await Task.WhenAll(
+            PostAsync(one.Client, one.TenantId, body), PostAsync(other.Client, other.TenantId, body));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        await using var scope = raced.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        Assert.Equal(
+            ["carrera-tienda", "carrera-tienda-2"],
+            await dbContext.Database
+                .SqlQuery<string>($"SELECT slug AS \"Value\" FROM tenancy.tenants WHERE display_name = {body.displayName} ORDER BY slug")
+                .ToListAsync(Ct));
+        Assert.True(race.Calls >= 3, $"Only {race.Calls} suggestions: nobody retried.");
     }
 
     // El candado es por persona: contra otra decide IX_tenants_slug, y quien pierde no deja nada.
