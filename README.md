@@ -941,9 +941,14 @@ lista     = R(precio de lista)
 unitario  = R(lista × (1 − descuento/100))
 línea     = Round2(cantidad × unitario)               // lo que se cobra, IVA adentro
 descuento = Round2(cantidad × lista) − línea          // con IVA: lo guarda el POS
-IVA       = Round2(línea × tasa / (100 + tasa))       // sólo COP discrimina IVA
+IVA       = Round2(línea × tasa / (100 + tasa))       // sólo si el documento discrimina IVA
 base      = línea − IVA
 ```
+
+El IVA se discrimina sólo cuando la moneda del documento es la del país de la empresa que factura (spec 2026-12-07):
+`COP` para una empresa de Colombia, `EUR` para una de España. Sin empresa, con una cuenta guardada sin país o con una
+empresa de un país sin definición, vale la regla de Colombia (sólo `COP`). En cualquier otra combinación la tasa
+queda en 0 y el precio se cobra completo.
 
 `R` es la regla de la moneda: `(decimales, modo)`. El modo es `Nearest` (al más cercano, la mitad se
 aleja de cero), `Up` (hacia arriba) o `Down` (hacia abajo). Los decimales van de `0` a los del
@@ -2478,8 +2483,9 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   `OnDelivery` (lo paga el cliente a la transportadora: el valor es informativo y **no suma**) o `Free`
   (valor 0). `null` es «sin envío registrado».
 - `freightAmount` es el valor **con IVA incluido**. El backend lo desglosa con el mismo redondeo de una
-  línea: $ 15.000 al 19 % da `freightSubtotal` 12.605,04 y `freightTaxAmount` 2.394,96. Fuera de COP el IVA
-  no se discrimina y la tasa queda en 0.
+  línea: $ 15.000 al 19 % da `freightSubtotal` 12.605,04 y `freightTaxAmount` 2.394,96. Si la moneda del
+  documento no es la del país de la empresa que factura, el IVA no se discrimina y la tasa queda en 0. En COP
+  el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
 - La tasa del IVA del envío se toma de la configuración del tenant al fijar el valor y se guarda como foto
@@ -2534,10 +2540,11 @@ los cinco con columna propia, como número; vacía si el pedido no tiene comprob
 Después (2026-09-26) va `Tasa IVA` (`tax_rate`): la tasa de IVA de cada línea como fracción y
 como número —19 % sale `0.19`, 0 % sale `0`—, tomada de la foto que la línea guardó del producto
 al agregarse (`OrderItem.TaxPercentage`), no de la tarifa de hoy. `IVA` (`tax`) sigue siendo el
-monto. En un pedido en **USD** las dos salen en `0` (hotfix 2026-10-14): en dólares el IVA no se
-discrimina —el precio se cobra completo, como si lo trajera adentro— y `Valor Unit sin IVA` es el
-precio tal cual. Por lo mismo, en USD tampoco se resta la retención en la fuente aunque el cliente
-la practique: `Retención` sale en `0` y el neto es igual al total.
+monto. En un pedido cuya moneda no es la del país de la empresa que factura (por ejemplo, **USD**)
+las dos salen en `0`: el IVA no se discrimina —el precio se cobra completo, como si lo trajera
+adentro— y `Valor Unit sin IVA` es el precio tal cual. Por lo mismo, ahí tampoco se resta la
+retención en la fuente aunque el cliente la practique: `Retención` sale en `0` y el neto es igual al
+total.
 
 Después (2026-09-26) va `NIT Empresa` (`company_tax_id`): el NIT de la empresa por la que se
 factura el pedido, la misma que nombra `EMPRESA`, tal como está hoy en Companies. Con la misma

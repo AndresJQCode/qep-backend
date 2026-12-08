@@ -60,11 +60,37 @@ public sealed class ShippingResolverTests
         string currency = "COP",
         bool chargesVat = true,
         PaymentMode currentPayment = PaymentMode.Prepaid,
-        string? paymentMode = null) =>
+        string? paymentMode = null,
+        string? billingCountry = null) =>
         resolver.ResolveAsync(
             TenantId, request, current ?? ShippingDetails.None,
             PaymentModeChoice.Resolve(paymentMode, currentPayment, isStorePickup), currentPayment,
-            isStorePickup, currency, chargesVat, Prefix, TestContext.Current.CancellationToken);
+            isStorePickup, currency, billingCountry, chargesVat, Prefix, TestContext.Current.CancellationToken);
+
+    // Spec 2026-12-07: la tasa del envío se lee cuando la moneda es la del país de la empresa facturadora.
+    [Fact]
+    public async Task ChargedInEurosOfASpanishCompanyReadsTheTenantRate()
+    {
+        var (resolver, _) = Resolver(rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 21", 21, true));
+
+        var resolved = await ResolveAsync(
+            resolver, new ShippingRequest(null, "Charged", 60.50m), currency: "EUR", billingCountry: "ES");
+
+        Assert.NotNull(resolved);
+        Assert.Equal(21, resolved.FreightTaxPercentage);
+    }
+
+    [Fact]
+    public async Task ChargedInEurosOfAColombianCompanyNeedsNoTaxRate()
+    {
+        var (resolver, _) = Resolver(taxRateMustNotBeRead: true);
+
+        var resolved = await ResolveAsync(
+            resolver, new ShippingRequest(null, "Charged", 60.50m), currency: "EUR", billingCountry: "CO");
+
+        Assert.NotNull(resolved);
+        Assert.Equal(0, resolved.FreightTaxPercentage);
+    }
 
     // Spec 2026-11-17 §5.2: una empresa sin IVA va al 0 % sin leer la tasa del tenant (nunca freight_tax_rate_missing).
     [Fact]
@@ -388,7 +414,7 @@ public sealed class ShippingResolverTests
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
             resolver.ResolveAsync(
                 TenantId, new ShippingRequest(null, "Free", 0m), ShippingDetails.None, PaymentModeChoice.Keep,
-                PaymentMode.Prepaid, false, "COP", true, prefix, TestContext.Current.CancellationToken));
+                PaymentMode.Prepaid, false, "COP", null, true, prefix, TestContext.Current.CancellationToken));
 
         Assert.Equal($"{prefix}.freight_charge_mode_disabled", error.Code);
     }

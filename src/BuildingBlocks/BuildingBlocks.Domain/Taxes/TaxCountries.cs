@@ -31,8 +31,8 @@ public sealed record TaxVatDefaults(IReadOnlyList<TaxDefaultRate> Rates, decimal
 /// <summary>Un país con sus tipos de impuesto.</summary>
 /// <param name="Country">ISO 3166-1 alfa-2, el mismo formato que <c>Company.Country</c>.</param>
 /// <param name="TaxUnitName">"UVT", o null si el país no tiene unidad tributaria.</param>
-/// <param name="TaxCurrency">La moneda en la que el país discrimina impuestos. Generaliza
-/// <c>QuotationItem.ItemizesTaxIn</c> (QuotationItem.cs:305-307).</param>
+/// <param name="TaxCurrency">La moneda en la que el país discrimina impuestos: la usa
+/// <see cref="TaxCountries.ItemizesTaxIn"/>.</param>
 /// <param name="Types">Los tipos del país; el valor de <c>Type</c> es único dentro de la lista.</param>
 public sealed record TaxCountryDefinition(
     string Country,
@@ -90,6 +90,13 @@ public static class TaxCountries
     /// <summary>Busca el tipo dentro del país; el tipo se compara exacto (<c>Ordinal</c>).</summary>
     public static TaxTypeDefinition? FindType(string? country, string? type) =>
         Find(country)?.Types.FirstOrDefault(t => string.Equals(t.Type, type, StringComparison.Ordinal));
+
+    /// <summary>Si un documento en <paramref name="currency"/> de una empresa de <paramref name="billingCountry"/>
+    /// discrimina el IVA: sólo en la moneda en que su país lo discrimina (<see cref="TaxCountryDefinition.TaxCurrency"/>).
+    /// Sin país, o con un país fuera de la tabla, vale la regla de Colombia (sólo COP): un documento sin empresa, una cuenta
+    /// guardada sin país y una empresa de un país sin definición calculan igual que antes.</summary>
+    public static bool ItemizesTaxIn(string currency, string? billingCountry) =>
+        string.Equals(currency, (Find(billingCountry) ?? Colombia).TaxCurrency, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Los tipos municipales de un país (vacío si el país no está en la tabla).</summary>
     public static IReadOnlyList<TaxTypeDefinition> MunicipalTypes(string? country) =>

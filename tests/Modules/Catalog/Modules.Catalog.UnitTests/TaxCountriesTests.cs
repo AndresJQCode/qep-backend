@@ -85,6 +85,25 @@ public sealed class TaxCountriesTests
         Assert.Equal(defaults.Rates.Count, defaults.Rates.Select(rate => rate.Name).Distinct().Count());
     }
 
+    // Spec 2026-12-07 §2.1: el IVA se discrimina en la moneda del país de la empresa facturadora; sin país conocido vale
+    // la de Colombia.
+    [Theory]
+    [InlineData("COP", "CO", true)]
+    [InlineData("COP", null, true)]
+    [InlineData("COP", "US", true)]
+    [InlineData("COP", " co ", true)]
+    [InlineData("EUR", "ES", true)]
+    [InlineData("EUR", " es ", true)]
+    [InlineData("EUR", "CO", false)]
+    [InlineData("EUR", null, false)]
+    [InlineData("EUR", "PT", false)]
+    [InlineData("USD", "CO", false)]
+    [InlineData("USD", "ES", false)]
+    [InlineData("USD", null, false)]
+    [InlineData("COP", "ES", false)]
+    public void ItemizesTaxInTheCurrencyOfTheBillingCountry(string currency, string? country, bool expected) =>
+        Assert.Equal(expected, TaxCountries.ItemizesTaxIn(currency, country));
+
     [Fact]
     public void RetencionTypeIsTheWireValue() => Assert.Equal("Retencion", TaxCountries.RetencionType);
 

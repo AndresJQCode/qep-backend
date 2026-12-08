@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Taxes;
 using FluentValidation;
 using Modules.Quotations.Domain;
 
@@ -22,8 +23,8 @@ public sealed class ShippingResolver(
     /// El envío que hay que fijar, o <c>null</c> para no tocarlo. Reglas, en orden:
     /// recogida limpia todo; sin cuerpo no se toca (P4); la transportadora se lee sólo si cambió; la
     /// contraentrega se comprueba sólo si la transportadora es nueva o se prende ahora; el modo se compara con
-    /// los activos del tenant sólo si cambió; y la tasa se lee sólo si el envío cobrado en COP cambió de modo o
-    /// de valor.
+    /// los activos del tenant sólo si cambió; y la tasa se lee sólo si un envío cobrado cuyo IVA se discrimina
+    /// (<see cref="TaxCountries.ItemizesTaxIn"/>: la moneda es la del país de la empresa) cambió de modo o de valor.
     ///
     /// La contraentrega ya no viene en <paramref name="request"/> sino en <paramref name="payment"/>, el medio efectivo
     /// que eligió <see cref="PaymentModeChoice"/> (spec 2026-12-05), y <paramref name="currentPayment"/> es el que tiene
@@ -39,6 +40,7 @@ public sealed class ShippingResolver(
         PaymentMode currentPayment,
         bool isStorePickup,
         string currency,
+        string? billingCountry,
         bool chargesVat,
         string errorPrefix,
         CancellationToken cancellationToken)
@@ -119,7 +121,8 @@ public sealed class ShippingResolver(
         // Con valor 0 el dominio responde freight_amount_required, que es la causa real: leer la tasa antes
         // podría tapar ese error con uno de configuración. Una empresa que no cobra IVA (spec 2026-11-17 §5.2) va al 0 %
         // sin leer la tasa del tenant: nunca le sale freight_tax_rate_missing.
-        if (chargesVat && mode == FreightChargeMode.Charged && amount > 0 && ItemizesTax(currency))
+        if (chargesVat && mode == FreightChargeMode.Charged && amount > 0
+            && TaxCountries.ItemizesTaxIn(currency, billingCountry))
         {
             taxPercentage = mode == current.ChargeMode && amount == current.FreightAmount
                 // Un guardado que no tocó el envío conserva la foto de la tasa: cambiar la del tenant no
@@ -177,10 +180,6 @@ public sealed class ShippingResolver(
 
         return rate.Percentage;
     }
-
-    // Mismo criterio que FreightAmounts.For: sólo en COP el valor del envío lleva el IVA adentro.
-    private static bool ItemizesTax(string currency) =>
-        string.Equals(currency, "COP", StringComparison.OrdinalIgnoreCase);
 }
 
 /// <summary>
