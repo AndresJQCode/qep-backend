@@ -61,8 +61,82 @@ public sealed class PurchaseOrderLineImageApiTests(SharedPurchasesHost host) : I
         Assert.Equal($"{PublicBaseUrl}/public/{fileId}/variants/thumbnail.webp", thumbnailUrl.GetString());
     }
 
-    /// <summary>Sube una foto del tenant, la deja disponible y publicada y la pone de portada del producto de la variante.</summary>
-    private async Task<Guid> AttachPublishedPhotoAsync(PurchasesTestTenant tenant, Guid variantId, bool withThumbnail)
+    // Un archivo que no está disponible ni publicado no rompe el detalle: la línea va sin foto.
+    [Fact]
+    public async Task APhotoThatIsNotAvailableComesAsNullAndTheDetailStillLoads()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        await AttachPublishedPhotoAsync(scenario.Tenant, scenario.VariantA, withThumbnail: true, publish: false);
+        var order = await CreateOrderAsync(
+            scenario.Manager, scenario.TenantId, OrderBody(scenario.SupplierId, (scenario.VariantA, 2m, 100m)));
+
+        using var document = JsonDocument.Parse(await scenario.Manager.GetStringAsync(OrderUrl(scenario.TenantId, order.Id), Ct));
+
+        AssertNoPhoto(Assert.Single(document.RootElement.GetProperty("lines").EnumerateArray()));
+    }
+
+    // La respuesta de una escritura es el mismo detalle: ya trae la foto, sin pedirlo de nuevo.
+    [Fact]
+    public async Task TheCreateResponseAlreadyCarriesTheLinePhoto()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var fileId = await AttachPublishedPhotoAsync(scenario.Tenant, scenario.VariantA, withThumbnail: true);
+
+        var response = await scenario.Manager.PostAsJsonAsync(
+            OrderUrl(scenario.TenantId), OrderBody(scenario.SupplierId, (scenario.VariantA, 2m, 100m)), Ct);
+
+        await LinkedPurchasesHarness.EnsureSuccessAsync(response);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var line = Assert.Single(document.RootElement.GetProperty("lines").EnumerateArray());
+        Assert.True(line.TryGetProperty("imageUrl", out var imageUrl), "lines[].imageUrl no viene en el detalle");
+        Assert.Equal($"{PublicBaseUrl}/public/{fileId}/original.png", imageUrl.GetString());
+        Assert.True(line.TryGetProperty("thumbnailUrl", out var thumbnailUrl), "lines[].thumbnailUrl no viene en el detalle");
+        Assert.Equal($"{PublicBaseUrl}/public/{fileId}/variants/thumbnail.webp", thumbnailUrl.GetString());
+    }
+
+    // El mayorista bloqueó al distribuidor: ya no puede ver su catálogo, tampoco las fotos.
+    [Fact]
+    public async Task ALinkedDraftLineHasNoPhotoOnceTheRelationshipIsBlocked()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        await AttachPublishedPhotoAsync(world.WholesalerTenant, world.VariantA, withThumbnail: true);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
+        await world.BlockRelationshipAsync();
+
+        using var document = JsonDocument.Parse(await world.Buyer.GetStringAsync(OrderUrl(world.BuyerTenant.TenantId, draft.Id), Ct));
+
+        AssertNoPhoto(Assert.Single(document.RootElement.GetProperty("lines").EnumerateArray()));
+    }
+
+    // La relación sigue activa pero el producto ya no es visible para el distribuidor.
+    [Fact]
+    public async Task ALinkedDraftLineHasNoPhotoOnceTheWholesalerDeactivatesTheProduct()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        await AttachPublishedPhotoAsync(world.WholesalerTenant, world.VariantA, withThumbnail: true);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
+        await world.DeactivateWholesalerProductAsync(world.VariantA);
+
+        using var document = JsonDocument.Parse(await world.Buyer.GetStringAsync(OrderUrl(world.BuyerTenant.TenantId, draft.Id), Ct));
+
+        AssertNoPhoto(Assert.Single(document.RootElement.GetProperty("lines").EnumerateArray()));
+    }
+
+    /// <summary>Los dos campos presentes y en <c>null</c>: un campo ausente no es lo mismo.</summary>
+    private static void AssertNoPhoto(JsonElement line)
+    {
+        Assert.True(line.TryGetProperty("imageUrl", out var imageUrl), "lines[].imageUrl no viene en el detalle");
+        Assert.Equal(JsonValueKind.Null, imageUrl.ValueKind);
+        Assert.True(line.TryGetProperty("thumbnailUrl", out var thumbnailUrl), "lines[].thumbnailUrl no viene en el detalle");
+        Assert.Equal(JsonValueKind.Null, thumbnailUrl.ValueKind);
+    }
+
+    /// <summary>
+    /// Sube una foto del tenant y la pone de portada del producto de la variante; con <paramref name="publish"/>, además la deja
+    /// disponible y publicada.
+    /// </summary>
+    private async Task<Guid> AttachPublishedPhotoAsync(
+        PurchasesTestTenant tenant, Guid variantId, bool withThumbnail, bool publish = true)
     {
         using var uploader = CreateClient(Factory, tenant.SubjectId, tenant.TenantId, StoragePermissions.FileUpload);
         var response = await uploader.PostAsJsonAsync(
@@ -72,14 +146,18 @@ public sealed class PurchaseOrderLineImageApiTests(SharedPurchasesHost host) : I
         await LinkedPurchasesHarness.EnsureSuccessAsync(response);
         var fileId = (await response.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("fileResourceId").GetGuid();
 
-        var key = $"public/{fileId}/original.png";
-        await ExecuteAsync(
-            Factory,
-            $"""
-            UPDATE storage.file_resources
-            SET status = 'Available', public_storage_key = {key}, published_at = now()
-            WHERE id = {fileId}
-            """);
+        if (publish)
+        {
+            var key = $"public/{fileId}/original.png";
+            await ExecuteAsync(
+                Factory,
+                $"""
+                UPDATE storage.file_resources
+                SET status = 'Available', public_storage_key = {key}, published_at = now()
+                WHERE id = {fileId}
+                """);
+        }
+
         if (withThumbnail)
         {
             var thumbnailKey = $"files/{fileId}/variants/thumbnail.webp";
