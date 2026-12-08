@@ -111,6 +111,7 @@ public interface IBuyerOrderGateway
 
 public sealed class BuyerOrderGateway(
     IOrderRepository orders,
+    IQuotationRepository quotations,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
     IQuotationLifecycleEventPublisher lifecycleEvents,
@@ -247,6 +248,9 @@ public sealed class BuyerOrderGateway(
             now));
         auditPublisher.PublishByIntegration(tenantId, "quotation.order.cancelled", order.Id.ToString(), "success", now);
         lifecycleEvents.PublishOrderCancelled(order, fromPlatform: false, now);
+        // Decisión del owner 2026-12-07: toda anulación arrastra la cotización de origen. El comprador no es miembro.
+        await OriginQuotationVoiding.ApplyAsync(
+            quotations, auditPublisher, tenantId, order, voidedBy: null, auditActorId: null, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
