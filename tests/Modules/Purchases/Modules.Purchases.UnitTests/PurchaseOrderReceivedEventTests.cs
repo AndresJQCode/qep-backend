@@ -42,7 +42,8 @@ public sealed class PurchaseOrderReceivedEventTests
         _unitOfWork,
         _audit,
         _events,
-        new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader()),
+        new PurchaseOrderComposer(
+            _context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), new FakeCatalogLookup(), new FakeWholesaleCatalog()),
         new FakeWholesaleOrderIntake(),
         new PurchaseOrderEmailDelivery(_email, new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
         new FakeReceivingModeReader(),
