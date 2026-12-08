@@ -86,9 +86,10 @@ public sealed class UpdateCompanyHandler(
             withholdingTaxRates, withholdingTaxRateIds, company.WithholdingTaxRateIds, command.Country!);
 
         var now = clock.UtcNow;
-        // Spec 2026-11-17 §5.3: la siembra corre sólo si la empresa *pasa* a ser colombiana con IVA (prendió el IVA o se
-        // mudó a CO), no en cada edición de una que ya lo era.
+        // Spec 2026-11-17 §5.3: la siembra corre sólo si la empresa *pasa* a necesitar las tasas de su país (prendió el IVA
+        // o se mudó a un país con tasas por defecto), no en cada edición de una que ya las necesitaba.
         var neededDefaultRatesBefore = CompanyDefaultTaxRateSeeding.Applies(company.ChargesVat, company.Country);
+        var countryBefore = company.Country;
 
         // Los tres opcionales se mandan siempre, incluidos los null: el PUT reemplaza el recurso
         // entero, asi que un campo ausente se limpia. La coleccion de cuentas sigue la misma
@@ -125,10 +126,11 @@ public sealed class UpdateCompanyHandler(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        if (!neededDefaultRatesBefore && CompanyDefaultTaxRateSeeding.Applies(company.ChargesVat, company.Country))
+        if (CompanyDefaultTaxRateSeeding.Applies(company.ChargesVat, company.Country)
+            && !(neededDefaultRatesBefore && countryBefore == company.Country))
         {
             await CompanyDefaultTaxRateSeeding.TryEnsureAsync(
-                defaultTaxRates, logger, command.TenantId, executionContext.SubjectId, cancellationToken);
+                defaultTaxRates, logger, command.TenantId, company.Country, executionContext.SubjectId, cancellationToken);
         }
 
         return company.ToDto(

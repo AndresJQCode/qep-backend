@@ -29,6 +29,7 @@ public sealed class CreateCompanyDefaultTaxRatesTests
 
         var call = Assert.Single(seeder.Calls);
         Assert.Equal(TenantId, call.TenantId);
+        Assert.Equal("CO", call.Country);
         Assert.Equal(SubjectId, call.ActorId);
     }
 
@@ -44,7 +45,29 @@ public sealed class CreateCompanyDefaultTaxRatesTests
     }
 
     [Fact]
-    public async Task AForeignCompanyDoesNotAskForThem()
+    public async Task ASpanishCompanyWithVatAsksForTheSpanishRates()
+    {
+        var seeder = new RecordingDefaultTaxRates();
+        var handler = CreateHandler(new InMemoryCompanyRepository(), seeder);
+
+        await handler.HandleAsync(SpanishCommand(chargesVat: true), TestContext.Current.CancellationToken);
+
+        Assert.Equal("ES", Assert.Single(seeder.Calls).Country);
+    }
+
+    [Fact]
+    public async Task ASpanishCompanyWithoutVatDoesNotAsk()
+    {
+        var seeder = new RecordingDefaultTaxRates();
+        var handler = CreateHandler(new InMemoryCompanyRepository(), seeder);
+
+        await handler.HandleAsync(SpanishCommand(chargesVat: false), TestContext.Current.CancellationToken);
+
+        Assert.Empty(seeder.Calls);
+    }
+
+    [Fact]
+    public async Task ACompanyOfACountryWithoutDefaultsDoesNotAskForThem()
     {
         var seeder = new RecordingDefaultTaxRates();
         var handler = CreateHandler(new InMemoryCompanyRepository(), seeder);
@@ -52,14 +75,46 @@ public sealed class CreateCompanyDefaultTaxRatesTests
         await handler.HandleAsync(
             CreateCommand(chargesVat: true) with
             {
-                Country = "ES",
-                DocumentType = "NIF",
+                Country = "PT",
+                DocumentType = "TAX_ID",
                 CityId = null,
-                CityName = "Madrid",
+                CityName = "Lisboa",
             },
             TestContext.Current.CancellationToken);
 
         Assert.Empty(seeder.Calls);
+    }
+
+    [Fact]
+    public async Task MovingAVatCompanyFromColombiaToSpainAsksForSpain()
+    {
+        var repository = new InMemoryCompanyRepository();
+        var stored = Stored("CO", "NIT", BogotaId, null);
+        repository.Add(stored);
+        var seeder = new RecordingDefaultTaxRates();
+
+        await UpdateHandler(repository, seeder).HandleAsync(
+            new UpdateCompanyCommand(
+                TenantId, stored.Id.Value, stored.Name, [], "B12345678", "ES", "NIF", null, "Madrid", null, null, null),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("ES", Assert.Single(seeder.Calls).Country);
+    }
+
+    [Fact]
+    public async Task MovingAVatCompanyFromSpainToColombiaAsksForColombia()
+    {
+        var repository = new InMemoryCompanyRepository();
+        var stored = Stored("ES", "NIF", null, "Madrid");
+        repository.Add(stored);
+        var seeder = new RecordingDefaultTaxRates();
+
+        await UpdateHandler(repository, seeder).HandleAsync(
+            new UpdateCompanyCommand(
+                TenantId, stored.Id.Value, stored.Name, [], "900.111.222-3", "CO", "NIT", BogotaId, null, null, null, null),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("CO", Assert.Single(seeder.Calls).Country);
     }
 
     [Fact]
@@ -114,7 +169,9 @@ public sealed class CreateCompanyDefaultTaxRatesTests
                 ChargesVat: true),
             TestContext.Current.CancellationToken);
 
-        Assert.Equal(TenantId, Assert.Single(seeder.Calls).TenantId);
+        var call = Assert.Single(seeder.Calls);
+        Assert.Equal(TenantId, call.TenantId);
+        Assert.Equal("CO", call.Country);
     }
 
     [Fact]
@@ -214,6 +271,29 @@ public sealed class CreateCompanyDefaultTaxRatesTests
             null,
             ChargesVat: chargesVat);
 
+    private static CreateCompanyCommand SpanishCommand(bool chargesVat) =>
+        CreateCommand(chargesVat) with
+        {
+            Country = "ES",
+            DocumentType = "NIF",
+            CityId = null,
+            CityName = "Madrid",
+        };
+
+    private static Company Stored(string country, string documentType, Guid? cityId, string? cityName) =>
+        Company.Create(
+            CompanyId.New(),
+            TenantId,
+            "Andes Logistica S.A.S.",
+            [],
+            "900.111.222-3",
+            country,
+            CompanyDocumentTypes.Parse(documentType),
+            cityId,
+            cityName,
+            new CompanyContactInfo(),
+            DateTimeOffset.UnixEpoch);
+
     private static CreateCompanyHandler CreateHandler(InMemoryCompanyRepository repository, ICompanyDefaultTaxRates seeder) =>
         new(
             repository,
@@ -242,13 +322,14 @@ public sealed class CreateCompanyDefaultTaxRatesTests
 
     private sealed class RecordingDefaultTaxRates : ICompanyDefaultTaxRates
     {
-        public List<(Guid TenantId, Guid? ActorId)> Calls { get; } = [];
+        public List<(Guid TenantId, string Country, Guid? ActorId)> Calls { get; } = [];
 
         public Exception? Failure { get; init; }
 
-        public Task EnsureColombianVatAsync(Guid tenantId, Guid? actorId, CancellationToken cancellationToken)
+        public Task EnsureDefaultVatAsync(
+            Guid tenantId, string country, Guid? actorId, CancellationToken cancellationToken)
         {
-            Calls.Add((tenantId, actorId));
+            Calls.Add((tenantId, country, actorId));
             return Failure is null ? Task.CompletedTask : Task.FromException(Failure);
         }
     }

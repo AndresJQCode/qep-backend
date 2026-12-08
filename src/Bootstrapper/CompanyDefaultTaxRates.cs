@@ -46,7 +46,8 @@ internal sealed class CompanyDefaultTaxRates(
         ("Exento", 0m),
     ];
 
-    public async Task EnsureColombianVatAsync(Guid tenantId, Guid? actorId, CancellationToken cancellationToken)
+    public async Task EnsureDefaultVatAsync(
+        Guid tenantId, string country, Guid? actorId, CancellationToken cancellationToken)
     {
         await using var transaction = await catalog.Database.BeginTransactionAsync(cancellationToken);
         await catalog.Database.ExecuteSqlAsync(
