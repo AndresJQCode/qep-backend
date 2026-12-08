@@ -40,7 +40,10 @@ public sealed class PurchasesCatalogLookupTests
             Now);
         var variantId = product.Variants.Single().Id.Value;
         var lookup = new PurchasesCatalogLookup(
-            new FakeProductRepository(product), new FakeOptionDefinitionRepository(options), new FakeTaxRateRepository());
+            new FakeProductRepository(product),
+            new FakeOptionDefinitionRepository(options),
+            new FakeTaxRateRepository(),
+            new FakeProductImageLookup());
 
         var first = (await lookup.FindVariantsAsync(TenantId, [variantId], Ct))[variantId].Name;
         var second = (await lookup.FindVariantsAsync(TenantId, [variantId], Ct))[variantId].Name;
