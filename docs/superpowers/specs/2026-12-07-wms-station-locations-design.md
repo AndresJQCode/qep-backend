@@ -72,8 +72,8 @@ nace con una mesa nueva. Además, cuando ese código choca o no es válido, sabe
    bodega con la forma `MESA-01`, `MESA-02`…, desde 1, contando también los creados antes en el mismo `PUT`. La regla vive en el dominio
    (`Warehouse`).
 3. El validador del `PUT` rechaza `elements[i].newLocation.code` sólo si no es nulo y está en blanco o pasa de 32 caracteres.
-4. Existe `GET /warehouses/{warehouseId}/layout/station-locations` con `wms.document.read`; una bodega ajena o inexistente, o sin el
-   permiso, es 403 `authorization.denied`.
+4. Existe `GET /warehouses/{warehouseId}/layout/station-locations` con `wms.document.read`; una bodega ajena o inexistente es 403
+   `authorization.denied`; sin el permiso es 403 sin cuerpo (responde la política de la ruta, como las demás lecturas del plano).
 5. Responde `{ "items": [ { "locationId", "code", "elementId" } ] }`. `items` son las ubicaciones de la bodega que acepta la misma regla
    que usa el `PUT` para una `Station` (extraída y compartida), sin filtrar por estado, ordenadas por `code` ordinal y sin paginar.
 6. `elementId` es el id del elemento del plano **guardado** que ata la ubicación, con la regla de `LayoutBinProjector.ElementByLocation`
@@ -338,7 +338,7 @@ Antes de una corrida de integración: `Get-Process testhost, dotnet -ErrorAction
   - `StationLocationsIgnoreTheStatus` — un bin `Packing` puesto `Blocked` por `PUT …/locations/{id}` sigue en `items`.
   - `StationLocationsOfANewWarehouseAreEmpty` — una bodega recién creada (sólo las ubicaciones de la semilla) responde `{ "items": [] }`.
   - `StationLocationsOfAForeignWarehouseOrWithoutPermissionAreForbidden` — un `warehouseId` ajeno con el manager, y la bodega propia con un
-    miembro sin `wms.document.read`: 403 `authorization.denied` las dos.
+    miembro sin `wms.document.read`: 403 las dos (con `authorization.denied` la bodega ajena; sin cuerpo la falta de permiso).
   - `ADocumentReaderCanReadTheStationLocations` — un miembro con sólo `wms.document.read` recibe 200.
   Fallan con 404 (la ruta no existe).
 - GREEN: `ListStationLocations.cs` con
