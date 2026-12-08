@@ -77,6 +77,18 @@ public static class RegistrationEndpoints
             "true",
             StringComparison.OrdinalIgnoreCase);
 
+        var data = ToRegistrationData(
+            request.DisplayName,
+            request.Slug,
+            request.DefaultCulture,
+            request.TimeZone,
+            request.DateFormat,
+            request.Language,
+            ownerName: request.OwnerName);
+
+        // Antes de aprovisionar: no hay compensación, así que un cuerpo inválido no puede dejar un usuario sin membresía.
+        await tenantRegistration.EnsureRegistrableAsync(data, cancellationToken);
+
         // El servicio decide: un email vacío o sin verificar se rechaza con el mismo 403 de siempre.
         var provisioned = await ownerProvisioning.ProvisionOwnerAsync(
             Provider,
@@ -96,13 +108,7 @@ public static class RegistrationEndpoints
 
         var tenantId = await tenantRegistration.RegisterOwnerTenantAsync(
             ownerUserId,
-            ToRegistrationData(
-                request.DisplayName,
-                request.Slug,
-                request.DefaultCulture,
-                request.TimeZone,
-                request.DateFormat,
-                request.Language),
+            data,
             httpContext.TraceIdentifier,
             cancellationToken);
 
@@ -121,8 +127,9 @@ public static class RegistrationEndpoints
             new RegisterTenantResponse(tenantId, ownerUserId));
     }
 
-    // Public signup asks only for name and identifier; the rest is tenant configuration that lives
-    // in /settings. The optional fields stay for the integration harnesses that still post them.
+    // Public signup asks only for the organization name and the person's name; the identifier is
+    // generated and the rest is tenant configuration that lives in /settings. The optional fields
+    // stay for the integration harnesses that still post them.
     private const string DefaultCulture = "es-CO";
     private const string DefaultTimeZone = "America/Bogota";
     private const string DefaultDateFormat = "dd/MM/yyyy";
@@ -138,31 +145,37 @@ public static class RegistrationEndpoints
 
     internal static TenantRegistrationData ToRegistrationData(
         string displayName,
-        string slug,
+        string? slug,
         string? culture,
         string? timeZone,
         string? dateFormat,
-        string? language = null) =>
+        string? language = null,
+        string? ownerName = null) =>
         new(
             displayName,
-            slug,
+            // Ausente es vacío: el alta lo genera del nombre.
+            slug ?? string.Empty,
             string.IsNullOrWhiteSpace(culture) ? DefaultCulture : culture,
             string.IsNullOrWhiteSpace(timeZone) ? DefaultTimeZone : timeZone,
             string.IsNullOrWhiteSpace(dateFormat) ? DefaultDateFormat : dateFormat,
             // Vacío cuenta como ausente: el selector del registro puede mandar "" sin elegir. Va con
             // nombre: el parámetro posicional que sigue a DateFormat es Country.
-            Language: string.IsNullOrWhiteSpace(language) ? null : language);
+            Language: string.IsNullOrWhiteSpace(language) ? null : language,
+            OwnerName: ownerName);
 }
 
 public sealed record RegistrationPolicyResponse(bool PublicTenantSignupEnabled);
 
 public sealed record RegisterTenantRequest(
     string DisplayName,
-    string Slug,
+    // Spec 2026-12-08: ausente o vacío, se genera del nombre.
+    string? Slug = null,
     string? DefaultCulture = null,
     string? TimeZone = null,
     string? DateFormat = null,
     // Spec 2026-11-22 (i18n): es-419 | es-ES; ausente o vacío es es-419.
-    string? Language = null);
+    string? Language = null,
+    // El nombre de la persona dueña; queda en su membresía.
+    string? OwnerName = null);
 
 public sealed record RegisterTenantResponse(Guid TenantId, Guid OwnerUserId);

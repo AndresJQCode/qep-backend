@@ -227,6 +227,87 @@ public sealed class RegistrationApiTests
         Assert.Equal("0", count![0]);
     }
 
+    // Spec 2026-12-08: sin slug se genera del nombre, y el nombre de la persona queda en su membresía.
+    [Fact]
+    public async Task RegisterWithoutSlugGeneratesItFromTheNameAndStoresTheOwnerName()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        using var firstOwner = CreateOwnerClient(factory, NewEmail());
+        using var secondOwner = CreateOwnerClient(factory, NewEmail());
+
+        var first = await firstOwner.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new { displayName = "Ferretería Central", ownerName = " Ana Pérez " },
+            TestContext.Current.CancellationToken);
+        var second = await secondOwner.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new { displayName = "Ferretería Central", slug = "" },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        var firstTenant = await first.Content.ReadFromJsonAsync<RegisterPayload>(TestContext.Current.CancellationToken);
+        var secondTenant = await second.Content.ReadFromJsonAsync<RegisterPayload>(TestContext.Current.CancellationToken);
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("ferreteria-central", await SlugOfAsync(connection, firstTenant!.TenantId));
+        Assert.Equal("ferreteria-central-2", await SlugOfAsync(connection, secondTenant!.TenantId));
+        var owner = await QueryRowAsync(
+            connection,
+            "SELECT display_name FROM tenancy.memberships WHERE tenant_id = @tenantId AND user_id = @userId",
+            ("tenantId", firstTenant.TenantId),
+            ("userId", firstTenant.OwnerUserId));
+        Assert.Equal("Ana Pérez", owner![0]);
+    }
+
+    [Fact]
+    public async Task RegisterWithATooLongOwnerNameIs422AndCreatesNoUser()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        var email = NewEmail();
+        using var client = CreateOwnerClient(factory, email);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new { displayName = "Acme Organization", ownerName = new string('a', 151) },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
+        Assert.Equal("tenancy.membership.display_name_invalid", problem!.Code);
+        Assert.Equal("0", await CountUsersAsync(database.GetConnectionString(), email));
+    }
+
+    // D-1 del spec 2026-12-08: Google valida antes de aprovisionar, así que un slug tomado no deja un usuario sin membresía.
+    [Fact]
+    public async Task RegisterWithATakenWrittenSlugCreatesNoUser()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        var slug = NewSlug();
+        using var firstOwner = CreateOwnerClient(factory, NewEmail());
+        Assert.Equal(HttpStatusCode.Created, (await RegisterAsync(firstOwner, slug)).StatusCode);
+        var email = NewEmail();
+        using var secondOwner = CreateOwnerClient(factory, email);
+
+        var response = await RegisterAsync(secondOwner, slug);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("0", await CountUsersAsync(database.GetConnectionString(), email));
+    }
+
+    private static async Task<string> SlugOfAsync(NpgsqlConnection connection, Guid tenantId) =>
+        (await QueryRowAsync(connection, "SELECT slug FROM tenancy.tenants WHERE id = @id", ("id", tenantId)))![0];
+
+    private static async Task<string> CountUsersAsync(string connectionString, string email)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        return (await QueryRowAsync(connection, "SELECT count(*) FROM identity.users WHERE email = @email", ("email", email)))![0];
+    }
+
     private static string NewEmail() => $"owner-{Guid.NewGuid():N}@example.com";
 
     private static string NewSlug() => $"org-{Guid.NewGuid():N}"[..12];
