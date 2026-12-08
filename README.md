@@ -7745,14 +7745,16 @@ PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con
 .\scripts\test-feature.ps1 -DryRun         # muestra el plan sin compilar ni probar
 .\scripts\test-feature.ps1 -Base HEAD~3    # compara contra otra referencia
 .\scripts\test-feature.ps1 -NoBuild        # usa la compilación que ya existe
-.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop
+.\scripts\test-feature.ps1 -Engine Docker  # en Windows, la integración corre en Docker Desktop en vez de Kiri
 ```
 
-**Motor de contenedores.** Por defecto la integración usa el Docker activo (Docker Desktop). `-Engine Kiri`, en los dos
-scripts, la manda a [Kiri](https://github.com/libracoder/kiri): necesita Kiri abierto (`kiri doctor` en verde) y no cambia
-el `docker` de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la
-primera corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0,
-ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s).
+**Motor de contenedores.** Por defecto la integración usa [Kiri](https://github.com/libracoder/kiri) en Windows y el
+Docker activo (Docker Desktop) en el Mac (decisión del owner, 2026-12-08); `-Engine Docker` o `-Engine Kiri`, en los dos
+scripts, manda en los dos sistemas. Antes de probar, el script espera hasta 20 s a que el motor responda y, si no, falla
+con el aviso de ese motor: nunca cae a otro. Kiri necesita estar abierto (`kiri doctor` en verde) y no cambia el `docker`
+de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la primera
+corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0, ya con
+las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s).
 Para una corrida a mano, en Windows `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`, o con
 la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar. En el Mac Kiri expone un socket Unix y
 la variable es `DOCKER_HOST=unix://$HOME/.kiri/run/docker.sock` (verificado el 2026-12-04: Geography en verde); sin ella las pruebas van a
@@ -7788,7 +7790,8 @@ Para que la tarjeta se actualice, inicia sesión en Trello una vez en tu PC con
 el permiso en el navegador y guarda el token cifrado para tu usuario de Windows, sin pegar tokens. Los detalles, y la
 alternativa con `TRELLO_KEY` y `TRELLO_TOKEN` en el entorno, están en `docs/tablero-pruebas.md` del plugin. Sin sesión
 la suite corre igual y el avance queda sólo en `TestResults\`. La clave y el token nunca van en el repo. Necesita el
-equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso
+equipo encendido, el motor de contenedores abierto (Kiri en Windows, Docker Desktop en el Mac) y ningún `Api.exe` ni
+`testhost` vivo. Si algo de eso
 falta no hay reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas de los propios scripts se corren
 con `powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1` y `scripts\tests\SuiteProgress.Tests.ps1`.
 
@@ -7799,10 +7802,10 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 
 ```powershell
 .\scripts\run-all-tests.ps1                          # todo: unitarias primero, luego integración
-.\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita Docker)
+.\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita motor de contenedores)
 .\scripts\run-all-tests.ps1 -Filter Quotations       # sólo los proyectos cuya ruta contenga el texto
 .\scripts\run-all-tests.ps1 -Filter Quotations -NoBuild -MaxThreads 2
-.\scripts\run-all-tests.ps1 -Engine Kiri             # integración en Kiri (ver «Motor de contenedores»)
+.\scripts\run-all-tests.ps1 -Engine Docker           # en Windows, integración en Docker Desktop (ver «Motor de contenedores»)
 ```
 
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
@@ -7812,7 +7815,8 @@ con ese número; los demás, con 4. `-MaxThreads` pisa los dos casos: úsalo si 
 arrancan cada contenedor desde una imagen local, `qep-postgres-migrada:<hash>`, con las migraciones ya aplicadas: la primera
 prueba que la necesita la construye (lo que tarda un arranque con migraciones) y las demás arrancan en ~1 s en vez de migrar
 los 33 módulos. El hash sale de los assemblies de producción, así que un cambio de código da una imagen nueva; las de más de 3
-días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas:
+días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas (en
+Windows están en Kiri: agrega `--context kiri` a los dos `docker`):
 
 ```powershell
 docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach-Object { docker image rm $_ }
@@ -7820,8 +7824,9 @@ docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach
 
 Antes de correrlo:
 
-- **Docker Desktop debe estar corriendo** (`docker info` responde), o Kiri con `-Engine Kiri`. Sin daemon, todas las pruebas de integración
-  fallan por conexión y el resumen de `dotnet test` muestra miles de "errores" aunque el build esté limpio.
+- **El motor de contenedores del sistema debe responder:** Kiri en Windows, Docker Desktop en el Mac; `-Engine` cambia
+  cuál. Si no responde, el script falla antes de empezar. En una corrida a mano con `dotnet test` y sin motor, todas las
+  pruebas de integración fallan por conexión y el resumen muestra miles de "errores" aunque el build esté limpio.
 - No debe haber `Api.exe` ni `testhost` vivos; el script se detiene si los encuentra. El build host de C# Dev Kit
   (`dotnet.exe` de VS Code) no estorba.
 - `Modules.Ai.Eval` queda fuera: es la evaluación con IA real y se corre aparte (ver su sección).
