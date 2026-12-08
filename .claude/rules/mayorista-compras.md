@@ -30,7 +30,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   borrado y guarda el pedido después lo crea igual, porque Quotations no revalida la relación bajo el candado.
 - **Borrar un proveedor se serializa contra las órdenes de compra con `SupplierReferenceLock`** (spec 2026-12-08), porque
   `purchases.purchase_orders.supplier_id` no tiene FK entre esquemas. El `DELETE` cuenta las órdenes antes de la transacción y,
-  ya con el `Exclusive`, otra vez en sentencia aparte; `PurchasesUnitOfWork` toma el `Shared` por cada orden nueva o que cambia
+  ya con el `Exclusive`, otra vez en sentencia aparte; `PurchasesUnitOfWork` (con `ReferenceLock.SaveHoldingAsync`) toma el `Shared` por cada orden nueva o que cambia
   de proveedor y después comprueba que el proveedor siga (READ COMMITTED). Una ruta nueva que escriba `supplier_id` guarda por
   ese unit of work; una tabla nueva que guarde un id de proveedor entra en `SupplierPurchaseOrders`, o el borrado la deja
   huérfana. Un proveedor vinculado no se borra ni se desvincula para borrarlo (409 `suppliers.supplier.linked`).

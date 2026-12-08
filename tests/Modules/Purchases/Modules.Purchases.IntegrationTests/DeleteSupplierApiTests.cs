@@ -66,7 +66,7 @@ public sealed class DeleteSupplierApiTests(SharedPurchasesHost host) : IClassFix
         var database = scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database;
         // El borrado en vuelo: candado exclusivo y la fila ya borrada, sin confirmar.
         await using var deletion = await database.BeginTransactionAsync(Ct);
-        await database.ExecuteSqlAsync(SupplierReferenceLock.Exclusive(scenario.TenantId, scenario.SupplierId), Ct);
+        await database.ExecuteSqlAsync(SupplierReferenceLock.Protocol.Exclusive(scenario.TenantId, scenario.SupplierId), Ct);
         await database.ExecuteSqlAsync($"DELETE FROM suppliers.suppliers WHERE id = {scenario.SupplierId}", Ct);
 
         var post = scenario.Manager.PostAsJsonAsync(
@@ -92,7 +92,7 @@ public sealed class DeleteSupplierApiTests(SharedPurchasesHost host) : IClassFix
         var database = scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database;
         // La orden en vuelo: candado compartido y la referencia ya escrita, sin confirmar.
         await using var writing = await database.BeginTransactionAsync(Ct);
-        await database.ExecuteSqlAsync(SupplierReferenceLock.Shared(scenario.TenantId, scenario.SupplierId), Ct);
+        await database.ExecuteSqlAsync(SupplierReferenceLock.Protocol.Shared(scenario.TenantId, scenario.SupplierId), Ct);
         await database.ExecuteSqlAsync(
             $"UPDATE purchases.purchase_orders SET supplier_id = {scenario.SupplierId} WHERE id = {draft.Id}", Ct);
 
@@ -151,7 +151,7 @@ public sealed class DeleteSupplierApiTests(SharedPurchasesHost host) : IClassFix
     /// </summary>
     private async Task WaitUntilBlockedAsync(PurchasesScenario scenario, Guid supplierId, Task<HttpResponseMessage> request)
     {
-        var key = SupplierReferenceLock.KeyFor(scenario.TenantId, supplierId);
+        var key = SupplierReferenceLock.Protocol.KeyFor(scenario.TenantId, supplierId);
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         while (await ScalarAsync<int>(

@@ -65,8 +65,8 @@ Necesidad: <https://trello.com/c/KQ8sv9Sn>
 | `ISuppliersUnitOfWork.BeginTransactionAsync` + `ISuppliersTransaction`; `LockSupplierReferencesAsync(tenantId, supplierId, ct)` (Exclusive, exige transacción) | Application (puerto) / Infrastructure | copia de `IWholesaleUnitOfWork.BeginTransactionAsync` / `LockCustomerReferencesAsync` |
 | Puerto `ISupplierPurchaseOrders.AnyAsync(tenantId, supplierId, ct)` | Application / Suppliers | puerto cruzado implementado en Bootstrapper (`IWholesaleDistributorOrders`) |
 | `SupplierPurchaseOrders` (SQL crudo `EXISTS` sobre `purchases.purchase_orders` por la conexión del `SuppliersDbContext`) | Bootstrapper | lector cruzado sobre la conexión del llamador (`WholesaleDistributorOrders`, `PurchasesReceivingModeReader`) |
-| `SupplierReferenceLock` (`KeyFor`, `Exclusive`, `Shared`, `Exists`) | BuildingBlocks.Infrastructure | gemelo de `CustomerReferenceLock` (candado consultivo de transacción: el borrado `Exclusive`, quien escribe la referencia `Shared` y después `Exists`) |
-| `PurchasesUnitOfWork.SaveChangesAsync` toma `SupplierReferenceLock.Shared` + `Exists` por cada proveedor de una orden nueva o con `SupplierId` cambiado | Infrastructure / Purchases | escritor que sostiene la referencia hasta el commit (`QuotationsUnitOfWork.SaveHoldingCustomerReferencesAsync`, `LoansUnitOfWork`) |
+| `ReferenceLock` (clave, `Exclusive`, `Shared`, `Exists`, `HoldAsync`, `Collect`, `SaveHoldingAsync`) y `SupplierReferenceLock.Protocol` | BuildingBlocks.Infrastructure | el protocolo de clientes, generalizado: `CustomerReferenceLock`/`CustomerReferenceWrites` quedan como fachadas (el borrado `Exclusive`, quien escribe la referencia `Shared` y después `Exists`) |
+| `PurchasesUnitOfWork.SaveChangesAsync` toma el compartido + `Exists` por cada proveedor de una orden nueva o con `SupplierId` cambiado (`ReferenceLock.Collect` + `SaveHoldingAsync`) | Infrastructure / Purchases | escritor que sostiene la referencia hasta el commit (`QuotationsUnitOfWork`, `LoansUnitOfWork`) |
 | `SupplierResponse.CanDelete` | Application / Suppliers | campo decidido por el backend, con el motivo en el DTO (BFF) |
 | `SupplierMapping.ToResponseAsync` calcula `canDelete` (no consulta si está vinculado) | Application / Suppliers | ensamblado del detalle en un solo lugar |
 | `MapDelete("/{supplierId:guid}")` → 204 | Api / Suppliers | endpoints del módulo (`PurchaseOrderEndpoints.DeleteOrderAsync`, sin la lectura de `If-Match`) |
@@ -90,7 +90,7 @@ proveedor vinculado y con órdenes responde `linked`. `canDelete` sigue el mismo
 
 - **Una orden de compra creándose (o editándose hacia este proveedor) mientras se borra.** Sin FK entre esquemas nada lo
   frena hoy: la orden quedaría apuntando a un proveedor borrado («Sin nombre», imposible de enviar). Se cierra con el mismo
-  protocolo que `CustomerReferenceLock`: `PurchasesUnitOfWork` toma `SupplierReferenceLock.Shared(tenant, supplier)` **dentro**
+  protocolo que `CustomerReferenceLock`: `PurchasesUnitOfWork` toma `SupplierReferenceLock.Protocol.Shared(tenant, supplier)` **dentro**
   de la transacción del guardado y después, en sentencia aparte, `Exists`; el borrado toma `Exclusive` y después, en sentencia
   aparte, vuelve a contar órdenes. READ COMMITTED (el nivel por defecto). Resultado:
   - el borrado tomó el candado primero: la orden espera, al despertar no ve el proveedor y responde
@@ -100,7 +100,7 @@ proveedor vinculado y con órdenes responde `linked`. `canDelete` sigue el mismo
   cambia en el `ChangeTracker`, y esa orden ya está en la tabla). El envío, la confirmación, la recepción, los eventos del
   mayorista (`WholesaleOrderEventsProcessor`) no cambian el proveedor: no lo toman. `CreatePurchaseOrderHandler` ya abre
   transacción; `UpdatePurchaseOrderHandler` no, así que el unit of work abre una si no hay (como
-  `CustomerReferenceWrites.SaveHoldingAsync`).
+  `ReferenceLock.SaveHoldingAsync`).
 - **Sin ciclos de espera.** El borrado toma: candado consultivo del proveedor → fila de `suppliers.suppliers` (y en cascada sus
   cuentas y contactos). El alta toma: fila del contador de números → candado consultivo del proveedor → inserta en
   `purchases.*`. Nadie toma esos recursos en orden inverso.
@@ -138,8 +138,9 @@ No hay columna, índice ni FK nueva. Ningún `Up` borra ni pisa datos (no hay `U
 - **Contar órdenes con un puerto de Purchases (`IPurchaseOrderRepository`) en su propio contexto.** Descartado: la lectura va en
   la transacción del borrado, después del candado, como `WholesaleDistributorOrders`; y Suppliers no puede ver Purchases
   (`SuppliersLayerTests`).
-- **Generalizar `CustomerReferenceWrites` a cualquier referencia.** Descartado en esta rama: lo usan seis módulos y no lo pide
-  la tarjeta. Purchases tiene un solo tipo de referencia; basta un método privado en su unit of work.
+- **Un método privado en `PurchasesUnitOfWork` y un `SupplierReferenceLock` copiado de `CustomerReferenceLock`.** Fue la primera
+  versión de la rama; la revisión la rechazó (atajo: duplicar en vez de parametrizar). El protocolo vive en `ReferenceLock`, sin
+  cambiar claves ni SQL de clientes: durante un rollout las réplicas anteriores siguen excluyéndose.
 - **Meter la regla en el dominio (`Supplier.EnsureDeletable`).** Descartado: los dos rechazos son 409 por contrato y un
   `SuppliersDomainException` sale 422; el dato de órdenes es de otro módulo.
 - **Inactivar en vez de borrar (borrado lógico).** Descartado: el contrato pide 204 con las cuentas y contactos borrados.
@@ -152,7 +153,7 @@ No hay columna, índice ni FK nueva. Ningún `Up` borra ni pisa datos (no hay `U
 | `SupplierConflicts` | `src/Modules/Suppliers/Modules.Suppliers.Application/SupplierNotFound.cs` (forma) y `src/Modules/Wholesale/Modules.Wholesale.Application/WholesaleConflicts.cs` (409) |
 | `BeginTransactionAsync` / `ISuppliersTransaction` / `LockSupplierReferencesAsync` | `src/Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleUnitOfWork.cs` y `IWholesaleUnitOfWork`/`IWholesaleTransaction` en `src/Modules/Wholesale/Modules.Wholesale.Application/Ports.cs` |
 | `ISupplierPurchaseOrders` + `SupplierPurchaseOrders` | `src/Bootstrapper/WholesaleDistributorOrders.cs` e `IWholesaleDistributorOrders` (mismo `Ports.cs`) |
-| `SupplierReferenceLock` | `src/BuildingBlocks/BuildingBlocks.Infrastructure/CustomerReferenceLock.cs` |
+| `ReferenceLock` y `SupplierReferenceLock` | `src/BuildingBlocks/BuildingBlocks.Infrastructure/CustomerReferenceLock.cs` y `CustomerReferenceWrites.cs` (de donde salió el protocolo) |
 | Compartido + `Exists` en el guardado de Purchases | `src/BuildingBlocks/BuildingBlocks.Infrastructure/CustomerReferenceWrites.cs` (`HoldAsync`, `SaveHoldingAsync`) llamado desde `src/Modules/Loans/Modules.Loans.Infrastructure/Persistence/LoansUnitOfWork.cs` |
 | `ISupplierRepository.Remove` | `IPurchaseOrderRepository.Remove` (`src/Modules/Purchases/Modules.Purchases.Application/Ports.cs`) |
 | `MapDelete` 204 | `src/Modules/Purchases/Modules.Purchases.Api/PurchaseOrderEndpoints.cs` (`DeleteOrderAsync`, sin `PurchasesIfMatch`) |
@@ -171,7 +172,7 @@ No hay columna, índice ni FK nueva. Ningún `Up` borra ni pisa datos (no hay `U
   commits con `Session:`/`Co-Authored-By:`.
 - `CLAUDE.md` § Gotchas: editar `.cs` con la herramienta de edición, nunca con `Set-Content`; rutas absolutas del worktree.
 - `.claude/rules/customers.md`: protocolo de `CustomerReferenceLock` (Exclusive/Shared, «primero el candado y después leer», en
-  sentencias aparte, sólo en READ COMMITTED). `SupplierReferenceLock` lo repite tal cual.
+  sentencias aparte, sólo en READ COMMITTED). `SupplierReferenceLock` lo reutiliza (`ReferenceLock`).
 - `.claude/rules/mayorista-compras.md`: `Supplier.LinkedTenantId` lo escribe sólo `ISupplierLinking` (D-8); por eso un vinculado
   no se borra (409 `linked`) en vez de desvincularlo aquí.
 - `.claude/rules/sql-entre-modulos.md`: un adaptador que lee columnas de otro módulo por nombre se documenta ahí y lo amarra una
@@ -186,7 +187,10 @@ No hay columna, índice ni FK nueva. Ningún `Up` borra ni pisa datos (no hay `U
 
 Producción:
 
-- `src/BuildingBlocks/BuildingBlocks.Infrastructure/SupplierReferenceLock.cs` (nuevo) — clave `suppliers.supplier-reference:{tenant:N}:{supplier:N}`, `Exclusive`, `Shared`, `Exists` (`suppliers.suppliers`, columna `"Value"`), con la doc del protocolo.
+- `src/BuildingBlocks/BuildingBlocks.Infrastructure/ReferenceLock.cs` (nuevo) — el protocolo, parametrizado por nombre, prefijo de clave y consulta de existencia.
+- `src/BuildingBlocks/BuildingBlocks.Infrastructure/SupplierReferenceLock.cs` (nuevo) — la instancia del proveedor: clave `suppliers.supplier-reference:{tenant:N}:{supplier:N}`, `Exists` sobre `suppliers.suppliers`.
+- `src/BuildingBlocks/BuildingBlocks.Infrastructure/CustomerReferenceLock.cs`, `CustomerReferenceWrites.cs` — fachadas sobre `ReferenceLock`, misma API pública y mismo comportamiento.
+- `src/Modules/Purchases/Modules.Purchases.Application/Modules.Purchases.Application.csproj` — `InternalsVisibleTo` a Infrastructure, para reutilizar `PurchasesConflicts.SupplierNotFound`.
 - `src/Modules/Suppliers/Modules.Suppliers.Application/DeleteSupplier.cs` (nuevo) — comando y handler del flujo de § 2.
 - `src/Modules/Suppliers/Modules.Suppliers.Application/SupplierConflicts.cs` (nuevo) — `InUse()` y `Linked()`.
 - `src/Modules/Suppliers/Modules.Suppliers.Application/ISupplierPurchaseOrders.cs` (nuevo) — el puerto, con la doc «cualquier estado».
@@ -220,7 +224,7 @@ Documentación:
   ruta nueva que escriba `purchase_orders.supplier_id` lo toma en `PurchasesUnitOfWork`; una tabla nueva que guarde un id de
   proveedor entra en `SupplierPurchaseOrders`).
 - `.claude/rules/sql-entre-modulos.md` — `SupplierPurchaseOrders` lee `purchases.purchase_orders (tenant_id, supplier_id)` y
-  `SupplierReferenceLock.Exists` lee `suppliers.suppliers (tenant_id, id)` por nombre; los amarran `DeleteSupplierApiTests` y
+  `SupplierReferenceLock.Protocol.Exists` lee `suppliers.suppliers (tenant_id, id)` por nombre; los amarran `DeleteSupplierApiTests` y
   `SupplierDeleteApiTests`.
 - `docs/estado.md` **no** se toca en la rama.
 
@@ -267,7 +271,7 @@ Cierre del bloque A: `Modules.Suppliers.UnitTests` completo y `SuppliersLayerTes
 8. **GREEN de infraestructura** (compila contra los puertos del bloque A; lo prueban los pasos 9 a 11):
    `SupplierReferenceLock` en BuildingBlocks.Infrastructure; `SupplierRepository.Remove` (`dbContext.Suppliers.Remove`);
    `SuppliersUnitOfWork.BeginTransactionAsync` (copia de `WholesaleUnitOfWork`) y `LockSupplierReferencesAsync`
-   (`CurrentTransaction` obligatoria + `ExecuteSqlAsync(SupplierReferenceLock.Exclusive(...))`);
+   (`CurrentTransaction` obligatoria + `ExecuteSqlAsync(SupplierReferenceLock.Protocol.Exclusive(...))`);
    `src/Bootstrapper/SupplierPurchaseOrders.cs` con
    `SELECT EXISTS (SELECT 1 FROM purchases.purchase_orders WHERE tenant_id = {t} AND supplier_id = {s}) AS "Value"` sobre
    `SuppliersDbContext.Database.SqlQuery<bool>`; registro en `QepServiceCollectionExtensions`.
@@ -291,16 +295,16 @@ Cierre del bloque A: `Modules.Suppliers.UnitTests` completo y `SuppliersLayerTes
 13. **RED** `DeletingTheOnlyDraftFreesTheSupplier`: borrador → `DELETE` de la orden (con `If-Match`) → detalle `canDelete: true`
     → `DELETE` del proveedor → 204. (Criterios 1 y 3.)
 14. **RED** `AnOrderCreatedWhileTheDeleteHoldsTheLockSeesTheSupplierGone`: la prueba abre su conexión, `BEGIN`, toma
-    `SupplierReferenceLock.Exclusive` y borra el proveedor con SQL (simula el borrado en vuelo); lanza el `POST` de la orden sin
+    `SupplierReferenceLock.Protocol.Exclusive` y borra el proveedor con SQL (simula el borrado en vuelo); lanza el `POST` de la orden sin
     esperar; espera por `pg_locks` (consultivo, `objsubid = 1`, `NOT granted`, la clave del proveedor) a que el `POST` esté
     esperando; `COMMIT`; el `POST` responde 404 `suppliers.supplier.not_found` y `purchases.purchase_orders` no tiene filas de
     ese proveedor. Hoy es RED: el `POST` no espera nada y crea la orden (201). **GREEN**: `PurchasesUnitOfWork.SaveChangesAsync`
     recoge del `ChangeTracker` las `PurchaseOrder` `Added` o con `SupplierId` modificado (distintas, ordenadas por tenant y
-    proveedor), abre transacción si no hay (como `CustomerReferenceWrites.SaveHoldingAsync`, exigiendo READ COMMITTED) y por cada
-    una ejecuta `SupplierReferenceLock.Shared` y después, en sentencia aparte, `Exists`; si no existe lanza
+    proveedor), abre transacción si no hay (como `ReferenceLock.SaveHoldingAsync`, exigiendo READ COMMITTED) y por cada
+    una ejecuta `SupplierReferenceLock.Protocol.Shared` y después, en sentencia aparte, `Exists`; si no existe lanza
     `ResourceNotFoundException("suppliers.supplier.not_found", ...)` sin guardar.
 15. **RED** `ADeleteThatWaitsForAnOrderInFlightSeesItAndIs409`: con un borrador `X` de otro proveedor, la prueba abre su
-    conexión, `BEGIN`, toma `SupplierReferenceLock.Shared` del proveedor objetivo y hace `UPDATE purchases.purchase_orders SET
+    conexión, `BEGIN`, toma `SupplierReferenceLock.Protocol.Shared` del proveedor objetivo y hace `UPDATE purchases.purchase_orders SET
     supplier_id = <objetivo> WHERE id = X` (simula una orden en vuelo); lanza el `DELETE` del proveedor; espera por `pg_locks` a
     que esté esperando; `COMMIT`; el `DELETE` responde 409 `suppliers.supplier.in_use` y el proveedor sigue. Es la prueba del
     re-chequeo con el adaptador y el candado reales (pasa desde el bloque B; si se escribe antes del paso 8, su RED es el 405).
@@ -327,7 +331,7 @@ Cierre del bloque C: `DeleteSupplierApiTests` y `SupplierDeleteApiTests` filtrad
 - Armar el 409 a mano en el handler o el endpoint: sale de `SupplierConflicts` y lo mapea `ApiExceptionHandler`.
 - Calcular `canDelete` en el frontend o dejarlo fijo; o calcularlo con una regla distinta a la del `DELETE`.
 - Referenciar Purchases desde `Modules.Suppliers.*`, o tocar `ArchitectureTests` para que pase.
-- Copiar `CustomerReferenceWrites` entero a Purchases o a BuildingBlocks: basta el método privado del unit of work.
+- Copiar el protocolo de `ReferenceLock` en Purchases o en otra clase de BuildingBlocks: se declara la instancia y se reutiliza.
 - Esperas fijas (`Task.Delay`) en las pruebas de carrera: se espera por `pg_locks`.
 
 ## 8. Lo que queda al criterio del implementador

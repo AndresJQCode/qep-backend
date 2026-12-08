@@ -35,7 +35,7 @@ internal sealed class SuppliersUnitOfWork(SuppliersDbContext dbContext) : ISuppl
             throw new InvalidOperationException("Locking supplier references requires an open Suppliers transaction.");
         }
 
-        await dbContext.Database.ExecuteSqlAsync(SupplierReferenceLock.Exclusive(tenantId, supplierId), cancellationToken);
+        await dbContext.Database.ExecuteSqlAsync(SupplierReferenceLock.Protocol.Exclusive(tenantId, supplierId), cancellationToken);
     }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
