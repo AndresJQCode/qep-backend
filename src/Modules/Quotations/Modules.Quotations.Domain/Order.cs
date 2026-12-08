@@ -358,7 +358,7 @@ public sealed class Order
     /// <summary>Subtotal del envío, sin IVA. Cero salvo que el envío se cobre en el documento.</summary>
     public decimal FreightSubtotal { get; private set; }
 
-    /// <summary>IVA del envío. Cero con excedente de IVA o fuera de COP.</summary>
+    /// <summary>IVA del envío. Cero con excedente de IVA o si el documento no discrimina IVA (spec 2026-12-07).</summary>
     public decimal FreightTaxAmount { get; private set; }
 
     /// <summary>Lo facturado por los productos, sin el envío.</summary>

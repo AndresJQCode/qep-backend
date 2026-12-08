@@ -217,7 +217,7 @@ public sealed class Quotation
     /// <summary>Subtotal del envío, sin IVA. Cero salvo que el envío se cobre en el documento.</summary>
     public decimal FreightSubtotal { get; private set; }
 
-    /// <summary>IVA del envío. Cero con excedente de IVA o fuera de COP.</summary>
+    /// <summary>IVA del envío. Cero con excedente de IVA o si el documento no discrimina IVA (spec 2026-12-07).</summary>
     public decimal FreightTaxAmount { get; private set; }
 
     /// <summary>Lo facturado por los productos, sin el envío.</summary>
@@ -237,7 +237,7 @@ public sealed class Quotation
     /// <see cref="Domain.FreightChargeMode.Charged"/>.</summary>
     public decimal FreightAmount { get; private set; }
 
-    /// <summary>Foto de la tasa del envío al fijar el valor; 0 fuera de COP.</summary>
+    /// <summary>Foto de la tasa del envío al fijar el valor; 0 si el documento no discrimina IVA.</summary>
     public int FreightTaxPercentage { get; private set; }
 
     /// <summary>Si el pedido que salga de esta cotización se cobra contraentrega (spec §6). Es la columna
