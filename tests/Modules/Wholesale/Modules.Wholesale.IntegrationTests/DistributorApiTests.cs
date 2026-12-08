@@ -334,7 +334,7 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
         var active = (await manager.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
         // Una tupla con una lista compara la lista por referencia: cada parte se compara por separado.
         Assert.Equal("Active", active.Status);
-        Assert.Equal(["edit", "block"], active.AllowedActions);
+        Assert.Equal(["edit", "block", "delete"], active.AllowedActions);
 
         var blocked = await PostWithVersionAsync(manager, $"{url}/block", active.Version);
         var blockedDetail = (await blocked.Content.ReadFromJsonAsync<DistributorDetailDto>(Ct))!;
@@ -342,7 +342,7 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
         var unblockedDetail = (await unblocked.Content.ReadFromJsonAsync<DistributorDetailDto>(Ct))!;
 
         Assert.Equal("Blocked", blockedDetail.Status);
-        Assert.Equal(["edit", "unblock"], blockedDetail.AllowedActions);
+        Assert.Equal(["edit", "unblock", "delete"], blockedDetail.AllowedActions);
         Assert.Equal("Active", unblockedDetail.Status);
         var audits = await WholesaleApiHarness.RowsAsync<string>(
             Factory,
@@ -356,8 +356,9 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
             audits);
     }
 
+    // Borrar un aceptado (con y sin pedidos) lo cubre DeleteAcceptedDistributorApiTests, que sabe crear pedidos.
     [Fact]
-    public async Task DeleteOnlyWhileInvited()
+    public async Task DeleteAnInvitationDropsTheLink()
     {
         var tenant = await WholesaleApiHarness.NewTenantAsync(Factory);
         using var manager = WholesaleApiHarness.CreateManager(Factory, tenant);
@@ -375,23 +376,6 @@ public sealed class DistributorApiTests(SharedWholesaleHost host) : IClassFixtur
         Assert.Equal(HttpStatusCode.NoContent, deleted.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, link.StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, gone.StatusCode);
-
-        // Aceptado ya no se borra: 409.
-        var (wholesaler, active, activeToken) = await WholesaleApiHarness.InvitedAsync(Factory, "luis@otra.co", "800999888");
-        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, activeToken);
-        using (var session = WholesaleApiHarness.CreateSession(Factory, userId))
-        {
-            (await session.PostAsJsonAsync(
-                $"{WholesaleApiHarness.InvitationUrl(activeToken)}/accept", new { mode = "NewTenant" }, Ct)).EnsureSuccessStatusCode();
-        }
-
-        using var otherManager = WholesaleApiHarness.CreateManager(Factory, wholesaler);
-        var activeUrl = $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{active.Id}";
-        var current = (await otherManager.GetFromJsonAsync<DistributorDetailDto>(activeUrl, Ct))!;
-        var refused = await otherManager.SendAsync(
-            WholesaleApiHarness.WithIfMatch(new HttpRequestMessage(HttpMethod.Delete, activeUrl), current.Version), Ct);
-        Assert.Equal(HttpStatusCode.Conflict, refused.StatusCode);
-        Assert.Equal("wholesale.distributor.invalid_transition", await WholesaleApiHarness.CodeOfAsync(refused));
     }
 
     // Decisión del owner 2026-11-24: los datos de la invitación se editan mientras está invitado.

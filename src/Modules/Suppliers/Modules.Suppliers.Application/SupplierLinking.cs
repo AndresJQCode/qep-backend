@@ -22,6 +22,13 @@ public interface ISupplierLinking
         Guid actorUserId,
         SupplierWriteData data,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-07: quita el vínculo del proveedor de <paramref name="tenantId"/> que representa a
+    /// <paramref name="linkedTenantId"/>, sin borrarlo, y audita <c>suppliers.supplier.unlinked</c>. Sin proveedor vinculado no
+    /// escribe nada. Quien llama la mete en la transacción de la eliminación del distribuidor.
+    /// </summary>
+    Task UnlinkAsync(Guid tenantId, Guid linkedTenantId, Guid actorUserId, CancellationToken cancellationToken);
 }
 
 public sealed class SupplierLinking(
@@ -57,6 +64,20 @@ public sealed class SupplierLinking(
             unitOfWork.DiscardPendingChanges();
             return await AttemptAsync(tenantId, linkedTenantId, actorUserId, data, cancellationToken);
         }
+    }
+
+    public async Task UnlinkAsync(
+        Guid tenantId, Guid linkedTenantId, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        var supplier = await repository.FindByLinkedTenantAsync(tenantId, linkedTenantId, cancellationToken);
+        var now = clock.UtcNow;
+        if (supplier is null || !supplier.Unlink(now))
+        {
+            return;
+        }
+
+        auditPublisher.Publish(tenantId, actorUserId, SupplierAuditActions.Unlinked, supplier.Id.ToString(), "success", now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
     private async Task<Guid> AttemptAsync(

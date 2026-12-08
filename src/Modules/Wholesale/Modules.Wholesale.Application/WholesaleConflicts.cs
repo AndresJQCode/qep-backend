@@ -50,6 +50,11 @@ internal static class WholesaleConflicts
         }
     }
 
+    /// <summary>Spec 2026-12-07: sólo se elimina un aceptado que nunca hizo pedidos; la salida es bloquearlo.</summary>
+    public static ResourceConflictException HasOrders() =>
+        new(WholesaleErrorCodes.DistributorHasOrders,
+            "El distribuidor ya te hizo pedidos: no se puede eliminar. Puedes bloquearlo.");
+
     public static ResourceConflictException IdentificationTaken() =>
         new(WholesaleErrorCodes.DistributorIdentificationTaken, "Another distributor already has that identification number.");
 

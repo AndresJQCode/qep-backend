@@ -146,6 +146,29 @@ public interface IWholesaleUnitOfWork
     /// que traer la fila de la base y no la copia modificada en memoria, ni reenviar la auditoría que chocó.
     /// </summary>
     void DiscardPendingChanges();
+
+    /// <summary>Abre una transacción sobre la conexión del contexto del módulo. Sin confirmarla, se revierte al liberarla.</summary>
+    Task<IWholesaleTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma en exclusiva el candado de las referencias del cliente (el que cada pedido toma compartido al guardar): espera a los
+    /// pedidos en vuelo y no deja entrar otros hasta que termine la transacción. Exige una transacción abierta.
+    /// </summary>
+    Task LockCustomerReferencesAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
+}
+
+public interface IWholesaleTransaction : IAsyncDisposable
+{
+    Task CommitAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Spec 2026-12-07: si el distribuidor le hizo algún pedido al mayorista, de cualquier estado, anulados incluidos. Adaptador en
+/// Bootstrapper sobre <c>quotations.orders</c>, que corre en la conexión y la transacción del módulo.
+/// </summary>
+public interface IWholesaleDistributorOrders
+{
+    Task<bool> AnyAsync(Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -353,6 +376,13 @@ public interface IWholesaleSupplierLinker
         WholesaleCompanyRef company,
         Guid actorUserId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-07: deja sin vínculo, sin borrarlo, al proveedor que representa al mayorista en el tenant del distribuidor.
+    /// Corre dentro de la transacción abierta del módulo y confirma o se revierte con ella.
+    /// </summary>
+    Task UnlinkSupplierAsync(
+        Guid distributorTenantId, Guid wholesalerTenantId, Guid actorUserId, CancellationToken cancellationToken);
 }
 
 /// <summary>

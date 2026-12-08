@@ -43,7 +43,20 @@ internal sealed class DistributorWorld
 
     public FakeTenantNames TenantNames { get; } = new();
 
-    public FakeUnitOfWork UnitOfWork { get; } = new();
+    /// <summary>El orden de las llamadas del borrado: pedidos, transacción, candado, desvínculo y guardado.</summary>
+    public List<string> CallLog { get; } = [];
+
+    public FakeUnitOfWork UnitOfWork => _unitOfWork ??= new FakeUnitOfWork { Log = CallLog };
+
+    public FakeDistributorOrders Orders => _orders ??= new FakeDistributorOrders(CallLog);
+
+    public FakeSupplierLinker SupplierLinker => _supplierLinker ??= new FakeSupplierLinker { Log = CallLog };
+
+    private FakeUnitOfWork? _unitOfWork;
+
+    private FakeDistributorOrders? _orders;
+
+    private FakeSupplierLinker? _supplierLinker;
 
     public FakeAuditPublisher Audit { get; } = new();
 
@@ -68,7 +81,8 @@ internal sealed class DistributorWorld
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public DistributorComposer Composer() => new(Context, Clock, PriceLists, Members, Companies, Cities, TenantNames, WhatsApp);
+    public DistributorComposer Composer() =>
+        new(Context, Clock, PriceLists, Members, Companies, Cities, TenantNames, WhatsApp, Orders);
 
     public InviteDistributorHandler InviteHandler() => new(
         Context, Clock, PriceLists, Distributors, Members, Companies, Cities, Tenancy, Phones, WhatsApp, Memberships, UnitOfWork,
@@ -84,7 +98,8 @@ internal sealed class DistributorWorld
         new(Context, Clock, Distributors, WhatsApp, Memberships, UnitOfWork, Audit, Events, Composer(),
             Microsoft.Extensions.Logging.Abstractions.NullLogger<TransitionDistributorHandler>.Instance);
 
-    public DeleteDistributorHandler DeleteHandler() => new(Context, Clock, Distributors, UnitOfWork, Audit);
+    public DeleteDistributorHandler DeleteHandler() =>
+        new(Context, Clock, Distributors, Orders, SupplierLinker, UnitOfWork, Audit);
 
     public GetDistributorHandler GetHandler() => new(Context, Distributors, Composer());
 
