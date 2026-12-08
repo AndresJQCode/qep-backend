@@ -4740,6 +4740,9 @@ public static class QepServiceCollectionExtensions
         });
         // Spec 2026-10-09 §6.3: categoría "Messaging" y núcleo (RequiredModules vacío), para que el
         // enmascarado por módulos no las toque y el 403 con módulo apagado salga con su código.
+        // Spec 2026-12-08: de aquí a los del copiloto (Messaging, Pipeline, Automations y Ai) siguen de núcleo por el 403 con su
+        // código, y cada uno declara en OfferedWith la capacidad que revisa su handler para que el catálogo de roles sólo lo
+        // ofrezca con ella prendida.
         services.AddSingleton(new PermissionDefinition(
             MessagingPermissions.ConversationRead,
             "Ver la bandeja de WhatsApp",
@@ -4749,6 +4752,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.conversation", "Conversaciones", "read"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         services.AddSingleton(new PermissionDefinition(
             MessagingPermissions.ConversationManage,
@@ -4759,6 +4763,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.conversation", "Conversaciones", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-11 §6.4: núcleo como las otras dos de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4770,6 +4775,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.campaign", "Campañas", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-12 §3.5: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4781,6 +4787,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.quick_reply", "Respuestas rápidas", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-15 §3.7: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4792,6 +4799,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.resolution_reason", "Motivos de resolución", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-21 D-H8: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4803,6 +4811,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.business_hours", "Horarios de atención", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-12-06 D3: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4814,6 +4823,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.team", "Equipos", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-14 §4.6: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4825,6 +4835,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.template", "Plantillas", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-13 D23 y P1 del plan: categoría "Pipeline" y núcleo (RequiredModules vacío), para que el enmascarado por
         // módulos no las toque y el 403 con la capacidad apagada salga con su código.
@@ -4837,6 +4848,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("pipeline.deal", "Negocios", "read"),
+            OfferedWith = [ModuleKeys.Pipeline],
         });
         services.AddSingleton(new PermissionDefinition(
             PipelinePermissions.DealManage,
@@ -4847,6 +4859,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("pipeline.deal", "Negocios", "manage"),
+            OfferedWith = [ModuleKeys.Pipeline],
         });
         services.AddSingleton(new PermissionDefinition(
             PipelinePermissions.SettingsManage,
@@ -4857,6 +4870,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("pipeline.settings", "Configuración del embudo", "manage"),
+            OfferedWith = [ModuleKeys.Pipeline],
         });
         // Spec 2026-10-21 D-C10: categoría "Automations" y núcleo (RequiredModules vacío), como Pipeline: con [automations] el 403
         // con la capacidad apagada saldría authorization.denied en vez de tenancy.module_not_enabled.
@@ -4869,6 +4883,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("automations.chatbot", "Chatbots", "read"),
+            OfferedWith = [ModuleKeys.Automations],
         });
         services.AddSingleton(new PermissionDefinition(
             AutomationsPermissions.ChatbotManage,
@@ -4879,6 +4894,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("automations.chatbot", "Chatbots", "manage"),
+            OfferedWith = [ModuleKeys.Automations],
         });
         // Spec 2026-10-29 §1: categoría "Ai" y núcleo (RequiredModules vacío), como Automations: con [ai] el 403 con la capacidad
         // apagada saldría authorization.denied en vez de tenancy.module_not_enabled.
@@ -4891,6 +4907,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.agent", "Agentes IA", "read"),
+            OfferedWith = [ModuleKeys.Ai],
         });
         services.AddSingleton(new PermissionDefinition(
             AiPermissions.AgentManage,
@@ -4901,6 +4918,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.agent", "Agentes IA", "manage"),
+            OfferedWith = [ModuleKeys.Ai],
         });
         // Spec 2026-11-17 (copiloto), D-C14: de núcleo como los de agentes; cada handler revisa la capacidad copilot.
         services.AddSingleton(new PermissionDefinition(
@@ -4912,6 +4930,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.copilot", "Copiloto", "use"),
+            OfferedWith = [ModuleKeys.Copilot],
         });
         services.AddSingleton(new PermissionDefinition(
             AiPermissions.CopilotManage,
@@ -4922,6 +4941,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.copilot", "Copiloto", "manage"),
+            OfferedWith = [ModuleKeys.Copilot],
         });
         // Spec 2026-10-23 D-14: proveedores exige el módulo suppliers.
         services.AddSingleton(new PermissionDefinition(

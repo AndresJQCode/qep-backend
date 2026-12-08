@@ -82,6 +82,9 @@ public static class AuthorizationCatalogEndpoints
     // módulos no se aplica a /authorization/roles ni a EnsureKnownPermissions: son lo guardado, y si
     // el módulo vuelve el rol vuelve a conceder lo que concedía. La excepción es operator.* (spec
     // 2026-10-08 §2), que /authorization/roles también oculta fuera del tenant operador.
+    // Spec 2026-12-08: el editor arma la matriz sólo con lo que viaja acá, así que un permiso de una
+    // capacidad apagada no se ofrece aunque sea de núcleo para la autorización
+    // (PermissionDefinition.OfferedWith).
     // CatalogVersion no cambia: describe el catálogo del build.
     private static async Task<IResult> GetCatalogAsync(
         Guid tenantId,
@@ -102,7 +105,7 @@ public static class AuthorizationCatalogEndpoints
 
         var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
         var isOperator = operatorTenant.IsOperator(tenantId);
-        bool Offered(string permission) => modules is null || entitlementMask.Allows(permission, modules);
+        bool Offered(string permission) => modules is null || entitlementMask.IsOffered(permission, modules);
         // Spec 2026-10-08 §2 y D11: operator.* nunca es una casilla (ningún rol personalizado puede
         // llevarlo), y en roles[] sólo lo ve el tenant operador (lo resuelve RoleAssignability).
         bool OfferedAsCheckbox(string permission) =>
@@ -172,12 +175,16 @@ public sealed record RoleCatalogItemResponse(
     string Description,
     string Category,
     string RiskLevel,
+    // Spec 2026-12-08: sólo lo que el tenant ofrece, para que la pantalla no muestre un permiso que su
+    // matriz no trae; lo guardado completo está en /authorization/roles.
     IReadOnlyCollection<string> Permissions,
     // Spec 2026-11-15: false si el rol no concede ningún permiso que el tenant ofrece (Cajero sin pos).
     // La pantalla no lo ofrece al invitar y sólo deja quitarlo a quien ya lo tiene; la API rechaza
     // agregarlo con 422 tenancy.membership.role_unavailable.
     bool Assignable);
 
+// Spec 2026-12-08: permissions[] son las casillas del editor de roles. No trae los de una capacidad
+// apagada, aunque para la autorización sean de núcleo: la pantalla conserva al guardar lo que no muestra.
 public sealed record PermissionCatalogItemResponse(
     string Permission,
     string DisplayName,

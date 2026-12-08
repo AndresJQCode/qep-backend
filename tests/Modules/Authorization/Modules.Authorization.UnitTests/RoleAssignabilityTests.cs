@@ -14,6 +14,7 @@ public sealed class RoleAssignabilityTests
         Definition("pos.sale.read", [TenantModuleKeys.Pos]),
         Definition("tenancy.settings.read", []),
         Definition("operator.usage.read", []),
+        Definition("ai.agent.read", []) with { OfferedWith = [TenantModuleKeys.Ai] },
     ]);
 
     private static readonly TenantModuleSet Everything = TenantModuleSet.FromStored(TenantModuleKeys.All);
@@ -52,10 +53,28 @@ public sealed class RoleAssignabilityTests
         Assert.True(RoleAssignability.IsAssignable(["operator.usage.read"], Everything, true, Mask));
     }
 
+    // Spec 2026-12-08: un permiso de núcleo con capacidad tampoco se ofrece sin ella.
+    [Fact]
+    public void ARoleWithOnlyAiAgentPermissionsIsNotAssignableWithoutAi()
+    {
+        Assert.False(RoleAssignability.IsAssignable(["ai.agent.read"], TenantModuleSet.Empty, false, Mask));
+        Assert.True(RoleAssignability.IsAssignable(["ai.agent.read"], Everything, false, Mask));
+    }
+
+    [Fact]
+    public void AMixedRoleOnlyLosesThePermissionsOfACapabilityThatIsOff()
+    {
+        Assert.Equal(
+            ["tenancy.settings.read"],
+            RoleAssignability.OfferedPermissions(
+                ["ai.agent.read", "tenancy.settings.read"], TenantModuleSet.Empty, false, Mask));
+    }
+
     // Tenant ausente de tenancy.tenants (sólo con el stub de desarrollo): no hay nada que enmascarar.
     [Fact]
     public void EveryRoleIsAssignableWhenTheTenantIsUnknown()
     {
         Assert.True(RoleAssignability.IsAssignable(["pos.sale.read"], null, false, Mask));
+        Assert.True(RoleAssignability.IsAssignable(["ai.agent.read"], null, false, Mask));
     }
 }

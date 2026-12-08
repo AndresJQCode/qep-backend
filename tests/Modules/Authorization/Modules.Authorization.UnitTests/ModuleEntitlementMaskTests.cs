@@ -12,6 +12,8 @@ public sealed class ModuleEntitlementMaskTests
         Definition("catalog.product.read", [TenantModuleKeys.Catalog]),
         Definition("reporting.orders.read", [TenantModuleKeys.Reporting, TenantModuleKeys.Orders]),
         Definition("legacy.unmapped", null),
+        Definition("ai.agent.read", []) with { OfferedWith = [TenantModuleKeys.Ai] },
+        Definition("automations.chatbot.read", []) with { OfferedWith = [TenantModuleKeys.Automations] },
     ]);
 
     private static readonly TenantModuleSet Everything = TenantModuleSet.FromStored(TenantModuleKeys.All);
@@ -76,6 +78,43 @@ public sealed class ModuleEntitlementMaskTests
         Assert.Equal(
             ["catalog.product.read"],
             new ModuleEntitlementMask(definitions).Apply(["catalog.product.read"], Everything));
+    }
+
+    // Spec 2026-12-08: lo que se ofrece en el editor de roles es más estrecho que lo que se autoriza.
+    [Fact]
+    public void APermissionOfferedWithACapabilityIsNotOfferedWithoutIt()
+    {
+        Assert.False(Mask.IsOffered("ai.agent.read", AllBut(TenantModuleKeys.Ai)));
+        Assert.True(Mask.IsOffered("ai.agent.read", Everything));
+    }
+
+    [Fact]
+    public void OfferingDoesNotChangeWhatIsAuthorized()
+    {
+        Assert.Equal(["ai.agent.read"], Mask.Apply(["ai.agent.read"], AllBut(TenantModuleKeys.Ai)));
+    }
+
+    [Fact]
+    public void ACorePermissionWithoutOfferedWithIsAlwaysOffered()
+    {
+        Assert.True(Mask.IsOffered("tenancy.settings.read", TenantModuleSet.Empty));
+    }
+
+    // Contratado sin messaging, automations no es efectivo.
+    [Fact]
+    public void OfferedWithFollowsTheEffectiveModules()
+    {
+        var modules = TenantModuleSet.FromStored([TenantModuleKeys.Automations]);
+
+        Assert.False(Mask.IsOffered("automations.chatbot.read", modules));
+    }
+
+    [Fact]
+    public void APermissionThatIsNotAllowedIsNotOffered()
+    {
+        Assert.False(Mask.IsOffered("catalog.product.read", AllBut(TenantModuleKeys.Catalog)));
+        Assert.False(Mask.IsOffered("legacy.unmapped", Everything));
+        Assert.False(Mask.IsOffered("pos.sale.read", Everything));
     }
 
     [Fact]
