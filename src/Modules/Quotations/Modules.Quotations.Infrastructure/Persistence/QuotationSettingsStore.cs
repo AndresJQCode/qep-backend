@@ -6,6 +6,9 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 
 internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQuotationSettingsStore
 {
+    private static readonly IReadOnlyDictionary<string, decimal> NoTotals =
+        new Dictionary<string, decimal>(StringComparer.Ordinal);
+
     public async Task<QuotationSettings> GetAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var row = await dbContext.TenantQuotationSettings
@@ -38,7 +41,9 @@ internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQ
     // (tenant_id, currency) key cannot be tracked in one SaveChanges.
     public async Task SaveAsync(Guid tenantId, QuotationSettings settings, CancellationToken cancellationToken)
     {
-        var row = await LockRowAsync(tenantId, settings.MinimumUnits, nameof(SaveAsync), cancellationToken);
+        // Sin montos de semilla: este documento los reemplaza todos.
+        var row = await LockRowAsync(
+            tenantId, new QuotationSettings(settings.MinimumUnits, NoTotals), nameof(SaveAsync), cancellationToken);
         // Only the minimum units: the freight tax rate and the freight charge modes live on the same row
         // but are not part of this document (P2, §4.4), so they stay as they were.
         row.MinimumUnits = settings.MinimumUnits;
@@ -76,11 +81,11 @@ internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQ
             .SingleOrDefaultAsync(cancellationToken);
 
     // Same lock as SaveAsync: a first save of either document creates the row with the default
-    // minimum units (P2), and the other one finds it.
+    // minimum purchase (P2, units and totals), and the other one finds it.
     public async Task SetFreightTaxRateIdAsync(Guid tenantId, Guid? taxRateId, CancellationToken cancellationToken)
     {
         var row = await LockRowAsync(
-            tenantId, QuotationSettings.Default.MinimumUnits, nameof(SetFreightTaxRateIdAsync), cancellationToken);
+            tenantId, QuotationSettings.Default, nameof(SetFreightTaxRateIdAsync), cancellationToken);
         row.FreightTaxRateId = taxRateId;
     }
 
@@ -117,7 +122,7 @@ internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQ
     {
         ArgumentNullException.ThrowIfNull(settings);
         var row = await LockRowAsync(
-            tenantId, QuotationSettings.Default.MinimumUnits, nameof(SetFreightChargeModesAsync), cancellationToken);
+            tenantId, QuotationSettings.Default, nameof(SetFreightChargeModesAsync), cancellationToken);
         row.DisabledFreightChargeModes =
             [.. Enum.GetValues<FreightChargeMode>().Where(mode => !settings.Enabled.Contains(mode)).Select(mode => mode.ToString())];
         row.DefaultFreightChargeMode = settings.Default?.ToString();
@@ -140,7 +145,7 @@ internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQ
     {
         ArgumentNullException.ThrowIfNull(settings);
         var row = await LockRowAsync(
-            tenantId, QuotationSettings.Default.MinimumUnits, nameof(SetOrderSettingsAsync), cancellationToken);
+            tenantId, QuotationSettings.Default, nameof(SetOrderSettingsAsync), cancellationToken);
         row.RequirePaymentProofToMarkPaid = settings.RequirePaymentProofToMarkPaid;
         row.RequireFullPaymentToInvoice = settings.RequireFullPaymentToInvoice;
         row.AutoArchiveOrders = settings.AutoArchive;
@@ -148,8 +153,11 @@ internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQ
 
     // The parent row is created if missing (ON CONFLICT waits for, then yields to, a concurrent
     // first save) and locked FOR UPDATE until the caller's transaction ends.
+    //
+    // Los montos de la semilla entran sólo si esta transacción creó la fila, en la misma transacción: una fila
+    // que ya existe nunca los recibe, así que no revive los que el tenant borró.
     private async Task<TenantQuotationSettingsRow> LockRowAsync(
-        Guid tenantId, int minimumUnitsIfMissing, string caller, CancellationToken cancellationToken)
+        Guid tenantId, QuotationSettings seedIfMissing, string caller, CancellationToken cancellationToken)
     {
         // Without a transaction the lock would be released as soon as the SELECT ends.
         if (dbContext.Database.CurrentTransaction is null)
@@ -158,13 +166,26 @@ internal sealed class QuotationSettingsStore(QuotationsDbContext dbContext) : IQ
                 $"QuotationSettingsStore.{caller} must run inside IQuotationsUnitOfWork.BeginTransactionAsync.");
         }
 
-        await dbContext.Database.ExecuteSqlAsync(
+        var created = await dbContext.Database.ExecuteSqlAsync(
             $"""
             INSERT INTO quotations.tenant_quotation_settings (tenant_id, minimum_units)
-            VALUES ({tenantId}, {minimumUnitsIfMissing})
+            VALUES ({tenantId}, {seedIfMissing.MinimumUnits})
             ON CONFLICT (tenant_id) DO NOTHING
             """,
-            cancellationToken);
+            cancellationToken) == 1;
+        if (created)
+        {
+            // SQL y no el ChangeTracker: SaveAsync lee los montos de la base justo después.
+            foreach (var (currency, amount) in seedIfMissing.MinimumTotals)
+            {
+                await dbContext.Database.ExecuteSqlAsync(
+                    $"""
+                    INSERT INTO quotations.tenant_minimum_totals (tenant_id, currency, amount)
+                    VALUES ({tenantId}, {currency}, {amount})
+                    """,
+                    cancellationToken);
+            }
+        }
 
         // Not composed (no Single/First on top): EF would wrap FOR UPDATE in a subquery. Every
         // mapped column goes in the SELECT, or EF fails to materialize the row.
