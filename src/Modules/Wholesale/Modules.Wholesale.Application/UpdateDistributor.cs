@@ -42,6 +42,11 @@ public sealed record UpdateDistributorCommand(
 /// guardado es <c>wholesale.distributor.invalid_transition</c> (el mismo valor se acepta, porque el formulario reenvía todo).
 /// Cambiar el correo <b>no</b> reenvía la invitación ni rota el token: el mayorista usa «Reenviar».
 /// </para>
+/// <para>
+/// Spec 2026-12-08: si cambia la empresa facturadora y la nueva no tiene correo, se exige y se llena como al invitar (422
+/// <c>company_email_required</c> / 403 <c>company_email_forbidden</c>, justo después de las tres verificaciones), en la misma
+/// transacción; sin cambiar de empresa, <c>BillingCompanyEmail</c> se ignora. El detalle se compone antes del commit.
+/// </para>
 /// </summary>
 public sealed class UpdateDistributorHandler(
     IExecutionContext executionContext,
@@ -57,6 +62,7 @@ public sealed class UpdateDistributorHandler(
     IWholesaleUnitOfWork unitOfWork,
     IWholesaleAuditPublisher auditPublisher,
     DistributorComposer composer,
+    IWholesaleBillingCompanyEmail billingCompanyEmail,
     IValidator<UpdateDistributorCommand> validator)
     : ICommandHandler<UpdateDistributorCommand, DistributorDetailDto>
 {
@@ -81,9 +87,12 @@ public sealed class UpdateDistributorHandler(
             throw WholesaleConflicts.InvalidTransition();
         }
 
-        await DistributorTerms.EnsureValidAsync(
+        var company = await DistributorTerms.EnsureValidAsync(
             priceLists, members, companies, command.TenantId, command.PriceListId, command.AdvisorId, command.BillingCompanyId,
             cancellationToken);
+        var emailToFill = command.BillingCompanyId != distributor.BillingCompanyId
+            ? DistributorTerms.BillingCompanyEmailToFill(executionContext, company, command.BillingCompanyEmail)
+            : null;
         // Sin cambios no se revalida: una invitación anterior a la ciudad se sigue editando como antes.
         var changesProfile = invited && changed.Count > 0;
         if (changesProfile)
@@ -97,6 +106,13 @@ public sealed class UpdateDistributorHandler(
         }
 
         var (phone, connectionId) = invited ? await NoticeTargetAsync(distributor, command, cancellationToken) : (null, null);
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        if (emailToFill is not null)
+        {
+            await billingCompanyEmail.FillMissingAsync(
+                command.TenantId, company.Id, emailToFill, executionContext.SubjectId, cancellationToken);
+        }
 
         var now = clock.UtcNow;
         if (changesProfile)
@@ -123,7 +139,9 @@ public sealed class UpdateDistributorHandler(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await composer.DetailAsync(distributor, cancellationToken);
+        var detail = await composer.DetailAsync(distributor, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
+        return detail;
     }
 
     // La ciudad que no aplica al país (CityName en «CO», CityId afuera) no cuenta como cambio fuera de Invited: el formulario

@@ -109,6 +109,67 @@ public sealed class DistributorBillingCompanyEmailTests
         Assert.Equal("wholesale.distributor.company_email_required", required.Code);
     }
 
+    [Fact]
+    public async Task UpdateChangingToACompanyWithoutEmailIs422CompanyEmailRequired()
+    {
+        var distributor = _world.SeedInvited();
+        var company = _world.Companies.Add("Sin correo SAS", email: null);
+
+        var error = await Assert.ThrowsAsync<WholesaleDomainException>(
+            () => _world.UpdateHandler().HandleAsync(Update(_world, distributor, company.Id), Ct));
+
+        Assert.Equal("wholesale.distributor.company_email_required", error.Code);
+        Assert.Empty(_world.CallLog);
+        Assert.Equal(_world.Company.Id, distributor.BillingCompanyId);
+    }
+
+    [Fact]
+    public async Task UpdateChangingToACompanyWithoutEmailFillsItInTheTransaction()
+    {
+        var world = ManagerOfCompanies();
+        var distributor = world.SeedInvited();
+        var company = world.Companies.Add("Sin correo SAS", email: null);
+
+        var detail = await world.UpdateHandler().HandleAsync(
+            Update(world, distributor, company.Id) with { BillingCompanyEmail = "pagos@mayorista.co" }, Ct);
+
+        Assert.Equal(["BeginTransaction", Filled(world, company), "Save", "Commit", "Dispose"], world.CallLog);
+        Assert.Equal(company.Id, detail.BillingCompany.Id);
+        Assert.Equal(company.Id, distributor.BillingCompanyId);
+    }
+
+    [Fact]
+    public async Task UpdateChangingToACompanyWithoutEmailWithoutCompanyManageIs403CompanyEmailForbidden()
+    {
+        var distributor = _world.SeedInvited();
+        var company = _world.Companies.Add("Sin correo SAS", email: null);
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => _world.UpdateHandler().HandleAsync(
+            Update(_world, distributor, company.Id) with { BillingCompanyEmail = "pagos@mayorista.co" }, Ct));
+
+        Assert.Equal("wholesale.distributor.company_email_forbidden", error.Code);
+        Assert.Empty(_world.CallLog);
+        Assert.Equal(_world.Company.Id, distributor.BillingCompanyId);
+    }
+
+    // Sin cambiar de empresa no se pide el correo, aunque la que ya tiene no lo tenga.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("pagos@mayorista.co")]
+    public async Task UpdateKeepingACompanyWithoutEmailNeitherAsksForItNorFillsIt(string? billingCompanyEmail)
+    {
+        var distributor = _world.SeedInvited();
+        _world.Companies.Companies[0] = _world.Company with { Email = null };
+
+        await _world.UpdateHandler().HandleAsync(
+            Update(_world, distributor, _world.Company.Id) with { BillingCompanyEmail = billingCompanyEmail }, Ct);
+
+        Assert.Equal(["BeginTransaction", "Save", "Commit", "Dispose"], _world.CallLog);
+    }
+
+    private static UpdateDistributorCommand Update(DistributorWorld world, Distributor distributor, Guid companyId) =>
+        new(world.Tenant, distributor.Id.Value, distributor.Version, world.PriceList.Id.Value, world.Advisor, companyId);
+
     private static DistributorWorld ManagerOfCompanies() => new(
         WholesalePermissions.DistributorRead, WholesalePermissions.DistributorManage, WholesalePermissions.CompanyManage);
 
