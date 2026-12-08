@@ -354,3 +354,9 @@ Cambio: `WholesaleBillingCompanyEmail` y su registro; `BillingCompanyEmail` en `
 - Cómo partir la prueba `TheCompanyEmailCheckRunsAfterTheCompanyAndBeforeTheCity` (una o dos).
 - Si `ARejectedInviteDoesNotTouchTheCompany` usa el 409 de documento o el 422 de ciudad.
 - La redacción de README y de la viñeta de la regla.
+
+## Desviación registrada en la revisión
+
+La regla de `BillingCompanyEmail` exige además un punto dentro del dominio, como `CompanyContactInfo`, y no sólo la forma
+de `IsEmail` (§2): sin eso `pagos@mayorista` salía como `422 companies.company.email_invalid` sin mapa `errors`
+(`246b80a87`). Se replica la condición porque Wholesale no referencia Companies.
