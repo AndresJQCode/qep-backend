@@ -43,6 +43,9 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   sólo rechaza los roles **agregados**, porque la pantalla reenvía todos al guardar. La regla vive en `RoleAssignability`
   y la comparten `/authorization/catalog` y `RoleReferenceValidator`; no la copies en un handler. Una prueba que invite o
   asigne un rol de módulo prende el módulo antes (`PosApiHarness.InviteCashierAsync` ya lo hace).
+- **Un permiso de núcleo (`RequiredModules: []`) cuyo handler revisa una capacidad declara `OfferedWith` con esa clave**
+  (spec 2026-12-08), para que el catálogo de roles sólo lo ofrezca con ella prendida; no lo pases a `RequiredModules`, que cambia
+  el 403. Lo exige `CompositionRootTests.EveryCorePermissionOutsideThePlatformDeclaresItsCapability`.
 - **El módulo de cobros recurrentes se llama `ServiceContracts` en el código y `billing` en todo lo desplegado** (owner,
   2026-10-30). Carpeta `src/Modules/ServiceContracts/`, namespaces `Modules.ServiceContracts.*`, agregado `ServiceContract`
   (antes `BillingService`), tipos `ServiceContracts*` (`ServiceContractsDbContext`, `ServiceContractsPermissions`,

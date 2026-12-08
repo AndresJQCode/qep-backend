@@ -39,6 +39,17 @@ public sealed record PermissionDefinition(
     /// fallback de metadata de <see cref="RoleCatalog"/>.
     /// </summary>
     public PermissionShape? Shape { get; init; }
+
+    /// <summary>
+    /// Las capacidades sin las que el permiso no se ofrece en el editor de roles, aunque sea de núcleo
+    /// (spec 2026-12-08). No es <see cref="RequiredModules"/>: eso decide qué se autoriza, y estos
+    /// permisos quedan de núcleo para que el 403 con la capacidad apagada salga
+    /// <c>tenancy.module_not_enabled</c> y no <c>authorization.denied</c>. Tampoco entra en
+    /// <c>CatalogVersion</c>, por lo mismo que <see cref="RequiredModules"/>. Que ningún permiso de
+    /// núcleo con capacidad la olvide lo verifica
+    /// <c>CompositionRootTests.EveryCorePermissionOutsideThePlatformDeclaresItsCapability</c>.
+    /// </summary>
+    public IReadOnlyCollection<TenantModuleKey> OfferedWith { get; init; } = [];
 }
 
 /// <summary>Resuelve una referencia de rol de una membresía a los permisos que concede.</summary>

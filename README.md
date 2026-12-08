@@ -1028,6 +1028,10 @@ trabajos en vuelo. La SPA lo lee de `GET /api/v1/tenants/{tenantId}/modules` (au
 permiso), que siempre devuelve todos los del catálogo con `enabled`, `contracted` y `missingDependencies`, y se
 entera en hasta 5 minutos.
 
+El catálogo de roles (`GET /api/v1/tenants/{tenantId}/authorization/catalog`) tampoco ofrece los permisos de `messaging`,
+`pipeline`, `automations`, `ai` y `copilot` con la capacidad apagada, aunque para la autorización sean de núcleo (el 403 sigue
+siendo `tenancy.module_not_enabled`) y los roles los conserven guardados.
+
 Un tenant del signup nace con los siete sin `pos`, `messaging` ni `pipeline` (los seis base más `shopify`) mientras `Entitlements:GrantDefaultModulesOnSignup`
 esté en `true` (el default), y sin ninguno en `false`. El de la semilla nace con todos los del catálogo. Ni el
 signup ni la semilla escriben historial: el origen queda en `source`.

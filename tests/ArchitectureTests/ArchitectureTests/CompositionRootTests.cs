@@ -930,6 +930,68 @@ public sealed class CompositionRootTests
         }
     }
 
+    /// <summary>Spec 2026-12-08: son de núcleo para la autorización (el 403 sale con su código) y el catálogo de roles sólo
+    /// los ofrece con la capacidad prendida.</summary>
+    [Theory]
+    [InlineData("messaging.conversation.read", "messaging")]
+    [InlineData("messaging.conversation.manage", "messaging")]
+    [InlineData("messaging.campaign.manage", "messaging")]
+    [InlineData("messaging.quick_reply.manage", "messaging")]
+    [InlineData("messaging.resolution_reason.manage", "messaging")]
+    [InlineData("messaging.business_hours.manage", "messaging")]
+    [InlineData("messaging.team.manage", "messaging")]
+    [InlineData("messaging.template.manage", "messaging")]
+    [InlineData("pipeline.deal.read", "pipeline")]
+    [InlineData("pipeline.deal.manage", "pipeline")]
+    [InlineData("pipeline.settings.manage", "pipeline")]
+    [InlineData("automations.chatbot.read", "automations")]
+    [InlineData("automations.chatbot.manage", "automations")]
+    [InlineData("ai.agent.read", "ai")]
+    [InlineData("ai.agent.manage", "ai")]
+    [InlineData("ai.copilot.use", "copilot")]
+    [InlineData("ai.copilot.manage", "copilot")]
+    public void TheCorePermissionsOfACapabilityAreOfferedOnlyWithIt(string permission, string capability)
+    {
+        var definition = RegisteredPermissionDefinitions().Single(item => item.Permission == permission);
+
+        Assert.Empty(definition.RequiredModules!);
+        Assert.Equal([capability], definition.OfferedWith.Select(module => module.Value));
+    }
+
+    /// <summary>Spec 2026-12-08: un permiso de núcleo que no es de plataforma pertenece a una capacidad, y sin
+    /// <c>OfferedWith</c> el catálogo de roles lo ofrecería con ella apagada.</summary>
+    [Fact]
+    public void EveryCorePermissionOutsideThePlatformDeclaresItsCapability()
+    {
+        string[] platformCategories = ["Tenancy", "Storage", "Platform", "Operator", "Integrations"];
+
+        var undeclared = RegisteredPermissionDefinitions()
+            .Where(definition => definition.RequiredModules is { Count: 0 }
+                && definition.OfferedWith.Count == 0
+                && !platformCategories.Contains(definition.Category))
+            .Select(definition => definition.Permission)
+            .ToArray();
+
+        Assert.True(undeclared.Length == 0, $"Sin OfferedWith: {string.Join(", ", undeclared)}");
+    }
+
+    /// <summary>Spec 2026-12-08: Asesor concede además permisos de núcleo, así que se sigue pudiendo asignar.</summary>
+    [Fact]
+    public void TheAdvisorRoleIsStillAssignableWithoutMessagingNorPipeline()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var mask = provider.GetRequiredService<ModuleEntitlementMask>();
+        var modules = Modules.Tenancy.Domain.TenantModuleSet.FromStored(ModuleKeys.DefaultForNewTenants);
+        var advisor = FactoryPermissions(provider, "advisor");
+
+        var offered = RoleAssignability.OfferedPermissions(advisor, modules, false, mask);
+
+        Assert.True(RoleAssignability.IsAssignable(advisor, modules, false, mask));
+        Assert.DoesNotContain(offered, permission =>
+            permission.StartsWith("messaging.", StringComparison.Ordinal)
+            || permission.StartsWith("pipeline.", StringComparison.Ordinal));
+    }
+
     /// <summary>Spec 2026-10-08 §2: el admin de fábrica los lleva; el filtro decide dónde valen.</summary>
     [Fact]
     public void TheAdminRoleCarriesTheOperatorPermissionsAsCoreOperatorCategory()
