@@ -270,7 +270,8 @@ public sealed class TenantRegistrationServiceTests
             new InMemoryTenants(steps),
             new FakeWorkspaceCreation(steps),
             new RecordingTenantAccessVersion(steps),
-            new RecordingProvisioningLog());
+            new RecordingProvisioningLog(),
+            new StubUserDirectory(new Dictionary<Guid, string>()));
 
         await service.RegisterOwnerTenantAsync(Guid.CreateVersion7(), Data, "trace", TestContext.Current.CancellationToken);
 
@@ -298,7 +299,8 @@ public sealed class TenantRegistrationServiceTests
             new InMemoryTenants(steps),
             new FakeWorkspaceCreation(steps),
             new RecordingTenantAccessVersion(steps),
-            new RecordingProvisioningLog());
+            new RecordingProvisioningLog(),
+            new StubUserDirectory(new Dictionary<Guid, string>()));
 
         await service.RegisterOwnerTenantAsync(Guid.CreateVersion7(), Data, "trace", TestContext.Current.CancellationToken);
 
@@ -614,10 +616,51 @@ public sealed class TenantRegistrationServiceTests
         Assert.DoesNotContain("discard", signup.Steps);
     }
 
+    // Spec 2026-12-08: sin slug no hay índice único que frene el doble envío; se reconoce por la persona y el nombre.
+    [Fact]
+    public async Task ARepeatedSignupWithoutSlugReturnsTheTenantItAlreadyCreated()
+    {
+        var signup = new SignupFixture();
+        var existing = TenantId.New();
+        signup.Creation.Recent.Add((existing, "Org", Now.AddMinutes(-10)));
+
+        var returned = await signup.RegisterAsync(Data with { Slug = "", DisplayName = " Org " });
+
+        Assert.Equal(existing.Value, returned);
+        Assert.Empty(signup.Tenants.All);
+        Assert.DoesNotContain("save", signup.Steps);
+        Assert.DoesNotContain("provision", signup.Steps);
+    }
+
+    [Fact]
+    public async Task SignupWithoutSlugSavesUnderThePersonLockAndProvisionsAfterTheCommit()
+    {
+        var signup = new SignupFixture();
+
+        await signup.RegisterAsync(Data with { Slug = "" });
+
+        Assert.Equal($"lock:{SignupFixture.Email}", signup.Steps[0]);
+        Assert.Equal(["save", "commit", "provision"], signup.Steps.TakeLast(3));
+    }
+
+    [Fact]
+    public async Task SignupWithAWrittenSlugCreatesEvenWithARecentTenantOfThatName()
+    {
+        var signup = new SignupFixture();
+        signup.Creation.Recent.Add((TenantId.New(), "Org", Now.AddMinutes(-1)));
+
+        await signup.RegisterAsync(Data);
+
+        Assert.Single(signup.Tenants.All);
+    }
+
     private sealed class SignupFixture
     {
+        public const string Email = "ana@example.com";
+
         public SignupFixture(FakeSlugSuggestions? suggestions = null, int slugCollisions = 0)
         {
+            Creation = new FakeWorkspaceCreation(Steps);
             Tenants = new InMemoryTenants(Steps);
             var modules = new RecordingTenantModuleRepository(Steps);
             Service = new TenantRegistrationService(
@@ -644,12 +687,15 @@ public sealed class TenantRegistrationServiceTests
                 suggestions ?? new FakeSlugSuggestions(),
                 [new RecordingProvisioning(Steps)],
                 Tenants,
-                new FakeWorkspaceCreation(Steps),
+                Creation,
                 new RecordingTenantAccessVersion(Steps),
-                new RecordingProvisioningLog());
+                new RecordingProvisioningLog(),
+                new StubUserDirectory(new Dictionary<Guid, string> { [Owner] = Email }));
         }
 
+        public Guid Owner { get; } = Guid.CreateVersion7();
         public List<string> Steps { get; } = [];
+        public FakeWorkspaceCreation Creation { get; }
         public InMemoryTenants Tenants { get; }
         public InMemoryMembershipRepository Memberships { get; } = new();
         public RecordingAuditRecorder Audit { get; } = new();
@@ -657,7 +703,7 @@ public sealed class TenantRegistrationServiceTests
         public TenantRegistrationService Service { get; }
 
         public Task<Guid> RegisterAsync(TenantRegistrationData data) =>
-            Service.RegisterOwnerTenantAsync(Guid.CreateVersion7(), data, "trace", TestContext.Current.CancellationToken);
+            Service.RegisterOwnerTenantAsync(Owner, data, "trace", TestContext.Current.CancellationToken);
     }
 
     private sealed class InvitedFixture
@@ -687,7 +733,8 @@ public sealed class TenantRegistrationServiceTests
                 new InMemoryTenants(Steps),
                 new FakeWorkspaceCreation(Steps),
                 new RecordingTenantAccessVersion(Steps),
-                new RecordingProvisioningLog());
+                new RecordingProvisioningLog(),
+                new StubUserDirectory(new Dictionary<Guid, string>()));
         }
 
         public RecordingProvisioning Provisioning { get; }
@@ -755,7 +802,8 @@ public sealed class TenantRegistrationServiceTests
             new InMemoryTenants(steps),
             new FakeWorkspaceCreation(steps),
             new RecordingTenantAccessVersion(steps),
-            new RecordingProvisioningLog());
+            new RecordingProvisioningLog(),
+            new StubUserDirectory(new Dictionary<Guid, string>()));
 
     private sealed class RecordingProvisioning(List<string> steps, string step = "provision") : INewTenantProvisioning
     {

@@ -32,9 +32,10 @@ public interface ITenantRegistration
 {
     /// <summary>
     /// El signup público, con Google o con contraseña. El llamador aprovisiona primero el usuario owner y
-    /// hace cumplir <c>Registration:PublicTenantSignupEnabled</c>: este método no lo mira.
+    /// hace cumplir <c>Registration:PublicTenantSignupEnabled</c>: este método no lo mira. Sin slug, repetir el pedido (misma
+    /// persona y mismo nombre) en 10 minutos devuelve el tenant ya creado, sin escribir ni aprovisionar.
     /// </summary>
-    /// <returns>El id del tenant creado.</returns>
+    /// <returns>El id del tenant creado, o el del que ya había creado el mismo pedido.</returns>
     Task<Guid> RegisterOwnerTenantAsync(
         Guid ownerUserId,
         TenantRegistrationData data,

@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Modules.Audit.Application;
+using Modules.Identity.Application;
 using Modules.Tenancy.Domain;
 
 namespace Modules.Tenancy.Application;
@@ -19,7 +20,8 @@ public sealed class TenantRegistrationService(
     ITenantSlugDirectory slugDirectory,
     ITenantWorkspaceCreation workspaceCreation,
     ITenantAccessVersion tenantAccessVersion,
-    INewTenantProvisioningLog provisioningLog)
+    INewTenantProvisioningLog provisioningLog,
+    IUserDirectory userDirectory)
     : ITenantRegistration
 {
     /// <summary>D-6 del spec 2026-12-02: cuántos workspaces crea una persona en <see cref="WorkspaceLimitWindow"/>.</summary>
@@ -65,7 +67,18 @@ public sealed class TenantRegistrationService(
         string correlationId,
         CancellationToken cancellationToken)
     {
+        // Con slug escrito el índice único frena el doble envío. Con slug generado cada envío recibiría otro, así que, como en
+        // el workspace, el candado de la persona serializa los envíos y la repetición se reconoce por el nombre.
+        await using var scope = data.GeneratesSlug
+            ? await BeginOwnerScopeAsync(ownerUserId, cancellationToken)
+            : null;
         var now = clock.UtcNow;
+        if (data.GeneratesSlug
+            && await FindRecentOwnedAsync(ownerUserId, data.DisplayName, now, cancellationToken) is { } repeated)
+        {
+            return repeated.Value;
+        }
+
         var tenantId = TenantId.New();
 
         // Spec 2026-10-07, «Alta por signup»: los módulos del tenant se commitean con el tenant y la
@@ -81,10 +94,27 @@ public sealed class TenantRegistrationService(
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             },
             cancellationToken);
+        if (scope is not null)
+        {
+            await scope.CommitAsync(cancellationToken);
+        }
 
         await ProvisionAsync(tenantId, cancellationToken);
         return tenantId.Value;
     }
+
+    private async Task<IUserLifecycleScope> BeginOwnerScopeAsync(Guid ownerUserId, CancellationToken cancellationToken)
+    {
+        var email = await userDirectory.GetEmailAsync(ownerUserId, cancellationToken)
+            ?? throw new InvalidOperationException($"The owner {ownerUserId} is not an Identity user.");
+        return await unitOfWork.BeginUserLifecycleScopeAsync(email, cancellationToken);
+    }
+
+    /// <summary>El tenant que la persona creó con ese nombre dentro de la ventana de repetición.</summary>
+    private Task<TenantId?> FindRecentOwnedAsync(
+        Guid userId, string displayName, DateTimeOffset now, CancellationToken cancellationToken) =>
+        workspaceCreation.FindRecentOwnedByNameAsync(
+            userId, displayName.Trim(), now - WorkspaceRetryWindow, cancellationToken);
 
     public async Task<bool> RegisterInvitedTenantAsync(
         TenantId tenantId,
@@ -223,8 +253,7 @@ public sealed class TenantRegistrationService(
         {
             Tenant.EnsureValidRegistrationSettings(
                 data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
-            return await workspaceCreation.FindRecentOwnedByNameAsync(
-                userId, data.DisplayName.Trim(), now - WorkspaceRetryWindow, cancellationToken);
+            return await FindRecentOwnedAsync(userId, data.DisplayName, now, cancellationToken);
         }
 
         var slug = Tenant.EnsureValidRegistration(

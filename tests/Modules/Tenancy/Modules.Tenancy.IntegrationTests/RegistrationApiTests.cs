@@ -329,6 +329,39 @@ public sealed class RegistrationApiTests
         Assert.True(race.Calls >= 3, $"Only {race.Calls} suggestions: nobody retried.");
     }
 
+    // Spec 2026-12-08: el doble envío sin slug deja un solo tenant. De la segunda respuesta no se afirma nada: con Google, el
+    // aprovisionamiento de un owner ya vinculado falla antes de llegar al tenant (defecto anterior, de Identity).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoubleSubmitWithoutSlugLeavesOneTenant(bool atOnce)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        using var client = CreateOwnerClient(factory, NewEmail());
+        var body = new { displayName = "Doble Envio" };
+
+        var first = client.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken);
+        if (!atOnce)
+        {
+            await first;
+        }
+
+        var responses = await Task.WhenAll(
+            first, client.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken));
+
+        Assert.Contains(responses, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Equal("1", await CountTenantsNamedAsync(database.GetConnectionString(), body.displayName));
+    }
+
+    private static async Task<string> CountTenantsNamedAsync(string connectionString, string displayName)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        return (await QueryRowAsync(
+            connection, "SELECT count(*) FROM tenancy.tenants WHERE display_name = @name", ("name", displayName)))![0];
+    }
+
     private static async Task<string> SlugOfAsync(NpgsqlConnection connection, Guid tenantId) =>
         (await QueryRowAsync(connection, "SELECT slug FROM tenancy.tenants WHERE id = @id", ("id", tenantId)))![0];
 

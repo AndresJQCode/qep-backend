@@ -370,6 +370,41 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(0, await CountUsersWithEmailAsync(cs, email));
     }
 
+    // Spec 2026-12-08: el doble envío sin slug deja un solo tenant, uno tras otro o a la vez con un email nuevo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoubleSubmitWithoutSlugCreatesOneTenant(bool atOnce)
+    {
+        await using var database = await StartDatabaseAsync();
+        var cs = database.GetConnectionString();
+        await using var factory = new PasswordAuthApiFactory(cs);
+        using var client = CreateClient(factory);
+        var email = NewEmail();
+        var body = new { email, password = Pw, displayName = "Doble Envio" };
+
+        var first = PostJsonAsync(client, "/api/v1/auth/password/register-tenant", body);
+        if (!atOnce)
+        {
+            await first;
+        }
+
+        var responses = await Task.WhenAll(first, PostJsonAsync(client, "/api/v1/auth/password/register-tenant", body));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Accepted, response.StatusCode));
+        Assert.Equal(1, await CountMembershipsAsync(cs, await FindUserIdAsync(cs, email)));
+    }
+
+    private static async Task<long> CountMembershipsAsync(string connectionString, Guid userId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM tenancy.memberships WHERE user_id = @userId", connection);
+        command.Parameters.AddWithValue("userId", userId);
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
     private static async Task<(string Slug, string OwnerName)> OwnerTenantAsync(string connectionString, Guid userId)
     {
         await using var connection = new NpgsqlConnection(connectionString);

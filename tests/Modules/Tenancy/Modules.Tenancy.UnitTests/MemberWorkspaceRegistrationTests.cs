@@ -48,7 +48,8 @@ public sealed class MemberWorkspaceRegistrationTests
                 Tenants, Memberships, Modules, new Defaults(), unitOfWork, Audit, Outbox,
                 new FixedClock(Now), new UnusedSlugAvailability(), new FakeSlugSuggestions(),
                 provisioning ?? [new Step(Steps, "provision")],
-                Tenants, Creation, new RecordingTenantAccessVersion(Steps), Log);
+                Tenants, Creation, new RecordingTenantAccessVersion(Steps), Log,
+                new StubUserDirectory(new Dictionary<Guid, string>()));
         }
 
         public Guid User { get; } = Guid.CreateVersion7();
