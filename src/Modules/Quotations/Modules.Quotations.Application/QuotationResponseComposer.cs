@@ -140,7 +140,8 @@ public sealed class QuotationResponseComposer(
             quotation.RequiresShipping,
             Kind: quotation.Kind,
             Project: quotation.Project,
-            PaymentMode: quotation.PaymentMode);
+            PaymentMode: quotation.PaymentMode,
+            ItemizesTax: quotation.ItemizesTax);
     }
 
     /// <summary>Los contactos de la empresa del cliente (spec 2026-11-10 §4.6), en una consulta por documento. Un cliente que no
