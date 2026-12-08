@@ -75,4 +75,62 @@ public sealed class ItemizesTaxResponseTests
 
         Assert.True(response.ItemizesTax);
     }
+
+    private static OrderResponseComposer OrderComposer() => new(
+        Customers(),
+        new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
+        new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
+        new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+        new StubQuotationWithholdingLookup(),
+        new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+        new StubQuotationBuyerAccountLookup(),
+        new FixedTenantClock(Now),
+        new StubTenantDirectory());
+
+    // Sin empresa sólo existe el cálculo previo: un pedido guardado siempre la tiene.
+    private static Order NewOrder(string currency, string? country)
+    {
+        var header = new OrderHeader(ClientId, AdvisorId, currency, null, IsRetail: false, null, CustomerVatSurplus: false, []);
+        OrderLineInput[] lines =
+        [
+            new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 121m, 0m, 21, new QuotationProductSnapshot("ABC", "Aceite")),
+        ];
+        var orderDate = DateOnly.FromDateTime(Now.UtcDateTime);
+
+        return CompanyOf(currency, country) is { } company
+            ? Order.CreateManual(
+                OrderId.New(), TenantId, "PED-2026-0001", header, QuotationParties.Empty, company, ShippingDetails.None,
+                lines, null, AdvisorId, [], Now, orderDate)
+            : Order.Preview(
+                OrderId.New(), TenantId, "PED-2026-0001", header, QuotationParties.Empty, billingAccount: null,
+                ShippingDetails.None, lines, null, AdvisorId, [], Now, orderDate);
+    }
+
+    // El camino de las acciones del pedido (/approve, /cancel…).
+    [Theory]
+    [InlineData("EUR", "ES", true)]
+    [InlineData("EUR", "CO", false)]
+    [InlineData("COP", null, true)]
+    [InlineData("USD", "ES", false)]
+    public async Task TheOrderResponseSaysWhetherTheDocumentItemizesTax(string currency, string? country, bool expected)
+    {
+        var order = NewOrder(currency, country);
+
+        var response = await OrderComposer().ComposeOrderAsync(
+            TenantId, order.ToDto(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, response.ItemizesTax);
+    }
+
+    // El camino del detalle, que también responden crear, editar y convertir.
+    [Fact]
+    public async Task TheOrderDetailCarriesItemizesTax()
+    {
+        var order = NewOrder("EUR", "ES");
+
+        var response = await OrderComposer().ComposeAsync(
+            TenantId, new OrderDetailDto(order.ToDto(), null, []), TestContext.Current.CancellationToken);
+
+        Assert.True(response.Order.ItemizesTax);
+    }
 }
