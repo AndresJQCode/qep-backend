@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Modules.Wms.Domain.Warehousing;
 
 /// <summary>
@@ -232,6 +234,20 @@ public sealed class Warehouse
         Version++;
         UpdatedAt = now;
         return handling;
+    }
+
+    /// <summary>El primer código libre <c>MESA-01</c>, <c>MESA-02</c>… para la ubicación de una mesa de trabajo. No crea nada: como
+    /// <see cref="AddLocation"/> agrega a la bodega en el acto, llamarlo antes de cada alta ya cuenta las mesas creadas antes.</summary>
+    public string NextStationLocationCode()
+    {
+        for (var number = 1; ; number++)
+        {
+            var code = string.Create(CultureInfo.InvariantCulture, $"{LocationCodes.StationPrefix}-{number:00}");
+            if (!_locations.Exists(location => string.Equals(location.Code, code, StringComparison.Ordinal)))
+            {
+                return code;
+            }
+        }
     }
 
     public Location AddLocation(

@@ -1509,6 +1509,9 @@ public static class QepServiceCollectionExtensions
             IQueryHandler<Modules.Wms.Application.ListLayoutBinsQuery, Modules.Wms.Application.LayoutBinsDto>,
             Modules.Wms.Application.ListLayoutBinsHandler>();
         services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListStationLocationsQuery, Modules.Wms.Application.StationLocationsDto>,
+            Modules.Wms.Application.ListStationLocationsHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Wms.Application.ListLayoutProductsQuery, Modules.Wms.Application.LayoutProductPageDto>,
             Modules.Wms.Application.ListLayoutProductsHandler>();
         services.AddScoped<
