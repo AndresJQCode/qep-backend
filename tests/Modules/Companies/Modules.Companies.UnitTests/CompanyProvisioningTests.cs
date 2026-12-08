@@ -171,18 +171,31 @@ public sealed class CompanyProvisioningTests
             TenantId, ActorId, Data("CO", "NIT", "900123456", cityId: KnownCity), TestContext.Current.CancellationToken);
 
         var call = Assert.Single(world.Rates.Calls);
-        Assert.Equal((TenantId, (Guid?)ActorId), call);
+        Assert.Equal((TenantId, "CO", (Guid?)ActorId), call);
         Assert.Equal("commit", world.UnitOfWork.Log[^2]);
         Assert.Equal($"rates:{TenantId}", world.UnitOfWork.Log[^1]);
     }
 
     [Fact]
-    public async Task DoesNotSeedRatesForACompanyOutsideColombia()
+    public async Task SeedsRatesForASpanishCompany()
     {
         var world = new World();
 
         await world.Sut.EnsureCompanyAsync(
             TenantId, ActorId, Data("ES", "NIF", "B12345678", cityName: "Madrid"), TestContext.Current.CancellationToken);
+
+        Assert.Equal((TenantId, "ES", (Guid?)ActorId), Assert.Single(world.Rates.Calls));
+        Assert.Equal("commit", world.UnitOfWork.Log[^2]);
+        Assert.Equal($"rates:{TenantId}", world.UnitOfWork.Log[^1]);
+    }
+
+    [Fact]
+    public async Task DoesNotSeedRatesForACountryWithoutDefaults()
+    {
+        var world = new World();
+
+        await world.Sut.EnsureCompanyAsync(
+            TenantId, ActorId, Data("PT", "TAX_ID", "500123456", cityName: "Lisboa"), TestContext.Current.CancellationToken);
 
         Assert.Empty(world.Rates.Calls);
         Assert.Single(world.Repository.Companies);
@@ -242,11 +255,12 @@ public sealed class CompanyProvisioningTests
 
     private sealed class RecordingRates(List<string> log) : ICompanyDefaultTaxRates
     {
-        public List<(Guid TenantId, Guid? ActorId)> Calls { get; } = [];
+        public List<(Guid TenantId, string Country, Guid? ActorId)> Calls { get; } = [];
 
-        public Task EnsureColombianVatAsync(Guid tenantId, Guid? actorId, CancellationToken cancellationToken)
+        public Task EnsureDefaultVatAsync(
+            Guid tenantId, string country, Guid? actorId, CancellationToken cancellationToken)
         {
-            Calls.Add((tenantId, actorId));
+            Calls.Add((tenantId, country, actorId));
             log.Add($"rates:{tenantId}");
             return Task.CompletedTask;
         }

@@ -9,7 +9,7 @@ public enum TaxBehavior
 
 /// <summary>Dónde se causa un tipo de impuesto. Viaja como texto (<c>"National"</c>, <c>"Municipal"</c>), como
 /// <see cref="TaxBehavior"/>. Toda regla pregunta el alcance, nunca el nombre del tipo. Regional (comunidades autónomas,
-/// Canarias) entra con el spec de España.</summary>
+/// Canarias) entra cuando un país lo necesite.</summary>
 public enum TaxScope
 {
     National,
@@ -19,6 +19,14 @@ public enum TaxScope
 /// <summary>Un tipo de impuesto de un país. <c>Type</c> viaja como texto, nunca como enum de dominio.</summary>
 public sealed record TaxTypeDefinition(
     string Type, TaxBehavior Behavior, bool AllowsFraction, bool AllowsMinimumBase, TaxScope Scope);
+
+/// <summary>Una tasa que se precarga al tenant.</summary>
+public sealed record TaxDefaultRate(string Name, decimal Percentage);
+
+/// <summary>El IVA que se precarga al tenant cuando crea una empresa que lo cobra.</summary>
+/// <param name="Rates">Las tasas a crear, en este orden.</param>
+/// <param name="GeneralPercentage">La general del país, que es la del envío; está en <paramref name="Rates"/>.</param>
+public sealed record TaxVatDefaults(IReadOnlyList<TaxDefaultRate> Rates, decimal GeneralPercentage);
 
 /// <summary>Un país con sus tipos de impuesto.</summary>
 /// <param name="Country">ISO 3166-1 alfa-2, el mismo formato que <c>Company.Country</c>.</param>
@@ -30,7 +38,11 @@ public sealed record TaxCountryDefinition(
     string Country,
     string? TaxUnitName,
     string TaxCurrency,
-    IReadOnlyList<TaxTypeDefinition> Types);
+    IReadOnlyList<TaxTypeDefinition> Types)
+{
+    /// <summary>El IVA precargado del país, o null si no tiene.</summary>
+    public TaxVatDefaults? VatDefaults { get; init; }
+}
 
 /// <summary>La única definición de tipos de impuesto y unidades tributarias por país. Un país nuevo es
 /// una entrada más de <see cref="All"/>; ni Catalog, ni Customers, ni Quotations guardan su propia copia.</summary>
@@ -42,15 +54,31 @@ public static class TaxCountries
     public const string IvaType = "IVA";
     public const string RetefuenteType = "Retefuente";
     public const string ReteIcaType = "ReteICA";
+    public const string RetencionType = "Retencion";
 
     public static readonly TaxCountryDefinition Colombia = new("CO", "UVT", "COP",
     [
         new(IvaType, TaxBehavior.Adds, AllowsFraction: false, AllowsMinimumBase: false, TaxScope.National),
         new(RetefuenteType, TaxBehavior.Withholds, AllowsFraction: true, AllowsMinimumBase: true, TaxScope.National),
         new(ReteIcaType, TaxBehavior.Withholds, AllowsFraction: true, AllowsMinimumBase: true, TaxScope.Municipal),
-    ]);
+    ])
+    {
+        VatDefaults = new([new("IVA 19 %", 19m), new("IVA 5 %", 5m), new("Exento", 0m)], GeneralPercentage: 19m),
+    };
 
-    public static IReadOnlyList<TaxCountryDefinition> All { get; } = [Colombia];
+    public static readonly TaxCountryDefinition Spain = new("ES", null, "EUR",
+    [
+        new(IvaType, TaxBehavior.Adds, AllowsFraction: false, AllowsMinimumBase: false, TaxScope.National),
+        new(RetencionType, TaxBehavior.Withholds, AllowsFraction: true, AllowsMinimumBase: false, TaxScope.National),
+    ])
+    {
+        VatDefaults = new(
+            [new("IVA 21 %", 21m), new("IVA 10 %", 10m), new("IVA 4 %", 4m), new("Exento", 0m)],
+            GeneralPercentage: 21m),
+    };
+
+    /// <summary>El orden es el que ve la pantalla de tasas.</summary>
+    public static IReadOnlyList<TaxCountryDefinition> All { get; } = [Colombia, Spain];
 
     /// <summary>Busca el país recortando espacios y sin distinguir mayúsculas.</summary>
     public static TaxCountryDefinition? Find(string? country)
