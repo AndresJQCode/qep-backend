@@ -94,7 +94,7 @@ public sealed class SaleReadAndVoidHandlersTests
 
     // voidable describe la venta, no al que pregunta (spec, decisión 33).
     [Fact]
-    public async Task VoidableFollowsTheSaleAndItsSessionEvenWithoutTheVoidPermission()
+    public async Task VoidableFollowsOnlyTheSaleEvenWithAClosedSessionAndWithoutTheVoidPermission()
     {
         var bed = new PosTestBed();
         var session = bed.OpenSessionInStore();
@@ -105,7 +105,22 @@ public sealed class SaleReadAndVoidHandlersTests
         var closed = await Get(bed, Reader).HandleAsync(new GetPosSaleQuery(TenantId, sale.Id.Value), TestContext.Current.CancellationToken);
 
         Assert.Equal((true, (string?)null), (open.Voidable, open.VoidBlockedReason));
-        Assert.Equal((false, (string?)"SessionClosed"), (closed.Voidable, closed.VoidBlockedReason));
+        Assert.Equal((true, (string?)null), (closed.Voidable, closed.VoidBlockedReason));
+    }
+
+    [Fact]
+    public async Task ListShowsACompletedSaleOfAClosedSessionAsVoidable()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        StoreSale(bed, session);
+        session.Close(117_890m, null, Now);
+
+        var page = await List(bed, Reader).HandleAsync(
+            new ListPosSalesQuery(TenantId, null, null, null, null, null, null, 1, 20), TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(page.Items);
+        Assert.Equal((true, (string?)null), (item.Voidable, item.VoidBlockedReason));
     }
 
     [Fact]
@@ -129,7 +144,32 @@ public sealed class SaleReadAndVoidHandlersTests
     }
 
     [Fact]
-    public async Task VoidIsRejectedTwiceOnAClosedSessionWithoutPermissionAndForAnUnknownSale()
+    public async Task VoidOnAClosedSessionVoidsTheSalePublishesAuditsAndKeepsTheCount()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        var sale = StoreSale(bed, session);
+        session.Close(117_890m, null, Now);
+
+        var voided = await Void(bed, Voider).HandleAsync(
+            new VoidPosSaleCommand(TenantId, sale.Id.Value, "Cliente se arrepintió"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Voided", voided.Status);
+        Assert.Equal("Cliente se arrepintió", voided.Void!.Reason);
+        Assert.Equal("Laura Gómez", voided.Void.VoidedByName);
+        Assert.Equal((false, (string?)"AlreadyVoided"), (voided.Voidable, voided.VoidBlockedReason));
+        Assert.Equal(37_890m, session.SalesTotal);
+        Assert.Equal(0, session.VoidedCount);
+        Assert.Equal(117_890m, session.ExpectedCash);
+        Assert.Equal(0m, session.CashDifference);
+        Assert.Equal(37_890m, session.VoidedAfterCloseTotal);
+        Assert.Equal(("pos.sale.voided", "pos_sale"), (Assert.Single(bed.Audit.Entries).Action, bed.Audit.Entries[0].ResourceType));
+        Assert.Equal(sale.Id.Value, Assert.Single(bed.Events.Voided).saleId);
+        Assert.Equal(1, bed.UnitOfWork.SaveCalls);
+    }
+
+    [Fact]
+    public async Task VoidIsRejectedTwiceWithoutPermissionForAnUnknownSaleAndForAShortReason()
     {
         var bed = new PosTestBed();
         var session = bed.OpenSessionInStore();
@@ -140,8 +180,6 @@ public sealed class SaleReadAndVoidHandlersTests
 
         var again = await Assert.ThrowsAsync<PosDomainException>(() => Void(bed, Voider).HandleAsync(
             new VoidPosSaleCommand(TenantId, twice.Id.Value, "Motivo"), TestContext.Current.CancellationToken));
-        var closed = await Assert.ThrowsAsync<PosDomainException>(() => Void(bed, Voider).HandleAsync(
-            new VoidPosSaleCommand(TenantId, late.Id.Value, "Motivo"), TestContext.Current.CancellationToken));
         var noPermission = await Assert.ThrowsAsync<RequestForbiddenException>(() => Void(bed, Reader).HandleAsync(
             new VoidPosSaleCommand(TenantId, late.Id.Value, "Motivo"), TestContext.Current.CancellationToken));
         var unknown = await Assert.ThrowsAsync<ResourceNotFoundException>(() => Void(bed, Voider).HandleAsync(
@@ -150,7 +188,6 @@ public sealed class SaleReadAndVoidHandlersTests
             new VoidPosSaleCommand(TenantId, late.Id.Value, " ab "), TestContext.Current.CancellationToken));
 
         Assert.Equal("pos.sale.already_voided", again.Code);
-        Assert.Equal("pos.sale.void_session_closed", closed.Code);
         Assert.Equal("authorization.denied", noPermission.Code);
         Assert.Equal("pos.sale.not_found", unknown.Code);
         Assert.Contains(shortReason.Errors, failure => failure.PropertyName == "Reason");
@@ -238,6 +275,61 @@ public sealed class SaleReadAndVoidHandlersTests
             new ListPosSalesQuery(TenantId, null, null, null, null, null, null, 1, 101), TestContext.Current.CancellationToken));
         await Assert.ThrowsAsync<ValidationException>(() => List(bed, Reader).HandleAsync(
             new ListPosSalesQuery(TenantId, null, new DateOnly(2026, 10, 8), new DateOnly(2026, 10, 7), null, null, null, 1, 20), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ASessionSummaryShowsTheVoidsAfterCloseApartFromTheSignedCount()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        var sale = StoreSale(bed, session);
+        session.Close(117_890m, null, Now);
+        await Void(bed, Voider).HandleAsync(
+            new VoidPosSaleCommand(TenantId, sale.Id.Value, "Cliente se arrepintió"), TestContext.Current.CancellationToken);
+
+        var summary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, session.Id.Value), TestContext.Current.CancellationToken);
+        var page = await Sessions(bed, Reader).HandleAsync(
+            new ListCashSessionsQuery(TenantId, null, null, null, 1, 20), TestContext.Current.CancellationToken);
+
+        PosPaymentTotalResponse[] byMethod = [new("Cash", 17_890m), new("Card", 20_000m), new("Transfer", 0m)];
+        foreach (var item in new[] { summary, Assert.Single(page.Items) })
+        {
+            Assert.Equal(1, item.SalesCount);
+            Assert.Equal(0, item.VoidedCount);
+            Assert.Equal(37_890m, item.SalesTotal);
+            Assert.Equal(byMethod, item.PaymentTotals);
+            Assert.Equal(117_890m, item.ExpectedCash);
+            Assert.Equal(117_890m, item.CountedCash);
+            Assert.Equal(0m, item.CashDifference);
+            Assert.Equal(1, item.VoidedAfterCloseCount);
+            Assert.Equal(37_890m, item.VoidedAfterCloseTotal);
+            Assert.Equal(byMethod, item.VoidedAfterClosePaymentTotals);
+        }
+    }
+
+    [Fact]
+    public async Task ASessionWithoutVoidsAfterCloseCarriesThemInZero()
+    {
+        var bed = new PosTestBed();
+        var closed = bed.OpenSessionInStore();
+        StoreSale(bed, closed);
+        closed.Close(117_890m, null, Now);
+        var open = bed.OpenSessionInStore();
+        StoreSale(bed, open);
+
+        var closedSummary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, closed.Id.Value), TestContext.Current.CancellationToken);
+        var openSummary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, open.Id.Value), TestContext.Current.CancellationToken);
+
+        PosPaymentTotalResponse[] zero = [new("Cash", 0m), new("Card", 0m), new("Transfer", 0m)];
+        foreach (var item in new[] { closedSummary, openSummary })
+        {
+            Assert.Equal(0, item.VoidedAfterCloseCount);
+            Assert.Equal(0m, item.VoidedAfterCloseTotal);
+            Assert.Equal(zero, item.VoidedAfterClosePaymentTotals);
+        }
     }
 
     // Cada fila trae su moneda: una caja que corrió en USD no se rotula con la de la caja abierta hoy.

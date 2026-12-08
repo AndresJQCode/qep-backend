@@ -47,6 +47,9 @@ public sealed record RegisterContextResponse(
 
 /// <param name="Currency">La de la caja, congelada al abrir: la lista y el cierre no la toman de la caja abierta hoy.</param>
 /// <param name="CashDifference">Con signo y calculada: negativo = faltante. La pantalla sólo elige el color.</param>
+/// <param name="VoidedAfterCloseCount">Ventas anuladas después del cierre. El arqueo firmado no cambia (spec 2026-12-08), así que la pantalla necesita esto aparte para explicar por qué hay ventas anuladas que siguen sumadas.</param>
+/// <param name="VoidedAfterCloseTotal">Lo que sumaban esas ventas. Viaja calculado: la pantalla no puede sumarlo desde una lista paginada de ventas.</param>
+/// <param name="VoidedAfterClosePaymentTotals">El mismo total por medio, con la forma de PaymentTotals: los tres siempre, en cero si no hubo.</param>
 public sealed record PosSessionSummaryResponse(
     Guid Id,
     string Status,
@@ -63,7 +66,10 @@ public sealed record PosSessionSummaryResponse(
     decimal ExpectedCash,
     decimal? CountedCash,
     decimal? CashDifference,
-    string? Note);
+    string? Note,
+    int VoidedAfterCloseCount,
+    decimal VoidedAfterCloseTotal,
+    IReadOnlyList<PosPaymentTotalResponse> VoidedAfterClosePaymentTotals);
 
 public sealed record PosPage<T>(IReadOnlyList<T> Items, int Page, int PageSize, int Total);
 
@@ -224,9 +230,9 @@ public sealed record PosVoidResponse(string Reason, DateTimeOffset VoidedAtLocal
 /// La respuesta de la venta y a la vez los datos del ticket: emisor congelado, hora local, desglose
 /// de IVA y cambio. El frontend no arma nada.
 /// </summary>
-/// <param name="Voidable">Estado de la venta, no del que pregunta: Completed y su caja Open. Sin él la lista de ventas tendría que pedir una caja por fila.</param>
+/// <param name="Voidable">Estado de la venta, no del que pregunta: Completed, con la caja abierta o cerrada. Viaja para que la pantalla no conozca la regla.</param>
 /// <param name="Currency">La de la venta, copiada de su caja: todos los importes están en ella.</param>
-/// <param name="VoidBlockedReason">AlreadyVoided o SessionClosed; null con Voidable.</param>
+/// <param name="VoidBlockedReason">AlreadyVoided; null con Voidable.</param>
 public sealed record PosSaleResponse(
     Guid Id,
     string SaleNumber,

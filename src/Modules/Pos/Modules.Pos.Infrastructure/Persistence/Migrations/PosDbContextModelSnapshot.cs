@@ -162,6 +162,40 @@ namespace Modules.Pos.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("version");
 
+                    b.Property<decimal>("VoidedAfterCloseCardTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_card_total");
+
+                    b.Property<decimal>("VoidedAfterCloseCashTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_cash_total");
+
+                    b.Property<int>("VoidedAfterCloseCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(0)
+                        .HasColumnName("voided_after_close_count");
+
+                    b.Property<decimal>("VoidedAfterCloseTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_total");
+
+                    b.Property<decimal>("VoidedAfterCloseTransferTotal")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasDefaultValue(0m)
+                        .HasColumnName("voided_after_close_transfer_total");
+
                     b.Property<int>("VoidedCount")
                         .HasColumnType("integer")
                         .HasColumnName("voided_count");

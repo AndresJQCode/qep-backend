@@ -75,17 +75,16 @@ internal sealed class PosSaleRepository(PosDbContext dbContext) : IPosSaleReposi
             .Include(sale => sale.Payments)
             .ToListAsync(cancellationToken);
 
-        // Una consulta por página, no una por fila: el estado de la caja decide voidable.
+        // Una consulta por página, no una por fila: el nombre del cajero sale de su caja.
         var sessionIds = page.Select(sale => sale.CashSessionId).Distinct().ToList();
         var sessions = await dbContext.CashSessions
             .AsNoTracking()
             .Where(session => session.TenantId == filter.TenantId && sessionIds.Contains(session.Id))
-            .Select(session => new { session.Id, session.CashierName, session.Status })
+            .Select(session => new { session.Id, session.CashierName })
             .ToDictionaryAsync(session => session.Id, cancellationToken);
 
         return (page
-            .Select(sale => new PosSaleListRow(
-                sale, sessions[sale.CashSessionId].CashierName, sessions[sale.CashSessionId].Status))
+            .Select(sale => new PosSaleListRow(sale, sessions[sale.CashSessionId].CashierName))
             .ToList(), total);
     }
 }

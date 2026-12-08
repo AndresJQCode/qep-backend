@@ -225,6 +225,45 @@ public sealed class PosPersistenceTests
         Assert.Equal(new string('e', 64), loaded.RequestFingerprint);
     }
 
+    // Spec 2026-12-08: el arqueo firmado y lo anulado después del cierre se guardan por separado.
+    [Fact]
+    public async Task AVoidAfterCloseRoundTripsTheSignedCountAndTheVoidedAfterCloseTotals()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var (tenantId, company) = await ArrangeTenantAsync(factory);
+        var session = NewSession(tenantId, company, new MemberId(Guid.CreateVersion7()));
+        var sale = PosSale.Create(
+            PosSaleId.New(), new string('f', 64), session,
+            [Line(11_900m), new(Guid.CreateVersion7(), Guid.CreateVersion7(), "AV-01", "Avena granel (kg)", 1.5m, 5_000m, 0m, 0)],
+            [new PosPaymentInput(PosPaymentMethod.Card, 10_000m, null, "1234"), new PosPaymentInput(PosPaymentMethod.Cash, null, 10_000m, null)],
+            Now);
+        sale.AssignNumber(8);
+        using (var write = factory.Services.CreateScope())
+        {
+            var db = write.ServiceProvider.GetRequiredService<PosDbContext>();
+            db.CashSessions.Add(session);
+            db.Sales.Add(sale);
+            session.RegisterSale(sale, Now);
+            session.Close(109_400m, null, Now);
+            sale.Void("Cliente se arrepintió", new MemberId(Guid.CreateVersion7()), Now);
+            session.RegisterVoid(sale, Now);
+            await db.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var read = factory.Services.CreateScope();
+        var loaded = await read.ServiceProvider.GetRequiredService<PosDbContext>().CashSessions
+            .SingleAsync(s => s.Id == session.Id, TestContext.Current.CancellationToken);
+        Assert.Equal(1, loaded.VoidedAfterCloseCount);
+        Assert.Equal(19_400m, loaded.VoidedAfterCloseTotal);
+        Assert.Equal(10_000m, loaded.VoidedAfterCloseCardTotal);
+        Assert.Equal(9_400m, loaded.VoidedAfterCloseCashTotal);
+        Assert.Equal(0m, loaded.VoidedAfterCloseTransferTotal);
+        Assert.Equal(19_400m, loaded.SalesTotal);
+        Assert.Equal(109_400m, loaded.ExpectedCash);
+        Assert.Equal(0m, loaded.CashDifference);
+    }
+
     // Sin FK a customers.customers (decisión 8): el índice parcial es lo único que sostiene el filtro por cliente.
     [Fact]
     public async Task TheSaleCustomerIndexIsPartialOnCustomerId()
