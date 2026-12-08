@@ -66,6 +66,17 @@ public interface IWholesaleCatalog
         Guid wholesalerTenantId,
         IReadOnlyCollection<Guid> variantIds,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// La foto de cada variante del mayorista que el distribuidor puede ver, por id de variante. Es la única lectura de este
+    /// puerto que <b>no lanza</b>: sin relación que deje ver el catálogo viene vacía, y una variante no visible no viene. La usa
+    /// el detalle de una orden que ya existe, que no puede fallar porque una foto dejó de estar disponible.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindVisibleImagesAsync(
+        Guid buyerTenantId,
+        Guid wholesalerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken);
 }
 
 /// <summary>Una línea de la orden que viaja al pedido del mayorista: su id, la variante del mayorista y la cantidad.</summary>

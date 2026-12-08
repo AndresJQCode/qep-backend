@@ -127,10 +127,20 @@ public interface IPurchasesSupplierLookup
 /// <summary>Una variante del catálogo con lo que la línea copia: código, nombre visible y tasa de IVA actual (0 sin tasa).</summary>
 public sealed record PurchasesVariantRef(Guid VariantId, string Code, string Name, decimal TaxRatePercent);
 
+/// <summary>La foto de una línea ya resuelta: la URL pública y la de la miniatura del mismo archivo; <c>null</c> sin foto.</summary>
+public sealed record PurchasesLineImage(string? ImageUrl, string? ThumbnailUrl);
+
 /// <summary>El catálogo; adaptador en Bootstrapper sobre Catalog. No filtra por activo (D-6).</summary>
 public interface IPurchasesCatalogLookup
 {
     Task<IReadOnlyDictionary<Guid, PurchasesVariantRef>> FindVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// En lote, por id de variante: la foto de la variante o la portada de su producto. Un id que no es del tenant, que no
+    /// existe o cuya foto no se resuelve no viene o viene con nulos: nunca falla por una foto.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindImagesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 

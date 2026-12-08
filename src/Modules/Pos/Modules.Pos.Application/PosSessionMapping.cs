@@ -6,10 +6,19 @@ namespace Modules.Pos.Application;
 internal static class PosSessionMapping
 {
     public static IReadOnlyList<PosPaymentTotalResponse> PaymentTotals(CashSession session) =>
+        ByMethod(session.CashTotal, session.CardTotal, session.TransferTotal);
+
+    public static IReadOnlyList<PosPaymentTotalResponse> VoidedAfterClosePaymentTotals(CashSession session) =>
+        ByMethod(
+            session.VoidedAfterCloseCashTotal,
+            session.VoidedAfterCloseCardTotal,
+            session.VoidedAfterCloseTransferTotal);
+
+    private static PosPaymentTotalResponse[] ByMethod(decimal cash, decimal card, decimal transfer) =>
     [
-        new(nameof(PosPaymentMethod.Cash), session.CashTotal),
-        new(nameof(PosPaymentMethod.Card), session.CardTotal),
-        new(nameof(PosPaymentMethod.Transfer), session.TransferTotal),
+        new(nameof(PosPaymentMethod.Cash), cash),
+        new(nameof(PosPaymentMethod.Card), card),
+        new(nameof(PosPaymentMethod.Transfer), transfer),
     ];
 
     public static PosOpenSessionResponse ToOpenResponse(CashSession session, TenantCalendar calendar)
@@ -49,5 +58,8 @@ internal static class PosSessionMapping
             session.ExpectedCash ?? session.LiveExpectedCash,
             session.CountedCash,
             session.CashDifference,
-            session.ClosingNote);
+            session.ClosingNote,
+            session.VoidedAfterCloseCount,
+            session.VoidedAfterCloseTotal,
+            VoidedAfterClosePaymentTotals(session));
 }
