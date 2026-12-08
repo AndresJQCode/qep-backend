@@ -172,6 +172,79 @@ public sealed class OperatingProfileSimulationApiTests
         Assert.Equal(JsonValueKind.Null, tooManyOrders.GetProperty("lines").ValueKind);
     }
 
+    /// <summary>Medición de punta a punta en el tope exacto (5.000 pedidos y 50.000 líneas: «demasiado» es más que eso), con la estrategia
+    /// más cara. Dice si los 120 s de la pantalla alcanzan.</summary>
+    [Fact]
+    [Trait("Category", "Measurement")]
+    public async Task TheCapAnswersWithinTheScreenTimeout()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        var s = plan.Setup;
+        var (order, pick) = await SeedPickedOrderAsync(factory, s, LocalAt(1, 6), [new(s.VariantId, plan.Bin1A, 1m)]);
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.outbound_orders
+            SELECT copy.* FROM wms.outbound_orders o
+            CROSS JOIN generate_series(1, 4999) g
+            CROSS JOIN LATERAL jsonb_populate_record(
+                o, jsonb_build_object(
+                    'id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'order_number', 'M-' || g,
+                    'released_at', o.released_at + make_interval(secs => g * 8))) copy
+            WHERE o.id = @id
+            """,
+            ("id", order.Id));
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.tasks
+            SELECT copy.* FROM wms.tasks t
+            CROSS JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM wms.outbound_orders WHERE id <> @order) o
+            CROSS JOIN LATERAL jsonb_populate_record(
+                t, jsonb_build_object('id', gen_random_uuid(), 'number', 'M-' || o.n, 'source_id', o.id)) copy
+            WHERE t.id = @task
+            """,
+            ("order", order.Id),
+            ("task", pick!.Id));
+        // Diez líneas por tarea repartidas entre las cuatro ubicaciones del plano; la sembrada ya tiene una.
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.task_lines
+            SELECT copy.* FROM wms.task_lines l
+            CROSS JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM wms.tasks) t
+            CROSS JOIN generate_series(1, 10) g
+            CROSS JOIN LATERAL jsonb_populate_record(
+                l, jsonb_build_object(
+                    'id', gen_random_uuid(), 'task_id', t.id, 'position', l.position + g,
+                    'from_location_id', (ARRAY[@a, @b, @c, @d])[1 + ((t.n + g) % 4)])) copy
+            WHERE l.id = @line AND (t.id <> @task OR g < 10)
+            """,
+            ("a", s.BinA),
+            ("b", plan.Bin1A),
+            ("c", plan.Bin1B),
+            ("d", plan.Bin2A),
+            ("line", pick.Lines[0].Id),
+            ("task", pick.Id));
+        using var client = CreateIntelligenceReader(factory);
+        client.Timeout = TimeSpan.FromMinutes(5);
+        int[] sizes = [6, 12, 18, 50, 100];
+        var body = Body(profile, grouping: "SharedProducts", assignment: "ByZone", groupSizes: sizes);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var simulation = await SimulateAsync(client, s.WarehouseId, body);
+        watch.Stop();
+
+        var message = $"Simulation request at the cap: {watch.Elapsed.TotalSeconds:F1} s";
+        TestContext.Current.SendDiagnosticMessage(message);
+        TestContext.Current.TestOutputHelper?.WriteLine(message);
+        Assert.Equal((5_000, 50_000), (simulation.GetProperty("orders").GetInt32(), simulation.GetProperty("lines").GetInt32()));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(120), message);
+    }
+
     [Fact]
     public async Task TheSameRequestTwiceGivesTheSameBody()
     {

@@ -66,6 +66,68 @@ public sealed class SimulationBatchTests
             Json(SimulationRecommender.Combine(setup, [WarehouseSimulator.Run(setup, day, 6)], false)), Json(runs[0]));
     }
 
+    /// <summary>El tope de la API (5.000 pedidos y 50.000 líneas) con la estrategia más cara: una sola zona (los viajes no se parten),
+    /// agrupar por productos compartidos, ruta corta y cinco tamaños.</summary>
+    private static (SimulationSetup Setup, SimulationDay Day) Cap()
+    {
+        var plan = new PlanBuilder();
+        var zone = plan.Location("ZA", LocationKind.Zone);
+        var bins = new List<Guid>(2_000);
+        for (var aisle = 0; aisle < 20; aisle++)
+        {
+            var corridor = plan.Location($"P{aisle:D2}", LocationKind.Aisle, zone);
+            var rack = plan.Location($"R{aisle:D2}", LocationKind.Rack, corridor);
+            bins.AddRange(Enumerable.Range(0, 100).Select(
+                position => plan.Location($"B{aisle:D2}-{position:D3}", LocationKind.Bin, rack, allowsPicking: true)));
+            plan.Element(rack, aisle * 3, 2, width: 1, depth: 40, positions: 100);
+        }
+
+        var cart = ProfileSamples.Equipment("CARRO", modes: [PickingMode.BatchSortOnCart], compartments: 100, quantity: 20);
+        var setup = new SimulationSetup(
+            ProfileSamples.Settings() with { EquipmentIds = [cart.Id], CutoffTimes = ["12:00", "18:00"] },
+            plan.Index(),
+            [cart],
+            [.. Enumerable.Range(1, 20).Select(number => new SimulationOperator(Id(number), $"Op {number}", [], []))],
+            PickingMode.BatchSortOnCart,
+            SimulationGrouping.SharedProducts,
+            SimulationRoute.Shortest,
+            SimulationAssignment.ByZone,
+            TimeZoneInfo.Utc,
+            []);
+        var start = At(6, 0);
+        var orders = Enumerable.Range(0, SimulationAssumptions.MaxOrders)
+            .Select(order => new SimulationOrderFact(Id(1_000 + order), start.AddSeconds(order * 8.64), false))
+            .ToList();
+        var lines = orders
+            .SelectMany((order, number) => Enumerable.Range(0, 10).Select(line =>
+            {
+                var bin = ((number * 7_919) + (line * 104_729)) % bins.Count;
+                return new SimulationLineFact(
+                    Id(100_000 + (number * 10) + line), order.Id, Id(10_000 + bin), bins[bin], 1, null, null, false);
+            }))
+            .ToList();
+        return (setup, new SimulationDay(Day, orders, lines));
+    }
+
+    /// <summary>Medición, no regresión de rendimiento: dice si los 120 s de la pantalla alcanzan para el cálculo.</summary>
+    [Fact]
+    [Trait("Category", "Measurement")]
+    public void TheCapRunsWithinTheScreenTimeout()
+    {
+        var (setup, day) = Cap();
+        Assert.Equal(SimulationAssumptions.MaxLines, day.Lines.Count);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var (_, runs) = SimulationBatch.Run(setup, [day], [6, 12, 18, 50, 100], TestContext.Current.CancellationToken);
+        watch.Stop();
+
+        var message = $"Simulation at the cap: {watch.Elapsed.TotalSeconds:F1} s";
+        TestContext.Current.SendDiagnosticMessage(message);
+        TestContext.Current.TestOutputHelper?.WriteLine(message);
+        Assert.Equal(5, runs.Count);
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(120), message);
+    }
+
     [Fact]
     public void TheEngineVersionPinsTheModel()
     {
