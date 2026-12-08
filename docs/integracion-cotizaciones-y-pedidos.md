@@ -128,7 +128,7 @@ type ShippingResponse = {
   carrier: { id: string; name: string } | null;   // el nombre es la foto al elegirla
   chargeMode: "Charged" | "OnDelivery" | "Free" | null;
   freightAmount: number;
-  freightTaxPercentage: number;     // foto de la tasa; 0 fuera de COP
+  freightTaxPercentage: number;     // la guardada; editar un documento editable la pone al día. 0 fuera de COP
   freightSubtotal: number;
   freightTaxAmount: number;
 };

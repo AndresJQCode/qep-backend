@@ -34,6 +34,8 @@ public sealed class ChangeQuotationClientHandler(
     IQuotationAuditPublisher auditPublisher,
     IQuotationCustomerLookup customerLookup,
     IQuotationWithholdingLookup withholdingLookup,
+    IQuotationProductPricingLookup pricingLookup,
+    ShippingResolver shippingResolver,
     ITenantClock tenantClock,
     IMembershipDirectory membershipDirectory,
     ITenantDirectory tenantDirectory,
@@ -118,6 +120,10 @@ public sealed class ChangeQuotationClientHandler(
                 reResolution.DiscardedOverrides, [],
                 await HistoryFormat.ReadAsync(tenantDirectory, command.TenantId, cancellationToken), updatedBy, now);
         }
+
+        // Cambiar de cliente también es editar la cotización: toda línea y el envío al impuesto de hoy.
+        await CurrentTaxRefresh.RefreshAsync(
+            quotation, pricingLookup, shippingResolver, command.TenantId, now, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

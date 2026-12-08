@@ -237,7 +237,8 @@ public sealed class Quotation
     /// <see cref="Domain.FreightChargeMode.Charged"/>.</summary>
     public decimal FreightAmount { get; private set; }
 
-    /// <summary>Foto de la tasa del envío al fijar el valor; 0 si el documento no discrimina IVA.</summary>
+    /// <summary>La tasa del envío guardada en el documento; 0 si no discrimina IVA. Cada edición de un documento editable
+    /// la vuelve a leer del tenant (spec 2026-12-08, <see cref="RefreshTaxPercentages"/>).</summary>
     public int FreightTaxPercentage { get; private set; }
 
     /// <summary>Si el pedido que salga de esta cotización se cobra contraentrega (spec §6). Es la columna
@@ -1012,6 +1013,11 @@ public sealed class Quotation
         && FreightAmount > 0
         && CurrencyFor(billingAccount) == Currency;
 
+    /// <summary>Si el envío lleva IVA hoy: cobrado, con valor y en un documento cuyo IVA se discrimina. Es lo que decide si
+    /// la aplicación tiene que leer la tasa del envío del tenant al editar (spec 2026-12-08).</summary>
+    public bool FreightCarriesVat =>
+        ItemizesVat && FreightChargeMode == Domain.FreightChargeMode.Charged && FreightAmount > 0;
+
     // La regla de una línea (spec 2026-12-07): la empresa cobra IVA y la moneda del documento es la de su país.
     private bool ItemizesVat => ItemizesVatWith(BillingAccount);
 
@@ -1203,6 +1209,43 @@ public sealed class Quotation
         EnsureEditable();
         DocumentWithholding.RefreshTaxUnits(_withholdings, byCountry);
         RecalculateTotals();
+    }
+
+    /// <summary>
+    /// Pone en cada línea la tasa que su producto tiene hoy y en el envío cobrado la del tenant, y recalcula (spec
+    /// 2026-12-08, owner): un documento editable no queda con dos porcentajes de IVA. Una línea cuya variante no viene en
+    /// <paramref name="productTaxByVariant"/> conserva la suya, y <paramref name="freightTaxPercentage"/> null conserva la
+    /// del envío. No es una edición del asesor: no sube la versión ni cambia el autor, como <see cref="RefreshTaxUnits"/>.
+    /// </summary>
+    /// <returns>true si cambió la tasa de alguna línea o la del envío.</returns>
+    public bool RefreshTaxPercentages(
+        IReadOnlyDictionary<Guid, int> productTaxByVariant, int? freightTaxPercentage, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(productTaxByVariant);
+        EnsureEditable();
+
+        var changed = false;
+        foreach (var item in _items)
+        {
+            if (productTaxByVariant.TryGetValue(item.VariantId, out var rate) && rate != item.ProductTaxRate)
+            {
+                item.RefreshProductTax(rate, ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
+                changed = true;
+            }
+        }
+
+        if (freightTaxPercentage is { } freightRate && FreightCarriesVat && freightRate != FreightTaxPercentage)
+        {
+            FreightTaxPercentage = freightRate;
+            changed = true;
+        }
+
+        if (changed)
+        {
+            RecalculateTotals();
+        }
+
+        return changed;
     }
 
     /// <summary>

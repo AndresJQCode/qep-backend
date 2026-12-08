@@ -118,10 +118,10 @@ public sealed class QuotationItem
     /// </summary>
     public decimal Subtotal { get; private set; }
 
-    /// <summary>Tasa de impuesto del producto (<c>Catalog.TaxRate.Percentage</c>), snapshot al
-    /// momento de agregar/editar la línea — mismo criterio que <see cref="UnitPrice"/>: una
-    /// cotización es un documento histórico, no sigue la tasa del producto si ésta cambia
-    /// después. 0 si el producto no tiene tasa de impuesto asignada, y **siempre 0** cuando la moneda del
+    /// <summary>Tasa de impuesto del producto (<c>Catalog.TaxRate.Percentage</c>) guardada en la línea. Cada edición de
+    /// un documento editable la vuelve a leer (spec 2026-12-08, <see cref="Quotation.RefreshTaxPercentages"/>); uno que ya
+    /// no es editable conserva la que tenía. 0 si el producto no tiene tasa de impuesto asignada, y **siempre 0** cuando
+    /// la moneda del
     /// documento no es la del país de la empresa facturadora (spec 2026-12-07; ver <see cref="Apply"/>).
     ///
     /// Es la tasa <b>efectiva</b> (spec 2026-11-17, R1): 0 también cuando la empresa emisora no cobra IVA. La del
@@ -254,6 +254,17 @@ public sealed class QuotationItem
         bool chargesVat, string currency, string? billingCountry, PriceRounding rounding, DateTimeOffset occurredAt) =>
         Apply(
             Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
+
+    /// <summary>
+    /// Rehace la línea con la tasa que el producto tiene hoy (spec 2026-12-08), sin tocar cantidad, precio, descuento ni su
+    /// origen. La usa el agregado al editar un documento editable.
+    /// </summary>
+    internal void RefreshProductTax(
+        int productTaxPercentage, bool chargesVat, string currency, string? billingCountry, PriceRounding rounding,
+        DateTimeOffset occurredAt) =>
+        Apply(
+            Quantity, UnitPrice, DiscountPercentage, productTaxPercentage, chargesVat, currency, billingCountry, rounding,
             occurredAt);
 
     /// <summary>La línea de un proyecto sigue al total de su alcance (spec 2026-11-26 §5): cambia el precio y conserva
