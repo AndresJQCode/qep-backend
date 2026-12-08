@@ -21,12 +21,16 @@ public sealed record InviteDistributorCommand(
     Guid? WhatsAppConnectionId = null,
     Guid? CityId = null,
     string? CityName = null,
-    string? Address = null)
+    string? Address = null,
+    string? BillingCompanyEmail = null)
     : ICommand<DistributorDetailDto>, IDistributorProfile;
 
 /// <summary>
-/// Invita a un distribuidor. Orden: 403 → 422 de validación → 404 lista → 422 asesor → 422 empresa → 422 ciudad → 409 documento → 422
-/// <c>Phone</c> → 422 conexión. El token plano se genera acá y sólo viaja en el evento hacia el correo; en la base queda su
+/// Invita a un distribuidor. Orden: 403 → 422 de validación → 404 lista → 422 asesor → 422 empresa → 422
+/// <c>company_email_required</c> / 403 <c>company_email_forbidden</c> → 422 ciudad → 409 documento → 422
+/// <c>Phone</c> → 422 conexión. Si la empresa facturadora no tiene correo (spec 2026-12-08), se llena en la misma transacción
+/// que la invitación; el detalle se compone antes del commit porque el adaptador deja el contexto de Companies enrolado en ella.
+/// El token plano se genera acá y sólo viaja en el evento hacia el correo; en la base queda su
 /// SHA-256 (D-1). Igual la prueba de buzón (spec 2026-11-24), que además no va en la respuesta ni en el aviso por WhatsApp.
 /// El id del tenant que nacerá si acepta creando uno se reserva ya (D-17). Con teléfono (spec 2026-11-18) sale
 /// además, en el mismo commit, el evento del aviso por WhatsApp (<c>wholesale.distributor-invitation-link.v1</c>, spec
@@ -51,6 +55,7 @@ public sealed class InviteDistributorHandler(
     IWholesaleEventPublisher eventPublisher,
     IWholesaleInvitationLinks links,
     DistributorComposer composer,
+    IWholesaleBillingCompanyEmail billingCompanyEmail,
     IValidator<InviteDistributorCommand> validator)
     : ICommandHandler<InviteDistributorCommand, DistributorDetailDto>
 {
@@ -62,9 +67,10 @@ public sealed class InviteDistributorHandler(
     {
         WholesaleAuthorization.EnsureAuthorized(executionContext, command.TenantId, WholesalePermissions.DistributorManage);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
-        await DistributorTerms.EnsureValidAsync(
+        var company = await DistributorTerms.EnsureValidAsync(
             priceLists, members, companies, command.TenantId, command.PriceListId, command.AdvisorId, command.BillingCompanyId,
             cancellationToken);
+        var emailToFill = DistributorTerms.BillingCompanyEmailToFill(executionContext, company, command.BillingCompanyEmail);
 
         await DistributorTerms.EnsureCityExistsAsync(cities, command.Country, command.CityId, cancellationToken);
 
@@ -80,6 +86,14 @@ public sealed class InviteDistributorHandler(
             ? null
             : await DistributorWhatsAppNotice.ResolveConnectionAsync(
                 whatsAppConnections, command.TenantId, command.WhatsAppConnectionId, cancellationToken);
+
+        // Todo lo que rechaza ya pasó: la empresa sólo se toca cuando no queda validación, y sin commit se revierte con lo demás.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        if (emailToFill is not null)
+        {
+            await billingCompanyEmail.FillMissingAsync(
+                command.TenantId, company.Id, emailToFill, executionContext.SubjectId, cancellationToken);
+        }
 
         var token = InvitationTokens.Generate();
         var (emailProof, emailProofHash) = DistributorEmailProofs.Issue();
@@ -136,6 +150,7 @@ public sealed class InviteDistributorHandler(
 
         // Spec 2026-11-19 §1: el link para «Copiar», con el mismo token que va al correo; el primer «Copiar» no rota nada.
         var detail = await composer.DetailAsync(distributor, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         return detail with { InvitationUrl = links.Compose(token) };
     }
 }
@@ -159,7 +174,8 @@ internal static class DistributorTerms
         }
     }
 
-    public static async Task EnsureValidAsync(
+    /// <summary>Devuelve la empresa facturadora ya verificada.</summary>
+    public static async Task<WholesaleCompanyRef> EnsureValidAsync(
         IWholesalePriceLists priceLists,
         IWholesaleMemberDirectory members,
         IWholesaleCompanyLookup companies,
@@ -188,5 +204,32 @@ internal static class DistributorTerms
         {
             throw WholesaleConflicts.CompanyInvalid();
         }
+
+        return company;
+    }
+
+    /// <summary>
+    /// Spec 2026-12-08: el correo que hay que escribirle a la empresa facturadora, o <c>null</c> si ya tiene uno (lo que llegue
+    /// se ignora). Sin correo en ningún lado es 422; con correo pero sin permiso para editar la empresa, 403.
+    /// </summary>
+    public static string? BillingCompanyEmailToFill(
+        IExecutionContext executionContext, WholesaleCompanyRef company, string? billingCompanyEmail)
+    {
+        if (!string.IsNullOrWhiteSpace(company.Email))
+        {
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(billingCompanyEmail))
+        {
+            throw WholesaleConflicts.CompanyEmailRequired();
+        }
+
+        if (!executionContext.HasPermission(WholesalePermissions.CompanyManage))
+        {
+            throw WholesaleConflicts.CompanyEmailForbidden();
+        }
+
+        return billingCompanyEmail.Trim();
     }
 }

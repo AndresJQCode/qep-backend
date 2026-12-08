@@ -202,7 +202,8 @@ public static class WholesaleEndpoints
                 request.WhatsAppConnectionId,
                 request.CityId,
                 request.CityName,
-                request.Address),
+                request.Address,
+                request.BillingCompanyEmail),
             cancellationToken);
 
         return Results.Created($"/api/v1/tenants/{tenantId}/wholesale/distributors/{distributor.Id}", distributor);
@@ -235,7 +236,8 @@ public static class WholesaleEndpoints
                 request.Email,
                 request.CityId,
                 request.CityName,
-                request.Address),
+                request.Address,
+                request.BillingCompanyEmail),
             cancellationToken);
 
         return Results.Ok(distributor);
@@ -296,7 +298,10 @@ public sealed record PriceListPreviewRequest(
 /// <summary>Invitar a un distribuidor: sus datos y lo que el mayorista elige para la relación. Con <c>Phone</c> sale también
 /// el aviso por WhatsApp (spec 2026-11-18) por <c>WhatsAppConnectionId</c>, o por la única conexión lista si no viene.
 /// <c>CityId</c> (obligatoria con <c>Country = "CO"</c>) o <c>CityName</c> (con cualquier otro país) y <c>Address</c> (opcional)
-/// son con lo que nace la empresa del distribuidor cuando acepta.</summary>
+/// son con lo que nace la empresa del distribuidor cuando acepta. <c>BillingCompanyEmail</c> (spec 2026-12-08) sólo llena el
+/// correo de la empresa facturadora que no lo tiene: entonces es obligatorio (<c>422
+/// wholesale.distributor.company_email_required</c>) y exige además <c>companies.company.manage</c> (<c>403
+/// wholesale.distributor.company_email_forbidden</c>); si ya tiene correo se ignora.</summary>
 public sealed record DistributorInviteRequest(
     string Email,
     string BusinessName,
@@ -311,13 +316,15 @@ public sealed record DistributorInviteRequest(
     Guid? WhatsAppConnectionId = null,
     Guid? CityId = null,
     string? CityName = null,
-    string? Address = null);
+    string? Address = null,
+    string? BillingCompanyEmail = null);
 
 /// <summary>Lo que se edita de una relación. Lista, asesor y empresa facturadora, en cualquier estado. <c>Phone</c> y
 /// <c>WhatsAppConnectionId</c> sólo cuentan mientras está invitada, y <c>Phone</c> ausente o <c>null</c> los borra.
 /// El resto son los datos del distribuidor (decisión del owner 2026-11-24): se editan sólo mientras está invitada, y ausente o
 /// <c>null</c> conserva lo guardado (la dirección se borra con <c>""</c>). Fuera de <c>Invited</c>, uno distinto del guardado es
-/// <c>409 wholesale.distributor.invalid_transition</c>. Cambiar <c>Email</c> no reenvía la invitación.</summary>
+/// <c>409 wholesale.distributor.invalid_transition</c>. Cambiar <c>Email</c> no reenvía la invitación.
+/// <c>BillingCompanyEmail</c> sigue las reglas de invitar y sólo cuenta si cambia <c>BillingCompanyId</c>.</summary>
 public sealed record DistributorUpdateRequest(
     Guid PriceListId,
     Guid AdvisorId,
@@ -332,4 +339,5 @@ public sealed record DistributorUpdateRequest(
     string? Email = null,
     Guid? CityId = null,
     string? CityName = null,
-    string? Address = null);
+    string? Address = null,
+    string? BillingCompanyEmail = null);

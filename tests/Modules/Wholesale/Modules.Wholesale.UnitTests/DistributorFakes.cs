@@ -203,11 +203,12 @@ internal sealed class FakeCompanyLookup : IWholesaleCompanyLookup
 {
     public List<WholesaleCompanyRef> Companies { get; } = [];
 
-    public WholesaleCompanyRef Add(string name, string documentType = "NIT", bool isActive = true)
+    public WholesaleCompanyRef Add(
+        string name, string documentType = "NIT", bool isActive = true, string? email = "ventas@mayorista.co")
     {
         var company = new WholesaleCompanyRef(
             Guid.CreateVersion7(), name, documentType, "900111222", "CO", Guid.CreateVersion7(), "Medellín",
-            "3001234567", "ventas@mayorista.co", "Calle 1 # 2-3", isActive,
+            "3001234567", email, "Calle 1 # 2-3", isActive,
             documentType is "NIT" or "CC" or "CE" or "PASAPORTE");
         Companies.Add(company);
         return company;
@@ -218,6 +219,19 @@ internal sealed class FakeCompanyLookup : IWholesaleCompanyLookup
 
     public Task<IReadOnlyList<WholesaleCompanyRef>> ListActiveAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<WholesaleCompanyRef>>(Companies.Where(company => company.IsActive).ToList());
+}
+
+/// <summary>El puerto hacia Companies que llena el correo faltante: anota en el log compartido, con el actor.</summary>
+internal sealed class FakeBillingCompanyEmail : IWholesaleBillingCompanyEmail
+{
+    public List<string> Log { get; init; } = [];
+
+    public Task FillMissingAsync(
+        Guid tenantId, Guid companyId, string email, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        Log.Add($"FillCompanyEmail({tenantId},{companyId},{email},{actorUserId})");
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Geografía en memoria: sólo las ciudades que se siembran existen; <c>Calls</c> anota cada búsqueda.</summary>

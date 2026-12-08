@@ -19,6 +19,9 @@ public static class WholesaleErrorCodes
     // Spec 2026-11-17 y ruling W18: 403 en todos lados; en esta fase, al aceptar una relación bloqueada.
     public const string RelationshipInactive = "wholesale.relationship.inactive";
 
+    // Spec 2026-12-08: mandan el correo de una empresa que no lo tiene sin companies.company.manage.
+    public const string DistributorCompanyEmailForbidden = "wholesale.distributor.company_email_forbidden";
+
     // 409
 
 
@@ -50,6 +53,9 @@ public static class WholesaleErrorCodes
 
     public const string DistributorCompanyInvalid = "wholesale.distributor.company_invalid";
     public const string DistributorCityNotFound = "wholesale.distributor.city_not_found";
+
+    // Spec 2026-12-08: la empresa facturadora no tiene correo y no llegó billingCompanyEmail.
+    public const string DistributorCompanyEmailRequired = "wholesale.distributor.company_email_required";
 
     // Spec 2026-11-18 (aviso por WhatsApp): con teléfono y varias conexiones listas sin elegir una; y sin ninguna lista, o
     // con una elegida que no lo está.
