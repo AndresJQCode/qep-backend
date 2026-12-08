@@ -269,5 +269,36 @@ Assert-Equal "motor kiri en el Mac: nombre" "Kiri" $kiriMac.Name
 $kiriDefault = Get-ContainerEngine -Engine Kiri -OnWindows $false
 Assert-Equal "motor kiri en el Mac: socket por defecto en el home" "-e,DOCKER_HOST=unix://$(Join-Path $HOME '.kiri/run/docker.sock')" ($kiriDefault.TestArguments -join ",")
 
+# Sin -Engine, el motor sale del sistema (decisión del owner, 2026-12-08).
+$onWindows = Get-ContainerEngine -OnWindows $true
+Assert-Equal "motor por defecto en Windows: Kiri" "Kiri" $onWindows.Name
+Assert-Equal "motor por defecto en Windows: DOCKER_HOST de Kiri" "-e,DOCKER_HOST=npipe://./pipe/kiri" ($onWindows.TestArguments -join ",")
+$onMac = Get-ContainerEngine -OnWindows $false
+Assert-Equal "motor por defecto en el Mac: Docker Desktop" "Docker" $onMac.Name
+Assert-Equal "motor por defecto en el Mac: dotnet test sin variables" "" ($onMac.TestArguments -join ",")
+Assert-Equal "explícito manda en Windows" "Docker" (Get-ContainerEngine -Engine Docker -OnWindows $true).Name
+Assert-Equal "explícito manda en el Mac" "Kiri" (Get-ContainerEngine -Engine Kiri -OnWindows $false).Name
+
+# La comprobación del motor tiene plazo: un CLI colgado no puede retener el turno del gate.
+function Check([string]$command, [int]$seconds = 20) {
+    $r = Test-EngineResponds -FilePath $shell -Arguments @("-NoProfile", "-Command", $command) -TimeoutSeconds $seconds
+    "$($r.Responds),$($r.TimedOut)"
+}
+Assert-Equal "motor responde" "True,False" (Check "'listo'; exit 0")
+Assert-Equal "motor apagado: falla rápido" "False,False" (Check "exit 1")
+# El proceso colgado anota su PID: así se mira sólo el que lanzó la función, no los de otras sesiones.
+$pidFile = Join-Path ([IO.Path]::GetTempPath()) "engine-hung-$([guid]::NewGuid().ToString('N')).pid"
+try {
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $hung = Check "Set-Content -LiteralPath '$pidFile' -Value `$PID; Start-Sleep 30" 5
+    $sw.Stop()
+    Assert-Equal "motor colgado: plazo vencido" "False,True" $hung
+    Assert-Equal "motor colgado: corta a tiempo (< 10 s)" $true ($sw.Elapsed.TotalSeconds -lt 10)
+    Start-Sleep -Milliseconds 500
+    $hungId = [int](Get-Content -LiteralPath $pidFile)
+    Assert-Equal "motor colgado: no deja el proceso vivo" $true ($null -eq (Get-Process -Id $hungId -ErrorAction SilentlyContinue))
+}
+finally { Remove-Item -LiteralPath $pidFile -Force -ErrorAction SilentlyContinue }
+
 if ($script:failed) { Write-Host "$($script:failed) fallas"; exit 1 }
 Write-Host "OK" -ForegroundColor Green
