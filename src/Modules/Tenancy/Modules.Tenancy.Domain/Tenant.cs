@@ -189,6 +189,22 @@ public sealed class Tenant
     {
         var normalizedSlug = ValidateSlug(slug);
         EnsureNotReserved(normalizedSlug);
+        EnsureValidRegistrationSettings(displayName, defaultCulture, timeZone, dateFormat, country, language);
+        return normalizedSlug;
+    }
+
+    /// <summary>
+    /// Lo mismo que <see cref="EnsureValidRegistration"/> sin el slug: el alta que no lo trae lo genera el sistema, así que no
+    /// hay nada que validar de él.
+    /// </summary>
+    public static void EnsureValidRegistrationSettings(
+        string displayName,
+        string defaultCulture,
+        string timeZone,
+        string dateFormat,
+        string? country = null,
+        string? language = null)
+    {
         ValidateDisplayName(displayName);
         ValidateCulture(defaultCulture);
         ValidateTimeZone(timeZone);
@@ -202,8 +218,6 @@ public sealed class Tenant
         {
             ValidateLanguage(language);
         }
-
-        return normalizedSlug;
     }
 
     /// <summary>Si esa membresía es la autoridad de este tenant.</summary>

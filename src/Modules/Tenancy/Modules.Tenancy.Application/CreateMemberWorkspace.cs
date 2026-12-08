@@ -17,16 +17,15 @@ public sealed record CreateMemberWorkspaceCommand(
 public sealed record MemberWorkspaceDto(Guid TenantId, Guid OwnerUserId);
 
 /// <summary>
-/// Sólo presencia, y el largo de los dos opcionales: el formato es del dominio, con los mismos códigos que
-/// <c>register-tenant</c> (<c>tenancy.slug.invalid</c>…), y un límite acá los taparía. Los nombres de campo van sin el
-/// <c>Data.</c> para que <c>errors</c> traiga los del formulario.
+/// Sólo la presencia del nombre, y el largo de los dos opcionales: el formato es del dominio, con los mismos códigos que
+/// <c>register-tenant</c> (<c>tenancy.slug.invalid</c>…), y un límite acá los taparía. El slug es opcional (spec 2026-12-08):
+/// vacío, lo genera el alta. Los nombres de campo van sin el <c>Data.</c> para que <c>errors</c> traiga los del formulario.
 /// </summary>
 public sealed class CreateMemberWorkspaceValidator : AbstractValidator<CreateMemberWorkspaceCommand>
 {
     public CreateMemberWorkspaceValidator()
     {
         RuleFor(command => command.Data.DisplayName).NotEmpty().OverridePropertyName("DisplayName");
-        RuleFor(command => command.Data.Slug).NotEmpty().OverridePropertyName("Slug");
         RuleFor(command => command.Data.TimeZone).MaximumLength(100).OverridePropertyName("TimeZone");
         RuleFor(command => command.Data.Language).MaximumLength(10).OverridePropertyName("Language");
     }

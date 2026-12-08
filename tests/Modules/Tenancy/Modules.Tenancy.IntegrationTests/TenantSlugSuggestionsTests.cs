@@ -51,6 +51,30 @@ public sealed class TenantSlugSuggestionsTests
         Assert.Equal("soporte-2", await suggestions.SuggestAsync("Soporte", ct));
     }
 
+    // Spec 2026-12-08: el registro público es anónimo, así que la serie consecutiva tiene tope y después va un sufijo al azar.
+    [Fact]
+    public async Task AfterTwentyTakenCandidatesTheSuffixIsRandom()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var suggestions = scope.ServiceProvider.GetRequiredService<ITenantSlugSuggestions>();
+        AddTenant(dbContext, "bodega-llena");
+        for (var number = 2; number <= 19; number++)
+        {
+            AddTenant(dbContext, $"bodega-llena-{number}");
+        }
+
+        await dbContext.SaveChangesAsync(ct);
+        Assert.Equal("bodega-llena-20", await suggestions.SuggestAsync("Bodega Llena", ct));
+        AddTenant(dbContext, "bodega-llena-20");
+        await dbContext.SaveChangesAsync(ct);
+
+        Assert.Matches("^bodega-llena-[0-9]{6}$", await suggestions.SuggestAsync("Bodega Llena", ct));
+    }
+
     private static void AddTenant(TenancyDbContext dbContext, string slug) =>
         dbContext.Tenants.Add(Tenant.Create(
             TenantId.New(), slug, slug, "es-CO", "America/Bogota", "dd/MM/yyyy", MembershipId.New(),

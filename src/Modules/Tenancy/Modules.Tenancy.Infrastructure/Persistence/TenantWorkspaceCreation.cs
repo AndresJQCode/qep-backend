@@ -26,6 +26,23 @@ internal sealed class TenantWorkspaceCreation(TenancyDbContext dbContext) : ITen
             select tenant.CreatedAt)
             .ToListAsync(cancellationToken);
 
+    public async Task<TenantId?> FindRecentOwnedByNameAsync(
+        Guid userId, string displayName, DateTimeOffset since, CancellationToken cancellationToken)
+    {
+        var found = await (
+            from tenant in dbContext.Tenants.AsNoTracking()
+            join membership in dbContext.Memberships.AsNoTracking() on tenant.OwnerMembershipId equals membership.Id
+            where membership.TenantId == tenant.Id
+                && membership.UserId == userId
+                && tenant.Status == TenantStatus.Active
+                && tenant.DisplayName == displayName
+                && tenant.CreatedAt >= since
+            orderby tenant.CreatedAt descending
+            select new { tenant.Id })
+            .FirstOrDefaultAsync(cancellationToken);
+        return found?.Id;
+    }
+
     public Task SetAllowedAsync(TenantId tenantId, bool allowed, CancellationToken cancellationToken) =>
         dbContext.Tenants
             .Where(tenant => tenant.Id == tenantId)

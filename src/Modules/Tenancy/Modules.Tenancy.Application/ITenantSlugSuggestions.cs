@@ -7,13 +7,13 @@ namespace Modules.Tenancy.Application;
 /// <summary>
 /// Spec 2026-11-19 (onboarding por link) §3b: el formulario del distribuidor no pide identificador; el servidor lo genera de
 /// la razón social. La sugerencia es libre en el momento de leerla, no una reserva: si otra aceptación la toma primero, quien
-/// llama reintenta (el reintento vive en el endpoint de aceptación, no aquí).
+/// llama reintenta (la aceptación mayorista en su endpoint; las altas sin slug, en <see cref="TenantRegistrationService"/>).
 /// </summary>
 public interface ITenantSlugSuggestions
 {
-    /// <returns><see cref="TenantSlugs.Normalize"/> del nombre si está libre; si no, con <c>-2</c>, <c>-3</c>… hasta uno que
-    /// ningún tenant tenga y que no esté reservado (<c>TenantSlugReservations</c>), sin pasar de
-    /// <see cref="TenantSlugs.MaxLength"/>.</returns>
+    /// <returns><see cref="TenantSlugs.Normalize"/> del nombre si está libre; si no, con <c>-2</c>, <c>-3</c>… hasta <c>-20</c>
+    /// y después con un número al azar de seis cifras. Ningún tenant lo tiene y no está reservado
+    /// (<c>TenantSlugReservations</c>), sin pasar de <see cref="TenantSlugs.MaxLength"/>.</returns>
     Task<string> SuggestAsync(string displayName, CancellationToken cancellationToken);
 }
 

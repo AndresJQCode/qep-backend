@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Modules.Audit.Application;
+using Modules.Identity.Application;
 using Modules.Tenancy.Domain;
 
 namespace Modules.Tenancy.Application;
@@ -14,11 +15,13 @@ public sealed class TenantRegistrationService(
     IOutboxWriter outboxWriter,
     IClock clock,
     ITenantSlugAvailability slugAvailability,
+    ITenantSlugSuggestions slugSuggestions,
     IEnumerable<INewTenantProvisioning> provisioning,
     ITenantSlugDirectory slugDirectory,
     ITenantWorkspaceCreation workspaceCreation,
     ITenantAccessVersion tenantAccessVersion,
-    INewTenantProvisioningLog provisioningLog)
+    INewTenantProvisioningLog provisioningLog,
+    IUserDirectory userDirectory)
     : ITenantRegistration
 {
     /// <summary>D-6 del spec 2026-12-02: cuántos workspaces crea una persona en <see cref="WorkspaceLimitWindow"/>.</summary>
@@ -28,18 +31,33 @@ public sealed class TenantRegistrationService(
     /// <summary>Hasta cuándo el mismo pedido repetido devuelve el workspace que ya creó, en vez de <c>slug.taken</c>.</summary>
     private static readonly TimeSpan WorkspaceRetryWindow = TimeSpan.FromMinutes(10);
 
+    /// <summary>Cuántas veces se guarda un alta con slug generado antes de dejar salir <c>tenancy.slug.taken</c>.</summary>
+    private const int GeneratedSlugAttempts = 3;
+    private const string SlugTakenCode = "tenancy.slug.taken";
+
     private static readonly string[] AdminRoles = [Membership.AdminRole];
     private const string Origin = Membership.RegistrationOrigin;
 
     public async Task EnsureRegistrableAsync(TenantRegistrationData data, CancellationToken cancellationToken)
     {
         // Mismas reglas y códigos que Tenant.Create: el formato falla antes de tocar la base.
-        var slug = Tenant.EnsureValidRegistration(
-            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
-
-        if (await slugAvailability.IsTakenAsync(slug, cancellationToken))
+        string? slug = null;
+        if (data.GeneratesSlug)
         {
-            throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
+            Tenant.EnsureValidRegistrationSettings(
+                data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        }
+        else
+        {
+            slug = Tenant.EnsureValidRegistration(
+                data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        }
+
+        Membership.EnsureValidOwnerDisplayName(data.OwnerName);
+
+        if (slug is not null && await slugAvailability.IsTakenAsync(slug, cancellationToken))
+        {
+            throw new TenantDomainException(SlugTakenCode, "Tenant slug is already in use.");
         }
     }
 
@@ -49,63 +67,54 @@ public sealed class TenantRegistrationService(
         string correlationId,
         CancellationToken cancellationToken)
     {
+        // Con slug escrito el índice único frena el doble envío. Con slug generado cada envío recibiría otro, así que, como en
+        // el workspace, el candado de la persona serializa los envíos y la repetición se reconoce por el nombre.
+        await using var scope = data.GeneratesSlug
+            ? await BeginOwnerScopeAsync(ownerUserId, cancellationToken)
+            : null;
         var now = clock.UtcNow;
+        if (data.GeneratesSlug
+            && await FindRecentOwnedAsync(ownerUserId, data.DisplayName, now, cancellationToken) is { } repeated)
+        {
+            return repeated.Value;
+        }
 
-        // Los dos ids se acuñan antes que cualquiera de los dos objetos: ninguno de los dos
-        // necesita que el otro exista, sólo su id. Eso es lo que deja que el tenant nazca ya
-        // nombrando a su autoridad, en vez de existir un rato sin owner.
         var tenantId = TenantId.New();
-        var membershipId = MembershipId.New();
-
-        var tenant = Tenant.Create(
-            tenantId,
-            data.Slug,
-            data.DisplayName,
-            data.DefaultCulture,
-            data.TimeZone,
-            data.DateFormat,
-            membershipId,
-            now,
-            data.Country,
-            data.Language);
-        tenantRepository.Add(tenant);
 
         // Spec 2026-10-07, «Alta por signup»: los módulos del tenant se commitean con el tenant y la
-        // membresía en el SaveChangesAsync de abajo, así que un tenant nunca existe sin las filas que
-        // le tocan. Cuáles, lo decide Entitlements:GrantDefaultModulesOnSignup.
-        foreach (var key in tenantModuleDefaults.ForNewTenants)
+        // membresía, así que un tenant nunca existe sin las filas que le tocan. Cuáles, lo decide
+        // Entitlements:GrantDefaultModulesOnSignup.
+        await SaveWithSlugAsync(
+            data,
+            async candidate =>
+            {
+                AddOwnedTenant(
+                    tenantId, ownerUserId, candidate, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup,
+                    candidate.OwnerName, correlationId, now);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken);
+        if (scope is not null)
         {
-            tenantModuleRepository.Add(TenantModule.Create(tenantId, key, TenantModuleSources.Signup, now, note: null));
+            await scope.CommitAsync(cancellationToken);
         }
 
-        var membership = Membership.CreateActive(
-            membershipId,
-            ownerUserId,
-            tenantId,
-            AdminRoles,
-            Origin,
-            now);
-        membershipRepository.Add(membership);
-
-        auditRecorder.Record(
-            tenant.Id.Value,
-            ownerUserId,
-            "tenancy.tenant.registered",
-            "tenant",
-            tenant.Id.ToString(),
-            "success",
-            [],
-            now);
-
-        foreach (var domainEvent in membership.PullDomainEvents())
-        {
-            outboxWriter.Add(domainEvent, correlationId);
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await ProvisionAsync(tenant.Id, cancellationToken);
-        return tenant.Id.Value;
+        await ProvisionAsync(tenantId, cancellationToken);
+        return tenantId.Value;
     }
+
+    private async Task<IUserLifecycleScope> BeginOwnerScopeAsync(Guid ownerUserId, CancellationToken cancellationToken)
+    {
+        var email = await userDirectory.GetEmailAsync(ownerUserId, cancellationToken)
+            ?? throw new InvalidOperationException($"The owner {ownerUserId} is not an Identity user.");
+        return await unitOfWork.BeginUserLifecycleScopeAsync(email, cancellationToken);
+    }
+
+    /// <summary>El tenant que la persona creó con ese nombre dentro de la ventana de repetición.</summary>
+    private Task<TenantId?> FindRecentOwnedAsync(
+        Guid userId, string displayName, DateTimeOffset now, CancellationToken cancellationToken) =>
+        workspaceCreation.FindRecentOwnedByNameAsync(
+            userId, displayName.Trim(), now - WorkspaceRetryWindow, cancellationToken);
 
     public async Task<bool> RegisterInvitedTenantAsync(
         TenantId tenantId,
@@ -138,7 +147,8 @@ public sealed class TenantRegistrationService(
         }
 
         AddOwnedTenant(
-            tenantId, ownerUserId, data, modules, hiddenInMenu, TenantModuleSources.Invitation, correlationId, clock.UtcNow);
+            tenantId, ownerUserId, data, modules, hiddenInMenu, TenantModuleSources.Invitation, data.OwnerName,
+            correlationId, clock.UtcNow);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await scope.CommitAsync(cancellationToken);
@@ -161,36 +171,43 @@ public sealed class TenantRegistrationService(
         // La resolución de permisos pudo dejar la membresía en el seguimiento de este mismo scope, y EF devolvería esa
         // instancia vieja en vez de la fila.
         unitOfWork.DiscardPendingChanges();
-        await EnsureCanCreateWorkspaceAsync(originTenantId, userId, cancellationToken);
+        var origin = await EnsureCanCreateWorkspaceAsync(originTenantId, userId, cancellationToken);
 
-        var slug = Tenant.EnsureValidRegistration(
-            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
         var now = clock.UtcNow;
-        if (await slugDirectory.FindIdBySlugAsync(slug, cancellationToken) is { } takenBy)
+        if (await FindRepeatedRequestAsync(userId, data, now, cancellationToken) is { } repeated)
         {
-            return await IsSameRequestAsync(takenBy, userId, data.DisplayName, now, cancellationToken)
-                ? takenBy.Value
-                : throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
+            return repeated.Value;
         }
 
         await EnsureWithinDailyLimitAsync(userId, now, cancellationToken);
 
+        // El owner del workspace nuevo es la misma persona: su nombre es el del origen.
+        var ownerName = origin.DisplayName;
         var tenantId = TenantId.New();
-        AddOwnedTenant(
-            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, correlationId, now);
-        // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
-        auditRecorder.Record(
-            originTenantId.Value,
-            userId,
-            "tenancy.workspace.created",
-            "tenant",
-            tenantId.ToString(),
-            "success",
-            [],
-            now);
+        // El reintento corre dentro de la transacción del candado: EF Core abre un savepoint en cada guardado y vuelve a él
+        // si falla, así que la transacción sigue sirviendo.
+        await SaveWithSlugAsync(
+            data,
+            async candidate =>
+            {
+                AddOwnedTenant(
+                    tenantId, userId, candidate, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, ownerName,
+                    correlationId, now);
+                // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
+                auditRecorder.Record(
+                    originTenantId.Value,
+                    userId,
+                    "tenancy.workspace.created",
+                    "tenant",
+                    tenantId.ToString(),
+                    "success",
+                    [],
+                    now);
 
-        await tenantAccessVersion.BumpAsync(tenantId.Value, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+                await tenantAccessVersion.BumpAsync(tenantId.Value, cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken);
         await scope.CommitAsync(cancellationToken);
 
         // Desde acá el workspace existe: nada lo deshace, y cerrar la pestaña no lo deja a medias.
@@ -200,7 +217,9 @@ public sealed class TenantRegistrationService(
     }
 
     /// <summary>§ 6.1, paso 4: todo desde la base, sin fiarse de la caché de permisos ni de lo que diga la SPA.</summary>
-    private async Task EnsureCanCreateWorkspaceAsync(TenantId originTenantId, Guid userId, CancellationToken cancellationToken)
+    /// <returns>La membresía de la persona en el tenant de origen.</returns>
+    private async Task<Membership> EnsureCanCreateWorkspaceAsync(
+        TenantId originTenantId, Guid userId, CancellationToken cancellationToken)
     {
         var origin = await workspaceCreation.FindAsync(originTenantId, cancellationToken);
         var membership = await membershipRepository.FindByUserAndTenantAsync(userId, originTenantId, cancellationToken);
@@ -218,6 +237,35 @@ public sealed class TenantRegistrationService(
                 "tenancy.workspace_creation.disabled",
                 "This tenant does not let its members create workspaces.");
         }
+
+        return membership;
+    }
+
+    /// <summary>
+    /// § 6.1, paso 6: el workspace que este mismo pedido ya creó. Con slug, el que lo tiene (si no es esta misma petición, está
+    /// tomado). Sin slug (spec 2026-12-08), el que la persona creó con ese nombre dentro de la ventana: el slug sugerido en la
+    /// repetición ya sería otro. Valida el formato antes de buscar.
+    /// </summary>
+    private async Task<TenantId?> FindRepeatedRequestAsync(
+        Guid userId, TenantRegistrationData data, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (data.GeneratesSlug)
+        {
+            Tenant.EnsureValidRegistrationSettings(
+                data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+            return await FindRecentOwnedAsync(userId, data.DisplayName, now, cancellationToken);
+        }
+
+        var slug = Tenant.EnsureValidRegistration(
+            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        if (await slugDirectory.FindIdBySlugAsync(slug, cancellationToken) is not { } takenBy)
+        {
+            return null;
+        }
+
+        return await IsSameRequestAsync(takenBy, userId, data.DisplayName, now, cancellationToken)
+            ? takenBy
+            : throw new TenantDomainException(SlugTakenCode, "Tenant slug is already in use.");
     }
 
     /// <summary>
@@ -254,8 +302,36 @@ public sealed class TenantRegistrationService(
         }
     }
 
-    /// <summary>El tenant, sus módulos, la membresía dueña, la auditoría y el outbox, sin guardar: lo común a las dos altas que
-    /// corren bajo un candado.</summary>
+    /// <summary>
+    /// Corre <paramref name="addAndSave"/> con el slug que vino. Si no vino, pide una sugerencia en cada intento: es libre al
+    /// leerla pero no una reserva, y si otro alta la toma antes del guardado se descarta todo lo pendiente y se pide otra. Un
+    /// slug que escribió la persona nunca se reemplaza.
+    /// </summary>
+    private async Task SaveWithSlugAsync(
+        TenantRegistrationData data,
+        Func<TenantRegistrationData, Task> addAndSave,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var candidate = data.GeneratesSlug
+                ? data with { Slug = await slugSuggestions.SuggestAsync(data.DisplayName, cancellationToken) }
+                : data;
+            try
+            {
+                await addAndSave(candidate);
+                return;
+            }
+            catch (TenantDomainException exception)
+                when (exception.Code == SlugTakenCode && data.GeneratesSlug && attempt < GeneratedSlugAttempts)
+            {
+                unitOfWork.DiscardPendingChanges();
+            }
+        }
+    }
+
+    /// <summary>El tenant, sus módulos, la membresía dueña, la auditoría y el outbox, sin guardar: lo común a las tres
+    /// altas.</summary>
     private void AddOwnedTenant(
         TenantId tenantId,
         Guid ownerUserId,
@@ -263,9 +339,12 @@ public sealed class TenantRegistrationService(
         IReadOnlyCollection<TenantModuleKey> modules,
         IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string moduleSource,
+        string? ownerDisplayName,
         string correlationId,
         DateTimeOffset now)
     {
+        // Los dos ids se acuñan antes que cualquiera de los dos objetos: ninguno de los dos necesita que el otro exista, sólo
+        // su id. Eso es lo que deja que el tenant nazca ya nombrando a su autoridad, en vez de existir un rato sin owner.
         var membershipId = MembershipId.New();
         tenantRepository.Add(Tenant.Create(
             tenantId,
@@ -291,7 +370,8 @@ public sealed class TenantRegistrationService(
             tenantModuleRepository.Add(row);
         }
 
-        var owner = Membership.CreateActive(membershipId, ownerUserId, tenantId, AdminRoles, Origin, now);
+        var owner = Membership.CreateActive(
+            membershipId, ownerUserId, tenantId, AdminRoles, Origin, now, ownerDisplayName);
         membershipRepository.Add(owner);
 
         auditRecorder.Record(

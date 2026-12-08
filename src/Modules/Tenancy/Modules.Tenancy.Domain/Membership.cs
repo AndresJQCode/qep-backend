@@ -211,7 +211,8 @@ public sealed class Membership
         TenantId tenantId,
         IEnumerable<string> roles,
         string origin,
-        DateTimeOffset createdAt)
+        DateTimeOffset createdAt,
+        string? displayName = null)
     {
         if (userId == Guid.Empty)
         {
@@ -231,6 +232,7 @@ public sealed class Membership
         {
             State = MembershipState.Active,
             AcceptedAt = createdAt,
+            DisplayName = EnsureValidOwnerDisplayName(displayName),
         };
         membership._domainEvents.Add(new MembershipAcceptedDomainEvent(
             Guid.CreateVersion7(),
@@ -240,6 +242,14 @@ public sealed class Membership
             membership.UserId));
         return membership;
     }
+
+    /// <summary>
+    /// El nombre opcional del owner de un alta: vacío o en blanco es <c>null</c>; si trae texto, rigen las reglas del nombre
+    /// (recortado, máximo <see cref="DisplayNameMaxLength"/>). Es estático para validar el alta antes de aprovisionar al usuario.
+    /// </summary>
+    /// <exception cref="TenantDomainException">tenancy.membership.display_name_invalid.</exception>
+    public static string? EnsureValidOwnerDisplayName(string? displayName) =>
+        string.IsNullOrWhiteSpace(displayName) ? null : NormalizeDisplayName(displayName);
 
     /// <summary>
     /// Acepta una membresía invitada y la pasa a
