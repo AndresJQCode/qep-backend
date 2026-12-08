@@ -577,17 +577,66 @@ public sealed class TenantRegistrationServiceTests
         Assert.Empty(suggestions.Asked);
     }
 
+    // Spec 2026-12-08: otro alta puede tomar el slug sugerido antes del guardado.
+    [Fact]
+    public async Task SignupWithAGeneratedSlugRetriesWithANewSuggestionWhenTheSaveLosesIt()
+    {
+        var signup = new SignupFixture(slugCollisions: 1);
+
+        await signup.RegisterAsync(Data with { Slug = "" });
+
+        Assert.Equal("org-2", Assert.Single(signup.Tenants.All).Slug);
+        Assert.Equal("tenancy.tenant.registered", Assert.Single(signup.Audit.Entries).Action);
+        Assert.Single(signup.Outbox.Events.OfType<MembershipAcceptedDomainEvent>());
+        Assert.Single(signup.Steps, step => step == "discard");
+        Assert.Single(signup.Steps, step => step == "provision");
+    }
+
+    [Fact]
+    public async Task SignupWithAGeneratedSlugGivesUpAfterThreeAttempts()
+    {
+        var signup = new SignupFixture(slugCollisions: 3);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => signup.RegisterAsync(Data with { Slug = "" }));
+
+        Assert.Equal("tenancy.slug.taken", error.Code);
+        Assert.DoesNotContain("provision", signup.Steps);
+    }
+
+    [Fact]
+    public async Task SignupWithAWrittenSlugDoesNotRetry()
+    {
+        var signup = new SignupFixture(slugCollisions: 1);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => signup.RegisterAsync(Data));
+
+        Assert.Equal("tenancy.slug.taken", error.Code);
+        Assert.DoesNotContain("discard", signup.Steps);
+    }
+
     private sealed class SignupFixture
     {
-        public SignupFixture(FakeSlugSuggestions? suggestions = null)
+        public SignupFixture(FakeSlugSuggestions? suggestions = null, int slugCollisions = 0)
         {
             Tenants = new InMemoryTenants(Steps);
+            var modules = new RecordingTenantModuleRepository(Steps);
             Service = new TenantRegistrationService(
                 Tenants,
                 Memberships,
-                new RecordingTenantModuleRepository(Steps),
+                modules,
                 new FixedDefaults([]),
-                new StepsUnitOfWork(Steps),
+                new SlugCollidingUnitOfWork(Steps, slugCollisions, () =>
+                {
+                    Tenants.All.Clear();
+                    modules.Added.Clear();
+                    foreach (var membership in Memberships.All.ToList())
+                    {
+                        Memberships.Remove(membership);
+                    }
+
+                    Audit.Entries.Clear();
+                    Outbox.Events.Clear();
+                }),
                 Audit,
                 Outbox,
                 new FixedClock(Now),

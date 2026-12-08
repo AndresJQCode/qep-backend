@@ -80,6 +80,37 @@ internal sealed class FakeSlugSuggestions(params string[] taken) : ITenantSlugSu
     }
 }
 
+/// <summary>Los primeros <paramref name="collisions"/> guardados pierden el slug, como cuando salta el índice único. Lo pendiente
+/// sólo se va si alguien lo descarta (<paramref name="dropPending"/>): sin eso, un reintento lo dejaría repetido.</summary>
+internal sealed class SlugCollidingUnitOfWork(List<string> steps, int collisions, Action dropPending) : ITenancyUnitOfWork
+{
+    private int _remaining = collisions;
+
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        steps.Add("save");
+        if (_remaining > 0)
+        {
+            _remaining--;
+            throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
+        }
+
+        return Task.FromResult(1);
+    }
+
+    public void DiscardPendingChanges()
+    {
+        steps.Add("discard");
+        dropPending();
+    }
+
+    public Task<IUserLifecycleScope> BeginUserLifecycleScopeAsync(string email, CancellationToken cancellationToken) =>
+        new LifecycleUnitOfWork(steps).BeginUserLifecycleScopeAsync(email, cancellationToken);
+
+    public Task<ITenantChangeScope> BeginTenantChangeScopeAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+}
+
 /// <summary>Anota el candado de la persona, el descarte, el guardado y el commit en el orden en que pasan.</summary>
 internal sealed class LifecycleUnitOfWork(List<string> steps) : ITenancyUnitOfWork
 {

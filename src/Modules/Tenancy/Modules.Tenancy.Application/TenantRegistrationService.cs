@@ -29,6 +29,10 @@ public sealed class TenantRegistrationService(
     /// <summary>Hasta cuándo el mismo pedido repetido devuelve el workspace que ya creó, en vez de <c>slug.taken</c>.</summary>
     private static readonly TimeSpan WorkspaceRetryWindow = TimeSpan.FromMinutes(10);
 
+    /// <summary>Cuántas veces se guarda un alta con slug generado antes de dejar salir <c>tenancy.slug.taken</c>.</summary>
+    private const int GeneratedSlugAttempts = 3;
+    private const string SlugTakenCode = "tenancy.slug.taken";
+
     private static readonly string[] AdminRoles = [Membership.AdminRole];
     private const string Origin = Membership.RegistrationOrigin;
 
@@ -51,7 +55,7 @@ public sealed class TenantRegistrationService(
 
         if (slug is not null && await slugAvailability.IsTakenAsync(slug, cancellationToken))
         {
-            throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
+            throw new TenantDomainException(SlugTakenCode, "Tenant slug is already in use.");
         }
     }
 
@@ -62,65 +66,24 @@ public sealed class TenantRegistrationService(
         CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
-        var slug = data.GeneratesSlug
-            ? await slugSuggestions.SuggestAsync(data.DisplayName, cancellationToken)
-            : data.Slug;
-
-        // Los dos ids se acuñan antes que cualquiera de los dos objetos: ninguno de los dos
-        // necesita que el otro exista, sólo su id. Eso es lo que deja que el tenant nazca ya
-        // nombrando a su autoridad, en vez de existir un rato sin owner.
         var tenantId = TenantId.New();
-        var membershipId = MembershipId.New();
-
-        var tenant = Tenant.Create(
-            tenantId,
-            slug,
-            data.DisplayName,
-            data.DefaultCulture,
-            data.TimeZone,
-            data.DateFormat,
-            membershipId,
-            now,
-            data.Country,
-            data.Language);
-        tenantRepository.Add(tenant);
 
         // Spec 2026-10-07, «Alta por signup»: los módulos del tenant se commitean con el tenant y la
-        // membresía en el SaveChangesAsync de abajo, así que un tenant nunca existe sin las filas que
-        // le tocan. Cuáles, lo decide Entitlements:GrantDefaultModulesOnSignup.
-        foreach (var key in tenantModuleDefaults.ForNewTenants)
-        {
-            tenantModuleRepository.Add(TenantModule.Create(tenantId, key, TenantModuleSources.Signup, now, note: null));
-        }
+        // membresía, así que un tenant nunca existe sin las filas que le tocan. Cuáles, lo decide
+        // Entitlements:GrantDefaultModulesOnSignup.
+        await SaveWithSlugAsync(
+            data,
+            async candidate =>
+            {
+                AddOwnedTenant(
+                    tenantId, ownerUserId, candidate, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup,
+                    candidate.OwnerName, correlationId, now);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken);
 
-        var membership = Membership.CreateActive(
-            membershipId,
-            ownerUserId,
-            tenantId,
-            AdminRoles,
-            Origin,
-            now,
-            data.OwnerName);
-        membershipRepository.Add(membership);
-
-        auditRecorder.Record(
-            tenant.Id.Value,
-            ownerUserId,
-            "tenancy.tenant.registered",
-            "tenant",
-            tenant.Id.ToString(),
-            "success",
-            [],
-            now);
-
-        foreach (var domainEvent in membership.PullDomainEvents())
-        {
-            outboxWriter.Add(domainEvent, correlationId);
-        }
-
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await ProvisionAsync(tenant.Id, cancellationToken);
-        return tenant.Id.Value;
+        await ProvisionAsync(tenantId, cancellationToken);
+        return tenantId.Value;
     }
 
     public async Task<bool> RegisterInvitedTenantAsync(
@@ -154,7 +117,8 @@ public sealed class TenantRegistrationService(
         }
 
         AddOwnedTenant(
-            tenantId, ownerUserId, data, modules, hiddenInMenu, TenantModuleSources.Invitation, correlationId, clock.UtcNow);
+            tenantId, ownerUserId, data, modules, hiddenInMenu, TenantModuleSources.Invitation, data.OwnerName,
+            correlationId, clock.UtcNow);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await scope.CommitAsync(cancellationToken);
@@ -186,14 +150,15 @@ public sealed class TenantRegistrationService(
         {
             return await IsSameRequestAsync(takenBy, userId, data.DisplayName, now, cancellationToken)
                 ? takenBy.Value
-                : throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
+                : throw new TenantDomainException(SlugTakenCode, "Tenant slug is already in use.");
         }
 
         await EnsureWithinDailyLimitAsync(userId, now, cancellationToken);
 
         var tenantId = TenantId.New();
         AddOwnedTenant(
-            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, correlationId, now);
+            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, data.OwnerName,
+            correlationId, now);
         // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
         auditRecorder.Record(
             originTenantId.Value,
@@ -270,8 +235,36 @@ public sealed class TenantRegistrationService(
         }
     }
 
-    /// <summary>El tenant, sus módulos, la membresía dueña, la auditoría y el outbox, sin guardar: lo común a las dos altas que
-    /// corren bajo un candado.</summary>
+    /// <summary>
+    /// Corre <paramref name="addAndSave"/> con el slug que vino. Si no vino, pide una sugerencia en cada intento: es libre al
+    /// leerla pero no una reserva, y si otro alta la toma antes del guardado se descarta todo lo pendiente y se pide otra. Un
+    /// slug que escribió la persona nunca se reemplaza.
+    /// </summary>
+    private async Task SaveWithSlugAsync(
+        TenantRegistrationData data,
+        Func<TenantRegistrationData, Task> addAndSave,
+        CancellationToken cancellationToken)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            var candidate = data.GeneratesSlug
+                ? data with { Slug = await slugSuggestions.SuggestAsync(data.DisplayName, cancellationToken) }
+                : data;
+            try
+            {
+                await addAndSave(candidate);
+                return;
+            }
+            catch (TenantDomainException exception)
+                when (exception.Code == SlugTakenCode && data.GeneratesSlug && attempt < GeneratedSlugAttempts)
+            {
+                unitOfWork.DiscardPendingChanges();
+            }
+        }
+    }
+
+    /// <summary>El tenant, sus módulos, la membresía dueña, la auditoría y el outbox, sin guardar: lo común a las tres
+    /// altas.</summary>
     private void AddOwnedTenant(
         TenantId tenantId,
         Guid ownerUserId,
@@ -279,9 +272,12 @@ public sealed class TenantRegistrationService(
         IReadOnlyCollection<TenantModuleKey> modules,
         IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string moduleSource,
+        string? ownerDisplayName,
         string correlationId,
         DateTimeOffset now)
     {
+        // Los dos ids se acuñan antes que cualquiera de los dos objetos: ninguno de los dos necesita que el otro exista, sólo
+        // su id. Eso es lo que deja que el tenant nazca ya nombrando a su autoridad, en vez de existir un rato sin owner.
         var membershipId = MembershipId.New();
         tenantRepository.Add(Tenant.Create(
             tenantId,
@@ -307,7 +303,8 @@ public sealed class TenantRegistrationService(
             tenantModuleRepository.Add(row);
         }
 
-        var owner = Membership.CreateActive(membershipId, ownerUserId, tenantId, AdminRoles, Origin, now);
+        var owner = Membership.CreateActive(
+            membershipId, ownerUserId, tenantId, AdminRoles, Origin, now, ownerDisplayName);
         membershipRepository.Add(owner);
 
         auditRecorder.Record(
