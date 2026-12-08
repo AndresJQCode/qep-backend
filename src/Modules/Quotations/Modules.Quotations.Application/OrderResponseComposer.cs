@@ -255,6 +255,7 @@ public static class OrderResponses
             DeliveryEditable: order.DeliveryEditable,
             Kind: order.Kind,
             Project: order.Project,
-            PaymentMode: order.PaymentMode);
+            PaymentMode: order.PaymentMode,
+            ItemizesTax: order.ItemizesTax);
     }
 }

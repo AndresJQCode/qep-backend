@@ -989,6 +989,12 @@ public sealed class Quotation
     /// </summary>
     public bool ChargesVat => BillingAccount?.ChargesVat ?? true;
 
+    /// <summary>
+    /// Si la moneda del documento discrimina el IVA según el país congelado de la empresa (spec 2026-12-07). No mira
+    /// <see cref="ChargesVat"/>: una línea lleva IVA sólo cuando se cumplen los dos.
+    /// </summary>
+    public bool ItemizesTax => TaxCountries.ItemizesTaxIn(Currency, BillingAccount?.Country);
+
     // Enviar y convertir exigen la empresa emisora, no la cuenta (spec 2026-11-17 §4.2): una empresa sin cuenta emite
     // igual, con «Pago: por definir».
     private bool HasBillingCompany => BillingAccount is not null;

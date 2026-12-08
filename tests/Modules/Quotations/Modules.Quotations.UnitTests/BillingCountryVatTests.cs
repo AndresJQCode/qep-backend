@@ -61,6 +61,51 @@ public sealed class BillingCountryVatTests
             [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 121m, 0m, 21, null)],
             null, Advisor, [], Now, Today);
 
+    private static QuotationBillingAccount CompanyOf(string currency, string country, bool chargesVat = true) =>
+        Spanish(chargesVat) with { Currency = currency, Country = country };
+
+    [Theory]
+    [InlineData("EUR", "ES", true)]
+    [InlineData("EUR", "CO", false)]
+    [InlineData("COP", null, true)]
+    [InlineData("USD", "ES", false)]
+    public void AQuotationSaysWhetherItItemizesTax(string currency, string? country, bool expected)
+    {
+        var quotation = NewQuotation(country is null ? null : CompanyOf(currency, country), currency);
+
+        Assert.Equal(expected, quotation.ItemizesTax);
+    }
+
+    // El campo es sólo la regla de moneda y país: lo que la empresa cobre va aparte, en billingAccount.chargesVat.
+    [Fact]
+    public void AQuotationOfACompanyThatDoesNotChargeVatStillItemizesTax()
+    {
+        var quotation = NewQuotation(Spanish(chargesVat: false));
+
+        Assert.True(quotation.ItemizesTax);
+    }
+
+    [Theory]
+    [InlineData("EUR", "ES", true)]
+    [InlineData("EUR", "CO", false)]
+    [InlineData("COP", null, true)]
+    [InlineData("USD", "ES", false)]
+    public void AnOrderSaysWhetherItItemizesTax(string currency, string? country, bool expected)
+    {
+        var header = new OrderHeader(ClientId, Advisor, currency, null, false, null, false, []);
+        OrderLineInput[] lines = [new(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 121m, 0m, 21, null)];
+
+        var order = country is null
+            ? Order.Preview(
+                OrderId.New(), TenantId, "PED-2026-0001", header, QuotationParties.Empty, billingAccount: null,
+                ShippingDetails.None, lines, null, Advisor, [], Now, Today)
+            : Order.CreateManual(
+                OrderId.New(), TenantId, "PED-2026-0001", header, QuotationParties.Empty, CompanyOf(currency, country),
+                ShippingDetails.None, lines, null, Advisor, [], Now, Today);
+
+        Assert.Equal(expected, order.ItemizesTax);
+    }
+
     [Fact]
     public void AnEuroQuotationOfASpanishCompanyItemizesVatInTheLine()
     {

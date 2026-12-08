@@ -254,6 +254,12 @@ public sealed class Order
     public bool ChargesVat => BillingAccount?.ChargesVat ?? true;
 
     /// <summary>
+    /// Si la moneda del documento discrimina el IVA según el país congelado de la empresa (spec 2026-12-07). No mira
+    /// <see cref="ChargesVat"/>: una línea lleva IVA sólo cuando se cumplen los dos.
+    /// </summary>
+    public bool ItemizesTax => TaxCountries.ItemizesTaxIn(Currency, BillingAccount?.Country);
+
+    /// <summary>
     /// Si aplicar esa cuenta (<see cref="ApplyBillingContext"/>) vuelve a gravar el envío (spec 2026-11-17, R2; spec
     /// 2026-12-07): hoy sin IVA discriminado, con él después, con un envío cobrado con valor. Una cuenta null conserva la
     /// que hay, y la misma empresa conserva su IVA congelado. Si dice que sí, el handler lee la tasa del envío del tenant

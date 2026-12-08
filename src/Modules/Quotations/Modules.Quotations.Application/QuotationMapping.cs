@@ -58,7 +58,8 @@ internal static class QuotationMapping
         quotation.RequiresShipping,
         quotation.Kind.ToString(),
         ProjectScopeDto.From(quotation.ProjectScope, quotation.Currency),
-        quotation.PaymentMode.ToString());
+        quotation.PaymentMode.ToString(),
+        ItemizesTax: quotation.ItemizesTax);
 
     /// <summary>El veredicto de una tasa tal como viaja (spec retenciones por UVT §6); el motivo, con el nombre del enum. La
     /// usa también el pedido.</summary>
