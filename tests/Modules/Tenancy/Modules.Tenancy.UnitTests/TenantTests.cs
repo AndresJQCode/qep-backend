@@ -415,6 +415,20 @@ public sealed class TenantTests
             Tenant.EnsureValidRegistration(slug, name, "es-CO", "America/Bogota", "dd/MM/yyyy")).Code);
 
     [Theory]
+    [InlineData("M", "America/Bogota", null, "tenancy.settings.display_name.invalid")]
+    [InlineData("Acme", "Marte/Olimpo", null, "tenancy.settings.time_zone.invalid")]
+    [InlineData("Acme", "America/Bogota", "en-US", "tenancy.settings.language.invalid")]
+    public void EnsureValidRegistrationSettingsThrowsTheSameCodesWithoutASlug(
+        string name, string timeZone, string? language, string code)
+        => Assert.Equal(code, Assert.Throws<TenantDomainException>(() => Tenant.EnsureValidRegistrationSettings(
+            name, "es-CO", timeZone, "dd/MM/yyyy", language: language)).Code);
+
+    [Fact]
+    public void EnsureValidRegistrationSettingsAcceptsAValidForm()
+        => Assert.Null(Record.Exception(() => Tenant.EnsureValidRegistrationSettings(
+            "Acme", "es-CO", "America/Bogota", "dd/MM/yyyy", country: "CO", language: "es-419")));
+
+    [Theory]
     [InlineData("consultar")]
     [InlineData("Consultar ")]
     public void CreateRejectsAReservedSlug(string slug)
