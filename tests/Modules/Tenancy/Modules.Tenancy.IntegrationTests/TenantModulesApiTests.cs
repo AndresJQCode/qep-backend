@@ -339,6 +339,63 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         Assert.Contains("messaging.conversation.read", offered);
     }
 
+    private static readonly string[] InboxOnlyRoles = ["inbox-only"];
+
+    // Spec 2026-12-08: lo guardado no se toca; el rol recupera lo suyo si la capacidad vuelve.
+    [Fact]
+    public async Task ARoleWithOnlyMessagingPermissionsIsSavedButNotOfferedWithoutMessaging()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var client = StubClient(
+            factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage");
+
+        await CreateCustomRoleAsync(client, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
+
+        var offered = (await CatalogRolesAsync(client, tenantId)).Single(role => role.Role == "inbox-only");
+        Assert.Empty(offered.Permissions);
+        Assert.False(offered.Assignable);
+
+        var saved = await client.GetFromJsonAsync<List<SavedRoleDto>>(
+            $"/api/v1/tenants/{tenantId}/authorization/roles", TestContext.Current.CancellationToken);
+        Assert.NotNull(saved);
+        Assert.Equal(
+            "messaging.conversation.read", Assert.Single(saved.Single(role => role.Role == "inbox-only").Permissions));
+
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Messaging);
+
+        var recovered = (await CatalogRolesAsync(client, tenantId)).Single(role => role.Role == "inbox-only");
+        Assert.True(recovered.Assignable);
+        Assert.Equal("messaging.conversation.read", Assert.Single(recovered.Permissions));
+    }
+
+    [Fact]
+    public async Task InvitingWithAMessagingOnlyRoleWithoutMessagingIsRejected()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var client = StubClient(
+            factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage", "advisorship.invite");
+        await CreateCustomRoleAsync(client, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
+
+        var invite = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/memberships",
+            new
+            {
+                email = $"member-{Guid.NewGuid():N}@example.com",
+                displayName = "Ana Pérez",
+                roles = InboxOnlyRoles,
+                advisorCode = (int?)null,
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invite.StatusCode);
+        Assert.Contains(
+            "tenancy.membership.role_unavailable",
+            await invite.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            StringComparison.Ordinal);
+    }
+
     private static bool IsCapabilityPermission(string permission) =>
         permission.StartsWith("messaging.", StringComparison.Ordinal) ||
         permission.StartsWith("pipeline.", StringComparison.Ordinal) ||
@@ -369,6 +426,8 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
     private sealed record CatalogDto(List<CatalogRoleDto> Roles, List<CatalogPermissionDto> Permissions);
 
     private sealed record CatalogPermissionDto(string Permission);
+
+    private sealed record SavedRoleDto(string Role, string[] Permissions);
 
     private sealed record CatalogRoleDto(string Role, string DisplayName, string[] Permissions, bool Assignable);
 
