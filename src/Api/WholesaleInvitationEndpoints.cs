@@ -135,7 +135,7 @@ public static class WholesaleInvitationEndpoints
             summary.ExpiresAt,
             hasPassword,
             suggestedSlug,
-            string.IsNullOrWhiteSpace(termsOptions.CurrentVersion) ? null : termsOptions.CurrentVersion.Trim()));
+            termsOptions.ResolvedCurrentVersion()));
     }
 
     // Ni la invitación inexistente o ya no pendiente, ni un correo mal formado, cambian la respuesta: el endpoint no sirve para

@@ -177,6 +177,19 @@ public sealed class WholesaleInvitationPasswordSessionTests
         Assert.Empty(_identity.Provisioned);
     }
 
+    [Fact]
+    public async Task AnUnresolvedPipelineTokenFailsClosedLikeAMissingVersion()
+    {
+        _terms = new TermsOptions { CurrentVersion = "#{TERMS_CURRENT_VERSION}#" };
+        _identity.IssueCode(Email, Code);
+
+        var error = await Assert.ThrowsAsync<IdentityDomainException>(
+            () => OpenAsync(Email, Password, Code, "#{TERMS_CURRENT_VERSION}#"));
+
+        Assert.Equal("identity.terms.unavailable", error.Code);
+        Assert.Empty(_identity.Provisioned);
+    }
+
     // Ruling del bloque A: RecordAsync se confirma en su propia conexión y tiene FK a identity.users. El doble falla si se llama
     // para un usuario que todavía no está guardado, así que esta prueba se cae si el orden se invierte.
     [Fact]

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-08 — Mergeado a `develop`, sin push: **aviso al arrancar sin `Terms:CurrentVersion`, y el token `#{…}#` del pipeline cuenta como sin versión** (antes se aceptaba como versión)
+  (crear `TERMS_CURRENT_VERSION` antes de desplegar; rama `feature/terms-version-warning`, tarjeta `KEtRC6ic`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **editar una cotización o pedido aplica el impuesto vigente a todas las líneas y al envío** (ya no queda IVA mezclado)
   (rama `feature/current-tax-on-edit`, tarjeta `bIwnUllU`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **se puede eliminar un proveedor sin órdenes de compra ni vínculo** (409 `in_use` / `linked`; `canDelete` en el detalle)

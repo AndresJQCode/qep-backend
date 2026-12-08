@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Modules\Identity\Modules.Identity.Domain\Modules.Identity.Domain.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Identity\Modules.Identity.Application\Modules.Identity.Application.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Modules\Identity\Modules.Identity.Infrastructure\Modules.Identity.Infrastructure.csproj" />
   </ItemGroup>
 </Project>
