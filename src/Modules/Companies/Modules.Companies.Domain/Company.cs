@@ -337,6 +337,26 @@ public sealed class Company
         return true;
     }
 
+    /// <summary>
+    /// Llena el correo de una empresa que no lo tiene; uno ya guardado nunca se pisa (spec 2026-12-08: Mayorista lo pide al
+    /// invitar porque se copia al proveedor del distribuidor). Sube la versión y devuelve <c>true</c> sólo si escribió.
+    /// </summary>
+    public bool FillMissingEmail(string email, DateTimeOffset occurredAt)
+    {
+        EnsureActive();
+
+        var normalized = new CompanyContactInfo { Email = email }.Normalized().Email;
+        if (Email is not null || normalized is null)
+        {
+            return false;
+        }
+
+        Email = normalized;
+        Version++;
+        UpdatedAt = occurredAt;
+        return true;
+    }
+
     private void EnsureActive()
     {
         if (!IsActive)
