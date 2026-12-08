@@ -73,6 +73,22 @@ internal sealed class FakeCatalogLookup : IPurchasesCatalogLookup
             .ToDictionary(id => id, id => Variants[id]);
         return Task.FromResult(found);
     }
+
+    public Dictionary<Guid, PurchasesLineImage> Images { get; } = [];
+
+    /// <summary>Los ids de cada lectura de fotos, una entrada por llamada al puerto.</summary>
+    public List<IReadOnlyCollection<Guid>> ImageRequests { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindImagesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        ImageRequests.Add(variantIds.ToArray());
+        IReadOnlyDictionary<Guid, PurchasesLineImage> found = variantIds
+            .Where(Images.ContainsKey)
+            .Distinct()
+            .ToDictionary(id => id, id => Images[id]);
+        return Task.FromResult(found);
+    }
 }
 
 internal sealed class FakeMemberDirectory : IPurchasesMemberDirectory

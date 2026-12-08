@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-08 — Mergeado a `develop`, sin push: **el detalle de la orden de compra devuelve la foto de cada línea (`imageUrl`, `thumbnailUrl`)**
+  (rama `fix/foto-lineas-orden-compra`, tarjeta `oYyY9O2s`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **el alta de tenant y de workspace ya no exige `slug` y guarda el nombre del owner (`ownerName`)**
   (rama `feature/registro-slug-opcional`, tarjeta `3IVIwqGp`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **el catálogo de roles ya no ofrece permisos de capacidades apagadas** (y un rol que sólo tenga esos permisos no se puede asignar)

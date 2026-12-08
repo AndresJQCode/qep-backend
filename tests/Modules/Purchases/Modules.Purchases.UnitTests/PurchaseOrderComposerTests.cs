@@ -8,6 +8,8 @@ public sealed class PurchaseOrderComposerTests
     private readonly FakeSupplierLookup _suppliers = new();
     private readonly FakeMemberDirectory _members = new();
     private readonly FakeReceivingModeReader _receivingMode = new();
+    private readonly FakeCatalogLookup _catalog = new();
+    private readonly FakeWholesaleCatalog _wholesale = new();
 
     [Fact]
     public async Task DetailCarriesSupplierCreatorHistoryNamesAndTotals()
@@ -298,6 +300,141 @@ public sealed class PurchaseOrderComposerTests
         Assert.Equal(["receive", "cancel", "resend_email"], confirmed.AllowedActions);
     }
 
+    [Fact]
+    public async Task DetailLinesCarryThePhotoOfTheirOwnVariant()
+    {
+        var (withPhoto, withoutPhoto) = (Guid.CreateVersion7(), Guid.CreateVersion7());
+        _catalog.Images[withPhoto] = new PurchasesLineImage("https://cdn.test/a.png", "https://cdn.test/a-thumb.webp");
+        var order = PurchaseOrderTestData.Order(
+            [PurchaseOrderTestData.Line(variantId: withPhoto), PurchaseOrderTestData.Line(variantId: withoutPhoto)]);
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var first = detail.Lines.Single(line => line.VariantId == withPhoto);
+        Assert.Equal(("https://cdn.test/a.png", "https://cdn.test/a-thumb.webp"), (first.ImageUrl, first.ThumbnailUrl));
+        var second = detail.Lines.Single(line => line.VariantId == withoutPhoto);
+        Assert.Null(second.ImageUrl);
+        Assert.Null(second.ThumbnailUrl);
+    }
+
+    [Fact]
+    public async Task APhotoWithoutThumbnailKeepsTheImageAndLeavesTheThumbnailNull()
+    {
+        var variantId = Guid.CreateVersion7();
+        _catalog.Images[variantId] = new PurchasesLineImage("https://cdn.test/a.png", null);
+        var order = PurchaseOrderTestData.Order([PurchaseOrderTestData.Line(variantId: variantId)]);
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var line = Assert.Single(detail.Lines);
+        Assert.Equal("https://cdn.test/a.png", line.ImageUrl);
+        Assert.Null(line.ThumbnailUrl);
+    }
+
+    [Fact]
+    public async Task ALinkedDraftLineTakesThePhotoOfTheWholesalerVariant()
+    {
+        var order = PurchaseOrderTestData.LinkedOrder();
+        _wholesale.Images[order.Lines[0].SupplierVariantId!.Value] =
+            new PurchasesLineImage("https://cdn.test/w.png", "https://cdn.test/w-thumb.webp");
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var line = Assert.Single(detail.Lines);
+        Assert.Equal(("https://cdn.test/w.png", "https://cdn.test/w-thumb.webp"), (line.ImageUrl, line.ThumbnailUrl));
+        var request = Assert.Single(_wholesale.ImageRequests);
+        Assert.Equal(
+            (PurchaseOrderTestData.TenantId, PurchaseOrderTestData.SupplierTenantId),
+            (request.BuyerTenantId, request.WholesalerTenantId));
+    }
+
+    [Fact]
+    public async Task ALinkedLineWithItsOwnVariantNeverFallsBackToTheWholesalerPhoto()
+    {
+        var order = ConfirmedLinkedOrderLinkedTo(Guid.CreateVersion7());
+        _wholesale.Images[order.Lines[0].SupplierVariantId!.Value] =
+            new PurchasesLineImage("https://cdn.test/w.png", "https://cdn.test/w-thumb.webp");
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var line = Assert.Single(detail.Lines);
+        Assert.Null(line.ImageUrl);
+        Assert.Null(line.ThumbnailUrl);
+        Assert.Empty(_wholesale.ImageRequests);
+    }
+
+    [Fact]
+    public async Task ALinkedLineWithItsOwnVariantShowsItsOwnPhoto()
+    {
+        var variantId = Guid.CreateVersion7();
+        var order = ConfirmedLinkedOrderLinkedTo(variantId);
+        _catalog.Images[variantId] = new PurchasesLineImage("https://cdn.test/own.png", "https://cdn.test/own-thumb.webp");
+        _wholesale.Images[order.Lines[0].SupplierVariantId!.Value] =
+            new PurchasesLineImage("https://cdn.test/w.png", "https://cdn.test/w-thumb.webp");
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        var line = Assert.Single(detail.Lines);
+        Assert.Equal(("https://cdn.test/own.png", "https://cdn.test/own-thumb.webp"), (line.ImageUrl, line.ThumbnailUrl));
+    }
+
+    [Fact]
+    public async Task ALinkedLineHasNoPhotoWhenTheWholesalerNoLongerShowsIt()
+    {
+        var order = PurchaseOrderTestData.LinkedOrder();
+        _wholesale.Images[order.Lines[0].SupplierVariantId!.Value] =
+            new PurchasesLineImage("https://cdn.test/w.png", "https://cdn.test/w-thumb.webp");
+        _wholesale.Forbidden = true;
+
+        var detail = await Composer(PurchasesPermissions.OrderRead).DetailAsync(order, CancellationToken.None);
+
+        Assert.Equal("OC-0007", detail.Number);
+        var line = Assert.Single(detail.Lines);
+        Assert.Null(line.ImageUrl);
+        Assert.Null(line.ThumbnailUrl);
+    }
+
+    [Fact]
+    public async Task TheDetailResolvesTheLinePhotosInOneCallPerCatalog()
+    {
+        var composer = Composer(PurchasesPermissions.OrderRead);
+        var external = PurchaseOrderTestData.Order(
+            [PurchaseOrderTestData.Line(), PurchaseOrderTestData.Line(), PurchaseOrderTestData.Line()]);
+
+        await composer.DetailAsync(external, CancellationToken.None);
+
+        Assert.Equal(
+            external.Lines.Select(line => line.VariantId!.Value).Order(),
+            Assert.Single(_catalog.ImageRequests).Order());
+        Assert.Empty(_wholesale.ImageRequests);
+
+        _catalog.ImageRequests.Clear();
+        var linked = PurchaseOrderTestData.LinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(code: "A"), PurchaseOrderTestData.LinkedLine(code: "B")]);
+
+        await composer.DetailAsync(linked, CancellationToken.None);
+
+        Assert.Equal(
+            linked.Lines.Select(line => line.SupplierVariantId!.Value).Order(),
+            Assert.Single(_wholesale.ImageRequests).VariantIds.Order());
+        Assert.Empty(_catalog.ImageRequests);
+    }
+
+    /// <summary>Una orden vinculada ya aprobada cuya única línea quedó ligada a <paramref name="variantId"/> del catálogo propio.</summary>
+    private static PurchaseOrder ConfirmedLinkedOrderLinkedTo(Guid variantId)
+    {
+        var order = PurchaseOrderTestData.SentLinkedOrder();
+        order.ApplyWholesalerApproval([PurchaseOrderTestData.FinalOf(order.Lines[0])], PurchaseOrderTestData.Now);
+        order.LinkLineToCatalog(order.Lines[0].Id, variantId, created: true);
+        return order;
+    }
+
     private PurchaseOrderComposer Composer(params string[] permissions) =>
-        new(new FakeExecutionContext(PurchaseOrderTestData.TenantId, permissions), _suppliers, _members, _receivingMode);
+        new(
+            new FakeExecutionContext(PurchaseOrderTestData.TenantId, permissions),
+            _suppliers,
+            _members,
+            _receivingMode,
+            _catalog,
+            _wholesale);
 }

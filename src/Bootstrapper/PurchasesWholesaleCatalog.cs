@@ -7,7 +7,7 @@ namespace Bootstrapper;
 /// Wholesale → Purchases (mayorista fase 3): el catálogo del mayorista visto por el distribuidor. Todo lo decide
 /// <see cref="WholesaleOffers"/> (relación <c>Active</c> entre <b>ese</b> par, visibilidad y precio de lista); sus rechazos
 /// (403 <c>wholesale.relationship.inactive</c>, 422 <c>wholesale.product.not_visible</c>) llegan tal cual a Compras, que usa
-/// los mismos códigos.
+/// los mismos códigos. Las fotos (<see cref="FindVisibleImagesAsync"/>) son la excepción: no rechazan, vienen o no.
 /// </summary>
 internal sealed class PurchasesWholesaleCatalog(WholesaleOffers offers) : IWholesaleCatalog
 {
@@ -39,6 +39,14 @@ internal sealed class PurchasesWholesaleCatalog(WholesaleOffers offers) : IWhole
         var (terms, priced) = await offers.PriceVisibleAsync(wholesalerTenantId, buyerTenantId, variantIds, cancellationToken);
         return (terms.Currency, priced.ToDictionary(pair => pair.Key, pair => ToItem(pair.Value)), terms.ShowPrices);
     }
+
+    public async Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindVisibleImagesAsync(
+        Guid buyerTenantId,
+        Guid wholesalerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken) =>
+        (await offers.ImagesVisibleAsync(wholesalerTenantId, buyerTenantId, variantIds, cancellationToken))
+            .ToDictionary(pair => pair.Key, pair => new PurchasesLineImage(pair.Value.ImageUrl, pair.Value.ThumbnailUrl));
 
     private static WholesaleCatalogItem ToItem(WholesaleOffer offer) =>
         new(offer.VariantId, offer.Code, offer.Name, offer.BasePrice, offer.DiscountPercent, offer.ListPrice, offer.TaxRatePercent,
