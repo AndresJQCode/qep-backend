@@ -139,6 +139,7 @@ Orden acordado con el owner: variantes → productos desde Shopify → campanita
 | 2026-11-16 catálogo de permisos con entidad y acción (matriz de `/roles`) | Construido en los dos repos (backend `185d447b`, frontend `06ead2f5`) | Falta la prueba manual |
 | 2026-11-16 roles personalizados en la pantalla de miembros | Construido en los dos repos (backend `4a24eb6d`, frontend `98e9a441`) | Pruebas sin confirmar; falta la prueba manual |
 | 2026-11-15 roles asignables según los módulos del tenant | Construido en los dos repos (backend `0e95a591`, frontend `e2deee0e`) | Falta la prueba manual |
+| 2026-12-08 el catálogo de roles sólo ofrece permisos de las capacidades prendidas (`PermissionDefinition.OfferedWith`) | Construido en el backend (rama `feature/catalogo-roles-modulos`) | Falta la prueba manual; el frontend no cambia |
 | 2026-11-15 foto en las líneas del pedido del comprador | Backend construido (`e3131d5d`) | `lines[].imageUrl` en `GET /buyer/orders/{id}` y al cancelar. Falta el storefront (spec propio) |
 | 2026-11-15 enlace de pedidos de la tienda con la cuenta del comprador | Construido en los dos repos (backend `a4aa88c1`, frontend `c1fd7530`) | Pruebas de los dos repos sin correr; falta la prueba manual |
 | 2026-11-14 Shopify: sincronizar ediciones del pedido | Construido en los dos repos (backend `11e3f26c`, frontend `e2e835be`) | Falta integración completa de Shopify y Quotations y V-11/V-12/V-13 |

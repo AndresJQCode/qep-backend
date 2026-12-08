@@ -319,3 +319,9 @@ Cobertura: criterio 1 → pasos 1, 3, 5; 2 → 5; 3 → 2, 3, 5, 6; 4 → 1, 3, 
 No hay decisiones de producto abiertas: que un rol custom de sólo permisos de una capacidad apagada deje de poder agregarse es la regla
 ya escrita en `.claude/rules/tenancy-y-servicios.md` (spec 2026-11-15) aplicada a «ofrecer» como lo define la tarjeta; se nombra en el
 comentario de cierre para que el owner lo vea en «Code Review».
+
+## Notas de cierre
+
+- Son 17 permisos de capacidad, no 19: la tabla de la sección 2 y el código mandan.
+- Pruebas de arquitectura modificadas: `CompositionRootTests.cs` (tres pruebas nuevas del paso 3) y `MultiReplicaInventory.cs`
+  (líneas de evidencia que se movieron en `ModuleEntitlementMask.cs` y `RoleCatalog.cs`).
