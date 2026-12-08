@@ -28,7 +28,8 @@ public sealed class MemberWorkspaceRegistrationTests
             Creation.States[Origin.Id] = new WorkspaceCreationState(originStatus, allowed);
             Service = new TenantRegistrationService(
                 Tenants, Memberships, Modules, new Defaults(), new LifecycleUnitOfWork(Steps), Audit, Outbox,
-                new FixedClock(Now), new UnusedSlugAvailability(), provisioning ?? [new Step(Steps, "provision")],
+                new FixedClock(Now), new UnusedSlugAvailability(), new FakeSlugSuggestions(),
+                provisioning ?? [new Step(Steps, "provision")],
                 Tenants, Creation, new RecordingTenantAccessVersion(Steps), Log);
         }
 

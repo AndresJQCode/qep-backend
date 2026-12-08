@@ -2,6 +2,8 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Tenancy.Application;
 
+/// <param name="Slug">Spec 2026-12-08: vacío o en blanco significa que el sistema lo genera del nombre.</param>
+/// <param name="OwnerName">El nombre de la persona dueña, opcional: queda en su membresía.</param>
 /// <param name="Country">
 /// Spec 2026-11-22: el país ISO-3166-1 alpha-2 con que nace el tenant. <c>null</c> deja el default <c>CO</c> (signup). Sólo lo
 /// fija el alta invitada, con el país del distribuidor guardado: ningún cuerpo de request lo trae.
@@ -14,7 +16,11 @@ public sealed record TenantRegistrationData(
     string TimeZone,
     string DateFormat,
     string? Country = null,
-    string? Language = null);
+    string? Language = null,
+    string? OwnerName = null)
+{
+    public bool GeneratesSlug => string.IsNullOrWhiteSpace(Slug);
+}
 
 /// <summary>
 /// Crea un tenant nuevo y su membresía de owner en una sola unidad de trabajo (ADR 0017). El
@@ -36,10 +42,12 @@ public interface ITenantRegistration
         CancellationToken cancellationToken);
 
     /// <summary>
-    /// Valida el formato de los datos y que el slug esté libre, sin escribir nada. Corre antes de
-    /// cualquier rama por usuario, para que un 422 por slug tomado no delate si un email existe.
+    /// Valida el formato de los datos, el nombre del owner y que el slug esté libre, sin escribir nada. Sin slug no mira la
+    /// disponibilidad: lo genera el alta. Corre antes de cualquier rama por usuario, para que un 422 por slug tomado no delate
+    /// si un email existe.
     /// </summary>
-    /// <exception cref="TenantDomainException">tenancy.slug.invalid, tenancy.settings.*.invalid o tenancy.slug.taken.</exception>
+    /// <exception cref="TenantDomainException">tenancy.slug.invalid, tenancy.settings.*.invalid, tenancy.slug.taken o
+    /// tenancy.membership.display_name_invalid.</exception>
     Task EnsureRegistrableAsync(TenantRegistrationData data, CancellationToken cancellationToken);
 
     /// <summary>

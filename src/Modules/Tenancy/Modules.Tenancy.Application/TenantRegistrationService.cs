@@ -14,6 +14,7 @@ public sealed class TenantRegistrationService(
     IOutboxWriter outboxWriter,
     IClock clock,
     ITenantSlugAvailability slugAvailability,
+    ITenantSlugSuggestions slugSuggestions,
     IEnumerable<INewTenantProvisioning> provisioning,
     ITenantSlugDirectory slugDirectory,
     ITenantWorkspaceCreation workspaceCreation,
@@ -34,10 +35,21 @@ public sealed class TenantRegistrationService(
     public async Task EnsureRegistrableAsync(TenantRegistrationData data, CancellationToken cancellationToken)
     {
         // Mismas reglas y códigos que Tenant.Create: el formato falla antes de tocar la base.
-        var slug = Tenant.EnsureValidRegistration(
-            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        string? slug = null;
+        if (data.GeneratesSlug)
+        {
+            Tenant.EnsureValidRegistrationSettings(
+                data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        }
+        else
+        {
+            slug = Tenant.EnsureValidRegistration(
+                data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        }
 
-        if (await slugAvailability.IsTakenAsync(slug, cancellationToken))
+        Membership.EnsureValidOwnerDisplayName(data.OwnerName);
+
+        if (slug is not null && await slugAvailability.IsTakenAsync(slug, cancellationToken))
         {
             throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
         }
@@ -50,6 +62,9 @@ public sealed class TenantRegistrationService(
         CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
+        var slug = data.GeneratesSlug
+            ? await slugSuggestions.SuggestAsync(data.DisplayName, cancellationToken)
+            : data.Slug;
 
         // Los dos ids se acuñan antes que cualquiera de los dos objetos: ninguno de los dos
         // necesita que el otro exista, sólo su id. Eso es lo que deja que el tenant nazca ya
@@ -59,7 +74,7 @@ public sealed class TenantRegistrationService(
 
         var tenant = Tenant.Create(
             tenantId,
-            data.Slug,
+            slug,
             data.DisplayName,
             data.DefaultCulture,
             data.TimeZone,
@@ -84,7 +99,8 @@ public sealed class TenantRegistrationService(
             tenantId,
             AdminRoles,
             Origin,
-            now);
+            now,
+            data.OwnerName);
         membershipRepository.Add(membership);
 
         auditRecorder.Record(

@@ -85,6 +85,40 @@ public sealed class TenantRegistrationServiceTests
         Assert.Empty(availability.Asked);
     }
 
+    // Spec 2026-12-08: sin slug el sistema lo genera, así que no hay disponibilidad que preguntar.
+    [Fact]
+    public async Task EnsureRegistrableWithoutSlugDoesNotAskForTheSlug()
+    {
+        var (service, availability) = NewSlugService();
+
+        await service.EnsureRegistrableAsync(DataWithSlug(""), TestContext.Current.CancellationToken);
+
+        Assert.Empty(availability.Asked);
+    }
+
+    [Fact]
+    public async Task EnsureRegistrableWithoutSlugStillValidatesTheForm()
+    {
+        var (service, _) = NewSlugService();
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => service.EnsureRegistrableAsync(
+            Data with { Slug = "", DisplayName = "M" }, TestContext.Current.CancellationToken));
+
+        Assert.Equal("tenancy.settings.display_name.invalid", error.Code);
+    }
+
+    [Fact]
+    public async Task EnsureRegistrableRejectsATooLongOwnerNameBeforeAskingForTheSlug()
+    {
+        var (service, availability) = NewSlugService();
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => service.EnsureRegistrableAsync(
+            Data with { OwnerName = new string('a', 151) }, TestContext.Current.CancellationToken));
+
+        Assert.Equal("tenancy.membership.display_name_invalid", error.Code);
+        Assert.Empty(availability.Asked);
+    }
+
     // Spec 2026-11-17 (mayorista), D-3 y D-17: la aceptación de la invitación crea el tenant con el id reservado al invitar,
     // bajo el candado de ese tenant, con los módulos que pide Mayorista y no con los del signup.
     private static readonly IReadOnlyList<TenantModuleKey> InvitedModules =
@@ -231,6 +265,7 @@ public sealed class TenantRegistrationServiceTests
             new RecordingOutboxWriter(),
             new FixedClock(Now),
             new RecordingSlugAvailability(),
+            new FakeSlugSuggestions(),
             [new RecordingProvisioning(steps)],
             new InMemoryTenants(steps),
             new FakeWorkspaceCreation(steps),
@@ -258,6 +293,7 @@ public sealed class TenantRegistrationServiceTests
             new RecordingOutboxWriter(),
             new FixedClock(Now),
             new RecordingSlugAvailability(),
+            new FakeSlugSuggestions(),
             [new RecordingProvisioning(steps)],
             new InMemoryTenants(steps),
             new FakeWorkspaceCreation(steps),
@@ -498,6 +534,83 @@ public sealed class TenantRegistrationServiceTests
         Assert.True(Assert.Single(invited.Modules.Added, module => module.ModuleKey == TenantModuleKeys.Catalog).HiddenInMenu);
     }
 
+    // Spec 2026-12-08: sin slug se genera del nombre, y el nombre de la persona queda en su membresía.
+    [Fact]
+    public async Task SignupWithoutSlugUsesTheSuggestionForTheName()
+    {
+        var signup = new SignupFixture(new FakeSlugSuggestions("ferreteria-central"));
+
+        await signup.RegisterAsync(Data with { Slug = "", DisplayName = "Ferretería Central" });
+
+        Assert.Equal("ferreteria-central-2", Assert.Single(signup.Tenants.All).Slug);
+    }
+
+    [Fact]
+    public async Task SignupStoresTheOwnerNameInTheOwnerMembership()
+    {
+        var signup = new SignupFixture();
+
+        await signup.RegisterAsync(Data with { OwnerName = " Ana Pérez " });
+
+        Assert.Equal("Ana Pérez", Assert.Single(signup.Memberships.All).DisplayName);
+    }
+
+    [Fact]
+    public async Task SignupWithoutOwnerNameLeavesTheOwnerUnnamed()
+    {
+        var signup = new SignupFixture();
+
+        await signup.RegisterAsync(Data);
+
+        Assert.Null(Assert.Single(signup.Memberships.All).DisplayName);
+    }
+
+    [Fact]
+    public async Task SignupWithAWrittenSlugDoesNotAskForASuggestion()
+    {
+        var suggestions = new FakeSlugSuggestions();
+        var signup = new SignupFixture(suggestions);
+
+        await signup.RegisterAsync(Data);
+
+        Assert.Equal("org-test", Assert.Single(signup.Tenants.All).Slug);
+        Assert.Empty(suggestions.Asked);
+    }
+
+    private sealed class SignupFixture
+    {
+        public SignupFixture(FakeSlugSuggestions? suggestions = null)
+        {
+            Tenants = new InMemoryTenants(Steps);
+            Service = new TenantRegistrationService(
+                Tenants,
+                Memberships,
+                new RecordingTenantModuleRepository(Steps),
+                new FixedDefaults([]),
+                new StepsUnitOfWork(Steps),
+                Audit,
+                Outbox,
+                new FixedClock(Now),
+                new RecordingSlugAvailability(),
+                suggestions ?? new FakeSlugSuggestions(),
+                [new RecordingProvisioning(Steps)],
+                Tenants,
+                new FakeWorkspaceCreation(Steps),
+                new RecordingTenantAccessVersion(Steps),
+                new RecordingProvisioningLog());
+        }
+
+        public List<string> Steps { get; } = [];
+        public InMemoryTenants Tenants { get; }
+        public InMemoryMembershipRepository Memberships { get; } = new();
+        public RecordingAuditRecorder Audit { get; } = new();
+        public RecordingOutboxWriter Outbox { get; } = new();
+        public TenantRegistrationService Service { get; }
+
+        public Task<Guid> RegisterAsync(TenantRegistrationData data) =>
+            Service.RegisterOwnerTenantAsync(Guid.CreateVersion7(), data, "trace", TestContext.Current.CancellationToken);
+    }
+
     private sealed class InvitedFixture
     {
         /// <param name="provisioningSteps">Un doble por nombre, en ese orden; sin ellos, uno solo llamado <c>provision</c>.
@@ -520,6 +633,7 @@ public sealed class TenantRegistrationServiceTests
                 new RecordingOutboxWriter(),
                 new FixedClock(Now),
                 new RecordingSlugAvailability(),
+                new FakeSlugSuggestions(),
                 provisionings,
                 new InMemoryTenants(Steps),
                 new FakeWorkspaceCreation(Steps),
@@ -587,6 +701,7 @@ public sealed class TenantRegistrationServiceTests
             new RecordingOutboxWriter(),
             new FixedClock(Now),
             slugAvailability ?? new RecordingSlugAvailability(),
+            new FakeSlugSuggestions(),
             provisioning ?? [new RecordingProvisioning(steps)],
             new InMemoryTenants(steps),
             new FakeWorkspaceCreation(steps),

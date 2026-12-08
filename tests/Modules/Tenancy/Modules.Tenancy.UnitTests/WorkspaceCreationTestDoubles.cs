@@ -58,6 +58,28 @@ internal sealed class InMemoryTenants(List<string> steps, params Tenant[] tenant
         Task.FromResult(All.SingleOrDefault(tenant => tenant.Slug == normalizedSlug)?.Id);
 }
 
+/// <summary>Sugiere el slug del nombre y, si está tomado, el siguiente con sufijo. Lo que ya sugirió cuenta como tomado, como
+/// cuando otro alta se quedó con él.</summary>
+internal sealed class FakeSlugSuggestions(params string[] taken) : ITenantSlugSuggestions
+{
+    private readonly HashSet<string> _taken = [.. taken];
+
+    public List<string> Asked { get; } = [];
+
+    public Task<string> SuggestAsync(string displayName, CancellationToken cancellationToken)
+    {
+        Asked.Add(displayName);
+        var slug = TenantSlugs.Normalize(displayName);
+        var candidate = slug;
+        for (var number = 2; !_taken.Add(candidate); number++)
+        {
+            candidate = TenantSlugs.WithSuffix(slug, number);
+        }
+
+        return Task.FromResult(candidate);
+    }
+}
+
 /// <summary>Anota el candado de la persona, el descarte, el guardado y el commit en el orden en que pasan.</summary>
 internal sealed class LifecycleUnitOfWork(List<string> steps) : ITenancyUnitOfWork
 {
