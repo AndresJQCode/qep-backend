@@ -277,6 +277,61 @@ public sealed class SaleReadAndVoidHandlersTests
             new ListPosSalesQuery(TenantId, null, new DateOnly(2026, 10, 8), new DateOnly(2026, 10, 7), null, null, null, 1, 20), TestContext.Current.CancellationToken));
     }
 
+    [Fact]
+    public async Task ASessionSummaryShowsTheVoidsAfterCloseApartFromTheSignedCount()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        var sale = StoreSale(bed, session);
+        session.Close(117_890m, null, Now);
+        await Void(bed, Voider).HandleAsync(
+            new VoidPosSaleCommand(TenantId, sale.Id.Value, "Cliente se arrepintió"), TestContext.Current.CancellationToken);
+
+        var summary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, session.Id.Value), TestContext.Current.CancellationToken);
+        var page = await Sessions(bed, Reader).HandleAsync(
+            new ListCashSessionsQuery(TenantId, null, null, null, 1, 20), TestContext.Current.CancellationToken);
+
+        PosPaymentTotalResponse[] byMethod = [new("Cash", 17_890m), new("Card", 20_000m), new("Transfer", 0m)];
+        foreach (var item in new[] { summary, Assert.Single(page.Items) })
+        {
+            Assert.Equal(1, item.SalesCount);
+            Assert.Equal(0, item.VoidedCount);
+            Assert.Equal(37_890m, item.SalesTotal);
+            Assert.Equal(byMethod, item.PaymentTotals);
+            Assert.Equal(117_890m, item.ExpectedCash);
+            Assert.Equal(117_890m, item.CountedCash);
+            Assert.Equal(0m, item.CashDifference);
+            Assert.Equal(1, item.VoidedAfterCloseCount);
+            Assert.Equal(37_890m, item.VoidedAfterCloseTotal);
+            Assert.Equal(byMethod, item.VoidedAfterClosePaymentTotals);
+        }
+    }
+
+    [Fact]
+    public async Task ASessionWithoutVoidsAfterCloseCarriesThemInZero()
+    {
+        var bed = new PosTestBed();
+        var closed = bed.OpenSessionInStore();
+        StoreSale(bed, closed);
+        closed.Close(117_890m, null, Now);
+        var open = bed.OpenSessionInStore();
+        StoreSale(bed, open);
+
+        var closedSummary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, closed.Id.Value), TestContext.Current.CancellationToken);
+        var openSummary = await Session(bed, Reader).HandleAsync(
+            new GetCashSessionQuery(TenantId, open.Id.Value), TestContext.Current.CancellationToken);
+
+        PosPaymentTotalResponse[] zero = [new("Cash", 0m), new("Card", 0m), new("Transfer", 0m)];
+        foreach (var item in new[] { closedSummary, openSummary })
+        {
+            Assert.Equal(0, item.VoidedAfterCloseCount);
+            Assert.Equal(0m, item.VoidedAfterCloseTotal);
+            Assert.Equal(zero, item.VoidedAfterClosePaymentTotals);
+        }
+    }
+
     // Cada fila trae su moneda: una caja que corrió en USD no se rotula con la de la caja abierta hoy.
     [Fact]
     public async Task ListsAndSessionSummariesCarryTheirOwnCurrency()
