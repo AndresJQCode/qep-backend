@@ -2489,8 +2489,12 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
-- La tasa del IVA del envío se toma de la configuración del tenant al fijar el valor y se guarda como foto
-  (`freightTaxPercentage`): cambiarla después no re-precia documentos ya cotizados.
+- La tasa del IVA del envío y la de cada producto se guardan en el documento (`freightTaxPercentage`,
+  `taxPercentage`) y **siguen a la vigente al editar** una cotización (`Draft` o `Sent`) o un pedido editable:
+  toda edición y su vista previa releen las de todas las líneas y la del envío (spec 2026-12-08). Precio,
+  descuento, cantidad y total no cambian; cambian base e IVA. Guardar una tasa no recalcula nada por sí solo,
+  un documento no editable conserva las suyas y, sin tasa de envío activa, el envío sin cambios conserva la
+  que tenía.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
 - **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de

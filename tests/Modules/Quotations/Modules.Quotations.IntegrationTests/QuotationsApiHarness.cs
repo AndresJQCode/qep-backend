@@ -841,6 +841,22 @@ internal static class QuotationsApiHarness
             TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Le asigna otra tasa a un producto que ya está en documentos, por SQL como lo haría su pantalla.</summary>
+    public static async Task AssignProductTaxRateAsync(QepApiFactory factory, Guid productId, Guid taxRateId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE catalog.products
+            SET tax_rate_id = {taxRateId},
+                version = version + 1,
+                updated_at = now()
+            WHERE id = {productId}
+            """,
+            TestContext.Current.CancellationToken);
+    }
+
     /// <summary>El valor de la unidad tributaria de un año (spec impuestos por tipo §7.3), por SQL: cargarlo por la API
     /// es de la consola del operador.</summary>
     public static async Task InsertTaxUnitValueAsync(QepApiFactory factory, string country, int year, decimal value)

@@ -133,6 +133,7 @@ public sealed class OrderStockEventsTests
             new StubQuotationProductPricingLookup(catalog),
             settings,
             new FixedTenantPriceRounding(),
+            new ShippingResolver(new StubCarrierRepository(), new StubQuotationTaxRateLookup(null), settings),
             new StubQuotationProductLookup(catalog.ToDictionary(
                 product => product.VariantId,
                 product => new QuotationVariantRef(

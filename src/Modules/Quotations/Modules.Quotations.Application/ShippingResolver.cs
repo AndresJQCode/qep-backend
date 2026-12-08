@@ -125,8 +125,8 @@ public sealed class ShippingResolver(
             && TaxCountries.ItemizesTaxIn(currency, billingCountry))
         {
             taxPercentage = mode == current.ChargeMode && amount == current.FreightAmount
-                // Un guardado que no tocó el envío conserva la foto de la tasa: cambiar la del tenant no
-                // re-precia documentos ya cotizados.
+                // Si el envío no cambió, acá no se lee la tasa: la vigente la baja después CurrentTaxRefresh (spec
+                // 2026-12-08), que sin una tasa activa conserva la guardada en vez de rechazar el guardado.
                 ? current.FreightTaxPercentage
                 : await FreightTaxPercentageAsync(tenantId, errorPrefix, cancellationToken);
         }
@@ -165,20 +165,22 @@ public sealed class ShippingResolver(
     /// R2), antes de tocar el agregado.
     /// </summary>
     public async Task<int> FreightTaxPercentageAsync(
-        Guid tenantId, string errorPrefix, CancellationToken cancellationToken)
+        Guid tenantId, string errorPrefix, CancellationToken cancellationToken) =>
+        await CurrentFreightTaxPercentageAsync(tenantId, cancellationToken)
+            ?? throw new QuotationsDomainException(
+                $"{errorPrefix}.freight_tax_rate_missing",
+                "The tenant has no active freight tax rate configured.");
+
+    /// <summary>La tasa del IVA del envío del tenant, o <c>null</c> si no hay una activa: la que baja
+    /// <see cref="CurrentTaxRefresh"/> al editar, que sin tasa conserva la del documento en vez de bloquear el guardado
+    /// (spec 2026-12-08).</summary>
+    public async Task<int?> CurrentFreightTaxPercentageAsync(Guid tenantId, CancellationToken cancellationToken)
     {
         var rateId = await settingsStore.GetFreightTaxRateIdAsync(tenantId, cancellationToken);
         var rate = rateId is { } value
             ? await taxRates.FindAsync(tenantId, value, cancellationToken)
             : null;
-        if (rate is null || !rate.IsActive)
-        {
-            throw new QuotationsDomainException(
-                $"{errorPrefix}.freight_tax_rate_missing",
-                "The tenant has no active freight tax rate configured.");
-        }
-
-        return rate.Percentage;
+        return rate is { IsActive: true } ? rate.Percentage : null;
     }
 }
 
