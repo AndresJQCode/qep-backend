@@ -1772,6 +1772,19 @@ claim (ni la ruta ni el cuerpo lo nombran). Empieza por la tabla `orders`.
   primero; durante el rollout un pod viejo responde `404` y el frontend conserva su copia local. Reversa: volver a la imagen
   anterior; la tabla queda sin uso y no se corre el `Down`, que perdería lo guardado.
 
+### Registro público: `slug` y `ownerName`
+
+Spec: [2026-12-08](docs/superpowers/specs/2026-12-08-registro-tenant-slug-opcional-design.md). Vale para
+`POST /api/v1/auth/register-tenant` y `POST /api/v1/auth/password/register-tenant`.
+
+| Campo       | Qué es                                                                                                                                                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slug`      | Opcional. Ausente, `""` o en blanco: se genera de `displayName` (con `-2`, `-3`… si está tomado) y, si otro alta lo toma antes de guardar, se pide otro, hasta 3 intentos. Si viaja, rigen `tenancy.slug.invalid`, `.reserved` y `.taken`, y nunca se reemplaza.                     |
+| `ownerName` | Opcional: el nombre de la persona, que queda como `displayName` de su membresía de owner. Se recorta; vacío deja la membresía sin nombre. Más de 150 caracteres responde `422 tenancy.membership.display_name_invalid`, sin crear el usuario.                                           |
+
+Los dos registros validan el cuerpo antes de crear el usuario: un cuerpo inválido responde `422` aunque el correo de Google no
+esté verificado.
+
 ### Crear un workspace desde la sesión
 
 Spec: [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-design.md). «Workspace» es el nombre de pantalla de un tenant.
@@ -1781,20 +1794,21 @@ Spec: [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-des
 | `POST` | `/api/v1/tenants/{tenantId}/workspaces` | Ninguno: cualquier miembro activo, con el interruptor del tenant encendido |
 
 `{tenantId}` es el workspace **activo**, desde donde se crea, y tiene que coincidir con `X-Tenant-Id`. Va con la cookie de sesión y
-`X-Qep-Client: web`, sin `If-Match`. El cuerpo es `{ displayName, slug, timeZone?, language? }`; los dos opcionales, ausentes o
-vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /api/v1/tenants/{nuevo}/settings` y
+`X-Qep-Client: web`, sin `If-Match`. El cuerpo es `{ displayName, slug?, timeZone?, language? }`. `slug` ausente o vacío se genera de
+`displayName`, como en el registro público; `timeZone` y `language`, ausentes o vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /api/v1/tenants/{nuevo}/settings` y
 `{ tenantId, ownerUserId }`, donde `tenantId` es el **nuevo**. No emite otra cookie: la misma sesión ya sirve allá. La SPA relee
 `/auth/me` y sólo entonces cambia de workspace.
 
 - **Quién puede.** El interruptor es `tenancy.tenants.allow_member_workspace_creation`, apagado por defecto, y lo mueve la
   [consola de operador](#consola-de-operador). Con él encendido no se mira el rol. La membresía, el estado y el interruptor se releen
   de la base en cada pedido. No depende de `Registration:PublicTenantSignupEnabled`.
-- **Con qué nace.** Quien lo crea es su dueño con rol `admin`. Lleva los módulos del signup, país `CO` y moneda `COP`. No hereda nada
-  del tenant de origen.
+- **Con qué nace.** Quien lo crea es su dueño con rol `admin`. Lleva los módulos del signup, país `CO` y moneda `COP`. Del tenant de
+  origen sólo se copia el nombre de la persona (el `displayName` de su membresía); no hereda nada más.
 - **La pista del menú** es `activeTenants[].canCreateWorkspaces` en `/auth/me`. Sirve para dibujar la entrada, no autoriza, y no
   refleja el tope de 24 horas.
 - **Repetir el mismo pedido** (misma persona, mismo `slug` y `displayName`) en los 10 minutos siguientes devuelve `201` con el
-  workspace ya creado, sin escribir nada.
+  workspace ya creado, sin escribir nada. Sin `slug`, el mismo pedido es la misma persona y el mismo `displayName` (recortado):
+  quien quiera dos workspaces con el mismo nombre en esos 10 minutos recibe el primero.
 - **Si el aprovisionamiento falla** después de confirmar (roles o compra mínima), responde `201` igual y queda un log `Error` (4111)
   con el id del tenant: sigue con los valores por defecto de ese módulo.
 
@@ -1804,7 +1818,7 @@ vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /
 | 403    | (ninguno)                                  | Sin `X-Qep-Client`                                                                             |
 | 403    | `authorization.denied`                     | Sin `X-Tenant-Id`, distinto del de la ruta, tenant ajeno, inexistente o inactivo, o membresía no activa |
 | 403    | `tenancy.workspace_creation.disabled`      | El interruptor está apagado                                                                    |
-| 422    | `validation.failed`                        | `errors.DisplayName` o `errors.Slug` vacíos; `TimeZone` de más de 100 o `Language` de más de 10 |
+| 422    | `validation.failed`                        | `errors.DisplayName` vacío; `TimeZone` de más de 100 o `Language` de más de 10                 |
 | 422    | `tenancy.slug.invalid`, `.reserved`, `.taken` | Los de `register-tenant`                                                                    |
 | 422    | `tenancy.settings.display_name.invalid`, `.time_zone.invalid`, `.language.invalid` | Los de `register-tenant`                               |
 | 429    | `tenancy.workspace_creation.limit_reached` | Ya es dueño de 5 tenants creados en las últimas 24 horas (cuentan los de `/register`); trae `Retry-After` |
@@ -1907,7 +1921,7 @@ Cambia, en un solo request, el nombre con el que el tenant presenta a la persona
 el PDF de cotización— y su código de asesor, el entero con el que la identifica el sistema externo
 del tenant. Van juntos porque el diálogo los edita juntos: con dos requests, el segundo viajaría
 con el `If-Match` viejo y respondería `412`. Vale en cualquier estado de la membresía y sobre la
-propia: el owner, que entra por `register-tenant` sin nombre ni código, los carga desde acá.
+propia: el owner, que entra por `register-tenant` sin código (y sin nombre si no mandó `ownerName`), los carga desde acá.
 
 Exige `If-Match` con la versión cargada, igual que `PUT .../roles`, y responde `200` con la fila
 del roster y el `ETag` nuevo. Guardar sin cambios no sube la versión ni se audita; un cambio real
