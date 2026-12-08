@@ -64,6 +64,16 @@ public static class SupplierEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Spec 2026-12-08: sin If-Match (el proveedor no expone versión). 409 si está vinculado o tiene órdenes de compra;
+        // 412 si otra escritura cambió la fila a la vez.
+        group.MapDelete("/{supplierId:guid}", DeleteSupplierAsync)
+            .RequireAuthorization(SuppliersPermissions.Manage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed);
+
         // 202 y no 200 con el archivo: se sube al almacenamiento durante el request y el enlace llega
         // por correo, así que lo que se acepta aquí es la solicitud, no la descarga. Mismo permiso que
         // la lista: exportar es leer lo que la grilla ya muestra.
@@ -159,6 +169,17 @@ public static class SupplierEndpoints
             UpdateSupplierCommand.From(tenantId, supplierId, request), cancellationToken);
 
         return Results.Ok(supplier);
+    }
+
+    private static async Task<IResult> DeleteSupplierAsync(
+        Guid tenantId,
+        Guid supplierId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new DeleteSupplierCommand(tenantId, supplierId), cancellationToken);
+
+        return Results.NoContent();
     }
 
     private static async Task<IResult> DeactivateSupplierAsync(
