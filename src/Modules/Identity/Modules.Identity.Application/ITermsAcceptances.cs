@@ -90,11 +90,7 @@ public sealed class TermsAcceptanceService(
     public Task<bool> HasAcceptedCurrentAsync(Guid userId, CancellationToken cancellationToken) =>
         acceptances.ExistsAsync(userId, CurrentVersion(), cancellationToken);
 
-    private string CurrentVersion()
-    {
-        var current = options.CurrentVersion?.Trim();
-        return string.IsNullOrEmpty(current)
-            ? throw new IdentityDomainException(UnavailableCode, "No terms version is configured.")
-            : current;
-    }
+    private string CurrentVersion() =>
+        options.ResolvedCurrentVersion()
+        ?? throw new IdentityDomainException(UnavailableCode, "No terms version is configured.");
 }
