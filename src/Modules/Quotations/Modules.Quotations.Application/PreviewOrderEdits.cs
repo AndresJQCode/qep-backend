@@ -167,7 +167,7 @@ public sealed class PreviewOrderEditsHandler(
             ? null
             : await shippingResolver.ResolveAsync(
                 query.TenantId, query.Shipping, order.ShippingDetails, payment, order.PaymentMode, order.IsStorePickup,
-                order.Currency, order.ChargesVat, "order.order", cancellationToken);
+                order.Currency, order.BillingAccount?.Country, order.ChargesVat, "order.order", cancellationToken);
         if (shipping is not null && shipping != order.ShippingDetails)
         {
             order.SetShipping(shipping, updatedBy, now);
