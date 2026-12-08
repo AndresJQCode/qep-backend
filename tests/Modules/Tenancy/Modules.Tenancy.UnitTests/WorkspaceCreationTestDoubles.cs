@@ -23,6 +23,17 @@ internal sealed class FakeWorkspaceCreation(List<string> steps) : ITenantWorkspa
         Task.FromResult<IReadOnlyList<DateTimeOffset>>(
             Creations.Where(createdAt => createdAt > since).OrderDescending().ToList());
 
+    /// <summary>Los tenants activos del usuario, como los ve la repetición de un alta sin slug.</summary>
+    public List<(TenantId TenantId, string DisplayName, DateTimeOffset CreatedAt)> Recent { get; } = [];
+
+    public Task<TenantId?> FindRecentOwnedByNameAsync(
+        Guid userId, string displayName, DateTimeOffset since, CancellationToken cancellationToken) =>
+        Task.FromResult(Recent
+            .Where(tenant => tenant.DisplayName == displayName && tenant.CreatedAt >= since)
+            .OrderByDescending(tenant => tenant.CreatedAt)
+            .Select(tenant => (TenantId?)tenant.TenantId)
+            .FirstOrDefault());
+
     public List<(TenantId TenantId, bool Allowed)> Written { get; } = [];
 
     public Task SetAllowedAsync(TenantId tenantId, bool allowed, CancellationToken cancellationToken)

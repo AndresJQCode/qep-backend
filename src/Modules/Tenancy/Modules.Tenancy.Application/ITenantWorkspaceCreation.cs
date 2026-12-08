@@ -24,6 +24,14 @@ public interface ITenantWorkspaceCreation
         Guid userId, DateTimeOffset since, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Spec 2026-12-08: el tenant <see cref="TenantStatus.Active"/> más reciente cuyo owner es una membresía de
+    /// <paramref name="userId"/>, con ese <paramref name="displayName"/> exacto y creado desde <paramref name="since"/>. Es cómo
+    /// se reconoce la repetición de un alta sin slug. Se llama bajo el candado de la persona.
+    /// </summary>
+    Task<TenantId?> FindRecentOwnedByNameAsync(
+        Guid userId, string displayName, DateTimeOffset since, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Mueve el interruptor con un <c>UPDATE</c> de esa sola columna, dentro de la transacción abierta y sin esperar a
     /// <c>SaveChanges</c>. No pasa por el agregado a propósito: no sube <see cref="Tenant.Version"/> ni la compara, así que un
     /// guardado simultáneo de <c>/settings</c> no lo pisa y ninguno de los dos recibe un 412 por el otro.

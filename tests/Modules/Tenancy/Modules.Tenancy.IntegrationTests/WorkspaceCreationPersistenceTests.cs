@@ -138,6 +138,26 @@ public sealed class WorkspaceCreationPersistenceTests
                 .ListOwnedCreationsSinceAsync(person, Now.AddHours(-24), Ct));
     }
 
+    // Spec 2026-12-08: el doble clic de un alta sin slug se reconoce por la persona y el nombre, dentro de la ventana.
+    [Fact]
+    public async Task FindRecentOwnedByNameReturnsOnlyAnActiveTenantOfThatPersonWithThatNameAfterTheCut()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var person = Guid.CreateVersion7();
+        var expected = await SeedOwnedAsync(provider, person, Now.AddMinutes(-5), displayName: "Mi Tienda");
+        await SeedOwnedAsync(provider, person, Now.AddMinutes(-11), displayName: "Mi Tienda");
+        await SeedOwnedAsync(provider, person, Now.AddMinutes(-1), displayName: "Otra");
+        await SeedOwnedAsync(provider, person, Now.AddMinutes(-1), displayName: "Mi Tienda", suspended: true);
+        await SeedOwnedAsync(provider, Guid.CreateVersion7(), Now.AddMinutes(-1), member: person, displayName: "Mi Tienda");
+
+        await using var scope = provider.CreateAsyncScope();
+        var creation = scope.ServiceProvider.GetRequiredService<ITenantWorkspaceCreation>();
+
+        Assert.Equal(expected, await creation.FindRecentOwnedByNameAsync(person, "Mi Tienda", Now.AddMinutes(-10), Ct));
+        Assert.Null(await creation.FindRecentOwnedByNameAsync(person, "Nadie", Now.AddMinutes(-10), Ct));
+    }
+
     private static async Task<(string Name, bool Allowed, long Version)> ReadAsync(ServiceProvider provider, TenantId tenantId)
     {
         await using var scope = provider.CreateAsyncScope();
@@ -161,13 +181,19 @@ public sealed class WorkspaceCreationPersistenceTests
         SeedOwnedAsync(provider, Guid.CreateVersion7(), Now);
 
     private static async Task<TenantId> SeedOwnedAsync(
-        ServiceProvider provider, Guid owner, DateTimeOffset createdAt, Guid? member = null)
+        ServiceProvider provider, Guid owner, DateTimeOffset createdAt, Guid? member = null,
+        string displayName = "Persistence Test", bool suspended = false)
     {
         await using var scope = provider.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         var membershipId = MembershipId.New();
-        var tenant = Tenant.Create(TenantId.New(), $"t-{Guid.NewGuid():N}"[..20], "Persistence Test", "es-CO",
+        var tenant = Tenant.Create(TenantId.New(), $"t-{Guid.NewGuid():N}"[..20], displayName, "es-CO",
             "America/Bogota", "yyyy-MM-dd", membershipId, createdAt);
+        if (suspended)
+        {
+            tenant.Suspend(ChangeReason.Nonpayment, Now);
+        }
+
         dbContext.Tenants.Add(tenant);
         dbContext.Memberships.Add(Membership.CreateActive(
             membershipId, owner, tenant.Id, [Membership.AdminRole], Membership.RegistrationOrigin, createdAt));
