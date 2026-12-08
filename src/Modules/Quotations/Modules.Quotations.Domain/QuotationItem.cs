@@ -256,6 +256,17 @@ public sealed class QuotationItem
             Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
             occurredAt);
 
+    /// <summary>
+    /// Rehace la línea con la tasa que el producto tiene hoy (spec 2026-12-08), sin tocar cantidad, precio, descuento ni su
+    /// origen. La usa el agregado al editar un documento editable.
+    /// </summary>
+    internal void RefreshProductTax(
+        int productTaxPercentage, bool chargesVat, string currency, string? billingCountry, PriceRounding rounding,
+        DateTimeOffset occurredAt) =>
+        Apply(
+            Quantity, UnitPrice, DiscountPercentage, productTaxPercentage, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
+
     /// <summary>La línea de un proyecto sigue al total de su alcance (spec 2026-11-26 §5): cambia el precio y conserva
     /// cantidad, descuento y tasa del producto, como <c>OrderItem.ChangeUnitPrice</c>.</summary>
     internal void ChangeUnitPrice(
