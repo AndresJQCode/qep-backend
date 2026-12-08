@@ -237,7 +237,8 @@ public sealed class Quotation
     /// <see cref="Domain.FreightChargeMode.Charged"/>.</summary>
     public decimal FreightAmount { get; private set; }
 
-    /// <summary>Foto de la tasa del envío al fijar el valor; 0 si el documento no discrimina IVA.</summary>
+    /// <summary>La tasa del envío guardada en el documento; 0 si no discrimina IVA. Cada edición de un documento editable
+    /// la vuelve a leer del tenant (spec 2026-12-08, <see cref="RefreshTaxPercentages"/>).</summary>
     public int FreightTaxPercentage { get; private set; }
 
     /// <summary>Si el pedido que salga de esta cotización se cobra contraentrega (spec §6). Es la columna

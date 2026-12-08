@@ -125,8 +125,8 @@ public sealed class ShippingResolver(
             && TaxCountries.ItemizesTaxIn(currency, billingCountry))
         {
             taxPercentage = mode == current.ChargeMode && amount == current.FreightAmount
-                // Un guardado que no tocó el envío conserva la foto de la tasa: cambiar la del tenant no
-                // re-precia documentos ya cotizados.
+                // Si el envío no cambió, acá no se lee la tasa: la vigente la baja después CurrentTaxRefresh (spec
+                // 2026-12-08), que sin una tasa activa conserva la guardada en vez de rechazar el guardado.
                 ? current.FreightTaxPercentage
                 : await FreightTaxPercentageAsync(tenantId, errorPrefix, cancellationToken);
         }

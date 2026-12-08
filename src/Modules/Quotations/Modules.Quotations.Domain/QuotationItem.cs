@@ -118,10 +118,10 @@ public sealed class QuotationItem
     /// </summary>
     public decimal Subtotal { get; private set; }
 
-    /// <summary>Tasa de impuesto del producto (<c>Catalog.TaxRate.Percentage</c>), snapshot al
-    /// momento de agregar/editar la línea — mismo criterio que <see cref="UnitPrice"/>: una
-    /// cotización es un documento histórico, no sigue la tasa del producto si ésta cambia
-    /// después. 0 si el producto no tiene tasa de impuesto asignada, y **siempre 0** cuando la moneda del
+    /// <summary>Tasa de impuesto del producto (<c>Catalog.TaxRate.Percentage</c>) guardada en la línea. Cada edición de
+    /// un documento editable la vuelve a leer (spec 2026-12-08, <see cref="Quotation.RefreshTaxPercentages"/>); uno que ya
+    /// no es editable conserva la que tenía. 0 si el producto no tiene tasa de impuesto asignada, y **siempre 0** cuando
+    /// la moneda del
     /// documento no es la del país de la empresa facturadora (spec 2026-12-07; ver <see cref="Apply"/>).
     ///
     /// Es la tasa <b>efectiva</b> (spec 2026-11-17, R1): 0 también cuando la empresa emisora no cobra IVA. La del
