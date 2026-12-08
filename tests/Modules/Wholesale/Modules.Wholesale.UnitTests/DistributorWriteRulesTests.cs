@@ -174,6 +174,18 @@ public sealed class DistributorWriteRulesTests
         Assert.Equal(["BillingCompanyEmail"], FailedUpdate(new string('a', 245) + "@distri.co"));
     }
 
+    // Companies exige además un punto en medio del dominio: sin esta regla acá, el rechazo saldría de la empresa como
+    // 422 companies.company.email_invalid, sin el mapa errors que el formulario lee.
+    [Theory]
+    [InlineData("pagos@mayorista")]
+    [InlineData("pagos@.mayorista")]
+    [InlineData("pagos@mayorista.")]
+    public void ABillingCompanyEmailWithoutADotInsideTheDomainFailsOnBillingCompanyEmail(string email)
+    {
+        Assert.Equal(["BillingCompanyEmail"], Failed(Invite() with { BillingCompanyEmail = email }));
+        Assert.Equal(["BillingCompanyEmail"], FailedUpdate(email));
+    }
+
     [Theory]
     [InlineData(null)]
     [InlineData("")]

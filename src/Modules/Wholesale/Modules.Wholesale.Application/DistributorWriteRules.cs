@@ -142,14 +142,30 @@ internal static class DistributorTextRules
             .Must(phone => phone is null || phone.Trim().Length <= DistributorTextLimits.Phone)
             .WithMessage($"The phone has at most {DistributorTextLimits.Phone} characters.");
 
-    /// <summary>Spec 2026-12-08: opcional; si viene, con forma de correo y a lo sumo <see cref="DistributorTextLimits.Email"/>
-    /// recortado (el tope de <c>CompanyContactInfo.EmailMaxLength</c>). Corre aunque la empresa ya tenga correo.</summary>
+    /// <summary>Spec 2026-12-08: opcional; si viene, con lo que <c>CompanyContactInfo</c> acepta (forma de correo, un punto en
+    /// medio del dominio) y a lo sumo <see cref="DistributorTextLimits.Email"/> recortado (su <c>EmailMaxLength</c>). Lo que
+    /// Companies rechazaría saldría sin el mapa <c>errors</c>. Se replica porque Wholesale no referencia Companies: si cambia la
+    /// regla de una, hay que cambiar la otra. Corre aunque la empresa ya tenga correo.</summary>
     public static IRuleBuilderOptions<T, string?> BillingCompanyEmail<T>(this IRuleBuilder<T, string?> rule) =>
         rule
             .Must(email => string.IsNullOrWhiteSpace(email) || email.Trim().Length <= DistributorTextLimits.Email)
             .WithMessage($"The email has at most {DistributorTextLimits.Email} characters.")
-            .Must(email => string.IsNullOrWhiteSpace(email) || DistributorProfileValidator.IsEmail(email.Trim()))
+            .Must(email => string.IsNullOrWhiteSpace(email) || IsCompanyEmail(email.Trim()))
             .WithMessage("The email is not valid.");
+
+    // La regla del correo del distribuidor más la del dominio de CompanyContactInfo.IsPlausibleEmail: su primer punto no puede
+    // abrirlo ni cerrarlo.
+    private static bool IsCompanyEmail(string email)
+    {
+        if (!DistributorProfileValidator.IsEmail(email))
+        {
+            return false;
+        }
+
+        var domain = email[(email.IndexOf('@', StringComparison.Ordinal) + 1)..];
+        var dot = domain.IndexOf('.', StringComparison.Ordinal);
+        return dot > 0 && dot < domain.Length - 1;
+    }
 
     public static IRuleBuilderOptions<T, string> TrimmedText<T>(this IRuleBuilder<T, string> rule, int maxLength) =>
         rule
