@@ -11,6 +11,9 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
 {
     private const string SettingsRead = "tenancy.settings.read";
     private const string SettingsUpdate = "tenancy.settings.update";
+    private const string TaxRateRead = "catalog.tax_rate.read";
+    private const string TaxRateManage = "catalog.tax_rate.manage";
+    private static readonly string[] ChargedOnly = ["Charged"];
 
     private static string SettingsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/quotations/settings";
 
@@ -234,6 +237,142 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(new Dictionary<string, decimal> { ["COP"] = 1_000m }, settings.MinimumTotals);
     }
 
+    // La fila de configuración la comparten cuatro guardados. La que crea un guardado que no es el del mínimo de
+    // compra nace con lo que se leía sin ella (QuotationSettings.Default, montos incluidos).
+    [Fact]
+    public async Task SavingOrderSettingsOnATenantWithoutRowKeepsTheDefaultTotals()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var _ = client;
+
+        using var put = await PutOrderSettingsAsync(client, tenantId);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        await AssertDefaultSettingsAsync(client, tenantId);
+    }
+
+    [Fact]
+    public async Task SavingTheFreightTaxRateOnATenantWithoutRowKeepsTheDefaultTotals()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(
+            factory, SettingsRead, SettingsUpdate, TaxRateRead, TaxRateManage);
+        using var _ = client;
+        // Una tasa real: null sobre null no escribe.
+        var iva = await CreateTaxRateAsync(client, tenantId, "IVA 19", 19);
+
+        using var put = await PutFreightTaxRateAsync(client, tenantId, iva);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        await AssertDefaultSettingsAsync(client, tenantId);
+    }
+
+    [Fact]
+    public async Task SavingFreightChargeModesOnATenantWithoutRowKeepsTheDefaultTotals()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var _ = client;
+
+        using var put = await PutFreightChargeModesAsync(client, tenantId);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        await AssertDefaultSettingsAsync(client, tenantId);
+    }
+
+    // Una fila que ya existe nunca recibe montos: el tenant que borró los suyos se queda sin ellos.
+    [Fact]
+    public async Task AnExistingRowWithoutTotalsIsNotRefilled()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(
+            factory, SettingsRead, SettingsUpdate, TaxRateRead, TaxRateManage);
+        using var _ = client;
+        await PutSettingsAsync(client, tenantId, []);
+        var iva = await CreateTaxRateAsync(client, tenantId, "IVA 19", 19);
+
+        using var orders = await PutOrderSettingsAsync(client, tenantId);
+        using var modes = await PutFreightChargeModesAsync(client, tenantId);
+        using var rate = await PutFreightTaxRateAsync(client, tenantId, iva);
+
+        Assert.All(new[] { orders, modes, rate }, response => Assert.Equal(HttpStatusCode.OK, response.StatusCode));
+        var settings = await client.GetFromJsonAsync<SettingsPayload>(
+            SettingsUrl(tenantId), TestContext.Current.CancellationToken);
+        Assert.Equal(6, settings!.MinimumUnits);
+        Assert.Empty(settings.MinimumTotals);
+    }
+
+    // El mismo cuerpo que siembra el alta de un tenant: guardar el mínimo no agrega los montos por defecto.
+    [Fact]
+    public async Task AFirstSaveWithoutTotalsStoresExactlyThatBody()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var _ = client;
+
+        var put = await client.PutAsJsonAsync(
+            SettingsUrl(tenantId),
+            new { minimumUnits = 1, minimumTotals = new Dictionary<string, decimal>() },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var settings = await client.GetFromJsonAsync<SettingsPayload>(
+            SettingsUrl(tenantId), TestContext.Current.CancellationToken);
+        Assert.Equal(1, settings!.MinimumUnits);
+        Assert.Empty(settings.MinimumTotals);
+    }
+
+    // Quien no creó la fila no siembra: otra transacción la inserta sin montos y todavía no confirma.
+    [Fact]
+    public async Task AFirstOrderSettingsSaveRacingAnotherFirstSaveDoesNotSeedTotals()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var _ = client;
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await using var other = new NpgsqlConnection(database.GetConnectionString());
+        await other.OpenAsync(cancellationToken);
+        await using var otherSave = await other.BeginTransactionAsync(cancellationToken);
+        await using (var insert = new NpgsqlCommand(
+            "INSERT INTO quotations.tenant_quotation_settings (tenant_id, minimum_units) VALUES (@tenantId, 9)",
+            other,
+            otherSave))
+        {
+            insert.Parameters.AddWithValue("tenantId", tenantId);
+            await insert.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        var put = PutOrderSettingsAsync(client, tenantId);
+        await WaitUntilABackendWaitsOnALockAsync(database.GetConnectionString(), put, cancellationToken);
+        await otherSave.CommitAsync(cancellationToken);
+
+        using var response = await put;
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var settings = await client.GetFromJsonAsync<SettingsPayload>(SettingsUrl(tenantId), cancellationToken);
+        Assert.Equal(9, settings!.MinimumUnits);
+        Assert.Empty(settings.MinimumTotals);
+    }
+
+    [Fact]
+    public async Task TwoConcurrentFirstSavesOfDifferentDocumentsNeverFailNorDuplicateTotals()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var _ = client;
+
+        var responses = await Task.WhenAll(
+            PutOrderSettingsAsync(client, tenantId),
+            PutFreightChargeModesAsync(client, tenantId));
+
+        Assert.All(responses, response => Assert.Contains(
+            response.StatusCode, new[] { HttpStatusCode.OK, HttpStatusCode.PreconditionFailed }));
+        await AssertDefaultSettingsAsync(client, tenantId);
+    }
+
     // Same answer as every other module-gated endpoint (TenantModulesQuotationsApiTests): 403
     // tenancy.module_not_enabled, for the read and for the write.
     [Fact]
@@ -259,6 +398,24 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
             Assert.Equal("tenancy.module_not_enabled", problem.RootElement.GetProperty("code").GetString());
         }
     }
+
+    private static Task<HttpResponseMessage> PutOrderSettingsAsync(HttpClient client, Guid tenantId) =>
+        client.PutAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/orders-settings",
+            new { requirePaymentProofToMarkPaid = true, requireFullPaymentToInvoice = false, autoArchive = true },
+            TestContext.Current.CancellationToken);
+
+    private static Task<HttpResponseMessage> PutFreightTaxRateAsync(HttpClient client, Guid tenantId, Guid taxRateId) =>
+        client.PutAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/carriers/freight-tax-rate",
+            new { taxRateId },
+            TestContext.Current.CancellationToken);
+
+    private static Task<HttpResponseMessage> PutFreightChargeModesAsync(HttpClient client, Guid tenantId) =>
+        client.PutAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/carriers/freight-charge-modes",
+            new { enabledModes = ChargedOnly },
+            TestContext.Current.CancellationToken);
 
     // Lo que lee un tenant sin fila: QuotationSettings.Default.
     private static async Task AssertDefaultSettingsAsync(HttpClient client, Guid tenantId)
