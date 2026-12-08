@@ -20,9 +20,13 @@ public sealed record CancelOrderCommand(Guid TenantId, Guid OrderId, string? Rea
 ///
 /// La auditoría registra la acción y el pedido, no el motivo: el payload de auditoría no tiene
 /// dónde llevar texto libre (sólo <c>changedFields</c>). El motivo queda en el propio pedido.
+///
+/// Si el pedido salió de una cotización, la anula en el mismo guardado (decisión del owner, 2026-12-07, que
+/// reemplaza la decisión 3 del spec 2026-09-16). Ver <see cref="OriginQuotationVoiding"/>.
 /// </summary>
 public sealed class CancelOrderHandler(
     IOrderRepository repository,
+    IQuotationRepository quotationRepository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
     IQuotationLifecycleEventPublisher lifecycleEvents,
@@ -80,6 +84,10 @@ public sealed class CancelOrderHandler(
             // Mayorista fase 3 (D-21): la orden de compra del distribuidor se anula con este evento.
             lifecycleEvents.PublishWholesaleCancelled(order, byBuyer: false, now);
         }
+
+        await OriginQuotationVoiding.ApplyAsync(
+            quotationRepository, auditPublisher, command.TenantId, order, cancelledBy, executionContext.SubjectId, now,
+            cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

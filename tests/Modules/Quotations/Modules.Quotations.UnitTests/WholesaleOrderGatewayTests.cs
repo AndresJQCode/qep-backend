@@ -47,7 +47,9 @@ public sealed class WholesaleOrderGatewayTests
             new FixedTenantDefaultCurrency(), new StubTenantDirectory(), withholdings, clock,
             new StubQuotationGeographyLookup(new Dictionary<Guid, string>()));
         return new WholesaleOrderGateway(
-            drafts, pricing, settings, rounding, customers, companies, orders, new NoOpQuotationsUnitOfWork(), _audit, _events,
+            drafts, pricing, settings, rounding, customers, companies, orders,
+            new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            new NoOpQuotationsUnitOfWork(), _audit, _events,
             new SequentialOrderNumberGenerator(), new DefaultNumberingFormats(), clock, withholdings);
     }
 

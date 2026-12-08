@@ -124,7 +124,8 @@ public sealed class WholesaleOrderEditsTests
         var order = Wholesale(Line(Kept, 2m, 11_900m));
         var events = new RecordingQuotationLifecycleEventPublisher();
         var handler = new CancelOrderHandler(
-            new StubOrderListRepository(order), new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
+            new StubOrderListRepository(order), new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
             new StubMembershipDirectory(Guid.CreateVersion7()), new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now),
             new NeverOpenExternalInvoice());
 
@@ -140,7 +141,8 @@ public sealed class WholesaleOrderEditsTests
         var order = Manual(new OrderLineInput(Kept, Kept, 2m, 20_000m, 0m, 0));
         var events = new RecordingQuotationLifecycleEventPublisher();
         var handler = new CancelOrderHandler(
-            new StubOrderListRepository(order), new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
+            new StubOrderListRepository(order), new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
             new StubMembershipDirectory(Guid.CreateVersion7()), new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now),
             new NeverOpenExternalInvoice());
 

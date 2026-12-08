@@ -156,6 +156,7 @@ public sealed class OrderStockEventsTests
     private ExternalOrderService ExternalWriter(Order order, OrderSettings? settings = null) =>
         new(
             new StubOrderListRepository(order),
+            new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
             new NoOpQuotationsUnitOfWork(),
             _audit,
             new StubQuotationCustomerLookup(

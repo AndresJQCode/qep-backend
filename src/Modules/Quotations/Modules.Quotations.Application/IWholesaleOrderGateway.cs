@@ -124,6 +124,7 @@ public sealed class WholesaleOrderGateway(
     IQuotationCustomerLookup customerLookup,
     IQuotationCompanyLookup companyLookup,
     IOrderRepository orderRepository,
+    IQuotationRepository quotationRepository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
     IQuotationLifecycleEventPublisher lifecycleEvents,
@@ -252,6 +253,10 @@ public sealed class WholesaleOrderGateway(
         auditPublisher.Publish(tenantId, Guid.Empty, "quotation.order.cancelled", order.Id.ToString(), "success", now);
         lifecycleEvents.PublishOrderCancelled(order, fromPlatform: false, now);
         lifecycleEvents.PublishWholesaleCancelled(order, byBuyer: true, now);
+        // Decisión del owner 2026-12-07: toda anulación arrastra la cotización de origen. Mismo actor vacío de D-22.
+        await OriginQuotationVoiding.ApplyAsync(
+            quotationRepository, auditPublisher, tenantId, order, voidedBy: null, auditActorId: Guid.Empty, now,
+            cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }

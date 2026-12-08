@@ -1274,6 +1274,32 @@ public sealed class Quotation
     }
 
     /// <summary>
+    /// Anula la cotización porque se anuló el pedido que salió de ella (decisión del owner, 2026-12-07).
+    /// Es un camino aparte de <see cref="Void"/>, que sigue sin aceptar una convertida. Aplica a
+    /// <see cref="QuotationStatus.Converted"/> y a <see cref="QuotationStatus.Sent"/> (las convertidas antes del
+    /// 2026-09-13, sin backfill). En cualquier otro estado no hace nada y devuelve false: la anulación del
+    /// pedido no puede fallar por su cotización. Sin persona detrás (<paramref name="voidedBy"/> null),
+    /// <see cref="UpdatedBy"/> conserva el último editor humano, como en <see cref="Expire"/>.
+    /// </summary>
+    public bool VoidForCancelledOrder(MemberId? voidedBy, DateTimeOffset occurredAt)
+    {
+        if (Status is not (QuotationStatus.Converted or QuotationStatus.Sent))
+        {
+            return false;
+        }
+
+        Status = QuotationStatus.Voided;
+        if (voidedBy is { } member)
+        {
+            UpdatedBy = member;
+        }
+
+        UpdatedAt = occurredAt;
+        Version++;
+        return true;
+    }
+
+    /// <summary>
     /// Precondiciones de <see cref="Send"/>, sin mutar nada — mismo criterio que
     /// <see cref="EnsureConvertibleToOrder"/>. Existe aparte para que el caso de uso pueda
     /// comprobarlas **antes** de firmar la URL del PDF y de entregarle el mensaje a WhatsApp:

@@ -47,7 +47,7 @@ public sealed class VoidQuotationHandler(
         auditPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,
-            "quotation.quotation.voided",
+            OriginQuotationVoiding.AuditAction,
             quotation.Id.ToString(),
             "success",
             now);
