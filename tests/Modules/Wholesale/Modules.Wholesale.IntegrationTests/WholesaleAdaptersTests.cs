@@ -364,4 +364,82 @@ public sealed class WholesaleAdaptersTests(SharedWholesaleHost host) : IClassFix
             """);
         Assert.Equal(1, rows[0]);
     }
+
+    // Spec 2026-12-08: el correo de la empresa facturadora se escribe en la transacción de Mayorista. La lectura previa en el
+    // mismo scope es la de los handlers: el contexto de Companies ya consultó cuando se enrola.
+    [Fact]
+    public async Task BillingCompanyEmailCommitsWithTheWholesaleTransaction()
+    {
+        var (tenant, company) = await CompanyWithoutEmailAsync();
+
+        await FillBillingCompanyEmailAsync(tenant, company, commit: true);
+
+        Assert.Equal("pagos@mayorista.co", await CompanyEmailAsync(tenant.TenantId, company));
+        Assert.Equal(1, await CompanyUpdateAuditsAsync(company));
+    }
+
+    [Fact]
+    public async Task BillingCompanyEmailRollsBackWithoutTheCommit()
+    {
+        var (tenant, company) = await CompanyWithoutEmailAsync();
+
+        await FillBillingCompanyEmailAsync(tenant, company, commit: false);
+
+        Assert.Null(await CompanyEmailAsync(tenant.TenantId, company));
+        Assert.Equal(0, await CompanyUpdateAuditsAsync(company));
+    }
+
+    [Fact]
+    public async Task BillingCompanyEmailRequiresTheWholesaleTransaction()
+    {
+        var (tenant, company) = await CompanyWithoutEmailAsync();
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var billingEmail = scope.ServiceProvider.GetRequiredService<IWholesaleBillingCompanyEmail>();
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => billingEmail.FillMissingAsync(
+            tenant.TenantId, company, "pagos@mayorista.co", tenant.SubjectId, Ct));
+
+        Assert.Null(await CompanyEmailAsync(tenant.TenantId, company));
+    }
+
+    private async Task<(WholesaleTestTenant Tenant, Guid Company)> CompanyWithoutEmailAsync()
+    {
+        var tenant = await WholesaleApiHarness.NewTenantAsync(Factory);
+        using var manager = WholesaleApiHarness.CreateManager(Factory, tenant);
+        var company = await WholesaleApiHarness.CreateCompanyAsync(
+            manager, tenant.TenantId, "Mayorista Central SAS", email: null);
+        return (tenant, company);
+    }
+
+    private async Task FillBillingCompanyEmailAsync(WholesaleTestTenant tenant, Guid company, bool commit)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var lookup = scope.ServiceProvider.GetRequiredService<IWholesaleCompanyLookup>();
+        var unitOfWork = scope.ServiceProvider.GetRequiredService<IWholesaleUnitOfWork>();
+        var billingEmail = scope.ServiceProvider.GetRequiredService<IWholesaleBillingCompanyEmail>();
+        Assert.Null((await lookup.FindAsync(tenant.TenantId, company, Ct))!.Email);
+
+        await using var transaction = await unitOfWork.BeginTransactionAsync(Ct);
+        await billingEmail.FillMissingAsync(tenant.TenantId, company, "pagos@mayorista.co", tenant.SubjectId, Ct);
+        if (commit)
+        {
+            await transaction.CommitAsync(Ct);
+        }
+    }
+
+    private async Task<string?> CompanyEmailAsync(Guid tenantId, Guid company)
+    {
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var lookup = scope.ServiceProvider.GetRequiredService<IWholesaleCompanyLookup>();
+        return (await lookup.FindAsync(tenantId, company, Ct))!.Email;
+    }
+
+    private async Task<int> CompanyUpdateAuditsAsync(Guid company) =>
+        (await WholesaleApiHarness.RowsAsync<int>(
+            Factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM platform.outbox_messages
+            WHERE event_name = 'platform.audit.recorded.v1' AND payload ->> 'action' = 'companies.company.updated'
+              AND payload ->> 'resourceId' = {company.ToString()}
+            """))[0];
 }
