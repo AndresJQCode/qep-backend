@@ -71,7 +71,7 @@ public sealed class ListPosSalesHandler(
 
         var items = rows.Select(row =>
         {
-            var (voidable, reason) = PosVoidability.For(row.Sale.Status, row.SessionStatus);
+            var (voidable, reason) = PosVoidability.For(row.Sale.Status);
             return new PosSaleListItemResponse(
                 row.Sale.Id.Value,
                 row.Sale.SaleNumber,

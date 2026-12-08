@@ -142,7 +142,7 @@ internal sealed class InMemoryPosSaleRepository(InMemoryCashSessionRepository se
             .Select(sale =>
             {
                 var session = Sessions.Sessions.Single(item => item.Id == sale.CashSessionId);
-                return new PosSaleListRow(sale, session.CashierName, session.Status);
+                return new PosSaleListRow(sale, session.CashierName);
             })
             .ToList();
         return Task.FromResult<(IReadOnlyList<PosSaleListRow>, int)>((rows, matches.Count));

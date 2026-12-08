@@ -94,7 +94,7 @@ public sealed class SaleReadAndVoidHandlersTests
 
     // voidable describe la venta, no al que pregunta (spec, decisión 33).
     [Fact]
-    public async Task VoidableFollowsTheSaleAndItsSessionEvenWithoutTheVoidPermission()
+    public async Task VoidableFollowsOnlyTheSaleEvenWithAClosedSessionAndWithoutTheVoidPermission()
     {
         var bed = new PosTestBed();
         var session = bed.OpenSessionInStore();
@@ -105,7 +105,22 @@ public sealed class SaleReadAndVoidHandlersTests
         var closed = await Get(bed, Reader).HandleAsync(new GetPosSaleQuery(TenantId, sale.Id.Value), TestContext.Current.CancellationToken);
 
         Assert.Equal((true, (string?)null), (open.Voidable, open.VoidBlockedReason));
-        Assert.Equal((false, (string?)"SessionClosed"), (closed.Voidable, closed.VoidBlockedReason));
+        Assert.Equal((true, (string?)null), (closed.Voidable, closed.VoidBlockedReason));
+    }
+
+    [Fact]
+    public async Task ListShowsACompletedSaleOfAClosedSessionAsVoidable()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        StoreSale(bed, session);
+        session.Close(117_890m, null, Now);
+
+        var page = await List(bed, Reader).HandleAsync(
+            new ListPosSalesQuery(TenantId, null, null, null, null, null, null, 1, 20), TestContext.Current.CancellationToken);
+
+        var item = Assert.Single(page.Items);
+        Assert.Equal((true, (string?)null), (item.Voidable, item.VoidBlockedReason));
     }
 
     [Fact]

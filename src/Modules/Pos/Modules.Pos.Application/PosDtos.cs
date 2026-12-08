@@ -224,9 +224,9 @@ public sealed record PosVoidResponse(string Reason, DateTimeOffset VoidedAtLocal
 /// La respuesta de la venta y a la vez los datos del ticket: emisor congelado, hora local, desglose
 /// de IVA y cambio. El frontend no arma nada.
 /// </summary>
-/// <param name="Voidable">Estado de la venta, no del que pregunta: Completed y su caja Open. Sin él la lista de ventas tendría que pedir una caja por fila.</param>
+/// <param name="Voidable">Estado de la venta, no del que pregunta: Completed, con la caja abierta o cerrada. Viaja para que la pantalla no conozca la regla.</param>
 /// <param name="Currency">La de la venta, copiada de su caja: todos los importes están en ella.</param>
-/// <param name="VoidBlockedReason">AlreadyVoided o SessionClosed; null con Voidable.</param>
+/// <param name="VoidBlockedReason">AlreadyVoided; null con Voidable.</param>
 public sealed record PosSaleResponse(
     Guid Id,
     string SaleNumber,

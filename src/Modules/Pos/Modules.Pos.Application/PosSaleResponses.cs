@@ -26,7 +26,7 @@ internal static class PosSaleResponses
             voidInfo = new PosVoidResponse(sale.VoidReason!, calendar.ToLocal(sale.VoidedAt!.Value), voidedBy ?? string.Empty);
         }
 
-        var (voidable, blockedReason) = PosVoidability.For(sale.Status, session.Status);
+        var (voidable, blockedReason) = PosVoidability.For(sale.Status);
 
         return new PosSaleResponse(
             sale.Id.Value,
