@@ -34,6 +34,9 @@ public static class WholesaleErrorCodes
     // El PUT cambia el documento y el tenant reservado de la invitación pendiente ya existe (aceptación a medias).
     public const string DistributorAcceptanceInProgress = "wholesale.distributor.acceptance_in_progress";
 
+    // Spec 2026-12-07: un distribuidor aceptado con algún pedido al mayorista (de cualquier estado) no se elimina.
+    public const string DistributorHasOrders = "wholesale.distributor.has_orders";
+
     public const string InvitationAlreadyAccepted = "wholesale.invitation.already_accepted";
 
     public const string InvitationUnavailable = "wholesale.invitation.unavailable";

@@ -347,7 +347,60 @@ internal sealed class FakeUnitOfWork : IWholesaleUnitOfWork
         }
 
         Saves++;
+        Log.Add("Save");
         return Task.CompletedTask;
+    }
+
+    /// <summary>El orden de las llamadas, compartido con los demás puertos que la prueba observa.</summary>
+    public List<string> Log { get; init; } = [];
+
+    public Task<IWholesaleTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
+    {
+        Log.Add("BeginTransaction");
+        return Task.FromResult<IWholesaleTransaction>(new FakeTransaction(Log));
+    }
+
+    public Task LockCustomerReferencesAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
+    {
+        Log.Add($"LockCustomerReferences({tenantId},{customerId})");
+        return Task.CompletedTask;
+    }
+
+    private sealed class FakeTransaction(List<string> log) : IWholesaleTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken)
+        {
+            log.Add("Commit");
+            return Task.CompletedTask;
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            log.Add("Dispose");
+            return ValueTask.CompletedTask;
+        }
+    }
+}
+
+/// <summary>Los pedidos mayoristas de un par de tenants: una respuesta por llamada y, sin más, la última.</summary>
+internal sealed class FakeDistributorOrders(List<string> log) : IWholesaleDistributorOrders
+{
+    public Queue<bool> Answers { get; } = [];
+
+    public List<(Guid WholesalerTenantId, Guid DistributorTenantId)> Calls { get; } = [];
+
+    private bool _last;
+
+    public Task<bool> AnyAsync(Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken)
+    {
+        Calls.Add((wholesalerTenantId, distributorTenantId));
+        log.Add("AnyAsync");
+        if (Answers.TryDequeue(out var next))
+        {
+            _last = next;
+        }
+
+        return Task.FromResult(_last);
     }
 }
 

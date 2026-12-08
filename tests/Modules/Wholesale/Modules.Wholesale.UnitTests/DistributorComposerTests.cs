@@ -78,7 +78,7 @@ public sealed class DistributorComposerTests
         var active = await world.Composer().DetailAsync(world.SeedActive("2"), Ct);
 
         Assert.Equal(["edit", "resend", "delete"], invited.AllowedActions);
-        Assert.Equal(["edit", "block"], active.AllowedActions);
+        Assert.Equal(["edit", "block", "delete"], active.AllowedActions);
     }
 
     [Fact]

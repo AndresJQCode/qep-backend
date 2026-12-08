@@ -1,5 +1,7 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Wholesale.Application;
 using Modules.Wholesale.Domain;
 using Npgsql;
@@ -14,6 +16,21 @@ namespace Modules.Wholesale.Infrastructure.Persistence;
 internal sealed class WholesaleUnitOfWork(WholesaleDbContext dbContext) : IWholesaleUnitOfWork
 {
     public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
+    // Copia de PurchasesUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
+    public async Task<IWholesaleTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        new WholesaleTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
+
+    // El candado se suelta con la transacción: sin una abierta no serializaría nada.
+    public async Task LockCustomerReferencesAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Locking customer references requires an open Wholesale transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlAsync(CustomerReferenceLock.Exclusive(tenantId, customerId), cancellationToken);
+    }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -52,4 +69,11 @@ internal sealed class WholesaleUnitOfWork(WholesaleDbContext dbContext) : IWhole
         exception.InnerException is PostgresException postgres
         && postgres.SqlState == sqlState
         && string.Equals(postgres.ConstraintName, constraintName, StringComparison.Ordinal);
+
+    private sealed class WholesaleTransaction(IDbContextTransaction transaction) : IWholesaleTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
 }

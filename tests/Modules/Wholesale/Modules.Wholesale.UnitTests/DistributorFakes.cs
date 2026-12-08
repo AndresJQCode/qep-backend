@@ -539,6 +539,16 @@ internal sealed class FakeSupplierLinker : IWholesaleSupplierLinker
         Calls.Add((distributorTenantId, wholesalerTenantId, wholesalerName, company, actorUserId));
         return Task.FromResult(Guid.CreateVersion7());
     }
+
+    /// <summary>El orden de las llamadas, compartido con los demás puertos que la prueba observa.</summary>
+    public List<string> Log { get; init; } = [];
+
+    public Task UnlinkSupplierAsync(
+        Guid distributorTenantId, Guid wholesalerTenantId, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        Log.Add($"UnlinkSupplier({distributorTenantId},{wholesalerTenantId},{actorUserId})");
+        return Task.CompletedTask;
+    }
 }
 
 internal sealed class FakeCompanyProvisioning : IWholesaleCompanyProvisioning
