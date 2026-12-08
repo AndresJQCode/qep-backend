@@ -374,4 +374,34 @@ function Get-ContainerEngine {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine
+# ¿Responde el motor? `docker info` con plazo: contra un motor colgado el CLI espera para siempre (en Kiri retuvo el
+# turno del gate más de tres horas). La salida va a archivos temporales: no ensucia la consola ni dispara el error de
+# stderr de PowerShell 5.1. Si se vence el plazo, detiene sólo el proceso que lanzó.
+function Test-EngineResponds {
+    param(
+        [string]$FilePath = "docker",
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [int]$TimeoutSeconds = 20
+    )
+
+    $line = ($Arguments | ForEach-Object { Format-NativeArgument $_ }) -join ' '
+    $log = Join-Path ([IO.Path]::GetTempPath()) "engine-check-$([guid]::NewGuid().ToString('N'))"
+    $process = $null
+    try {
+        $process = Start-Process -FilePath $FilePath -ArgumentList $line -NoNewWindow -PassThru `
+            -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+        # Sin leer el Handle, ExitCode puede quedar vacío en 5.1 con -NoNewWindow.
+        $null = $process.Handle
+        $exited = $process.WaitForExit($TimeoutSeconds * 1000)
+        return [pscustomobject]@{ Responds = ($exited -and $process.ExitCode -eq 0); TimedOut = (-not $exited) }
+    }
+    finally {
+        if ($process -and -not $process.HasExited) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            $null = $process.WaitForExit(5000)
+        }
+        Remove-Item -LiteralPath "$log.out", "$log.err" -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds
