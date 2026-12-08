@@ -227,6 +227,15 @@ Pruebas:
   `WholesaleOrderGateway` recibe el repositorio de cotizaciones.
 - `tests/Modules/Quotations/Modules.Quotations.UnitTests/BuyerOrderGatewayTests.cs` — modificar: su ayudante `Gateway(...)` construye
   `BuyerOrderGateway` con `new(...)` (línea 96) y recibe el repositorio de cotizaciones.
+- `tests/Modules/Quotations/Modules.Quotations.UnitTests/OrderStockEventsTests.cs` — modificar: su ayudante `ExternalWriter(...)`
+  construye `ExternalOrderService` con `new(...)` (línea 156) y recibe el repositorio de cotizaciones.
+- `tests/Modules/Quotations/Modules.Quotations.UnitTests/WholesaleCrossTenantGuardTests.cs` — modificar: su ayudante `Gateway(...)`
+  construye `WholesaleOrderGateway` con `new(...)` (líneas 17-25) y recibe el repositorio de cotizaciones.
+
+Sin cambio: `tests/Modules/Quotations/Modules.Quotations.IntegrationTests/ExternalOrderServiceTests.cs` (líneas 417 y 849) construye
+`ExternalOrderService` con `ActivatorUtilities.CreateInstance`, que resuelve `IQuotationRepository` del contenedor. Ningún otro sitio de
+la solución construye por constructor `CancelOrderHandler`, `ExternalOrderService`, `WholesaleOrderGateway` ni `BuyerOrderGateway`
+(verificado con búsqueda en `src/` y `tests/`).
 - `tests/Modules/Quotations/Modules.Quotations.IntegrationTests/OrderCancelAndInvoiceApiTests.cs` — modificar: la cotización queda
   `Voided` con su historial y auditoría; la facturada no cambia; el pedido manual se anula igual.
 
@@ -290,8 +299,9 @@ executionContext.SubjectId, now, cancellationToken)` después de los eventos y a
 Actualizar los constructores en `WholesaleOrderEditsTests.cs` (con `new StubQuotationRepository(...)` o un doble que nunca se consulta).
 
 En el mismo paso, cablear `ExternalOrderService.CancelAsync`, `WholesaleOrderGateway.CancelByBuyerAsync` y
-`BuyerOrderGateway.CancelAndSaveAsync` con los actores de la tabla de §2.2.5, y ajustar los constructores en
-`WholesaleOrderGatewayTests.cs` y `BuyerOrderGatewayTests.cs`. Sus pruebas de hoy son la prueba del criterio 2 en esos orígenes, y
+`BuyerOrderGateway.CancelAndSaveAsync` con los actores de la tabla de §2.2.5 (`ExternalOrderService`: `voidedBy: by`,
+`auditActorId: null`; `WholesaleOrderGateway`: `voidedBy: null`, `auditActorId: Guid.Empty`), y ajustar los constructores en
+`WholesaleOrderGatewayTests.cs`, `BuyerOrderGatewayTests.cs`, `OrderStockEventsTests.cs` y `WholesaleCrossTenantGuardTests.cs`. Sus pruebas de hoy son la prueba del criterio 2 en esos orígenes, y
 deben seguir verdes sin cambiar lo que afirman: `WholesaleOrderGatewayTests` y `BuyerOrderGatewayTests` (unitarias), y filtradas por nombre las de anulación de `ExternalOrderServiceTests` y
 `StoreOrderGatewayTests` (`--filter "FullyQualifiedName~ExternalOrderServiceTests&FullyQualifiedName~Cancel"` y el equivalente para
 `StoreOrderGatewayTests`).
