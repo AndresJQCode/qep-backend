@@ -92,6 +92,35 @@ public static class OperatingProfileCatalogTexts
         ("OutboundOrders", "Historial de pedidos · 90 días"),
         ("PickTasks", "Tareas de picking · 90 días"));
 
+    public static IReadOnlyDictionary<string, string> SimulationModes { get; } = Build(
+        ("BatchSortAfter", "Clasificando después"),
+        ("BatchSortOnCart", "Clasificando en el equipo"));
+
+    public static IReadOnlyDictionary<string, string> SimulationGroupings { get; } = Build(
+        ("Proximity", "Cercanía de las ubicaciones"),
+        ("Cutoff", "Corte de despacho"),
+        ("SharedProducts", "Productos compartidos"));
+
+    public static IReadOnlyDictionary<string, string> SimulationRoutes { get; } = Build(
+        ("SShape", "En S por los pasillos"),
+        ("Shortest", "Ruta más corta"));
+
+    public static IReadOnlyDictionary<string, string> SimulationAssignments { get; } = Build(
+        ("ByZone", "Por zona asignada"),
+        ("Balanced", "Carga equilibrada"));
+
+    public static IReadOnlyDictionary<string, string> SimulationDatasets { get; } = Build(
+        ("Yesterday", "Ayer"),
+        ("PeakDayOfMonth", "Día pico del mes"),
+        ("Last7DaysAverage", "Promedio de los últimos 7 días"));
+
+    public static IReadOnlyDictionary<string, string> DiagnosisGroups { get; } = Build(
+        ("MissingInformation", "Información incompleta"),
+        ("Inconsistency", "Inconsistencias"),
+        ("InsufficientCapacity", "Capacidad insuficiente"),
+        ("DataToValidate", "Datos por validar"),
+        ("UnusableStrategy", "Estrategias que no se pueden usar"));
+
     private static ReadOnlyDictionary<string, string> Build(params (string Key, string Text)[] items) =>
         new(items.ToDictionary(item => item.Key, item => item.Text, StringComparer.Ordinal));
 }

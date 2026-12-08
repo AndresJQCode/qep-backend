@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-07 — Mergeado a `develop`, sin push: **estrategia elegida, conjuntos y cifras del paso 9 del perfil operativo** (WMS); activar ahora exige una estrategia vigente
+  (rama `feature/wms-profile-simulation-contract`, tarjeta `a7jqcrJW`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **`elementKinds`, `layout/station-locations` y código `MESA-NN` en el plano del WMS**; Warehouse Studio ya puede poner la mesa de trabajo sin adivinar
   (rama `feature/wms-station-locations`, tarjeta `bLecYY5T`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **`layout/products` y filtro por varias variantes en `layout/bins`** (WMS); el filtro «Producto» del studio deja de perder productos con más de 200 filas

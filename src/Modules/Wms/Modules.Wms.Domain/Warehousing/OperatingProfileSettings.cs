@@ -5,7 +5,8 @@ namespace Modules.Wms.Domain.Warehousing;
 // su validez se comprueba al guardar.
 
 /// <summary>El perfil tal como se guarda (<c>jsonb</c>). <c>Sorting</c> nulo es «la bodega no clasifica»; <c>Goals</c> trae las siete
-/// claves en el orden elegido, que es el dato.</summary>
+/// claves en el orden elegido, que es el dato. <c>Strategy</c> es la estrategia de picking elegida en la simulación (paso 9), parte de
+/// la foto de la versión: una fila anterior a ella se lee con <c>null</c>, que es aditivo y no sube <c>SchemaVersion</c>.</summary>
 public sealed record OperatingProfileSettings(
     OperatingProfileOverrides Overrides,
     IReadOnlyList<string> CutoffTimes,
@@ -18,7 +19,28 @@ public sealed record OperatingProfileSettings(
     IReadOnlyList<OperatorQualification> Operators,
     IReadOnlyList<string> Rules,
     string SplitPolicy,
-    IReadOnlyList<string> Goals);
+    IReadOnlyList<string> Goals,
+    OperatingProfileStrategy? Strategy = null);
+
+/// <summary>La estrategia elegida: los nombres de <see cref="PickingMode"/> y de las opciones de la simulación, el tamaño de grupo y la
+/// huella del perfil (sin estrategia) sobre el que se simuló. Activar la exige y compara la huella.</summary>
+public sealed record OperatingProfileStrategy(
+    string Mode,
+    string Grouping,
+    string Route,
+    string Assignment,
+    int GroupSize,
+    string Fingerprint)
+{
+    private const string Prefix = "PRM-";
+    private const int HexDigits = 6;
+
+    /// <summary>La forma de una huella de perfil: <c>PRM-</c> y 6 hex en mayúscula.</summary>
+    public static bool IsFingerprint(string? value) =>
+        value is { Length: 4 + HexDigits }
+        && value.StartsWith(Prefix, StringComparison.Ordinal)
+        && value[Prefix.Length..].All(character => character is (>= '0' and <= '9') or (>= 'A' and <= 'F'));
+}
 
 /// <summary>Las cifras del historial que la persona corrigió en el paso 2; <c>null</c> es «sin corrección».</summary>
 public sealed record OperatingProfileOverrides(

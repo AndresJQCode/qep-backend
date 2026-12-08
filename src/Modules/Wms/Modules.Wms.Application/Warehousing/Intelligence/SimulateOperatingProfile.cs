@@ -51,9 +51,10 @@ public sealed class SimulateOperatingProfileValidator : AbstractValidator<Simula
 
     private static void CheckGroupSizes(IReadOnlyList<int>? sizes, ValidationContext<SimulateOperatingProfileQuery> context)
     {
-        if (sizes is null || sizes.Count is 0 or > MaxGroupSizes)
+        // Ninguno también vale: la pantalla pide sólo la línea base.
+        if (sizes is null || sizes.Count > MaxGroupSizes)
         {
-            context.AddFailure("groupSizes", $"Indica de 1 a {MaxGroupSizes} tamaños de grupo.");
+            context.AddFailure("groupSizes", $"Indica hasta {MaxGroupSizes} tamaños de grupo.");
             return;
         }
 
@@ -147,12 +148,10 @@ public sealed class SimulateOperatingProfileHandler(
             Enum.Parse<SimulationGrouping>(query.Grouping!),
             Enum.Parse<SimulationRoute>(query.Route!),
             Enum.Parse<SimulationAssignment>(query.Assignment!),
-            zone);
+            zone,
+            schedule?.Shifts ?? []);
 
-        var baseline = SimulationRecommender.Combine([.. days.Select(day => WarehouseSimulator.Baseline(setup, day))]);
-        var runs = WarehouseSimulator.GroupSizes(mode, query.GroupSizes)
-            .Select(size => SimulationRecommender.Combine([.. days.Select(day => WarehouseSimulator.Run(setup, day, size))]))
-            .ToList();
+        var (baseline, runs) = SimulationBatch.Run(setup, days, query.GroupSizes, cancellationToken);
 
         return new OperatingProfileSimulationDto(
             baseline,
@@ -164,7 +163,10 @@ public sealed class SimulateOperatingProfileHandler(
             days.Count,
             from,
             to,
-            WarehouseSimulator.RulesNotSimulated(settings));
+            WarehouseSimulator.RulesNotSimulated(settings),
+            SimulationAssumptions.EngineVersion,
+            OperatingProfileFingerprint.Of(settings),
+            Math.Round((decimal)simulated.Count / days.Count, 1, MidpointRounding.AwayFromZero));
     }
 
     private async Task<IReadOnlyList<SimulationWindow>> WindowsAsync(
@@ -220,7 +222,8 @@ public sealed class SimulateOperatingProfileHandler(
                 picker.MemberId,
                 names.TryGetValue(picker.MemberId, out var name) ? name : null,
                 picker.ZoneLocationIds,
-                picker.EquipmentTypeIds)),
+                picker.EquipmentTypeIds,
+                picker.ShiftId)),
         ];
     }
 

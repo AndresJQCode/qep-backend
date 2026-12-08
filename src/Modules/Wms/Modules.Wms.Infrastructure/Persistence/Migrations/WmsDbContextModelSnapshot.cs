@@ -3418,6 +3418,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("created_by");
 
+                    b.Property<string>("EngineVersion")
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)")
+                        .HasColumnName("engine_version");
+
                     b.Property<int>("Number")
                         .HasColumnType("integer")
                         .HasColumnName("number");
@@ -3426,6 +3431,11 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("jsonb")
                         .HasColumnName("profile");
+
+                    b.Property<string>("ProfileFingerprint")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("profile_fingerprint");
 
                     b.Property<short>("SchemaVersion")
                         .ValueGeneratedOnAdd()
@@ -3471,6 +3481,8 @@ namespace Modules.Wms.Infrastructure.Persistence.Migrations
 
                     b.ToTable("operating_profile_versions", "wms", t =>
                         {
+                            t.HasCheckConstraint("CK_operating_profile_versions_fingerprint", "(profile_fingerprint IS NULL AND engine_version IS NULL) OR (profile_fingerprint ~ '^PRM-[0-9A-F]{6}$' AND engine_version <> '')");
+
                             t.HasCheckConstraint("CK_operating_profile_versions_number", "number >= 1");
 
                             t.HasCheckConstraint("CK_operating_profile_versions_profile", "jsonb_typeof(profile) = 'object'");

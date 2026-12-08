@@ -18,6 +18,8 @@ public sealed record OperatingProfileDto(
 /// <summary>
 /// Una fila de la lista del paso 10, de la más nueva a la más vieja. Los nombres los resuelve el servidor (la pantalla no ve
 /// membresías). <c>SupersededAt</c>/<c>SupersededByName</c> dicen quién y cuándo la reemplazó; <c>ActivatedByName</c>, quién la activó.
+/// <c>Fingerprint</c> y <c>EngineVersion</c> los calcula el servidor al guardar (la pantalla no sabe calcular la huella) y son
+/// <c>null</c> en las versiones guardadas antes de ellos.
 /// </summary>
 public sealed record OperatingProfileVersionDto(
     int Number,
@@ -27,9 +29,12 @@ public sealed record OperatingProfileVersionDto(
     DateTimeOffset? ActivatedAt,
     string? ActivatedByName,
     DateTimeOffset? SupersededAt,
-    string? SupersededByName);
+    string? SupersededByName,
+    string? Fingerprint,
+    string? EngineVersion);
 
-/// <summary>La versión activa con su perfil: sin él el asistente no podría precargar los pasos.</summary>
+/// <summary>La versión activa con su perfil: sin él el asistente no podría precargar los pasos. <c>Fingerprint</c> y
+/// <c>EngineVersion</c> como en <see cref="OperatingProfileVersionDto"/>.</summary>
 public sealed record OperatingProfileActiveDto(
     int Number,
     string Status,
@@ -37,7 +42,9 @@ public sealed record OperatingProfileActiveDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? ActivatedAt,
     string? ActivatedByName,
-    OperatingProfileSettingsDto Profile);
+    OperatingProfileSettingsDto Profile,
+    string? Fingerprint,
+    string? EngineVersion);
 
 /// <summary>
 /// Misma forma que el cuerpo: la pantalla precarga el borrador con lo que lee y lo devuelve tal cual. Las listas vuelven siempre
@@ -58,7 +65,17 @@ public sealed record OperatingProfileSettingsDto(
     IReadOnlyList<OperatingProfileOperatorDto> Operators,
     IReadOnlyList<string> Rules,
     string SplitPolicy,
-    IReadOnlyList<string> Goals);
+    IReadOnlyList<string> Goals,
+    OperatingProfileStrategyDto? Strategy = null);
+
+/// <summary>La estrategia de picking elegida en el paso 9, tal como se guardó; <c>null</c> si la versión no eligió ninguna.</summary>
+public sealed record OperatingProfileStrategyDto(
+    string Mode,
+    string Grouping,
+    string Route,
+    string Assignment,
+    int GroupSize,
+    string Fingerprint);
 
 /// <summary>Las correcciones a lo que QEP calculó del historial; <c>null</c> es «sin corrección», que no es lo mismo que cero.</summary>
 public sealed record OperatingProfileOverridesDto(
@@ -100,7 +117,9 @@ public sealed record RuleGroupCatalogItemDto(string Key, string Text, string? No
 /// <summary>
 /// Las listas que ofrece el asistente, con clave y texto, en el orden en que se muestran. <c>PickingModes</c> son las «modalidades»
 /// del contrato (los mismos nombres de <c>PickingMode</c> de los equipos); <c>FactSources</c> traduce la <c>source</c> de cada dato
-/// calculado.
+/// calculado. Las cinco últimas son del paso 9: <c>SimulationModes</c>, <c>SimulationGroupings</c>, <c>SimulationRoutes</c> y
+/// <c>SimulationAssignments</c> son las opciones de la simulación y <c>DiagnosisGroups</c> los grupos con que la pantalla arma las
+/// tarjetas de hallazgos; viajan acá porque la pantalla no escribe esos textos.
 /// </summary>
 public sealed record OperatingProfileCatalogsDto(
     IReadOnlyList<RuleCatalogItemDto> Rules,
@@ -111,7 +130,12 @@ public sealed record OperatingProfileCatalogsDto(
     IReadOnlyList<CatalogItemDto> Checks,
     IReadOnlyList<CatalogItemDto> SplitPolicies,
     IReadOnlyList<CatalogItemDto> Allocations,
-    IReadOnlyList<CatalogItemDto> FactSources);
+    IReadOnlyList<CatalogItemDto> FactSources,
+    IReadOnlyList<CatalogItemDto> SimulationModes,
+    IReadOnlyList<CatalogItemDto> SimulationGroupings,
+    IReadOnlyList<CatalogItemDto> SimulationRoutes,
+    IReadOnlyList<CatalogItemDto> SimulationAssignments,
+    IReadOnlyList<CatalogItemDto> DiagnosisGroups);
 
 /// <summary>
 /// Lo que QEP calcula del historial. Cada dato trae su fuente y el tamaño de la muestra porque el paso 2 los muestra junto al valor y
@@ -138,7 +162,7 @@ public sealed record SaveOperatingProfileRequest(OperatingProfileSettingsRequest
 /// <summary>
 /// Los mismos campos que <see cref="OperatingProfileSettingsDto"/>, todos nulables para que el validador nombre el que falta (un
 /// campo ausente llega <c>null</c> aunque el record lo declare no nulo). Las listas son obligatorias aunque vayan vacías; sólo
-/// <c>Overrides</c> y <c>Sorting</c> pueden ser <c>null</c>.
+/// <c>Overrides</c>, <c>Sorting</c> y <c>Strategy</c> pueden ser <c>null</c> (ausente es <c>null</c>).
 /// </summary>
 public sealed record OperatingProfileSettingsRequest(
     OperatingProfileOverridesRequest? Overrides,
@@ -152,7 +176,16 @@ public sealed record OperatingProfileSettingsRequest(
     IReadOnlyList<OperatingProfileOperatorRequest>? Operators,
     IReadOnlyList<string>? Rules,
     string? SplitPolicy,
-    IReadOnlyList<string>? Goals);
+    IReadOnlyList<string>? Goals,
+    OperatingProfileStrategyRequest? Strategy = null);
+
+public sealed record OperatingProfileStrategyRequest(
+    string? Mode,
+    string? Grouping,
+    string? Route,
+    string? Assignment,
+    int? GroupSize,
+    string? Fingerprint);
 
 public sealed record OperatingProfileOverridesRequest(
     decimal? OrdersPerDay,

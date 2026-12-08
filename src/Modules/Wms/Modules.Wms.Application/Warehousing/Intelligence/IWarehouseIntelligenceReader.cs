@@ -20,6 +20,9 @@ public sealed record SimulationLineFact(
     decimal? VolumeM3,
     bool IsFragile);
 
+/// <summary>Cuántos pedidos se liberaron un día local.</summary>
+public sealed record DayOrderCount(DateOnly Day, int Orders);
+
 /// <summary>
 /// El historial de salidas de una bodega, de sólo lectura. El universo es el de <c>facts</c>: pedidos de salida no cancelados liberados
 /// en <c>[from, until)</c>. Las líneas son las de sus <c>Pick</c> no cancelados (spec M-7): lo que la bodega de verdad asignó.
@@ -34,6 +37,11 @@ public interface IWarehouseIntelligenceReader
         Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, string timeZoneId, CancellationToken ct);
 
     Task<int> CountOrdersAsync(Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
+
+    /// <summary>Los pedidos de la ventana (el universo de <see cref="CountOrdersAsync"/>) por día local (zona IANA), de menor a mayor.
+    /// Los días sin pedidos no vienen.</summary>
+    Task<IReadOnlyList<DayOrderCount>> CountOrdersByDayAsync(
+        Guid tenantId, Guid warehouseId, DateTimeOffset from, DateTimeOffset until, string timeZoneId, CancellationToken ct);
 
     /// <summary>Por liberación y id.</summary>
     Task<IReadOnlyList<SimulationOrderFact>> ListOrdersAsync(

@@ -159,6 +159,7 @@ public sealed partial class OperatingProfileApiTests
         Assert.Equal(cart, Assert.Single(profile.GetProperty("equipmentIds").EnumerateArray()).GetGuid());
         Assert.Equal(zone, sorting.GetProperty("zoneLocationId").GetGuid());
         Assert.Equal(member, Assert.Single(profile.GetProperty("operators").EnumerateArray()).GetProperty("memberId").GetGuid());
+        Assert.Equal("BatchSortAfter", profile.GetProperty("strategy").GetProperty("mode").GetString());
         // Lo que lee GET es lo mismo que respondió guardar.
         Assert.Equal(profile.GetRawText(), (await ReadProfileAsync(client, warehouse.Id)).GetProperty("active").GetProperty("profile").GetRawText());
     }
@@ -185,7 +186,8 @@ public sealed partial class OperatingProfileApiTests
             "KeepUrgentWhole",
             OperatingProfileCatalog.Goals);
         var now = DateTimeOffset.UtcNow;
-        var version = OperatingProfileVersion.Save(Guid.CreateVersion7(), Guid.Parse(TenantId), warehouse.Id, 1, old, member, now);
+        var version = OperatingProfileVersion.Save(
+            Guid.CreateVersion7(), Guid.Parse(TenantId), warehouse.Id, 1, old, "PRM-ABC123", "1.0.0", member, now);
         version.Activate(member, now);
         await using (var scope = factory.Services.CreateAsyncScope())
         {
@@ -277,6 +279,80 @@ public sealed partial class OperatingProfileApiTests
         var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("wms.operating_profile.invalid", problem.GetProperty("code").GetString());
         Assert.Equal(["profile.cutoffTimes[1]", "profile.sorting.positions"], ErrorKeysOf(problem));
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operating_profile_versions"));
+    }
+
+    [Fact]
+    public async Task SavingStoresTheFingerprintTheEngineVersionAndTheStrategy()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        var body = ValidProfile();
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var fingerprint = OperatingProfileFingerprint.Of(
+            JsonSerializer.Deserialize<OperatingProfileSettingsRequest>(JsonSerializer.Serialize(body, web), web)!);
+        body["strategy"] = new
+        {
+            mode = "BatchSortOnCart",
+            grouping = "SharedProducts",
+            route = "Shortest",
+            assignment = "Balanced",
+            groupSize = 12,
+            fingerprint,
+        };
+
+        var saved = await SaveAsync(client, warehouse.Id, body);
+
+        Assert.Equal(
+            (fingerprint, "1.0.0"),
+            (VersionOf(saved, 1).GetProperty("fingerprint").GetString(), VersionOf(saved, 1).GetProperty("engineVersion").GetString()));
+
+        var active = (await ActivateAsync(client, warehouse.Id, 1)).GetProperty("active");
+
+        Assert.Equal((fingerprint, "1.0.0"), (active.GetProperty("fingerprint").GetString(), active.GetProperty("engineVersion").GetString()));
+        var strategy = active.GetProperty("profile").GetProperty("strategy");
+        Assert.Equal(
+            ("BatchSortOnCart", "SharedProducts", "Shortest", "Balanced", 12, fingerprint),
+            (
+                strategy.GetProperty("mode").GetString(),
+                strategy.GetProperty("grouping").GetString(),
+                strategy.GetProperty("route").GetString(),
+                strategy.GetProperty("assignment").GetString(),
+                strategy.GetProperty("groupSize").GetInt32(),
+                strategy.GetProperty("fingerprint").GetString()));
+        Assert.Equal(fingerprint, await ScalarAsync<string>(database, "SELECT profile_fingerprint FROM wms.operating_profile_versions"));
+    }
+
+    [Fact]
+    public async Task AnInvalidStrategyIs422InvalidWithItsPaths()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedCallerMembershipAsync(factory);
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligence(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        var body = ValidProfile(profile => profile["strategy"] = new
+        {
+            mode = "BatchSortAfter",
+            grouping = "Proximity",
+            route = "SShape",
+            assignment = "ByZone",
+            groupSize = 0,
+            fingerprint = "x",
+        });
+
+        var response = await client.SendAsync(SaveRequest(warehouse.Id, body), Ct);
+
+        var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("wms.operating_profile.invalid", problem.GetProperty("code").GetString());
+        Assert.Equal(["profile.strategy.fingerprint", "profile.strategy.groupSize"], ErrorKeysOf(problem));
         Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.operating_profile_versions"));
     }
 

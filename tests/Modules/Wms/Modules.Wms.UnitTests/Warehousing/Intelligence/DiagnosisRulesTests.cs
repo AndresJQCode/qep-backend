@@ -294,4 +294,68 @@ public sealed class DiagnosisRulesTests
         Assert.Equal(zones.Order(StringComparer.Ordinal), zones);
         Assert.DoesNotContain(findings, finding => finding.Code == DiagnosisCodes.AisleDirectionUndefined);
     }
+
+    private static IReadOnlyList<string> UsableModesOf(IReadOnlyList<Equipment> inProfile, params Equipment[] outside)
+    {
+        var profile = ProfileSamples.Settings() with { EquipmentIds = [.. inProfile.Select(item => item.Id)] };
+        return DiagnosisRules.UsableModes(profile, [.. inProfile, .. outside]);
+    }
+
+    [Fact]
+    public void UsableModesNeedAnActiveParticipatingEquipmentWithQuantity()
+    {
+        var inactive = ProfileSamples.Equipment(status: EquipmentStatus.Maintenance);
+        var outside = ProfileSamples.Equipment();
+        // El dominio no deja crear un equipo sin unidades (Equipment.Create exige 1): se fuerza el dato para probar el filtro.
+        var empty = ProfileSamples.Equipment();
+        typeof(Equipment).GetProperty(nameof(Domain.Warehousing.Equipment.Quantity))!.SetValue(empty, 0);
+
+        Assert.Empty(UsableModesOf([inactive, empty], outside));
+        Assert.Equal(["BatchSortAfter"], UsableModesOf([ProfileSamples.Equipment()]));
+    }
+
+    [Fact]
+    public void OnCartNeedsMoreThanOneCompartment()
+    {
+        PickingMode[] onCart = [PickingMode.BatchSortOnCart];
+
+        Assert.Empty(UsableModesOf([ProfileSamples.Equipment(modes: onCart)]));
+        Assert.Empty(UsableModesOf([ProfileSamples.Equipment(modes: onCart, compartments: 1)]));
+        Assert.Equal(["BatchSortOnCart"], UsableModesOf([ProfileSamples.Equipment(modes: onCart, compartments: 2)]));
+    }
+
+    [Fact]
+    public void UsableModesFollowTheCatalogOrder() =>
+        Assert.Equal(
+            ["BatchSortAfter", "BatchSortOnCart"],
+            UsableModesOf(
+            [
+                ProfileSamples.Equipment(modes: [PickingMode.BatchSortOnCart, PickingMode.BatchSortAfter], compartments: 4),
+            ]));
+
+    [Fact]
+    public void EveryDiagnosisCodeHasAGroupOfTheCatalog()
+    {
+        var codes = typeof(DiagnosisCodes)
+            .GetFields(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static)
+            .Select(field => (string)field.GetRawConstantValue()!)
+            .ToList();
+
+        Assert.NotEmpty(codes);
+        Assert.All(codes, code => Assert.Contains(DiagnosisGroups.Of(code), OperatingProfileCatalog.DiagnosisGroups));
+        Assert.Throws<ArgumentOutOfRangeException>(() => DiagnosisGroups.Of("nope"));
+    }
+
+    [Theory]
+    [InlineData(DiagnosisCodes.NoSortingZone, "MissingInformation")]
+    [InlineData(DiagnosisCodes.ProductsWithoutMeasures, "MissingInformation")]
+    [InlineData(DiagnosisCodes.NoOperatorForZone, "InsufficientCapacity")]
+    [InlineData(DiagnosisCodes.NoEquipmentForMode, "UnusableStrategy")]
+    [InlineData(DiagnosisCodes.LocationsOffRoute, "DataToValidate")]
+    [InlineData(DiagnosisCodes.AisleDirectionUndefined, "DataToValidate")]
+    [InlineData(DiagnosisCodes.CutoffWithoutCarrier, "DataToValidate")]
+    public void FindingsCarryTheGroupOfTheMockup(string code, string group) =>
+        Assert.Equal(
+            group,
+            new DiagnosisFinding(code, DiagnosisSeverity.Warning, 1, new Dictionary<string, object?>()).Group);
 }

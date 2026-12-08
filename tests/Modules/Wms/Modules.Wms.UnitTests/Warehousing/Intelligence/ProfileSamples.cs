@@ -37,7 +37,8 @@ internal static class ProfileSamples
         int? compartments = null,
         EquipmentRestriction[]? restrictions = null,
         EquipmentStatus status = EquipmentStatus.Active,
-        Guid? typeId = null) =>
+        Guid? typeId = null,
+        int quantity = 1) =>
         Domain.Warehousing.Equipment.Create(
             Guid.NewGuid(),
             Guid.NewGuid(),
@@ -45,7 +46,7 @@ internal static class ProfileSamples
             typeId ?? Guid.NewGuid(),
             code,
             code,
-            1,
+            quantity,
             maxWeightKg,
             maxVolumeL,
             null,

@@ -70,8 +70,31 @@ internal static class OperatingProfileTestSupport
     public static object Picker(Guid memberId) =>
         new { memberId, picks = true, shiftId = (Guid?)null, zoneLocationIds = Array.Empty<Guid>(), equipmentTypeIds = Array.Empty<Guid>() };
 
+    /// <summary>Una estrategia vigente para ese perfil: la huella es la que el servidor calculará. Activar la exige.</summary>
+    public static object StrategyFor(IReadOnlyDictionary<string, object?> profile)
+    {
+        var web = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var request = JsonSerializer.Deserialize<OperatingProfileSettingsRequest>(JsonSerializer.Serialize(profile, web), web)!;
+        return new
+        {
+            mode = "BatchSortAfter",
+            grouping = "Proximity",
+            route = "SShape",
+            assignment = "ByZone",
+            groupSize = 6,
+            fingerprint = OperatingProfileFingerprint.Of(request),
+        };
+    }
+
+    /// <summary>Un perfil sin la clave <c>strategy</c> se manda con una vigente, para que activar no la exija en cada prueba; la que
+    /// quiere un perfil sin estrategia pone <c>profile["strategy"] = null</c>.</summary>
     public static HttpRequestMessage SaveRequest(Guid warehouseId, object? profile, bool activate = false, string? key = null, string tenantId = TenantId)
     {
+        if (profile is Dictionary<string, object?> draft && !draft.ContainsKey("strategy"))
+        {
+            profile = new Dictionary<string, object?>(draft) { ["strategy"] = StrategyFor(draft) };
+        }
+
         var request = new HttpRequestMessage(HttpMethod.Post, VersionsUrl(warehouseId, tenantId))
         {
             Content = JsonContent.Create(new { profile, activate }),

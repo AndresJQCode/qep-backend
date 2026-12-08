@@ -9,10 +9,11 @@ internal sealed record SimulationOperator(
     Guid? MemberId,
     string? Name,
     IReadOnlyList<Guid> ZoneLocationIds,
-    IReadOnlyList<Guid> EquipmentTypeIds);
+    IReadOnlyList<Guid> EquipmentTypeIds,
+    Guid? ShiftId = null);
 
-/// <summary>Lo que no cambia entre corridas. <c>Equipment</c> son los de la bodega (el perfil elige cuáles cuentan) y <c>Operators</c>
-/// los que recogen, en el orden del perfil.</summary>
+/// <summary>Lo que no cambia entre corridas. <c>Equipment</c> son los de la bodega (el perfil elige cuáles cuentan), <c>Operators</c>
+/// los que recogen, en el orden del perfil, y <c>Shifts</c> los turnos del horario de la bodega (vacío sin horario).</summary>
 internal sealed record SimulationSetup(
     OperatingProfileSettings Profile,
     LayoutRouteIndex Index,
@@ -22,7 +23,8 @@ internal sealed record SimulationSetup(
     SimulationGrouping Grouping,
     SimulationRoute Route,
     SimulationAssignment Assignment,
-    TimeZoneInfo Zone);
+    TimeZoneInfo Zone,
+    IReadOnlyList<WarehouseShift> Shifts);
 
 /// <summary>Un día del conjunto. Todas las líneas tienen que ser de ubicaciones que estén en el plano.</summary>
 internal sealed record SimulationDay(
@@ -30,7 +32,9 @@ internal sealed record SimulationDay(
     IReadOnlyList<SimulationOrderFact> Orders,
     IReadOnlyList<SimulationLineFact> Lines);
 
-/// <summary>Un viaje simulado. <c>FinishedAt</c> incluye la clasificación: es cuando sus pedidos quedan listos.</summary>
+/// <summary>Un viaje simulado. <c>FinishedAt</c> incluye la clasificación: es cuando sus pedidos quedan listos. <c>ReadyAt</c> es cuando su
+/// grupo quedó listo, <c>BusyMinutes</c> lo que ocupa a quien recoge (con la clasificación si es en el equipo), <c>PickingMinutes</c> su
+/// recorrido y <c>Units</c> las unidades que lleva a clasificar: la hora pico se mide con ellos.</summary>
 internal sealed record SimulationTrip(
     IReadOnlyList<Guid> OrderIds,
     IReadOnlyList<Guid> LineIds,
@@ -38,11 +42,27 @@ internal sealed record SimulationTrip(
     Guid? MemberId,
     decimal DistanceM,
     DateTimeOffset StartedAt,
-    DateTimeOffset FinishedAt);
+    DateTimeOffset FinishedAt,
+    DateTimeOffset ReadyAt,
+    decimal BusyMinutes,
+    decimal PickingMinutes,
+    int Units);
+
+/// <summary>Lo que la hora pico de un día pide y lo que hay: operarios cuyo turno la cubre, unidades de equipo de la modalidad y las
+/// unidades que llegan a clasificar.</summary>
+internal sealed record PeakUse(
+    DateOnly Day,
+    int OperatorsNeeded,
+    int OperatorsAvailable,
+    int EquipmentNeeded,
+    int EquipmentAvailable,
+    int SortingUnits);
 
 internal sealed record OperatorDayLoad(Guid? MemberId, string? Name, int Trips, int Lines, decimal Minutes);
 
-/// <summary>Una corrida de un día, sin redondear: <see cref="SimulationRecommender"/> junta los días y redondea.</summary>
+/// <summary>Una corrida de un día, sin redondear: <see cref="SimulationRecommender"/> junta los días y redondea. <c>Groups</c> son los
+/// grupos formados (antes de partir por zona o por capacidad), <c>GroupedOrders</c> sus pedidos y <c>Shortfalls</c> cuántos pedidos le
+/// faltaron a los grupos frente al tamaño pedido, por causa.</summary>
 internal sealed record DayRun(
     int GroupSize,
     int Lines,
@@ -54,7 +74,11 @@ internal sealed record DayRun(
     IReadOnlyList<OperatorDayLoad> OperatorLoad,
     int RulesBroken,
     IReadOnlyList<string> DiscardReasons,
-    IReadOnlyList<SimulationTrip> Trips)
+    IReadOnlyList<SimulationTrip> Trips,
+    int Groups,
+    int GroupedOrders,
+    IReadOnlyDictionary<string, int> Shortfalls,
+    PeakUse? Peak)
 {
     /// <summary>Nulo sin horarios de corte: no hay cumplimiento que medir.</summary>
     public decimal? CutoffCompliancePct => CutoffOrders == 0 ? null : CutoffMet * 100m / CutoffOrders;
@@ -76,6 +100,16 @@ internal static class WarehouseSimulator
     public const string EquipmentCompartments = "equipment_compartments";
     public const string NoSortingZone = DiagnosisCodes.NoSortingZone;
     public const string NoEquipmentForMode = DiagnosisCodes.NoEquipmentForMode;
+
+    // Lo que acorta un grupo frente al tamaño pedido. equipment_compartments es también un motivo de descarte.
+    public const string MaxWait = "max_wait";
+    public const string SortingCapacity = "sorting_capacity";
+    public const string EquipmentWeight = "equipment_weight";
+    public const string EquipmentVolume = "equipment_volume";
+
+    /// <summary>El desempate entre causas con los mismos pedidos faltantes.</summary>
+    public static IReadOnlyList<string> LimitOrder { get; } =
+        [MaxWait, SortingCapacity, EquipmentWeight, EquipmentVolume, EquipmentCompartments];
 
     private static readonly string[] ReasonOrder =
     [
@@ -140,6 +174,43 @@ internal static class WarehouseSimulator
             enforceConstraints: true);
     }
 
+    /// <summary>M-23: los equipos del perfil con el modo de la corrida, sin tope de peso primero, luego el de más peso, código e id. El
+    /// primero es el equipo tope: el que acorta los grupos al armarlos.</summary>
+    public static IReadOnlyList<Equipment> Candidates(SimulationSetup setup) =>
+        [.. OperatingProfileResources.UsableEquipment(setup.Profile, setup.Equipment)
+            .Where(item => item.PickingModes.Contains(setup.Mode))
+            .OrderBy(item => item.MaxWeightKg is null ? 0 : 1)
+            .ThenByDescending(item => item.MaxWeightKg)
+            .ThenBy(item => item.Code, StringComparer.Ordinal)
+            .ThenBy(item => item.Id)];
+
+    /// <summary>La duración de unos minutos con fracción.</summary>
+    public static TimeSpan Minutes(decimal minutes) => TimeSpan.FromTicks((long)(minutes * TimeSpan.TicksPerMinute));
+
+    /// <summary>Quien cuenta como disponible en una hora: los operarios reales (el anónimo de un perfil sin operarios no) sin turno, con
+    /// un turno que ya no está en el horario (el perfil tolera ids borrados) o cuyo turno la cubre entera, empezando ese día o el
+    /// anterior.</summary>
+    private static int OperatorsCovering(SimulationSetup setup, DateOnly day, SimulationPeak hour) =>
+        setup.Operators.Count(who =>
+        {
+            var shift = setup.Shifts.FirstOrDefault(item => item.Id == who.ShiftId);
+            return shift is null
+                || new[] { day.AddDays(-1), day }
+                    .SelectMany(start => ShiftScheduleCalculator.OccurrencesOn([shift], start, setup.Zone))
+                    .Any(occurrence => occurrence.Start <= hour.Start && occurrence.End >= hour.End);
+        });
+
+    private static PeakUse? PeakOf(SimulationSetup setup, DateOnly day, IReadOnlyList<SimulationTrip> trips) =>
+        SimulationPeakHour.Find(day, trips, setup.Zone) is { } hour
+            ? new PeakUse(
+                day,
+                hour.Trips,
+                OperatorsCovering(setup, day, hour),
+                hour.EquipmentTrips,
+                Candidates(setup).Sum(item => item.Quantity),
+                hour.SortingUnits)
+            : null;
+
     private static DayRun Simulate(
         SimulationSetup setup, SimulationDay day, int groupSize, PickRouteKind route, bool enforceConstraints)
     {
@@ -147,17 +218,12 @@ internal static class WarehouseSimulator
 
         var run = new RunState(setup, day.Date, groupSize, enforceConstraints);
         var orders = Orders(setup, day);
-        var candidates = OperatingProfileResources.UsableEquipment(setup.Profile, setup.Equipment)
-            .Where(item => item.PickingModes.Contains(setup.Mode))
-            .OrderBy(item => item.MaxWeightKg is null ? 0 : 1)
-            .ThenByDescending(item => item.MaxWeightKg)
-            .ThenBy(item => item.Code, StringComparer.Ordinal)
-            .ThenBy(item => item.Id)
-            .ToList();
+        var candidates = Candidates(setup).ToList();
         run.CheckRun(candidates.Count);
+        var (groups, shortfalls) = Group(setup, orders, groupSize, candidates.Count > 0 ? candidates[0] : null);
 
         // Los grupos salen a la cola cuando llega su último pedido; OrderBy es estable y conserva el orden en que se armaron.
-        foreach (var group in Group(setup, orders, groupSize).OrderBy(group => group.Max(order => order.ReleasedAt)))
+        foreach (var group in groups.OrderBy(group => group.Max(order => order.ReleasedAt)))
         {
             var ready = group.Max(order => order.ReleasedAt);
             foreach (var part in Partition(setup.Assignment, group))
@@ -170,7 +236,7 @@ internal static class WarehouseSimulator
             }
         }
 
-        return run.Result(orders);
+        return run.Result(orders, groups, shortfalls);
     }
 
     private static List<SimOrder> Orders(SimulationSetup setup, SimulationDay day)
@@ -224,35 +290,90 @@ internal static class WarehouseSimulator
         return ShiftScheduleCalculator.ToUtc(day.AddDays(1), cutoffs[0], zone);
     }
 
-    /// <summary>M-10: la semilla es el pedido más antiguo sin grupo y sólo la acompañan los liberados dentro de la espera máxima.</summary>
-    private static List<List<SimOrder>> Group(SimulationSetup setup, List<SimOrder> orders, int groupSize)
+    /// <summary>El tope fijo de un grupo en los modos de lote, con su causa: la zona de clasificación (clasificando después) o los
+    /// compartimientos del equipo tope (clasificando en el equipo). Acorta, no descarta.</summary>
+    private static (int Cap, string? Cause) FixedCap(SimulationSetup setup, Equipment? capEquipment, int groupSize)
+    {
+        if (setup.Mode == PickingMode.BatchSortAfter && setup.Profile.Sorting is { } sorting)
+        {
+            var sortingCap = Math.Max(1, Math.Min(sorting.MaxOrdersPerGroup, sorting.Positions / Math.Max(1, sorting.SimultaneousGroups)));
+            return sortingCap < groupSize ? (sortingCap, SortingCapacity) : (groupSize, null);
+        }
+
+        return setup.Mode == PickingMode.BatchSortOnCart && capEquipment?.Compartments is { } compartments && compartments < groupSize
+            ? (Math.Max(1, compartments), EquipmentCompartments)
+            : (groupSize, null);
+    }
+
+    /// <summary>M-10: la semilla es el pedido más antiguo sin grupo y sólo la acompañan los liberados dentro de la espera máxima, mientras
+    /// quepan en el tope fijo y en el peso y el volumen del equipo tope. La semilla entra siempre (si sola no cabe, el viaje se parte).
+    /// De cada grupo corto se anota cuántos pedidos le faltaron y por qué.</summary>
+    private static (List<List<SimOrder>> Groups, Dictionary<string, int> Shortfalls) Group(
+        SimulationSetup setup, List<SimOrder> orders, int groupSize, Equipment? capEquipment)
     {
         var urgentAlone = setup.Profile.Rules.Contains(OperatingProfileResources.UrgentOrdersFirst);
         var sameCutoff = setup.Grouping == SimulationGrouping.Cutoff
             || setup.Profile.Rules.Contains(OperatingProfileResources.NoMixCutoffs);
         var wait = TimeSpan.FromMinutes(setup.Profile.MaxGroupWaitMin);
+        var (cap, capCause) = FixedCap(setup, capEquipment, groupSize);
 
         var pending = orders.ToList();
         var groups = new List<List<SimOrder>>();
+        var shortfalls = new Dictionary<string, int>(StringComparer.Ordinal);
         while (pending.Count > 0)
         {
             var seed = pending[0];
             pending.RemoveAt(0);
             var group = new List<SimOrder> { seed };
+            // El urgente que va solo por regla no es un grupo acortado.
             if (groupSize > 1 && !(urgentAlone && seed.Urgent))
             {
                 var window = pending.Where(order => order.ReleasedAt <= seed.ReleasedAt + wait
                     && !(urgentAlone && order.Urgent)
                     && (!sameCutoff || order.Cutoff == seed.Cutoff));
-                var chosen = Closest(setup.Grouping, seed, window).Take(groupSize - 1).ToList();
+                var chosen = new List<SimOrder>();
+                var (weight, volume) = (seed.WeightKg, seed.VolumeL);
+                var (tooHeavy, tooBulky) = (0, 0);
+                foreach (var candidate in Closest(setup.Grouping, seed, window))
+                {
+                    if (chosen.Count + 1 >= cap)
+                    {
+                        break;
+                    }
+
+                    if (capEquipment?.MaxWeightKg is { } maxWeight && weight + candidate.WeightKg > maxWeight)
+                    {
+                        tooHeavy++;
+                    }
+                    else if (capEquipment?.MaxVolumeL is { } maxVolume && volume + candidate.VolumeL > maxVolume)
+                    {
+                        tooBulky++;
+                    }
+                    else
+                    {
+                        chosen.Add(candidate);
+                        weight += candidate.WeightKg;
+                        volume += candidate.VolumeL;
+                    }
+                }
+
                 group.AddRange(chosen.OrderBy(order => order.ReleasedAt).ThenBy(order => order.Id));
                 pending.RemoveAll(chosen.Contains);
+
+                var missing = groupSize - group.Count;
+                if (missing > 0)
+                {
+                    var cause = capCause is not null && group.Count >= cap ? capCause
+                        : tooHeavy + tooBulky > 0 ? (tooHeavy >= tooBulky ? EquipmentWeight : EquipmentVolume)
+                        : MaxWait;
+                    shortfalls[cause] = shortfalls.GetValueOrDefault(cause) + missing;
+                }
             }
 
             groups.Add(group);
         }
 
-        return groups;
+        return (groups, shortfalls);
     }
 
     private static IOrderedEnumerable<SimOrder> Closest(SimulationGrouping grouping, SimOrder seed, IEnumerable<SimOrder> window) =>
@@ -315,6 +436,10 @@ internal static class WarehouseSimulator
 
         public List<SimLine> Lines { get; } = lines;
 
+        public decimal WeightKg { get; } = lines.Sum(line => line.WeightKg);
+
+        public decimal VolumeL { get; } = lines.Sum(line => line.VolumeL);
+
         public HashSet<Guid> Variants { get; } = [.. lines.Select(line => line.Fact.VariantId)];
 
         public RoutePoint Centroid { get; } =
@@ -343,6 +468,7 @@ internal static class WarehouseSimulator
     private sealed class RunState
     {
         private readonly SimulationSetup _setup;
+        private readonly DateOnly _day;
         private readonly int _groupSize;
         private readonly bool _enforceConstraints;
         private readonly List<Picker> _pickers;
@@ -356,6 +482,7 @@ internal static class WarehouseSimulator
         public RunState(SimulationSetup setup, DateOnly day, int groupSize, bool enforceConstraints)
         {
             _setup = setup;
+            _day = day;
             _groupSize = groupSize;
             _enforceConstraints = enforceConstraints;
             var start = ShiftScheduleCalculator.ToUtc(day, TimeOnly.MinValue, setup.Zone);
@@ -372,21 +499,9 @@ internal static class WarehouseSimulator
                 return;
             }
 
-            if (sorting is not null && _groupSize > sorting.MaxOrdersPerGroup)
+            if (_setup.Mode == PickingMode.BatchSortAfter && sorting is null)
             {
-                _reasons.Add(MaxOrdersPerGroup);
-            }
-
-            if (_setup.Mode == PickingMode.BatchSortAfter)
-            {
-                if (sorting is null)
-                {
-                    _reasons.Add(NoSortingZone);
-                }
-                else if (_groupSize > sorting.Positions)
-                {
-                    _reasons.Add(SortingPositions);
-                }
+                _reasons.Add(NoSortingZone);
             }
 
             if (equipmentForTheMode == 0)
@@ -423,11 +538,6 @@ internal static class WarehouseSimulator
                 {
                     chosen = able;
                 }
-            }
-
-            if (_setup.Mode == PickingMode.BatchSortOnCart && chosen.Compartments is { } compartments && _groupSize > compartments)
-            {
-                _reasons.Add(EquipmentCompartments);
             }
 
             return chosen;
@@ -512,6 +622,14 @@ internal static class WarehouseSimulator
 
         public void Walk(List<Portion> trip, Equipment? equipment, DateTimeOffset ready, PickRouteKind route)
         {
+            // El equipo elegido por restricciones puede tener menos compartimientos que el tope con que se armó el grupo.
+            if (_setup.Mode == PickingMode.BatchSortOnCart
+                && equipment?.Compartments is { } compartments
+                && trip.Select(portion => portion.Order.Id).Distinct().Count() > compartments)
+            {
+                _reasons.Add(EquipmentCompartments);
+            }
+
             var lines = trip.SelectMany(portion => portion.Lines).ToList();
             var stops = lines.Select(line => line.Stop).DistinctBy(stop => stop.LocationId).ToList();
             var distance = PickRoutes.Distance(route, _setup.Index.Depot, stops, _setup.Index.Aisles);
@@ -549,10 +667,14 @@ internal static class WarehouseSimulator
                 picker.Who.MemberId,
                 distance,
                 start,
-                finish));
+                finish,
+                ready,
+                busy,
+                picking,
+                (int)lines.Sum(line => Math.Ceiling(line.Fact.Quantity))));
         }
 
-        public DayRun Result(List<SimOrder> orders)
+        public DayRun Result(List<SimOrder> orders, List<List<SimOrder>> groups, Dictionary<string, int> shortfalls)
         {
             var margin = TimeSpan.FromMinutes(_setup.Profile.CutoffMarginMin);
             var withCutoff = orders.Where(order => order.Cutoff is not null).ToList();
@@ -568,10 +690,12 @@ internal static class WarehouseSimulator
                     picker.Who.MemberId, picker.Who.Name, picker.Trips, picker.Lines, picker.Minutes))],
                 _rulesBroken,
                 OrderReasons(_reasons),
-                _trips);
+                _trips,
+                groups.Count,
+                groups.Sum(group => group.Count),
+                shortfalls,
+                PeakOf(_setup, _day, _trips));
         }
-
-        private static TimeSpan Minutes(decimal minutes) => TimeSpan.FromTicks((long)(minutes * TimeSpan.TicksPerMinute));
 
         private void Break(string constraint)
         {

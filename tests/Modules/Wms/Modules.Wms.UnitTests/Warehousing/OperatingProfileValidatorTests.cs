@@ -203,4 +203,55 @@ public sealed class OperatingProfileValidatorTests
         Assert.True(Validate(Valid() with { Overrides = With() }).IsValid);
         Assert.True(Validate(Valid() with { Overrides = With(orders: 0m, urgent: 0.5m, lines: 2.25m, units: 3.5m) }).IsValid);
     }
+
+    private static OperatingProfileStrategyRequest Strategy() =>
+        new("BatchSortAfter", "Proximity", "SShape", "ByZone", 6, "PRM-DD4657");
+
+    [Fact]
+    public void ANullOrAbsentStrategyIsValid()
+    {
+        Assert.True(Validate(Valid()).IsValid);
+        Assert.True(Validate(Valid() with { Strategy = null }).IsValid);
+        Assert.True(Validate(Valid() with { Strategy = Strategy() }).IsValid);
+    }
+
+    [Fact]
+    public void AStrategyOutsideItsCatalogsIsAFieldError()
+    {
+        var result = Validate(Valid() with { Strategy = new OperatingProfileStrategyRequest("Walk", "proximity", "0", null, 6, "PRM-DD4657") });
+
+        Assert.Equal(
+            ["profile.strategy.assignment", "profile.strategy.grouping", "profile.strategy.mode", "profile.strategy.route"],
+            result.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal));
+    }
+
+    [Fact]
+    public void SingleOrderNeedsGroupSizeOne()
+    {
+        AssertField(Valid() with { Strategy = Strategy() with { Mode = "SingleOrder", GroupSize = 6 } }, "profile.strategy.groupSize");
+        Assert.True(Validate(Valid() with { Strategy = Strategy() with { Mode = "SingleOrder", GroupSize = 1 } }).IsValid);
+    }
+
+    [Fact]
+    public void ABatchStrategyTakesOneToOneHundred()
+    {
+        foreach (var bad in new int?[] { 0, 101, null })
+        {
+            AssertField(Valid() with { Strategy = Strategy() with { GroupSize = bad } }, "profile.strategy.groupSize");
+        }
+
+        Assert.True(Validate(Valid() with { Strategy = Strategy() with { GroupSize = 1 } }).IsValid);
+        Assert.True(Validate(Valid() with { Strategy = Strategy() with { GroupSize = 100 } }).IsValid);
+    }
+
+    [Fact]
+    public void AMalformedFingerprintIsAFieldError()
+    {
+        foreach (var bad in new[] { null, "", "PRM-dd4657", "PRM-DD465", "XYZ-DD4657", "PRM-DD4657\n" })
+        {
+            AssertField(Valid() with { Strategy = Strategy() with { Fingerprint = bad } }, "profile.strategy.fingerprint");
+        }
+
+        Assert.True(Validate(Valid() with { Strategy = Strategy() with { Fingerprint = "PRM-DD4657" } }).IsValid);
+    }
 }

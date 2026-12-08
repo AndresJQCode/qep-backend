@@ -270,7 +270,8 @@ public sealed class WmsUserReferenceProbeTests
             // El usuario sólo aparece dentro del jsonb: no retiene.
             [new OperatorQualification(membership, true, null, [], [])],
             [], "SplitAny", [.. OperatingProfileCatalog.Goals]);
-        var version = OperatingProfileVersion.Save(Guid.CreateVersion7(), s.TenantId, s.WarehouseId, 1, profile, stranger, now);
+        var version = OperatingProfileVersion.Save(
+            Guid.CreateVersion7(), s.TenantId, s.WarehouseId, 1, profile, "PRM-ABC123", "1.0.0", stranger, now);
         version.Activate(stranger, now);
         version.Supersede(stranger, now);
         await using (var save = factory.Services.CreateAsyncScope())

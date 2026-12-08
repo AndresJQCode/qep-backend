@@ -126,4 +126,17 @@ internal static class DiagnosisRules
 
     public static bool IsBlocking(IEnumerable<DiagnosisFinding> findings) =>
         findings.Any(finding => finding.Severity == DiagnosisSeverity.Blocking);
+
+    /// <summary>Los modos de lote que algún equipo activo del perfil, con unidades, permite usar; clasificar en el equipo pide además más
+    /// de un compartimiento. En el orden del catálogo, que es el que la pantalla muestra.</summary>
+    public static IReadOnlyList<string> UsableModes(OperatingProfileSettings profile, IReadOnlyList<Equipment> equipment)
+    {
+        var usable = OperatingProfileResources.UsableEquipment(profile, equipment).Where(item => item.Quantity > 0).ToList();
+        return
+        [
+            .. OperatingProfileCatalog.SimulationModes.Where(mode => usable.Any(item =>
+                item.PickingModes.Contains(Enum.Parse<PickingMode>(mode))
+                && (mode != nameof(PickingMode.BatchSortOnCart) || item.Compartments > 1))),
+        ];
+    }
 }

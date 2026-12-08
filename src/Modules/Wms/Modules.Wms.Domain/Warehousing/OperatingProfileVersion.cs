@@ -28,6 +28,13 @@ public sealed class OperatingProfileVersion
 
     public OperatingProfileSettings Profile { get; private set; } = default!;
 
+    /// <summary>La huella de <see cref="Profile"/> sin estrategia, calculada al guardar y no al leer: así no cambia si mañana cambia la
+    /// forma canónica y activar compara contra lo que se calculó entonces. <c>null</c> en las versiones anteriores a ella.</summary>
+    public string? ProfileFingerprint { get; private set; }
+
+    /// <summary>La versión del motor de simulación con la que se guardó; <c>null</c> en las anteriores.</summary>
+    public string? EngineVersion { get; private set; }
+
     /// <summary>Membresía de quien guardó la versión.</summary>
     public Guid CreatedBy { get; private set; }
 
@@ -45,9 +52,27 @@ public sealed class OperatingProfileVersion
 
     /// <summary>Las violaciones son defectos de quien llama (el handler ya respondió 422 antes): lanzan <see cref="ArgumentException"/>.</summary>
     public static OperatingProfileVersion Save(
-        Guid id, Guid tenantId, Guid warehouseId, int number, OperatingProfileSettings profile, Guid by, DateTimeOffset now)
+        Guid id,
+        Guid tenantId,
+        Guid warehouseId,
+        int number,
+        OperatingProfileSettings profile,
+        string profileFingerprint,
+        string engineVersion,
+        Guid by,
+        DateTimeOffset now)
     {
         ArgumentNullException.ThrowIfNull(profile);
+        if (!OperatingProfileStrategy.IsFingerprint(profileFingerprint))
+        {
+            throw new ArgumentException("The fingerprint is PRM- and six upper-case hex digits.", nameof(profileFingerprint));
+        }
+
+        if (string.IsNullOrEmpty(engineVersion) || engineVersion.Length > 16)
+        {
+            throw new ArgumentException("The engine version has from 1 to 16 characters.", nameof(engineVersion));
+        }
+
         if (number < 1)
         {
             throw new ArgumentException("The version number starts at 1.", nameof(number));
@@ -73,6 +98,8 @@ public sealed class OperatingProfileVersion
             Number = number,
             Status = OperatingProfileStatus.Saved,
             Profile = profile,
+            ProfileFingerprint = profileFingerprint,
+            EngineVersion = engineVersion,
             CreatedBy = by,
             CreatedAt = now,
             Version = 1,

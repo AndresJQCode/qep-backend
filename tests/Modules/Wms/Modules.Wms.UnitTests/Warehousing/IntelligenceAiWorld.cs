@@ -184,7 +184,7 @@ internal sealed class IntelligenceAiWorld : IWarehouseAiAnalyst, IIntelligenceAi
                 new OperatingProfileSettings(
                     new OperatingProfileOverrides(null, null, null, null, null),
                     [], 0, 0, ["Bin"], "Fefo", [], null, [], [], "SplitAny", [.. OperatingProfileCatalog.Goals]),
-                Member, RelocationTestData.Now);
+                "PRM-ABC123", "1.0.0", Member, RelocationTestData.Now);
             version.Activate(Member, RelocationTestData.Now);
             stores.Active = version;
         }

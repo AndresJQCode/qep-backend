@@ -37,7 +37,15 @@ public sealed class WarehouseIntelligenceReaderTests
         var count = await ReadAsync(factory, reader => reader.CountOrdersAsync(s.TenantId, s.WarehouseId, from, to, Ct));
         var orders = await ReadAsync(factory, reader => reader.ListOrdersAsync(s.TenantId, s.WarehouseId, from, to, Ct));
         var lines = await ReadAsync(factory, reader => reader.ListPickLinesAsync(s.TenantId, [first.Id, second.Id], Ct));
+        var byDay = await ReadAsync(
+            factory, reader => reader.CountOrdersByDayAsync(s.TenantId, s.WarehouseId, from, to, "UTC", Ct));
 
+        Assert.Equal(
+            [
+                new DayOrderCount(DateOnly.FromDateTime(first.ReleasedAt.UtcDateTime), 1),
+                new DayOrderCount(DateOnly.FromDateTime(second.ReleasedAt.UtcDateTime), 1),
+            ],
+            byDay);
         Assert.Equal(new DiagnosisHistory(2, 1, 2, 1), history);
         Assert.Equal(2, count);
         Assert.Equal([(first.Id, true), (second.Id, false)], orders.Select(order => (order.Id, order.Urgent)));
@@ -56,6 +64,29 @@ public sealed class WarehouseIntelligenceReaderTests
             await ReadAsync(factory, reader => reader.ReadDiagnosisHistoryAsync(elsewhere, s.WarehouseId, from, to, Ct)));
         Assert.Equal(0, await ReadAsync(factory, reader => reader.CountOrdersAsync(elsewhere, s.WarehouseId, from, to, Ct)));
         Assert.Empty(await ReadAsync(factory, reader => reader.ListPickLinesAsync(elsewhere, [first.Id, second.Id], Ct)));
+    }
+
+    [Fact]
+    public async Task OrdersAreCountedByLocalDay()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        static DateTimeOffset At(int day, int hour) => new(2026, 3, day, hour, 0, 0, TimeSpan.Zero);
+        // 04:00 y 06:00 UTC del 10 son el 9 a las 23:00 y el 10 a la 01:00 en Bogotá.
+        await SeedPickedOrderAsync(factory, s, At(10, 4), [new(s.VariantId, s.BinA, 1m)]);
+        await SeedPickedOrderAsync(factory, s, At(10, 6), [new(s.VariantId, s.BinA, 1m)]);
+        var (cancelled, _) = await SeedPickedOrderAsync(factory, s, At(10, 7), [new(s.VariantId, s.BinA, 1m)]);
+        await ExecuteAsync(database, "UPDATE wms.outbound_orders SET status = 'Cancelled' WHERE id = @id", ("id", cancelled.Id));
+
+        Task<IReadOnlyList<DayOrderCount>> Count(Guid warehouseId) => ReadAsync(
+            factory, reader => reader.CountOrdersByDayAsync(s.TenantId, warehouseId, At(1, 0), At(20, 0), "America/Bogota", Ct));
+
+        Assert.Equal(
+            [new DayOrderCount(new DateOnly(2026, 3, 9), 1), new DayOrderCount(new DateOnly(2026, 3, 10), 1)],
+            await Count(s.WarehouseId));
+        Assert.Empty(await Count(Guid.CreateVersion7()));
     }
 
     [Fact]

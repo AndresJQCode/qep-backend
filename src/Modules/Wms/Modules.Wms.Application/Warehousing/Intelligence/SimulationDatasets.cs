@@ -37,6 +37,19 @@ internal static class SimulationDatasets
         return [.. days.Select(day => Window(day, day.AddDays(1), zone))];
     }
 
+    /// <summary>Pedidos del conjunto por día con pedidos (a 1 decimal) y cuántos días son. Sin pedidos, <c>(0, 0)</c>.</summary>
+    public static (decimal OrdersPerDay, int Days) Summarize(
+        IReadOnlyList<SimulationWindow> windows, IReadOnlyDictionary<DateOnly, int> ordersByDay)
+    {
+        ArgumentNullException.ThrowIfNull(windows);
+        ArgumentNullException.ThrowIfNull(ordersByDay);
+
+        var counts = windows.Select(window => ordersByDay.GetValueOrDefault(window.Day)).Where(count => count > 0).ToList();
+        return counts.Count == 0
+            ? (0m, 0)
+            : (Math.Round((decimal)counts.Sum() / counts.Count, 1, MidpointRounding.AwayFromZero), counts.Count);
+    }
+
     private static DateOnly Today(DateTimeOffset now, TimeZoneInfo zone)
     {
         ArgumentNullException.ThrowIfNull(zone);

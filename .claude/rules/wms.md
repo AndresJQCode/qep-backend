@@ -511,6 +511,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   **`aisle_direction_undefined` está declarado y no se emite** hasta que algo guarde el sentido de un pasillo (las rutas suponen doble
   sentido). **`x, z` de un elemento del plano son la esquina mínima de su huella ya girada**: si el editor del plano usa otra convención,
   se cambia `LayoutRouteIndex`.
+- **Estrategia elegida y paso 9 (spec 2026-12-07 `wms-profile-simulation-contract`): la huella del perfil se guarda en columna, no se
+  recalcula al leer.** `OperatingProfileFingerprint` (SHA-256 del JSON canónico sin `strategy`) se calcula al guardar y queda en
+  `profile_fingerprint`/`engine_version`; recalcularla dejaría `strategy_stale` toda estrategia elegida antes de un cambio de la forma
+  canónica. Las versiones anteriores quedan en `null` y reactivarlas da `strategy_required`. **La compuerta de activar es una sola**:
+  `EnsureActivatableAsync` corre el diagnóstico y después la estrategia; no pongas la segunda en un handler. **Los límites de capacidad
+  acortan el grupo, no descartan la corrida** (`sorting_capacity`, `equipment_compartments`, peso y volumen del equipo tope) y salen en
+  `limitedBy`; sólo descarta el equipo elegido por restricciones con menos compartimientos que los pedidos del viaje. **La hora pico se
+  mide con la demanda** (`ReadyAt` + minutos ocupados), no con el inicio en cola, o `needed` nunca pasaría de los operarios que hay.
+  Cambiar el modelo sube `SimulationAssumptions.EngineVersion` (`TheEngineVersionPinsTheModel`).
 - **El `layout` del perfil operativo lo arma sólo `OperatingProfileLayoutSummarizer`, desde `LayoutBinProjector`** (spec 2026-12-07
   `wms-perfil-operativo-resumen-plano`): un conteo o un aviso nuevo va ahí, no en un handler, porque leer, guardar y activar lo componen por
   `OperatingProfileComposer`. «Estar en el plano» es `IsDrawableLeaf` más un elemento propio o de un ancestro. `changedSinceActive` compara

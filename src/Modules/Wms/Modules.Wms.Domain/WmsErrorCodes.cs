@@ -301,6 +301,10 @@ public static class WmsErrorCodes
 
     // Diagnóstico y simulación (spec 2026-12-07 §3.4). Los cuatro son 422; has_blocking_findings y too_large llevan extensiones.
     public const string OperatingProfileHasBlockingFindings = "wms.operating_profile.has_blocking_findings";
+
+    // Compuerta de la estrategia (spec 2026-12-07 de la simulación §2.4): 422 sin mapa errors, después de la del diagnóstico.
+    public const string OperatingProfileStrategyRequired = "wms.operating_profile.strategy_required";
+    public const string OperatingProfileStrategyStale = "wms.operating_profile.strategy_stale";
     public const string SimulationNoHistory = "wms.simulation.no_history";
     public const string SimulationNoLayout = "wms.simulation.no_layout";
     public const string SimulationTooLarge = "wms.simulation.too_large";

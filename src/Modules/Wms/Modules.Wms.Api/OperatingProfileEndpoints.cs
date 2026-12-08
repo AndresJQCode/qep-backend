@@ -27,6 +27,11 @@ internal static class OperatingProfileEndpoints
             .Produces<OperatingProfileFactsDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden);
 
+        group.MapGet("/warehouses/{warehouseId:guid}/operating-profile/simulation-datasets", GetDatasetsAsync)
+            .RequireAuthorization(WmsPermissions.IntelligenceRead)
+            .Produces<SimulationDatasetsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         // POST porque el borrador va en el cuerpo, pero no escribe: sin Idempotency-Key y con el permiso de lectura.
         group.MapPost("/warehouses/{warehouseId:guid}/operating-profile/diagnosis", DiagnoseAsync)
             .RequireAuthorization(WmsPermissions.IntelligenceRead)
@@ -111,6 +116,10 @@ internal static class OperatingProfileEndpoints
     private static async Task<IResult> GetAsync(
         Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetOperatingProfileQuery(tenantId, warehouseId), cancellationToken));
+
+    private static async Task<IResult> GetDatasetsAsync(
+        Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetSimulationDatasetsQuery(tenantId, warehouseId), cancellationToken));
 
     private static async Task<IResult> GetFactsAsync(
         Guid tenantId, Guid warehouseId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

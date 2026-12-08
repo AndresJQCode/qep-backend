@@ -172,6 +172,79 @@ public sealed class OperatingProfileSimulationApiTests
         Assert.Equal(JsonValueKind.Null, tooManyOrders.GetProperty("lines").ValueKind);
     }
 
+    /// <summary>Medición de punta a punta en el tope exacto (5.000 pedidos y 50.000 líneas: «demasiado» es más que eso), con la estrategia
+    /// más cara. Dice si los 120 s de la pantalla alcanzan.</summary>
+    [Fact]
+    [Trait("Category", "Measurement")]
+    public async Task TheCapAnswersWithinTheScreenTimeout()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        var s = plan.Setup;
+        var (order, pick) = await SeedPickedOrderAsync(factory, s, LocalAt(1, 6), [new(s.VariantId, plan.Bin1A, 1m)]);
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.outbound_orders
+            SELECT copy.* FROM wms.outbound_orders o
+            CROSS JOIN generate_series(1, 4999) g
+            CROSS JOIN LATERAL jsonb_populate_record(
+                o, jsonb_build_object(
+                    'id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'order_number', 'M-' || g,
+                    'released_at', o.released_at + make_interval(secs => g * 8))) copy
+            WHERE o.id = @id
+            """,
+            ("id", order.Id));
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.tasks
+            SELECT copy.* FROM wms.tasks t
+            CROSS JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM wms.outbound_orders WHERE id <> @order) o
+            CROSS JOIN LATERAL jsonb_populate_record(
+                t, jsonb_build_object('id', gen_random_uuid(), 'number', 'M-' || o.n, 'source_id', o.id)) copy
+            WHERE t.id = @task
+            """,
+            ("order", order.Id),
+            ("task", pick!.Id));
+        // Diez líneas por tarea repartidas entre las cuatro ubicaciones del plano; la sembrada ya tiene una.
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.task_lines
+            SELECT copy.* FROM wms.task_lines l
+            CROSS JOIN (SELECT id, row_number() OVER (ORDER BY id) AS n FROM wms.tasks) t
+            CROSS JOIN generate_series(1, 10) g
+            CROSS JOIN LATERAL jsonb_populate_record(
+                l, jsonb_build_object(
+                    'id', gen_random_uuid(), 'task_id', t.id, 'position', l.position + g,
+                    'from_location_id', (ARRAY[@a, @b, @c, @d])[1 + ((t.n + g) % 4)])) copy
+            WHERE l.id = @line AND (t.id <> @task OR g < 10)
+            """,
+            ("a", s.BinA),
+            ("b", plan.Bin1A),
+            ("c", plan.Bin1B),
+            ("d", plan.Bin2A),
+            ("line", pick.Lines[0].Id),
+            ("task", pick.Id));
+        using var client = CreateIntelligenceReader(factory);
+        client.Timeout = TimeSpan.FromMinutes(5);
+        int[] sizes = [6, 12, 18, 50, 100];
+        var body = Body(profile, grouping: "SharedProducts", assignment: "ByZone", groupSizes: sizes);
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        var simulation = await SimulateAsync(client, s.WarehouseId, body);
+        watch.Stop();
+
+        var message = $"Simulation request at the cap: {watch.Elapsed.TotalSeconds:F1} s";
+        TestContext.Current.SendDiagnosticMessage(message);
+        TestContext.Current.TestOutputHelper?.WriteLine(message);
+        Assert.Equal((5_000, 50_000), (simulation.GetProperty("orders").GetInt32(), simulation.GetProperty("lines").GetInt32()));
+        Assert.True(watch.Elapsed < TimeSpan.FromSeconds(120), message);
+    }
+
     [Fact]
     public async Task TheSameRequestTwiceGivesTheSameBody()
     {
@@ -203,18 +276,25 @@ public sealed class OperatingProfileSimulationApiTests
         var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile, groupSizes: TwoAndEight));
 
         var runs = simulation.GetProperty("runs").EnumerateArray().ToList();
-        // Las corridas salen por tamaño ascendente; el carro sólo tiene cuatro compartimentos.
+        // Las corridas salen por tamaño ascendente. El carro sólo tiene cuatro compartimentos: con 8 los grupos se acortan (DV-11).
         Assert.Equal([2, 8], runs.Select(run => run.GetProperty("groupSize").GetInt32()));
-        Assert.False(runs[0].GetProperty("discarded").GetBoolean());
-        Assert.Equal(0, runs[0].GetProperty("rulesBroken").GetInt32());
-        Assert.Empty(runs[0].GetProperty("discardReasons").EnumerateArray());
-        Assert.True(runs[0].GetProperty("distanceM").GetDecimal() > 0);
-        Assert.True(runs[1].GetProperty("discarded").GetBoolean());
-        Assert.Equal(["equipment_compartments"], StringsOf(runs[1].GetProperty("discardReasons")));
-        Assert.Equal(JsonValueKind.Null, runs[1].GetProperty("distanceM").ValueKind);
-        Assert.Empty(runs[1].GetProperty("operatorLoad").EnumerateArray());
-        Assert.Equal(2, simulation.GetProperty("recommendedGroupSize").GetInt32());
+        Assert.All(runs, run =>
+        {
+            Assert.False(run.GetProperty("discarded").GetBoolean());
+            Assert.Equal(0, run.GetProperty("rulesBroken").GetInt32());
+            Assert.Empty(run.GetProperty("discardReasons").EnumerateArray());
+            Assert.True(run.GetProperty("distanceM").GetDecimal() > 0);
+        });
         Assert.Equal(["NoFragileWithBulky"], StringsOf(simulation.GetProperty("rulesNotSimulated")));
+
+        // El carro no sirve para clasificar después y no hay zona de clasificación: la corrida se descarta y lo dice.
+        var after = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile, mode: "BatchSortAfter"));
+        var discarded = Assert.Single(after.GetProperty("runs").EnumerateArray());
+        Assert.True(discarded.GetProperty("discarded").GetBoolean());
+        Assert.Equal(["no_sorting_zone", "no_equipment_for_mode"], StringsOf(discarded.GetProperty("discardReasons")));
+        Assert.Equal(JsonValueKind.Null, discarded.GetProperty("distanceM").ValueKind);
+        Assert.Empty(discarded.GetProperty("operatorLoad").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("recommendedGroupSize").ValueKind);
     }
 
     [Fact]
@@ -302,14 +382,107 @@ public sealed class OperatingProfileSimulationApiTests
             client, warehouse.Id, Body(ValidProfile(), groupSizes: [4, 101, 4]), "validation.failed");
         var tooMany = await RejectedAsync(
             client, warehouse.Id, Body(ValidProfile(), groupSizes: [1, 2, 3, 4, 5, 6]), "validation.failed");
-        var none = await RejectedAsync(client, warehouse.Id, Body(ValidProfile(), groupSizes: []), "validation.failed");
         var draft = await RejectedAsync(client, warehouse.Id, Body(null), "wms.operating_profile.invalid");
 
         Assert.Equal(["assignment", "dataset", "grouping", "mode", "route"], ErrorKeysOf(names));
         Assert.Equal(["groupSizes[1]", "groupSizes[2]"], ErrorKeysOf(repeated));
         Assert.Equal(["groupSizes"], ErrorKeysOf(tooMany));
-        Assert.Equal(["groupSizes"], ErrorKeysOf(none));
         Assert.Equal(["profile"], ErrorKeysOf(draft));
+    }
+
+    [Fact]
+    public async Task BatchWithoutGroupSizesAnswersOnlyTheBaseline()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        await SeedYesterdayAsync(factory, plan);
+        using var client = CreateIntelligenceReader(factory);
+
+        var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile, groupSizes: []));
+
+        Assert.Empty(simulation.GetProperty("runs").EnumerateArray());
+        Assert.Equal(JsonValueKind.Null, simulation.GetProperty("recommendedGroupSize").ValueKind);
+        Assert.True(simulation.GetProperty("baseline").GetProperty("distanceM").GetDecimal() > 0);
+    }
+
+    [Fact]
+    public async Task EveryRunCarriesTheNewMetrics()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        await SeedYesterdayAsync(factory, plan);
+        using var client = CreateIntelligenceReader(factory);
+
+        var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile));
+
+        Assert.Equal("1.0.0", simulation.GetProperty("engineVersion").GetString());
+        Assert.Matches("^PRM-[0-9A-F]{6}$", simulation.GetProperty("profileFingerprint").GetString()!);
+        Assert.Equal(
+            (decimal)simulation.GetProperty("orders").GetInt32() / simulation.GetProperty("days").GetInt32(),
+            simulation.GetProperty("ordersPerDay").GetDecimal());
+        var baseline = simulation.GetProperty("baseline");
+        foreach (var name in new[]
+        {
+            "groups", "averageGroupSize", "limitedBy", "peakEquipment", "sortingPositionsUsedPct", "sortingRateUsedPct",
+        })
+        {
+            Assert.Equal(JsonValueKind.Null, baseline.GetProperty(name).ValueKind);
+        }
+
+        Assert.True(baseline.GetProperty("distanceKm").GetDecimal() >= 0);
+        Assert.Equal(JsonValueKind.Number, baseline.GetProperty("pickingHours").ValueKind);
+        Assert.Equal(JsonValueKind.Number, baseline.GetProperty("sortingHours").ValueKind);
+        // Sin operarios en el perfil no hay a quién: la hora pico se pasa.
+        Assert.Equal(0, baseline.GetProperty("peakOperators").GetProperty("available").GetInt32());
+        Assert.True(baseline.GetProperty("exceedsPeakResources").GetBoolean());
+
+        var run = Assert.Single(simulation.GetProperty("runs").EnumerateArray());
+        Assert.True(run.GetProperty("groups").GetDecimal() >= 1);
+        Assert.True(run.GetProperty("averageGroupSize").GetDecimal() >= 1);
+        // El carro tiene cuatro compartimentos y hay tres unidades: sobran para esta hora.
+        Assert.Equal(3, run.GetProperty("peakEquipment").GetProperty("available").GetInt32());
+        // Clasificando en el equipo no hay zona de clasificación que usar.
+        Assert.Equal(JsonValueKind.Null, run.GetProperty("sortingPositionsUsedPct").ValueKind);
+        Assert.Equal(JsonValueKind.Null, run.GetProperty("sortingRateUsedPct").ValueKind);
+    }
+
+    [Fact]
+    public async Task ASimulatedStrategySavesAndActivates()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var (plan, profile) = await ArrangeSimulationAsync(database, factory);
+        await SeedYesterdayAsync(factory, plan);
+        profile["operators"] = new[] { Picker(plan.Setup.MemberId) };
+        using var client = CreateIntelligence(factory);
+
+        var simulation = await SimulateAsync(client, plan.Setup.WarehouseId, Body(profile));
+        var strategy = new
+        {
+            mode = "BatchSortOnCart",
+            grouping = "Proximity",
+            route = "Shortest",
+            assignment = "Balanced",
+            groupSize = Assert.Single(simulation.GetProperty("runs").EnumerateArray()).GetProperty("groupSize").GetInt32(),
+            fingerprint = simulation.GetProperty("profileFingerprint").GetString(),
+        };
+        profile["strategy"] = strategy;
+
+        var saved = await SaveAsync(client, plan.Setup.WarehouseId, profile, activate: true);
+
+        Assert.Equal(strategy.fingerprint, saved.GetProperty("active").GetProperty("fingerprint").GetString());
+
+        // Con un corte cambiado después de simular, la estrategia ya no es de este perfil.
+        profile["cutoffTimes"] = new[] { "11:00" };
+        var stale = await JsonAsync(
+            await client.SendAsync(SaveRequest(plan.Setup.WarehouseId, profile, activate: true), Ct),
+            HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("wms.operating_profile.strategy_stale", stale.GetProperty("code").GetString());
     }
 
     [Fact]

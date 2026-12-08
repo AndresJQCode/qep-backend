@@ -27,8 +27,30 @@ public sealed class OperatingProfileVersionTests
             "SplitAny",
             goals ?? OperatingProfileCatalog.Goals);
 
-    private static OperatingProfileVersion Build(int number = 1, OperatingProfileSettings? profile = null) =>
-        OperatingProfileVersion.Save(Guid.CreateVersion7(), Tenant, Warehouse, number, profile ?? Settings(), Alice, Now);
+    private static OperatingProfileVersion Build(
+        int number = 1,
+        OperatingProfileSettings? profile = null,
+        string fingerprint = "PRM-ABC123",
+        string engineVersion = "1.0.0") =>
+        OperatingProfileVersion.Save(
+            Guid.CreateVersion7(), Tenant, Warehouse, number, profile ?? Settings(), fingerprint, engineVersion, Alice, Now);
+
+    [Fact]
+    public void SaveKeepsTheFingerprintAndTheEngineVersion()
+    {
+        var version = Build(fingerprint: "PRM-ABC123", engineVersion: "1.0.0");
+
+        Assert.Equal(("PRM-ABC123", "1.0.0"), (version.ProfileFingerprint, version.EngineVersion));
+    }
+
+    [Fact]
+    public void SaveRejectsAMalformedFingerprintOrEngineVersion()
+    {
+        Assert.Throws<ArgumentException>(() => Build(fingerprint: "PRM-abc123"));
+        Assert.Throws<ArgumentException>(() => Build(fingerprint: ""));
+        Assert.Throws<ArgumentException>(() => Build(engineVersion: ""));
+        Assert.Throws<ArgumentException>(() => Build(engineVersion: new string('1', 17)));
+    }
 
     [Fact]
     public void SaveStartsSavedAtVersionOneWithoutActivationStamps()
@@ -130,6 +152,10 @@ public sealed class OperatingProfileVersionTests
         Assert.DoesNotContain(
             type.GetProperties(BindingFlags.Public | BindingFlags.Instance),
             property => property.SetMethod is { IsPublic: true });
+        foreach (var name in new[] { nameof(OperatingProfileVersion.ProfileFingerprint), nameof(OperatingProfileVersion.EngineVersion) })
+        {
+            Assert.False(type.GetProperty(name)!.SetMethod is { IsPublic: true });
+        }
 
         var methodsTakingTheProfile = type
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)

@@ -44,4 +44,27 @@ public sealed class SimulationDatasetsTests
         Assert.Equal(new SimulationWindow(new DateOnly(2026, 11, 20), Midnight(11, 20), Midnight(11, 21)), window);
         Assert.Empty(SimulationDatasets.Resolve(SimulationDataset.PeakDayOfMonth, Now, Bogota));
     }
+
+    private static Dictionary<DateOnly, int> Orders(params (int Day, int Orders)[] days) =>
+        days.ToDictionary(item => new DateOnly(2026, 12, item.Day), item => item.Orders);
+
+    [Fact]
+    public void SummarizeDividesByTheDaysWithOrders()
+    {
+        var week = SimulationDatasets.Resolve(SimulationDataset.Last7DaysAverage, Now, Bogota);
+
+        // Los días con 0 y los que no están en la lectura no cuentan; los de fuera de las ventanas tampoco.
+        Assert.Equal((7.0m, 3), SimulationDatasets.Summarize(week, Orders((1, 10), (2, 0), (3, 5), (5, 6), (20, 99))));
+        Assert.Equal((7.5m, 2), SimulationDatasets.Summarize(week, Orders((1, 10), (3, 5))));
+    }
+
+    [Fact]
+    public void ADatasetWithoutOrdersIsZeroAndZeroDays()
+    {
+        var week = SimulationDatasets.Resolve(SimulationDataset.Last7DaysAverage, Now, Bogota);
+
+        Assert.Equal((0m, 0), SimulationDatasets.Summarize(week, Orders()));
+        Assert.Equal((0m, 0), SimulationDatasets.Summarize(
+            SimulationDatasets.Resolve(SimulationDataset.PeakDayOfMonth, Now, Bogota), Orders((1, 10))));
+    }
 }

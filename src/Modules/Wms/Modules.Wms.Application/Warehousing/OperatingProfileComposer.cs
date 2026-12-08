@@ -39,7 +39,9 @@ public sealed class OperatingProfileComposer(
                     active.CreatedAt,
                     active.ActivatedAt,
                     NameOf(active.ActivatedBy),
-                    OperatingProfileMapper.ToDto(active.Profile)),
+                    OperatingProfileMapper.ToDto(active.Profile),
+                    active.ProfileFingerprint,
+                    active.EngineVersion),
             [.. versions.Select(version => new OperatingProfileVersionDto(
                 version.Number,
                 version.Status.ToString(),
@@ -48,7 +50,9 @@ public sealed class OperatingProfileComposer(
                 version.ActivatedAt,
                 NameOf(version.ActivatedBy),
                 version.SupersededAt,
-                NameOf(version.SupersededBy)))],
+                NameOf(version.SupersededBy),
+                version.ProfileFingerprint,
+                version.EngineVersion))],
             Catalogs(),
             OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt));
     }
@@ -70,7 +74,12 @@ public sealed class OperatingProfileComposer(
             Items(OperatingProfileCatalog.Checks, OperatingProfileCatalogTexts.Checks),
             Items(OperatingProfileCatalog.SplitPolicies, OperatingProfileCatalogTexts.SplitPolicies),
             Items(OperatingProfileCatalog.Allocations, OperatingProfileCatalogTexts.Allocations),
-            Items(OperatingProfileCatalog.FactSources, OperatingProfileCatalogTexts.FactSources));
+            Items(OperatingProfileCatalog.FactSources, OperatingProfileCatalogTexts.FactSources),
+            Items(OperatingProfileCatalog.SimulationModes, OperatingProfileCatalogTexts.SimulationModes),
+            Items(OperatingProfileCatalog.SimulationGroupings, OperatingProfileCatalogTexts.SimulationGroupings),
+            Items(OperatingProfileCatalog.SimulationRoutes, OperatingProfileCatalogTexts.SimulationRoutes),
+            Items(OperatingProfileCatalog.SimulationAssignments, OperatingProfileCatalogTexts.SimulationAssignments),
+            Items(OperatingProfileCatalog.DiagnosisGroups, OperatingProfileCatalogTexts.DiagnosisGroups));
 
     private static List<CatalogItemDto> Items(IReadOnlyList<string> keys, IReadOnlyDictionary<string, string> texts) =>
         [.. keys.Select(key => new CatalogItemDto(key, texts[key]))];

@@ -41,6 +41,12 @@ public sealed class OperatingProfileCatalogTests
             (OperatingProfileCatalog.SplitPolicies, OperatingProfileCatalogTexts.SplitPolicies),
             (OperatingProfileCatalog.Allocations, OperatingProfileCatalogTexts.Allocations),
             (OperatingProfileCatalog.FactSources, OperatingProfileCatalogTexts.FactSources),
+            (OperatingProfileCatalog.SimulationModes, OperatingProfileCatalogTexts.SimulationModes),
+            (OperatingProfileCatalog.SimulationGroupings, OperatingProfileCatalogTexts.SimulationGroupings),
+            (OperatingProfileCatalog.SimulationRoutes, OperatingProfileCatalogTexts.SimulationRoutes),
+            (OperatingProfileCatalog.SimulationAssignments, OperatingProfileCatalogTexts.SimulationAssignments),
+            (OperatingProfileCatalog.SimulationDatasets, OperatingProfileCatalogTexts.SimulationDatasets),
+            (OperatingProfileCatalog.DiagnosisGroups, OperatingProfileCatalogTexts.DiagnosisGroups),
         };
 
         foreach (var (keys, texts) in catalogs)
@@ -243,4 +249,36 @@ public sealed class OperatingProfileCatalogTests
     [Fact]
     public void PickingModesAreTheSamePickingModesOfEquipment() =>
         Assert.Equal(Enum.GetNames<PickingMode>(), OperatingProfileCatalog.PickingModes);
+
+    [Fact]
+    public void SimulationCatalogsFollowTheCard()
+    {
+        var catalogs = OperatingProfileComposer.Catalogs();
+
+        static (string, string)[] Pairs(IReadOnlyList<CatalogItemDto> items) => [.. items.Select(item => (item.Key, item.Text))];
+
+        Assert.Equal(
+            [("BatchSortAfter", "Clasificando después"), ("BatchSortOnCart", "Clasificando en el equipo")],
+            Pairs(catalogs.SimulationModes));
+        Assert.Equal(
+            [("Proximity", "Cercanía de las ubicaciones"), ("Cutoff", "Corte de despacho"), ("SharedProducts", "Productos compartidos")],
+            Pairs(catalogs.SimulationGroupings));
+        Assert.Equal([("SShape", "En S por los pasillos"), ("Shortest", "Ruta más corta")], Pairs(catalogs.SimulationRoutes));
+        Assert.Equal([("ByZone", "Por zona asignada"), ("Balanced", "Carga equilibrada")], Pairs(catalogs.SimulationAssignments));
+        Assert.Equal(
+            [
+                ("MissingInformation", "Información incompleta"),
+                ("Inconsistency", "Inconsistencias"),
+                ("InsufficientCapacity", "Capacidad insuficiente"),
+                ("DataToValidate", "Datos por validar"),
+                ("UnusableStrategy", "Estrategias que no se pueden usar"),
+            ],
+            Pairs(catalogs.DiagnosisGroups));
+        AssertCatalog(
+            OperatingProfileCatalog.SimulationDatasets,
+            OperatingProfileCatalogTexts.SimulationDatasets,
+            (nameof(SimulationDataset.Yesterday), "Ayer"),
+            (nameof(SimulationDataset.PeakDayOfMonth), "Día pico del mes"),
+            (nameof(SimulationDataset.Last7DaysAverage), "Promedio de los últimos 7 días"));
+    }
 }

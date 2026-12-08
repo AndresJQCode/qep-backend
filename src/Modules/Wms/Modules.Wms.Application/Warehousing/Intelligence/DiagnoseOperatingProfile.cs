@@ -30,8 +30,8 @@ public sealed class DiagnoseOperatingProfileHandler(
         var warehouse = await warehouses.GetAsync(query.TenantId, new WarehouseId(query.WarehouseId), cancellationToken)
             ?? throw WmsAuthorization.Denied();
         var settings = await drafts.ValidateAsync(query.TenantId, warehouse, query.Profile, cancellationToken);
-        var findings = await diagnostician.DiagnoseAsync(query.TenantId, warehouse, settings, cancellationToken);
+        var outcome = await diagnostician.DiagnoseAsync(query.TenantId, warehouse, settings, cancellationToken);
 
-        return OperatingProfileDiagnosisDto.Of(findings);
+        return OperatingProfileDiagnosisDto.Of(outcome);
     }
 }
