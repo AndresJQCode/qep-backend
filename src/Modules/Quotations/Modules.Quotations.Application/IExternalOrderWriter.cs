@@ -251,6 +251,7 @@ public interface IExternalOrderWriter
 
 public sealed class ExternalOrderService(
     IOrderRepository orderRepository,
+    IQuotationRepository quotationRepository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
     IQuotationCustomerLookup customerLookup,
@@ -727,6 +728,9 @@ public sealed class ExternalOrderService(
             now));
         auditPublisher.PublishByIntegration(tenantId, "quotation.order.cancelled", order.Id.ToString(), "success", now);
         lifecycleEvents.PublishOrderCancelled(order, fromPlatform: true, now);
+        // Decisión del owner 2026-12-07: toda anulación arrastra la cotización de origen. Se audita como integración.
+        await OriginQuotationVoiding.ApplyAsync(
+            quotationRepository, auditPublisher, tenantId, order, voidedBy: by, auditActorId: null, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 }
