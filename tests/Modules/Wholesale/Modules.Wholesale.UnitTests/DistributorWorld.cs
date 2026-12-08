@@ -58,6 +58,10 @@ internal sealed class DistributorWorld
 
     private FakeSupplierLinker? _supplierLinker;
 
+    public FakeBillingCompanyEmail BillingCompanyEmail => _billingCompanyEmail ??= new FakeBillingCompanyEmail { Log = CallLog };
+
+    private FakeBillingCompanyEmail? _billingCompanyEmail;
+
     public FakeAuditPublisher Audit { get; } = new();
 
     public FakeEventPublisher Events { get; } = new();
@@ -86,13 +90,13 @@ internal sealed class DistributorWorld
 
     public InviteDistributorHandler InviteHandler() => new(
         Context, Clock, PriceLists, Distributors, Members, Companies, Cities, Tenancy, Phones, WhatsApp, Memberships, UnitOfWork,
-        Audit, Events, Links, Composer(), new InviteDistributorValidator());
+        Audit, Events, Links, Composer(), BillingCompanyEmail, new InviteDistributorValidator());
 
     public RotateInvitationLinkHandler RotateHandler() => new(Context, Clock, Distributors, UnitOfWork, Audit, Links, Composer());
 
     public UpdateDistributorHandler UpdateHandler() => new(
         Context, Clock, PriceLists, Distributors, Members, Companies, Cities, Tenancy, Phones, WhatsApp, UnitOfWork, Audit,
-        Composer(), new UpdateDistributorValidator());
+        Composer(), BillingCompanyEmail, new UpdateDistributorValidator());
 
     public TransitionDistributorHandler TransitionHandler() =>
         new(Context, Clock, Distributors, WhatsApp, Memberships, UnitOfWork, Audit, Events, Composer(),

@@ -1599,6 +1599,17 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec 2026-12-08: Mayorista consulta el permiso de Empresas antes de llenar el correo de la facturadora, con el mismo
+    /// literal porque no referencia Companies.
+    /// </summary>
+    [Fact]
+    public void TheCompanyManageLiteralOfWholesaleIsCompaniesOne()
+    {
+        Assert.Equal("companies.company.manage", CompaniesPermissions.CompanyManage);
+        Assert.Equal(CompaniesPermissions.CompanyManage, WholesalePermissions.CompanyManage);
+    }
+
+    /// <summary>
     /// Spec 2026-11-14 (soporte, C1): los tres permisos exigen el módulo <c>support</c>; admin los lleva todos y el asesor lee y
     /// gestiona tickets, pero no configura. Facturación y cajero, ninguno.
     /// </summary>

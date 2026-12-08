@@ -28,6 +28,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   toma compartido). `WholesaleSupplierLinker.UnlinkSupplierAsync` enrola el `SuppliersDbContext` en la transacción de Wholesale; no
   lo saques de ella ni escribas `linked_tenant_id` a mano. **Riesgo residual:** un envío que validó la relación antes del commit del
   borrado y guarda el pedido después lo crea igual, porque Quotations no revalida la relación bajo el candado.
+- **El correo que le falta a la empresa facturadora se llena en la transacción de Wholesale** (spec 2026-12-08). Invitar, y editar
+  cambiando de empresa, exigen correo (`422 wholesale.distributor.company_email_required`; `403 company_email_forbidden` sin
+  `companies.company.manage`). `WholesaleBillingCompanyEmail` enrola el `CompaniesDbContext` en esa transacción y escribe con
+  `ICompanyEmailCompletion`; después del commit ese contexto queda inservible, por eso el detalle se compone **antes** de
+  `CommitAsync`. No escribas `companies.companies.email` con SQL ni lo saques de la transacción, o una invitación que falla
+  deja la empresa cambiada.
 - **Borrar un proveedor se serializa contra las órdenes de compra con `SupplierReferenceLock`** (spec 2026-12-08), porque
   `purchases.purchase_orders.supplier_id` no tiene FK entre esquemas. El `DELETE` cuenta las órdenes antes de la transacción y,
   ya con el `Exclusive`, otra vez en sentencia aparte; `PurchasesUnitOfWork` (con `ReferenceLock.SaveHoldingAsync`) toma el `Shared` por cada orden nueva o que cambia
