@@ -5,8 +5,9 @@ namespace Modules.Authorization.Application;
 /// <summary>
 /// Spec 2026-11-15 (roles asignables): un rol se puede asignar en un tenant si concede al menos un
 /// permiso que ese tenant ofrece. «Ofrece» es el mismo filtro de <c>/authorization/catalog</c>: la
-/// máscara por módulos (<see cref="ModuleEntitlementMask"/>) y <c>operator.*</c> sólo en el tenant
-/// operador (<see cref="OperatorPermissionFilter"/>).
+/// máscara por módulos **y** las capacidades de <see cref="PermissionDefinition.OfferedWith"/>
+/// (<see cref="ModuleEntitlementMask.IsOffered"/>, spec 2026-12-08), y <c>operator.*</c> sólo en el
+/// tenant operador (<see cref="OperatorPermissionFilter"/>).
 /// </summary>
 /// <remarks>
 /// La usan el catálogo (el campo <c>assignable</c>) y <c>RoleReferenceValidator</c> (el 422
@@ -22,7 +23,7 @@ public static class RoleAssignability
         bool isOperatorTenant,
         ModuleEntitlementMask mask) =>
         rolePermissions
-            .Where(permission => modules is null || mask.Allows(permission, modules))
+            .Where(permission => modules is null || mask.IsOffered(permission, modules))
             .Where(permission => isOperatorTenant || !OperatorPermissionFilter.IsOperatorPermission(permission))
             .ToArray();
 
