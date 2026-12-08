@@ -214,6 +214,11 @@ internal static class QuotationEditsApplication
 
         var percentageChanges = ApplyPercentages(quotation, edits, reResolution.Triggered, updatedBy, now);
 
+        // Spec 2026-12-08: toda línea y el envío al impuesto vigente, ya con el envío fijado y la regla de redondeo que
+        // dejó el recálculo.
+        await CurrentTaxRefresh.RefreshAsync(
+            quotation, pricingLookup, shippingResolver, tenantId, now, cancellationToken);
+
         // Spec retenciones por UVT §5.4: al final, sobre las filas que dejaron los selectores y la re-resolución, con la
         // fecha del documento. Recalcula por su cuenta y no deja historial: el guardado y la vista previa ven lo mismo.
         await TaxUnitRefresh.RefreshAsync(quotation, withholdings.Lookup, withholdings.DocumentDate, cancellationToken);
