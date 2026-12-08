@@ -7,7 +7,7 @@ namespace Modules.Wholesale.Application;
 /// <summary>
 /// Arma los DTOs de distribuidores. Listas, nombres de miembros y nombres de tenants se resuelven en lote (una llamada por
 /// puerto, nunca una por fila), y <c>allowedActions</c> y <c>canResend</c> cruzan el estado con
-/// <c>wholesale.distributor.manage</c>. El label de la conexión del aviso sólo se pide en el detalle y sólo si hay aviso (D-7).
+/// <c>wholesale.distributor.manage</c>; el <c>delete</c> de un aceptado, además, con sus pedidos (spec 2026-12-07). El label de la conexión del aviso sólo se pide en el detalle y sólo si hay aviso (D-7).
 /// </summary>
 public sealed class DistributorComposer(
     IExecutionContext executionContext,
@@ -17,7 +17,8 @@ public sealed class DistributorComposer(
     IWholesaleCompanyLookup companies,
     IWholesaleCityLookup cities,
     IWholesaleTenantDirectory tenants,
-    IWholesaleWhatsAppConnections whatsAppConnections)
+    IWholesaleWhatsAppConnections whatsAppConnections,
+    IWholesaleDistributorOrders orders)
 {
     /// <summary>Lo que se muestra cuando la membresía, la lista, la empresa o el tenant ya no se encuentran.</summary>
     public const string UnknownName = "Sin nombre";
@@ -32,6 +33,7 @@ public sealed class DistributorComposer(
         var tenantNames = await TenantNamesAsync([distributor], cancellationToken);
         var notice = await NoticeOfAsync(distributor, cancellationToken);
         var city = await CityOfAsync(distributor, cancellationToken);
+        var allowedActions = await AllowedActionsAsync(distributor, cancellationToken);
         var now = clock.UtcNow;
         var invitation = distributor.Invitation;
 
@@ -55,7 +57,7 @@ public sealed class DistributorComposer(
                 invitation.SentAt, invitation.ExpiresAt, IsExpired(distributor, now), invitation.AcceptedAt, notice),
             distributor.CreatedAt,
             distributor.ActivatedAt,
-            AllowedActions(distributor),
+            allowedActions,
             City: city,
             Address: distributor.Address);
     }
@@ -161,8 +163,21 @@ public sealed class DistributorComposer(
             ? new DistributorTenantDto(id, names.TryGetValue(id, out var name) ? name : UnknownName)
             : null;
 
-    private List<string> AllowedActions(Distributor distributor) =>
-        executionContext.HasPermission(WholesalePermissions.DistributorManage)
-            ? distributor.AllowedActions().Select(action => action.ToString().ToLowerInvariant()).ToList()
-            : [];
+    // Los pedidos sólo se preguntan si cambian la respuesta: con permiso y aceptado (invitado no tiene tenant).
+    private async Task<List<string>> AllowedActionsAsync(Distributor distributor, CancellationToken cancellationToken)
+    {
+        if (!executionContext.HasPermission(WholesalePermissions.DistributorManage))
+        {
+            return [];
+        }
+
+        IEnumerable<DistributorAction> actions = distributor.AllowedActions();
+        if (distributor.DistributorTenantId is { } buyer
+            && await orders.AnyAsync(distributor.TenantId, buyer, cancellationToken))
+        {
+            actions = actions.Where(action => action != DistributorAction.Delete);
+        }
+
+        return actions.Select(action => action.ToString().ToLowerInvariant()).ToList();
+    }
 }

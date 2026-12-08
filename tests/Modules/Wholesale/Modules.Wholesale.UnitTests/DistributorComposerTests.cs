@@ -81,6 +81,40 @@ public sealed class DistributorComposerTests
         Assert.Equal(["edit", "block", "delete"], active.AllowedActions);
     }
 
+    // Spec 2026-12-07: la pantalla no conoce los pedidos del mayorista, así que `delete` sólo viene si el DELETE pasaría.
+    [Fact]
+    public async Task DetailOffersDeleteOnlyWhenTheDeleteWouldPass()
+    {
+        var world = new DistributorWorld();
+        var active = world.SeedActive("2");
+        var blocked = world.SeedActive("3");
+        blocked.Block(DistributorWorld.Now.AddHours(2));
+
+        var withoutOrders = await world.Composer().DetailAsync(active, Ct);
+        world.Orders.Answers.Enqueue(true);
+        var activeWithOrders = await world.Composer().DetailAsync(active, Ct);
+        var blockedWithOrders = await world.Composer().DetailAsync(blocked, Ct);
+        var asked = world.Orders.Calls.Count;
+        var invited = await world.Composer().DetailAsync(world.SeedInvited("1"), Ct);
+
+        Assert.Equal(["edit", "block", "delete"], withoutOrders.AllowedActions);
+        Assert.Equal(["edit", "block"], activeWithOrders.AllowedActions);
+        Assert.Equal(["edit", "unblock"], blockedWithOrders.AllowedActions);
+        Assert.Equal(["edit", "resend", "delete"], invited.AllowedActions);
+        Assert.Equal(asked, world.Orders.Calls.Count);
+    }
+
+    [Fact]
+    public async Task DetailWithoutTheManagePermissionDoesNotAskForOrders()
+    {
+        var world = new DistributorWorld(WholesalePermissions.DistributorRead);
+
+        var detail = await world.Composer().DetailAsync(world.SeedActive(), Ct);
+
+        Assert.Empty(detail.AllowedActions);
+        Assert.Empty(world.Orders.Calls);
+    }
+
     [Fact]
     public async Task SummariesResolveNamesInOneCallPerPort()
     {

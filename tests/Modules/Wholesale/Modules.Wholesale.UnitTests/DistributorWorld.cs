@@ -81,7 +81,8 @@ internal sealed class DistributorWorld
 
     public static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public DistributorComposer Composer() => new(Context, Clock, PriceLists, Members, Companies, Cities, TenantNames, WhatsApp);
+    public DistributorComposer Composer() =>
+        new(Context, Clock, PriceLists, Members, Companies, Cities, TenantNames, WhatsApp, Orders);
 
     public InviteDistributorHandler InviteHandler() => new(
         Context, Clock, PriceLists, Distributors, Members, Companies, Cities, Tenancy, Phones, WhatsApp, Memberships, UnitOfWork,
