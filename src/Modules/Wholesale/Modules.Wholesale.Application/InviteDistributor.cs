@@ -21,7 +21,8 @@ public sealed record InviteDistributorCommand(
     Guid? WhatsAppConnectionId = null,
     Guid? CityId = null,
     string? CityName = null,
-    string? Address = null)
+    string? Address = null,
+    string? BillingCompanyEmail = null)
     : ICommand<DistributorDetailDto>, IDistributorProfile;
 
 /// <summary>

@@ -23,7 +23,8 @@ public sealed record UpdateDistributorCommand(
     string? Email = null,
     Guid? CityId = null,
     string? CityName = null,
-    string? Address = null)
+    string? Address = null,
+    string? BillingCompanyEmail = null)
     : ICommand<DistributorDetailDto>;
 
 /// <summary>

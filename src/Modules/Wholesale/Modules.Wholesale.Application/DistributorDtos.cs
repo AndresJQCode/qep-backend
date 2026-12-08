@@ -142,8 +142,11 @@ public sealed record DistributorsResponse(
     DistributorStatusCountsDto Counts);
 
 /// <summary>Una empresa para elegir la facturadora: <c>Eligible</c> dice si su documento sirve para el proveedor (D-2), así la
-/// pantalla la muestra deshabilitada en vez de esperar el 422.</summary>
-public sealed record DistributorCompanyOptionDto(Guid Id, string Name, string DocumentType, string DocumentNumber, bool Eligible);
+/// pantalla la muestra deshabilitada en vez de esperar el 422. <c>HasEmail</c> (spec 2026-12-08, BFF) va para que el formulario
+/// sepa si tiene que pedir <c>billingCompanyEmail</c> sin conocer el correo ni esperar el 422
+/// <c>company_email_required</c>.</summary>
+public sealed record DistributorCompanyOptionDto(
+    Guid Id, string Name, string DocumentType, string DocumentNumber, bool Eligible, bool HasEmail);
 
 /// <summary>Un número de WhatsApp para el aviso: <c>Label</c> es su número visible o, sin número, su nombre (D-7).</summary>
 public sealed record DistributorWhatsAppConnectionDto(Guid Id, string Label);

@@ -203,11 +203,12 @@ internal sealed class FakeCompanyLookup : IWholesaleCompanyLookup
 {
     public List<WholesaleCompanyRef> Companies { get; } = [];
 
-    public WholesaleCompanyRef Add(string name, string documentType = "NIT", bool isActive = true)
+    public WholesaleCompanyRef Add(
+        string name, string documentType = "NIT", bool isActive = true, string? email = "ventas@mayorista.co")
     {
         var company = new WholesaleCompanyRef(
             Guid.CreateVersion7(), name, documentType, "900111222", "CO", Guid.CreateVersion7(), "Medellín",
-            "3001234567", "ventas@mayorista.co", "Calle 1 # 2-3", isActive,
+            "3001234567", email, "Calle 1 # 2-3", isActive,
             documentType is "NIT" or "CC" or "CE" or "PASAPORTE");
         Companies.Add(company);
         return company;
