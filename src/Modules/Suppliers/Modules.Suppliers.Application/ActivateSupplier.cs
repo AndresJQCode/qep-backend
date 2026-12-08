@@ -17,7 +17,8 @@ public sealed class ActivateSupplierHandler(
     IExecutionContext executionContext,
     IClock clock,
     ITenantDirectory tenantDirectory,
-    ISupplierRelationshipLookup relationships)
+    ISupplierRelationshipLookup relationships,
+    ISupplierPurchaseOrders purchaseOrders)
     : ICommandHandler<ActivateSupplierCommand, SupplierResponse>
 {
     public async Task<SupplierResponse> HandleAsync(
@@ -42,6 +43,7 @@ public sealed class ActivateSupplierHandler(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return await supplier.ToResponseAsync(geographyLookup, tenantDirectory, relationships, cancellationToken);
+        return await supplier.ToResponseAsync(
+            geographyLookup, tenantDirectory, relationships, purchaseOrders, cancellationToken);
     }
 }

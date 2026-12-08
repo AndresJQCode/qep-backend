@@ -10,14 +10,16 @@ internal static class SupplierMapping
     /// Del agregado al detalle, con la ciudad ya resuelta por el llamador (<c>null</c> fuera de
     /// Colombia). No la resuelve esta función: cada handler decide cómo (una consulta puntual en
     /// Get/Create/Update, un lote en List) y esto sólo ensambla. Lo mismo con el mayorista vinculado (<c>null</c> si no lo
-    /// hay): <see cref="ResolveLinkedTenantAsync"/>.
+    /// hay): <see cref="ResolveLinkedTenantAsync"/>. <paramref name="canDelete"/> lo calcula <see cref="ToResponseAsync"/>, por
+    /// donde pasa todo detalle; sólo lo omite la exportación, cuyo Excel no tiene esa columna.
     /// </summary>
     public static SupplierResponse ToResponse(
         this Supplier supplier,
         SupplierCityRef? city,
         SupplierLinkedTenantDto? linkedTenant,
         string? linkedRelationshipStatus = null,
-        SupplierRegionRef? region = null) => new(
+        SupplierRegionRef? region = null,
+        bool canDelete = false) => new(
         supplier.Id.Value,
         supplier.Name,
         supplier.BusinessName,
@@ -44,6 +46,7 @@ internal static class SupplierMapping
         supplier.UpdatedAt,
         linkedTenant,
         linkedTenant is null ? null : linkedRelationshipStatus,
+        canDelete,
         region is null ? null : new SupplierRegionDto(region.Id, region.Name));
 
     /// <summary>
@@ -57,10 +60,12 @@ internal static class SupplierMapping
         ISupplierGeographyLookup geographyLookup,
         ITenantDirectory tenantDirectory,
         ISupplierRelationshipLookup relationships,
+        ISupplierPurchaseOrders purchaseOrders,
         CancellationToken cancellationToken)
     {
         var linkedTenant = await supplier.ResolveLinkedTenantAsync(tenantDirectory, cancellationToken);
         var status = await supplier.ResolveRelationshipStatusAsync(relationships, cancellationToken);
+        var canDelete = await supplier.ResolveCanDeleteAsync(purchaseOrders, cancellationToken);
         // Spec 2026-11-23: una región que Geography ya no devuelve se omite en vez de tirar la ficha (referencia blanda).
         SupplierRegionRef? region = null;
         if (supplier.RegionId is { } regionId)
@@ -70,15 +75,26 @@ internal static class SupplierMapping
 
         if (supplier.CityId is not { } cityId)
         {
-            return supplier.ToResponse(null, linkedTenant, status, region);
+            return supplier.ToResponse(null, linkedTenant, status, region, canDelete);
         }
 
         var city = await geographyLookup.FindCityAsync(cityId, cancellationToken)
             ?? throw new InvalidOperationException(
                 $"City '{cityId}' referenced by supplier '{supplier.Id}' was not found.");
 
-        return supplier.ToResponse(city, linkedTenant, status, region);
+        return supplier.ToResponse(city, linkedTenant, status, region, canDelete);
     }
+
+    /// <summary>
+    /// Spec 2026-12-08: la misma regla y el mismo orden que <see cref="DeleteSupplierHandler"/>: un vinculado no se puede (sin
+    /// consultar) y uno con órdenes de compra tampoco.
+    /// </summary>
+    private static async Task<bool> ResolveCanDeleteAsync(
+        this Supplier supplier,
+        ISupplierPurchaseOrders purchaseOrders,
+        CancellationToken cancellationToken) =>
+        supplier.LinkedTenantId is null
+        && !await purchaseOrders.AnyAsync(supplier.TenantId, supplier.Id.Value, cancellationToken);
 
     /// <summary>
     /// Mayorista fase 3 (adenda): el estado de la relación con el mayorista vinculado, o <c>null</c> para un proveedor externo

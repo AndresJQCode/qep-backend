@@ -65,7 +65,8 @@ public sealed class LinkedRelationshipStatusTests
         _repository.Stored.Add(linked);
         _relationships.Statuses[Wholesaler] = "Active";
 
-        var detail = await new GetSupplierHandler(_repository, new NoGeography(), new Context(), new Directory(), _relationships)
+        var detail = await new GetSupplierHandler(
+                _repository, new NoGeography(), new Context(), new Directory(), _relationships, new NoOrders())
             .HandleAsync(new GetSupplierQuery(Tenant, linked.Id.Value), Ct);
 
         Assert.Equal("Active", detail.LinkedRelationshipStatus);
@@ -78,7 +79,8 @@ public sealed class LinkedRelationshipStatusTests
         var external = Supplier.Create(Tenant, Data("3"), new NoPhones(), Now);
         _repository.Stored.Add(external);
 
-        var detail = await new GetSupplierHandler(_repository, new NoGeography(), new Context(), new Directory(), _relationships)
+        var detail = await new GetSupplierHandler(
+                _repository, new NoGeography(), new Context(), new Directory(), _relationships, new NoOrders())
             .HandleAsync(new GetSupplierQuery(Tenant, external.Id.Value), Ct);
 
         Assert.Null(detail.LinkedRelationshipStatus);
@@ -100,6 +102,11 @@ public sealed class LinkedRelationshipStatusTests
                 .ToDictionary(id => id, id => Statuses[id]);
             return Task.FromResult(found);
         }
+    }
+
+    private sealed class NoOrders : ISupplierPurchaseOrders
+    {
+        public Task<bool> AnyAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 
     private sealed class FakeRepository : ISupplierRepository

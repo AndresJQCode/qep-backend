@@ -62,7 +62,10 @@ public sealed class CreateSupplierHandler(
     IExecutionContext executionContext,
     IClock clock,
     IValidator<CreateSupplierCommand> validator,
-    ISupplierPhoneNormalizer phoneNormalizer)
+    ISupplierPhoneNormalizer phoneNormalizer,
+    ITenantDirectory tenantDirectory,
+    ISupplierRelationshipLookup relationships,
+    ISupplierPurchaseOrders purchaseOrders)
     : ICommandHandler<CreateSupplierCommand, SupplierResponse>
 {
     public async Task<SupplierResponse> HandleAsync(
@@ -76,8 +79,9 @@ public sealed class CreateSupplierHandler(
             executionContext, command.TenantId, SuppliersPermissions.Manage);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
 
-        var city = await command.ResolveCityAsync(geographyLookup, cancellationToken);
-        var region = await command.ResolveRegionAsync(geographyLookup, cancellationToken);
+        // Sólo se comprueban aquí (422 antes de guardar); el detalle los vuelve a resolver al ensamblarse.
+        await command.ResolveCityAsync(geographyLookup, cancellationToken);
+        await command.ResolveRegionAsync(geographyLookup, cancellationToken);
         var now = clock.UtcNow;
 
         var supplier = Supplier.Create(command.TenantId, command.ToWriteData(), phoneNormalizer, now);
@@ -95,7 +99,7 @@ public sealed class CreateSupplierHandler(
         // único y SuppliersUnitOfWork traduce su violación a identification_taken.
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        // Un proveedor del formulario nunca nace vinculado: sólo la aceptación de una invitación lo vincula.
-        return supplier.ToResponse(city, linkedTenant: null, region: region);
+        return await supplier.ToResponseAsync(
+            geographyLookup, tenantDirectory, relationships, purchaseOrders, cancellationToken);
     }
 }
