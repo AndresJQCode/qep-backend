@@ -159,6 +159,7 @@ Pruebas:
 - `tests/Modules/Purchases/Modules.Purchases.UnitTests/PurchasesFakes.cs` — `FakeCatalogLookup.Images` y `FindImagesAsync` que anota cada llamada.
 - `tests/Modules/Purchases/Modules.Purchases.UnitTests/LinkedPurchasesFakes.cs` — `FakeWholesaleCatalog.Images` y `FindVisibleImagesAsync` que anota cada llamada y con `Forbidden` devuelve vacío (no lanza, como el adaptador).
 - `tests/Modules/Purchases/Modules.Purchases.UnitTests/PurchaseOrderReceivedEventTests.cs`, `ResendPurchaseOrderEmailTests.cs`, `TransitionPurchaseOrderAutoConfirmTests.cs`, `TransitionPurchaseOrderEmailTests.cs` — sólo pasan los dos fakes nuevos al constructor del composer para que compilen.
+- `tests/Modules/Purchases/Modules.Purchases.UnitTests/LinkedPurchaseOrderHandlersTests.cs` — igual: su helper `Composer()` (línea 37) suma `, _catalog, _wholesale` al constructor; los dos fakes ya son campos de la clase.
 - `tests/Modules/Purchases/Modules.Purchases.IntegrationTests/PurchaseOrderLineImageApiTests.cs` — las dos pruebas rojas ya en la rama más los cuatro casos de integración del paso 3; el helper `AttachPublishedPhotoAsync` suma un parámetro `publish` (default `true`).
 
 ## 6. Pasos
@@ -216,7 +217,8 @@ puertos; la evidencia es la salida del build):
   `VariantId`, con `SupplierVariantId`); el fake del mayorista tiene foto para ese `SupplierVariantId`. Afirma los literales en la
   línea y que el fake recibió `buyerTenantId = order.TenantId` y `wholesalerTenantId = order.SupplierTenantId` (CA-4).
 - `ALinkedLineWithItsOwnVariantNeverFallsBackToTheWholesalerPhoto` — orden vinculada cuya línea ya tiene `VariantId` propio
-  (`order.LinkLineToCatalog(lineId, variantId, created: true)`); el fake del mayorista tiene foto para el `SupplierVariantId` y el
+  (`order.LinkLineToCatalog(lineId, variantId, created: true)`, que sólo aplica en una orden `Confirmed`: la prueba arma la
+  orden enviada y aprobada, como `LinkedDetailShowsListPriceAndAddedLines`); el fake del mayorista tiene foto para el `SupplierVariantId` y el
   catálogo propio no tiene para el `VariantId`. Afirma nulos y que el fake del mayorista no recibió ese id (CA-6). Segundo caso en
   la misma prueba o en otra: con foto propia en el catálogo, la línea trae la propia.
 - `ALinkedLineHasNoPhotoWhenTheWholesalerNoLongerShowsIt` — fake del mayorista con `Forbidden = true` (devuelve vacío). Afirma que
@@ -228,7 +230,8 @@ puertos; la evidencia es la salida del build):
 
 Cambio que las pasa: `PurchasesLineImage`, `IPurchasesCatalogLookup.FindImagesAsync`, `IWholesaleCatalog.FindVisibleImagesAsync`,
 los dos campos de `PurchaseOrderLineDto`, `PurchaseOrderComposer` con `LineImagesAsync` y `ToLine(line, images)`, los fakes, y el
-constructor del composer en los cuatro archivos de prueba que lo arman. En el mismo commit, los dos adaptadores de Bootstrapper:
+constructor del composer en los cinco archivos de prueba que lo arman (los cuatro de transiciones, correo y recepción, y
+`LinkedPurchaseOrderHandlersTests`), además del helper de `PurchaseOrderComposerTests`. En el mismo commit, los dos adaptadores de Bootstrapper:
 
 - `PurchasesCatalogLookup.FindImagesAsync` (recibe `IProductImageLookup`; `FindVariantsByIdsAsync` → `CatalogVariantReads.Select`
   → `LoadImagesAsync` con `ImageFileIdOf` → `ImageUrlOf`/`ThumbnailUrlOf` con el `tenantId` de la llamada; con lista vacía no
