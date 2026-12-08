@@ -140,6 +140,24 @@ ya existe y el slug sigue siendo obligatorio en la tabla.
   orden documentado en el comentario de `RegisterTenantAsync` no cambia; se ajusta su texto (slug tomado sólo si viaja).
 - **`CreateMemberWorkspaceRequest`**: sólo el comentario («los dos primeros son obligatorios» pasa a «sólo `DisplayName`»).
 
+### Corrección de la revisión (2026-12-08)
+
+- **El alta pública sin slug es idempotente.** Con slug escrito, el índice único frena el doble envío; generado, cada envío recibía
+  otro y quedaban dos tenants. `RegisterOwnerTenantAsync` reutiliza el mecanismo del workspace cuando `GeneratesSlug`: candado de la
+  persona (`BeginUserLifecycleScopeAsync`, con el correo que da `IUserDirectory`) y `FindRecentOwnedByNameAsync` en la misma ventana
+  de 10 minutos. La repetición devuelve el tenant ya creado sin escribir ni aprovisionar. Con slug escrito no cambia nada. Con
+  contraseña, la repetición además encola el aviso de cuenta existente, como todo registro con un email que ya existe.
+- **Pendiente, fuera de este plan:** con Google, `OwnerProvisioningService` busca por email sin los vínculos y vuelve a insertar el
+  de un owner ya vinculado (`IX_provider_links_provider_subject`, `500`). El código es el de `develop`. No deja tenants duplicados,
+  pero la repetición no llega al tenant ya creado. El arreglo es de Identity (`ProviderLinkingService` ya consulta primero por
+  proveedor).
+- **La serie de slugs consecutivos tiene tope.** `TenantSlugSuggestions` llega hasta `-20` y después usa un número al azar de seis
+  cifras: el registro público es anónimo y cada alta con un nombre repetido costaba una consulta más que la anterior. Mayorista usa
+  la misma sugerencia: sólo cambia a partir del nombre número 21.
+- Archivos que suma: `Modules.Tenancy.Infrastructure/Persistence/TenantSlugSuggestions.cs`,
+  `Modules.Tenancy.Application/ITenantSlugSuggestions.cs` (documentación) y
+  `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/TenantSlugSuggestionsTests.cs`.
+
 ### Alternativas descartadas
 
 - **Camino corto: generar el slug en el endpoint y reintentar ahí, como la aceptación mayorista.** Descartado: dejaría la regla

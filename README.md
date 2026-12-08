@@ -1779,11 +1779,15 @@ Spec: [2026-12-08](docs/superpowers/specs/2026-12-08-registro-tenant-slug-opcion
 
 | Campo       | Qué es                                                                                                                                                                                                                                                                              |
 | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `slug`      | Opcional. Ausente, `""` o en blanco: se genera de `displayName` (con `-2`, `-3`… si está tomado) y, si otro alta lo toma antes de guardar, se pide otro, hasta 3 intentos. Si viaja, rigen `tenancy.slug.invalid`, `.reserved` y `.taken`, y nunca se reemplaza.                     |
+| `slug`      | Opcional. Ausente, `""` o en blanco: se genera de `displayName` (con `-2`… `-20` si está tomado, y después un número al azar) y, si otro alta lo toma antes de guardar, se pide otro, hasta 3 intentos. Si viaja, rigen `tenancy.slug.invalid`, `.reserved` y `.taken`, sin reemplazo. |
 | `ownerName` | Opcional: el nombre de la persona, que queda como `displayName` de su membresía de owner. Se recorta; vacío deja la membresía sin nombre. Más de 150 caracteres responde `422 tenancy.membership.display_name_invalid`, sin crear el usuario.                                           |
 
 Los dos registros validan el cuerpo antes de crear el usuario: un cuerpo inválido responde `422` aunque el correo de Google no
 esté verificado.
+
+Sin `slug`, un doble envío no crea dos tenants: repetir el pedido (misma persona, mismo `displayName` recortado) en 10 minutos
+devuelve el ya creado, sin escribir. Con contraseña responde `202` las dos veces. Con Google, repetir el registro de una persona
+que ya quedó vinculada responde `500` antes de llegar al tenant (defecto anterior del aprovisionamiento en Identity).
 
 ### Crear un workspace desde la sesión
 
