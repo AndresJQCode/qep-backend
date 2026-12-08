@@ -184,8 +184,9 @@ Métodos:
   `pos.session.opening_float_invalid`.
 - `RegisterSale(PosSale sale, at)`: exige `Open` (`pos.session.not_open`); suma `SalesCount`,
   `SalesTotal` y el aplicado de cada medio; `Version++`.
-- `RegisterVoid(PosSale sale, at)`: exige `Open` (`pos.sale.void_session_closed`); resta lo mismo
-  que sumó `RegisterSale`, suma `VoidedCount`; `Version++`.
+- `RegisterVoid(PosSale sale, at)`: con la caja `Open` resta lo mismo que sumó `RegisterSale` y suma
+  `VoidedCount`; con la caja `Closed` no toca el arqueo y suma la venta a lo anulado después del
+  cierre; `Version++` en los dos casos. (Cambiado por `2026-12-08-pos-anular-caja-cerrada-design.md`.)
 - `Close(countedCash, note, at)`: exige `Open` (`pos.session.not_open`);
   `countedCash` negativo, mayor que `MaxCountedCash` o con más de 2 decimales →
   `pos.session.counted_cash_invalid`; congela `ExpectedCash`, `CountedCash`, `CashDifference`;
@@ -612,8 +613,8 @@ es el mismo `PosSaleResponse`.
    sólo admin).
 2. Venta del tenant de la ruta; si no está → `404 pos.sale.not_found`.
 3. `Status = Voided` → `pos.sale.already_voided`.
-4. Caja de la venta `Closed` → `pos.sale.void_session_closed`. Una caja cerrada es un arqueo que
-   alguien ya firmó; tocarla lo dejaría mintiendo.
+4. Caja de la venta `Closed`: se anula igual, y el arqueo queda como se firmó; la venta se suma a lo
+   anulado después del cierre. (Cambiado por `2026-12-08-pos-anular-caja-cerrada-design.md`.)
 5. `sale.Void(reason, member, at)` + `session.RegisterVoid(sale, at)`, auditoría
    `pos.sale.voided`, un `SaveChanges`.
 
@@ -907,11 +908,10 @@ convertida al huso del tenant, desglose de IVA (`taxBreakdown`, sólo las tasas 
 ordenadas) y cambio. El frontend no arma nada (BFF). `void` es
 `{ "reason", "voidedAtLocal", "voidedByName" }` en una anulada.
 
-`voidable` describe **el estado de la venta**, no al que pregunta: `true` si está `Completed` y su
-caja sigue `Open`. Si no, `voidBlockedReason` dice la primera razón: `AlreadyVoided` o
-`SessionClosed`; con `voidable: true` viaja `null`. Existe porque la pantalla de ventas no tiene
-cómo saber si la caja de cada fila sigue abierta, y sin el campo tendría que pedir una caja por
-fila. El permiso no entra: sin `pos.sale.void` la pantalla no dibuja la acción.
+`voidable` describe **el estado de la venta**, no al que pregunta: `true` si está `Completed`, con la
+caja abierta o cerrada. Si no, `voidBlockedReason` dice `AlreadyVoided`; con `voidable: true` viaja
+`null`. El permiso no entra: sin `pos.sale.void` la pantalla no dibuja la acción. (Cambiado por
+`2026-12-08-pos-anular-caja-cerrada-design.md`.)
 
 **10. `GET /pos/sales/{saleId}`** — `pos.sale.read` — el mismo `PosSaleResponse`. Inexistente en
 el tenant → `404 pos.sale.not_found`; ajena sin `pos.register.read` → `403`. Es también el
@@ -929,7 +929,8 @@ consumidor final responde a `222222222222`; los dos filtros se combinan con Y.
 
 **12. `POST /pos/sales/{saleId}/void`** — `pos.sale.void` — `{ "reason": "Cliente se arrepintió" }`
 → `200 PosSaleResponse`. Errores: `pos.sale.not_found` (404), `pos.sale.already_voided`,
-`pos.sale.void_session_closed`, `validation.failed`, `concurrency.conflict`.
+`validation.failed`, `concurrency.conflict`. (`pos.sale.void_session_closed` se retiró: cambiado por
+`2026-12-08-pos-anular-caja-cerrada-design.md`.)
 
 ### Códigos nuevos
 
@@ -960,7 +961,7 @@ Todos son `PosDomainException` → 422 por `ApiExceptionHandler`, salvo los marc
 | `pos.sale.payment_required` / `pos.sale.too_many_payments` / `pos.sale.duplicate_cash_payment` | forma de los pagos |
 | `pos.sale.payment_amount_invalid` / `pos.sale.tendered_only_for_cash` / `pos.sale.tendered_invalid` / `pos.sale.cash_amount_not_allowed` | línea de pago (monto ≤ 0 o con más de 2 decimales; recibido ausente, negativo, > 100 000 000, con más de 2 decimales, o > 0 en una venta de total 0; `amount` en una línea `Cash`) |
 | `pos.sale.payment_exceeds_total` / `pos.sale.payment_insufficient` / `pos.sale.cash_payment_unneeded` | cuadre |
-| `pos.sale.already_voided` / `pos.sale.void_session_closed` | anulación |
+| `pos.sale.already_voided` | anulación (`pos.sale.void_session_closed` se retiró: cambiado por `2026-12-08-pos-anular-caja-cerrada-design.md`) |
 | `pos.product.not_found` (404) | código sin coincidencia exacta |
 
 Códigos que POS usa y no define: `concurrency.conflict` (412); `precondition.if_match_required`
@@ -1534,7 +1535,7 @@ tocan la misma función.
 | Empresa desactivada con caja abierta | la caja sigue con su snapshot; abrir una nueva con esa empresa falla |
 | Empresa borrada | imposible mientras tenga cajas: `422 companies.company.in_use` |
 | Capacidad `pos` apagada a mitad de turno | permisos enmascarados → 403 en todo `/pos`; los datos quedan; al volver a prenderla la caja sigue abierta. Un intento incierto sigue incierto (ni el 403 de Reintentar ni el de Verificar lo liberan) |
-| Anular venta de una caja cerrada | `pos.sale.void_session_closed`; la lista ya lo mostraba con `voidable: false` y `SessionClosed` |
+| Anular venta de una caja cerrada | se anula; el arqueo firmado no cambia y la venta se suma a `voidedAfterClose*` de la caja (cambiado por `2026-12-08-pos-anular-caja-cerrada-design.md`) |
 | Id de venta o de caja que no existe en el tenant | `404 pos.sale.not_found` / `pos.session.not_found`; el de otro tenant responde igual |
 | Total 0 | sólo con `pos.sale.discount`; un pago `Cash` con recibido 0. Sin el permiso, el preview responde 200 con `zeroTotalNotAllowed` y sólo el POST da 403 |
 | Total 0 con recibido > 0 (API directa) | `pos.sale.tendered_invalid`: una venta en cero no recibe billete ni da cambio. La pantalla fija el recibido en $0 |
@@ -1612,9 +1613,9 @@ operaciones manuales.
   `pos.register.read` → 403; id inexistente en el tenant → 404 `pos.sale.not_found` /
   `pos.session.not_found`; el cajero lee su propia caja cerrada sin `pos.register.read`.
 - Cerrar caja: `ExpectedVersion` distinta → 412 sin tocar la caja; caja ajena → 403.
-- `voidable`: `Completed` + caja abierta → `true`, también para quien no tiene `pos.sale.void`;
-  anulada → `AlreadyVoided` aunque la caja esté cerrada; completada con caja cerrada →
-  `SessionClosed`.
+- `voidable`: `Completed` → `true` con la caja abierta o cerrada, también para quien no tiene
+  `pos.sale.void`; anulada → `AlreadyVoided`. (Cambiado por
+  `2026-12-08-pos-anular-caja-cerrada-design.md`.)
 - Abrir caja: empresa por defecto con una, `company_required` con dos, `no_active_company` con
   cero, empresa de otro tenant → `company_not_found`.
 - `GET /pos/register`: `openedBeforeToday` con una caja abierta ayer en el huso del tenant (reloj
@@ -1659,8 +1660,9 @@ Casos:
   B registra una venta y commitea, A cierra y guarda → `DbUpdateConcurrencyException` traducida a
   412; el arqueo final cuadra con la venta de B. Más el caso HTTP: `If-Match` con la versión
   anterior a una venta → 412; sin `If-Match` → 428.
-- Anulación: con caja abierta descuenta del arqueo; con caja cerrada da `void_session_closed`;
-  la lista devuelve `voidable` y `voidBlockedReason` coherentes.
+- Anulación: con caja abierta descuenta del arqueo; con caja cerrada anula sin tocarlo (cambiado por
+  `2026-12-08-pos-anular-caja-cerrada-design.md`); la lista devuelve `voidable` y `voidBlockedReason`
+  coherentes.
 - Auditoría: cada operación deja su fila en `platform.outbox_messages` en la misma transacción
   (y ninguna si falla); la venta con descuento lleva sus entradas en `changedFields`.
 - Aislamiento: ruta con un tenant que no es el del llamador → 403; id de una venta de otro tenant
@@ -1822,8 +1824,9 @@ Casos:
     IVA. La pantalla refresca **los dos** con `refreshExpected` y avisa; sólo con el carrito
     desbloqueado, para que un id nunca viaje con dos cuerpos.
 15. **Numeración `POS-000001`** con contador propio por tenant, sin año, sin formato configurable.
-16. **Anulación sólo con la caja de la venta abierta**, con motivo; anular devuelve los montos al
-    arqueo.
+16. **Anulación con motivo**; con la caja de la venta abierta devuelve los montos al arqueo, y con la
+    caja cerrada el arqueo queda como se firmó. (Cambiado por
+    `2026-12-08-pos-anular-caja-cerrada-design.md`.)
 17. **Cantidad con hasta 2 decimales** (`numeric(10,2)`), igual que Quotations
     (`QuotationsDbContext.cs:198`); ver 27.
 18. **Topes**: 200 líneas, 5 pagos, un solo efectivo; base y billete recibido hasta
@@ -1872,7 +1875,8 @@ Casos:
 32. **El cajero lee sus propias cajas** (abiertas y cerradas) con `pos.sale.read`, para reimprimir
     un cierre; `pos.register.read` sólo amplía a las de otros.
 33. **`voidable` + `voidBlockedReason`** calculados por el servidor sobre el estado de la venta
-    (`AlreadyVoided`, `SessionClosed`), en la lista y en el detalle. Sin `NotAllowed` [ORQ,
+    (`AlreadyVoided`; `SessionClosed` se retiró: cambiado por
+    `2026-12-08-pos-anular-caja-cerrada-design.md`), en la lista y en el detalle. Sin `NotAllowed` [ORQ,
     YAGNI]: sin `pos.sale.void` la pantalla esconde la acción.
 34. **Líneas no vendibles bloquean "Cobrar"**: no se cobra un carrito parcial. Un producto borrado
     vuelve `NotFound` en el preview, no como 422.
@@ -1964,7 +1968,8 @@ Casos:
 2. Cliente identificado en POS: elegir un cliente existente (con qué permiso y si depende de la
    capacidad `customers`) y crearlo rápido desde la caja (hoy crear uno exige los campos de
    `CustomerWriteRules`). La venta ya guarda las columnas del snapshot.
-3. Devoluciones parciales y notas crédito; hoy sólo existe anular entera con la caja abierta.
+3. Devoluciones parciales y notas crédito; hoy sólo existe anular entera (también con la caja cerrada:
+   cambiado por `2026-12-08-pos-anular-caja-cerrada-design.md`).
 4. Formato de numeración configurable (tipo de documento `pos` en `DocumentNumberFormat`).
 5. Ticket en PDF desde el backend (Typst 80 mm con `qcode-pdf`; alto automático sin probar, y
    `qcode-pdf` no soporta logos WebP).
