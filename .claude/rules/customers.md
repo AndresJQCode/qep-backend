@@ -56,3 +56,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`AutomationsConversationLock.Namespace`) antes del `FOR UPDATE` de `conversations`: sin ese orden hay un ciclo de espera que la base
   no detecta. Todo esto exige `READ COMMITTED`; en `REPEATABLE READ` el chequeo de bloqueadores vería una foto vieja. El POS y los
   escritores del pipeline **no** lo toman: una venta creada en plena corrida puede conservar el id borrado (su foto sigue mostrándose).
+  El protocolo (claves del candado, transacción READ COMMITTED, orden, recolección y guardado) vive una sola vez en `ReferenceLock`
+  (BuildingBlocks.Infrastructure); `CustomerReferenceLock` y `CustomerReferenceWrites` son fachadas y `SupplierReferenceLock` es
+  otra instancia. Otra referencia sin FK declara su `ReferenceLock`, no copia el protocolo; no cambies un prefijo de clave: en un
+  rollout las réplicas viejas dejarían de excluirse.

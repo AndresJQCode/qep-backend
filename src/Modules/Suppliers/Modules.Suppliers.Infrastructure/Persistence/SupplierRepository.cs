@@ -79,6 +79,8 @@ internal sealed class SupplierRepository(SuppliersDbContext dbContext) : ISuppli
 
     public void Add(Supplier supplier) => dbContext.Suppliers.Add(supplier);
 
+    public void Remove(Supplier supplier) => dbContext.Suppliers.Remove(supplier);
+
     public Task<Supplier?> FindByLinkedTenantAsync(
         Guid tenantId,
         Guid linkedTenantId,

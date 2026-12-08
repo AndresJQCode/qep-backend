@@ -28,6 +28,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   toma compartido). `WholesaleSupplierLinker.UnlinkSupplierAsync` enrola el `SuppliersDbContext` en la transacción de Wholesale; no
   lo saques de ella ni escribas `linked_tenant_id` a mano. **Riesgo residual:** un envío que validó la relación antes del commit del
   borrado y guarda el pedido después lo crea igual, porque Quotations no revalida la relación bajo el candado.
+- **Borrar un proveedor se serializa contra las órdenes de compra con `SupplierReferenceLock`** (spec 2026-12-08), porque
+  `purchases.purchase_orders.supplier_id` no tiene FK entre esquemas. El `DELETE` cuenta las órdenes antes de la transacción y,
+  ya con el `Exclusive`, otra vez en sentencia aparte; `PurchasesUnitOfWork` (con `ReferenceLock.SaveHoldingAsync`) toma el `Shared` por cada orden nueva o que cambia
+  de proveedor y después comprueba que el proveedor siga (READ COMMITTED). Una ruta nueva que escriba `supplier_id` guarda por
+  ese unit of work; una tabla nueva que guarde un id de proveedor entra en `SupplierPurchaseOrders`, o el borrado la deja
+  huérfana. Un proveedor vinculado no se borra ni se desvincula para borrarlo (409 `suppliers.supplier.linked`).
 - **El link de la invitación de mayorista sale de `Notifications:AppBaseUrl`** (`AccountLinks.WholesaleInvitation`, ruling W1),
   no de una variable propia: no hay `WholesaleInvitationUrl` que dar de alta en el pipeline. El token viaja sólo en el payload
   del outbox; `SensitivePaths.Mask` lo tapa en `platform.request_failures` y en su línea de log, también el de la invitación de

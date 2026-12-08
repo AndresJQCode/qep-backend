@@ -1,5 +1,7 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Suppliers.Application;
 using Modules.Suppliers.Domain;
 using Npgsql;
@@ -20,6 +22,21 @@ internal sealed class SuppliersUnitOfWork(SuppliersDbContext dbContext) : ISuppl
     private const string LinkedTenantIndex = "IX_suppliers_tenant_linked_tenant";
 
     public void DiscardPendingChanges() => dbContext.ChangeTracker.Clear();
+
+    // Copia de WholesaleUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
+    public async Task<ISuppliersTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        new SuppliersTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
+
+    // El candado se suelta con la transacción: sin una abierta no serializaría nada.
+    public async Task LockSupplierReferencesAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Locking supplier references requires an open Suppliers transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlAsync(SupplierReferenceLock.Protocol.Exclusive(tenantId, supplierId), cancellationToken);
+    }
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -69,4 +86,11 @@ internal sealed class SuppliersUnitOfWork(SuppliersDbContext dbContext) : ISuppl
         exception.InnerException is PostgresException postgres &&
         postgres.SqlState == PostgresErrorCodes.ForeignKeyViolation &&
         string.Equals(postgres.ConstraintName, constraintName, StringComparison.Ordinal);
+
+    private sealed class SuppliersTransaction(IDbContextTransaction transaction) : ISuppliersTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
 }

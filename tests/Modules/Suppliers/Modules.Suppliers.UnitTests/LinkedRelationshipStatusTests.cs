@@ -65,7 +65,8 @@ public sealed class LinkedRelationshipStatusTests
         _repository.Stored.Add(linked);
         _relationships.Statuses[Wholesaler] = "Active";
 
-        var detail = await new GetSupplierHandler(_repository, new NoGeography(), new Context(), new Directory(), _relationships)
+        var detail = await new GetSupplierHandler(
+                _repository, new NoGeography(), new Context(), new Directory(), _relationships, new NoOrders())
             .HandleAsync(new GetSupplierQuery(Tenant, linked.Id.Value), Ct);
 
         Assert.Equal("Active", detail.LinkedRelationshipStatus);
@@ -78,7 +79,8 @@ public sealed class LinkedRelationshipStatusTests
         var external = Supplier.Create(Tenant, Data("3"), new NoPhones(), Now);
         _repository.Stored.Add(external);
 
-        var detail = await new GetSupplierHandler(_repository, new NoGeography(), new Context(), new Directory(), _relationships)
+        var detail = await new GetSupplierHandler(
+                _repository, new NoGeography(), new Context(), new Directory(), _relationships, new NoOrders())
             .HandleAsync(new GetSupplierQuery(Tenant, external.Id.Value), Ct);
 
         Assert.Null(detail.LinkedRelationshipStatus);
@@ -102,6 +104,11 @@ public sealed class LinkedRelationshipStatusTests
         }
     }
 
+    private sealed class NoOrders : ISupplierPurchaseOrders
+    {
+        public Task<bool> AnyAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
     private sealed class FakeRepository : ISupplierRepository
     {
         public List<Supplier> Stored { get; } = [];
@@ -115,6 +122,8 @@ public sealed class LinkedRelationshipStatusTests
             Task.FromResult<(IReadOnlyList<Supplier>, int)>((Stored, Stored.Count));
 
         public void Add(Supplier supplier) => throw new NotSupportedException();
+
+        public void Remove(Supplier supplier) => throw new NotSupportedException();
 
         public Task<Supplier?> FindByLinkedTenantAsync(Guid tenantId, Guid linkedTenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

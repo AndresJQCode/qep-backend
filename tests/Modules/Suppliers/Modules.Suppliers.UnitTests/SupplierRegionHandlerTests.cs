@@ -43,7 +43,10 @@ public sealed class SupplierRegionHandlerTests
         new ManagerContext(),
         new FixedClock(),
         new CreateSupplierValidator(),
-        new NoPhones());
+        new NoPhones(),
+        new UnusedDirectory(),
+        new UnusedRelationships(),
+        new NoOrders());
 
     [Fact]
     public async Task RegionOfAnotherCountryIsRejected()
@@ -74,6 +77,8 @@ public sealed class SupplierRegionHandlerTests
         public List<Supplier> Added { get; } = [];
 
         public void Add(Supplier supplier) => Added.Add(supplier);
+
+        public void Remove(Supplier supplier) => throw new NotSupportedException();
 
         public Task<Supplier?> GetAsync(Guid tenantId, SupplierId supplierId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -122,6 +127,46 @@ public sealed class SupplierRegionHandlerTests
         public void DiscardPendingChanges()
         {
         }
+
+        public Task<ISuppliersTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task LockSupplierReferencesAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class NoOrders : ISupplierPurchaseOrders
+    {
+        public Task<bool> AnyAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
+    // Un alta nunca nace vinculada: ni el nombre del mayorista ni la relación se consultan.
+    private sealed class UnusedRelationships : ISupplierRelationshipLookup
+    {
+        public Task<IReadOnlyDictionary<Guid, string>> FindStatusesAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> wholesalerTenantIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class UnusedDirectory : ITenantDirectory
+    {
+        public Task<string?> GetDisplayNameAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<string?> GetSlugAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<string?> GetTimeZoneAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<string?> GetDefaultCurrencyAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<Guid?> GetLogoFileIdAsync(TenantId tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<TenantStatus?> GetStatusAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<TenantRegionalSettings?> GetRegionalSettingsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeAudit : ISuppliersAuditPublisher

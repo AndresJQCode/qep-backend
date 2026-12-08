@@ -63,7 +63,8 @@ public sealed class UpdateSupplierHandler(
     IValidator<UpdateSupplierCommand> validator,
     ISupplierPhoneNormalizer phoneNormalizer,
     ITenantDirectory tenantDirectory,
-    ISupplierRelationshipLookup relationships)
+    ISupplierRelationshipLookup relationships,
+    ISupplierPurchaseOrders purchaseOrders)
     : ICommandHandler<UpdateSupplierCommand, SupplierResponse>
 {
     public async Task<SupplierResponse> HandleAsync(
@@ -78,8 +79,9 @@ public sealed class UpdateSupplierHandler(
             command.TenantId, new SupplierId(command.SupplierId), cancellationToken)
             ?? throw SupplierNotFound.For(command.SupplierId);
 
-        var city = await command.ResolveCityAsync(geographyLookup, cancellationToken);
-        var region = await command.ResolveRegionAsync(geographyLookup, cancellationToken);
+        // Sólo se comprueban aquí (422 antes de guardar); el detalle los vuelve a resolver al ensamblarse.
+        await command.ResolveCityAsync(geographyLookup, cancellationToken);
+        await command.ResolveRegionAsync(geographyLookup, cancellationToken);
         var now = clock.UtcNow;
 
         supplier.Update(command.ToWriteData(), phoneNormalizer, now);
@@ -92,10 +94,7 @@ public sealed class UpdateSupplierHandler(
             now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return supplier.ToResponse(
-            city,
-            await supplier.ResolveLinkedTenantAsync(tenantDirectory, cancellationToken),
-            await supplier.ResolveRelationshipStatusAsync(relationships, cancellationToken),
-            region);
+        return await supplier.ToResponseAsync(
+            geographyLookup, tenantDirectory, relationships, purchaseOrders, cancellationToken);
     }
 }
