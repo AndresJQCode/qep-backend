@@ -59,13 +59,17 @@ public sealed record WholesaleOfferPage(
     int Total,
     bool ShowPrices = true);
 
+/// <summary>La foto de una variante del mayorista que el distribuidor puede ver (<see cref="WholesaleOffers.ImagesVisibleAsync"/>).</summary>
+public sealed record WholesaleOfferImage(Guid VariantId, string? ImageUrl, string? ThumbnailUrl);
+
 /// <summary>
 /// Spec 2026-11-17 (mayorista, fase 3): todo lo que un tenant lee del catálogo de otro pasa por acá. Quien llama es un adaptador
 /// del comprador o del mayorista; ninguno de los dos ids sale de un cuerpo (lo garantiza la ruta autorizada que los llama).
 /// <para>Acceso (como la aceptación, rulings W14/W16 de fase 2): la relación tiene que existir entre <b>ese</b> par de tenants y
 /// estar <c>Active</c>, y el mayorista tiene que estar <c>Active</c> con el módulo <c>wholesale</c>; si no, 403
 /// <c>wholesale.relationship.inactive</c>, sin decir cuál de las condiciones falló.</para>
-/// <para>La única excepción es <see cref="ListPricesForOrderAsync"/> (D-5): la lee el mayorista sobre su propio pedido.</para>
+/// <para>Dos excepciones: <see cref="ListPricesForOrderAsync"/> (D-5), que la lee el mayorista sobre su propio pedido, e
+/// <see cref="ImagesVisibleAsync"/>, que con esas mismas condiciones no lanza sino que no devuelve nada.</para>
 /// </summary>
 public sealed class WholesaleOffers(
     IDistributorRepository distributors,
@@ -76,6 +80,12 @@ public sealed class WholesaleOffers(
     ITenantModules tenantModules)
 {
     public async Task<WholesaleTerms> ResolveTermsAsync(
+        Guid wholesalerTenantId, Guid buyerTenantId, CancellationToken cancellationToken) =>
+        await TryResolveTermsAsync(wholesalerTenantId, buyerTenantId, cancellationToken)
+            ?? throw WholesaleConflicts.RelationshipInactive();
+
+    /// <summary>Los términos, o <c>null</c> cuando la relación no deja ver el catálogo del mayorista.</summary>
+    private async Task<WholesaleTerms?> TryResolveTermsAsync(
         Guid wholesalerTenantId, Guid buyerTenantId, CancellationToken cancellationToken)
     {
         var distributor = await distributors.FindByTenantsAsync(wholesalerTenantId, buyerTenantId, cancellationToken);
@@ -83,21 +93,24 @@ public sealed class WholesaleOffers(
             || distributor.TenantId != wholesalerTenantId
             || distributor.DistributorTenantId != buyerTenantId)
         {
-            throw WholesaleConflicts.RelationshipInactive();
+            return null;
         }
 
         if (await tenantDirectory.GetStatusAsync(new TenantId(wholesalerTenantId), cancellationToken) != TenantStatus.Active
             || await tenantModules.FindAsync(wholesalerTenantId, cancellationToken) is not { } modules
             || !modules.IsEnabled(TenantModuleKeys.Wholesale))
         {
-            throw WholesaleConflicts.RelationshipInactive();
+            return null;
         }
 
         // Spec 2026-11-22 (D-8): la lista vive en Catalog sin FK desde acá. Una en uso no se puede borrar
         // (catalog.price_list.in_use); si aun así falta —o el distribuidor viene de antes de la unificación—, no hay precio que
         // mostrar: el mismo 403 de siempre hasta que alguien le asigne una.
-        var list = await priceLists.GetAsync(wholesalerTenantId, distributor.PriceListId, cancellationToken)
-            ?? throw WholesaleConflicts.RelationshipInactive();
+        if (await priceLists.GetAsync(wholesalerTenantId, distributor.PriceListId, cancellationToken) is not { } list)
+        {
+            return null;
+        }
+
         var currency = await defaultCurrency.GetAsync(wholesalerTenantId, cancellationToken);
 
         return new WholesaleTerms(
@@ -217,9 +230,7 @@ public sealed class WholesaleOffers(
         var terms = await ResolveTermsAsync(wholesalerTenantId, buyerTenantId, cancellationToken);
         var found = await catalog.FindSellableAsync(wholesalerTenantId, terms.Currency, variantIds, cancellationToken);
         var prices = await PricesAsync(wholesalerTenantId, terms.List!, terms.Currency, found.Values, cancellationToken);
-        var visible = terms.VisibleCategoryIds?.ToHashSet();
-        var hiddenCategories = terms.HiddenCategoryIds.ToHashSet();
-        var hiddenProducts = terms.HiddenProductIds.ToHashSet();
+        var isVisible = VisibilityOf(terms);
 
         var offers = new Dictionary<Guid, WholesaleOffer>();
         foreach (var id in variantIds.Distinct())
@@ -229,14 +240,7 @@ public sealed class WholesaleOffers(
                 throw NotVisible(null);
             }
 
-            if (visible is not null && !item.CategoryPath.Any(visible.Contains))
-            {
-                throw NotVisible(item.Code);
-            }
-
-            // Spec 2026-11-20: el camino de la variante es su categoría y sus ancestros, así que tocar una categoría excluida es
-            // estar en ella o debajo de ella.
-            if (hiddenProducts.Contains(item.ProductId) || item.CategoryPath.Any(hiddenCategories.Contains))
+            if (!isVisible(item))
             {
                 throw NotVisible(item.Code);
             }
@@ -245,6 +249,45 @@ public sealed class WholesaleOffers(
         }
 
         return (terms, offers);
+    }
+
+    /// <summary>
+    /// La foto de cada variante pedida que el distribuidor puede ver, con la misma visibilidad de <see cref="PriceVisibleAsync"/>
+    /// pero sin precios y sin lanzar: sin relación que deje ver el catálogo viene vacío, y una variante que ya no es visible no
+    /// viene. Es para pintar algo que ya existe (la orden de compra), que no puede fallar por una foto.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<Guid, WholesaleOfferImage>> ImagesVisibleAsync(
+        Guid wholesalerTenantId,
+        Guid buyerTenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken)
+    {
+        if (await TryResolveTermsAsync(wholesalerTenantId, buyerTenantId, cancellationToken) is not { } terms)
+        {
+            return new Dictionary<Guid, WholesaleOfferImage>();
+        }
+
+        var found = await catalog.FindSellableAsync(wholesalerTenantId, terms.Currency, variantIds, cancellationToken);
+        var isVisible = VisibilityOf(terms);
+        return found
+            .Where(pair => isVisible(pair.Value))
+            .ToDictionary(
+                pair => pair.Key,
+                pair => new WholesaleOfferImage(pair.Key, pair.Value.ImageUrl, pair.Value.ThumbnailUrl));
+    }
+
+    /// <summary>Si la lista del distribuidor le deja ver una variante; los conjuntos se arman una sola vez.</summary>
+    private static Func<WholesaleSellableVariant, bool> VisibilityOf(WholesaleTerms terms)
+    {
+        var visible = terms.VisibleCategoryIds?.ToHashSet();
+        var hiddenCategories = terms.HiddenCategoryIds.ToHashSet();
+        var hiddenProducts = terms.HiddenProductIds.ToHashSet();
+
+        // Spec 2026-11-20: el camino de la variante es su categoría y sus ancestros, así que tocar una categoría excluida es
+        // estar en ella o debajo de ella.
+        return item => (visible is null || item.CategoryPath.Any(visible.Contains))
+            && !hiddenProducts.Contains(item.ProductId)
+            && !item.CategoryPath.Any(hiddenCategories.Contains);
     }
 
     /// <summary>
