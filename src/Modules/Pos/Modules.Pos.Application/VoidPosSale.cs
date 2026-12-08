@@ -19,8 +19,9 @@ public sealed class VoidPosSaleValidator : AbstractValidator<VoidPosSaleCommand>
 }
 
 /// <summary>
-/// Anula quien tenga pos.sale.void (hoy sólo admin), no hace falta ser el cajero. Sólo con la caja
-/// de la venta abierta: una caja cerrada es un arqueo que alguien ya firmó.
+/// Anula quien tenga pos.sale.void (hoy sólo admin), no hace falta ser el cajero. La caja de la
+/// venta puede estar abierta o cerrada: qué pasa con su arqueo lo decide CashSession.RegisterVoid
+/// (spec 2026-12-08).
 /// </summary>
 public sealed class VoidPosSaleHandler(
     IPosSaleRepository sales,
@@ -55,7 +56,7 @@ public sealed class VoidPosSaleHandler(
 
         var now = clock.UtcNow;
         sale.Void(command.Reason!, member, now);   // already_voided primero (paso 3)
-        session.RegisterVoid(sale, now);           // void_session_closed después (paso 4)
+        session.RegisterVoid(sale, now);           // la caja cerrada no cambia su arqueo
         saleEvents.PublishVoided(sale, now);
         auditPublisher.Publish(
             command.TenantId, executionContext.SubjectId, "pos.sale.voided", "pos_sale",

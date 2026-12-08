@@ -144,7 +144,32 @@ public sealed class SaleReadAndVoidHandlersTests
     }
 
     [Fact]
-    public async Task VoidIsRejectedTwiceOnAClosedSessionWithoutPermissionAndForAnUnknownSale()
+    public async Task VoidOnAClosedSessionVoidsTheSalePublishesAuditsAndKeepsTheCount()
+    {
+        var bed = new PosTestBed();
+        var session = bed.OpenSessionInStore();
+        var sale = StoreSale(bed, session);
+        session.Close(117_890m, null, Now);
+
+        var voided = await Void(bed, Voider).HandleAsync(
+            new VoidPosSaleCommand(TenantId, sale.Id.Value, "Cliente se arrepintió"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Voided", voided.Status);
+        Assert.Equal("Cliente se arrepintió", voided.Void!.Reason);
+        Assert.Equal("Laura Gómez", voided.Void.VoidedByName);
+        Assert.Equal((false, (string?)"AlreadyVoided"), (voided.Voidable, voided.VoidBlockedReason));
+        Assert.Equal(37_890m, session.SalesTotal);
+        Assert.Equal(0, session.VoidedCount);
+        Assert.Equal(117_890m, session.ExpectedCash);
+        Assert.Equal(0m, session.CashDifference);
+        Assert.Equal(37_890m, session.VoidedAfterCloseTotal);
+        Assert.Equal(("pos.sale.voided", "pos_sale"), (Assert.Single(bed.Audit.Entries).Action, bed.Audit.Entries[0].ResourceType));
+        Assert.Equal(sale.Id.Value, Assert.Single(bed.Events.Voided).saleId);
+        Assert.Equal(1, bed.UnitOfWork.SaveCalls);
+    }
+
+    [Fact]
+    public async Task VoidIsRejectedTwiceWithoutPermissionForAnUnknownSaleAndForAShortReason()
     {
         var bed = new PosTestBed();
         var session = bed.OpenSessionInStore();
@@ -155,8 +180,6 @@ public sealed class SaleReadAndVoidHandlersTests
 
         var again = await Assert.ThrowsAsync<PosDomainException>(() => Void(bed, Voider).HandleAsync(
             new VoidPosSaleCommand(TenantId, twice.Id.Value, "Motivo"), TestContext.Current.CancellationToken));
-        var closed = await Assert.ThrowsAsync<PosDomainException>(() => Void(bed, Voider).HandleAsync(
-            new VoidPosSaleCommand(TenantId, late.Id.Value, "Motivo"), TestContext.Current.CancellationToken));
         var noPermission = await Assert.ThrowsAsync<RequestForbiddenException>(() => Void(bed, Reader).HandleAsync(
             new VoidPosSaleCommand(TenantId, late.Id.Value, "Motivo"), TestContext.Current.CancellationToken));
         var unknown = await Assert.ThrowsAsync<ResourceNotFoundException>(() => Void(bed, Voider).HandleAsync(
@@ -165,7 +188,6 @@ public sealed class SaleReadAndVoidHandlersTests
             new VoidPosSaleCommand(TenantId, late.Id.Value, " ab "), TestContext.Current.CancellationToken));
 
         Assert.Equal("pos.sale.already_voided", again.Code);
-        Assert.Equal("pos.sale.void_session_closed", closed.Code);
         Assert.Equal("authorization.denied", noPermission.Code);
         Assert.Equal("pos.sale.not_found", unknown.Code);
         Assert.Contains(shortReason.Errors, failure => failure.PropertyName == "Reason");
