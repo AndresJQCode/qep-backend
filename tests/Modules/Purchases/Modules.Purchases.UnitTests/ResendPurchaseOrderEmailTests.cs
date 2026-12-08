@@ -36,7 +36,8 @@ public sealed class ResendPurchaseOrderEmailTests
             _orders,
             _suppliers,
             new FakePurchasesClock(PurchaseOrderTestData.Now.AddDays(1)),
-            new PurchaseOrderComposer(context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader()),
+            new PurchaseOrderComposer(
+                context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), new FakeCatalogLookup(), new FakeWholesaleCatalog()),
             new PurchaseOrderEmailDelivery(_email, _documents, _unitOfWork, _audit));
     }
 
