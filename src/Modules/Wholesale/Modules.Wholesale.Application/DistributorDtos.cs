@@ -74,9 +74,11 @@ public sealed record DistributorSummaryDto(
 public sealed record DistributorCityDto(Guid? Id, string Name, Guid? DepartmentId = null, string? DepartmentName = null);
 
 /// <summary>
-/// El distribuidor completo para su pantalla (BFF). <c>AllowedActions</c> ya cruza estado y permiso (en minúscula y en el orden
-/// del contrato: <c>edit</c>, <c>resend</c>, <c>delete</c>, <c>block</c>, <c>unblock</c>); sin
-/// <c>wholesale.distributor.manage</c> llega vacío. <c>Phone</c> es el celular del aviso en E.164, o <c>null</c> (spec
+/// El distribuidor completo para su pantalla (BFF). <c>AllowedActions</c> ya cruza estado, permiso y pedidos, en minúscula y en
+/// el orden de cada estado: invitado <c>edit</c>, <c>resend</c>, <c>delete</c>; activo <c>edit</c>, <c>block</c>,
+/// <c>delete</c>; bloqueado <c>edit</c>, <c>unblock</c>, <c>delete</c>. Sin <c>wholesale.distributor.manage</c> llega vacío.
+/// <c>delete</c> lo decide el backend (spec 2026-12-07): un aceptado que ya hizo pedidos no lo trae, y la pantalla no puede
+/// saberlo porque los pedidos del mayorista no están en esta respuesta. <c>Phone</c> es el celular del aviso en E.164, o <c>null</c> (spec
 /// 2026-11-18).
 /// <para><c>InvitationUrl</c> (spec 2026-11-19 §1) es el link para «Copiar» y sólo viene en la respuesta de invitar (el mismo
 /// token del correo) y en la de rotar el link: la base guarda el hash, así que es la única vez que existe. En cualquier otra

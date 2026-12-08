@@ -22,6 +22,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`Supplier.LinkedTenantId` lo escribe sólo `ISupplierLinking`** (D-8). El formulario de proveedores no lo acepta (un
   `linkedTenantId` en el cuerpo se ignora) y un proveedor vinculado no cambia de documento: 422
   `suppliers.supplier.linked_identity_locked`.
+- **Quitar el vínculo también es de `ISupplierLinking` y va en la transacción del borrado del distribuidor** (spec 2026-12-07).
+  `DELETE` de un distribuidor aceptado sólo pasa sin pedidos `Wholesale` (`409 wholesale.distributor.has_orders`): se cuentan antes
+  de abrir la transacción y otra vez, en sentencia aparte, bajo `CustomerReferenceLock.Exclusive` del cliente (el que cada pedido
+  toma compartido). `WholesaleSupplierLinker.UnlinkSupplierAsync` enrola el `SuppliersDbContext` en la transacción de Wholesale; no
+  lo saques de ella ni escribas `linked_tenant_id` a mano. **Riesgo residual:** un envío que validó la relación antes del commit del
+  borrado y guarda el pedido después lo crea igual, porque Quotations no revalida la relación bajo el candado.
 - **El link de la invitación de mayorista sale de `Notifications:AppBaseUrl`** (`AccountLinks.WholesaleInvitation`, ruling W1),
   no de una variable propia: no hay `WholesaleInvitationUrl` que dar de alta en el pipeline. El token viaja sólo en el payload
   del outbox; `SensitivePaths.Mask` lo tapa en `platform.request_failures` y en su línea de log, también el de la invitación de

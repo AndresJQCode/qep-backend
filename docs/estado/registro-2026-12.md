@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-08 — Mergeado a `develop`, sin push: **se puede eliminar un distribuidor aceptado que nunca hizo pedidos** (409 `has_orders`; el proveedor vinculado queda sin vínculo)
+  (rama `feature/delete-accepted-distributor`, tarjeta `CS10eMHs`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **el IVA se separa en la moneda del país de la empresa facturadora** (una empresa ES en EUR ya no sale sin IVA; cambia montos calculados)
   (rama `feature/itemize-tax-by-billing-country`, tarjeta `8Ufz08p0`).
 - 2026-12-07 — Mergeado a `develop`, sin push: **España en tasas de impuesto** (`IVA` y `Retencion`, IVA precargado por país de la empresa, `taxUnitValue` en las opciones)

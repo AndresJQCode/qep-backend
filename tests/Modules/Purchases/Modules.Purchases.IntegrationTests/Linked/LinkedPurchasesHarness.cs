@@ -273,6 +273,50 @@ internal static class LinkedPurchasesHarness
 
         public string CatalogUrl() => LinkedPurchasesHarness.CatalogUrl(buyerTenant.TenantId, supplierId);
 
+        public string DistributorUrl() => DistributorUrl(distributorId);
+
+        public async Task<DistributorDetailDto> DistributorDetailAsync() =>
+            (await wholesaler.GetFromJsonAsync<DistributorDetailDto>(DistributorUrl(), Ct))!;
+
+        /// <summary>«Eliminar» del mayorista con el <c>If-Match</c> de <paramref name="version"/>.</summary>
+        public Task<HttpResponseMessage> DeleteDistributorAsync(long version) =>
+            PurchasesApiHarness.WriteAsync(wholesaler, HttpMethod.Delete, DistributorUrl(), version);
+
+        /// <summary>
+        /// Vuelve a invitar con los datos de <paramref name="previous"/> y acepta vinculando el mismo tenant. Devuelve el detalle del
+        /// distribuidor nuevo ya aceptado.
+        /// </summary>
+        public async Task<DistributorDetailDto> InviteAndAcceptAgainAsync(DistributorDetailDto previous)
+        {
+            var invited = await PostAsync<DistributorDetailDto>(
+                wholesaler,
+                $"/api/v1/tenants/{wholesalerTenant.TenantId}/wholesale/distributors",
+                new
+                {
+                    email = previous.Email,
+                    businessName = previous.BusinessName,
+                    country = previous.Country,
+                    identificationType = previous.IdentificationType,
+                    identificationNumber = previous.IdentificationNumber,
+                    contactName = previous.ContactName,
+                    priceListId = previous.PriceList.Id,
+                    advisorId = previous.Advisor.MemberId,
+                    billingCompanyId = previous.BillingCompany.Id,
+                    cityId = previous.City!.Id,
+                });
+            var token = await LatestTokenAsync(factory, invited.Id);
+            using (var session = PurchasesApiHarness.CreateClient(factory, buyerTenant.SubjectId, buyerTenant.TenantId))
+            {
+                var accept = await session.PostAsJsonAsync(
+                    $"/api/v1/wholesale-invitations/{Uri.EscapeDataString(token)}/accept",
+                    new { mode = "LinkTenant", tenantId = buyerTenant.TenantId },
+                    Ct);
+                await EnsureSuccessAsync(accept);
+            }
+
+            return (await wholesaler.GetFromJsonAsync<DistributorDetailDto>(DistributorUrl(invited.Id), Ct))!;
+        }
+
         /// <summary>El cuerpo del alta: sin costo, porque con proveedor vinculado lo pone la lista (D-11).</summary>
         public Dictionary<string, object?> DraftBody(params (Guid VariantId, decimal Quantity)[] lines) => new()
         {
@@ -289,7 +333,7 @@ internal static class LinkedPurchasesHarness
 
         public async Task BlockRelationshipAsync()
         {
-            var url = $"/api/v1/tenants/{wholesalerTenant.TenantId}/wholesale/distributors/{distributorId}";
+            var url = DistributorUrl();
             var detail = (await wholesaler.GetFromJsonAsync<DistributorDetailDto>(url, Ct))!;
             var response = await PurchasesApiHarness.WriteAsync(wholesaler, HttpMethod.Post, $"{url}/block", detail.Version);
             await EnsureSuccessAsync(response);
@@ -475,5 +519,7 @@ internal static class LinkedPurchasesHarness
         }
 
         private string OrderUrl(Guid orderId) => $"/api/v1/tenants/{wholesalerTenant.TenantId}/orders/{orderId}";
+
+        private string DistributorUrl(Guid id) => $"/api/v1/tenants/{wholesalerTenant.TenantId}/wholesale/distributors/{id}";
     }
 }

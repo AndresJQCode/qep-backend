@@ -6,8 +6,8 @@ namespace Modules.Wholesale.Domain;
 
 /// <summary>
 /// La relación del mayorista con un distribuidor: nace <see cref="DistributorStatus.Invited"/> con su invitación, pasa a
-/// <see cref="DistributorStatus.Active"/> al aceptar y se puede bloquear y desbloquear. Borrar sólo vale mientras está
-/// invitada (D-14); no hay «terminar» en esta fase. Toda mutación sube <see cref="Version"/> (el <c>If-Match</c> del
+/// <see cref="DistributorStatus.Active"/> al aceptar y se puede bloquear y desbloquear. Se borra invitada (D-14) o, ya
+/// aceptada, sólo si nunca hizo pedidos (<see cref="EnsureDeletable"/>). Toda mutación sube <see cref="Version"/> (el <c>If-Match</c> del
 /// endpoint) y fija <see cref="UpdatedAt"/>; una transición fuera de estado es
 /// <c>wholesale.distributor.invalid_transition</c>. Los textos llegan validados por Application; acá sólo se recortan.
 /// </summary>
@@ -364,8 +364,19 @@ public sealed class Distributor
         Touch(now);
     }
 
-    /// <summary>Borrar es definitivo y sólo vale mientras está invitada (D-14): el link pasa a 404.</summary>
-    public void EnsureDeletable() => EnsureStatus(DistributorStatus.Invited);
+    /// <summary>
+    /// Borrar es definitivo: el link pasa a 404 y la relación termina. Invitada se borra siempre (D-14); aceptada (activa o
+    /// bloqueada), sólo si nunca le hizo un pedido al mayorista (spec 2026-12-07). El dato de los pedidos es de otro módulo y lo
+    /// trae Application, que responde el 409 antes; esta guarda es la última red.
+    /// </summary>
+    public void EnsureDeletable(bool hasWholesaleOrders)
+    {
+        if (Status != DistributorStatus.Invited && hasWholesaleOrders)
+        {
+            throw new WholesaleDomainException(
+                WholesaleErrorCodes.DistributorHasOrders, "El distribuidor ya te hizo pedidos: no se puede eliminar.");
+        }
+    }
 
     public InvitationViewState InvitationState(DateTimeOffset now) => Status switch
     {
@@ -457,13 +468,13 @@ public sealed class Distributor
         Touch(now);
     }
 
-    /// <summary>Lo que el estado permite, en el orden del contrato. No mira permisos: sin
-    /// <c>wholesale.distributor.manage</c> la respuesta HTTP lo vacía.</summary>
+    /// <summary>Lo que el estado permite, en el orden del contrato. No mira permisos ni pedidos: sin
+    /// <c>wholesale.distributor.manage</c> la respuesta HTTP lo vacía, y a un aceptado con pedidos le quita <c>delete</c>.</summary>
     public IReadOnlyList<DistributorAction> AllowedActions() => Status switch
     {
         DistributorStatus.Invited => [DistributorAction.Edit, DistributorAction.Resend, DistributorAction.Delete],
-        DistributorStatus.Active => [DistributorAction.Edit, DistributorAction.Block],
-        DistributorStatus.Blocked => [DistributorAction.Edit, DistributorAction.Unblock],
+        DistributorStatus.Active => [DistributorAction.Edit, DistributorAction.Block, DistributorAction.Delete],
+        DistributorStatus.Blocked => [DistributorAction.Edit, DistributorAction.Unblock, DistributorAction.Delete],
         _ => [],
     };
 

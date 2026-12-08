@@ -325,24 +325,35 @@ public sealed class DistributorTests
         Assert.Equal(version, distributor.Version);
     }
 
+    // Spec 2026-12-07: aceptado también se puede borrar, mientras no tenga pedidos.
     [Fact]
-    public void DeleteOnlyWhileInvited()
+    public void EnsureDeletableAllowsEveryStateWithoutOrders()
     {
-        Invite().EnsureDeletable();
-
-        foreach (var distributor in new[] { Active(), Blocked() })
+        foreach (var distributor in new[] { Invite(), Active(), Blocked() })
         {
-            var error = Assert.Throws<WholesaleDomainException>(distributor.EnsureDeletable);
-            Assert.Equal(WholesaleErrorCodes.DistributorInvalidTransition, error.Code);
+            distributor.EnsureDeletable(hasWholesaleOrders: false);
         }
     }
 
     [Fact]
-    public void AllowedActionsFollowTheState()
+    public void EnsureDeletableRefusesAnAcceptedDistributorWithOrders()
+    {
+        foreach (var distributor in new[] { Active(), Blocked() })
+        {
+            var error = Assert.Throws<WholesaleDomainException>(() => distributor.EnsureDeletable(hasWholesaleOrders: true));
+            Assert.Equal("wholesale.distributor.has_orders", error.Code);
+        }
+
+        // Invitado no tiene tenant, así que no puede tener pedidos.
+        Invite().EnsureDeletable(hasWholesaleOrders: true);
+    }
+
+    [Fact]
+    public void AnAcceptedDistributorAllowsDeleteByState()
     {
         Assert.Equal([DistributorAction.Edit, DistributorAction.Resend, DistributorAction.Delete], Invite().AllowedActions());
-        Assert.Equal([DistributorAction.Edit, DistributorAction.Block], Active().AllowedActions());
-        Assert.Equal([DistributorAction.Edit, DistributorAction.Unblock], Blocked().AllowedActions());
+        Assert.Equal([DistributorAction.Edit, DistributorAction.Block, DistributorAction.Delete], Active().AllowedActions());
+        Assert.Equal([DistributorAction.Edit, DistributorAction.Unblock, DistributorAction.Delete], Blocked().AllowedActions());
     }
 
     // Una invitación vencida se puede reenviar (renueva la vigencia) y borrar: el vencimiento es perezoso, no un estado.

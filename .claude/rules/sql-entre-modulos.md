@@ -22,6 +22,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
   a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
   `OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`, que crea el adaptador real con `fcm` contra el esquema migrado.
+- **`WholesaleDistributorOrders` lee `quotations.orders (tenant_id, source, buyer_tenant_id)` por nombre** (spec 2026-12-07), en SQL
+  crudo sobre la conexión del `WholesaleDbContext` para quedar en la transacción del borrado. `source` es el nombre de
+  `OrderSource.Wholesale` y cuentan todos los estados. Renombrar una de esas columnas compila y deja en 500 el detalle de un
+  distribuidor aceptado y su `DELETE`; lo amarra `DeleteAcceptedDistributorApiTests`, que corre contra el esquema migrado.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a

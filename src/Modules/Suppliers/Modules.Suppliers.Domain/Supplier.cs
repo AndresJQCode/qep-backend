@@ -94,8 +94,8 @@ public sealed class Supplier
 
     /// <summary>
     /// Spec 2026-11-17 (mayorista), D-8: el tenant del mayorista que este proveedor representa en QEP, o <c>null</c> para un
-    /// proveedor externo. Lo fija sólo la aceptación de una invitación (<see cref="CreateLinked"/>, <see cref="LinkTo"/>),
-    /// nunca el formulario. Uno por mayorista dentro del tenant: lo arbitra el índice único parcial
+    /// proveedor externo. Lo fija sólo la aceptación de una invitación (<see cref="CreateLinked"/>, <see cref="LinkTo"/>) y lo
+    /// quita sólo la eliminación del distribuidor (<see cref="Unlink"/>), nunca el formulario. Uno por mayorista dentro del tenant: lo arbitra el índice único parcial
     /// <c>IX_suppliers_tenant_linked_tenant</c>. Mientras esté vinculado, el documento no se puede cambiar.
     /// </summary>
     public Guid? LinkedTenantId { get; private set; }
@@ -174,6 +174,23 @@ public sealed class Supplier
         LinkedTenantId = linkedTenantId;
         Version++;
         UpdatedAt = now;
+    }
+
+    /// <summary>
+    /// Spec 2026-12-07: el mayorista eliminó la relación, así que el proveedor vuelve a ser externo y conserva todos sus datos.
+    /// Sin vínculo no cambia nada y devuelve <c>false</c>.
+    /// </summary>
+    public bool Unlink(DateTimeOffset now)
+    {
+        if (LinkedTenantId is null)
+        {
+            return false;
+        }
+
+        LinkedTenantId = null;
+        Version++;
+        UpdatedAt = now;
+        return true;
     }
 
     private static void EnsureLinkTarget(Guid linkedTenantId)
