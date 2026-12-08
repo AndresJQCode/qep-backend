@@ -286,10 +286,47 @@ public sealed class TaxRateTests
             CreateError(0.9665m, "Retefuente").Code);
 
     [Theory]
-    [InlineData("IVA", "ES")]
+    [InlineData("Retefuente", "ES")]
+    [InlineData("IVA", "PT")]
     [InlineData("Retencion", "CO")]
     public void TypeOfAnotherCountryIsRejected(string type, string country) =>
         Assert.Equal("catalog.tax_rate.type_invalid", CreateError(19m, type, country).Code);
+
+    [Fact]
+    public void SpanishIvaTwentyOneIsAccepted()
+    {
+        var taxRate = TaxRate.Create(TaxRateId.New(), TenantId, "IVA 21 %", 21m, "IVA", "ES", null, null, Now);
+
+        Assert.Equal("ES", taxRate.Country);
+        Assert.Equal(TaxBehavior.Adds, taxRate.Behavior);
+    }
+
+    [Fact]
+    public void SpanishRetencionAdmitsThreeDecimals()
+    {
+        var taxRate = TaxRate.Create(
+            TaxRateId.New(), TenantId, "IRPF", 15.125m, "Retencion", "ES", null, null, Now);
+
+        Assert.Equal(15.125m, taxRate.Percentage);
+        Assert.True(taxRate.Withholds);
+    }
+
+    // Una retención española es nacional y sin base: responde lo mismo que el IVA colombiano.
+    [Fact]
+    public void SpanishRetencionWithMinimumBaseIsRejected() =>
+        Assert.Equal(
+            "catalog.tax_rate.minimum_base_not_allowed",
+            CreateError(15m, "Retencion", "ES", minimumBase: 4m).Code);
+
+    [Fact]
+    public void SpanishRetencionWithCityIsRejected() =>
+        Assert.Equal(
+            "catalog.tax_rate.city_not_allowed",
+            CreateError(15m, "Retencion", "ES", cityId: Guid.CreateVersion7()).Code);
+
+    [Fact]
+    public void SpanishIvaWithFractionIsRejected() =>
+        Assert.Equal("catalog.tax_rate.percentage_not_integer", CreateError(21.5m, "IVA", "ES").Code);
 
     [Fact]
     public void IvaWithMinimumBaseIsRejected() =>
