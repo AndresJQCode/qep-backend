@@ -141,37 +141,43 @@ public sealed class TenantRegistrationService(
         // La resolución de permisos pudo dejar la membresía en el seguimiento de este mismo scope, y EF devolvería esa
         // instancia vieja en vez de la fila.
         unitOfWork.DiscardPendingChanges();
-        await EnsureCanCreateWorkspaceAsync(originTenantId, userId, cancellationToken);
+        var origin = await EnsureCanCreateWorkspaceAsync(originTenantId, userId, cancellationToken);
 
-        var slug = Tenant.EnsureValidRegistration(
-            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
         var now = clock.UtcNow;
-        if (await slugDirectory.FindIdBySlugAsync(slug, cancellationToken) is { } takenBy)
+        if (await FindRepeatedRequestAsync(userId, data, now, cancellationToken) is { } repeated)
         {
-            return await IsSameRequestAsync(takenBy, userId, data.DisplayName, now, cancellationToken)
-                ? takenBy.Value
-                : throw new TenantDomainException(SlugTakenCode, "Tenant slug is already in use.");
+            return repeated.Value;
         }
 
         await EnsureWithinDailyLimitAsync(userId, now, cancellationToken);
 
+        // El owner del workspace nuevo es la misma persona: su nombre es el del origen.
+        var ownerName = origin.DisplayName;
         var tenantId = TenantId.New();
-        AddOwnedTenant(
-            tenantId, userId, data, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, data.OwnerName,
-            correlationId, now);
-        // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
-        auditRecorder.Record(
-            originTenantId.Value,
-            userId,
-            "tenancy.workspace.created",
-            "tenant",
-            tenantId.ToString(),
-            "success",
-            [],
-            now);
+        // El reintento corre dentro de la transacción del candado: EF Core abre un savepoint en cada guardado y vuelve a él
+        // si falla, así que la transacción sigue sirviendo.
+        await SaveWithSlugAsync(
+            data,
+            async candidate =>
+            {
+                AddOwnedTenant(
+                    tenantId, userId, candidate, tenantModuleDefaults.ForNewTenants, [], TenantModuleSources.Signup, ownerName,
+                    correlationId, now);
+                // Además de la del tenant nuevo: ésta queda en el de origen y une origen, nuevo y actor (§ 7).
+                auditRecorder.Record(
+                    originTenantId.Value,
+                    userId,
+                    "tenancy.workspace.created",
+                    "tenant",
+                    tenantId.ToString(),
+                    "success",
+                    [],
+                    now);
 
-        await tenantAccessVersion.BumpAsync(tenantId.Value, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+                await tenantAccessVersion.BumpAsync(tenantId.Value, cancellationToken);
+                await unitOfWork.SaveChangesAsync(cancellationToken);
+            },
+            cancellationToken);
         await scope.CommitAsync(cancellationToken);
 
         // Desde acá el workspace existe: nada lo deshace, y cerrar la pestaña no lo deja a medias.
@@ -181,7 +187,9 @@ public sealed class TenantRegistrationService(
     }
 
     /// <summary>§ 6.1, paso 4: todo desde la base, sin fiarse de la caché de permisos ni de lo que diga la SPA.</summary>
-    private async Task EnsureCanCreateWorkspaceAsync(TenantId originTenantId, Guid userId, CancellationToken cancellationToken)
+    /// <returns>La membresía de la persona en el tenant de origen.</returns>
+    private async Task<Membership> EnsureCanCreateWorkspaceAsync(
+        TenantId originTenantId, Guid userId, CancellationToken cancellationToken)
     {
         var origin = await workspaceCreation.FindAsync(originTenantId, cancellationToken);
         var membership = await membershipRepository.FindByUserAndTenantAsync(userId, originTenantId, cancellationToken);
@@ -199,6 +207,36 @@ public sealed class TenantRegistrationService(
                 "tenancy.workspace_creation.disabled",
                 "This tenant does not let its members create workspaces.");
         }
+
+        return membership;
+    }
+
+    /// <summary>
+    /// § 6.1, paso 6: el workspace que este mismo pedido ya creó. Con slug, el que lo tiene (si no es esta misma petición, está
+    /// tomado). Sin slug (spec 2026-12-08), el que la persona creó con ese nombre dentro de la ventana: el slug sugerido en la
+    /// repetición ya sería otro. Valida el formato antes de buscar.
+    /// </summary>
+    private async Task<TenantId?> FindRepeatedRequestAsync(
+        Guid userId, TenantRegistrationData data, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (data.GeneratesSlug)
+        {
+            Tenant.EnsureValidRegistrationSettings(
+                data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+            return await workspaceCreation.FindRecentOwnedByNameAsync(
+                userId, data.DisplayName.Trim(), now - WorkspaceRetryWindow, cancellationToken);
+        }
+
+        var slug = Tenant.EnsureValidRegistration(
+            data.Slug, data.DisplayName, data.DefaultCulture, data.TimeZone, data.DateFormat, data.Country, data.Language);
+        if (await slugDirectory.FindIdBySlugAsync(slug, cancellationToken) is not { } takenBy)
+        {
+            return null;
+        }
+
+        return await IsSameRequestAsync(takenBy, userId, data.DisplayName, now, cancellationToken)
+            ? takenBy
+            : throw new TenantDomainException(SlugTakenCode, "Tenant slug is already in use.");
     }
 
     /// <summary>

@@ -19,15 +19,33 @@ public sealed class MemberWorkspaceRegistrationTests
             MembershipState state = MembershipState.Active,
             TenantStatus originStatus = TenantStatus.Active,
             bool allowed = true,
-            INewTenantProvisioning[]? provisioning = null)
+            INewTenantProvisioning[]? provisioning = null,
+            string? originName = null,
+            int slugCollisions = 0)
         {
             Origin = NewTenant("origen", "Origen", MembershipId.New(), Now.AddYears(-1));
             Tenants = new InMemoryTenants(Steps, Origin);
-            Memberships = new InMemoryMembershipRepository(MembershipIn(state, Origin, User));
+            var originMembership = originName is null
+                ? MembershipIn(state, Origin, User)
+                : Membership.CreateActive(
+                    MembershipId.New(), User, Origin.Id, ["advisor"], "console", Now.AddDays(-30), originName);
+            Memberships = new InMemoryMembershipRepository(originMembership);
             Creation = new FakeWorkspaceCreation(Steps);
             Creation.States[Origin.Id] = new WorkspaceCreationState(originStatus, allowed);
+            var unitOfWork = new SlugCollidingUnitOfWork(Steps, slugCollisions, () =>
+            {
+                Tenants.All.RemoveAll(tenant => tenant != Origin);
+                foreach (var membership in Memberships.All.Where(value => value != originMembership).ToList())
+                {
+                    Memberships.Remove(membership);
+                }
+
+                Modules.Added.Clear();
+                Audit.Entries.Clear();
+                Outbox.Events.Clear();
+            });
             Service = new TenantRegistrationService(
-                Tenants, Memberships, Modules, new Defaults(), new LifecycleUnitOfWork(Steps), Audit, Outbox,
+                Tenants, Memberships, Modules, new Defaults(), unitOfWork, Audit, Outbox,
                 new FixedClock(Now), new UnusedSlugAvailability(), new FakeSlugSuggestions(),
                 provisioning ?? [new Step(Steps, "provision")],
                 Tenants, Creation, new RecordingTenantAccessVersion(Steps), Log);
@@ -233,6 +251,84 @@ public sealed class MemberWorkspaceRegistrationTests
             Assert.Equal("tenancy.slug.taken", error.Code);
             fixture.AssertNothingWritten();
         }
+    }
+
+    // Spec 2026-12-08: sin slug lo genera el alta, y la repetición se reconoce por la persona y el nombre.
+    [Fact]
+    public async Task AWorkspaceWithoutSlugGetsTheSuggestionForItsName()
+    {
+        var fixture = new Fixture();
+
+        var created = await fixture.RegisterAsync(Data with { Slug = "" });
+
+        Assert.Equal("mi-tienda", fixture.Tenants.All.Single(value => value.Id.Value == created).Slug);
+    }
+
+    [Theory]
+    [InlineData("Ana Origen")]
+    [InlineData(null)]
+    public async Task TheOwnerOfTheNewWorkspaceCarriesTheNameOfTheOriginMembership(string? originName)
+    {
+        var fixture = new Fixture(originName: originName);
+
+        var created = await fixture.RegisterAsync(Data with { Slug = "" });
+
+        var owner = fixture.Memberships.All.Single(value => value.TenantId.Value == created);
+        Assert.Equal(originName, owner.DisplayName);
+    }
+
+    [Fact]
+    public async Task ARepeatedRequestWithoutSlugReturnsTheWorkspaceItAlreadyCreated()
+    {
+        var fixture = new Fixture();
+        var existing = TenantId.New();
+        fixture.Creation.Recent.Add((existing, "Mi Tienda", Now.AddMinutes(-10)));
+        fixture.Creation.Creations.AddRange(Enumerable.Repeat(Now.AddMinutes(-10), 5));
+
+        Assert.Equal(existing.Value, await fixture.RegisterAsync(Data with { Slug = "", DisplayName = " Mi Tienda " }));
+
+        fixture.AssertNothingWritten();
+    }
+
+    [Fact]
+    public async Task ARequestWithoutSlugAndAnotherNameIsANewWorkspace()
+    {
+        var fixture = new Fixture();
+        var existing = TenantId.New();
+        fixture.Creation.Recent.Add((existing, "Otra", Now.AddMinutes(-1)));
+
+        var created = await fixture.RegisterAsync(Data with { Slug = "" });
+
+        Assert.NotEqual(existing.Value, created);
+        Assert.Equal(2, fixture.Tenants.All.Count);
+    }
+
+    [Fact]
+    public async Task AGeneratedSlugLostInTheSaveIsRetriedUnderTheSameLock()
+    {
+        var fixture = new Fixture(slugCollisions: 1);
+
+        var created = await fixture.RegisterAsync(Data with { Slug = "" });
+
+        Assert.Equal("mi-tienda-2", Assert.Single(fixture.Tenants.All, value => value.Id != fixture.Origin.Id).Slug);
+        Assert.Single(fixture.Steps, step => step == $"lock:{Email}");
+        Assert.Single(fixture.Steps, step => step == "commit");
+        Assert.Equal(
+            ["tenancy.tenant.registered", "tenancy.workspace.created"], fixture.Audit.Entries.Select(entry => entry.Action));
+        Assert.All(fixture.Audit.Entries, entry => Assert.Equal(created.ToString(), entry.ResourceId));
+    }
+
+    [Fact]
+    public async Task TheFormatWithoutSlugFailsBeforeLookingForARepetition()
+    {
+        var fixture = new Fixture();
+        fixture.Creation.Recent.Add((TenantId.New(), "M", Now.AddMinutes(-1)));
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(
+            () => fixture.RegisterAsync(Data with { Slug = "", DisplayName = "M" }));
+
+        Assert.Equal("tenancy.settings.display_name.invalid", error.Code);
+        fixture.AssertNothingWritten();
     }
 
     // D-6: cinco cada 24 horas. El de hace 24 horas exactas ya no cuenta, así que éste es el quinto.

@@ -96,6 +96,7 @@ internal sealed class FakeSlugSuggestions(params string[] taken) : ITenantSlugSu
 internal sealed class SlugCollidingUnitOfWork(List<string> steps, int collisions, Action dropPending) : ITenancyUnitOfWork
 {
     private int _remaining = collisions;
+    private bool _pendingFromAFailedSave;
 
     public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -103,6 +104,7 @@ internal sealed class SlugCollidingUnitOfWork(List<string> steps, int collisions
         if (_remaining > 0)
         {
             _remaining--;
+            _pendingFromAFailedSave = true;
             throw new TenantDomainException("tenancy.slug.taken", "Tenant slug is already in use.");
         }
 
@@ -112,7 +114,12 @@ internal sealed class SlugCollidingUnitOfWork(List<string> steps, int collisions
     public void DiscardPendingChanges()
     {
         steps.Add("discard");
-        dropPending();
+        // Lo sembrado ya está en la base: sólo se descarta lo que dejó pendiente un guardado fallido.
+        if (_pendingFromAFailedSave)
+        {
+            _pendingFromAFailedSave = false;
+            dropPending();
+        }
     }
 
     public Task<IUserLifecycleScope> BeginUserLifecycleScopeAsync(string email, CancellationToken cancellationToken) =>

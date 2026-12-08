@@ -75,8 +75,9 @@ public interface ITenantRegistration
 
     /// <summary>
     /// Spec 2026-12-02: un miembro activo crea un workspace desde <paramref name="originTenantId"/> y queda dueño. Bajo el candado
-    /// de la persona relee de la base la membresía, el estado y el interruptor del origen; del origen no se hereda nada. El mismo
-    /// pedido repetido en 10 minutos devuelve el tenant ya creado sin escribir. <b>No</b> mira
+    /// de la persona relee de la base la membresía, el estado y el interruptor del origen; del origen sólo se copia el nombre de
+    /// la persona. El mismo pedido repetido en 10 minutos devuelve el tenant ya creado sin escribir (sin slug, «el mismo pedido»
+    /// es la misma persona y el mismo nombre). <b>No</b> mira
     /// <c>Registration:PublicTenantSignupEnabled</c> (D-4). Un fallo del aprovisionamiento se registra y no sube.
     /// </summary>
     /// <param name="userEmail">El correo del usuario en Identity: es la clave del candado.</param>
