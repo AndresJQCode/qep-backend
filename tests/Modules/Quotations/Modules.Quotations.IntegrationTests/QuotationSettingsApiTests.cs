@@ -210,16 +210,41 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
             $"Stored {settings.MinimumUnits} / {string.Join(",", settings.MinimumTotals)} is neither body.");
     }
 
-    // Same answer as every other module-gated endpoint (TenantModulesQuotationsApiTests): 403
-    // tenancy.module_not_enabled, for the read and for the write.
+    // El mínimo de compra es configuración compartida: los pedidos también lo aplican.
     [Fact]
-    public async Task WithTheQuotationsModuleOffGetAndPutAreModuleNotEnabled()
+    public async Task AnOrdersOnlyTenantReadsAndSavesTheMinimumPurchase()
     {
         var factory = await sharedHost.StartTestAsync();
         var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
         using var _ = client;
         var cancellationToken = TestContext.Current.CancellationToken;
         await DisableModuleAsync(factory, tenantId, Modules.Tenancy.Domain.TenantModuleKeys.Quotations);
+
+        var get = await client.GetAsync(SettingsUrl(tenantId), cancellationToken);
+        Assert.Equal(HttpStatusCode.OK, get.StatusCode);
+        await AssertDefaultSettingsAsync(client, tenantId);
+        var put = await client.PutAsJsonAsync(
+            SettingsUrl(tenantId),
+            new { minimumUnits = 4, minimumTotals = new Dictionary<string, decimal> { ["COP"] = 1_000m } },
+            cancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, put.StatusCode);
+        var settings = await client.GetFromJsonAsync<SettingsPayload>(SettingsUrl(tenantId), cancellationToken);
+        Assert.Equal(4, settings!.MinimumUnits);
+        Assert.Equal(new Dictionary<string, decimal> { ["COP"] = 1_000m }, settings.MinimumTotals);
+    }
+
+    // Same answer as every other module-gated endpoint (TenantModulesQuotationsApiTests): 403
+    // tenancy.module_not_enabled, for the read and for the write.
+    [Fact]
+    public async Task WithoutQuotationsNorOrdersGetAndPutAreModuleNotEnabled()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, SettingsRead, SettingsUpdate);
+        using var _ = client;
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await DisableModuleAsync(factory, tenantId, Modules.Tenancy.Domain.TenantModuleKeys.Quotations);
+        await DisableModuleAsync(factory, tenantId, Modules.Tenancy.Domain.TenantModuleKeys.Orders);
 
         var get = await client.GetAsync(SettingsUrl(tenantId), cancellationToken);
         var put = await client.PutAsJsonAsync(
@@ -233,6 +258,15 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
             using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(cancellationToken));
             Assert.Equal("tenancy.module_not_enabled", problem.RootElement.GetProperty("code").GetString());
         }
+    }
+
+    // Lo que lee un tenant sin fila: QuotationSettings.Default.
+    private static async Task AssertDefaultSettingsAsync(HttpClient client, Guid tenantId)
+    {
+        var settings = await client.GetFromJsonAsync<SettingsPayload>(
+            SettingsUrl(tenantId), TestContext.Current.CancellationToken);
+        Assert.Equal(6, settings!.MinimumUnits);
+        Assert.Equal(new Dictionary<string, decimal> { ["COP"] = 500_000m, ["USD"] = 200m }, settings.MinimumTotals);
     }
 
     private static bool DictionaryEquals(

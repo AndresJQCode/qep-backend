@@ -16,8 +16,8 @@ public sealed class GetQuotationSettingsHandler(
     {
         // Settings permissions, like the orders export layout (OrdersExportLayoutEndpoints).
         QuotationsAuthorization.EnsureAuthorized(executionContext, query.TenantId, TenancyPermissions.SettingsRead);
-        await TenantModuleGuard.EnsureEnabledAsync(
-            tenantModules, query.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Quotations, cancellationToken);
+        await TenantModuleGuard.EnsureAnyEnabledAsync(
+            tenantModules, query.TenantId, QuotationsModuleSets.QuotationsOrOrders, cancellationToken);
 
         return QuotationSettingsMapping.ToDto(await store.GetAsync(query.TenantId, cancellationToken));
     }
