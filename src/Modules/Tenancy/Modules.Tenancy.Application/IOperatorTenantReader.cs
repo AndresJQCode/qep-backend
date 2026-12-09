@@ -16,6 +16,9 @@ public interface IOperatorTenantReader
     /// <summary>null si el tenant no existe.</summary>
     Task<OperatorTenantSnapshot?> FindAsync(TenantId tenantId, CancellationToken cancellationToken);
 
+    /// <summary>Qué les pasa a las cuentas de la empresa si se elimina (spec 2026-12-08 §2.5).</summary>
+    Task<TenantAccountImpact> CountAccountsAsync(TenantId tenantId, CancellationToken cancellationToken);
+
     /// <summary>Una página de lotes del historial, del más reciente al más antiguo. Con
     /// <paramref name="moduleKey"/>, los lotes que tocan ese módulo (con todos sus cambios) y ninguno de estado
     /// del tenant ni de proveedor.</summary>
@@ -46,6 +49,7 @@ public sealed record OperatorTenantRow(
 /// <param name="LastProviderReasons">El motivo del último cambio de cada proveedor en el historial.</param>
 /// <param name="AllowMemberWorkspaceCreation">El interruptor de creación de workspaces (spec 2026-12-02).</param>
 /// <param name="LastWorkspaceCreationChange">Su último cambio en el historial, o null si la consola nunca lo tocó.</param>
+/// <param name="Deletion">La eliminación abierta, o null. Con default, como <see cref="TenantModuleState"/>.</param>
 public sealed record OperatorTenantSnapshot(
     Guid TenantId,
     string Slug,
@@ -59,7 +63,14 @@ public sealed record OperatorTenantSnapshot(
     IReadOnlyList<TenantProviderState> Providers,
     IReadOnlyDictionary<string, ChangeReason> LastProviderReasons,
     bool AllowMemberWorkspaceCreation,
-    TenantStatusChange? LastWorkspaceCreationChange);
+    TenantStatusChange? LastWorkspaceCreationChange,
+    TenantDeletionState? Deletion = null);
+
+public sealed record TenantDeletionState(TenantDeletionStatus Status, DateTimeOffset RequestedAt);
+
+/// <param name="Deleted">Usuarios de la empresa sin ninguna membresía viva en otra.</param>
+/// <param name="LosingAccess">Usuarios con membresía viva aquí y en otra.</param>
+public sealed record TenantAccountImpact(int Deleted, int LosingAccess);
 
 /// <param name="HiddenInMenu">Spec 2026-12-05. Con default para no romper a quien lo construye por posición.</param>
 public sealed record TenantModuleState(

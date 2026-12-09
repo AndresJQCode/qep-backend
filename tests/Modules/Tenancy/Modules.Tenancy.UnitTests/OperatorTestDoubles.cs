@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -50,10 +51,27 @@ internal sealed class FixedOperatorTenantReader : IOperatorTenantReader
         return Task.FromResult(Listing);
     }
 
+    /// <summary>Con él, el snapshot trae la eliminación abierta que el repositorio tenga en ese momento, como el lector real.</summary>
+    public InMemoryTenantDeletions? Deletions { get; init; }
+
+    public TenantAccountImpact Accounts { get; set; } = new(0, 0);
+
     public Task<OperatorTenantSnapshot?> FindAsync(TenantId tenantId, CancellationToken cancellationToken)
     {
         Asked.Add($"find:{tenantId}");
-        return Task.FromResult(Snapshots.GetValueOrDefault(tenantId));
+        var snapshot = Snapshots.GetValueOrDefault(tenantId);
+        if (snapshot is not null && Deletions?.Open(tenantId) is { } open)
+        {
+            snapshot = snapshot with { Deletion = new TenantDeletionState(open.Status, open.RequestedAt) };
+        }
+
+        return Task.FromResult(snapshot);
+    }
+
+    public Task<TenantAccountImpact> CountAccountsAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        Asked.Add($"accounts:{tenantId}");
+        return Task.FromResult(Accounts);
     }
 
     public TenantChangeBatchPage History { get; set; } = new([], 0);
@@ -189,4 +207,68 @@ internal sealed class StepsOperatorTenantReader(List<string> steps, IOperatorTen
     public Task<TenantChangeBatchPage> ListHistoryAsync(
         TenantId tenantId, TenantModuleKey? moduleKey, int page, int pageSize, CancellationToken cancellationToken) =>
         inner.ListHistoryAsync(tenantId, moduleKey, page, pageSize, cancellationToken);
+
+    public Task<TenantAccountImpact> CountAccountsAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        inner.CountAccountsAsync(tenantId, cancellationToken);
+}
+
+/// <summary>Las eliminaciones en memoria: <see cref="Added"/> son sólo las que el caso de uso agregó.</summary>
+internal sealed class InMemoryTenantDeletions : ITenantDeletionRepository
+{
+    private readonly List<TenantDeletion> _seeded = [];
+
+    public List<TenantDeletion> Added { get; } = [];
+
+    public int Lookups { get; private set; }
+
+    public TenantDeletion Seed(TenantId tenantId, bool failed = false)
+    {
+        var deletion = TenantDeletion.Request(
+            tenantId, "mi-empresa", "Mi Empresa", null, Guid.CreateVersion7(), new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero));
+        if (failed)
+        {
+            deletion.Fail("boom");
+        }
+
+        _seeded.Add(deletion);
+        return deletion;
+    }
+
+    public TenantDeletion? Open(TenantId tenantId) =>
+        _seeded.Concat(Added).SingleOrDefault(value => value.TenantId == tenantId && value.Status != TenantDeletionStatus.Completed);
+
+    public void Add(TenantDeletion deletion) => Added.Add(deletion);
+
+    public Task<TenantDeletion?> FindOpenAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        Lookups++;
+        return Task.FromResult(Open(tenantId));
+    }
+}
+
+/// <summary>El borde hacia las tablas de los módulos sin purgador: SQL crudo en Bootstrapper.</summary>
+internal sealed class FixedTenantPendingData : ITenantPendingData
+{
+    public IReadOnlyCollection<TenantDataTable> Tables => [];
+
+    public List<string> TablesWithData { get; } = [];
+
+    public TenantDataCounts Counts { get; set; } = TenantDataCounts.Zero;
+
+    public Task<IReadOnlyList<string>> FindTablesWithDataAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(TablesWithData);
+
+    public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(Counts);
+}
+
+/// <summary>El purgador de otro módulo, visto por el puerto: sólo cuenta.</summary>
+internal sealed class CountingPurger(TenantDataCounts counts) : ITenantDataPurger
+{
+    public string Source => "doble";
+
+    public IReadOnlyCollection<TenantDataTable> Tables => [];
+
+    public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(counts);
+
+    public Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
 }

@@ -206,6 +206,14 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
+        // Spec 2026-12-08: eliminar una empresa. ITenantDataPurger lo registra cada módulo.
+        services.AddScoped<
+            IQueryHandler<GetTenantDeletionPreviewQuery, OperatorTenantDeletionPreviewDto>,
+            GetTenantDeletionPreviewHandler>();
+        services.AddScoped<
+            ICommandHandler<RequestTenantDeletionCommand, OperatorTenantDetailDto>,
+            RequestTenantDeletionHandler>();
+        services.AddScoped<ITenantPendingData, TenantDeletionPendingData>();
         services.AddScoped<
             IQueryHandler<ListTenantHistoryQuery, OperatorHistoryPageDto>,
             ListTenantHistoryHandler>();
@@ -3719,6 +3727,8 @@ public static class QepServiceCollectionExtensions
                 OperatorPermissions.TenantsRead,
                 OperatorPermissions.ModulesManage,
                 OperatorPermissions.TenantsManage,
+                // Spec 2026-12-08: eliminar empresas, con el mismo criterio.
+                OperatorPermissions.TenantsDelete,
                 // Spec 2026-10-26 §6: la consola de ciudades del operador, con el mismo criterio que las tres de arriba.
                 GeographyOperatorPermissions.CitiesRead,
                 GeographyOperatorPermissions.CitiesManage,
@@ -4628,6 +4638,16 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("operator.tenants", "Tenants", "manage"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            OperatorPermissions.TenantsDelete,
+            "Eliminar empresas",
+            "Permite borrar para siempre una empresa inactiva y sus datos.",
+            "Operator",
+            "high",
+            RequiredModules: [])
+        {
+            Shape = new("operator.tenants", "Tenants", "delete"),
         });
         // Spec 2026-10-26 §6: misma categoría y núcleo. Gestionar es "high": un sinónimo corrige pedidos y clientes de todos los
         // tenants.
@@ -5963,6 +5983,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 OperatorPermissions.TenantsManage,
                 policy => AddPermissionRequirement(policy, OperatorPermissions.TenantsManage))
+            .AddPolicy(
+                OperatorPermissions.TenantsDelete,
+                policy => AddPermissionRequirement(policy, OperatorPermissions.TenantsDelete))
             // Sin estas dos, RequireAuthorization de la consola de ciudades no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
             .AddPolicy(
                 GeographyOperatorPermissions.CitiesRead,

@@ -476,7 +476,8 @@ public sealed class CompositionRootTests
         // + el de gestionar recepciones (wms.receipt.manage, spec WMS 2026-12-04, aprobado por el owner).
         // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
         // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
-        Assert.Equal(145, PermissionConstants().Length);
+        // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
+        Assert.Equal(146, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -999,7 +1000,8 @@ public sealed class CompositionRootTests
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var catalog = provider.GetRequiredService<IRoleCatalog>();
         string[] operatorPermissions =
-            [OperatorPermissions.TenantsRead, OperatorPermissions.ModulesManage, OperatorPermissions.TenantsManage];
+            [OperatorPermissions.TenantsRead, OperatorPermissions.ModulesManage, OperatorPermissions.TenantsManage,
+                OperatorPermissions.TenantsDelete];
 
         Assert.All(operatorPermissions, permission =>
             Assert.Contains(permission, FactoryPermissions(provider, "admin")));
