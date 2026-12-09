@@ -102,7 +102,7 @@ public sealed class KeepDocumentTaxOnEditApiTests(SharedQuotationsHost sharedHos
     }
 
     [Fact]
-    public async Task EditingOnlyTheNotesOfAnEditableOrderMovesEveryLineAndTheFreightToTheCurrentRate()
+    public async Task EditingOnlyTheNotesOfAnEditableOrderKeepsEveryLineAndTheFreightRate()
     {
         var fx = await SetUpAsync();
         var order = await CreateOrderAsync(fx);
@@ -113,13 +113,13 @@ public sealed class KeepDocumentTaxOnEditApiTests(SharedQuotationsHost sharedHos
 
         var saved = await ReadAsync<OrderDetailResponse>(response, HttpStatusCode.OK);
         Assert.Equal(2, saved.Items.Count);
-        Assert.All(saved.Items, item => Assert.Equal((20, 20_000m), (item.TaxPercentage, item.TaxAmount)));
-        Assert.Equal(2_000m, saved.Order.FreightTaxAmount);
+        Assert.All(saved.Items, item => Assert.Equal((19, 19_159.66m), (item.TaxPercentage, item.TaxAmount)));
+        Assert.Equal(1_915.97m, saved.Order.FreightTaxAmount);
         Assert.Equal(252_000m, saved.Order.Total);
     }
 
     [Fact]
-    public async Task ThePreviewOfAnOrderEditGivesWhatTheSaveLeaves()
+    public async Task ThePreviewOfAnOrderEditKeepsTheStoredRates()
     {
         var fx = await SetUpAsync();
         var order = await CreateOrderAsync(fx);
@@ -133,7 +133,7 @@ public sealed class KeepDocumentTaxOnEditApiTests(SharedQuotationsHost sharedHos
         using var saveResponse = await SaveOrderAsync(fx, order, "Entregar en la mañana");
         var saved = await ReadAsync<OrderDetailResponse>(saveResponse, HttpStatusCode.OK);
 
-        Assert.All(preview.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.All(preview.Items, item => Assert.Equal(19, item.TaxPercentage));
         Assert.Equal(
             (saved.Order.Subtotal, saved.Order.TaxAmount, saved.Order.FreightTaxAmount, saved.Order.RetentionAmount,
                 saved.Order.NetTotal, saved.Order.Total),
