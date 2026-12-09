@@ -5,7 +5,10 @@ Tarjeta: [backend] Eliminar empresa: mensajería y automatización, <https://tre
 [`2026-12-08-tenant-deletion-core-design.md`](2026-12-08-tenant-deletion-core-design.md),
 [`2026-12-09-tenant-deletion-sales-design.md`](2026-12-09-tenant-deletion-sales-design.md))
 
-## Decisión abierta (para el owner, antes de la tarea 6)
+## Decisión del owner (2026-12-09): DA-1 aprobada, se borran
+
+El owner respondió en la tarjeta el 2026-12-09 y se tomó como aprobada la recomendación: las cinco tablas legales de Support y el
+PDF formal en R2 se borran con la empresa.
 
 - **DA-1 — Las pruebas legales de Support se borran con la empresa.** `support.consents`, `support.legal_acceptances`,
   `support.legal_document_versions`, `support.legal_text_versions` y `support.ticket_reply_documents` (con su PDF bajo
@@ -19,8 +22,6 @@ Tarjeta: [backend] Eliminar empresa: mensajería y automatización, <https://tre
   2026-12-08). Además, la empresa que guarda la prueba es la que se elimina. Cuesta lo mismo que conservarlas.
   Alternativa: conservarlas en `Kept`. Quedarían filas con el `tenant_id` de una empresa que ya no existe y PDF en R2 sin dueño, y
   harían falta una regla de retención y alguien que las purgue a los 10 años, cosa que ningún módulo hace hoy.
-  **Mientras el owner no responda, la tarea 6 implementa la recomendación pero no se mergea:** si la respuesta es «conservar», esas
-  cinco tablas pasan a `Kept` y el purgador no las toca. Nada más del spec depende de esta respuesta.
 
 ## 1. Qué y por qué
 
@@ -104,7 +105,7 @@ mismo commit. Si no, `TenantDeletionCoverageTests` falla por duplicada o por fal
 | Shopify | `shopify.city_correction_jobs`, `city_corrections`, `custom_line_mappings`, `order_edits`, `order_pushes`, `orders`, `product_imports`, `product_links`, `stores` | 1. `webhook_deliveries` (sin `tenant_id`, guarda PII de pedidos) de los `shop_domain` de las `stores` de la empresa que ninguna `store` de otra empresa tenga.<br>2. `orders` (cascada a `order_edits` y `order_pushes`).<br>3. `product_imports` (cascada a `product_import_issues`, sin `tenant_id`).<br>4. El resto; `stores` va último. |
 | Integrations | `integrations.connection_routes`, `connections` y `integrations.shopify_installs.initiated_tenant_id` | Todas las `connections` de la empresa, de cualquier `provider_key` (caen en cascada `connection_secrets` y `connection_routes`), y los `shopify_installs` que la empresa inició (guardan tokens cifrados) |
 | Scheduling | `scheduling.appointments`, `availability_blocks`, `closures`, `locations`, `resources`, `services`, `sessions`, `settings` | `appointments` (cascada a `appointment_events`, sin `tenant_id`) → `sessions` → `availability_blocks` → `closures` → `resources` → `services` → `locations` → `settings` (todas las FK son RESTRICT) |
-| Support | `support.consents`, `form_versions`, `legal_acceptances`, `legal_document_versions`, `legal_text_versions`, `tenant_settings`, `ticket_access`, `ticket_attachments`, `ticket_events`, `ticket_messages`, `ticket_notes`, `ticket_replies`, `ticket_reply_documents`, `ticket_surveys`, `ticket_types`, `tickets`, `unassigned_alerts`, `unclassified_messages` | R2 primero (§2.7) → `ticket_surveys` (RESTRICT a `tickets`) → `tickets` (cascada a acceso, adjuntos, eventos, mensajes, notas con `ticket_note_files` y respuestas con `ticket_reply_documents`) → `ticket_types` → el resto, incluido `form_versions` (su FK a `companies.companies` es RESTRICT, §2.4). Las cinco tablas legales dependen de la DA-1 |
+| Support | `support.consents`, `form_versions`, `legal_acceptances`, `legal_document_versions`, `legal_text_versions`, `tenant_settings`, `ticket_access`, `ticket_attachments`, `ticket_events`, `ticket_messages`, `ticket_notes`, `ticket_replies`, `ticket_reply_documents`, `ticket_surveys`, `ticket_types`, `tickets`, `unassigned_alerts`, `unclassified_messages` | R2 primero (§2.7) → `ticket_surveys` (RESTRICT a `tickets`) → `tickets` (cascada a acceso, adjuntos, eventos, mensajes, notas con `ticket_note_files` y respuestas con `ticket_reply_documents`) → `ticket_types` → el resto, incluido `form_versions` (su FK a `companies.companies` es RESTRICT, §2.4). Las cinco tablas legales se borran (DA-1) |
 | Geography | `geography.unresolved_city_occurrences`, `unresolved_foreign_city_occurrences` | Sólo las ocurrencias. Las filas globales (`unresolved_cities`, `unresolved_foreign_cities`) no tienen `tenant_id` y se quedan (§2.8 R4) |
 
 `PurgeAsync` devuelve la suma de filas borradas (sin contar las cascadas, como los purgadores de la rebanada 2). Es idempotente:
@@ -209,7 +210,7 @@ en la alerta `QepWebhookDiscarding`: es un descarte esperado, sin nada que hacer
 - **PDF de respuesta formal (`support/tenants/{tenantId:N}/replies/…`, bucket privado, sin regla de ciclo de vida).**
   `SupportTenantDataPurger` lee `ticket_reply_documents.storage_key` de la empresa y llama al método nuevo
   `ISupportDocumentStorage.PurgeAsync(storageKey)`. El adaptador llama `IObjectStorage.DeleteAsync` y **deja subir** la excepción.
-  El `DeleteAsync` actual no sirve porque es best effort y nunca lanza (`SupportDocumentStorage.cs:47-59`). Depende de la DA-1.
+  El `DeleteAsync` actual no sirve porque es best effort y nunca lanza (`SupportDocumentStorage.cs:47-59`).
 - **Un fallo de R2 sube antes de borrar las filas del lote.** El intento falla y el reintento vuelve a borrar lo mismo
   (`storage-r2.md`: `AmazonS3Exception` cuenta como intento fallido).
 - **Quedan al ciclo de vida, sin fila que los nombre** (mismo supuesto de la necesidad que las rebanadas 1 y 2):
@@ -537,7 +538,7 @@ de trabajo de Tenancy del host (el agregado real, no un `INSERT`). Para «despu�
 - GREEN: los dos purgadores, el registro y la salida de `geography.*` y `scheduling.*` de la lista pendiente.
 - Commit: `feat: purge scheduling and unresolved city occurrences on tenant deletion`.
 
-**Tarea 6. Support con sus PDF formales (depende de la DA-1 para mergear).**
+**Tarea 6. Support con sus PDF formales.**
 - RED (integración, filtrada, `SupportTenantDataPurgerTests`):
   - `ThePurgeLeavesNoSupportRowOfTheTenantAndKeepsTheOtherOne`. Siembra por las APIs y el formulario público: un tipo de ticket; un
     ticket con acceso, adjunto, nota con archivo, mensaje, evento, encuesta y una respuesta formal con PDF (doble de `qcode-pdf` del
@@ -688,4 +689,4 @@ de trabajo de Tenancy del host (el agregado real, no un `INSERT`). Para «despu�
 - Cómo se siembra cada prueba con los arneses que ya tiene su proyecto, y el nombre de los dobles del puerto.
 - El texto en inglés de los mensajes de log (`LoggerMessage`).
 - Nada de §2.8: son decisiones registradas. Se implementa lo propuesto y se nombra cada una en el comentario de cierre. La DA-1 la
-  decide el owner.
+  decidió el owner (2026-12-09: se borran).
