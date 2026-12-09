@@ -47,6 +47,9 @@ public static class StorageInfrastructureExtensions
         // PublishFileHandler/SoftDeleteFileHandler y por el adaptador de logo del tenant
         // (Bootstrapper). Scoped como el repositorio: sin estado propio entre requests.
         services.AddScoped<FilePublication>();
+        // Spec 2026-12-08: la eliminación de una empresa borra sus archivos de los dos buckets y sus filas.
+        services.AddScoped<FileObjectPurge>();
+        services.AddScoped<ITenantDataPurger, StorageTenantDataPurger>();
         // Sonda que Identity consulta antes de borrar un usuario huérfano (OrphanUserCleanupWorker).
         services.AddScoped<IUserReferenceProbe, FileUserReferenceProbe>();
         // Spec 2026-09-16, D12: un objeto público que un archivo tiene como PublicStorageKey no es

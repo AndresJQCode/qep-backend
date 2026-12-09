@@ -3,6 +3,8 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Storage.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -169,6 +171,108 @@ public sealed class TenantDeletionApiTests
         Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
     }
 
+    [Fact]
+    public async Task TheDeletedTenantFilesLeaveBothBuckets()
+    {
+        await using var database = await StartDatabaseAsync();
+        var buckets = new Buckets();
+        using var factory = Host(database.GetConnectionString(), buckets.Register);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        var (bystanderId, bystanderOwnerId) = await RegisterAsync(factory);
+        await UploadLogoAndAbandonedUploadAsync(factory, buckets, tenantId, ownerId);
+        await UploadLogoAndAbandonedUploadAsync(factory, buckets, bystanderId, bystanderOwnerId);
+        var bystanderPrivate = KeysOf(buckets.Private.Keys, bystanderId);
+        var bystanderPublic = KeysOf(buckets.Public.Keys, bystanderId);
+        Assert.NotEmpty(KeysOf(buckets.Private.Keys, tenantId));
+        Assert.NotEmpty(KeysOf(buckets.Public.Keys, tenantId));
+        using var client = Client(factory);
+        var preview = await client.GetFromJsonAsync<JsonElement>(
+            Url($"tenants/{tenantId}/deletion-preview"), TestContext.Current.CancellationToken);
+        Assert.Equal(2, preview.GetProperty("files").GetInt32());
+        await RequestDeletionAsync(client, tenantId);
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        Assert.Empty(KeysOf(buckets.Private.Keys, tenantId));
+        Assert.Empty(KeysOf(buckets.Public.Keys, tenantId));
+        Assert.Equal(0, await FileRowsAsync(factory, tenantId));
+        Assert.Equal(bystanderPrivate, KeysOf(buckets.Private.Keys, bystanderId));
+        Assert.Equal(bystanderPublic, KeysOf(buckets.Public.Keys, bystanderId));
+        Assert.Equal(2, await FileRowsAsync(factory, bystanderId));
+    }
+
+    [Fact]
+    public async Task AnR2FailureKeepsTheRowsForTheRetry()
+    {
+        await using var database = await StartDatabaseAsync();
+        var buckets = new Buckets();
+        using var factory = Host(database.GetConnectionString(), buckets.Register);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        await UploadLogoAndAbandonedUploadAsync(factory, buckets, tenantId, ownerId);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, tenantId);
+        buckets.Private.FailDeletes = true;
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Running", await DeletionStatusAsync(factory, tenantId));
+        Assert.Equal(2, await FileRowsAsync(factory, tenantId));
+        Assert.NotEmpty(KeysOf(buckets.Private.Keys, tenantId));
+        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM tenancy.tenants WHERE id = {0}", tenantId));
+    }
+
+    /// <summary>Los dos buckets en memoria: R2 es el borde, lo demás es el producto real.</summary>
+    private sealed class Buckets
+    {
+        public TenantLogoApiTests.InMemoryObjectStorage Private { get; } = new();
+
+        public TenantLogoApiTests.InMemoryPublicObjectStorage Public { get; } = new();
+
+        public void Register(IServiceCollection services)
+        {
+            services.RemoveAll<IObjectStorage>();
+            services.AddSingleton<IObjectStorage>(Private);
+            services.RemoveAll<IPublicObjectStorage>();
+            services.AddSingleton<IPublicObjectStorage>(Public);
+        }
+    }
+
+    /// <summary>Deja dos archivos: un logo publicado (original, miniatura y copias públicas) y una subida que nunca se completó,
+    /// con su objeto de staging y el marcador de procesado.</summary>
+    private static async Task UploadLogoAndAbandonedUploadAsync(
+        QepApiFactory factory, Buckets buckets, Guid tenantId, Guid ownerId)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var owner = StubClient(
+            factory, ownerId, tenantId, "storage.file.upload", "tenancy.settings.read", "tenancy.settings.update");
+        var logoId = await TenantLogoApiTests.UploadFileAsync(owner, buckets.Private, "image/png", 2048, tenantId.ToString());
+        var settings = await owner.GetAsync($"/api/v1/tenants/{tenantId}/settings", cancellationToken);
+        using var put = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/tenants/{tenantId}/settings/logo")
+        {
+            Content = JsonContent.Create(new { fileId = logoId }),
+        };
+        put.Headers.TryAddWithoutValidation("If-Match", settings.Headers.ETag!.Tag);
+        var published = await owner.SendAsync(put, cancellationToken);
+        Assert.True(published.IsSuccessStatusCode, await published.Content.ReadAsStringAsync(cancellationToken));
+
+        var session = await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/files",
+            new { ownerId = tenantId, ownerType = "Tenant", name = "otro.png", mimeType = "image/png", sizeBytes = 8 },
+            cancellationToken);
+        await AssertCreatedAsync(session);
+        var stagingKey = (await session.Content.ReadFromJsonAsync<JsonElement>(cancellationToken))
+            .GetProperty("storageKey").GetString()!;
+        buckets.Private.Upload(stagingKey, [1, 2, 3, 4, 5, 6, 7, 8]);
+        buckets.Private.Upload($"{stagingKey}.processed", [1]);
+    }
+
+    private static List<string> KeysOf(IEnumerable<string> keys, Guid tenantId) =>
+        [.. keys.Where(key => key.Contains(tenantId.ToString("N"), StringComparison.Ordinal)).Order(StringComparer.Ordinal)];
+
+    private static Task<long> FileRowsAsync(QepApiFactory factory, Guid tenantId) =>
+        ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM storage.file_resources WHERE tenant_id = {0}", tenantId);
+
     /// <summary>Deja al menos una fila en cada tabla cubierta: por la API lo que un operador ve a diario (invitar, un rol, una
     /// clave, una preferencia de tabla) y por SQL lo que sólo escriben otros procesos.</summary>
     private static async Task UseTheTenantAsync(QepApiFactory factory, Guid tenantId, Guid ownerId)
@@ -281,23 +385,40 @@ public sealed class TenantDeletionApiTests
             .DrainAsync(TestContext.Current.CancellationToken);
 
     // El worker de eliminación no corre solo: cada prueba decide si pasa (DrainAsync), o la que mira «Running» lo perdería a mitad.
-    private static QepApiFactory Host(string connectionString) =>
-        new(connectionString, operatorTenantId: OperatorTenantId, testServices: services => services.Remove(
-            services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))));
+    private static QepApiFactory Host(string connectionString, Action<IServiceCollection>? testServices = null) =>
+        new(connectionString, operatorTenantId: OperatorTenantId, testServices: services =>
+        {
+            services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker)));
+            testServices?.Invoke(services);
+        });
 
     private static HttpClient Client(QepApiFactory factory) =>
         StubClient(factory, Guid.CreateVersion7(), OperatorTenantId, DeletePermissions);
 
     private static string Url(string path) => $"/api/v1/tenants/{OperatorTenantId}/operator/{path}";
 
-    /// <summary>Inactiva la empresa recién registrada (versión 1 → 2) y devuelve su slug.</summary>
+    /// <summary>Inactiva la empresa y devuelve su slug.</summary>
     private static async Task<string> SuspendAsync(HttpClient client, Guid tenantId)
     {
-        var response = await StatusAsync(client, tenantId, "\"1\"", "inactive", "cancellation");
+        var response = await StatusAsync(client, tenantId, await IfMatchAsync(client, tenantId), "inactive", "cancellation");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var detail = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         return detail.GetProperty("slug").GetString()!;
     }
+
+    /// <summary>Inactiva la empresa y pide su eliminación.</summary>
+    private static async Task RequestDeletionAsync(HttpClient client, Guid tenantId)
+    {
+        var slug = await SuspendAsync(client, tenantId);
+        var accepted = await DeleteAsync(client, tenantId, await IfMatchAsync(client, tenantId), slug);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+    }
+
+    private static async Task<string> IfMatchAsync(HttpClient client, Guid tenantId) =>
+        $"\"{(await DetailAsync(client, tenantId)).GetProperty("version").GetInt64()}\"";
+
+    private static async Task<JsonElement> DetailAsync(HttpClient client, Guid tenantId) =>
+        await client.GetFromJsonAsync<JsonElement>(Url($"tenants/{tenantId}"), TestContext.Current.CancellationToken);
 
     private static async Task<HttpResponseMessage> StatusAsync(
         HttpClient client, Guid tenantId, string ifMatch, string status, string reason)

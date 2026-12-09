@@ -22,10 +22,11 @@ internal sealed partial class TenantDeletionWorker(
 
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
 
-    /// <summary>La espera después del intento n es <c>Leases[n - 1]</c>.</summary>
+    /// <summary>La espera después del intento n es <c>Leases[n - 1]</c>. El reclamo es a la vez el dueño del intento y no se
+    /// renueva, así que cada una es mayor que la peor corrida (muchos objetos en R2); el reintento del operador no la espera.</summary>
     internal static readonly IReadOnlyList<TimeSpan> Leases =
     [
-        TimeSpan.FromSeconds(10), TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5),
+        TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30),
     ];
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Tenant deletion tick failed.")]

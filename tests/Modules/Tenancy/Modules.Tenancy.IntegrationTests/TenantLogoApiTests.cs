@@ -530,9 +530,13 @@ public sealed class TenantLogoApiTests
 
     private static string SettingsUrl => $"/api/v1/tenants/{TenantId}/settings";
 
-    private static async Task<Guid> UploadTenantFileAsync(
+    private static Task<Guid> UploadTenantFileAsync(
         HttpClient client, TenantLogoApiFactory factory, string mimeType, int minimumSizeBytes,
-        string tenantId = TenantId)
+        string tenantId = TenantId) =>
+        UploadFileAsync(client, factory.ObjectStorage, mimeType, minimumSizeBytes, tenantId);
+
+    internal static async Task<Guid> UploadFileAsync(
+        HttpClient client, InMemoryObjectStorage storage, string mimeType, int minimumSizeBytes, string tenantId)
     {
         var content = await BuildSignedContentAsync(mimeType, minimumSizeBytes);
 
@@ -553,7 +557,7 @@ public sealed class TenantLogoApiTests
         var session = (await sessionResponse.Content.ReadFromJsonAsync<UploadSessionPayload>(
             TestContext.Current.CancellationToken))!;
 
-        factory.ObjectStorage.Upload(session.StorageKey, content);
+        storage.Upload(session.StorageKey, content);
 
         var completeResponse = await client.PostAsync(
             $"/api/v1/tenants/{tenantId}/files/{session.FileResourceId}/complete",
@@ -789,8 +793,19 @@ public sealed class TenantLogoApiTests
                 new StoredObject(content.LongLength, Convert.ToHexStringLower(SHA256.HashData(content))));
         }
 
+        /// <summary>Las claves guardadas hoy.</summary>
+        public ICollection<string> Keys => _objects.Keys;
+
+        /// <summary>Prendido, el bucket responde como un R2 caído al borrar.</summary>
+        public bool FailDeletes { get; set; }
+
         public Task DeleteAsync(string key, CancellationToken cancellationToken)
         {
+            if (FailDeletes)
+            {
+                throw new IOException("The bucket is unavailable.");
+            }
+
             _objects.TryRemove(key, out _);
             return Task.CompletedTask;
         }
@@ -845,8 +860,18 @@ public sealed class TenantLogoApiTests
             return Task.CompletedTask;
         }
 
+        /// <summary>Las copias públicas vivas.</summary>
+        public ICollection<string> Keys => _objects.Keys;
+
+        public bool FailDeletes { get; set; }
+
         public Task DeleteAsync(string publicKey, CancellationToken cancellationToken)
         {
+            if (FailDeletes)
+            {
+                throw new IOException("The bucket is unavailable.");
+            }
+
             _objects.TryRemove(publicKey, out _);
             DeletedKeys.Add(publicKey);
             return Task.CompletedTask;

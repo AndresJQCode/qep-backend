@@ -127,13 +127,12 @@ public sealed class TenantDeletionPersistenceTests
         Assert.Equal([deletion.Id], await queue.ListPendingAsync(Now, 10, cancellationToken));
         Assert.Equal(1, await queue.TryClaimAsync(deletion.Id, Now, cancellationToken));
 
-        // El primer lease es de 10 s.
-        Assert.Empty(await queue.ListPendingAsync(Now.AddSeconds(9), 10, cancellationToken));
-        Assert.Null(await queue.TryClaimAsync(deletion.Id, Now.AddSeconds(9), cancellationToken));
-        Assert.Equal(2, await queue.TryClaimAsync(deletion.Id, Now.AddSeconds(11), cancellationToken));
-        // El segundo, de un minuto.
-        Assert.Empty(await queue.ListPendingAsync(Now.AddSeconds(70), 10, cancellationToken));
-        Assert.Equal([deletion.Id], await queue.ListPendingAsync(Now.AddSeconds(72), 10, cancellationToken));
+        // El primer lease es de 10 min.
+        Assert.Empty(await queue.ListPendingAsync(Now.AddMinutes(9), 10, cancellationToken));
+        Assert.Equal(2, await queue.TryClaimAsync(deletion.Id, Now.AddMinutes(11), cancellationToken));
+        // El segundo, de 15.
+        Assert.Empty(await queue.ListPendingAsync(Now.AddMinutes(25), 10, cancellationToken));
+        Assert.Equal([deletion.Id], await queue.ListPendingAsync(Now.AddMinutes(27), 10, cancellationToken));
 
         await queue.MarkFailedAsync(deletion.Id, "TimeoutException: sin respuesta", cancellationToken);
 
@@ -144,6 +143,24 @@ public sealed class TenantDeletionPersistenceTests
         Assert.Equal(
             (TenantDeletionStatus.Failed, 2, "TimeoutException: sin respuesta"),
             (row.Status, row.Attempts, row.LastError));
+    }
+
+    // El lease no se renueva: tiene que ser más largo que la peor purga, o otra réplica la corre en paralelo.
+    [Fact]
+    public async Task AClaimedDeletionIsNotReclaimedWhileItsFirstLeaseRuns()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var deletion = Deletion(TenantId.New());
+        await AddAsync(provider, deletion);
+        await using var scope = provider.CreateAsyncScope();
+        var queue = scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.Equal(1, await queue.TryClaimAsync(deletion.Id, Now, cancellationToken));
+
+        Assert.Null(await queue.TryClaimAsync(deletion.Id, Now.AddMinutes(5), cancellationToken));
+        Assert.Equal(2, await queue.TryClaimAsync(deletion.Id, Now.AddMinutes(10).AddSeconds(1), cancellationToken));
     }
 
     private static TenantDeletion Deletion(TenantId tenantId) =>
