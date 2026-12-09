@@ -18,7 +18,6 @@ public sealed class RemoveQuotationItemHandler(
     IQuotationProductPricingLookup pricingLookup,
     IQuotationSettingsStore settingsStore,
     ITenantPriceRounding priceRounding,
-    ShippingResolver shippingResolver,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -78,9 +77,6 @@ public sealed class RemoveQuotationItemHandler(
         // mirar el total.
         await QuotationPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, quotation, now, cancellationToken);
-        // Después del recálculo, que baja la regla de redondeo vigente: toda línea y el envío al impuesto de hoy.
-        await CurrentTaxRefresh.RefreshAsync(
-            quotation, pricingLookup, shippingResolver, command.TenantId, now, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

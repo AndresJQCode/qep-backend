@@ -33,8 +33,8 @@ public sealed class BatchUpdateQuotationItemsHandlerTests
 
         Assert.Equal(3, quotation.Items.Count);
         Assert.Empty(catalog.SingleLookups);
-        // La lectura de las altas, la del recálculo y la del impuesto vigente: ninguna por línea.
-        Assert.Equal(3, catalog.ManyLookups.Count);
+        // La lectura de las altas y la del recálculo: ninguna por línea.
+        Assert.Equal(2, catalog.ManyLookups.Count);
         Assert.Equal([first, second, third], catalog.ManyLookups[0]);
     }
 
@@ -50,9 +50,7 @@ public sealed class BatchUpdateQuotationItemsHandlerTests
         await HandleAsync(quotation, catalog, [], [removedItem.Id.Value]);
 
         Assert.Empty(catalog.SingleLookups);
-        // La del recálculo y la del impuesto vigente, las dos con la línea que queda.
-        Assert.Equal(2, catalog.ManyLookups.Count);
-        Assert.All(catalog.ManyLookups, lookup => Assert.Equal([kept], lookup));
+        Assert.Equal([kept], Assert.Single(catalog.ManyLookups));
     }
 
     // Traer las variantes juntas no adelanta nada: un itemId que no está sigue rechazando antes que
@@ -102,8 +100,6 @@ public sealed class BatchUpdateQuotationItemsHandlerTests
             catalog,
             new FixedQuotationSettingsStore(),
             new FixedTenantPriceRounding(),
-            new ShippingResolver(
-                new StubCarrierRepository(), new StubQuotationTaxRateLookup(null), new FixedQuotationSettingsStore()),
             new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
             new StubMembershipDirectory(Advisor.Value),
             new StubTenantDirectory(),

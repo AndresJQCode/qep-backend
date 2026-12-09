@@ -96,7 +96,7 @@ internal static class QuotationItemEdits
             }
 
             // Antes de que UpdateItemQuantity la pise: el historial dice de cuánto a cuánto. La
-            // escala y el impuesto se vuelven a resolver, igual que en UpdateQuotationItemHandler.
+            // escala se vuelve a resolver y la tasa guardada se conserva, igual que en UpdateQuotationItemHandler.
             var previousQuantity = item.Quantity;
             var pricing = QuotationProductPricingResolver.Resolve(
                 products.GetValueOrDefault(line.VariantId), tenantId, line.VariantId, line.Quantity,
@@ -104,7 +104,7 @@ internal static class QuotationItemEdits
 
             quotation.UpdateItemQuantity(
                 item.Id, line.Quantity, pricing.Pricing.DiscountPercentage,
-                pricing.Pricing.TaxPercentage, updatedBy, occurredAt);
+                item.ProductTaxRate, updatedBy, occurredAt);
             edits.Add(new QuotationItemEdit(
                 QuotationItemEditKind.QuantityChanged, line.VariantId, pricing.Name, previousQuantity, line.Quantity));
         }
