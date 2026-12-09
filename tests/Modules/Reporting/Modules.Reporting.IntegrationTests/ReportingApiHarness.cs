@@ -1063,6 +1063,8 @@ internal static class ReportingApiHarness
         public Task<string> CreateDownloadUrlAsync(
             string storageKey, string downloadFileName, CancellationToken cancellationToken) =>
             Task.FromResult($"https://r2.example.com/{storageKey}?X-Amz-Signature=stub");
+
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     public sealed class InMemoryObjectStorage : IObjectStorage

@@ -17,10 +17,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
     [
         // Rebanada 2: ventas y catálogo.
         .. InSchema("coordinadora", "settings", "shipments"),
-        .. InSchema(
-            "quotations", "carrier_names", "carriers", "document_numbering_formats", "export_jobs", "order_number_counters",
-            "orders", "orders_export_layouts", "pdf_payment_account", "pdf_sections", "quotation_number_counters", "quotation_pdfs",
-            "quotations", "tenant_whatsapp_channels"),
         new("quotations", "orders", "buyer_tenant_id"),
         .. InSchema(
             "shopify", "city_correction_jobs", "city_corrections", "custom_line_mappings", "order_edits", "order_pushes", "orders",
@@ -110,19 +106,16 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         var row = await tenancy.Database.SqlQuery<CountRow>($"""
             SELECT
                 (SELECT count(*) FROM siigo.invoices WHERE tenant_id = {tenantId})::int AS "Invoices",
-                (SELECT count(*) FROM quotations.orders WHERE tenant_id = {tenantId})::int AS "Orders",
-                (SELECT count(*) FROM quotations.order_payment_proofs p
-                    JOIN quotations.orders o ON o.id = p.order_id WHERE o.tenant_id = {tenantId})::int AS "Payments",
                 (SELECT count(*) FROM payroll.periods WHERE tenant_id = {tenantId})::int AS "PayrollPeriods",
-                (SELECT count(*) FROM quotations.quotations WHERE tenant_id = {tenantId})::int AS "Quotations",
                 (SELECT count(*) FROM messaging.conversations WHERE tenant_id = {tenantId})::int AS "Conversations"
             """).ToListAsync(cancellationToken);
 
         var counts = row[0];
         // Files lo cuenta el purgador de Storage.
-        return new TenantDataCounts(
-            counts.Invoices, counts.Orders, counts.Payments, counts.PayrollPeriods, Customers: 0, Products: 0,
-            counts.Quotations, counts.Conversations, Files: 0);
+        return TenantDataCounts.Zero with
+        {
+            Invoices = counts.Invoices, PayrollPeriods = counts.PayrollPeriods, Conversations = counts.Conversations,
+        };
     }
 
     private static IEnumerable<TenantDataTable> InSchema(string schema, params string[] tables) =>
@@ -132,13 +125,7 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
     {
         public int Invoices { get; init; }
 
-        public int Orders { get; init; }
-
-        public int Payments { get; init; }
-
         public int PayrollPeriods { get; init; }
-
-        public int Quotations { get; init; }
 
         public int Conversations { get; init; }
     }

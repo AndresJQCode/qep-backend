@@ -945,6 +945,14 @@ internal sealed class RecordingPdfStorage(string downloadUrl) : IQuotationPdfSto
         RequestedFileName = downloadFileName;
         return Task.FromResult(downloadUrl);
     }
+
+    public List<string> DeletedKeys { get; } = [];
+
+    public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        DeletedKeys.Add(storageKey);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Compone lo minimo que el mapeo necesita: estas pruebas verifican cuando se
