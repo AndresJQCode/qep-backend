@@ -27,10 +27,13 @@ Criterios de aceptación:
 4. Las rutas de una línea (agregar, cambiar cantidad, quitar, lote), el cambio de cliente de una cotización y agregar líneas a
    un pedido no tocan la tasa de las demás líneas ni la del envío. Una línea **nueva** toma la tasa que su producto tiene hoy,
    como antes de `780e78f18`: el documento puede quedar con dos porcentajes, igual que en Shopify.
-5. La vista previa (cotización y edición de pedido) da lo mismo que el guardado, con las tasas guardadas.
-6. Guardar un pedido sin cambios vuelve a ser «nada cambió»: sin versión nueva ni escritura.
-7. `README.md`, `docs/integracion-cotizaciones-y-pedidos.md` y los comentarios del dominio dicen la regla nueva.
-8. Sin cambios de rutas, campos, códigos de error, permisos ni migración.
+5. Cambiar la cantidad de una línea **existente** (guardado de cotización, `PATCH` de una línea de cotización, guardado de
+   pedido mayorista o no, regalo) conserva la tasa guardada en esa línea (`TaxPercentage` y `ProductTaxPercentage`); el
+   precio y el descuento por escala se siguen recalculando como hoy.
+6. La vista previa (cotización y edición de pedido) da lo mismo que el guardado, con las tasas guardadas.
+7. Guardar un pedido sin cambios vuelve a ser «nada cambió»: sin versión nueva ni escritura.
+8. `README.md`, `docs/integracion-cotizaciones-y-pedidos.md` y los comentarios del dominio dicen la regla nueva.
+9. Sin cambios de rutas, campos, códigos de error, permisos ni migración.
 
 Prototipo: no aplica.
 
@@ -57,7 +60,7 @@ Necesidad: no aplica.
 | Guardar/preview de cotización: notas, partes, empresa, detal, piso, retenciones | las líneas existentes conservan la tasa (`ApplyChargesVat` usa la guardada) | todas releen | como antes |
 | Línea nueva (guardar, `AddQuotationItem`, lote, `AddOrderItems`, guardar pedido, regalo nuevo, servicio nuevo de proyecto) | toma la vigente | toma la vigente y además mueve las otras | toma la vigente; las otras no se tocan |
 | Quitar línea (guardar, `RemoveQuotationItem`, lote) | las demás conservan | todas releen | como antes |
-| **Cambio de cantidad** de una línea existente (guardar cotización `QuotationItemEdits.cs:98-107`, `UpdateQuotationItemHandler` `UpdateQuotationItem.cs:62-84`, guardar pedido no mayorista `OrderItemEdits.cs:124-131`) | **la línea tocada relee la tasa vigente** | todas releen | como antes: sólo la tocada relee (ver «Reportado») |
+| **Cambio de cantidad** de una línea existente (guardar cotización `QuotationItemEdits.cs:98-107`, `UpdateQuotationItemHandler` `UpdateQuotationItem.cs:62-84`, guardar pedido no mayorista `OrderItemEdits.cs:124-131`) | **la línea tocada relee la tasa vigente** | todas releen | **cambia: la línea conserva su tasa guardada**; escala y descuento se recalculan como hoy (ver «Cambio sobre el comportamiento anterior») |
 | Cambio de cantidad mayorista y de regalo existente (`OrderItemEdits.ApplyWholesaleChanges`, `OrderGiftEdits.cs:67`) | conserva la guardada | relee | como antes |
 | **Cambio de moneda** por empresa en otra moneda (`QuotationEditsApplication.cs:91-107`, `ResolveManyAsync`) | **reprecia todas las líneas, tasa incluida** | igual + refresco | como antes (ver «Reportado») |
 | Envío sin cambios de modo ni valor (`ShippingResolver.ResolveAsync`, paso 6) o `shipping` ausente | conserva `FreightTaxPercentage` | relee | como antes |
@@ -65,18 +68,35 @@ Necesidad: no aplica.
 | Cambio de cliente (`ChangeQuotationClientHandler`) | no toca tasas | todas releen | como antes |
 | Pedido de proyecto, no editable, conversión, PDF, exportación, integración | no toca | no toca | no toca |
 
-### Reportado, sin cambiar (decisión pendiente del owner)
+### Cambio sobre el comportamiento anterior a `780e78f18`: la cantidad no mueve la tasa
 
-Dos rutas ya reemplazaban la tasa guardada de una línea existente **antes** de `780e78f18`, y esta rama las deja como estaban:
+**Antes** de `780e78f18`, cambiar la cantidad de una línea existente (cotización y pedido no mayorista) releía precio por
+escala **y tasa** del catálogo para esa línea; el comentario de `UpdateQuotationItem.cs:62-64` lo decía a propósito («la tasa
+del producto pudo cambiar desde que se agregó la línea»). Esta rama **cambia** eso: el pedido del owner es literal, «no
+modifica los ivas nuevos de los pedidos así estén en borrador», y una línea ya guardada no toma el IVA nuevo por ninguna
+edición, tampoco por su cantidad. El precio sí se sigue recalculando (la escala depende de la cantidad); sólo la tasa queda.
 
-- **Cambiar la cantidad** de una línea existente (cotización y pedido no mayorista) relee precio por escala **y tasa** del
-  catálogo para esa línea. El comentario de `UpdateQuotationItem.cs:62-64` lo dice a propósito («la tasa del producto pudo
-  cambiar desde que se agregó la línea»). Con la regla «como Shopify», cambiar de 1 a 3 unidades movería esa línea a la tasa
-  nueva y dejaría las demás en la vieja.
-- **Cambiar a una empresa en otra moneda** reprecia todas las líneas en la moneda nueva, tasa incluida.
+Cómo, sin contrato, columna ni arquitectura nuevos: los tres llamadores de `UpdateItemQuantity` que hoy le pasan
+`pricing.Pricing.TaxPercentage` pasan la tasa del producto que la línea ya tiene, `item.ProductTaxRate`
+(`ProductTaxPercentage ?? TaxPercentage`, `QuotationItem.cs:139`, `OrderItem.cs:110`), igual que ya lo hacen
+`OrderItemEdits.ApplyWholesaleChanges` (`OrderItemEdits.cs:173`) y `OrderGiftEdits` (`OrderGiftEdits.cs:67`).
+`Quotation.UpdateItemQuantity` y `Order.UpdateItemQuantity` no cambian de firma y siguen aplicando la regla R1 (tasa
+efectiva 0 sin IVA o en moneda que no lo discrimina). El catálogo se sigue leyendo para esa línea (escala y validación de
+producto activo, como hoy).
 
-La prueba `ChangingTheQuantityOfOneLineKeepsTheOtherLineRate` afirma el comportamiento actual de la línea tocada con un
-comentario que remite a esta sección, para que un cambio futuro sea explícito.
+| Llamador | Hoy | Después |
+|---|---|---|
+| `QuotationItemEdits.ApplyAsync`, cambio de cantidad (`QuotationItemEdits.cs:101-107`) | `pricing.Pricing.TaxPercentage` | `item.ProductTaxRate` |
+| `UpdateQuotationItemHandler` (`UpdateQuotationItem.cs:78-84`) | `pricing.Pricing.TaxPercentage` | `item.ProductTaxRate` |
+| `OrderItemEdits.ApplyAsync`, cambio de cantidad no mayorista (`OrderItemEdits.cs:124-131`) | `pricing.Pricing.TaxPercentage` | `item.ProductTaxRate` |
+| Mayorista y regalo | ya conservan | sin cambio (lo amarra una prueba) |
+
+### Reportado, sin cambio (fuera del alcance, no frena)
+
+- **Cambiar a una empresa en otra moneda** reprecia todas las líneas en la moneda nueva, tasa incluida
+  (`QuotationEditsApplication.cs:91-107`). Es un repreciado completo del documento, no una edición de línea.
+- **Retenciones:** el texto «Withholds» del frontend dice que una retención toma el porcentaje nuevo al editar. Esa regla no
+  la puso `780e78f18` ni la toca esta rama.
 
 ### Por qué «no funcionó» en las pruebas del owner (una línea)
 
@@ -91,10 +111,11 @@ edición que no llamara al refresco.
 |---|---|---|
 | Llamadas a `CurrentTaxRefresh.RefreshAsync` | Application, Quotations | Se quitan de los nueve caminos de edición; en `SaveOrderEditsHandler` sale `taxesChanged` de «nada cambió». |
 | Dependencias que sólo servían al refresco | Application, Quotations | `ShippingResolver` sale de los constructores de `AddQuotationItemHandler`, `UpdateQuotationItemHandler`, `BatchUpdateQuotationItemsHandler`, `RemoveQuotationItemHandler` y `AddOrderItemsHandler`; `IQuotationProductPricingLookup` y `ShippingResolver` salen de `ChangeQuotationClientHandler`. `SaveOrderEditsHandler` y `PreviewOrderEditsHandler` ya tenían `ShippingResolver` antes: se queda. |
+| Cambio de cantidad de una línea existente | Application, Quotations | `QuotationItemEdits`, `UpdateQuotationItemHandler` y `OrderItemEdits` pasan `item.ProductTaxRate` a `UpdateItemQuantity` en vez de la tasa del catálogo (sección anterior). |
 | `CurrentTaxRefresh` | Application, Quotations | Se borra el archivo. |
 | `ShippingResolver.CurrentFreightTaxPercentageAsync` | Application, Quotations | Se borra; `FreightTaxPercentageAsync` vuelve a su cuerpo anterior (lee y lanza `{prefix}.freight_tax_rate_missing`). El comentario del paso 6 vuelve a decir que conserva la foto. |
 | `RefreshTaxPercentages`, `FreightCarriesVat` (cotización y pedido), `RefreshProductTax` (las dos líneas) | Domain, Quotations | Se borran: sin llamadores quedan como código muerto. |
-| Comentarios de `QuotationItem.TaxPercentage` y `Quotation.FreightTaxPercentage` | Domain, Quotations | Vuelven a decir «foto»; además nombran las dos rutas que releen la de una línea (cantidad y moneda). |
+| Comentarios de `QuotationItem.TaxPercentage` y `Quotation.FreightTaxPercentage` | Domain, Quotations | Vuelven a decir «foto»: ninguna edición de la línea la cambia; sólo el cambio de moneda la vuelve a leer. |
 | Documentación | `README.md`, `docs/integracion-cotizaciones-y-pedidos.md` | Regla nueva (§ 5). |
 
 Patrón: el mismo de antes de `780e78f18`, que sigue vigente en los handlers (la tasa se resuelve sólo donde se resuelve la
@@ -107,7 +128,10 @@ línea, con `QuotationProductPricingResolver`). No hay pieza nueva.
   `AssignProductTaxRateAsync` y no deja pruebas RED que defiendan la regla nueva.
 - **Dejar el refresco y apagarlo con una bandera o un `if`:** deja código muerto y una regla que nadie usa.
 - **Conservar `CurrentTaxRefresh` sin llamadas «por si vuelve»:** código muerto; el historial de Git lo guarda.
-- **Cambiar también las rutas de cantidad y moneda:** es decisión de producto que el owner no tomó; se reporta.
+- **Dejar el cambio de cantidad releyendo la tasa** (comportamiento anterior a `780e78f18`): contradice el pedido literal.
+- **Dejar de leer el catálogo al cambiar la cantidad:** perdería la escala y la validación de producto activo, que no son
+  parte del pedido.
+- **Tocar también el cambio de moneda:** es un repreciado completo, fuera del alcance; se reporta.
 
 ## 3. Código a imitar
 
@@ -160,28 +184,34 @@ Producción (todos con `git log 780e78f18..develop -- <ruta>` vacío):
 - Modificar `src/Modules/Quotations/Modules.Quotations.Domain/Quotation.cs` — borrar `FreightCarriesVat` y
   `RefreshTaxPercentages`; comentario de `FreightTaxPercentage`.
 - Modificar `.../Domain/Order.cs` — borrar `FreightCarriesVat` y `RefreshTaxPercentages`.
-- Modificar `.../Domain/QuotationItem.cs` — borrar `RefreshProductTax`; comentario de `TaxPercentage` (foto; relee al cambiar
-  cantidad o moneda).
+- Modificar `.../Application/QuotationItemEdits.cs` — en el cambio de cantidad, `UpdateItemQuantity(item.Id, line.Quantity,
+  pricing.Pricing.DiscountPercentage, item.ProductTaxRate, …)`; corregir el comentario «La escala y el impuesto se vuelven a
+  resolver» (sólo la escala).
+- Modificar `.../Application/UpdateQuotationItem.cs` — además de lo de arriba, pasar `item.ProductTaxRate` a
+  `UpdateItemQuantity` y corregir el comentario de las líneas 62-64 (la tasa guardada se conserva, spec 2026-12-08).
+- Modificar `.../Application/OrderItemEdits.cs` — en el cambio de cantidad no mayorista, pasar `item.ProductTaxRate`.
+- Modificar `.../Domain/QuotationItem.cs` — borrar `RefreshProductTax`; comentario de `TaxPercentage` (foto; ninguna edición
+  de la línea la cambia, sólo el cambio de moneda la vuelve a leer).
 - Modificar `.../Domain/OrderItem.cs` — borrar `RefreshProductTax`.
 
 Documentación:
 
 - Modificar `README.md` (§ envío, líneas ~2514-2519) — la tasa del envío y la de cada producto son la foto guardada en el
   documento; cambiar o reasignar una tasa no cambia cotizaciones ni pedidos guardados, tampoco al editarlos (como Shopify);
-  una línea nueva toma la vigente, y también la línea cuya cantidad cambia (no mayorista ni regalo), el cambio de moneda y un
-  envío con modo o valor nuevo.
+  una línea nueva toma la vigente; cambiar la cantidad de una línea existente recalcula su precio pero conserva su tasa;
+  el cambio de moneda reprecia todo (tasa incluida) y un envío con modo o valor nuevo toma la tasa vigente del envío.
 - Modificar `docs/integracion-cotizaciones-y-pedidos.md` (línea ~131) — `freightTaxPercentage: // foto de la tasa al fijar el
   envío; editar no la cambia. 0 fuera de COP`.
 
 Pruebas:
 
 - Crear `tests/Modules/Quotations/Modules.Quotations.IntegrationTests/KeepDocumentTaxOnEditApiTests.cs` y borrar
-  `CurrentTaxOnEditApiTests.cs` — los criterios 1, 2, 3 y 5 de punta a punta (renombre con aserciones invertidas; sus
+  `CurrentTaxOnEditApiTests.cs` — los criterios 1, 2, 3, 5 y 6 de punta a punta (renombre con aserciones invertidas; sus
   helpers privados se mueven con él).
 - Crear `tests/Modules/Quotations/Modules.Quotations.UnitTests/KeepTaxOnQuotationRoutesTests.cs` y borrar
-  `CurrentTaxOnQuotationRoutesTests.cs` — criterio 4 en cotizaciones.
+  `CurrentTaxOnQuotationRoutesTests.cs` — criterios 4 y 5 en cotizaciones.
 - Crear `tests/Modules/Quotations/Modules.Quotations.UnitTests/KeepTaxOnOrderRoutesTests.cs` y borrar
-  `CurrentTaxOnOrderRoutesTests.cs` — criterios 2, 4 y 6 en pedidos.
+  `CurrentTaxOnOrderRoutesTests.cs` — criterios 2, 4, 5 y 7 en pedidos.
 - Borrar `tests/Modules/Quotations/Modules.Quotations.UnitTests/TaxPercentagesRefreshTests.cs` y `CurrentTaxRefreshTests.cs` —
   prueban código que se borra.
 - Modificar `tests/Modules/Quotations/Modules.Quotations.UnitTests/ShippingResolverTests.cs` — borrar
@@ -205,27 +235,31 @@ Cifras de referencia (de la spec `2026-12-08-current-tax-on-edit`): línea de 12
 1. **RED** `KeepTaxOnQuotationRoutesTests` (copia de `CurrentTaxOnQuotationRoutesTests` con los constructores de hoy; catálogo
    al 20 %, cotización con V1 y V2 al 19 %). Helper `AssertLineAt(quotation, variant, int rate)` que compara
    `(TaxPercentage, ProductTaxRate)`:
-   - `ChangingTheQuantityOfOneLineKeepsTheOtherLineRate` (`UpdateQuotationItemHandler`, V1 a 3): V2 en (19, 19). V1 en
-     (20, 20), con el comentario «comportamiento anterior a 780e78f18; decisión pendiente del owner (spec § 2, Reportado)».
+   - `ChangingTheQuantityOfALineKeepsItsRateAndTheOthers` (`UpdateQuotationItemHandler`, V1 a 3; criterio 5): V1 y V2 en
+     (19, 19); `V1.Quantity` 3.
    - `AddingALineKeepsTheExistingOnes` (`AddQuotationItemHandler`, V3): V1 y V2 en 19; V3 en 20.
    - `RemovingALineKeepsTheRest` (`RemoveQuotationItemHandler`, quita V1): V2 en 19.
    - `ABatchKeepsTheExistingLines` (`BatchUpdateQuotationItemsHandler`, alta V3): V1 y V2 en 19; V3 en 20.
    - `ChangingTheClientKeepsEveryLineAndTheFreight` (`ChangeQuotationClientHandler`, envío `Charged` 12.000 al 19 %, tasa del
      envío del tenant 20): líneas en 19 y `(FreightTaxPercentage, FreightTaxAmount)` = (19, 1.915,97m).
-   RED: compila y falla por aserción en las cuatro últimas y en la de V2 de la primera (hoy quedan en 20). Borrar
-   `CurrentTaxOnQuotationRoutesTests.cs`.
+   RED: compila y falla por aserción en las cinco (hoy quedan en 20). Borrar `CurrentTaxOnQuotationRoutesTests.cs`.
 2. **RED** `KeepDocumentTaxOnEditApiTests` (integración, parte de cotización; renombre de `CurrentTaxOnEditApiTests`):
    - `EditingOnlyTheNotesOfAQuotationKeepsEveryLineAndTheFreightRate` (criterio 1): tras `RaiseRatesTo20Async`, `PUT` con sólo
      `notes` distinto → 200; cada ítem `(TaxPercentage, TaxAmount)` = (19, 19.159,66m); `FreightTaxAmount` 1.915,97m; `Total`
      252.000m.
-   - `ThePreviewOfAQuotationEditKeepsTheStoredRates` (criterio 5): ítems del preview en 19; preview y guardado iguales en
+   - `ChangingTheQuantityOnSaveKeepsTheLineRate` (criterio 5, ruta `QuotationItemEdits`): tras `RaiseRatesTo20Async`, `PUT`
+     con el primer producto en cantidad 2 → 200; ese ítem con `Quantity` 2 y `TaxPercentage` 19; el otro en 19.
+   - `ThePreviewOfAQuotationEditKeepsTheStoredRates` (criterio 6): ítems del preview en 19; preview y guardado iguales en
      `Subtotal`, `TaxAmount`, `FreightTaxAmount`, `RetentionAmount`, `NetTotal`, `Total` y `TaxPercentage` por ítem.
    - `AProductReassignedToAnotherRateKeepsItsStoredRateOnEdit` (criterio 3): `CreateTaxRateAsync("IVA 5", 5)` +
      `AssignProductTaxRateAsync(FirstProductId, …)`; guardado de sólo notas → ese ítem en (19, 19.159,66m).
    - `AQuotationSavesWithItsStoredRatesWithoutAnActiveFreightRate` (antes `AnUnchangedFreightSavesWithoutAnActiveFreightRate`):
      tasa a 20 y `ClearFreightTaxRateAsync`; guardado de sólo notas → 200, ítems en 19, `FreightTaxAmount` 1.915,97m.
-   RED: las tres primeras fallan por aserción (hoy 20); la cuarta falla en la aserción de los ítems.
-3. **GREEN** (cotizaciones): quitar la llamada en `QuotationEditsApplication.ApplyAsync`; quitar parámetro y llamada en
+   RED: las cuatro primeras fallan por aserción (hoy 20); la quinta falla en la aserción de los ítems.
+3. **GREEN** (cotizaciones): pasar `item.ProductTaxRate` a `UpdateItemQuantity` en `QuotationItemEdits.ApplyAsync` y en
+   `UpdateQuotationItemHandler.HandleAsync` (firma de `Quotation.UpdateItemQuantity` sin cambio:
+   `(QuotationItemId itemId, decimal quantity, decimal discountPercentage, int taxPercentage, MemberId updatedBy,
+   DateTimeOffset occurredAt)`), y corregir sus comentarios; quitar la llamada en `QuotationEditsApplication.ApplyAsync`; quitar parámetro y llamada en
    `AddQuotationItemHandler`, `UpdateQuotationItemHandler`, `BatchUpdateQuotationItemsHandler`, `RemoveQuotationItemHandler`;
    quitar `IQuotationProductPricingLookup`, `ShippingResolver` y la llamada en `ChangeQuotationClientHandler`. Las firmas
    vuelven a las de `780e78f18^1`, por ejemplo:
@@ -242,7 +276,12 @@ Cifras de referencia (de la spec `2026-12-08-current-tax-on-edit`): línea de 12
 
 4. **RED** `KeepTaxOnOrderRoutesTests` (copia de `CurrentTaxOnOrderRoutesTests`, catálogo al 20 %, líneas al 19 %):
    - `SavingOnlyTheNotesKeepsPaidLinesAndGifts`: línea pagada V1 y regalo V2 → las dos en 19.
-   - `ASaveWithNoChangesIsNotPersisted` (criterio 6, invierte `ASaveWhoseOnlyEffectIsTheCurrentRateIsPersisted`): cuerpo igual
+   - `ChangingTheQuantityOfAnOrderLineKeepsItsRate` (criterio 5, ruta `OrderItemEdits` no mayorista): `Manual(Line(V1, 1m,
+     20_000m, 19))`, guardado con `OrderItemAddition(V1, 3m)` → `(Quantity, TaxPercentage, ProductTaxRate)` = (3m, 19, 19).
+   - `ChangingTheQuantityOfAWholesaleLineKeepsItsRate` (criterio 5): `Wholesale(Line(V1, 2m, 11_900m, 19))` a 4 →
+     `(Quantity, UnitPrice, TaxPercentage)` = (4m, 11.900m, 19). Hoy ya conserva en la rama mayorista, pero el refresco lo
+     pisa: falla por aserción.
+   - `ASaveWithNoChangesIsNotPersisted` (criterio 7, invierte `ASaveWhoseOnlyEffectIsTheCurrentRateIsPersisted`): cuerpo igual
      al pedido → `unitOfWork.Saves` 0, `order.Version` igual, la línea en 19.
    - `AWholesaleOrderKeepsItsStoredRate`: `Wholesale(Line(V1, 2m, 11_900m, 19))` con la misma cantidad →
      `(Quantity, UnitPrice, TaxPercentage)` = (2m, 11.900m, 19).
@@ -251,10 +290,11 @@ Cifras de referencia (de la spec `2026-12-08-current-tax-on-edit`): línea de 12
 5. **RED** `KeepDocumentTaxOnEditApiTests` (parte de pedido):
    - `EditingOnlyTheNotesOfAnEditableOrderKeepsEveryLineAndTheFreightRate` (criterio 2): ítems (19, 19.159,66m),
      `FreightTaxAmount` 1.915,97m, `Total` 252.000m.
-   - `ThePreviewOfAnOrderEditKeepsTheStoredRates` (criterio 5): ítems del preview en 19 y totales iguales al guardado.
+   - `ThePreviewOfAnOrderEditKeepsTheStoredRates` (criterio 6): ítems del preview en 19 y totales iguales al guardado.
    - `APreparedOrderKeepsItsRate`: se conserva tal cual (ya pasa; protege el criterio 2).
    RED: las dos primeras fallan por aserción. Borrar `CurrentTaxOnEditApiTests.cs`.
-6. **GREEN** (pedidos): quitar la llamada y `taxesChanged` en `SaveOrderEditsHandler` (la condición vuelve a terminar en
+6. **GREEN** (pedidos): pasar `item.ProductTaxRate` a `Order.UpdateItemQuantity` en el cambio de cantidad no mayorista de
+   `OrderItemEdits.ApplyAsync` (firma sin cambio); quitar la llamada y `taxesChanged` en `SaveOrderEditsHandler` (la condición vuelve a terminar en
    `&& !taxUnitsChanged)`); quitar la llamada en `PreviewOrderEditsHandler`; quitar parámetro y llamada en
    `AddOrderItemsHandler`. Ajustar constructores en `KeepTaxOnOrderRoutesTests` y `OrderStockEventsTests`. Pasan los pasos 4 y
    5 (filtrado).
@@ -273,18 +313,21 @@ Cifras de referencia (de la spec `2026-12-08-current-tax-on-edit`): línea de 12
    siguen verdes sin tocar su cuerpo.
 8. **Comentarios y documentación** (sin prueba): paso 6 de `ShippingResolver.ResolveAsync` y comentario de
    `SavingWithUnchangedFreightDoesNotRereadTheTaxRate` como en `780e78f18^1`; `Quotation.FreightTaxPercentage` y
-   `QuotationItem.TaxPercentage` (foto; nombra las rutas de cantidad y moneda); `README.md` y
+   `QuotationItem.TaxPercentage` (foto; sólo el cambio de moneda la relee); `README.md` y
    `docs/integracion-cotizaciones-y-pedidos.md` según § 5. Comprobar con `git grep -n "CurrentTaxRefresh\|RefreshTaxPercentages\|siguen a la vigente"`
    que no queda referencia fuera de `docs/superpowers/specs/` y `docs/estado/`.
 
-Cobertura: criterio 1 → paso 2; 2 → pasos 4 y 5; 3 → paso 2; 4 → pasos 1 y 4; 5 → pasos 2 y 5; 6 → paso 4; 7 → paso 8;
-8 → todo el diff (sin migración ni cambio de contrato; `ArchitectureTests` sin tocar).
+Cobertura: criterio 1 → paso 2; 2 → pasos 4 y 5; 3 → paso 2; 4 → pasos 1 y 4; 5 → pasos 1, 2 y 4; 6 → pasos 2 y 5;
+7 → paso 4; 8 → paso 8; 9 → todo el diff (sin migración ni cambio de contrato ni de firma de dominio; `ArchitectureTests`
+sin tocar).
 
 ## 7. Atajos prohibidos
 
 - `git revert -m 1 780e78f18` entero, o revertir `docs/estado.md`, `docs/estado/` o la spec vieja.
 - Dejar `CurrentTaxRefresh` o `RefreshTaxPercentages` sin llamadores, o apagarlos con una bandera o un `if`.
-- Cambiar por cuenta propia las rutas de cantidad o de moneda (§ 2, Reportado).
+- Tocar el cambio de moneda o las retenciones (§ 2, Reportado).
+- Conservar la tasa al cambiar la cantidad dejando de leer el catálogo o cambiando la firma de `UpdateItemQuantity`: se lee
+  como hoy (escala, producto activo) y sólo cambia el argumento de la tasa.
 - Conservar pruebas que afirman el refresco cambiándoles sólo el nombre, o borrar las de integración sin reemplazo: los
   criterios 1, 2, 3 y 5 se prueban contra el adaptador real del catálogo.
 - Esperados calculados con la fórmula del código: los esperados son los literales del § 6.
@@ -295,7 +338,8 @@ Cobertura: criterio 1 → paso 2; 2 → pasos 4 y 5; 3 → paso 2; 4 → pasos 1
 ## 8. Lo que queda al criterio del implementador
 
 - Si restaura cada archivo de `src/` con `git checkout 780e78f18^1 -- <ruta>` (sólo los que `git log 780e78f18..HEAD -- <ruta>`
-  deja vacío) o lo edita a mano; el resultado debe ser idéntico a `780e78f18^1` salvo los comentarios del dominio del paso 8.
+  deja vacío) o lo edita a mano; el resultado debe ser idéntico a `780e78f18^1` salvo el argumento de la tasa en los tres
+  llamadores de `UpdateItemQuantity` (pasos 3 y 6) y los comentarios de los pasos 3 y 8.
 - Nombres de los helpers privados de las pruebas y si las clases de prueba nuevas nacen con `git mv` del archivo viejo.
 - El texto exacto de los comentarios y de los dos documentos corregidos.
 - Si `ASaveWithNoChangesIsNotPersisted` también afirma `order.Version` o sólo `Saves`.
