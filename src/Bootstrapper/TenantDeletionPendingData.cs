@@ -12,8 +12,9 @@ namespace Bootstrapper;
 /// eliminación respondiendo 500 (<c>42703</c>). Lo amarra <c>TenantDeletionPendingDataTests</c>.
 ///
 /// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
-/// purgador. Lo que queda de conteo es <c>PayrollPeriods</c> (rebanada 4) y <c>Conversations</c> (rebanada 3), y los demás campos van
-/// en cero: si siguiera contando lo cubierto, la vista previa lo sumaría dos veces. También queda una condición parcial: una
+/// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salió Messaging, y con él el conteo de <c>Conversations</c>. Lo que queda
+/// de conteo es <c>PayrollPeriods</c> (rebanada 4), y los demás campos van en cero: si siguiera contando lo cubierto, la vista previa lo
+/// sumaría dos veces. También queda una condición parcial: una
 /// conexión de Integrations que no sea de Siigo ni de Coordinadora sigue bloqueando.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
@@ -27,11 +28,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         .. InSchema(
             "automations", "chatbot_connections", "chatbot_templates", "chatbot_versions", "chatbots", "conversation_runs",
             "http_calls", "run_units", "simulations"),
-        .. InSchema(
-            "messaging", "automation_inbox", "bot_delegations", "business_hours_schedules", "campaign_recipients", "campaigns",
-            "connection_bots", "connection_business_hours", "connection_send_budgets", "conversations", "history_syncs",
-            "message_template_retired_header_images", "message_templates", "messages", "quick_replies", "quick_reply_orders",
-            "resolution_reasons", "scheduled_messages", "team_members", "teams", "template_mirror_syncs"),
 
         // Rebanada 4: nómina, RRHH, préstamos, contratos de servicio (esquema billing) y bodega.
         .. InSchema(
@@ -107,27 +103,14 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
 
     public async Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken)
     {
-        var row = await tenancy.Database.SqlQuery<CountRow>($"""
-            SELECT
-                (SELECT count(*) FROM payroll.periods WHERE tenant_id = {tenantId})::int AS "PayrollPeriods",
-                (SELECT count(*) FROM messaging.conversations WHERE tenant_id = {tenantId})::int AS "Conversations"
-            """).ToListAsync(cancellationToken);
+        var payrollPeriods = await tenancy.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM payroll.periods WHERE tenant_id = {tenantId}
+            """).SingleAsync(cancellationToken);
 
-        var counts = row[0];
-        // Files lo cuenta el purgador de Storage.
-        return TenantDataCounts.Zero with
-        {
-            PayrollPeriods = counts.PayrollPeriods, Conversations = counts.Conversations,
-        };
+        // Files lo cuenta el purgador de Storage, y Conversations el de Messaging.
+        return TenantDataCounts.Zero with { PayrollPeriods = payrollPeriods };
     }
 
     private static IEnumerable<TenantDataTable> InSchema(string schema, params string[] tables) =>
         tables.Select(table => new TenantDataTable(schema, table));
-
-    private sealed class CountRow
-    {
-        public int PayrollPeriods { get; init; }
-
-        public int Conversations { get; init; }
-    }
 }
