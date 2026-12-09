@@ -41,11 +41,7 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
             "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
 
-        // Sin rebanada asignada en la necesidad: agenda, soporte y ciudades sin resolver.
-        .. InSchema("geography", "unresolved_city_occurrences", "unresolved_foreign_city_occurrences"),
-        .. InSchema(
-            "scheduling", "appointments", "availability_blocks", "closures", "locations", "resources", "services", "sessions",
-            "settings"),
+        // Sin rebanada asignada en la necesidad: soporte.
         .. InSchema(
             "support", "consents", "form_versions", "legal_acceptances", "legal_document_versions", "legal_text_versions",
             "tenant_settings", "ticket_access", "ticket_attachments", "ticket_events", "ticket_messages", "ticket_notes",
