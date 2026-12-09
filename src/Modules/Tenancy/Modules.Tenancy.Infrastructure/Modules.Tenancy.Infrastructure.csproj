@@ -3,6 +3,8 @@
   <ItemGroup>
     <!-- Las pruebas corren una pasada de TenantDeletionWorker a mano (DrainAsync). -->
     <InternalsVisibleTo Include="Modules.Tenancy.IntegrationTests" />
+    <!-- Spec 2026-12-09: la prueba de las dos empresas vinculadas también corre una pasada del worker. -->
+    <InternalsVisibleTo Include="Modules.Purchases.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
