@@ -52,13 +52,15 @@ public sealed class ChangeTenantModulesHandler(
     IClock clock,
     IValidator<ChangeTenantModulesCommand> validator,
     ITenantAccessVersion tenantAccessVersion,
-    IEnumerable<ITenantModulesActivated> activations)
+    IEnumerable<ITenantModulesActivated> activations,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeTenantModulesCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(ChangeTenantModulesCommand command, CancellationToken cancellationToken)
     {
         OperatorAuthorization.EnsureAuthorized(executionContext, command.TenantId, OperatorPermissions.ModulesManage, operatorTenant);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         // §3 (D3): sin If-Match; el candado serializa las operaciones sobre el mismo tenant y se toma
         // antes de leer nada, el tenant incluido.

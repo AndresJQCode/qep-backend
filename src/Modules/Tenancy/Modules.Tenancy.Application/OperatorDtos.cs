@@ -13,9 +13,11 @@ public sealed record OperatorTenantPageDto(
 /// <param name="TotalModules"><c>TenantModuleKeys.All.Count</c>: la pantalla no conoce la lista del backend
 /// para dibujar «n de N».</param>
 /// <param name="IsOperator">Marca al operador sin que la SPA conozca la configuración.</param>
+/// <param name="Deletion">La eliminación abierta (spec 2026-12-08) o null: la lista pinta «Eliminando…» sin pedir el detalle de
+/// cada fila. Al final, para no mover el orden posicional del resto.</param>
 public sealed record OperatorTenantListItemDto(
     Guid TenantId, string Slug, string DisplayName, string Status, DateTimeOffset CreatedAt,
-    int ActiveModules, int TotalModules, bool IsOperator);
+    int ActiveModules, int TotalModules, bool IsOperator, OperatorTenantDeletionDto? Deletion);
 
 public sealed record OperatorTenantSummaryDto(int Total, int WithoutModules, int Inactive);
 

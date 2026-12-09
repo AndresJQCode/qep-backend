@@ -40,7 +40,8 @@ public sealed class ChangeTenantProviderHandler(
     IOperatorTenant operatorTenant,
     IOperatorTenantReader reader,
     IClock clock,
-    IValidator<ChangeTenantProviderCommand> validator)
+    IValidator<ChangeTenantProviderCommand> validator,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(ChangeTenantProviderCommand command, CancellationToken cancellationToken)
@@ -49,6 +50,7 @@ public sealed class ChangeTenantProviderHandler(
         // permiso nuevo obligaría a tocar roles y la máscara sin ganar nada.
         OperatorAuthorization.EnsureAuthorized(executionContext, command.TenantId, OperatorPermissions.ModulesManage, operatorTenant);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         // Mismo candado que los módulos y el estado: serializa toda operación de la consola sobre el tenant y
         // se toma antes de leer nada, el tenant incluido.

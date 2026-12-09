@@ -32,7 +32,8 @@ public sealed class ChangeModuleMenuVisibilityHandler(
     IOperatorTenant operatorTenant,
     IOperatorTenantReader reader,
     IClock clock,
-    IValidator<ChangeModuleMenuVisibilityCommand> validator)
+    IValidator<ChangeModuleMenuVisibilityCommand> validator,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeModuleMenuVisibilityCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(
@@ -53,6 +54,7 @@ public sealed class ChangeModuleMenuVisibilityHandler(
         }
 
         var hidden = command.Hidden!.Value;
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {

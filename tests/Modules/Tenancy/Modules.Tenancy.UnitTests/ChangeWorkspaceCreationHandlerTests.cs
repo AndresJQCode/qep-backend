@@ -30,7 +30,10 @@ public sealed class ChangeWorkspaceCreationHandlerTests
 
         public ChangeWorkspaceCreationHandler Handler(IExecutionContext? context = null) =>
             new(Creation, Changes, new StepsUnitOfWork(Steps), Audit, context ?? Context,
-                new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now), new ChangeWorkspaceCreationValidator());
+                new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now), new ChangeWorkspaceCreationValidator(),
+                Deletions);
+
+        public InMemoryTenantDeletions Deletions { get; } = new();
 
         public Task<OperatorTenantDetailDto> SendAsync(
             string? status, string? reason, string? note = null, TenantId? target = null, IExecutionContext? context = null) =>
@@ -45,6 +48,19 @@ public sealed class ChangeWorkspaceCreationHandlerTests
             Assert.Empty(Audit.Entries);
             Assert.DoesNotContain("commit", Steps);
         }
+    }
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.
+    [Fact]
+    public async Task ATenantBeingDeletedCannotChangeItsWorkspaceCreation()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(Target);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("active", "contract"));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        fixture.AssertNothingWritten();
     }
 
     [Theory]

@@ -111,6 +111,12 @@ public static class OperatorEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
+        group.MapPost("/tenants/{targetTenantId:guid}/deletion/retry", RetryDeletionAsync)
+            .RequireAuthorization(OperatorPermissions.TenantsDelete)
+            .Produces<OperatorTenantDetailDto>(StatusCodes.Status202Accepted)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapGet("/tenants/{targetTenantId:guid}/history", ListHistoryAsync)
             .RequireAuthorization(OperatorPermissions.TenantsRead)
             .Produces<OperatorHistoryPageDto>()
@@ -303,6 +309,17 @@ public static class OperatorEndpoints
                 new TenantId(tenantId), new TenantId(targetTenantId), request.ConfirmationSlug, request.Note, expectedVersion),
             cancellationToken);
         // 202: el borrado corre en segundo plano; el cuerpo ya trae deletion en Running.
+        return Results.Accepted(value: result);
+    }
+
+    private static async Task<IResult> RetryDeletionAsync(
+        Guid tenantId,
+        Guid targetTenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var result = await dispatcher.SendAsync(
+            new RetryTenantDeletionCommand(new TenantId(tenantId), new TenantId(targetTenantId)), cancellationToken);
         return Results.Accepted(value: result);
     }
 

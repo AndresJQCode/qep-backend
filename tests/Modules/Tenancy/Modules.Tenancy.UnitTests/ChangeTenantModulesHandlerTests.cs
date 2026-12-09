@@ -35,7 +35,9 @@ public sealed class ChangeTenantModulesHandlerTests
         public ChangeTenantModulesHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Modules, Changes, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
-                new ChangeTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation]);
+                new ChangeTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation], Deletions);
+
+        public InMemoryTenantDeletions Deletions { get; } = new();
 
         public Task<OperatorTenantDetailDto> SendAsync(string reason, string? note, params (string? Key, string? Status)[] changes) =>
             Handler().HandleAsync(Command(Target.Id, reason, note, changes), TestContext.Current.CancellationToken);
@@ -55,6 +57,22 @@ public sealed class ChangeTenantModulesHandlerTests
             fixture.Handler(new OperatorContext(Operator, OperatorPermissions.TenantsRead))
                 .HandleAsync(Command(TenantId.New(), "contract", null, ("pos", "active")), TestContext.Current.CancellationToken));
         Assert.Empty(fixture.Steps);
+    }
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.
+    [Fact]
+    public async Task ATenantBeingDeletedCannotChangeItsModules()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(fixture.Target.Id);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("contract", null, ("pos", "active")));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        Assert.Empty(fixture.Modules.Added);
+        Assert.Empty(fixture.Changes.Added);
+        Assert.Empty(fixture.Audit.Entries);
+        Assert.DoesNotContain("save", fixture.Steps);
     }
 
     // Spec 2026-11-13, D-5: la caché de permisos del tenant destino se invalida antes del commit y otra vez después.

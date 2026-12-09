@@ -31,7 +31,9 @@ public sealed class ChangeTenantProviderHandlerTests
         public ChangeTenantProviderHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Providers, Changes, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
-                new ChangeTenantProviderValidator());
+                new ChangeTenantProviderValidator(), Deletions);
+
+        public InMemoryTenantDeletions Deletions { get; } = new();
 
         public Task<OperatorTenantDetailDto> SendAsync(string? provider, string? status, string? reason, string? note = null) =>
             Handler().HandleAsync(new ChangeTenantProviderCommand(Operator, Target.Id, provider, status, reason, note),
@@ -40,6 +42,22 @@ public sealed class ChangeTenantProviderHandlerTests
 
     private static TenantProvider ActiveZenvia(Fixture fixture) =>
         TenantProvider.Create(fixture.Target.Id, TenantProviderKeys.Zenvia, Now.AddDays(-10));
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.
+    [Fact]
+    public async Task ATenantBeingDeletedCannotChangeItsProviders()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(fixture.Target.Id);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("zenvia", "active", "contract"));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        Assert.Empty(fixture.Providers.Added);
+        Assert.Empty(fixture.Changes.Added);
+        Assert.Empty(fixture.Audit.Entries);
+        Assert.DoesNotContain("save", fixture.Steps);
+    }
 
     [Fact]
     public async Task EnablingWithoutARowCreatesItAndLogsTheChange()

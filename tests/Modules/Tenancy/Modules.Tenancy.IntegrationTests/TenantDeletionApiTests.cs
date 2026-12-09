@@ -81,6 +81,30 @@ public sealed class TenantDeletionApiTests
     }
 
     [Fact]
+    public async Task WhileDeletingTheTenantIsLockedAndAFailedDeletionCanBeRetried()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        var slug = await SuspendAsync(client, tenantId);
+        Assert.Equal(HttpStatusCode.Accepted, (await DeleteAsync(client, tenantId, "\"2\"", slug)).StatusCode);
+
+        await AssertProblemAsync(await StatusAsync(client, tenantId, "\"3\"", "active", "correction"),
+            HttpStatusCode.UnprocessableEntity, "tenancy.tenant.deletion_in_progress");
+        await FailAsync(factory, tenantId);
+        var list = await client.GetFromJsonAsync<JsonElement>(Url($"tenants?search={slug}"), TestContext.Current.CancellationToken);
+        Assert.Equal("Failed", list.GetProperty("items")[0].GetProperty("deletion").GetProperty("state").GetString());
+
+        var retried = await client.PostAsync(Url($"tenants/{tenantId}/deletion/retry"), null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, retried.StatusCode);
+        var detail = await retried.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("Running", detail.GetProperty("deletion").GetProperty("state").GetString());
+        Assert.Equal(1, await AuditCountAsync(factory, tenantId, "tenancy.tenant.deletion_retried"));
+    }
+
+    [Fact]
     public async Task ManagingTenantsIsNotEnoughToDeleteOne()
     {
         await using var database = await StartDatabaseAsync();
@@ -103,15 +127,30 @@ public sealed class TenantDeletionApiTests
     /// <summary>Inactiva la empresa recién registrada (versión 1 → 2) y devuelve su slug.</summary>
     private static async Task<string> SuspendAsync(HttpClient client, Guid tenantId)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Post, Url($"tenants/{tenantId}/status"))
-        {
-            Content = JsonContent.Create(new { status = "inactive", reason = "cancellation", note = (string?)null }),
-        };
-        request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
-        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        var response = await StatusAsync(client, tenantId, "\"1\"", "inactive", "cancellation");
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var detail = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         return detail.GetProperty("slug").GetString()!;
+    }
+
+    private static async Task<HttpResponseMessage> StatusAsync(
+        HttpClient client, Guid tenantId, string ifMatch, string status, string reason)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url($"tenants/{tenantId}/status"))
+        {
+            Content = JsonContent.Create(new { status, reason, note = (string?)null }),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        return await client.SendAsync(request, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>El <c>Failed</c> lo pone el proceso en segundo plano al agotar los intentos; aquí se deja a mano.</summary>
+    private static async Task FailAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+            $"UPDATE tenancy.tenant_deletions SET status = 'Failed', attempts = 3 WHERE tenant_id = {tenantId}",
+            TestContext.Current.CancellationToken);
     }
 
     private static async Task<HttpResponseMessage> DeleteAsync(HttpClient client, Guid tenantId, string? ifMatch, string slug)

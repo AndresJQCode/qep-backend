@@ -38,7 +38,8 @@ public sealed class ChangeTenantStatusHandler(
     IOperatorTenantReader reader,
     IClock clock,
     IValidator<ChangeTenantStatusCommand> validator,
-    ITenantAccessVersion tenantAccessVersion)
+    ITenantAccessVersion tenantAccessVersion,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(ChangeTenantStatusCommand command, CancellationToken cancellationToken)
@@ -56,6 +57,7 @@ public sealed class ChangeTenantStatusHandler(
                 "The operator tenant cannot be suspended.");
         }
 
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
         var tenant = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
             ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
         if (tenant.Version != command.ExpectedVersion)

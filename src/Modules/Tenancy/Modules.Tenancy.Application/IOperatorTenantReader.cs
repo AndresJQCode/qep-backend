@@ -39,8 +39,10 @@ public sealed record OperatorTenantListing(
     IReadOnlyList<OperatorTenantRow> Rows, int Total, int AllTenants, int WithoutModules, int Inactive);
 
 /// <param name="ActiveModules">Filas con estado activo (contratados), no efectivos.</param>
+/// <param name="Deletion">La eliminación abierta, o null.</param>
 public sealed record OperatorTenantRow(
-    Guid TenantId, string Slug, string DisplayName, TenantStatus Status, DateTimeOffset CreatedAt, int ActiveModules);
+    Guid TenantId, string Slug, string DisplayName, TenantStatus Status, DateTimeOffset CreatedAt, int ActiveModules,
+    TenantDeletionState? Deletion = null);
 
 /// <param name="Modules">Sólo los que tienen fila.</param>
 /// <param name="LastModuleReasons">El motivo del último cambio de cada módulo en el historial.</param>

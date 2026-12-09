@@ -54,13 +54,15 @@ public sealed class CopyTenantModulesHandler(
     IClock clock,
     IValidator<CopyTenantModulesCommand> validator,
     ITenantAccessVersion tenantAccessVersion,
-    IEnumerable<ITenantModulesActivated> activations)
+    IEnumerable<ITenantModulesActivated> activations,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<CopyTenantModulesCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(CopyTenantModulesCommand command, CancellationToken cancellationToken)
     {
         OperatorAuthorization.EnsureAuthorized(executionContext, command.TenantId, OperatorPermissions.ModulesManage, operatorTenant);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         IReadOnlyList<PlannedModuleChange> plan;
         // Candado sólo del destino, antes de leer nada. El origen se lee sin candado: tomar los dos podría bloquearse

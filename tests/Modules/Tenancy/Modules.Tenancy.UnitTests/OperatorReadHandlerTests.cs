@@ -133,6 +133,39 @@ public sealed class OperatorReadHandlerTests
         Assert.Equal(["list:o:1:25"], reader.Asked);
     }
 
+    // Spec 2026-12-08: la pantalla pinta «Eliminando…» o «Error al eliminar» desde la fila y desde el detalle.
+    [Fact]
+    public async Task TheRowAndTheDetailCarryTheOpenDeletion()
+    {
+        var requestedAt = new DateTimeOffset(2026, 12, 8, 9, 0, 0, TimeSpan.Zero);
+        var reader = new FixedOperatorTenantReader
+        {
+            Listing = new(
+                [new OperatorTenantRow(Target.Value, "origen", "Origen", TenantStatus.Suspended, DateTimeOffset.UnixEpoch, 0,
+                     new TenantDeletionState(TenantDeletionStatus.Failed, requestedAt)),
+                 new OperatorTenantRow(Operator.Value, "qcode", "QCode", TenantStatus.Active, DateTimeOffset.UnixEpoch, 7)],
+                Total: 2, AllTenants: 2, WithoutModules: 1, Inactive: 1),
+        };
+        reader.Snapshots[Target] = OperatorSnapshots.Of(Target, OperatorSnapshots.Signup()) with
+        {
+            Deletion = new TenantDeletionState(TenantDeletionStatus.Running, requestedAt),
+        };
+        reader.Snapshots[Operator] = OperatorSnapshots.Of(Operator, OperatorSnapshots.Signup());
+        var context = new OperatorContext(Operator, OperatorPermissions.TenantsRead);
+
+        var page = await List(reader, context)
+            .HandleAsync(new ListOperatorTenantsQuery(Operator, null, 1, 25), TestContext.Current.CancellationToken);
+        var deleting = await Detail(reader, context)
+            .HandleAsync(new GetOperatorTenantQuery(Operator, Target), TestContext.Current.CancellationToken);
+        var untouched = await Detail(reader, context)
+            .HandleAsync(new GetOperatorTenantQuery(Operator, Operator), TestContext.Current.CancellationToken);
+
+        Assert.Equal(new OperatorTenantDeletionDto("Failed", requestedAt), page.Items[0].Deletion);
+        Assert.Null(page.Items[1].Deletion);
+        Assert.Equal(new OperatorTenantDeletionDto("Running", requestedAt), deleting.Deletion);
+        Assert.Null(untouched.Deletion);
+    }
+
     [Theory]
     [InlineData(0, 25)]
     [InlineData(1, 0)]

@@ -213,6 +213,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<RequestTenantDeletionCommand, OperatorTenantDetailDto>,
             RequestTenantDeletionHandler>();
+        services.AddScoped<
+            ICommandHandler<RetryTenantDeletionCommand, OperatorTenantDetailDto>,
+            RetryTenantDeletionHandler>();
         services.AddScoped<ITenantPendingData, TenantDeletionPendingData>();
         services.AddScoped<
             IQueryHandler<ListTenantHistoryQuery, OperatorHistoryPageDto>,

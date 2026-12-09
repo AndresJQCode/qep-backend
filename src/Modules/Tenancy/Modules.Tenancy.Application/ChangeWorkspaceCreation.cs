@@ -33,7 +33,8 @@ public sealed class ChangeWorkspaceCreationHandler(
     IOperatorTenant operatorTenant,
     IOperatorTenantReader reader,
     IClock clock,
-    IValidator<ChangeWorkspaceCreationCommand> validator)
+    IValidator<ChangeWorkspaceCreationCommand> validator,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(
@@ -42,6 +43,7 @@ public sealed class ChangeWorkspaceCreationHandler(
         // operator.modules.manage, como los proveedores: mismo rol y misma consola.
         OperatorAuthorization.EnsureAuthorized(executionContext, command.TenantId, OperatorPermissions.ModulesManage, operatorTenant);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         // El candado de toda operación de la consola sobre el tenant, antes de leer nada.
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))

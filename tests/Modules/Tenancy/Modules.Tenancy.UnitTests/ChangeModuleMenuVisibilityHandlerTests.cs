@@ -41,7 +41,9 @@ public sealed class ChangeModuleMenuVisibilityHandlerTests
         public ChangeModuleMenuVisibilityHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Modules, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
-                new ChangeModuleMenuVisibilityValidator());
+                new ChangeModuleMenuVisibilityValidator(), Deletions);
+
+        public InMemoryTenantDeletions Deletions { get; } = new();
 
         public Task<OperatorTenantDetailDto> SendAsync(
             string moduleKey, bool? hidden, TenantId? target = null, IExecutionContext? context = null) =>
@@ -55,6 +57,20 @@ public sealed class ChangeModuleMenuVisibilityHandlerTests
             Assert.DoesNotContain("save", Steps);
             Assert.DoesNotContain("commit", Steps);
         }
+    }
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.
+    [Fact]
+    public async Task ATenantBeingDeletedCannotChangeItsMenu()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(fixture.Target.Id);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("catalog", true));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        Assert.False(fixture.Rows[0].HiddenInMenu);
+        fixture.AssertNothingWritten();
     }
 
     [Theory]

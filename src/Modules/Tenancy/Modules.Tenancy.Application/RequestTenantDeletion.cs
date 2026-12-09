@@ -63,10 +63,7 @@ public sealed class RequestTenantDeletionHandler(
             throw new RequestConcurrencyException("concurrency.conflict", "The tenant changed after it was loaded.");
         }
 
-        if (await deletions.FindOpenAsync(tenant.Id, cancellationToken) is not null)
-        {
-            throw new TenantDomainException(TenantDeletion.InProgressCode, "The tenant is already being deleted.");
-        }
+        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, tenant.Id, cancellationToken);
 
         var now = clock.UtcNow;
         tenant.RequestDeletion(now);

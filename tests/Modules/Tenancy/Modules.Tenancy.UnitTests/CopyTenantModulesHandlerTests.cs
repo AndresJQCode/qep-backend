@@ -44,7 +44,10 @@ public sealed class CopyTenantModulesHandlerTests
         public CopyTenantModulesHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Modules, Changes, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), new StepsOperatorTenantReader(Steps, Reader),
-                new FixedClock(Now), new CopyTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation]);
+                new FixedClock(Now), new CopyTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation],
+                Deletions);
+
+        public InMemoryTenantDeletions Deletions { get; } = new();
 
         public Task<OperatorTenantDetailDto> SendAsync(
             string? activationReason = "contract", string? deactivationReason = "cancellation", string? note = null) =>
@@ -79,6 +82,19 @@ public sealed class CopyTenantModulesHandlerTests
                 new CopyTenantModulesCommand(Operator, TenantId.New(), null, null, null, null), TestContext.Current.CancellationToken));
         Assert.Empty(fixture.Steps);
         Assert.Empty(fixture.Reader.Asked);
+    }
+
+    // Spec 2026-12-08: el destino a medio borrar no recibe la copia.
+    [Fact]
+    public async Task ATargetBeingDeletedCannotReceiveACopy()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(fixture.Target.Id);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync());
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        fixture.AssertNothingWritten();
     }
 
     // El contrato pide errors.sourceTenantId, errors.activationReason, errors.deactivationReason y errors.note.
