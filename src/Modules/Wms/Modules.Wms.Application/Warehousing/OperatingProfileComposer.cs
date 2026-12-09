@@ -54,7 +54,7 @@ public sealed class OperatingProfileComposer(
                 version.ProfileFingerprint,
                 version.EngineVersion))],
             Catalogs(),
-            OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt));
+            OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt, []));
     }
 
     /// <summary>Las listas que ofrece el asistente, con clave y texto y en el orden canónico del dominio. Pública y sin estado: la
