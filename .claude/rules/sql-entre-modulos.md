@@ -83,9 +83,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Bootstrapper, un `UNION ALL` de las dos tablas (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une.
   Renombrar una columna de cualquiera de las dos compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
   `OrdersReportPosApiTests` y las demás pruebas `OrdersReport*`, que corren contra el esquema migrado. Un estado nuevo de
-  `PosSaleStatus` u `OrderStatus` que no sea venta tiene que entrar en `is_void`, o empieza a sumar en el resumen sin
-  error. Y un filtro opcional nuevo se omite del texto cuando no viene, no se manda como parámetro nulo: PostgreSQL no
-  tipa un `NULL` suelto (`could not determine data type of parameter`).
+  `PosSaleStatus` u `OrderStatus` que no sea venta tiene que entrar en `is_void`, o empieza a sumar en el resumen y a
+  aparecer en el listado sin error (los dos filtran con `WHERE NOT r.is_void`; spec 2026-12-08). Y un filtro opcional
+  nuevo se omite del texto cuando no viene, no se manda como parámetro nulo: PostgreSQL no tipa un `NULL` suelto
+  (`could not determine data type of parameter`).
 - **`QueueMetricsSource` lee seis tablas por nombre** (observabilidad fase 2, 2026-10-30): `messaging.webhook_deliveries`,
   `automation_inbox`, `message_media` (unida a `messages`), `campaign_recipients` (unida a `campaigns`),
   `platform.outbox_messages` y `shopify.webhook_deliveries`. Es SQL crudo en `src/Bootstrapper/Observability/`. Renombrar una

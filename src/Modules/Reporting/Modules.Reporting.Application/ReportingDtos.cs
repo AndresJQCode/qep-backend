@@ -17,8 +17,12 @@ namespace Modules.Reporting.Application;
 ///
 /// Desde el spec 2026-10-23 una fila también puede ser una **venta POS** (<c>Source = "Pos"</c>):
 /// <c>OrderNumber</c> es el <c>POS-…</c> de la venta, <c>ConvertedAt</c> su creación,
-/// <c>AdvisorId</c> el cajero, <c>Status</c> <c>Completed</c> o <c>Voided</c>,
+/// <c>AdvisorId</c> el cajero, <c>Status</c> siempre <c>Completed</c>,
 /// <c>PaymentStatus</c> siempre <c>FullPaymentReceived</c> y el envío en cero.
+///
+/// <c>Status</c> nunca llega como <c>Cancelled</c> (pedido) ni como <c>Voided</c> (venta): el listado
+/// deja fuera lo anulado (spec 2026-12-08) para que la tabla del reporte cuente lo mismo que sus
+/// cards, que tampoco lo suman. No lo «completes» de vuelta: se ve en POS y en Pedidos.
 /// </summary>
 public sealed record OrdersReportItemDto(
     Guid OrderId,

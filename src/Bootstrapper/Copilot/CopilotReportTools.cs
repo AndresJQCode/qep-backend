@@ -193,7 +193,7 @@ internal sealed class ListOrdersReportTool : ICopilotTool
 {
     public CopilotToolContract Contract { get; } = CopilotReportTools.Contract(
         "list_orders_report",
-        "Lista de pedidos del período, 20 por página, con su número, cliente, asesor, estado, estado de pago y total. Sirve para encontrar pedidos concretos; nunca sumes sus filas: los totales salen de get_orders_summary.",
+        "Lista de pedidos del período, 20 por página, con su número, cliente, asesor, estado, estado de pago y total. Sirve para encontrar pedidos concretos; nunca sumes sus filas: los totales salen de get_orders_summary. No trae pedidos cancelados ni ventas anuladas: los pedidos cancelados se buscan con search_orders y status = Cancelled.",
         ReportingPermissions.OrdersRead,
         CopilotReportTools.Period,
         """

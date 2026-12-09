@@ -2238,10 +2238,10 @@ pasos 4 y 5 de `AddOrderOwnData` acotado a `client_id IS NULL` y se restauran lo
 - **`withoutClient`** en el resumen: las ventas POS a consumidor final, que no tienen ficha de cliente. No entran
   a `byClient` ni a su fila «Otros», así que `byClient` + `withoutClient` = `totals`. En el listado esas filas
   traen `clientId = null`, `clientName = "Consumidor final"` y `clientCuc = null`.
-- **Lo anulado no suma**: un pedido `Cancelled` y una venta `Voided` no cuentan en ningún agregado ni en el período
-  anterior, pero se ven en el listado con su estado. El estado de una venta es `Completed` o `Voided`, y su
-  estado de pago siempre `FullPaymentReceived`: por eso `paymentStatus` con cualquier otro valor
-  (`PartialPaymentReceived`, `PaymentPending` o `PendingVerification`) la excluye.
+- **Lo anulado no suma ni se lista** (spec 2026-12-08): un pedido `Cancelled` y una venta `Voided` no cuentan en
+  ningún agregado ni en el período anterior, y el listado no los trae ni los cuenta en `total`. Se ven en Pedidos y en
+  POS. El estado de pago de una venta siempre es `FullPaymentReceived`: por eso `paymentStatus` con cualquier otro
+  valor (`PartialPaymentReceived`, `PaymentPending` o `PendingVerification`) la excluye.
 - **El cajero entra como asesor**: `cashier_id` es una membresía, igual que el `advisor_id` del pedido. El filtro
   `advisorId`, el ranking por asesor y el alcance de quien no tiene `reporting.all_advisors.read` valen para los
   dos. No cambia ningún permiso.
