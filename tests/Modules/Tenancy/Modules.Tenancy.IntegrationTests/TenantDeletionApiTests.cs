@@ -229,17 +229,16 @@ public sealed class TenantDeletionApiTests
         await using var database = await StartDatabaseAsync();
         using var factory = Host(database.GetConnectionString());
         var (tenantId, ownerId) = await RegisterAsync(factory);
-        using var owner = StubClient(factory, ownerId, tenantId, "customers.customer.manage");
-        await TenantDeletionPendingDataTests.CreateCustomerAsync(owner, tenantId);
+        // RRHH sigue pendiente hasta la rebanada 4: sus filas bloquean aunque la vista previa no las cuente.
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
+        using var owner = StubClient(factory, ownerId, tenantId, "hr.settings.manage", "hr.employee.read");
+        await TenantDeletionPendingDataTests.CreateAreaAsync(owner, tenantId);
         using var client = Client(factory);
         var slug = await SuspendAsync(client, tenantId);
-        var preview = await client.GetFromJsonAsync<JsonElement>(
-            Url($"tenants/{tenantId}/deletion-preview"), TestContext.Current.CancellationToken);
-        Assert.Equal(1, preview.GetProperty("customers").GetInt32());
 
         await AssertRejectedAsync(
             factory, client, tenantId, slug, HttpStatusCode.UnprocessableEntity, "tenancy.tenant.deletion_unsupported_data");
-        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM customers.customers WHERE tenant_id = {0}", tenantId));
+        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM hr.areas WHERE tenant_id = {0}", tenantId));
     }
 
     [Fact]

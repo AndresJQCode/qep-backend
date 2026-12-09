@@ -16,15 +16,8 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
     private static readonly TenantDataTable[] Pending =
     [
         // Rebanada 2: ventas y catálogo.
-        .. InSchema(
-            "catalog", "channel_price_lists", "option_definitions", "option_library_provisions", "price_list_overrides",
-            "price_lists", "product_categories", "product_price_changes", "product_price_scales", "product_variants", "products",
-            "tax_rates"),
         .. InSchema("companies", "companies", "company_withholding_tax_rates"),
         .. InSchema("coordinadora", "settings", "shipments"),
-        .. InSchema(
-            "customers", "client_classifications", "cuc_counters", "customer_billing_profile_tax_rates", "customer_notes",
-            "customer_tags", "customer_tax_rates", "customer_withholding_agent_cities", "customers", "data_consents", "tags"),
         .. InSchema(
             "pipeline", "deal_orders", "deal_quotations", "deal_stage_history", "deals", "pipelines", "reasons",
             "triage_decisions"),
@@ -128,8 +121,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
                  + (SELECT count(*) FROM pos.sale_payments p
                     JOIN pos.sales s ON s.id = p.sale_id WHERE s.tenant_id = {tenantId}))::int AS "Payments",
                 (SELECT count(*) FROM payroll.periods WHERE tenant_id = {tenantId})::int AS "PayrollPeriods",
-                (SELECT count(*) FROM customers.customers WHERE tenant_id = {tenantId})::int AS "Customers",
-                (SELECT count(*) FROM catalog.products WHERE tenant_id = {tenantId})::int AS "Products",
                 (SELECT count(*) FROM quotations.quotations WHERE tenant_id = {tenantId})::int AS "Quotations",
                 (SELECT count(*) FROM messaging.conversations WHERE tenant_id = {tenantId})::int AS "Conversations"
             """).ToListAsync(cancellationToken);
@@ -137,7 +128,7 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         var counts = row[0];
         // Files lo cuenta el purgador de Storage.
         return new TenantDataCounts(
-            counts.Invoices, counts.Orders, counts.Payments, counts.PayrollPeriods, counts.Customers, counts.Products,
+            counts.Invoices, counts.Orders, counts.Payments, counts.PayrollPeriods, Customers: 0, Products: 0,
             counts.Quotations, counts.Conversations, Files: 0);
     }
 
@@ -153,10 +144,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         public int Payments { get; init; }
 
         public int PayrollPeriods { get; init; }
-
-        public int Customers { get; init; }
-
-        public int Products { get; init; }
 
         public int Quotations { get; init; }
 

@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 using static Modules.Tenancy.IntegrationTests.TenantModulesApiTests;
 
@@ -21,13 +22,13 @@ public sealed class TenantDeletionPendingDataTests
         Assert.Equal(TenantDataCounts.Zero, await CountAsync(factory, tenantId));
         Assert.Empty(await FindAsync(factory, tenantId));
 
-        using var client = StubClient(factory, ownerId, tenantId, "customers.customer.manage");
-        await CreateCustomerAsync(client, tenantId);
+        // Un módulo que sigue pendiente hasta la rebanada 4: sus filas se encuentran pero no se cuentan.
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
+        using var client = StubClient(factory, ownerId, tenantId, "hr.settings.manage", "hr.employee.read");
+        await CreateAreaAsync(client, tenantId);
 
-        Assert.Equal(TenantDataCounts.Zero with { Customers = 1 }, await CountAsync(factory, tenantId));
-        // Crear un cliente también mueve el consecutivo del CUC.
-        Assert.Equal(
-            ["customers.cuc_counters.tenant_id", "customers.customers.tenant_id"], await FindAsync(factory, tenantId));
+        Assert.Equal(TenantDataCounts.Zero, await CountAsync(factory, tenantId));
+        Assert.Equal(["hr.areas.tenant_id"], await FindAsync(factory, tenantId));
     }
 
     private static async Task<TenantDataCounts> CountAsync(QepApiFactory factory, Guid tenantId)
@@ -42,6 +43,14 @@ public sealed class TenantDeletionPendingDataTests
         await using var scope = factory.Services.CreateAsyncScope();
         return await scope.ServiceProvider.GetRequiredService<ITenantPendingData>()
             .FindTablesWithDataAsync(tenantId, TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Siembra una fila de un módulo que todavía no tiene purgador (RRHH, rebanada 4).</summary>
+    internal static async Task CreateAreaAsync(HttpClient client, Guid tenantId)
+    {
+        var response = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/hr/areas", new { name = "Operación" }, TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
     internal static async Task CreateCustomerAsync(HttpClient client, Guid tenantId)

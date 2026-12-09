@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -41,6 +42,8 @@ public static class CustomersInfrastructureExtensions
         services.AddScoped<ICustomerDeletionStore, CustomerDeletionStore>();
         services.AddScoped<ICustomersAuditPublisher, CustomersAuditPublisher>();
         services.AddScoped<ICucGenerator, CucGenerator>();
+        // Spec 2026-12-09: eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, CustomersTenantDataPurger>();
 
         // Fase 5/6: la libreria concreta (ClosedXML) es un detalle de infraestructura, mismo
         // criterio que el resto de este metodo. Application solo conoce los puertos.
