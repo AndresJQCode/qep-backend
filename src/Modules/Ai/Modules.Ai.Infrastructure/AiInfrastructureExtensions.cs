@@ -31,6 +31,8 @@ public static class AiInfrastructureExtensions
             options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", AiDbContext.Schema)));
         services.AddScoped<IAgentRepository, AgentRepository>();
         services.AddScoped<IAiUnitOfWork, AiUnitOfWork>();
+        // Spec 2026-12-09 §2.3: lo que Ai guarda de una empresa que se elimina.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, AiTenantDataPurger>();
         services.AddScoped<IAiAuditRecorder, AiAuditRecorder>();
         // La membresía de quien llama, una vez por request: autor del borrador y de la publicación.
         services.AddScoped<AiCaller>();

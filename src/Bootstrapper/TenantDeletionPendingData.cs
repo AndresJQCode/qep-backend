@@ -21,14 +21,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
 {
     private static readonly TenantDataTable[] Pending =
     [
-        // Rebanada 3: mensajería y automatización.
-        .. InSchema(
-            "ai", "agent_connections", "agent_versions", "agents", "copilot_messages", "copilot_questions", "copilot_settings",
-            "copilot_threads", "model_jobs", "sessions", "tests", "tool_calls", "turns", "usage_records"),
-        .. InSchema(
-            "automations", "chatbot_connections", "chatbot_templates", "chatbot_versions", "chatbots", "conversation_runs",
-            "http_calls", "run_units", "simulations"),
-
         // Rebanada 4: nómina, RRHH, préstamos, contratos de servicio (esquema billing) y bodega.
         .. InSchema(
             "billing", "charges", "customer_messages", "customer_profiles", "daily_digests", "ipc_rates", "reminder_steps",
