@@ -135,9 +135,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests` (réplica de `scheduling.appointments`),
   `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema` y `ADeleteIsBlockedByAnAppointmentInAnyState`.
 - **`TenantDeletionPendingData` lee por nombre todas las tablas de empresa que todavía no tienen purgador** (spec 2026-12-08; un
-  `EXISTS` por columna de su lista, más los conteos de la vista previa sobre `siigo.invoices`, `quotations.orders`,
-  `quotations.order_payment_proofs`, `pos.sales`, `pos.sale_payments`, `payroll.periods`, `customers.customers`,
-  `catalog.products`, `quotations.quotations` y `messaging.conversations`). Renombrar o quitar una tabla o una columna `tenant_id`
-  compila y deja la vista previa, la solicitud y el proceso de eliminar una empresa en error (`42P01`/`42703`). Lo amarran
-  `TenantDeletionPendingDataTests` y `TenantDeletionCoverageTests`. La rebanada que cubre un módulo saca sus tablas de la lista y
-  mueve su conteo al `CountAsync` de su purgador.
+  `EXISTS` por columna de su lista, más los conteos de la vista previa sobre `payroll.periods` y `messaging.conversations`, que son
+  los que quedan: los de ventas y catálogo —`siigo.invoices`, `quotations.orders`, `quotations.order_payment_proofs`,
+  `pos.sale_payments`, `customers.customers`, `catalog.products`, `quotations.quotations`— los cuenta cada purgador desde la
+  rebanada 2, spec 2026-12-09, y si el adaptador siguiera contándolos la vista previa los sumaría dos veces). Renombrar o quitar una
+  tabla o una columna `tenant_id` compila y deja la vista previa, la solicitud y el proceso de eliminar una empresa en error
+  (`42P01`/`42703`). Lo amarran `TenantDeletionPendingDataTests` y `TenantDeletionCoverageTests`. La rebanada que cubre un módulo
+  saca sus tablas de la lista y mueve su conteo al `CountAsync` de su purgador.
+  Además hay una **condición parcial** que no es una entrada de la lista (la prueba de cobertura contaría la tabla dos veces): una
+  fila de `integrations.connections` del tenant cuyo `provider_key` no sea `siigo` ni `coordinadora` sigue respondiendo
+  `deletion_unsupported_data` (`EXISTS … AND provider_key NOT IN ('siigo','coordinadora')`). `IntegrationsTenantDataPurger` borra sólo
+  esas dos conexiones, porque las demás tienen una baja en el proveedor (WhatsApp, Instagram, Shopify…) que es de otra rebanada; la
+  amarran `ASiigoConnectionNoLongerBlocks` y `AConnectionOfAnotherProviderStillBlocks`. Si se agrega un proveedor que se puede
+  borrar con la empresa, se agrega a las dos listas (purgador y condición).

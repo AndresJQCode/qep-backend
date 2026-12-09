@@ -168,6 +168,13 @@ public sealed class Order
     /// <see cref="OrderSource.Wholesale"/>.</summary>
     public Guid? PurchaseOrderId { get; private set; }
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: si el pedido todavía tiene a quién avisar en el tenant del distribuidor (<see cref="BuyerTenantId"/> y
+    /// <see cref="PurchaseOrderId"/>). Un pedido mayorista que perdió el vínculo porque el distribuidor se eliminó se aprueba y se anula
+    /// sin evento de vuelta: no hay orden que confirmar ni comprador al que avisar.
+    /// </summary>
+    public bool HasWholesaleBuyer => BuyerTenantId is not null && PurchaseOrderId is not null;
+
     /// <summary>D-1: «Por aprobar» es una marca, no un estado. Cuándo y quién aprobó el pedido mayorista; desde ahí deja
     /// de ser editable (D-3) y la orden del distribuidor queda confirmada con estas líneas.</summary>
     public DateTimeOffset? WholesaleApprovedAt { get; private set; }
@@ -1862,6 +1869,25 @@ public sealed class Order
         WholesaleApprovedBy = approvedBy;
         UpdatedAt = occurredAt;
         Version++;
+    }
+
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: el distribuidor (el tenant que hizo la orden de compra) se eliminó, así que el pedido deja de apuntar a
+    /// él y a su orden. No cambia nada más: el pedido, sus líneas y su estado son del mayorista. Sube <see cref="Version"/> para que
+    /// un formulario abierto con la versión anterior no reescriba el vínculo. Sin vínculo no cambia nada y devuelve <c>false</c>.
+    /// </summary>
+    public bool ReleaseWholesaleBuyer(DateTimeOffset occurredAt)
+    {
+        if (BuyerTenantId is null && PurchaseOrderId is null)
+        {
+            return false;
+        }
+
+        BuyerTenantId = null;
+        PurchaseOrderId = null;
+        UpdatedAt = occurredAt;
+        Version++;
+        return true;
     }
 
     private static void EnsureCancellableByBuyer(bool cancellable)

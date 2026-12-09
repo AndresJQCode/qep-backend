@@ -438,6 +438,24 @@ public sealed class PurchaseOrder
         }
     }
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: el mayorista detrás del proveedor se eliminó, así que la orden deja de ser vinculada y sigue el flujo
+    /// externo. <see cref="LinkedOrderNumber"/> y las líneas no cambian: son foto de lo que se envió, y sin el vínculo nadie los
+    /// sigue. Sube <see cref="Version"/>. Sin vínculo no cambia nada y devuelve <c>false</c>.
+    /// </summary>
+    public bool ReleaseSupplierTenant(DateTimeOffset now)
+    {
+        if (SupplierTenantId is null && LinkedOrderId is null)
+        {
+            return false;
+        }
+
+        SupplierTenantId = null;
+        LinkedOrderId = null;
+        Touch(now);
+        return true;
+    }
+
     private void EnsureLinked()
     {
         if (!IsLinked)

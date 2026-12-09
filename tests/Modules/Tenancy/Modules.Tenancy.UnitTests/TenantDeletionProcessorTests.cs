@@ -64,9 +64,13 @@ public sealed class TenantDeletionProcessorTests
         }
     }
 
-    private sealed class RecordingPurger(List<string> steps, string source, int rows, Exception? failure = null) : ITenantDataPurger
+    private sealed class RecordingPurger(
+        List<string> steps, string source, int rows, Exception? failure = null, int stage = TenantDataPurgeStage.Default)
+        : ITenantDataPurger
     {
         public string Source => source;
+
+        public int Stage => stage;
 
         public IReadOnlyCollection<TenantDataTable> Tables => [];
 
@@ -104,6 +108,21 @@ public sealed class TenantDeletionProcessorTests
             (target, fixture.Deletion.RequestedBy, "tenancy.tenant.deleted", "tenant"),
             (audit.TenantId, audit.ActorId, audit.Action, audit.ResourceType));
         Assert.Equal(["slug:mi-empresa", "rows:storage=3", "rows:identity=2"], audit.ChangedFields);
+    }
+
+    [Fact]
+    public async Task APurgerOfALaterStageRunsAfterTheEarlierOnesWhateverTheRegistrationOrder()
+    {
+        var fixture = new Fixture();
+
+        await fixture.ProcessAsync(
+            new RecordingPurger(fixture.Steps, "after", 1, stage: TenantDataPurgeStage.AfterReferrers),
+            new RecordingPurger(fixture.Steps, "default", 1));
+
+        var target = fixture.Target.Id.Value;
+        Assert.Equal(
+            [$"purge:default:{target}", $"purge:after:{target}"],
+            fixture.Steps.Where(step => step.StartsWith("purge:", StringComparison.Ordinal)));
     }
 
     [Fact]

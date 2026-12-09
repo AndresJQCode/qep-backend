@@ -945,6 +945,14 @@ internal sealed class RecordingPdfStorage(string downloadUrl) : IQuotationPdfSto
         RequestedFileName = downloadFileName;
         return Task.FromResult(downloadUrl);
     }
+
+    public List<string> DeletedKeys { get; } = [];
+
+    public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        DeletedKeys.Add(storageKey);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Compone lo minimo que el mapeo necesita: estas pruebas verifican cuando se
@@ -1113,6 +1121,9 @@ internal sealed record RecordedOrderExportSearch(
 /// spec 2026-10-15 las filas son pedidos con sus propias líneas y partes, sin cotización al lado.</summary>
 internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepository
 {
+    public Task<IReadOnlyList<Order>> ListByWholesaleBuyerAsync(Guid buyerTenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Order>>([.. rows.Where(order => order.BuyerTenantId == buyerTenantId)]);
+
     public IReadOnlyCollection<Guid>? LastClientIds { get; private set; }
 
     /// <summary>El rango, ya en instantes, con que se pidió la última página del listado.</summary>

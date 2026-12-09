@@ -64,6 +64,33 @@ public sealed class LinkedPurchaseOrderTests
             "purchases.order.supplier_not_linked",
             () => Order().SendToWholesaler(LinkedOrderId, "PED-0042", [], MemberId, Now));
 
+    // Spec 2026-12-09 §2.5: el mayorista se eliminó; la orden pasa al flujo externo y conserva lo que se envió.
+    [Fact]
+    public void ReleasingTheSupplierTenantMakesTheOrderExternal()
+    {
+        var order = SentLinkedOrder();
+        var version = order.Version;
+        var number = order.LinkedOrderNumber;
+        var lines = order.Lines.Select(line => line.Id).ToList();
+        Assert.True(order.IsLinked);
+
+        var released = order.ReleaseSupplierTenant(Now.AddHours(1));
+
+        Assert.True(released);
+        Assert.False(order.IsLinked);
+        Assert.Null(order.SupplierTenantId);
+        Assert.Null(order.LinkedOrderId);
+        Assert.Equal(number, order.LinkedOrderNumber);
+        Assert.Equal(lines, order.Lines.Select(line => line.Id));
+        Assert.Equal(PurchaseOrderStatus.Sent, order.Status);
+        Assert.Equal(version + 1, order.Version);
+        Assert.Equal(Now.AddHours(1), order.UpdatedAt);
+
+        // Un segundo llamado no cambia nada.
+        Assert.False(order.ReleaseSupplierTenant(Now.AddHours(2)));
+        Assert.Equal(version + 1, order.Version);
+    }
+
     [Fact]
     public void ALinkedOrderIsNotSentWithThePlainSend() =>
         Assert.Throws<InvalidOperationException>(() => LinkedOrder().Send(MemberId, Now));

@@ -111,6 +111,9 @@ public sealed class LinkedRelationshipStatusTests
 
     private sealed class FakeRepository : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public List<Supplier> Stored { get; } = [];
 
         public Task<Supplier?> GetAsync(Guid tenantId, SupplierId supplierId, CancellationToken cancellationToken) =>

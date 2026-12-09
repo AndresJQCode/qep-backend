@@ -6,6 +6,7 @@
        referencias entre proyectos de pruebas. -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests'))">
     <Compile Include="$(MSBuildThisFileDirectory)Shared/MigratedPostgres.cs" Link="Shared/MigratedPostgres.cs" />
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/TenantDataPurgerRows.cs" Link="Shared/TenantDataPurgerRows.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyStartup.cs" Link="Shared/ValkeyStartup.cs" />
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ValkeyTestServer.cs" Link="Shared/ValkeyTestServer.cs" />
     <!-- Libera el limitador de RateLimitingMiddleware al disponer cada host: un hosting startup del ensamblado, así que ninguna

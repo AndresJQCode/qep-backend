@@ -22,7 +22,8 @@ public sealed class TenantDeletionProcessor(
         await TenantDeletionGuard.EnsureNoPendingDataAsync(pendingData, tenantId, cancellationToken);
 
         var purgedRows = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var purger in purgers)
+        // OrderBy es estable: dentro de una etapa corre el orden de registro. Las FK entre módulos se declaran en Stage.
+        foreach (var purger in purgers.OrderBy(purger => purger.Stage))
         {
             purgedRows[purger.Source] = await purger.PurgeAsync(tenantId, cancellationToken);
         }

@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -31,6 +32,8 @@ public static class StoreInfrastructureExtensions
         services.AddScoped<IStoreDomainRepository, StoreDomainRepository>();
         services.AddScoped<IStoreOrderConsents, StoreOrderConsentRepository>();
         services.AddScoped<IStoreUnitOfWork, StoreUnitOfWork>();
+        // Spec 2026-12-09: eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, StoreTenantDataPurger>();
         services.AddScoped<IStoreAuditPublisher, StoreAuditPublisher>();
         services.AddScoped<IStoreOutbox, StoreOutboxWriter>();
 

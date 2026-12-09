@@ -156,4 +156,6 @@ internal sealed class RecordingInvoiceStorage : IQuotationPdfStorage
 
     public Task<string> CreateDownloadUrlAsync(string storageKey, string downloadFileName, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
+
+    public Task DeleteAsync(string storageKey, CancellationToken cancellationToken) => throw new NotSupportedException();
 }

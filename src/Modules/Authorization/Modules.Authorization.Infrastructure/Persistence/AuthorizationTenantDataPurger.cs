@@ -9,6 +9,8 @@ internal sealed class AuthorizationTenantDataPurger(AuthorizationDbContext dbCon
 {
     public string Source => "authorization";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
         new("authorization", "roles"),

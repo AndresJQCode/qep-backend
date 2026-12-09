@@ -468,6 +468,36 @@ public sealed class Distributor
         Touch(now);
     }
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: el tenant <paramref name="releasedTenantId"/> (el del distribuidor, o el que reservó la invitación de una
+    /// aceptación a medias) se eliminó. La relación se conserva en el estado en que estaba y con su cliente: sólo se suelta el vínculo
+    /// al tenant (<see cref="DistributorTenantId"/> en <c>null</c>) y se rota el id que la invitación reservó
+    /// (<see cref="DistributorInvitation.ReleaseReservedTenant"/>). Sube <see cref="Version"/> una vez. Sin nada que soltar no cambia
+    /// nada y devuelve <c>false</c>.
+    /// </summary>
+    public bool ReleaseDistributorTenant(Guid releasedTenantId, DateTimeOffset now)
+    {
+        var changed = false;
+        if (DistributorTenantId == releasedTenantId)
+        {
+            DistributorTenantId = null;
+            changed = true;
+        }
+
+        if (Invitation.ReservedTenantId == releasedTenantId)
+        {
+            Invitation.ReleaseReservedTenant();
+            changed = true;
+        }
+
+        if (changed)
+        {
+            Touch(now);
+        }
+
+        return changed;
+    }
+
     /// <summary>Lo que el estado permite, en el orden del contrato. No mira permisos ni pedidos: sin
     /// <c>wholesale.distributor.manage</c> la respuesta HTTP lo vacía, y a un aceptado con pedidos le quita <c>delete</c>.</summary>
     public IReadOnlyList<DistributorAction> AllowedActions() => Status switch

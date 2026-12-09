@@ -136,6 +136,9 @@ public sealed class DeleteSupplierHandlerTests
 
     private sealed class FakeRepository : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public List<Supplier> Stored { get; } = [];
 
         public int Loads { get; private set; }

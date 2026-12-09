@@ -9,6 +9,8 @@ internal sealed class ApiAccessTenantDataPurger(ApiAccessDbContext dbContext) : 
 {
     public string Source => "api_access";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
         new("api_access", "api_keys"),

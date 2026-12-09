@@ -215,6 +215,13 @@ public interface IDistributorRepository
     Task<Distributor?> FindByTenantsAsync(
         Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: las relaciones de CUALQUIER mayorista cuyo <c>distributor_tenant_id</c> o cuyo
+    /// <c>reserved_tenant_id</c> de la invitación es <paramref name="tenantId"/>, con tracking. Lectura del sistema entre tenants,
+    /// sólo para la eliminación de ese tenant: ningún handler la expone.
+    /// </summary>
+    Task<IReadOnlyList<Distributor>> ListByLinkedTenantAsync(Guid tenantId, CancellationToken cancellationToken);
+
     /// <summary>Si el tenant del distribuidor ya tiene relación con este mayorista.</summary>
     Task<bool> IsLinkedAsync(Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken);
 

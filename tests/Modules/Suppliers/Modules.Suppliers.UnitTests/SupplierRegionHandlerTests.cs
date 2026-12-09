@@ -74,6 +74,9 @@ public sealed class SupplierRegionHandlerTests
 
     private sealed class FakeRepository : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public List<Supplier> Added { get; } = [];
 
         public void Add(Supplier supplier) => Added.Add(supplier);

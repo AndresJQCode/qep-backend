@@ -542,7 +542,7 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
 
     internal sealed class QepApiFactory(
         string connectionString, bool? grantDefaultModulesOnSignup = null, Guid? operatorTenantId = null,
-        Action<IServiceCollection>? testServices = null)
+        Action<IServiceCollection>? testServices = null, bool publicPaymentProofLinks = false)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -560,7 +560,15 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
+            // Prendido sólo por la prueba que ejerce la copia pública de los comprobantes de pago: sin bucket público el validador
+            // no deja arrancar el host.
+            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", publicPaymentProofLinks ? "true" : "false");
+            if (publicPaymentProofLinks)
+            {
+                builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
+                builder.UseSetting("Storage:R2:PublicBaseUrl", "https://assets.qep.test");
+            }
+
             // Pinned too: Seed:Enabled=true in those user-secrets seeds the development and operator tenants, and the
             // operator console counts them.
             builder.UseSetting("Seed:Enabled", "false");
