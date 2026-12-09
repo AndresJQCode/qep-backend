@@ -3,8 +3,7 @@ using System.Net.Http.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pos.Application;
-using Npgsql;
-using Testcontainers.PostgreSql;
+using Qep.Testing;
 using static Modules.Pos.IntegrationTests.PosApiHarness;
 
 namespace Modules.Pos.IntegrationTests;
@@ -30,8 +29,8 @@ public sealed class PosTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = PurgerOf(scope, "pos");
         var tenantId = world.Tenant.TenantId;
-        var witnessBefore = await RowsAsync(database, purger, witness.Tenant.TenantId);
-        var before = await RowsAsync(database, purger, tenantId);
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, witness.Tenant.TenantId);
+        var before = await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, tenantId);
         // Una caja cerrada y otra abierta, con una venta pagada: sin esto la prueba afirmaría ceros sobre tablas vacías.
         Assert.All(purger.Tables, table => Assert.True(before[table.Table] > 0, $"{table.Table} was not seeded"));
         Assert.Equal(2, before["cash_sessions"]);
@@ -39,8 +38,8 @@ public sealed class PosTenantDataPurgerTests
         var purged = await purger.PurgeAsync(tenantId, Ct);
 
         Assert.True(purged > 0);
-        Assert.All(await RowsAsync(database, purger, tenantId), row => Assert.Equal(0, row.Value));
-        Assert.Equal(witnessBefore, await RowsAsync(database, purger, witness.Tenant.TenantId));
+        Assert.All(await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, tenantId), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, witness.Tenant.TenantId));
         Assert.Equal(0, await purger.PurgeAsync(tenantId, Ct));
     }
 
@@ -118,20 +117,4 @@ public sealed class PosTenantDataPurgerTests
                 PosWorld.SaleBody(Guid.CreateVersion7(), sessionId, world.WorkedExampleLines(), payments),
                 Ct)).StatusCode);
 
-    private static async Task<Dictionary<string, long>> RowsAsync(PostgreSqlContainer database, ITenantDataPurger purger, Guid tenantId)
-    {
-        await using var connection = new NpgsqlConnection(database.GetConnectionString());
-        await connection.OpenAsync(Ct);
-        var rows = new Dictionary<string, long>();
-        foreach (var table in purger.Tables)
-        {
-            // El nombre sale de la lista del propio purgador, nunca de una entrada.
-            await using var command = new NpgsqlCommand(
-                $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
-            command.Parameters.AddWithValue("tenant", tenantId);
-            rows[table.Table] = (long)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
-        return rows;
-    }
 }

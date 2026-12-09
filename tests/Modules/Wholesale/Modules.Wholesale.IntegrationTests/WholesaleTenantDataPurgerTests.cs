@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Wholesale.IntegrationTests.WholesaleApiHarness;
 
 namespace Modules.Wholesale.IntegrationTests;
@@ -24,8 +25,8 @@ public sealed class WholesaleTenantDataPurgerTests(SharedWholesaleHost host) : I
         var connectionString = Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
         using var scope = Factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "wholesale");
-        var witnessBefore = await RowsAsync(connectionString, purger, witness.TenantId);
-        var before = await RowsAsync(connectionString, purger, wholesaler.TenantId);
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId, keyWithColumn: true);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, wholesaler.TenantId, keyWithColumn: true);
         Assert.True(before["distributors.tenant_id"] > 0);
         Assert.Equal(
             1L,
@@ -36,8 +37,8 @@ public sealed class WholesaleTenantDataPurgerTests(SharedWholesaleHost host) : I
         var purged = await purger.PurgeAsync(wholesaler.TenantId, Ct);
 
         Assert.True(purged > 0);
-        Assert.All(await RowsAsync(connectionString, purger, wholesaler.TenantId), row => Assert.Equal(0, row.Value));
-        Assert.Equal(witnessBefore, await RowsAsync(connectionString, purger, witness.TenantId));
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, wholesaler.TenantId, keyWithColumn: true), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId, keyWithColumn: true));
         // La invitación cayó con su distribuidor (cascada) y la del testigo sigue.
         Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM wholesale.distributor_invitations"));
         Assert.Equal(0, await purger.PurgeAsync(wholesaler.TenantId, Ct));
@@ -51,20 +52,4 @@ public sealed class WholesaleTenantDataPurgerTests(SharedWholesaleHost host) : I
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
-    private static async Task<Dictionary<string, long>> RowsAsync(string connectionString, ITenantDataPurger purger, Guid tenantId)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var rows = new Dictionary<string, long>();
-        foreach (var table in purger.Tables)
-        {
-            // El nombre sale de la lista del propio purgador, nunca de una entrada.
-            await using var command = new NpgsqlCommand(
-                $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
-            command.Parameters.AddWithValue("tenant", tenantId);
-            rows[$"{table.Table}.{table.Column}"] = (long)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
-        return rows;
-    }
 }

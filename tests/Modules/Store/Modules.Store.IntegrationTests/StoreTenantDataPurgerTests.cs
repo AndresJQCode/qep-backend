@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Store.Application;
 using Modules.Store.Domain;
-using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
 namespace Modules.Store.IntegrationTests;
@@ -29,16 +29,16 @@ public sealed class StoreTenantDataPurgerTests
         var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
         using var scope = fixture.Factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "store");
-        var witnessBefore = await RowsAsync(connectionString, purger, witness);
-        var before = await RowsAsync(connectionString, purger, StoreSettingsFixture.Tenant);
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, StoreSettingsFixture.Tenant);
         // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
         Assert.All(purger.Tables, table => Assert.True(before[table.Table] > 0, $"{table.Table} was not seeded"));
 
         var purged = await purger.PurgeAsync(StoreSettingsFixture.Tenant, Ct);
 
         Assert.True(purged > 0);
-        Assert.All(await RowsAsync(connectionString, purger, StoreSettingsFixture.Tenant), row => Assert.Equal(0, row.Value));
-        Assert.Equal(witnessBefore, await RowsAsync(connectionString, purger, witness));
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, StoreSettingsFixture.Tenant), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, witness));
         Assert.Equal(0, await purger.PurgeAsync(StoreSettingsFixture.Tenant, Ct));
     }
 
@@ -71,20 +71,4 @@ public sealed class StoreTenantDataPurgerTests
         await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
     }
 
-    private static async Task<Dictionary<string, long>> RowsAsync(string connectionString, ITenantDataPurger purger, Guid tenantId)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var rows = new Dictionary<string, long>();
-        foreach (var table in purger.Tables)
-        {
-            // El nombre sale de la lista del propio purgador, nunca de una entrada.
-            await using var command = new NpgsqlCommand(
-                $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
-            command.Parameters.AddWithValue("tenant", tenantId);
-            rows[table.Table] = (long)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
-        return rows;
-    }
 }

@@ -5,6 +5,7 @@ using Modules.Suppliers.Application;
 using Modules.Suppliers.Domain;
 using Modules.Suppliers.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Suppliers.IntegrationTests.SuppliersApiHarness;
 
 namespace Modules.Suppliers.IntegrationTests;
@@ -34,15 +35,15 @@ public sealed class SuppliersTenantDataPurgerTests
         using var scope = factory.Services.CreateScope();
         var purger = PurgerOf(scope);
         var connectionString = database.GetConnectionString();
-        var witnessBefore = await RowsAsync(connectionString, purger, Witness);
-        var before = await RowsAsync(connectionString, purger, Tenant);
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, Witness, keyWithColumn: true);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, Tenant, keyWithColumn: true);
         Assert.True(before["suppliers.tenant_id"] > 0);
 
         var purged = await purger.PurgeAsync(Tenant, Ct);
 
         Assert.True(purged > 0);
-        Assert.All(await RowsAsync(connectionString, purger, Tenant), row => Assert.Equal(0, row.Value));
-        Assert.Equal(witnessBefore, await RowsAsync(connectionString, purger, Witness));
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, Tenant, keyWithColumn: true), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, Witness, keyWithColumn: true));
         Assert.Equal(0, await purger.PurgeAsync(Tenant, Ct));
         // Los contactos y las cuentas bancarias se fueron con el proveedor (cascada) y los de la otra empresa siguen.
         Assert.Equal(2L, await CountAsync(connectionString, "SELECT count(*) FROM suppliers.supplier_contacts"));
@@ -113,20 +114,4 @@ public sealed class SuppliersTenantDataPurgerTests
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
-    private static async Task<Dictionary<string, long>> RowsAsync(string connectionString, ITenantDataPurger purger, Guid tenantId)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var rows = new Dictionary<string, long>();
-        foreach (var table in purger.Tables)
-        {
-            // El nombre sale de la lista del propio purgador, nunca de una entrada.
-            await using var command = new NpgsqlCommand(
-                $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
-            command.Parameters.AddWithValue("tenant", tenantId);
-            rows[$"{table.Table}.{table.Column}"] = (long)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
-        return rows;
-    }
 }

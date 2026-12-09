@@ -3,7 +3,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Purchases.Application;
-using Npgsql;
+using Qep.Testing;
 using static Modules.Purchases.IntegrationTests.PurchasesApiHarness;
 
 namespace Modules.Purchases.IntegrationTests;
@@ -28,8 +28,8 @@ public sealed class PurchasesTenantDataPurgerTests(SharedPurchasesHost host) : I
         var connectionString = Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
         using var scope = Factory.Services.CreateScope();
         var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "purchases");
-        var witnessBefore = await RowsAsync(connectionString, purger, witness.TenantId);
-        var before = await RowsAsync(connectionString, purger, scenario.TenantId);
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId, keyWithColumn: true);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, scenario.TenantId, keyWithColumn: true);
         // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
         foreach (var seeded in new[] { "order_number_counters.tenant_id", "purchase_orders.tenant_id", "settings.tenant_id" })
         {
@@ -39,8 +39,8 @@ public sealed class PurchasesTenantDataPurgerTests(SharedPurchasesHost host) : I
         var purged = await purger.PurgeAsync(scenario.TenantId, Ct);
 
         Assert.True(purged > 0);
-        Assert.All(await RowsAsync(connectionString, purger, scenario.TenantId), row => Assert.Equal(0, row.Value));
-        Assert.Equal(witnessBefore, await RowsAsync(connectionString, purger, witness.TenantId));
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, scenario.TenantId, keyWithColumn: true), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId, keyWithColumn: true));
         Assert.Equal(0, await purger.PurgeAsync(scenario.TenantId, Ct));
     }
 
@@ -60,20 +60,4 @@ public sealed class PurchasesTenantDataPurgerTests(SharedPurchasesHost host) : I
         saved.EnsureSuccessStatusCode();
     }
 
-    private static async Task<Dictionary<string, long>> RowsAsync(string connectionString, ITenantDataPurger purger, Guid tenantId)
-    {
-        await using var connection = new NpgsqlConnection(connectionString);
-        await connection.OpenAsync(Ct);
-        var rows = new Dictionary<string, long>();
-        foreach (var table in purger.Tables)
-        {
-            // El nombre sale de la lista del propio purgador, nunca de una entrada.
-            await using var command = new NpgsqlCommand(
-                $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
-            command.Parameters.AddWithValue("tenant", tenantId);
-            rows[$"{table.Table}.{table.Column}"] = (long)(await command.ExecuteScalarAsync(Ct))!;
-        }
-
-        return rows;
-    }
 }
