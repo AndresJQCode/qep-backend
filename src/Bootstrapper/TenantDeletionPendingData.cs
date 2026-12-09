@@ -16,12 +16,7 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
     private static readonly TenantDataTable[] Pending =
     [
         // Rebanada 2: ventas y catálogo.
-        .. InSchema("companies", "companies", "company_withholding_tax_rates"),
         .. InSchema("coordinadora", "settings", "shipments"),
-        .. InSchema(
-            "pipeline", "deal_orders", "deal_quotations", "deal_stage_history", "deals", "pipelines", "reasons",
-            "triage_decisions"),
-        .. InSchema("pos", "cash_sessions", "sale_number_counters", "sales"),
         .. InSchema(
             "quotations", "carrier_names", "carriers", "document_numbering_formats", "export_jobs", "order_number_counters",
             "orders", "orders_export_layouts", "pdf_payment_account", "pdf_sections", "quotation_number_counters", "quotation_pdfs",
@@ -116,10 +111,8 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             SELECT
                 (SELECT count(*) FROM siigo.invoices WHERE tenant_id = {tenantId})::int AS "Invoices",
                 (SELECT count(*) FROM quotations.orders WHERE tenant_id = {tenantId})::int AS "Orders",
-                ((SELECT count(*) FROM quotations.order_payment_proofs p
-                    JOIN quotations.orders o ON o.id = p.order_id WHERE o.tenant_id = {tenantId})
-                 + (SELECT count(*) FROM pos.sale_payments p
-                    JOIN pos.sales s ON s.id = p.sale_id WHERE s.tenant_id = {tenantId}))::int AS "Payments",
+                (SELECT count(*) FROM quotations.order_payment_proofs p
+                    JOIN quotations.orders o ON o.id = p.order_id WHERE o.tenant_id = {tenantId})::int AS "Payments",
                 (SELECT count(*) FROM payroll.periods WHERE tenant_id = {tenantId})::int AS "PayrollPeriods",
                 (SELECT count(*) FROM quotations.quotations WHERE tenant_id = {tenantId})::int AS "Quotations",
                 (SELECT count(*) FROM messaging.conversations WHERE tenant_id = {tenantId})::int AS "Conversations"
