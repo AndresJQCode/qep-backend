@@ -1,0 +1,144 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure;
+using Modules.Tenancy.Infrastructure.Persistence;
+using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
+
+namespace Modules.Tenancy.IntegrationTests;
+
+/// <summary>Spec 2026-12-08: <c>tenancy.tenant_deletions</c> contra Postgres de verdad.</summary>
+public sealed class TenantDeletionPersistenceTests
+{
+    private static readonly DateTimeOffset Now = new(2026, 12, 8, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task ADeletionRoundTripsThroughTheTableAndOutlivesTheTenant()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        // Sin fila en tenancy.tenants: la tabla no tiene FK, es el registro que queda cuando la empresa ya no está.
+        var tenantId = TenantId.New();
+        var requestedBy = Guid.CreateVersion7();
+        var added = TenantDeletion.Request(tenantId, "origen-botanico", "Origen Botánico", "pruebas", requestedBy, Now);
+        await AddAsync(provider, added);
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var open = await Repository(scope).FindOpenAsync(tenantId, TestContext.Current.CancellationToken);
+
+            Assert.NotNull(open);
+            Assert.Equal(
+                (added.Id, "origen-botanico", "Origen Botánico", "pruebas", requestedBy, Now, TenantDeletionStatus.Running, 0),
+                (open.Id, open.Slug, open.DisplayName, open.Note, open.RequestedBy, open.RequestedAt, open.Status, open.Attempts));
+            open.Complete(Now.AddMinutes(1), new Dictionary<string, int> { ["storage"] = 3 });
+            await SaveAsync(scope);
+        }
+
+        await using var read = provider.CreateAsyncScope();
+        Assert.Null(await Repository(read).FindOpenAsync(tenantId, TestContext.Current.CancellationToken));
+        var completed = await read.ServiceProvider.GetRequiredService<TenancyDbContext>().TenantDeletions.AsNoTracking()
+            .SingleAsync(value => value.Id == added.Id, TestContext.Current.CancellationToken);
+        Assert.Equal((TenantDeletionStatus.Completed, (DateTimeOffset?)Now.AddMinutes(1)), (completed.Status, completed.CompletedAt));
+        Assert.Equal(3, completed.PurgedRows!["storage"]);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ASecondOpenDeletionOfTheSameTenantIsDeletionInProgress(bool firstFailed)
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = TenantId.New();
+        var first = Deletion(tenantId);
+        if (firstFailed)
+        {
+            first.Fail("boom");
+        }
+
+        await AddAsync(provider, first);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => AddAsync(provider, Deletion(tenantId)));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+    }
+
+    [Fact]
+    public async Task ACompletedDeletionDoesNotBlockANewOne()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = TenantId.New();
+        var completed = Deletion(tenantId);
+        completed.Complete(Now, new Dictionary<string, int>());
+        await AddAsync(provider, completed);
+        var open = Deletion(tenantId);
+
+        await AddAsync(provider, open);
+
+        await using var read = provider.CreateAsyncScope();
+        var found = await Repository(read).FindOpenAsync(tenantId, TestContext.Current.CancellationToken);
+        Assert.Equal(open.Id, found?.Id);
+    }
+
+    // El reclamo (attempts, lease_until) lo escribe la cola por SQL: reintentar tiene que soltarlo en la fila.
+    [Fact]
+    public async Task RetryingAFailedDeletionReleasesTheClaimInTheRow()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = TenantId.New();
+        await AddAsync(provider, Deletion(tenantId));
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE tenancy.tenant_deletions SET status = 'Failed', attempts = 3, lease_until = {Now.AddMinutes(5)}, last_error = 'boom' WHERE tenant_id = {tenantId.Value}",
+                TestContext.Current.CancellationToken);
+        }
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var failed = await Repository(scope).FindOpenAsync(tenantId, TestContext.Current.CancellationToken);
+            failed!.Retry();
+            await SaveAsync(scope);
+        }
+
+        await using var read = provider.CreateAsyncScope();
+        var retried = await Repository(read).FindOpenAsync(tenantId, TestContext.Current.CancellationToken);
+        Assert.Equal(
+            (TenantDeletionStatus.Running, 0, (DateTimeOffset?)null),
+            (retried!.Status, retried.Attempts, retried.LeaseUntil));
+    }
+
+    private static TenantDeletion Deletion(TenantId tenantId) =>
+        TenantDeletion.Request(tenantId, "origen-botanico", "Origen Botánico", null, Guid.CreateVersion7(), Now);
+
+    private static ITenantDeletionRepository Repository(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>();
+
+    private static Task<int> SaveAsync(AsyncServiceScope scope) =>
+        scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+
+    private static async Task AddAsync(ServiceProvider provider, TenantDeletion deletion)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        Repository(scope).Add(deletion);
+        await SaveAsync(scope);
+    }
+
+    private static async Task<ServiceProvider> MigratedServicesAsync(TestDatabase database)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:QepDatabase"] = database.GetConnectionString() })
+            .Build();
+        var services = new ServiceCollection();
+        services.AddTenancyInfrastructure(configuration);
+        var provider = services.BuildServiceProvider();
+        await using var scope = provider.CreateAsyncScope();
+        await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.MigrateAsync(TestContext.Current.CancellationToken);
+        return provider;
+    }
+}

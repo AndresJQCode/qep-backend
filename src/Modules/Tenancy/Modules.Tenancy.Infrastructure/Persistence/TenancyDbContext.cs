@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Modules.Audit.Domain;
 using Modules.Audit.Infrastructure.Persistence;
@@ -20,6 +21,8 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
 
     public DbSet<TenantPriceRounding> TenantPriceRoundings => Set<TenantPriceRounding>();
 
+    public DbSet<TenantDeletion> TenantDeletions => Set<TenantDeletion>();
+
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     internal DbSet<OutboxMessage> OutboxMessages => Set<OutboxMessage>();
@@ -37,6 +40,7 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         ConfigureTenantChange(modelBuilder);
         ConfigureTenantPriceRounding(modelBuilder);
         ConfigureMembership(modelBuilder);
+        ConfigureTenantDeletion(modelBuilder);
         // audit.entries es propiedad del módulo Audit; acá se mapea como proyección de
         // escritura ExcludeFromMigrations para que las auditorías críticas commiteen atómicas en
         // la transacción de este contexto (ADR 0019).
@@ -384,6 +388,41 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         membership.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         membership.HasIndex(value => new { value.UserId, value.TenantId }).IsUnique();
         membership.Ignore(value => value.DomainEvents);
+    }
+
+    // Spec 2026-12-08 §2.4: sin FK a tenants a propósito, es el registro que sobrevive a la empresa. El índice único parcial es el
+    // que impide dos eliminaciones abiertas; TenancyUnitOfWork lo reconoce por nombre.
+    private static void ConfigureTenantDeletion(ModelBuilder modelBuilder)
+    {
+        var deletion = modelBuilder.Entity<TenantDeletion>();
+        deletion.ToTable("tenant_deletions", "tenancy", table =>
+            table.HasCheckConstraint("CK_tenant_deletions_status", "status IN ('Running','Failed','Completed')"));
+        deletion.HasKey(value => value.Id);
+        deletion.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        deletion.Property(value => value.TenantId)
+            .HasColumnName("tenant_id")
+            .HasConversion(id => id.Value, value => new TenantId(value));
+        deletion.Property(value => value.Slug).HasColumnName("slug").HasMaxLength(63);
+        deletion.Property(value => value.DisplayName).HasColumnName("display_name").HasMaxLength(120);
+        deletion.Property(value => value.Note).HasColumnName("note").HasMaxLength(TenantDeletion.NoteMaxLength);
+        deletion.Property(value => value.RequestedBy).HasColumnName("requested_by");
+        deletion.Property(value => value.RequestedAt).HasColumnName("requested_at");
+        deletion.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(16);
+        deletion.Property(value => value.Attempts).HasColumnName("attempts");
+        deletion.Property(value => value.LeaseUntil).HasColumnName("lease_until");
+        deletion.Property(value => value.LastError).HasColumnName("last_error").HasMaxLength(TenantDeletion.LastErrorMaxLength);
+        deletion.Property(value => value.CompletedAt).HasColumnName("completed_at");
+        deletion.Property(value => value.PurgedRows)
+            .HasColumnName("purged_rows")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                rows => JsonSerializer.Serialize(rows, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<Dictionary<string, int>>(json, JsonSerializerOptions.Default)!);
+        deletion.HasIndex(value => value.TenantId)
+            .IsUnique()
+            .HasFilter("status <> 'Completed'")
+            .HasDatabaseName("IX_tenant_deletions_tenant_id_open");
+        deletion.HasIndex(value => new { value.Status, value.LeaseUntil });
     }
 
     private static void ConfigureOutbox(ModelBuilder modelBuilder)

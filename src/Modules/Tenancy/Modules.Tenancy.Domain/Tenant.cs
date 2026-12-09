@@ -451,6 +451,22 @@ public sealed class Tenant
         UpdatedAt = occurredAt;
     }
 
+    /// <summary>
+    /// Spec 2026-12-08: sólo se elimina una empresa inactiva. No cambia <see cref="Status"/> —la eliminación vive en
+    /// <see cref="TenantDeletion"/>—; sube <see cref="Version"/> para que un reactivar concurrente choque en 412 por el token de
+    /// concurrencia.
+    /// </summary>
+    public void RequestDeletion(DateTimeOffset occurredAt)
+    {
+        if (Status != TenantStatus.Suspended)
+        {
+            throw new TenantDomainException("tenancy.tenant.not_inactive", "Only an inactive tenant can be deleted.");
+        }
+
+        Version++;
+        UpdatedAt = occurredAt;
+    }
+
     public IReadOnlyCollection<IDomainEvent> PullDomainEvents()
     {
         var events = _domainEvents.ToArray();

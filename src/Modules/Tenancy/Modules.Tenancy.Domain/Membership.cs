@@ -497,6 +497,24 @@ public sealed class Membership
     }
 
     /// <summary>
+    /// La membresía se va porque se elimina la empresa entera (spec 2026-12-08): vale para cualquier estado y también para el
+    /// owner, que no queda sin autoridad que restituir. Levanta el mismo evento que <see cref="Remove"/> para que
+    /// <c>OrphanUserCleanupWorker</c> y <c>SessionRevocationWorker</c> decidan sobre la cuenta como siempre.
+    /// </summary>
+    public void ReleaseWithTenant(DateTimeOffset occurredAt)
+    {
+        State = MembershipState.Removed;
+        Version++;
+        UpdatedAt = occurredAt;
+        _domainEvents.Add(new MembershipRemovedDomainEvent(
+            Guid.CreateVersion7(),
+            occurredAt,
+            Id,
+            TenantId,
+            UserId));
+    }
+
+    /// <summary>
     /// Rechaza el borrado físico de una membresía que todavía da o promete acceso. Sólo una
     /// <see cref="MembershipState.Removed"/> o una <see cref="MembershipState.Expired"/> se pueden
     /// purgar, y sólo cuando Identity está por borrar a su usuario por no tener historia (spec
