@@ -176,3 +176,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ThePriceListPermissionIsCatalogsAndGoesToAdminOnly` los amarra. Las rutas de vista previa, categorías y productos piden además
   `wholesale.distributor.read`, que es lo que las cierra con el módulo apagado. `wholesale.price_lists` queda sin uso hasta su
   migración de contrato.
+- **Eliminar una empresa vinculada no borra lo de la otra: lo desvincula por el agregado** (spec 2026-12-09, rebanada 2). Si la
+  eliminada es el distribuidor, `WholesaleBuyerRelease` deja el pedido `Wholesale` del mayorista con `BuyerTenantId` y
+  `PurchaseOrderId` en `null` (`Order.ReleaseWholesaleBuyer`) y `DistributorTenantRelease` deja la relación sin tenant
+  (`Distributor.ReleaseDistributorTenant`: conserva el estado y el cliente, sube `Version`, y rota el `reserved_tenant_id` de la
+  invitación a un `Guid` nuevo porque la columna es `NOT NULL` y apuntaría al id eliminado). Si es el mayorista,
+  `PurchaseOrderSupplierRelease` pasa las órdenes de compra de los distribuidores al modo externo
+  (`PurchaseOrder.ReleaseSupplierTenant`; `LinkedOrderNumber` y las líneas no cambian) y cada proveedor vinculado se desvincula por
+  `ISupplierLinking.UnlinkAsync` (la única escritura de `linked_tenant_id`). Todas auditan en la otra empresa con actor `Guid.Empty`
+  (`quotation.order.wholesale_buyer_released`, `wholesale.distributor.tenant_released`,
+  `purchases.order.supplier_tenant_released`, `suppliers.supplier.unlinked`), sin entrada de historial. Un pedido `Wholesale` sin
+  vínculo se pinta (`wholesale: null`) y se aprueba o se anula **sin** evento mayorista: `Order.HasWholesaleBuyer` es la guarda de
+  `ApproveWholesaleOrder` y `CancelOrder`, y `QuotationLifecycleEventPublisher.WholesaleLinkOf` sigue lanzando si alguien lo llama sin
+  vínculo (es un error llamarlo). Las lecturas entre tenants que usan los purgadores (`ListByWholesaleBuyerAsync`,
+  `ListBySupplierTenantAsync`, `ListByLinkedTenantAsync`, `ListTenantsLinkedToAsync`) no las expone ningún handler. Lo amarran
+  `TenantDeletionLinkedApiTests` y las pruebas de cada purgador.

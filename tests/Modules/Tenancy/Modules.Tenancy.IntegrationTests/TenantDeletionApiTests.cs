@@ -5,6 +5,7 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Quotations.Application;
 using Modules.Storage.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
@@ -221,6 +222,81 @@ public sealed class TenantDeletionApiTests
         Assert.Equal(2, await FileRowsAsync(factory, tenantId));
         Assert.NotEmpty(KeysOf(buckets.Private.Keys, tenantId));
         Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM tenancy.tenants WHERE id = {0}", tenantId));
+    }
+
+    // Spec 2026-12-09, criterios 1 y 4: una empresa con cotización, pedido (con la copia pública de su comprobante de pago), venta de
+    // caja, cliente y producto se elimina sin responder deletion_unsupported_data, con todos sus archivos.
+    [Fact]
+    public async Task ATenantWithSalesIsDeletedWithItsFiles()
+    {
+        await using var database = await StartDatabaseAsync();
+        var buckets = new Buckets();
+        using var factory = Host(database.GetConnectionString(), buckets.Register, publicPaymentProofLinks: true);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        var (bystanderId, bystanderOwnerId) = await RegisterAsync(factory);
+        await SeedSalesAsync(factory, buckets, tenantId, ownerId);
+        await SeedSalesAsync(factory, buckets, bystanderId, bystanderOwnerId);
+        var proofKey = await ScalarTextAsync(factory, tenantId);
+        var bystanderProofKey = await ScalarTextAsync(factory, bystanderId);
+        Assert.Contains(proofKey, buckets.Public.Keys);
+        var privateBefore = KeysOf(buckets.Private.Keys, tenantId);
+        Assert.NotEmpty(privateBefore);
+        var bystanderPrivate = KeysOf(buckets.Private.Keys, bystanderId);
+        var bystanderRows = await PurgerRowsAsync(factory, bystanderId);
+        var seeded = await PurgerRowsAsync(factory, tenantId);
+        foreach (var table in SeededSalesTables)
+        {
+            Assert.True(seeded[table] > 0, $"{table} was not seeded");
+        }
+
+        using var client = Client(factory);
+        var slug = await SuspendAsync(client, tenantId);
+        var accepted = await DeleteAsync(client, tenantId, await IfMatchAsync(client, tenantId), slug);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        Assert.Equal(0, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM tenancy.tenants WHERE id = {0}", tenantId));
+        Assert.All(await PurgerRowsAsync(factory, tenantId), table => Assert.True(table.Value == 0, $"{table.Key} kept {table.Value}"));
+        // La copia pública del comprobante (clave sin empresa) y todos los archivos de los dos buckets se fueron; la testigo sigue.
+        Assert.DoesNotContain(proofKey, buckets.Public.Keys);
+        Assert.Empty(KeysOf(buckets.Private.Keys, tenantId));
+        Assert.Empty(KeysOf(buckets.Public.Keys, tenantId));
+        Assert.Equal(0, await FileRowsAsync(factory, tenantId));
+        Assert.Contains(bystanderProofKey, buckets.Public.Keys);
+        Assert.Equal(bystanderPrivate, KeysOf(buckets.Private.Keys, bystanderId));
+        Assert.Equal(bystanderRows, await PurgerRowsAsync(factory, bystanderId));
+    }
+
+    [Fact]
+    public async Task ThePreviewCountsTheSalesModules()
+    {
+        await using var database = await StartDatabaseAsync();
+        var buckets = new Buckets();
+        using var factory = Host(database.GetConnectionString(), buckets.Register, publicPaymentProofLinks: true);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        var (bystanderId, bystanderOwnerId) = await RegisterAsync(factory);
+        await SeedSalesAsync(factory, buckets, tenantId, ownerId);
+        await SeedSalesAsync(factory, buckets, bystanderId, bystanderOwnerId);
+        using var client = Client(factory);
+        await SuspendAsync(client, tenantId);
+
+        var preview = await client.GetFromJsonAsync<JsonElement>(
+            Url($"tenants/{tenantId}/deletion-preview"), TestContext.Current.CancellationToken);
+
+        var counts = preview.EnumerateObject()
+            .Where(property => property.Name is "orders" or "quotations" or "payments" or "customers" or "products" or "invoices")
+            .ToDictionary(property => property.Name, property => property.Value.GetInt32());
+        // Un pago es el comprobante del pedido y el otro el de la venta de caja; las facturas las cubre SiigoTenantDataPurgerTests
+        // (Siigo necesita su doble de la API de Siigo, que vive en su proyecto).
+        Assert.Equal(
+            new Dictionary<string, int>
+            {
+                ["orders"] = 1, ["quotations"] = 1, ["payments"] = 2, ["customers"] = 1, ["products"] = 1, ["invoices"] = 0,
+            },
+            counts);
+        Assert.True(preview.GetProperty("files").GetInt32() > 0);
     }
 
     [Fact]
@@ -496,7 +572,17 @@ public sealed class TenantDeletionApiTests
             services.AddSingleton<IObjectStorage>(Private);
             services.RemoveAll<IPublicObjectStorage>();
             services.AddSingleton<IPublicObjectStorage>(Public);
+            // Marcar una cotización como enviada genera su PDF: el renderer real sale a qcode-pdf por la red, y ninguna prueba lo hace.
+            services.RemoveAll<IQuotationPdfRenderer>();
+            services.AddSingleton<IQuotationPdfRenderer, StubPdfRenderer>();
         }
+    }
+
+    /// <summary>Devuelve una cabecera de PDF válida y nada más: lo que esta prueba mira son las filas y los archivos, no el documento.</summary>
+    private sealed class StubPdfRenderer : IQuotationPdfRenderer
+    {
+        public Task<byte[]> RenderAsync(QuotationPdfDocument document, CancellationToken cancellationToken) =>
+            Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
     }
 
     /// <summary>Deja dos archivos: un logo publicado (original, miniatura y copias públicas) y una subida que nunca se completó,
@@ -640,18 +726,182 @@ public sealed class TenantDeletionApiTests
             .SingleAsync(TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Todas las columnas que declaran los purgadores de los módulos de la rebanada de ventas, con sus filas de la empresa. Salen
+    /// de lo que el host registra: la lista no se escribe a mano.</summary>
+    private static async Task<SortedDictionary<string, long>> PurgerRowsAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var sources = new[]
+        {
+            "catalog", "customers", "companies", "pos", "pipeline", "quotations", "siigo", "coordinadora", "integrations", "store",
+            "purchases", "suppliers", "wholesale",
+        };
+        var rows = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        foreach (var table in scope.ServiceProvider.GetServices<ITenantDataPurger>()
+                     .Where(purger => sources.Contains(purger.Source))
+                     .SelectMany(purger => purger.Tables))
+        {
+            rows[$"{table.Schema}.{table.Table}.{table.Column}"] = await ScalarAsync(
+                factory, $"SELECT count(*) AS \"Value\" FROM \"{table.Schema}\".\"{table.Table}\" WHERE \"{table.Column}\" = {{0}}", tenantId);
+        }
+
+        return rows;
+    }
+
+    /// <summary>La clave de la copia pública del comprobante de pago del pedido de la empresa.</summary>
+    private static async Task<string> ScalarTextAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<string>($"""
+                SELECT p.public_storage_key AS "Value" FROM quotations.order_payment_proofs p
+                JOIN quotations.orders o ON o.id = p.order_id WHERE o.tenant_id = {tenantId}
+                """)
+            .SingleAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Lo que <see cref="SeedSalesAsync"/> tiene que dejar: sin esto la prueba afirmaría ceros sobre tablas vacías.</summary>
+    private static readonly string[] SeededSalesTables =
+    [
+        "catalog.products.tenant_id", "customers.customers.tenant_id", "companies.companies.tenant_id", "pos.sales.tenant_id",
+        "pos.cash_sessions.tenant_id", "quotations.orders.tenant_id", "quotations.quotations.tenant_id",
+    ];
+
+    private static readonly string[] SalesPermissions =
+    [
+        "storage.file.upload", "storage.file.read", "tenancy.settings.read", "tenancy.settings.update", "catalog.product.read",
+        "catalog.product.manage", "customers.customer.read", "customers.customer.manage", "companies.company.read",
+        "companies.company.manage", "quotations.quotation.read", "quotations.quotation.manage", "quotations.order.read",
+        "quotations.order.manage", "pos.register.operate", "pos.register.read", "pos.sale.create", "pos.sale.read",
+    ];
+
+    /// <summary>Por las APIs de cada módulo: una empresa facturadora, un producto, un cliente, una cotización enviada y el pedido que
+    /// nació de ella con un comprobante de pago (con copia pública), una caja con una venta pagada, y los dos archivos del logo.</summary>
+    private static async Task SeedSalesAsync(QepApiFactory factory, Buckets buckets, Guid tenantId, Guid ownerId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Pos);
+        await UploadLogoAndAbandonedUploadAsync(factory, buckets, tenantId, ownerId);
+        using var owner = StubClient(factory, ownerId, tenantId, SalesPermissions);
+
+        var departments = await owner.GetFromJsonAsync<List<JsonElement>>("/api/v1/departments", ct);
+        var cities = await owner.GetFromJsonAsync<List<JsonElement>>(
+            $"/api/v1/cities?departmentId={departments![0].GetProperty("id").GetGuid()}", ct);
+        var cityId = cities![0].GetProperty("id").GetGuid();
+
+        var accountNumber = $"{Random.Shared.Next(100000000, 999999999)}";
+        var company = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/companies",
+            new
+            {
+                name = "QEP Comercial S.A.S.",
+                bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber, currency = "COP" } },
+                taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2",
+                country = "CO",
+                documentType = "NIT",
+                cityId,
+                phone = "6015550000",
+                email = "facturacion@qep.example.co",
+                address = "Carrera 7 # 71-21",
+            },
+            ct));
+        var product = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/products",
+            new
+            {
+                name = "Vela de soja",
+                gallery = Array.Empty<Guid>(),
+                variants = new[] { new { id = (Guid?)null, code = "VS-1", pricing = new { prices = new Dictionary<string, decimal> { ["COP"] = 10_000m } } } },
+            },
+            ct));
+        var variantId = product.GetProperty("variants")[0].GetProperty("id").GetGuid();
+        var customerId = await TenantDeletionPendingDataTests.CreateCustomerAsync(owner, tenantId);
+
+        var quotation = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/quotations",
+            new
+            {
+                clientId = customerId,
+                validUntil = DateOnly.FromDateTime(DateTime.UtcNow).AddDays(30),
+                paymentMethod = (string?)null,
+                notes = (string?)null,
+                parties = (object?)null,
+                billingAccount = new { companyId = company.GetProperty("id").GetGuid(), bankName = "Bancolombia", accountNumber, currency = "COP" },
+            },
+            ct));
+        var quotationId = quotation.GetProperty("id").GetGuid();
+        await EnsureOkAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/quotations/{quotationId}/items", new { variantId, quantity = 1m }, ct));
+        // «Marcar como enviada»: enviarla de verdad exige un canal de WhatsApp del tenant, que no es lo que esta prueba mira.
+        await EnsureOkAsync(await owner.PostAsync($"/api/v1/tenants/{tenantId}/quotations/{quotationId}/mark-sent", null, ct));
+
+        var proofFileId = await UploadPdfAsync(owner, buckets, tenantId, "proof.pdf", "%PDF-1.7\nproof");
+        var order = await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/quotations/{quotationId}/order",
+            new { notes = (string?)null, paymentProofs = new[] { new { fileId = proofFileId, amount = 10_000m } } },
+            ct);
+        await EnsureOkAsync(order);
+
+        var session = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/pos/sessions", new { companyId = (Guid?)null, openingFloat = 100_000m }, ct));
+        var sale = await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/pos/sales",
+            new
+            {
+                id = Guid.CreateVersion7(),
+                cashSessionId = session.GetProperty("id").GetGuid(),
+                lines = new[] { new { variantId, quantity = 1m, discountPercentage = 0m, expectedUnitPrice = 10_000m, expectedTaxPercentage = 0 } },
+                payments = new[] { new { method = "Cash", tendered = 20_000m } },
+            },
+            ct);
+        await EnsureOkAsync(sale);
+    }
+
+    private static async Task EnsureOkAsync(HttpResponseMessage response) =>
+        Assert.True(
+            response.IsSuccessStatusCode,
+            $"{(int)response.StatusCode} {response.RequestMessage?.RequestUri}: {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}");
+
+    private static async Task<JsonElement> ReadAsync(HttpResponseMessage response)
+    {
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, $"{(int)response.StatusCode} {body}");
+        return JsonDocument.Parse(body).RootElement.Clone();
+    }
+
+    /// <summary>Un PDF disponible: la sesión de subida, los bytes en el R2 simulado y el cierre de la subida.</summary>
+    private static async Task<Guid> UploadPdfAsync(HttpClient owner, Buckets buckets, Guid tenantId, string name, string content)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var bytes = System.Text.Encoding.ASCII.GetBytes(content);
+        var session = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/files",
+            new { ownerId = Guid.NewGuid(), ownerType = "User", name, mimeType = "application/pdf", sizeBytes = bytes.Length },
+            ct));
+        buckets.Private.Upload(session.GetProperty("storageKey").GetString()!, bytes);
+        var fileId = session.GetProperty("fileResourceId").GetGuid();
+        var completed = await owner.PostAsync($"/api/v1/tenants/{tenantId}/files/{fileId}/complete", null, ct);
+        Assert.True(completed.IsSuccessStatusCode, await completed.Content.ReadAsStringAsync(ct));
+        return fileId;
+    }
+
     /// <summary>Una pasada del worker, que en estas pruebas no corre solo.</summary>
     private static Task DrainAsync(QepApiFactory factory) =>
         ActivatorUtilities.CreateInstance<TenantDeletionWorker>(factory.Services)
             .DrainAsync(TestContext.Current.CancellationToken);
 
     // El worker de eliminación no corre solo: cada prueba decide si pasa (DrainAsync), o la que mira «Running» lo perdería a mitad.
-    private static QepApiFactory Host(string connectionString, Action<IServiceCollection>? testServices = null) =>
-        new(connectionString, operatorTenantId: OperatorTenantId, testServices: services =>
-        {
-            services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker)));
-            testServices?.Invoke(services);
-        });
+    private static QepApiFactory Host(
+        string connectionString, Action<IServiceCollection>? testServices = null, bool publicPaymentProofLinks = false) =>
+        new(
+            connectionString,
+            operatorTenantId: OperatorTenantId,
+            testServices: services =>
+            {
+                services.Remove(services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker)));
+                testServices?.Invoke(services);
+            },
+            publicPaymentProofLinks: publicPaymentProofLinks);
 
     private static HttpClient Client(QepApiFactory factory) =>
         StubClient(factory, Guid.CreateVersion7(), OperatorTenantId, DeletePermissions);

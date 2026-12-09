@@ -126,7 +126,7 @@ public sealed class TenantDeletionPendingDataTests
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
-    internal static async Task CreateCustomerAsync(HttpClient client, Guid tenantId)
+    internal static async Task<Guid> CreateCustomerAsync(HttpClient client, Guid tenantId)
     {
         var departments = await client.GetFromJsonAsync<List<IdPayload>>("/api/v1/departments", TestContext.Current.CancellationToken);
         var cities = await client.GetFromJsonAsync<List<IdPayload>>(
@@ -149,6 +149,7 @@ public sealed class TenantDeletionPendingDataTests
             },
             TestContext.Current.CancellationToken);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return (await response.Content.ReadFromJsonAsync<IdPayload>(TestContext.Current.CancellationToken))!.Id;
     }
 
     private sealed record IdPayload(Guid Id);

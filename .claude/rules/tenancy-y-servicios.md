@@ -118,4 +118,12 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `TenantDeletionCoverage.Kept` es sólo `audit.entries` y `tenancy.tenant_deletions`. Las cuentas no se borran desde la
   eliminación: cada membresía sale con su `tenancy.membership-removed.v1` y decide `OrphanUserCleanupWorker`. Una eliminación
   `Failed` bloquea los cambios igual que una `Running` (`TenantDeletionGuard`): un comando nuevo de la consola que escriba sobre una
-  empresa lleva el guard. El lease del worker no se renueva: tiene que superar la peor purga.
+  empresa lleva el guard. El lease del worker no se renueva: tiene que superar la peor purga (las de R2 de Quotations, que borran la
+  copia pública de cada comprobante de pago y cada PDF de cotización guardado, van antes de borrar sus filas).
+  **El orden entre módulos lo declara `ITenantDataPurger.Stage`** (spec 2026-12-09): `TenantDeletionProcessor` ordena los
+  purgadores por esa etapa (orden estable; dentro de una etapa, el de registro). `TenantDataPurgeStage.Default` es de casi todos;
+  `AfterReferrers` es de quien otro módulo referencia por FK (hoy `CompaniesTenantDataPurger`, que `pos.cash_sessions.company_id`
+  referencia con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
+  reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
+  proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
+  `Guid.Empty` (ver `mayorista-compras`).
