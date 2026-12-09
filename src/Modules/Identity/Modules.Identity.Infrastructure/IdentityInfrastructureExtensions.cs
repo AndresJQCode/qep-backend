@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -57,6 +58,8 @@ public static class IdentityInfrastructureExtensions
         services.AddScoped<IUserDirectory, UserDirectory>();
         services.AddScoped<IUserPreferenceService, UserPreferenceService>();
         services.AddScoped<IUserTablePreferenceService, UserTablePreferenceService>();
+        // Spec 2026-12-08: lo que Identity borra al eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, IdentityTenantDataPurger>();
 
         services.AddScoped<ISessionRepository, SessionRepository>();
         services.AddScoped<IIdentityAuditRecorder, IdentityAuditRecorder>();

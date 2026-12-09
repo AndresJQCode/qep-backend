@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ public static class AuthorizationInfrastructureExtensions
         services.AddScoped<ICustomRoleReader, CustomRoleReader>();
         services.AddScoped<IAuthorizationUnitOfWork, AuthorizationUnitOfWork>();
         services.AddScoped<ITenantRoleSeedStore, TenantRoleSeedStore>();
+        services.AddScoped<ITenantDataPurger, AuthorizationTenantDataPurger>();
 
         return services;
     }

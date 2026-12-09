@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -92,6 +93,7 @@ public static class NotificationsInfrastructureExtensions
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         // Spec 2026-11-28 §4.5: the registered installations of the mobile app. The stale ones go in InAppNotificationRetentionWorker.
         services.AddScoped<IPushDeviceRepository, PushDeviceRepository>();
+        services.AddScoped<ITenantDataPurger, NotificationsTenantDataPurger>();
         // Spec 2026-11-28 §4.6: drained by NotificationsDeliveryWorker after the bell's consumers (no hosted service of its own).
         services.AddSingleton<PushDeliveryProcessor>();
         services.AddHostedService<NotificationsDeliveryWorker>();

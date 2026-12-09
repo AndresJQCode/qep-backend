@@ -120,6 +120,166 @@ public sealed class TenantDeletionApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await DeleteAsync(client, tenantId, "\"2\"", slug)).StatusCode);
     }
 
+    /// <summary>Las columnas con <c>tenant_id</c> que esta rebanada deja sin filas (spec 2026-12-08 §2.6), escritas a mano: la
+    /// lista no sale de lo que el código declara.</summary>
+    private static readonly string[] CoveredTables =
+    [
+        "api_access.api_key_requests", "api_access.api_keys", "authorization.role_seeds", "authorization.role_template_seeds",
+        "authorization.roles", "identity.user_preferences", "identity.user_table_preferences", "notifications.hr_birthday_deliveries",
+        "notifications.in_app_notifications", "notifications.notifications", "notifications.push_deliveries",
+        "notifications.push_devices", "notifications.task_notice_escalations", "platform.request_failures",
+        "quotations.tenant_minimum_totals", "quotations.tenant_quotation_settings", "tenancy.memberships", "tenancy.tenant_changes",
+        "tenancy.tenant_modules", "tenancy.tenant_price_roundings", "tenancy.tenant_providers",
+        "tenancy.tenant_settings_change_log",
+    ];
+
+    private static readonly string[] InvitedRoles = ["advisor"];
+    private static readonly string[] RolePermissions = ["advisorship.read"];
+    private static readonly string[] KeyScopes = ["whatsapp.templates.send"];
+
+    [Fact]
+    public async Task TheDeletedTenantLeavesNoRowInTheCoveredTables()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        var (bystanderId, bystanderOwnerId) = await RegisterAsync(factory);
+        await UseTheTenantAsync(factory, tenantId, ownerId);
+        await UseTheTenantAsync(factory, bystanderId, bystanderOwnerId);
+        using var client = Client(factory);
+        var slug = await SuspendAsync(client, tenantId);
+        var seeded = await RowsAsync(factory, tenantId);
+        Assert.All(seeded, table => Assert.True(table.Value > 0, $"{table.Key} has no row to delete"));
+        var bystanderRows = await RowsAsync(factory, bystanderId);
+        Assert.Equal(HttpStatusCode.Accepted, (await DeleteAsync(client, tenantId, "\"2\"", slug)).StatusCode);
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        Assert.All(await RowsAsync(factory, tenantId), table => Assert.True(table.Value == 0, $"{table.Key} kept {table.Value}"));
+        Assert.Equal(0, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM tenancy.tenants WHERE id = {0}", tenantId));
+        Assert.Equal(bystanderRows, await RowsAsync(factory, bystanderId));
+        Assert.Equal(1, await AuditCountAsync(factory, tenantId, "tenancy.tenant.deleted"));
+        // El dueño y el invitado: por este evento OrphanUserCleanupWorker decide sobre sus cuentas.
+        Assert.Equal(2, await ScalarAsync(
+            factory,
+            "SELECT count(*) AS \"Value\" FROM platform.outbox_messages WHERE event_name = 'tenancy.membership-removed.v1' AND payload::text LIKE '%' || {0}::text || '%'",
+            tenantId));
+        var missing = await client.GetAsync(Url($"tenants/{tenantId}"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    /// <summary>Deja al menos una fila en cada tabla cubierta: por la API lo que un operador ve a diario (invitar, un rol, una
+    /// clave, una preferencia de tabla) y por SQL lo que sólo escriben otros procesos.</summary>
+    private static async Task UseTheTenantAsync(QepApiFactory factory, Guid tenantId, Guid ownerId)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await EnableAsync(factory, tenantId, TenantModuleKey.Parse("developer"));
+        await EnableAsync(factory, tenantId, TenantModuleKey.Parse("messaging"));
+        using var owner = StubClient(
+            factory, ownerId, tenantId, "advisorship.invite", "advisorship.roles.manage", "developer.api_key.manage");
+        await AssertCreatedAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/memberships",
+            new { email = $"invitado-{Guid.CreateVersion7():N}@example.com", displayName = "Invitado", roles = InvitedRoles },
+            cancellationToken));
+        await AssertCreatedAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/authorization/roles",
+            new { key = "bodega", displayName = "Bodega", description = "", permissions = RolePermissions },
+            cancellationToken));
+        await AssertCreatedAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/api-keys",
+            new { name = "Integración", scopes = KeyScopes },
+            cancellationToken));
+        var preference = await owner.PutAsJsonAsync(
+            "/api/v1/auth/preferences/tables/orders",
+            new { columns = new[] { new { id = "client", visible = true } } },
+            cancellationToken);
+        Assert.True(preference.IsSuccessStatusCode, await preference.Content.ReadAsStringAsync(cancellationToken));
+        // El correo de la invitación lo registra el worker de Notifications.
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(60);
+        while (await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM notifications.notifications WHERE tenant_id = {0}", tenantId) == 0)
+        {
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The invitation notification never arrived.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250), cancellationToken);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var sql = scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database;
+        await sql.ExecuteSqlAsync(
+            $"""
+            INSERT INTO identity.user_preferences (user_id, tenant_id, color_scheme, mode, updated_at)
+            VALUES ({ownerId}, {tenantId}, 'blue', 'Light', now());
+            INSERT INTO "authorization".role_template_seeds (tenant_id, template_key, seeded_at)
+            VALUES ({tenantId}, 'prueba', now());
+            INSERT INTO api_access.api_key_requests (id, tenant_id, api_key_id, api_key_name, method, path, status_code, trace_id, duration_ms, occurred_at)
+            VALUES (gen_random_uuid(), {tenantId}, gen_random_uuid(), 'Integración', 'GET', '/x', 200, 'trace', 1, now());
+            INSERT INTO platform.request_failures (id, tenant_id, subject_id, method, path, module, status_code, error_code, message, detail, trace_id, occurred_at)
+            VALUES (gen_random_uuid(), {tenantId}, {ownerId}, 'GET', '/x', 'tenancy', 500, 'server.unexpected', 'boom', 'boom', 'trace', now());
+            INSERT INTO notifications.in_app_notifications (id, tenant_id, member_id, kind, resource_id, data, dedupe_key, source_message_id, created_at)
+            VALUES (gen_random_uuid(), {tenantId}, {ownerId}, 'ExportReady', gen_random_uuid(), jsonb_build_object(), 'prueba', gen_random_uuid(), now());
+            INSERT INTO notifications.push_devices (id, tenant_id, member_id, installation_id, platform, token, registered_at, renewed_at)
+            VALUES (gen_random_uuid(), {tenantId}, {ownerId}, gen_random_uuid(), 'android', gen_random_uuid()::text, now(), now());
+            INSERT INTO notifications.push_deliveries (id, tenant_id, member_id, kind, conversation_id, in_app_notification_id, dedupe_key, status, created_at)
+            SELECT gen_random_uuid(), {tenantId}, {ownerId}, 'prueba', gen_random_uuid(), id, 'prueba', 'Sent', now()
+              FROM notifications.in_app_notifications WHERE tenant_id = {tenantId} AND dedupe_key = 'prueba';
+            INSERT INTO notifications.task_notice_escalations (id, tenant_id, in_app_notification_id, ticket_id, member_id, assigned_by_member_id, due_at, status, created_at)
+            SELECT gen_random_uuid(), {tenantId}, id, gen_random_uuid(), {ownerId}, {ownerId}, now(), 'Skipped', now()
+              FROM notifications.in_app_notifications WHERE tenant_id = {tenantId} AND dedupe_key = 'prueba';
+            INSERT INTO notifications.hr_birthday_deliveries (id, tenant_id, member_id, run_date, channel, connection_id, sent_by_member_id, payload, status, expires_at, created_at)
+            VALUES (gen_random_uuid(), {tenantId}, {ownerId}, current_date, 'email', gen_random_uuid(), {ownerId}, jsonb_build_object(), 'Sent', now(), now());
+            INSERT INTO quotations.tenant_minimum_totals (tenant_id, currency, amount)
+            VALUES ({tenantId}, 'XTS', 1);
+            INSERT INTO tenancy.tenant_changes (id, tenant_id, batch_id, kind, from_status, to_status, reason, actor_user_id, occurred_at)
+            VALUES (gen_random_uuid(), {tenantId}, gen_random_uuid(), 'tenant_status', 'Suspended', 'Active', 'correction', {ownerId}, now());
+            INSERT INTO tenancy.tenant_price_roundings (tenant_id, currency, decimals, mode, updated_at)
+            VALUES ({tenantId}, 'COP', 0, 'Nearest', now());
+            INSERT INTO tenancy.tenant_providers (tenant_id, provider_key, status, enabled_at, status_changed_at)
+            VALUES ({tenantId}, 'zenvia', 'active', now(), now());
+            INSERT INTO tenancy.tenant_settings_change_log (id, tenant_id, event_id, version, applied_at)
+            VALUES (gen_random_uuid(), {tenantId}, gen_random_uuid(), 1, now())
+            """,
+            cancellationToken);
+    }
+
+    private static async Task AssertCreatedAsync(HttpResponseMessage response) =>
+        Assert.True(
+            response.StatusCode == HttpStatusCode.Created,
+            $"{response.StatusCode}: {await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)}");
+
+    private static async Task<SortedDictionary<string, long>> RowsAsync(QepApiFactory factory, Guid tenantId)
+    {
+        var rows = new SortedDictionary<string, long>(StringComparer.Ordinal);
+        foreach (var table in CoveredTables)
+        {
+            var parts = table.Split('.');
+            rows[table] = await ScalarAsync(
+                factory, $"SELECT count(*) AS \"Value\" FROM \"{parts[0]}\".\"{parts[1]}\" WHERE tenant_id = {{0}}", tenantId);
+        }
+
+        return rows;
+    }
+
+    private static async Task<long> ScalarAsync(QepApiFactory factory, string sql, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQueryRaw<long>(sql, tenantId)
+            .SingleAsync(TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<string> DeletionStatusAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<string>($"SELECT status AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {tenantId}")
+            .SingleAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Una pasada del worker, que en estas pruebas no corre solo.</summary>
+    private static Task DrainAsync(QepApiFactory factory) =>
+        ActivatorUtilities.CreateInstance<TenantDeletionWorker>(factory.Services)
+            .DrainAsync(TestContext.Current.CancellationToken);
+
     // El worker de eliminación no corre solo: cada prueba decide si pasa (DrainAsync), o la que mira «Running» lo perdería a mitad.
     private static QepApiFactory Host(string connectionString) =>
         new(connectionString, operatorTenantId: OperatorTenantId, testServices: services => services.Remove(
