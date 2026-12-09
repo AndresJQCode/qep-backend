@@ -73,12 +73,17 @@ public sealed class TenantDeletion
         };
     }
 
+    /// <summary>Recorta un mensaje al largo de <see cref="LastErrorMaxLength"/>, el de la columna: la única implementación, para el
+    /// agregado y para quien arma el texto antes de guardarlo.</summary>
+    public static string TruncateError(string error) =>
+        error.Length <= LastErrorMaxLength ? error : error[..LastErrorMaxLength];
+
     /// <summary>Se agotaron los intentos: sólo la saca de ahí <see cref="Retry"/>.</summary>
     public void Fail(string error)
     {
         EnsureRunning();
         Status = TenantDeletionStatus.Failed;
-        LastError = error.Length <= LastErrorMaxLength ? error : error[..LastErrorMaxLength];
+        LastError = TruncateError(error);
     }
 
     public void Retry()

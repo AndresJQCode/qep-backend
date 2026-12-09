@@ -78,13 +78,7 @@ public sealed class RequestTenantDeletionHandler(
                     [new ValidationFailure("confirmationSlug", "The confirmation does not match the slug of the tenant.")]);
             }
 
-            var tablesWithData = await pendingData.FindTablesWithDataAsync(tenant.Id.Value, cancellationToken);
-            if (tablesWithData.Count > 0)
-            {
-                throw new TenantDomainException(
-                    "tenancy.tenant.deletion_unsupported_data",
-                    $"The tenant has data that cannot be deleted yet: {string.Join(", ", tablesWithData)}.");
-            }
+            await TenantDeletionGuard.EnsureNoPendingDataAsync(pendingData, tenant.Id.Value, cancellationToken);
 
             deletions.Add(TenantDeletion.Request(
                 tenant.Id, tenant.Slug, tenant.DisplayName, command.Note, executionContext.SubjectId, now));

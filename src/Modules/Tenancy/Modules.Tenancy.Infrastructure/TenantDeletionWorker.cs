@@ -104,13 +104,10 @@ internal sealed partial class TenantDeletionWorker(
 
                 // La causa de fondo y no la que la envuelve: un DbUpdateException dice poco, su PostgresException dice qué pasó.
                 var cause = exception.GetBaseException();
-                var lastError = Truncate($"{cause.GetType().Name}: {cause.Message}");
+                var lastError = TenantDeletion.TruncateError($"{cause.GetType().Name}: {cause.Message}");
                 LogGaveUp(logger, exception, id, attempt, lastError);
                 await queue.MarkFailedAsync(id, lastError, cancellationToken);
             }
         }
     }
-
-    private static string Truncate(string value) =>
-        value.Length <= TenantDeletion.LastErrorMaxLength ? value : value[..TenantDeletion.LastErrorMaxLength];
 }

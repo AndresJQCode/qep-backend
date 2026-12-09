@@ -485,15 +485,7 @@ public sealed class Membership
                 "The membership is already removed or expired.");
         }
 
-        State = MembershipState.Removed;
-        Version++;
-        UpdatedAt = occurredAt;
-        _domainEvents.Add(new MembershipRemovedDomainEvent(
-            Guid.CreateVersion7(),
-            occurredAt,
-            Id,
-            TenantId,
-            UserId));
+        MarkRemoved(occurredAt);
     }
 
     /// <summary>
@@ -501,7 +493,10 @@ public sealed class Membership
     /// owner, que no queda sin autoridad que restituir. Levanta el mismo evento que <see cref="Remove"/> para que
     /// <c>OrphanUserCleanupWorker</c> y <c>SessionRevocationWorker</c> decidan sobre la cuenta como siempre.
     /// </summary>
-    public void ReleaseWithTenant(DateTimeOffset occurredAt)
+    public void ReleaseWithTenant(DateTimeOffset occurredAt) => MarkRemoved(occurredAt);
+
+    /// <summary>La cola común de <see cref="Remove"/> y <see cref="ReleaseWithTenant"/>: el estado, la versión y el evento.</summary>
+    private void MarkRemoved(DateTimeOffset occurredAt)
     {
         State = MembershipState.Removed;
         Version++;

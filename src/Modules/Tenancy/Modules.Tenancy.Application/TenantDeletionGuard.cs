@@ -18,4 +18,18 @@ public static class TenantDeletionGuard
             throw new TenantDomainException(TenantDeletion.InProgressCode, "The tenant is being deleted.");
         }
     }
+
+    /// <summary>Datos de una tabla que ningún módulo sabe borrar todavía (spec 2026-12-08): la solicitud y cada intento de borrado lo
+    /// preguntan, porque entre una y otro pudo aparecer algo.</summary>
+    public static async Task EnsureNoPendingDataAsync(
+        ITenantPendingData pendingData, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var tablesWithData = await pendingData.FindTablesWithDataAsync(tenantId, cancellationToken);
+        if (tablesWithData.Count > 0)
+        {
+            throw new TenantDomainException(
+                "tenancy.tenant.deletion_unsupported_data",
+                $"The tenant has data that cannot be deleted yet: {string.Join(", ", tablesWithData)}.");
+        }
+    }
 }

@@ -19,13 +19,7 @@ public sealed class TenantDeletionProcessor(
         var tenantId = deletion.TenantId.Value;
 
         // La solicitud ya lo preguntó; entre ella y este intento pudo aparecer algo.
-        var tablesWithData = await pendingData.FindTablesWithDataAsync(tenantId, cancellationToken);
-        if (tablesWithData.Count > 0)
-        {
-            throw new TenantDomainException(
-                "tenancy.tenant.deletion_unsupported_data",
-                $"The tenant has data that cannot be deleted yet: {string.Join(", ", tablesWithData)}.");
-        }
+        await TenantDeletionGuard.EnsureNoPendingDataAsync(pendingData, tenantId, cancellationToken);
 
         var purgedRows = new Dictionary<string, int>(StringComparer.Ordinal);
         foreach (var purger in purgers)
