@@ -105,6 +105,8 @@ internal static class OperatorSnapshots
 
 internal sealed class StepsTenantRepository(List<string> steps, params Tenant[] tenants) : ITenantRepository
 {
+    public List<Tenant> Removed { get; } = [];
+
     public Task<Tenant?> GetAsync(TenantId id, CancellationToken cancellationToken)
     {
         steps.Add("read-tenant");
@@ -112,6 +114,8 @@ internal sealed class StepsTenantRepository(List<string> steps, params Tenant[] 
     }
 
     public void Add(Tenant tenant) => throw new NotSupportedException();
+
+    public void Remove(Tenant tenant) => Removed.Add(tenant);
 }
 
 internal sealed class StepsTenantProviderRepository(List<string> steps, params TenantProvider[] rows) : ITenantProviderRepository
@@ -238,6 +242,17 @@ internal sealed class InMemoryTenantDeletions : ITenantDeletionRepository
         _seeded.Concat(Added).SingleOrDefault(value => value.TenantId == tenantId && value.Status != TenantDeletionStatus.Completed);
 
     public void Add(TenantDeletion deletion) => Added.Add(deletion);
+
+    public Task<TenantDeletion?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        Task.FromResult(_seeded.Concat(Added).SingleOrDefault(value => value.Id == id));
+
+    public List<TenantId> ChangeLogsRemoved { get; } = [];
+
+    public Task RemoveSettingsChangeLogAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        ChangeLogsRemoved.Add(tenantId);
+        return Task.CompletedTask;
+    }
 
     public Task<TenantDeletion?> FindOpenAsync(TenantId tenantId, CancellationToken cancellationToken)
     {

@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Api;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Domain;
@@ -540,7 +541,8 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
     private sealed record EffectivePermissionsDto(Guid TenantId, string[] Permissions);
 
     internal sealed class QepApiFactory(
-        string connectionString, bool? grantDefaultModulesOnSignup = null, Guid? operatorTenantId = null)
+        string connectionString, bool? grantDefaultModulesOnSignup = null, Guid? operatorTenantId = null,
+        Action<IServiceCollection>? testServices = null)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -573,6 +575,10 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
             // user-secrets de quien corre las pruebas convertiría en operador a un tenant ajeno.
             // Vacío vale lo mismo que ausente (OperatorTenantOptionsTests).
             builder.UseSetting("Platform:OperatorTenantId", operatorTenantId?.ToString() ?? string.Empty);
+            if (testServices is not null)
+            {
+                builder.ConfigureTestServices(testServices);
+            }
         }
     }
 }

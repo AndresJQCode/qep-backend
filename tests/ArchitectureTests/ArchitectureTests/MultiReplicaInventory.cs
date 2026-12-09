@@ -123,6 +123,8 @@ public static class MultiReplicaInventory
             "Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs:27-31 — reclamo en el inbox con claimed_until"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker", WorkerClassification.Claimed,
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyCityCorrectionRepositories.cs:135 — FOR UPDATE SKIP LOCKED con lease por intento"),
+        new("Modules.Tenancy.Infrastructure.TenantDeletionWorker", WorkerClassification.Claimed,
+            "Modules/Tenancy/Modules.Tenancy.Infrastructure/Persistence/TenantDeletionQueue.cs (TryClaimAsync) — UPDATE … RETURNING con FOR UPDATE SKIP LOCKED y lease_until por intento; los purgadores son idempotentes y el cierre choca por el token de concurrencia si dos pods coinciden"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyReconcileWorker", WorkerClassification.Claimed,
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyRepositories.cs:199-202 — lease por tienda (reconcile_lease_until)"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyOrderPushWorker", WorkerClassification.Claimed,

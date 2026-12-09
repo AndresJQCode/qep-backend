@@ -113,6 +113,39 @@ public sealed class TenantDeletionPersistenceTests
             (retried!.Status, retried.Attempts, retried.LeaseUntil));
     }
 
+    [Fact]
+    public async Task AClaimHidesTheDeletionUntilItsLeaseExpiresAndAFailedOneLeavesTheQueue()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var deletion = Deletion(TenantId.New());
+        await AddAsync(provider, deletion);
+        await using var scope = provider.CreateAsyncScope();
+        var queue = scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>();
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.Equal([deletion.Id], await queue.ListPendingAsync(Now, 10, cancellationToken));
+        Assert.Equal(1, await queue.TryClaimAsync(deletion.Id, Now, cancellationToken));
+
+        // El primer lease es de 10 s.
+        Assert.Empty(await queue.ListPendingAsync(Now.AddSeconds(9), 10, cancellationToken));
+        Assert.Null(await queue.TryClaimAsync(deletion.Id, Now.AddSeconds(9), cancellationToken));
+        Assert.Equal(2, await queue.TryClaimAsync(deletion.Id, Now.AddSeconds(11), cancellationToken));
+        // El segundo, de un minuto.
+        Assert.Empty(await queue.ListPendingAsync(Now.AddSeconds(70), 10, cancellationToken));
+        Assert.Equal([deletion.Id], await queue.ListPendingAsync(Now.AddSeconds(72), 10, cancellationToken));
+
+        await queue.MarkFailedAsync(deletion.Id, "TimeoutException: sin respuesta", cancellationToken);
+
+        Assert.Empty(await queue.ListPendingAsync(Now.AddHours(1), 10, cancellationToken));
+        Assert.Null(await queue.TryClaimAsync(deletion.Id, Now.AddHours(1), cancellationToken));
+        var row = await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().TenantDeletions.AsNoTracking()
+            .SingleAsync(value => value.Id == deletion.Id, cancellationToken);
+        Assert.Equal(
+            (TenantDeletionStatus.Failed, 2, "TimeoutException: sin respuesta"),
+            (row.Status, row.Attempts, row.LastError));
+    }
+
     private static TenantDeletion Deletion(TenantId tenantId) =>
         TenantDeletion.Request(tenantId, "origen-botanico", "Origen Botánico", null, Guid.CreateVersion7(), Now);
 

@@ -763,6 +763,8 @@ public sealed class TenantRegistrationServiceTests
             steps.Add("tenant");
             Added.Add(tenant);
         }
+
+        public void Remove(Tenant tenant) => throw new NotSupportedException();
     }
 
     private sealed class ThrowingDefaults : ITenantModuleDefaults
@@ -834,6 +836,8 @@ public sealed class TenantRegistrationServiceTests
             Task.FromResult<Tenant?>(null);
 
         public void Add(Tenant tenant) => steps.Add("tenant");
+
+        public void Remove(Tenant tenant) => throw new NotSupportedException();
     }
 
     private sealed class RecordingTenantModuleRepository(List<string> steps) : ITenantModuleRepository

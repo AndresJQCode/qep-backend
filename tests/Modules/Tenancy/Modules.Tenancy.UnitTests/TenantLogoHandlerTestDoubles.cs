@@ -18,6 +18,8 @@ internal sealed class InMemoryTenantRepository(Tenant tenant) : ITenantRepositor
         Task.FromResult(id == tenant.Id ? tenant : null);
 
     public void Add(Tenant tenant) => throw new NotSupportedException();
+
+    public void Remove(Tenant tenant) => throw new NotSupportedException();
 }
 
 /// <summary>Anota <c>commit</c> en <paramref name="steps"/> y, si <see cref="Failure"/> no es null,
@@ -144,6 +146,8 @@ internal sealed class StoredTenantRepository(Func<Tenant> create) : ITenantRepos
     }
 
     public void Add(Tenant tenant) => throw new NotSupportedException();
+
+    public void Remove(Tenant tenant) => throw new NotSupportedException();
 }
 
 internal sealed class RecordingAuditRecorder : IAuditRecorder

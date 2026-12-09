@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- Las pruebas corren una pasada de TenantDeletionWorker a mano (DrainAsync). -->
+    <InternalsVisibleTo Include="Modules.Tenancy.IntegrationTests" />
+  </ItemGroup>
+  <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
   <ItemGroup>

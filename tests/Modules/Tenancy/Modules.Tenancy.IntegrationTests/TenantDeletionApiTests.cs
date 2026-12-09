@@ -4,6 +4,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 using static Modules.Tenancy.IntegrationTests.TenantModulesApiTests;
@@ -22,7 +23,7 @@ public sealed class TenantDeletionApiTests
     public async Task ThePreviewReturnsEveryCountAndTellsApartTheAccounts()
     {
         await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        using var factory = Host(database.GetConnectionString());
         var (tenantId, ownerId) = await RegisterAsync(factory);
         var (otherTenantId, _) = await RegisterAsync(factory);
         var removedElsewhereToo = Guid.CreateVersion7();
@@ -52,7 +53,7 @@ public sealed class TenantDeletionApiTests
     public async Task RequestingTheDeletionLeavesItRunningAndRefusesASecondOne()
     {
         await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        using var factory = Host(database.GetConnectionString());
         var (tenantId, _) = await RegisterAsync(factory);
         using var client = Client(factory);
         var slug = await SuspendAsync(client, tenantId);
@@ -84,7 +85,7 @@ public sealed class TenantDeletionApiTests
     public async Task WhileDeletingTheTenantIsLockedAndAFailedDeletionCanBeRetried()
     {
         await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        using var factory = Host(database.GetConnectionString());
         var (tenantId, _) = await RegisterAsync(factory);
         using var client = Client(factory);
         var slug = await SuspendAsync(client, tenantId);
@@ -108,7 +109,7 @@ public sealed class TenantDeletionApiTests
     public async Task ManagingTenantsIsNotEnoughToDeleteOne()
     {
         await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString(), operatorTenantId: OperatorTenantId);
+        using var factory = Host(database.GetConnectionString());
         var (tenantId, _) = await RegisterAsync(factory);
         using var client = StubClient(
             factory, Guid.CreateVersion7(), OperatorTenantId, "operator.tenants.read", "operator.tenants.manage");
@@ -118,6 +119,11 @@ public sealed class TenantDeletionApiTests
             (await client.GetAsync(Url($"tenants/{tenantId}/deletion-preview"), TestContext.Current.CancellationToken)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await DeleteAsync(client, tenantId, "\"2\"", slug)).StatusCode);
     }
+
+    // El worker de eliminación no corre solo: cada prueba decide si pasa (DrainAsync), o la que mira «Running» lo perdería a mitad.
+    private static QepApiFactory Host(string connectionString) =>
+        new(connectionString, operatorTenantId: OperatorTenantId, testServices: services => services.Remove(
+            services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))));
 
     private static HttpClient Client(QepApiFactory factory) =>
         StubClient(factory, Guid.CreateVersion7(), OperatorTenantId, DeletePermissions);

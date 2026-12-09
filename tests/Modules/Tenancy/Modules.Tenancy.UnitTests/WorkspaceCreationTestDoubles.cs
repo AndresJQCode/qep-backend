@@ -65,6 +65,8 @@ internal sealed class InMemoryTenants(List<string> steps, params Tenant[] tenant
         All.Add(tenant);
     }
 
+    public void Remove(Tenant tenant) => throw new NotSupportedException();
+
     public Task<TenantId?> FindIdBySlugAsync(string normalizedSlug, CancellationToken cancellationToken) =>
         Task.FromResult(All.SingleOrDefault(tenant => tenant.Slug == normalizedSlug)?.Id);
 }

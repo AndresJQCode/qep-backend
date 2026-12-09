@@ -12,4 +12,6 @@ internal sealed class TenantRepository(TenancyDbContext dbContext) : ITenantRepo
             cancellationToken);
 
     public void Add(Tenant tenant) => dbContext.Tenants.Add(tenant);
+
+    public void Remove(Tenant tenant) => dbContext.Tenants.Remove(tenant);
 }

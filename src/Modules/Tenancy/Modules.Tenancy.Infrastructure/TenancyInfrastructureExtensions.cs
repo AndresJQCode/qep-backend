@@ -36,6 +36,10 @@ public static class TenancyInfrastructureExtensions
         services.AddScoped<IOperatorTenantReader, OperatorTenantReader>();
         // Spec 2026-12-08: la eliminación de una empresa.
         services.AddScoped<ITenantDeletionRepository, TenantDeletionRepository>();
+        services.AddScoped<ITenantDeletionQueue, TenantDeletionQueue>();
+        services.AddScoped<TenantDeletionProcessor>();
+        services.AddScoped<TenantDeletionCompletion>();
+        services.AddHostedService<TenantDeletionWorker>();
         services.AddScoped<ITenantDirectory, TenantDirectory>();
         // Spec 2026-09-17: el día de negocio es el del tenant. Scoped para memorizar el huso por
         // request (TenantClock).

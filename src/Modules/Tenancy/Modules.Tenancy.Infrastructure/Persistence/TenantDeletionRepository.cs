@@ -12,4 +12,13 @@ internal sealed class TenantDeletionRepository(TenancyDbContext dbContext) : ITe
         dbContext.TenantDeletions.SingleOrDefaultAsync(
             deletion => deletion.TenantId == tenantId && deletion.Status != TenantDeletionStatus.Completed,
             cancellationToken);
+
+    public Task<TenantDeletion?> FindAsync(Guid id, CancellationToken cancellationToken) =>
+        dbContext.TenantDeletions.SingleOrDefaultAsync(deletion => deletion.Id == id, cancellationToken);
+
+    public async Task RemoveSettingsChangeLogAsync(TenantId tenantId, CancellationToken cancellationToken) =>
+        dbContext.TenantSettingsChangeLog.RemoveRange(
+            await dbContext.TenantSettingsChangeLog
+                .Where(entry => entry.TenantId == tenantId.Value)
+                .ToListAsync(cancellationToken));
 }

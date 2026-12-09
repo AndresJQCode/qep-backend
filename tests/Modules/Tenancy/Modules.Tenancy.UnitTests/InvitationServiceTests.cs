@@ -401,6 +401,8 @@ public sealed class InvitationServiceTests
             Task.FromResult(_tenants.SingleOrDefault(tenant => tenant.Id == id));
 
         public void Add(Tenant tenant) => _tenants.Add(tenant);
+
+        public void Remove(Tenant tenant) => throw new NotSupportedException();
     }
 
     private sealed class Uow : ITenancyUnitOfWork
