@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Authorization.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
@@ -161,6 +162,40 @@ public sealed class TenantDeletionPersistenceTests
 
         Assert.Null(await queue.TryClaimAsync(deletion.Id, Now.AddMinutes(5), cancellationToken));
         Assert.Equal(2, await queue.TryClaimAsync(deletion.Id, Now.AddMinutes(10).AddSeconds(1), cancellationToken));
+    }
+
+    // Si un arranque cae entre el purgador de Authorization y el cierre, la siembra no puede volver a crear roles.
+    [Fact]
+    public async Task TheRoleSeedSourceSkipsATenantBeingDeleted()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new TenantModulesApiTests.QepApiFactory(
+            database.GetConnectionString(),
+            testServices: services => services.Remove(
+                services.Single(descriptor => descriptor.ImplementationType == typeof(TenantDeletionWorker))));
+        var (running, _) = await TenantModulesApiTests.RegisterAsync(factory);
+        var (failed, _) = await TenantModulesApiTests.RegisterAsync(factory);
+        var (untouched, _) = await TenantModulesApiTests.RegisterAsync(factory);
+        var module = TenantModuleKey.Parse("developer");
+        foreach (var tenantId in new[] { running, failed, untouched })
+        {
+            await TenantModulesApiTests.EnableAsync(factory, tenantId, module);
+        }
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var repository = Repository(scope);
+        repository.Add(Deletion(new TenantId(running)));
+        var broken = Deletion(new TenantId(failed));
+        broken.Fail("boom");
+        repository.Add(broken);
+        await SaveAsync(scope);
+        var source = scope.ServiceProvider.GetRequiredService<IRoleSeedTenantSource>();
+
+        var all = await source.ListTenantIdsAsync(TestContext.Current.CancellationToken);
+        var withModule = await source.ListTenantIdsWithModuleAsync(module, TestContext.Current.CancellationToken);
+
+        Assert.Equal([untouched], all);
+        Assert.Equal([untouched], withModule);
     }
 
     private static TenantDeletion Deletion(TenantId tenantId) =>

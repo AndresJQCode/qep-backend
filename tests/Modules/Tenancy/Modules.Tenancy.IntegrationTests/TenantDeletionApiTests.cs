@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -239,6 +240,227 @@ public sealed class TenantDeletionApiTests
         await AssertRejectedAsync(
             factory, client, tenantId, slug, HttpStatusCode.UnprocessableEntity, "tenancy.tenant.deletion_unsupported_data");
         Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM customers.customers WHERE tenant_id = {0}", tenantId));
+    }
+
+    [Fact]
+    public async Task AnInactiveTenantDisappearsAndItsSlugCanBeRegisteredAgain()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        var slug = (await DetailAsync(client, tenantId)).GetProperty("slug").GetString()!;
+        await RequestDeletionAsync(client, tenantId);
+
+        await DrainAsync(factory);
+
+        var list = await client.GetFromJsonAsync<JsonElement>(Url($"tenants?search={slug}"), TestContext.Current.CancellationToken);
+        Assert.Empty(list.GetProperty("items").EnumerateArray());
+        await AssertProblemAsync(
+            await client.GetAsync(Url($"tenants/{tenantId}"), TestContext.Current.CancellationToken),
+            HttpStatusCode.NotFound, "tenancy.tenant.not_found");
+        using var visitor = StubClient(factory, Guid.CreateVersion7(), Guid.CreateVersion7());
+        visitor.DefaultRequestHeaders.Add("X-Email", $"owner-{Guid.CreateVersion7():N}@example.com");
+        visitor.DefaultRequestHeaders.Add("X-Email-Verified", "true");
+        await AssertCreatedAsync(await visitor.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new
+            {
+                displayName = "Otra vez",
+                slug,
+                defaultCulture = "es-CO",
+                timeZone = "America/Bogota",
+                dateFormat = "yyyy-MM-dd",
+            },
+            TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AccountsOnlyInTheTenantAreDeletedAndOthersKept()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, onlyHereId) = await RegisterAsync(factory);
+        var (otherTenantId, alsoElsewhereId) = await RegisterAsync(factory);
+        await AddMembershipsAsync(factory, (alsoElsewhereId, tenantId, Removed: false));
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, tenantId);
+
+        await DrainAsync(factory);
+
+        // Las cuentas las decide OrphanUserCleanupWorker, que corre en el host: hay que esperar sus dos avisos.
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(90);
+        while (await ScalarAsync(
+                   factory,
+                   """
+                   SELECT count(*) AS "Value" FROM identity.inbox_messages inbox
+                     JOIN platform.outbox_messages message ON message.id = inbox.message_id
+                    WHERE inbox.consumer = 'identity.orphan-user-cleanup' AND inbox.processed_at IS NOT NULL
+                      AND message.payload::text LIKE '%' || {0}::text || '%'
+                   """,
+                   tenantId) < 2)
+        {
+            Assert.True(DateTimeOffset.UtcNow < deadline, "The orphan cleanup never handled both memberships.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250), TestContext.Current.CancellationToken);
+        }
+
+        const string Users = "SELECT count(*) AS \"Value\" FROM identity.users WHERE id = {0}";
+        Assert.Equal(0, await ScalarAsync(factory, Users, onlyHereId));
+        Assert.Equal(1, await ScalarAsync(factory, Users, alsoElsewhereId));
+        const string Memberships = "SELECT count(*) AS \"Value\" FROM tenancy.memberships WHERE user_id = {0}";
+        Assert.Equal(1, await ScalarAsync(factory, Memberships, alsoElsewhereId));
+        Assert.Equal(1, await ScalarAsync(
+            factory, "SELECT count(*) AS \"Value\" FROM tenancy.memberships WHERE tenant_id = {0}", otherTenantId));
+    }
+
+    [Fact]
+    public async Task AnActiveTenantIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        var slug = (await DetailAsync(client, tenantId)).GetProperty("slug").GetString()!;
+
+        await AssertRejectedAsync(
+            factory, client, tenantId, slug, HttpStatusCode.UnprocessableEntity, "tenancy.tenant.not_inactive");
+    }
+
+    [Fact]
+    public async Task TheOperatorTenantIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            dbContext.Tenants.Add(Tenant.Create(
+                new TenantId(OperatorTenantId), "operadora", "Operadora", "es-CO", "America/Bogota", "yyyy-MM-dd",
+                MembershipId.New(), DateTimeOffset.UtcNow));
+            await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var client = Client(factory);
+
+        await AssertRejectedAsync(
+            factory, client, OperatorTenantId, "operadora",
+            HttpStatusCode.UnprocessableEntity, "tenancy.tenant.operator_cannot_be_deleted");
+    }
+
+    [Fact]
+    public async Task AWrongSlugIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        await SuspendAsync(client, tenantId);
+        var ifMatch = await IfMatchAsync(client, tenantId);
+
+        var response = await DeleteAsync(client, tenantId, ifMatch, "otra");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.True(problem.GetProperty("errors").TryGetProperty("confirmationSlug", out _));
+        await AssertNothingChangedAsync(factory, client, tenantId, ifMatch);
+    }
+
+    [Fact]
+    public async Task AMissingIfMatchIs428()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        var slug = await SuspendAsync(client, tenantId);
+        var ifMatch = await IfMatchAsync(client, tenantId);
+
+        await AssertProblemAsync(
+            await DeleteAsync(client, tenantId, null, slug), (HttpStatusCode)428, "precondition.if_match_required");
+
+        await AssertNothingChangedAsync(factory, client, tenantId, ifMatch);
+    }
+
+    [Fact]
+    public async Task AStaleIfMatchIs412()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        var stale = await IfMatchAsync(client, tenantId);
+        var slug = await SuspendAsync(client, tenantId);
+        var ifMatch = await IfMatchAsync(client, tenantId);
+
+        await AssertProblemAsync(
+            await DeleteAsync(client, tenantId, stale, slug), HttpStatusCode.PreconditionFailed, "concurrency.conflict");
+
+        await AssertNothingChangedAsync(factory, client, tenantId, ifMatch);
+    }
+
+    [Fact]
+    public async Task AFailureLeavesFailedAndTheRetryFinishes()
+    {
+        await using var database = await StartDatabaseAsync();
+        var clock = new AdvancingClock();
+        var fault = new PurgeFault { Broken = true };
+        using var factory = Host(database.GetConnectionString(), services =>
+        {
+            services.RemoveAll<IClock>();
+            services.AddSingleton<IClock>(clock);
+            services.AddSingleton<ITenantDataPurger>(new FaultyPurger(fault));
+        });
+        var (tenantId, _) = await RegisterAsync(factory);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, tenantId);
+
+        await DrainAsync(factory);
+        clock.Offset = TimeSpan.FromMinutes(11);
+        await DrainAsync(factory);
+        Assert.Equal("Running", (await DetailAsync(client, tenantId)).GetProperty("deletion").GetProperty("state").GetString());
+        clock.Offset = TimeSpan.FromMinutes(27);
+        await DrainAsync(factory);
+
+        Assert.Equal("Failed", (await DetailAsync(client, tenantId)).GetProperty("deletion").GetProperty("state").GetString());
+        fault.Broken = false;
+        var retried = await client.PostAsync(Url($"tenants/{tenantId}/deletion/retry"), null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Accepted, retried.StatusCode);
+        var detail = await retried.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.Equal("Running", detail.GetProperty("deletion").GetProperty("state").GetString());
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        var missing = await client.GetAsync(Url($"tenants/{tenantId}"), TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
+    }
+
+    /// <summary>El reloj de verdad, corrido hacia adelante para vencer los leases sin esperarlos.</summary>
+    private sealed class AdvancingClock : IClock
+    {
+        public TimeSpan Offset { get; set; }
+
+        public DateTimeOffset UtcNow => DateTimeOffset.UtcNow + Offset;
+    }
+
+    private sealed class PurgeFault
+    {
+        public bool Broken { get; set; }
+    }
+
+    /// <summary>Un módulo cuya purga falla: se registra después de los reales, así que cae a mitad de la eliminación.</summary>
+    private sealed class FaultyPurger(PurgeFault fault) : ITenantDataPurger
+    {
+        public string Source => "faulty";
+
+        public IReadOnlyCollection<TenantDataTable> Tables => [];
+
+        public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(TenantDataCounts.Zero);
+
+        public Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            fault.Broken ? throw new TimeoutException("The module did not answer.") : Task.FromResult(0);
     }
 
     /// <summary>El rechazo del contrato y nada cambiado: la misma versión, sin eliminación y sin auditoría de la solicitud.</summary>
