@@ -33,7 +33,8 @@ public sealed class KeepTaxOnOrderRoutesTests
         new(new StubCarrierRepository(), new StubQuotationTaxRateLookup(null), settings);
 
     private static Task<OrderDetailDto> SaveAsync(
-        Order order, IQuotationsUnitOfWork unitOfWork, OrderItemAddition item, string? notes = null)
+        Order order, IQuotationsUnitOfWork unitOfWork, OrderItemAddition item, string? notes = null,
+        OrderItemAddition? gift = null)
     {
         var settings = Settings();
         var handler = new SaveOrderEditsHandler(
@@ -67,7 +68,7 @@ public sealed class KeepTaxOnOrderRoutesTests
         return handler.HandleAsync(
             new SaveOrderEditsCommand(
                 TenantId, order.Id.Value, order.Version, [item], OrderEditProofs.None, notes, GlobalScaleFloor: null,
-                IsRetail: false),
+                IsRetail: false, Gifts: gift is null ? null : [gift]),
             Ct);
     }
 
@@ -104,6 +105,20 @@ public sealed class KeepTaxOnOrderRoutesTests
 
         var line = Assert.Single(order.Items);
         Assert.Equal((4m, 11_900m, 19), (line.Quantity, line.UnitPrice, line.TaxPercentage));
+    }
+
+    [Fact]
+    public async Task ChangingTheQuantityOfAGiftKeepsItsRate()
+    {
+        var order = Manual(
+            Line(V1, 1m, 20_000m, taxPercentage: 19),
+            Line(V2, 1m, 20_000m, taxPercentage: 19) with { IsGift = true });
+
+        await SaveAsync(
+            order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 1m), gift: new OrderItemAddition(V2, 3m));
+
+        var gift = order.Items.Single(item => item.IsGift);
+        Assert.Equal((3m, 19, 19), (gift.Quantity, gift.TaxPercentage, gift.ProductTaxRate));
     }
 
     [Fact]
