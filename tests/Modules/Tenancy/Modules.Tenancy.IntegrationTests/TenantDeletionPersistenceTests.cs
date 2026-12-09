@@ -198,6 +198,87 @@ public sealed class TenantDeletionPersistenceTests
         Assert.Equal([untouched], withModule);
     }
 
+    // Spec 2026-12-09 §2.5: la guarda de los webhooks y de las colas.
+    [Fact]
+    public async Task TheDeletionStateIsFalseWithoutARequest()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = await SeedTenantAsync(provider);
+
+        Assert.False(await IsDeletionRequestedAsync(provider, tenantId));
+    }
+
+    [Fact]
+    public async Task TheDeletionStateIsTrueWhileRunningFailedAndAfterCompleted()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = await SeedTenantAsync(provider);
+        var deletion = Deletion(tenantId);
+        await AddAsync(provider, deletion);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.True(await IsDeletionRequestedAsync(provider, tenantId));
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var queue = scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>();
+            Assert.Equal(1, await queue.TryClaimAsync(deletion.Id, Now, cancellationToken));
+            await queue.MarkFailedAsync(deletion.Id, "boom", cancellationToken);
+        }
+
+        Assert.True(await IsDeletionRequestedAsync(provider, tenantId));
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var failed = await Repository(scope).FindAsync(deletion.Id, cancellationToken);
+            failed!.Retry();
+            failed.Complete(Now.AddMinutes(1), new Dictionary<string, int>());
+            var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            dbContext.Tenants.Remove(await dbContext.Tenants.SingleAsync(tenant => tenant.Id == tenantId, cancellationToken));
+            await SaveAsync(scope);
+        }
+
+        await using (var read = provider.CreateAsyncScope())
+        {
+            var dbContext = read.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            Assert.False(await dbContext.Tenants.AnyAsync(tenant => tenant.Id == tenantId, cancellationToken));
+        }
+
+        Assert.True(await IsDeletionRequestedAsync(provider, tenantId));
+    }
+
+    [Fact]
+    public async Task TheDeletionStateOfAnotherTenantIsFalse()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var deleted = await SeedTenantAsync(provider);
+        var other = await SeedTenantAsync(provider);
+        await AddAsync(provider, Deletion(deleted));
+
+        Assert.False(await IsDeletionRequestedAsync(provider, other));
+    }
+
+    private static async Task<bool> IsDeletionRequestedAsync(ServiceProvider provider, TenantId tenantId)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>()
+            .IsDeletionRequestedAsync(tenantId.Value, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<TenantId> SeedTenantAsync(ServiceProvider provider)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var tenant = Tenant.Create(TenantId.New(), $"t-{Guid.NewGuid():N}"[..12], "Persistence Test", "es-CO",
+            "America/Bogota", "yyyy-MM-dd", MembershipId.New(), Now);
+        dbContext.Tenants.Add(tenant);
+        await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return tenant.Id;
+    }
+
     private static TenantDeletion Deletion(TenantId tenantId) =>
         TenantDeletion.Request(tenantId, "origen-botanico", "Origen Botánico", null, Guid.CreateVersion7(), Now);
 
