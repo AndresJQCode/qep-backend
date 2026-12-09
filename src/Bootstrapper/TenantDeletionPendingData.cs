@@ -10,21 +10,18 @@ namespace Bootstrapper;
 /// 2026-12-08 §2.6). Es SQL crudo sobre la conexión de <see cref="TenancyDbContext"/> y conoce por nombre cada tabla de
 /// <see cref="Tables"/> y de <see cref="CountAsync"/>: renombrar una columna compila y deja la vista previa y la solicitud de
 /// eliminación respondiendo 500 (<c>42703</c>). Lo amarra <c>TenantDeletionPendingDataTests</c>.
+///
+/// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
+/// purgador. Lo que queda de conteo es <c>PayrollPeriods</c> (rebanada 4) y <c>Conversations</c> (rebanada 3), y los demás campos van
+/// en cero: si siguiera contando lo cubierto, la vista previa lo sumaría dos veces. También queda una condición parcial: una
+/// conexión de Integrations que no sea de Siigo ni de Coordinadora sigue bloqueando.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
 {
     private static readonly TenantDataTable[] Pending =
     [
-        // Rebanada 2: ventas y catálogo.
-        .. InSchema("coordinadora", "settings", "shipments"),
+        // Rebanada 2: ventas y catálogo. Sólo queda la columna que apunta a otra empresa (la desvincula la tarea de los vínculos).
         new("quotations", "orders", "buyer_tenant_id"),
-        .. InSchema(
-            "shopify", "city_correction_jobs", "city_corrections", "custom_line_mappings", "order_edits", "order_pushes", "orders",
-            "product_imports", "product_links", "stores"),
-        .. InSchema(
-            "siigo", "call_failures", "invoice_batch_items", "invoice_batches", "invoices", "payment_links", "seller_links",
-            "settings", "tax_links", "variant_links", "withholding_links"),
-        .. InSchema("store", "order_consents", "store_currencies", "store_domains", "stores"),
 
         // Rebanada 3: mensajería y automatización.
         .. InSchema(
@@ -60,7 +57,11 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
             "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
 
-        // Rebanada 5: compras, proveedores, mayoristas y vínculos que apuntan a otra empresa.
+        // Rebanada 5: compras, proveedores, mayoristas y vínculos que apuntan a otra empresa, y Shopify (decisión D4 del spec
+        // 2026-12-09: desinstalar la app es una baja en un proveedor, como la de WhatsApp).
+        .. InSchema(
+            "shopify", "city_correction_jobs", "city_corrections", "custom_line_mappings", "order_edits", "order_pushes", "orders",
+            "product_imports", "product_links", "stores"),
         .. InSchema("purchases", "order_number_counters", "purchase_orders", "settings"),
         new("purchases", "purchase_orders", "supplier_tenant_id"),
         .. InSchema("suppliers", "suppliers"),
@@ -72,7 +73,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
 
         // Sin rebanada asignada en la necesidad: agenda, soporte, conexiones de integraciones y ciudades sin resolver.
         .. InSchema("geography", "unresolved_city_occurrences", "unresolved_foreign_city_occurrences"),
-        .. InSchema("integrations", "connection_routes", "connections"),
         .. InSchema(
             "scheduling", "appointments", "availability_blocks", "closures", "locations", "resources", "services", "sessions",
             "settings"),
@@ -98,6 +98,20 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             }
         }
 
+        // Integrations (D1 del spec 2026-12-09): su purgador borra sólo las conexiones de Siigo y de Coordinadora. Cualquier otra
+        // (WhatsApp, Instagram, Zenvia, Shopify, API externa, claves de IA) tiene una baja en el proveedor que no es de esta
+        // rebanada y sigue bloqueando. Las rutas cuelgan de las conexiones, así que no se preguntan aparte. No es una entrada de
+        // Tables: la prueba de cobertura contaría la tabla dos veces (también está en el purgador).
+        var otherConnection = await tenancy.Database.SqlQuery<bool>($"""
+            SELECT EXISTS (
+                SELECT 1 FROM integrations.connections
+                WHERE tenant_id = {tenantId} AND provider_key NOT IN ('siigo', 'coordinadora')) AS "Value"
+            """).SingleAsync(cancellationToken);
+        if (otherConnection)
+        {
+            found.Add("integrations.connections.tenant_id (provider_key fuera de siigo y coordinadora)");
+        }
+
         return found;
     }
 
@@ -105,7 +119,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
     {
         var row = await tenancy.Database.SqlQuery<CountRow>($"""
             SELECT
-                (SELECT count(*) FROM siigo.invoices WHERE tenant_id = {tenantId})::int AS "Invoices",
                 (SELECT count(*) FROM payroll.periods WHERE tenant_id = {tenantId})::int AS "PayrollPeriods",
                 (SELECT count(*) FROM messaging.conversations WHERE tenant_id = {tenantId})::int AS "Conversations"
             """).ToListAsync(cancellationToken);
@@ -114,7 +127,7 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         // Files lo cuenta el purgador de Storage.
         return TenantDataCounts.Zero with
         {
-            Invoices = counts.Invoices, PayrollPeriods = counts.PayrollPeriods, Conversations = counts.Conversations,
+            PayrollPeriods = counts.PayrollPeriods, Conversations = counts.Conversations,
         };
     }
 
@@ -123,8 +136,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
 
     private sealed class CountRow
     {
-        public int Invoices { get; init; }
-
         public int PayrollPeriods { get; init; }
 
         public int Conversations { get; init; }

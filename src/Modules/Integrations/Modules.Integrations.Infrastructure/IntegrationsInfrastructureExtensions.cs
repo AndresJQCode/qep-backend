@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -40,6 +41,8 @@ public static class IntegrationsInfrastructureExtensions
         services.AddScoped<IConnectionRouteRepository, ConnectionRouteRepository>();
         services.AddScoped<IConnectionRoutes, ConnectionRoutes>();
         services.AddScoped<IIntegrationsUnitOfWork, IntegrationsUnitOfWork>();
+        // Spec 2026-12-09: eliminar una empresa (sólo las conexiones de Siigo y Coordinadora).
+        services.AddScoped<ITenantDataPurger, IntegrationsTenantDataPurger>();
         services.AddScoped<IIntegrationsAuditRecorder, IntegrationsAuditRecorder>();
         services.AddScoped<IConnectionEventPublisher, IntegrationsEventPublisher>();
         services.AddSingleton<IIntegrationProviderCatalog, IntegrationProviderCatalog>();

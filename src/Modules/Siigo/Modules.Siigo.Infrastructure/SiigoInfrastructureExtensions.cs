@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,8 @@ public static class SiigoInfrastructureExtensions
                     "__ef_migrations_history",
                     SiigoDbContext.Schema)));
 
+        // Spec 2026-12-09: eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, SiigoTenantDataPurger>();
         services.AddScoped<ISiigoUnitOfWork, SiigoUnitOfWork>();
         services.AddScoped<ISiigoAuditRecorder, SiigoAuditRecorder>();
         services.AddScoped<ISiigoSettingsRepository, SiigoSettingsRepository>();
