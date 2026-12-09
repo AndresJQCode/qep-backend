@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Wms.Domain.Warehousing;
+using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.LayoutTestSupport;
 using static Modules.Wms.IntegrationTests.OperatingProfileTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -113,6 +114,81 @@ public sealed class OperatingProfileLayoutApiTests
         var anyOutside = locations.Any(location =>
             !location.IsVirtual && location.Kind is "Bin" or "Dock" && !drawn.Contains(location.Id));
         Assert.Equal(anyOutside, PendingKeysOf(layout).Contains("LocationsOutsideLayout"));
+    }
+
+    /// <summary>La bodega pasa a ser la principal por la API: eso crea <c>GENERAL</c>. Si ya lo era, no hace nada.</summary>
+    private static async Task MakePrincipalAsync(PostgreSqlContainer database, HttpClient manager, Guid warehouseId)
+    {
+        if (await ScalarAsync<bool>(database, "SELECT is_principal FROM wms.warehouses WHERE id = @w", ("w", warehouseId)))
+        {
+            return;
+        }
+
+        var version = await ScalarAsync<long>(database, "SELECT version FROM wms.warehouses WHERE id = @w", ("w", warehouseId));
+        using var put = new HttpRequestMessage(HttpMethod.Put, $"{WmsUrl()}/warehouses/{warehouseId}/principal")
+        {
+            Content = JsonContent.Create(new { version }),
+        };
+        put.Headers.Add("X-Qep-Client", "web");
+        (await manager.SendAsync(put, Ct)).EnsureSuccessStatusCode();
+    }
+
+    [Fact]
+    public async Task AFreshPrincipalWarehouseWithItsReceivingZoneOnThePlanHasNoLocationsOutside()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+        using var client = CreateIntelligenceReader(factory);
+        var warehouse = await CreateWarehouseAsync(manager, "BOG");
+        await MakePrincipalAsync(database, manager, warehouse.Id);
+        var receivingZone = (await ListLocationsAsync(manager, warehouse.Id)).Single(location => location.Code == LocationCodes.ReceivingZone).Id;
+        var tenantId = Guid.Parse(TenantId);
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.warehouse_layouts (warehouse_id, tenant_id, width_m, length_m, height_m, version, created_at, updated_at)
+            VALUES (@w, @t, 40, 60, 8.5, 1, now(), now())
+            """,
+            ("w", warehouse.Id),
+            ("t", tenantId));
+        await ExecuteAsync(
+            database,
+            """
+            INSERT INTO wms.layout_elements
+                (id, tenant_id, warehouse_id, kind, location_id, name, x_m, z_m, width_m, depth_m, height_m, rotation_deg, levels, positions)
+            VALUES (@e, @t, @w, 'Zone', @zone, 'Recepción', 0, 0, 10, 10, 0.1, 0, NULL, NULL)
+            """,
+            ("e", Guid.CreateVersion7()),
+            ("t", tenantId),
+            ("w", warehouse.Id),
+            ("zone", receivingZone));
+
+        var layout = LayoutOf(await ReadProfileAsync(client, warehouse.Id));
+
+        Assert.DoesNotContain("LocationsOutsideLayout", PendingKeysOf(layout));
+    }
+
+    [Fact]
+    public async Task UserLocationsAndTheReceivingDockOutsideThePlanStillCount()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var plan = await ArrangePlanAsync(database, factory);
+        var warehouseId = plan.Setup.WarehouseId;
+        await MakePrincipalAsync(database, plan.Setup.Manager, warehouseId);
+        var userZone = await CreateLocationAsync(plan.Setup.Manager, warehouseId, null, "ZU", "Zone");
+        await CreateLocationAsync(plan.Setup.Manager, warehouseId, userZone, "ZU-B1", "Bin", stores: true);
+        await CreateLocationAsync(plan.Setup.Manager, warehouseId, null, "MU-1", "Dock");
+        using var client = CreateIntelligenceReader(factory);
+
+        var layout = LayoutOf(await ReadProfileAsync(client, warehouseId));
+
+        // REC-01, el Bin y el Dock de usuario; HANDLING y GENERAL no cuentan.
+        var outside = layout.GetProperty("pending").EnumerateArray().Single(item => item.GetProperty("key").GetString() == "LocationsOutsideLayout");
+        Assert.Equal("3 ubicaciones fuera del plano", outside.GetProperty("text").GetString());
     }
 
     [Fact]

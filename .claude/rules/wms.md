@@ -525,7 +525,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `OperatingProfileComposer`. «Estar en el plano» es `IsDrawableLeaf` más un elemento propio o de un ancestro. `changedSinceActive` compara
   `warehouse_layouts.updated_at` con el `created_at` de la versión activa: **un camino que cambie el plano sin `Bump` lo deja mintiendo**, y
   una prueba que siembre `updated_at` con `now()` de SQL mezcla dos relojes. Conexiones entre pasillos y sentido de circulación no viajan
-  hasta que algo los guarde.
+  hasta que algo los guarde. `LocationsOutsideLayout` excluye `HandlingLocationId` y `GeneralLocationId` **por identidad**, con los ids de
+  `ListSystemLocationIdsAsync` (no se atan al plano): nunca por código ni por rol, ni en el projector (cambiaría `/layout/bins` y `BinsOffLayout`).
 - **`layout/products` y `layout/bins?variantId=` comparten la regla de «qué hay en el plano» por `LayoutBinProjector`** (`VariantsOf` y
   `Filter` sobre las mismas hojas, spec 2026-12-07 `wms-studio-filtro-productos`): no se calcula con SQL aparte, o la lista ofrece una
   variante que no resalta nada. Catalog sólo busca, ordena y pagina dentro de esos ids (`onlyVariantIds`).
