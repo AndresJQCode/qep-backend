@@ -40,7 +40,6 @@ public sealed class AddOrderItemsHandler(
     IQuotationProductPricingLookup pricingLookup,
     IQuotationSettingsStore settingsStore,
     ITenantPriceRounding priceRounding,
-    ShippingResolver shippingResolver,
     IQuotationProductLookup productLookup,
     IMembershipDirectory membershipDirectory,
     ITenantDirectory tenantDirectory,
@@ -119,9 +118,6 @@ public sealed class AddOrderItemsHandler(
         // compra: el recálculo va antes de mirar el total.
         await OrderPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, order, now, cancellationToken);
-        // Spec 2026-12-08: también las líneas que ya estaban y el envío toman el impuesto vigente, antes de mirar el pago.
-        await CurrentTaxRefresh.RefreshAsync(
-            order, pricingLookup, shippingResolver, command.TenantId, now, cancellationToken);
         // El total cambió: lo cargado en comprobantes no, pero el estado del pago sí puede.
         if (order.RecalculatePaymentStatus(previousNetTotal, now) is { } paymentChange)
         {

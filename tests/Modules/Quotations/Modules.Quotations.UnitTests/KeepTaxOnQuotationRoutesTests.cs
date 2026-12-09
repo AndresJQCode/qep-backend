@@ -4,10 +4,10 @@ using Modules.Quotations.Domain;
 namespace Modules.Quotations.UnitTests;
 
 /// <summary>
-/// Las rutas que editan una cotización sin pasar por el guardado completo (spec 2026-12-08): cualquiera de ellas deja
-/// todas las líneas, y el envío, con el impuesto vigente, no sólo lo que tocó.
+/// Las rutas que editan una cotización sin pasar por el guardado completo (spec 2026-12-08, conservar la tasa guardada):
+/// ninguna cambia la tasa de las líneas que ya estaban ni la del envío; sólo una línea nueva toma la vigente.
 /// </summary>
-public sealed class CurrentTaxOnQuotationRoutesTests
+public sealed class KeepTaxOnQuotationRoutesTests
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid ClientId = Guid.CreateVersion7();
@@ -27,8 +27,6 @@ public sealed class CurrentTaxOnQuotationRoutesTests
         Currency = "COP",
         Country = "CO",
     };
-
-    private static readonly QuotationTaxRateRef FreightRate = new(Guid.CreateVersion7(), "IVA 20", 20, true);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -52,76 +50,77 @@ public sealed class CurrentTaxOnQuotationRoutesTests
         return quotation;
     }
 
-    private static ShippingResolver Resolver() =>
-        new(
-            new StubCarrierRepository(),
-            new StubQuotationTaxRateLookup(FreightRate),
-            new FixedQuotationSettingsStore { FreightTaxRateId = FreightRate.Id });
-
     private static StubQuotationProductLookup Labels() => new(new Dictionary<Guid, QuotationVariantRef>());
 
-    private static void AssertEveryLineAt20(Quotation quotation) =>
-        Assert.All(quotation.Items, item => Assert.Equal((20, 20), (item.TaxPercentage, item.ProductTaxRate)));
+    private static void AssertLineAt(Quotation quotation, Guid variantId, int rate)
+    {
+        var line = quotation.Items.Single(item => item.VariantId == variantId);
+        Assert.Equal((rate, rate), (line.TaxPercentage, line.ProductTaxRate));
+    }
 
     [Fact]
-    public async Task ChangingTheQuantityOfOneLineMovesTheOtherToo()
+    public async Task ChangingTheQuantityOfALineKeepsItsRateAndTheOthers()
     {
         var quotation = NewQuotation();
         var item = quotation.Items.Single(line => line.VariantId == V1);
         var handler = new UpdateQuotationItemHandler(
             new StubQuotationRepository(quotation), new NoOpQuotationsUnitOfWork(), new NoOpQuotationAuditPublisher(),
             new StubQuotationProductPricingLookup(Products), new FixedQuotationSettingsStore(), new FixedTenantPriceRounding(),
-            Resolver(), new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
+            new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
             new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now.AddDays(1)), new UpdateQuotationItemValidator(),
             FixedTenantModules.Simulated);
 
         await handler.HandleAsync(new UpdateQuotationItemCommand(TenantId, quotation.Id.Value, item.Id.Value, 3m), Ct);
 
-        AssertEveryLineAt20(quotation);
+        Assert.Equal(3m, quotation.Items.Single(line => line.VariantId == V1).Quantity);
+        AssertLineAt(quotation, V1, 19);
+        AssertLineAt(quotation, V2, 19);
     }
 
     [Fact]
-    public async Task AddingALineMovesTheExistingOnes()
+    public async Task AddingALineKeepsTheExistingOnes()
     {
         var quotation = NewQuotation();
         var handler = new AddQuotationItemHandler(
             new StubQuotationRepository(quotation), new NoOpQuotationsUnitOfWork(), new NoOpQuotationAuditPublisher(),
             new StubQuotationProductPricingLookup(Products), new FixedQuotationSettingsStore(), new FixedTenantPriceRounding(),
-            Resolver(), new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
+            new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
             new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now.AddDays(1)), new AddQuotationItemValidator(),
             FixedTenantModules.Simulated);
 
         await handler.HandleAsync(new AddQuotationItemCommand(TenantId, quotation.Id.Value, V3, 1m), Ct);
 
         Assert.Equal(3, quotation.Items.Count);
-        AssertEveryLineAt20(quotation);
+        AssertLineAt(quotation, V1, 19);
+        AssertLineAt(quotation, V2, 19);
+        AssertLineAt(quotation, V3, 20);
     }
 
     [Fact]
-    public async Task RemovingALineMovesTheRest()
+    public async Task RemovingALineKeepsTheRest()
     {
         var quotation = NewQuotation();
         var item = quotation.Items.Single(line => line.VariantId == V1);
         var handler = new RemoveQuotationItemHandler(
             new StubQuotationRepository(quotation), new NoOpQuotationsUnitOfWork(), new NoOpQuotationAuditPublisher(),
             Labels(), new StubQuotationProductPricingLookup(Products), new FixedQuotationSettingsStore(),
-            new FixedTenantPriceRounding(), Resolver(), new StubMembershipDirectory(Advisor.Value),
+            new FixedTenantPriceRounding(), new StubMembershipDirectory(Advisor.Value),
             new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now.AddDays(1)), FixedTenantModules.Simulated);
 
         await handler.HandleAsync(new RemoveQuotationItemCommand(TenantId, quotation.Id.Value, item.Id.Value), Ct);
 
         Assert.Single(quotation.Items);
-        AssertEveryLineAt20(quotation);
+        AssertLineAt(quotation, V2, 19);
     }
 
     [Fact]
-    public async Task ABatchMovesEveryLine()
+    public async Task ABatchKeepsTheExistingLines()
     {
         var quotation = NewQuotation();
         var handler = new BatchUpdateQuotationItemsHandler(
             new StubQuotationRepository(quotation), new NoOpQuotationsUnitOfWork(), new NoOpQuotationAuditPublisher(),
             new StubQuotationProductPricingLookup(Products), new FixedQuotationSettingsStore(), new FixedTenantPriceRounding(),
-            Resolver(), Labels(), new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
+            Labels(), new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
             new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now.AddDays(1)),
             new BatchUpdateQuotationItemsValidator(), FixedTenantModules.Simulated);
 
@@ -129,11 +128,13 @@ public sealed class CurrentTaxOnQuotationRoutesTests
             new BatchUpdateQuotationItemsCommand(TenantId, quotation.Id.Value, [new QuotationItemAddition(V3, 1m)], []), Ct);
 
         Assert.Equal(3, quotation.Items.Count);
-        AssertEveryLineAt20(quotation);
+        AssertLineAt(quotation, V1, 19);
+        AssertLineAt(quotation, V2, 19);
+        AssertLineAt(quotation, V3, 20);
     }
 
     [Fact]
-    public async Task ChangingTheClientMovesEveryLineAndTheFreight()
+    public async Task ChangingTheClientKeepsEveryLineAndTheFreight()
     {
         var quotation = NewQuotation();
         quotation.SetShipping(new ShippingDetails(null, null, FreightChargeMode.Charged, 12_000m, 19), Advisor, Now);
@@ -141,14 +142,15 @@ public sealed class CurrentTaxOnQuotationRoutesTests
             new StubQuotationRepository(quotation), new NoOpQuotationsUnitOfWork(), new NoOpQuotationAuditPublisher(),
             new StubQuotationCustomerLookup(
                 new QuotationCustomerRef(NewClientId, TenantId, "C-2", true, "Cliente nuevo", null, null, false, false)),
-            new StubQuotationWithholdingLookup(), new StubQuotationProductPricingLookup(Products), Resolver(),
+            new StubQuotationWithholdingLookup(),
             new FixedTenantClock(Now), new StubMembershipDirectory(Advisor.Value), new StubTenantDirectory(),
             new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now.AddDays(1)),
             new ChangeQuotationClientValidator(), FixedTenantModules.Simulated);
 
         await handler.HandleAsync(new ChangeQuotationClientCommand(TenantId, quotation.Id.Value, NewClientId), Ct);
 
-        AssertEveryLineAt20(quotation);
-        Assert.Equal((20, 2_000m), (quotation.FreightTaxPercentage, quotation.FreightTaxAmount));
+        AssertLineAt(quotation, V1, 19);
+        AssertLineAt(quotation, V2, 19);
+        Assert.Equal((19, 1_915.97m), (quotation.FreightTaxPercentage, quotation.FreightTaxAmount));
     }
 }

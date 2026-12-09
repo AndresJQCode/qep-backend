@@ -312,8 +312,8 @@ public sealed class ShippingResolverTests
         Assert.Equal("Coordinadora", resolved.CarrierName);
     }
 
-    // El resolver no relee la tasa de un envío que no cambió, aunque la del tenant se haya borrado: la vigente la baja
-    // después CurrentTaxRefresh (spec 2026-12-08).
+    // Review Focus 1: un guardado que no tocó el envío conserva la foto de la tasa, aunque la del tenant
+    // haya cambiado o se haya borrado.
     [Fact]
     public async Task SavingWithUnchangedFreightDoesNotRereadTheTaxRate()
     {
@@ -324,33 +324,6 @@ public sealed class ShippingResolverTests
 
         Assert.NotNull(resolved);
         Assert.Equal(16, resolved.FreightTaxPercentage);
-    }
-
-    [Fact]
-    public async Task TheCurrentFreightRateIsTheTenantPercentage()
-    {
-        var (resolver, _) = Resolver(rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, true));
-
-        var percentage = await resolver.CurrentFreightTaxPercentageAsync(TenantId, TestContext.Current.CancellationToken);
-
-        Assert.Equal(19, percentage);
-    }
-
-    [Fact]
-    public async Task TheCurrentFreightRateIsNullWithoutAConfiguredRate()
-    {
-        var (resolver, _) = Resolver(
-            rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, true), configureRate: false);
-
-        Assert.Null(await resolver.CurrentFreightTaxPercentageAsync(TenantId, TestContext.Current.CancellationToken));
-    }
-
-    [Fact]
-    public async Task TheCurrentFreightRateIsNullWhenTheRateIsInactive()
-    {
-        var (resolver, _) = Resolver(rate: new QuotationTaxRateRef(Guid.CreateVersion7(), "IVA 19", 19, false));
-
-        Assert.Null(await resolver.CurrentFreightTaxPercentageAsync(TenantId, TestContext.Current.CancellationToken));
     }
 
     [Fact]

@@ -49,7 +49,6 @@ public sealed class BatchUpdateQuotationItemsHandler(
     IQuotationProductPricingLookup pricingLookup,
     IQuotationSettingsStore settingsStore,
     ITenantPriceRounding priceRounding,
-    ShippingResolver shippingResolver,
     IQuotationProductLookup productLookup,
     IMembershipDirectory membershipDirectory,
     ITenantDirectory tenantDirectory,
@@ -176,9 +175,6 @@ public sealed class BatchUpdateQuotationItemsHandler(
         // aplicar.
         await QuotationPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, quotation, now, cancellationToken);
-        // Después del recálculo, que baja la regla de redondeo vigente: toda línea y el envío al impuesto de hoy.
-        await CurrentTaxRefresh.RefreshAsync(
-            quotation, pricingLookup, shippingResolver, command.TenantId, now, cancellationToken);
 
         // Una sola escritura para toda la tanda: es justo lo que esto reemplaza — antes,
         // guardar tres altas y una baja eran cuatro viajes a la base, cada uno con su propia

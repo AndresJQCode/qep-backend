@@ -272,10 +272,6 @@ public sealed class Order
         && FreightChargeMode == Domain.FreightChargeMode.Charged
         && FreightAmount > 0;
 
-    /// <summary>Si el envío lleva IVA hoy, igual que <see cref="Quotation.FreightCarriesVat"/>.</summary>
-    public bool FreightCarriesVat =>
-        ItemizesVat && FreightChargeMode == Domain.FreightChargeMode.Charged && FreightAmount > 0;
-
     // La regla de una línea (spec 2026-12-07): la empresa cobra IVA y la moneda del documento es la de su país.
     private bool ItemizesVat => ItemizesVatWith(BillingAccount);
 
@@ -1253,42 +1249,6 @@ public sealed class Order
         EnsureEditable("The tax unit can only be refreshed while the order is editable.");
         DocumentWithholding.RefreshTaxUnits(_withholdings, byCountry);
         RecalculateTotals();
-    }
-
-    /// <summary>
-    /// Pone en cada línea la tasa que su producto tiene hoy y en el envío cobrado la del tenant, mientras el pedido es
-    /// <see cref="IsEditable"/>, con las mismas reglas que <see cref="Quotation.RefreshTaxPercentages"/> (spec 2026-12-08).
-    /// La línea de un pedido de proyecto no cambia (spec 2026-11-26, P4). No es una edición del asesor: no sube la versión.
-    /// </summary>
-    /// <returns>true si cambió la tasa de alguna línea o la del envío.</returns>
-    public bool RefreshTaxPercentages(
-        IReadOnlyDictionary<Guid, int> productTaxByVariant, int? freightTaxPercentage, DateTimeOffset occurredAt)
-    {
-        ArgumentNullException.ThrowIfNull(productTaxByVariant);
-        EnsureEditable("The tax percentages can only be refreshed while the order is editable.");
-
-        var changed = false;
-        foreach (var item in Kind == QuotationKind.Project ? [] : _items)
-        {
-            if (productTaxByVariant.TryGetValue(item.VariantId, out var rate) && rate != item.ProductTaxRate)
-            {
-                item.RefreshProductTax(rate, ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
-                changed = true;
-            }
-        }
-
-        if (freightTaxPercentage is { } freightRate && FreightCarriesVat && freightRate != FreightTaxPercentage)
-        {
-            FreightTaxPercentage = freightRate;
-            changed = true;
-        }
-
-        if (changed)
-        {
-            RecalculateTotals();
-        }
-
-        return changed;
     }
 
     /// <summary>
