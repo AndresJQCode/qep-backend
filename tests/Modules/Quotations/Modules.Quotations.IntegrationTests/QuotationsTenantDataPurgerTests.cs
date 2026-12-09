@@ -45,7 +45,7 @@ public sealed class QuotationsTenantDataPurgerTests
         // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
         foreach (var seeded in SeededTables)
         {
-            Assert.True(before[seeded] > 0, $"{seeded} was not seeded");
+            Assert.True(before[$"{seeded}.tenant_id"] > 0, $"{seeded} was not seeded");
         }
 
         var purged = await purger.PurgeAsync(tenant, Ct);
@@ -191,7 +191,7 @@ public sealed class QuotationsTenantDataPurgerTests
             await using var command = new NpgsqlCommand(
                 $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
             command.Parameters.AddWithValue("tenant", tenantId);
-            rows[table.Table] = (long)(await command.ExecuteScalarAsync(Ct))!;
+            rows[$"{table.Table}.{table.Column}"] = (long)(await command.ExecuteScalarAsync(Ct))!;
         }
 
         return rows;

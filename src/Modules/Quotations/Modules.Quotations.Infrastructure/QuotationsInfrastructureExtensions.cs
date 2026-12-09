@@ -40,6 +40,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddScoped<IQuotationsUnitOfWork, QuotationsUnitOfWork>();
         // Spec 2026-12-08: lo que el alta siembra y la eliminación de una empresa borra.
         services.AddScoped<ITenantDataPurger, QuotationsTenantDataPurger>();
+        // Spec 2026-12-09 §2.5: suelta el vínculo de los pedidos mayoristas de otra empresa cuando se elimina el distribuidor.
+        services.AddScoped<WholesaleBuyerRelease>();
         // Spec 2026-11-08: el SQL del borrado de producto sobre las líneas de cotizaciones y pedidos.
         services.AddScoped<IDeletedVariantLineStore, DeletedVariantLineStore>();
         // Escribe fuera de la transaccion del request, con un DbContext propio que arma con

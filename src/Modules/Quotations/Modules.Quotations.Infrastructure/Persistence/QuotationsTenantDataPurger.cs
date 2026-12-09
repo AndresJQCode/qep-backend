@@ -9,12 +9,15 @@ namespace Modules.Quotations.Infrastructure.Persistence;
 /// nombra: la copia pública de los comprobantes de pago (<c>payment-proofs/</c>, por la clave guardada en el comprobante, que
 /// cubre también la copia de un comprobante <c>User</c> v1) y los PDF de cotización guardados (bucket privado). R2 va primero y
 /// por lotes: un fallo sube antes de borrar las filas, así que el reintento vuelve a borrar lo mismo (borrar una clave que ya no
-/// existe no falla). El lease de la eliminación no se renueva: lo borrado en R2 tiene que caber en él.
+/// existe no falla). El lease de la eliminación no se renueva: lo borrado en R2 tiene que caber en él. Los pedidos de OTRA empresa que
+/// ésta compró como distribuidor (<c>orders.buyer_tenant_id</c>) no se borran: se les suelta el vínculo con
+/// <see cref="WholesaleBuyerRelease"/>.
 /// </summary>
 internal sealed class QuotationsTenantDataPurger(
     QuotationsDbContext dbContext,
     IPaymentProofPublisher paymentProofPublisher,
-    IQuotationPdfStorage pdfStorage) : ITenantDataPurger
+    IQuotationPdfStorage pdfStorage,
+    WholesaleBuyerRelease wholesaleBuyerRelease) : ITenantDataPurger
 {
     private const int KeyBatchSize = 200;
 
@@ -30,6 +33,7 @@ internal sealed class QuotationsTenantDataPurger(
         new("quotations", "export_jobs"),
         new("quotations", "order_number_counters"),
         new("quotations", "orders"),
+        new("quotations", "orders", "buyer_tenant_id"),
         new("quotations", "orders_export_layouts"),
         new("quotations", "pdf_payment_account"),
         new("quotations", "pdf_sections"),
@@ -57,10 +61,13 @@ internal sealed class QuotationsTenantDataPurger(
 
     public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
     {
+        // Antes de todo (spec 2026-12-09 §2.5): si la eliminada es un distribuidor, los pedidos que su orden de compra creó en el
+        // mayorista se conservan sin el vínculo. Es una escritura por el agregado y su commit propio; en un reintento no hay nada que
+        // soltar y devuelve 0.
+        var rows = await wholesaleBuyerRelease.ReleaseAsync(tenantId, cancellationToken);
+
         await DeletePublicPaymentProofsAsync(tenantId, cancellationToken);
         await DeleteSavedPdfsAsync(tenantId, cancellationToken);
-
-        var rows = 0;
 
         // Cascada a los ítems, las partes, el historial y los comprobantes del pedido.
         rows += await dbContext.Database.ExecuteSqlAsync(

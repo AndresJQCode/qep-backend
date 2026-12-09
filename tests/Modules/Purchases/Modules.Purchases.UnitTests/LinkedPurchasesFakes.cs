@@ -26,6 +26,9 @@ internal sealed class FakeMembership : IMembershipDirectory
 /// <summary>Las órdenes en memoria, acotadas al tenant como el repositorio real.</summary>
 internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
 {
+    public Task<IReadOnlyList<PurchaseOrder>> ListBySupplierTenantAsync(Guid supplierTenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public List<PurchaseOrder> Orders { get; } = [];
 
     public PurchaseOrder Seed(PurchaseOrder order)

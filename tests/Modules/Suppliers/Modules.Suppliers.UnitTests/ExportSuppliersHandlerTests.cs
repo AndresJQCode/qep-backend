@@ -97,6 +97,9 @@ public sealed class ExportSuppliersHandlerTests
     // Devuelve siempre un lote completo: el agotamiento que cortaría el recorrido nunca llega.
     private sealed class EndlessRepository(List<Supplier> batch) : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public int Calls { get; private set; }
 
         public Task<IReadOnlyList<Supplier>> ListForExportAsync(

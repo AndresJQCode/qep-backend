@@ -79,9 +79,10 @@ public sealed class CancelOrderHandler(
             "success",
             now);
         lifecycleEvents.PublishOrderCancelled(order, fromPlatform: false, now);
-        if (order.Source == OrderSource.Wholesale)
+        if (order.Source == OrderSource.Wholesale && order.HasWholesaleBuyer)
         {
-            // Mayorista fase 3 (D-21): la orden de compra del distribuidor se anula con este evento.
+            // Mayorista fase 3 (D-21): la orden de compra del distribuidor se anula con este evento. Sin vínculo (el distribuidor
+            // se eliminó, spec 2026-12-09 §2.5) no hay orden a la que avisar.
             lifecycleEvents.PublishWholesaleCancelled(order, byBuyer: false, now);
         }
 

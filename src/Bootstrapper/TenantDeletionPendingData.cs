@@ -20,9 +20,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
 {
     private static readonly TenantDataTable[] Pending =
     [
-        // Rebanada 2: ventas y catálogo. Sólo queda la columna que apunta a otra empresa (la desvincula la tarea de los vínculos).
-        new("quotations", "orders", "buyer_tenant_id"),
-
         // Rebanada 3: mensajería y automatización.
         .. InSchema(
             "ai", "agent_connections", "agent_versions", "agents", "copilot_messages", "copilot_questions", "copilot_settings",
@@ -57,21 +54,14 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
             "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
 
-        // Rebanada 5: compras, proveedores, mayoristas y vínculos que apuntan a otra empresa, y Shopify (decisión D4 del spec
-        // 2026-12-09: desinstalar la app es una baja en un proveedor, como la de WhatsApp).
+        // Rebanada 5: Shopify y su instalación (decisión D4 del spec 2026-12-09: desinstalar la app es una baja en un proveedor, como la
+        // de WhatsApp). Compras, proveedores, mayoristas y los vínculos entre empresas ya los cubren sus purgadores.
         .. InSchema(
             "shopify", "city_correction_jobs", "city_corrections", "custom_line_mappings", "order_edits", "order_pushes", "orders",
             "product_imports", "product_links", "stores"),
-        .. InSchema("purchases", "order_number_counters", "purchase_orders", "settings"),
-        new("purchases", "purchase_orders", "supplier_tenant_id"),
-        .. InSchema("suppliers", "suppliers"),
-        new("suppliers", "suppliers", "linked_tenant_id"),
-        .. InSchema("wholesale", "distributors", "price_lists"),
-        new("wholesale", "distributors", "distributor_tenant_id"),
-        new("wholesale", "distributor_invitations", "reserved_tenant_id"),
         new("integrations", "shopify_installs", "initiated_tenant_id"),
 
-        // Sin rebanada asignada en la necesidad: agenda, soporte, conexiones de integraciones y ciudades sin resolver.
+        // Sin rebanada asignada en la necesidad: agenda, soporte y ciudades sin resolver.
         .. InSchema("geography", "unresolved_city_occurrences", "unresolved_foreign_city_occurrences"),
         .. InSchema(
             "scheduling", "appointments", "availability_blocks", "closures", "locations", "resources", "services", "sessions",

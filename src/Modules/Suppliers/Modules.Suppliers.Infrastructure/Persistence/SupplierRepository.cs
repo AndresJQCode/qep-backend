@@ -81,6 +81,13 @@ internal sealed class SupplierRepository(SuppliersDbContext dbContext) : ISuppli
 
     public void Remove(Supplier supplier) => dbContext.Suppliers.Remove(supplier);
 
+    public async Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+        await dbContext.Suppliers.AsNoTracking()
+            .Where(supplier => supplier.LinkedTenantId == linkedTenantId)
+            .Select(supplier => supplier.TenantId)
+            .Distinct()
+            .ToListAsync(cancellationToken);
+
     public Task<Supplier?> FindByLinkedTenantAsync(
         Guid tenantId,
         Guid linkedTenantId,

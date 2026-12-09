@@ -14,6 +14,10 @@ internal sealed class PurchaseOrderRepository(PurchasesDbContext dbContext) : IP
 
     public void Remove(PurchaseOrder order) => dbContext.PurchaseOrders.Remove(order);
 
+    public async Task<IReadOnlyList<PurchaseOrder>> ListBySupplierTenantAsync(
+        Guid supplierTenantId, CancellationToken cancellationToken) =>
+        await dbContext.PurchaseOrders.Where(order => order.SupplierTenantId == supplierTenantId).ToListAsync(cancellationToken);
+
     public async Task<(IReadOnlyList<PurchaseOrder> Items, int Total)> SearchAsync(
         Guid tenantId,
         PurchaseOrderStatus? status,
