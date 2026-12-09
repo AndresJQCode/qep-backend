@@ -62,33 +62,25 @@ public sealed class PosTenantDataPurgerTests
         Assert.Equal(TenantDataCounts.Zero with { Payments = 2 }, counts);
     }
 
-    // La caja guarda la empresa facturadora por FK RESTRICT: con las etapas respetadas, borrar la empresa después de las cajas no
-    // falla; en el orden inverso, el motor la rechaza (23001) y no cambia nada.
+    // La caja guarda la empresa facturadora por FK RESTRICT: borrar Companies antes que las cajas lo rechaza el motor (23001) y no
+    // cambia nada. Por eso Companies es AfterReferrers; el orden real lo cubren TenantDeletionProcessorTests y la eliminación de
+    // extremo a extremo (ATenantWithSalesIsDeletedWithItsFiles, que siembra una caja con una venta).
     [Fact]
-    public async Task APosCashSessionBlocksTheCompanyPurgeUntilThePosOneRan()
+    public async Task DeletingTheCompaniesWhileACashSessionReferencesThemIsRejectedAndChangesNothing()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var world = await PosWorld.ArrangeAsync(factory, database);
         await world.OpenSessionAsync(world.Admin);
         using var scope = factory.Services.CreateScope();
-        var purgers = scope.ServiceProvider.GetServices<ITenantDataPurger>().ToList();
-        var pos = purgers.Single(purger => purger.Source == "pos");
-        var companies = purgers.Single(purger => purger.Source == "companies");
-        Assert.True(companies.Stage > pos.Stage);
+        var companies = PurgerOf(scope, "companies");
         var tenantId = world.Tenant.TenantId;
 
-        var early = await Assert.ThrowsAnyAsync<Exception>(() => companies.PurgeAsync(tenantId, Ct));
-        Assert.Contains("23001", early.ToString(), StringComparison.Ordinal);
+        var rejected = await Assert.ThrowsAnyAsync<Exception>(() => companies.PurgeAsync(tenantId, Ct));
+
+        Assert.Contains("23001", rejected.ToString(), StringComparison.Ordinal);
         Assert.Equal(1, await CountAsync(database, "SELECT count(*) FROM companies.companies WHERE tenant_id = @id", ("id", tenantId)));
-
-        foreach (var purger in purgers.Where(purger => purger.Source is "pos" or "companies").OrderBy(purger => purger.Stage))
-        {
-            await purger.PurgeAsync(tenantId, Ct);
-        }
-
-        Assert.Equal(0, await CountAsync(database, "SELECT count(*) FROM companies.companies WHERE tenant_id = @id", ("id", tenantId)));
-        Assert.Equal(0, await CountAsync(database, "SELECT count(*) FROM pos.cash_sessions WHERE tenant_id = @id", ("id", tenantId)));
+        Assert.Equal(1, await CountAsync(database, "SELECT count(*) FROM pos.cash_sessions WHERE tenant_id = @id", ("id", tenantId)));
     }
 
     private static ITenantDataPurger PurgerOf(IServiceScope scope, string source) =>

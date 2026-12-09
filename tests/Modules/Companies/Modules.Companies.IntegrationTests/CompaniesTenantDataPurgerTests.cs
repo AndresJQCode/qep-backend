@@ -12,7 +12,8 @@ namespace Modules.Companies.IntegrationTests;
 
 /// <summary>
 /// Spec 2026-12-09 §2.3 y §2.4: el purgador de Companies deja sin filas las empresas del tenant que se elimina (con sus tasas de
-/// retención y cuentas bancarias) y no toca las de la otra; corre en la etapa posterior porque Pos la referencia por FK.
+/// retención y cuentas bancarias) y no toca las de la otra. Que corra después de Pos (la FK de la caja) lo amarran
+/// <c>PosTenantDataPurgerTests</c> y la eliminación de extremo a extremo.
 /// </summary>
 public sealed class CompaniesTenantDataPurgerTests
 {
@@ -45,25 +46,6 @@ public sealed class CompaniesTenantDataPurgerTests
         Assert.All(await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, tenant), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, witness));
         Assert.Equal(0, await purger.PurgeAsync(tenant, Ct));
-    }
-
-    // La FK de pos.cash_sessions.company_id es RESTRICT: Companies corre después de los purgadores que la referencian, y la prueba
-    // con una caja de verdad vive en PosTenantDataPurgerTests (el proyecto de Pos sabe abrirla).
-    [Fact]
-    public async Task TheCompaniesPurgerRunsAfterThePosOne()
-    {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new QepApiFactory(database.GetConnectionString());
-        using var scope = factory.Services.CreateScope();
-
-        var purgers = scope.ServiceProvider.GetServices<ITenantDataPurger>().ToList();
-
-        Assert.Equal(TenantDataPurgeStage.AfterReferrers, PurgerOf(scope).Stage);
-        Assert.Equal(
-            TenantDataPurgeStage.Default, purgers.Single(purger => purger.Source == "pos").Stage);
-        Assert.All(
-            purgers.Where(purger => purger.Source != "companies"),
-            purger => Assert.True(purger.Stage < TenantDataPurgeStage.AfterReferrers, purger.Source));
     }
 
     private static ITenantDataPurger PurgerOf(IServiceScope scope) =>
