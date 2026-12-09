@@ -14,8 +14,7 @@ namespace Bootstrapper;
 /// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
 /// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salió Messaging, y con él el conteo de <c>Conversations</c>. Lo que queda
 /// de conteo es <c>PayrollPeriods</c> (rebanada 4), y los demás campos van en cero: si siguiera contando lo cubierto, la vista previa lo
-/// sumaría dos veces. También queda una condición parcial: una
-/// conexión de Integrations que no sea de Siigo ni de Coordinadora sigue bloqueando.</para>
+/// sumaría dos veces. Desde la rebanada 3 tampoco hay condición parcial de Integrations: su purgador borra todas las conexiones.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
 {
@@ -42,13 +41,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
             "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
 
-        // Rebanada 5: Shopify y su instalación (decisión D4 del spec 2026-12-09: desinstalar la app es una baja en un proveedor, como la
-        // de WhatsApp). Compras, proveedores, mayoristas y los vínculos entre empresas ya los cubren sus purgadores.
-        .. InSchema(
-            "shopify", "city_correction_jobs", "city_corrections", "custom_line_mappings", "order_edits", "order_pushes", "orders",
-            "product_imports", "product_links", "stores"),
-        new("integrations", "shopify_installs", "initiated_tenant_id"),
-
         // Sin rebanada asignada en la necesidad: agenda, soporte y ciudades sin resolver.
         .. InSchema("geography", "unresolved_city_occurrences", "unresolved_foreign_city_occurrences"),
         .. InSchema(
@@ -74,20 +66,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             {
                 found.Add($"{table.Schema}.{table.Table}.{table.Column}");
             }
-        }
-
-        // Integrations (D1 del spec 2026-12-09): su purgador borra sólo las conexiones de Siigo y de Coordinadora. Cualquier otra
-        // (WhatsApp, Instagram, Zenvia, Shopify, API externa, claves de IA) tiene una baja en el proveedor que no es de esta
-        // rebanada y sigue bloqueando. Las rutas cuelgan de las conexiones, así que no se preguntan aparte. No es una entrada de
-        // Tables: la prueba de cobertura contaría la tabla dos veces (también está en el purgador).
-        var otherConnection = await tenancy.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (
-                SELECT 1 FROM integrations.connections
-                WHERE tenant_id = {tenantId} AND provider_key NOT IN ('siigo', 'coordinadora')) AS "Value"
-            """).SingleAsync(cancellationToken);
-        if (otherConnection)
-        {
-            found.Add("integrations.connections.tenant_id (provider_key fuera de siigo y coordinadora)");
         }
 
         return found;

@@ -666,13 +666,15 @@ internal sealed record ShopifyWorld(
 {
     public Guid TenantId => Tenant.TenantId;
 
+    /// <param name="shop">Otro dominio deja armar dos tiendas en el mismo host (la testigo de un purgador, spec 2026-12-09).</param>
     public static async Task<ShopifyWorld> ArrangeAsync(
-        WebApplicationFactory<Program> factory, string connectionString, string scopes = "read_orders,read_customers", string? shopName = null)
+        WebApplicationFactory<Program> factory, string connectionString, string scopes = "read_orders,read_customers", string? shopName = null,
+        string shop = ShopifyApiHarness.Shop)
     {
         var tenant = await ShopifyApiHarness.RegisterTenantAsync(factory);
         await ShopifyApiHarness.EnableShopifyAsync(connectionString, tenant.TenantId);
         var connectionId = await ShopifyApiHarness.LinkStoreAsync(
-            factory, tenant.TenantId, tenant.OwnerUserId, scopes: scopes, shopName: shopName);
+            factory, tenant.TenantId, tenant.OwnerUserId, shop: shop, scopes: scopes, shopName: shopName);
         var advisor = await ShopifyApiHarness.InviteActiveAdvisorAsync(factory, connectionString, tenant);
         var company = await ShopifyApiHarness.CreateCompanyAsync(tenant.Seeder, tenant.TenantId);
         var classification = await ShopifyApiHarness.CreateClassificationAsync(tenant.Seeder, tenant.TenantId);
