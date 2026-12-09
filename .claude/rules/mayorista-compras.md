@@ -82,8 +82,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El cliente del mayorista nace en el paso 7 con el correo de la cuenta**, antes del commit final que reemplaza el del
   distribuidor (`DistributorInvitationService`). Es idempotente por documento: en un reintento, un cliente que ya existe con ese
   documento se reutiliza y **no** se actualiza (tampoco su correo).
-- **`NewTenant` sí lee nombre y slug del cuerpo** (`WholesaleInvitationEndpoints.cs:323-327`; la regla anterior decía lo
-  contrario y el código manda): el nombre es el `displayName` del cuerpo y, si no viene, la razón social del distribuidor; el slug
+- **`NewTenant` sí lee nombre, slug y `ownerName` del cuerpo** (`WholesaleInvitationEndpoints.AcceptAsync`; la regla anterior decía
+  lo contrario y el código manda). `ownerName` sólo se usa con `NewTenant` y lo valida `EnsureRegistrableAsync` antes de la marca;
+  no le pongas regla en `AcceptWholesaleInvitationValidator`, que corre antes de reconocer la repetición y la rompería. El nombre es el `displayName` del cuerpo y, si no viene, la razón social del distribuidor; el slug
   es el del cuerpo y, si no viene, el que sugiere `ITenantSlugSuggestions` (spec 2026-11-19 §3b). El país **no** sale del cuerpo:
   es el del distribuidor. Si una carrera se lo gana (`tenancy.slug.taken`), el endpoint reintenta hasta 3 veces,
   cada vez en un scope nuevo: el DbContext de Tenancy del intento fallido se queda con el tenant reservado sin guardar.

@@ -2922,7 +2922,9 @@ correo no tiene que ser el invitado. Por sí solo no prueba el buzón; el del co
 - `session` abre la sesión del correo **verificado** de Google (`403` si no está verificado), sea o no el invitado: usa el
   usuario que ya tiene esa cuenta de Google o ese correo y aprovisiona sólo si no hay ninguno
   (`WholesaleInvitationGoogleSession`).
-- `accept` recibe `{ mode: "NewTenant", termsVersion? }` o `{ mode: "LinkTenant", tenantId }`. `NewTenant` crea el tenant del
+- `accept` recibe `{ mode: "NewTenant", termsVersion?, ownerName? }` o `{ mode: "LinkTenant", tenantId }`. `ownerName` (opcional,
+  se recorta, máximo 150) queda como `displayName` de la membresía owner del tenant nuevo; ausente o en blanco la deja sin
+  nombre, y con `LinkTenant` se ignora. `NewTenant` crea el tenant del
   distribuidor con la razón social de la invitación como nombre y un slug que sugiere el servidor (con sufijo si está tomado;
   si se lo ganan en una carrera, reintenta hasta 3 veces), con `catalog, customers, companies, quotations, orders, reporting,
 suppliers, purchases`, aunque el alta pública esté apagada; un `displayName` o `slug` en el cuerpo se usan si vienen (el país es
@@ -2941,8 +2943,9 @@ suppliers, purchases`, aunque el alta pública esté apagada; un `displayName` o
   `.unavailable` (el mayorista no está activo, apagó `wholesale` o su empresa facturadora no sirve) y
   `wholesale.distributor.already_linked`; `403 wholesale.relationship.inactive` (la relación está bloqueada) y
   `wholesale.invitation.not_tenant_owner`; `401 identity.credentials.invalid`; `422 wholesale.invitation.self_link`,
-  `identity.terms.unavailable`, `identity.terms.version_mismatch`, los de `register-tenant` y `validation.failed` (`Mode`,
-  `TenantId`, `TermsVersion`, `Password`).
+  `identity.terms.unavailable`, `identity.terms.version_mismatch`, `tenancy.membership.display_name_invalid` (`ownerName` de
+  más de 150 con `NewTenant`; no crea nada y la invitación sigue pendiente), los demás de `register-tenant` y `validation.failed`
+  (`Mode`, `TenantId`, `TermsVersion`, `Password`).
 
 **Despliegue.** `TERMS_CURRENT_VERSION` en el grupo de variables `Backend-<env>` de Azure DevOps es requisito: el ConfigMap
 ([`prod-configMap.yaml`](k8s/prod-configMap.yaml)) trae `Terms__CurrentVersion: "#{TERMS_CURRENT_VERSION}#"`, y si la variable
