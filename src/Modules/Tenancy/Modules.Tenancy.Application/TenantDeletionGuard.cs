@@ -4,7 +4,9 @@ namespace Modules.Tenancy.Application;
 
 /// <summary>
 /// Spec 2026-12-08: con una eliminación abierta la consola no cambia nada de la empresa. <c>Failed</c> también bloquea: sus datos
-/// ya pueden estar a medio borrar y la única salida es el reintento. Va después de autorizar y antes de cargar el agregado.
+/// ya pueden estar a medio borrar y la única salida es el reintento. Va después de autorizar y **con el candado de cambios de la
+/// empresa tomado** (<see cref="ITenancyUnitOfWork.BeginTenantChangeScopeAsync"/>), el mismo que toma la solicitud de eliminación: fuera
+/// del candado, una eliminación pedida entre el chequeo y el cambio dejaría filas huérfanas en otros módulos.
 /// </summary>
 public static class TenantDeletionGuard
 {

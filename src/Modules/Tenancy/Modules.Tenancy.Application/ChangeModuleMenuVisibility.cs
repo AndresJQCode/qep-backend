@@ -54,10 +54,12 @@ public sealed class ChangeModuleMenuVisibilityHandler(
         }
 
         var hidden = command.Hidden!.Value;
-        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
+            // Dentro del candado: RequestTenantDeletion toma este mismo candado, así que ninguna eliminación se cuela
+            // entre este chequeo y el commit.
+            await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
             _ = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
                 ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
 

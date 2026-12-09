@@ -60,13 +60,15 @@ public sealed class ChangeTenantModulesHandler(
     {
         OperatorAuthorization.EnsureAuthorized(executionContext, command.TenantId, OperatorPermissions.ModulesManage, operatorTenant);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
-        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
 
         // §3 (D3): sin If-Match; el candado serializa las operaciones sobre el mismo tenant y se toma
         // antes de leer nada, el tenant incluido.
         IReadOnlyList<PlannedModuleChange> plan;
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
+            // Dentro del candado: RequestTenantDeletion toma este mismo candado, así que ninguna eliminación se cuela
+            // entre este chequeo y el commit.
+            await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
             _ = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
                 ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
 

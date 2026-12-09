@@ -37,7 +37,10 @@ public sealed class ChangeTenantModulesHandlerTests
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
                 new ChangeTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation], Deletions);
 
-        public InMemoryTenantDeletions Deletions { get; } = new();
+        private InMemoryTenantDeletions? _deletions;
+
+        // Perezoso: comparte la lista Steps de la fixture, que un inicializador de campo no puede leer.
+        public InMemoryTenantDeletions Deletions => _deletions ??= new(Steps);
 
         public Task<OperatorTenantDetailDto> SendAsync(string reason, string? note, params (string? Key, string? Status)[] changes) =>
             Handler().HandleAsync(Command(Target.Id, reason, note, changes), TestContext.Current.CancellationToken);
@@ -57,6 +60,20 @@ public sealed class ChangeTenantModulesHandlerTests
             fixture.Handler(new OperatorContext(Operator, OperatorPermissions.TenantsRead))
                 .HandleAsync(Command(TenantId.New(), "contract", null, ("pos", "active")), TestContext.Current.CancellationToken));
         Assert.Empty(fixture.Steps);
+    }
+
+    // Spec 2026-12-08, revisión G1: la comprobación decisiva va con el candado ya tomado; antes del candado, una eliminación
+    // pedida entre el guard y el candado dejaría pasar el cambio.
+    [Fact]
+    public async Task TheDeletionGuardRunsInsideTheLockWhenChangingModules()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync("contract", null, ("pos", "active"));
+
+        Assert.StartsWith("lock:", fixture.Steps[0]);
+        Assert.NotEmpty(fixture.Deletions.StepsAtLookup);
+        Assert.True(fixture.Deletions.StepsAtLookup[^1] > 0, "The deletion guard must run after the tenant change lock is taken.");
     }
 
     // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.

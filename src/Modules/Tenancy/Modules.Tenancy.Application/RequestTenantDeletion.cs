@@ -56,48 +56,56 @@ public sealed class RequestTenantDeletionHandler(
                 "The operator tenant cannot be deleted.");
         }
 
-        var tenant = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
-            ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
-        if (tenant.Version != command.ExpectedVersion)
+        // El mismo candado que los cambios de la consola sobre la empresa (spec 2026-12-08, revisión G1), antes de leer nada: sin él,
+        // un cambio que ya pasó su guard activaría un módulo y sembraría filas en otros módulos justo después de pedir la eliminación.
+        await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
-            throw new RequestConcurrencyException("concurrency.conflict", "The tenant changed after it was loaded.");
+            var tenant = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
+                ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
+            if (tenant.Version != command.ExpectedVersion)
+            {
+                throw new RequestConcurrencyException("concurrency.conflict", "The tenant changed after it was loaded.");
+            }
+
+            await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, tenant.Id, cancellationToken);
+
+            var now = clock.UtcNow;
+            tenant.RequestDeletion(now);
+
+            if (!string.Equals(command.ConfirmationSlug!.Trim().ToLowerInvariant(), tenant.Slug, StringComparison.Ordinal))
+            {
+                throw new ValidationException(
+                    [new ValidationFailure("confirmationSlug", "The confirmation does not match the slug of the tenant.")]);
+            }
+
+            var tablesWithData = await pendingData.FindTablesWithDataAsync(tenant.Id.Value, cancellationToken);
+            if (tablesWithData.Count > 0)
+            {
+                throw new TenantDomainException(
+                    "tenancy.tenant.deletion_unsupported_data",
+                    $"The tenant has data that cannot be deleted yet: {string.Join(", ", tablesWithData)}.");
+            }
+
+            deletions.Add(TenantDeletion.Request(
+                tenant.Id, tenant.Slug, tenant.DisplayName, command.Note, executionContext.SubjectId, now));
+            auditRecorder.Record(
+                tenant.Id.Value,
+                executionContext.SubjectId,
+                "tenancy.tenant.deletion_requested",
+                "tenant",
+                tenant.Id.Value.ToString(),
+                "success",
+                [$"slug:{tenant.Slug}"],
+                now);
+            // Como al inactivar: la caché de permisos de la empresa se invalida alrededor del guardado.
+            await tenantAccessVersion.BumpAsync(tenant.Id.Value, cancellationToken);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+            await scope.CommitAsync(cancellationToken);
         }
 
-        await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, tenant.Id, cancellationToken);
+        // Después del commit, como el resto: la caché se invalida alrededor del guardado.
+        await tenantAccessVersion.BumpAsync(command.TargetTenantId.Value, cancellationToken);
 
-        var now = clock.UtcNow;
-        tenant.RequestDeletion(now);
-
-        if (!string.Equals(command.ConfirmationSlug!.Trim().ToLowerInvariant(), tenant.Slug, StringComparison.Ordinal))
-        {
-            throw new ValidationException(
-                [new ValidationFailure("confirmationSlug", "The confirmation does not match the slug of the tenant.")]);
-        }
-
-        var tablesWithData = await pendingData.FindTablesWithDataAsync(tenant.Id.Value, cancellationToken);
-        if (tablesWithData.Count > 0)
-        {
-            throw new TenantDomainException(
-                "tenancy.tenant.deletion_unsupported_data",
-                $"The tenant has data that cannot be deleted yet: {string.Join(", ", tablesWithData)}.");
-        }
-
-        deletions.Add(TenantDeletion.Request(
-            tenant.Id, tenant.Slug, tenant.DisplayName, command.Note, executionContext.SubjectId, now));
-        auditRecorder.Record(
-            tenant.Id.Value,
-            executionContext.SubjectId,
-            "tenancy.tenant.deletion_requested",
-            "tenant",
-            tenant.Id.Value.ToString(),
-            "success",
-            [$"slug:{tenant.Slug}"],
-            now);
-        // Como al inactivar: la caché de permisos de la empresa se invalida alrededor del guardado.
-        await tenantAccessVersion.BumpAsync(tenant.Id.Value, cancellationToken);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-        await tenantAccessVersion.BumpAsync(tenant.Id.Value, cancellationToken);
-
-        return await OperatorTenantDetails.LoadAsync(reader, operatorTenant, tenant.Id, cancellationToken);
+        return await OperatorTenantDetails.LoadAsync(reader, operatorTenant, command.TargetTenantId, cancellationToken);
     }
 }

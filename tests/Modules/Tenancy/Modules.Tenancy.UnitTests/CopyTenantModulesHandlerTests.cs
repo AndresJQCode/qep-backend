@@ -47,7 +47,10 @@ public sealed class CopyTenantModulesHandlerTests
                 new FixedClock(Now), new CopyTenantModulesValidator(), new RecordingTenantAccessVersion(Steps), [Activation],
                 Deletions);
 
-        public InMemoryTenantDeletions Deletions { get; } = new();
+        private InMemoryTenantDeletions? _deletions;
+
+        // Perezoso: comparte la lista Steps de la fixture, que un inicializador de campo no puede leer.
+        public InMemoryTenantDeletions Deletions => _deletions ??= new(Steps);
 
         public Task<OperatorTenantDetailDto> SendAsync(
             string? activationReason = "contract", string? deactivationReason = "cancellation", string? note = null) =>
@@ -82,6 +85,20 @@ public sealed class CopyTenantModulesHandlerTests
                 new CopyTenantModulesCommand(Operator, TenantId.New(), null, null, null, null), TestContext.Current.CancellationToken));
         Assert.Empty(fixture.Steps);
         Assert.Empty(fixture.Reader.Asked);
+    }
+
+    // Spec 2026-12-08, revisión G1: la comprobación decisiva va con el candado ya tomado; antes del candado, una eliminación
+    // pedida entre el guard y el candado dejaría pasar el cambio.
+    [Fact]
+    public async Task TheDeletionGuardRunsInsideTheLockWhenCopyingModules()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync();
+
+        Assert.StartsWith("lock:", fixture.Steps[0]);
+        Assert.NotEmpty(fixture.Deletions.StepsAtLookup);
+        Assert.True(fixture.Deletions.StepsAtLookup[^1] > 0, "The deletion guard must run after the tenant change lock is taken.");
     }
 
     // Spec 2026-12-08: el destino a medio borrar no recibe la copia.

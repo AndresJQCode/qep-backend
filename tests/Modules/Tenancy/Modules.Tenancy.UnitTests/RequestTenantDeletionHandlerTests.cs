@@ -16,7 +16,10 @@ public sealed class RequestTenantDeletionHandlerTests
         public List<string> Steps { get; } = [];
         public Tenant Target { get; } = Tenant.Create(TenantId.New(), "mi-empresa", "Mi Empresa", "es-CO",
             "America/Bogota", "yyyy-MM-dd", MembershipId.New(), Now.AddDays(-30));
-        public InMemoryTenantDeletions Deletions { get; } = new();
+        private InMemoryTenantDeletions? _deletions;
+
+        // Perezoso: comparte la lista Steps de la fixture, que un inicializador de campo no puede leer.
+        public InMemoryTenantDeletions Deletions => _deletions ??= new(Steps);
         public FixedTenantPendingData Pending { get; } = new();
         public RecordingAuditRecorder Audit { get; } = new();
         public FixedOperatorTenantReader Reader { get; }
@@ -169,6 +172,20 @@ public sealed class RequestTenantDeletionHandlerTests
 
         Assert.Equal("tenancy.tenant.deletion_unsupported_data", error.Code);
         fixture.AssertNothingWasWritten();
+    }
+
+    // Spec 2026-12-08, revisión G1: la solicitud toma el mismo candado que los cambios de la consola sobre la empresa, antes de leer
+    // nada, y el guard de la eliminación abierta corre con él tomado; se guarda y se commitea al final.
+    [Fact]
+    public async Task TheRequestTakesTheTenantChangeLockBeforeReadingAnything()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync();
+
+        Assert.Equal($"lock:{fixture.Target.Id}", fixture.Steps[0]);
+        Assert.Equal(["save", "commit"], fixture.Steps.Where(step => step is "save" or "commit"));
+        Assert.True(fixture.Deletions.StepsAtLookup[^1] > 0, "The deletion guard must run after the tenant change lock is taken.");
     }
 
     [Fact]

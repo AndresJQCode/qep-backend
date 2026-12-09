@@ -216,14 +216,18 @@ internal sealed class StepsOperatorTenantReader(List<string> steps, IOperatorTen
         inner.CountAccountsAsync(tenantId, cancellationToken);
 }
 
-/// <summary>Las eliminaciones en memoria: <see cref="Added"/> son sólo las que el caso de uso agregó.</summary>
-internal sealed class InMemoryTenantDeletions : ITenantDeletionRepository
+/// <summary>Las eliminaciones en memoria: <see cref="Added"/> son sólo las que el caso de uso agregó. Con <c>steps</c> anota, en
+/// <see cref="StepsAtLookup"/>, cuántos pasos llevaba el handler en cada consulta de la eliminación abierta: permite comprobar si el
+/// guard corrió antes o después de tomar el candado, sin tocar el orden que otras pruebas afirman.</summary>
+internal sealed class InMemoryTenantDeletions(List<string>? steps = null) : ITenantDeletionRepository
 {
     private readonly List<TenantDeletion> _seeded = [];
 
     public List<TenantDeletion> Added { get; } = [];
 
     public int Lookups { get; private set; }
+
+    public List<int> StepsAtLookup { get; } = [];
 
     public TenantDeletion Seed(TenantId tenantId, bool failed = false)
     {
@@ -257,6 +261,7 @@ internal sealed class InMemoryTenantDeletions : ITenantDeletionRepository
     public Task<TenantDeletion?> FindOpenAsync(TenantId tenantId, CancellationToken cancellationToken)
     {
         Lookups++;
+        StepsAtLookup.Add(steps?.Count ?? 0);
         return Task.FromResult(Open(tenantId));
     }
 }
