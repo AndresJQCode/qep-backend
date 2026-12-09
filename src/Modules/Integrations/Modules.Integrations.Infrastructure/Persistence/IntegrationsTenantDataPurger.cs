@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
+using Modules.Integrations.Domain;
 
 namespace Modules.Integrations.Infrastructure.Persistence;
 
@@ -27,6 +28,10 @@ internal sealed class IntegrationsTenantDataPurger(IntegrationsDbContext dbConte
 
     public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken) =>
         await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM integrations.connections WHERE tenant_id = {tenantId} AND provider_key IN ('siigo', 'coordinadora')",
+            $"""
+            DELETE FROM integrations.connections
+            WHERE tenant_id = {tenantId}
+              AND provider_key IN ({IntegrationProviders.Siigo.Key}, {IntegrationProviders.Coordinadora.Key})
+            """,
             cancellationToken);
 }

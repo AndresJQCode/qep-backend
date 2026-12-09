@@ -40,7 +40,12 @@ public sealed class WholesaleTenantDataPurgerTests(SharedWholesaleHost host) : I
         Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, wholesaler.TenantId, keyWithColumn: true), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, witness.TenantId, keyWithColumn: true));
         // La invitación cayó con su distribuidor (cascada) y la del testigo sigue.
-        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM wholesale.distributor_invitations"));
+        Assert.Equal(
+            1L,
+            await CountAsync(
+                connectionString,
+                "SELECT count(*) FROM wholesale.distributor_invitations i JOIN wholesale.distributors d ON d.id = i.distributor_id "
+                + $"WHERE d.tenant_id = '{witness.TenantId}'"));
         Assert.Equal(0, await purger.PurgeAsync(wholesaler.TenantId, Ct));
     }
 
