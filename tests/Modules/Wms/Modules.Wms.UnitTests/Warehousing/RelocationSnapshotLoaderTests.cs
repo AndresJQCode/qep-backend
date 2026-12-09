@@ -202,6 +202,10 @@ public sealed class RelocationSnapshotLoaderTests
         public Task<DateTimeOffset?> GetLayoutUpdatedAtAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult<DateTimeOffset?>(null);
 
+        // La reubicación no lee las ubicaciones del sistema; sólo el perfil operativo.
+        public Task<IReadOnlyList<Guid>> ListSystemLocationIdsAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyList<Guid>>([]);
+
         Task<IReadOnlyList<LayoutLocationFact>> IWarehouseLayoutReadStore.ListLocationsAsync(
             Guid tenantId, Guid warehouseId, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<LayoutLocationFact>>(Locations);

@@ -27,8 +27,9 @@ public sealed class OperatingProfileLayoutSummarizerTests
         LayoutDto layout,
         IReadOnlyList<LayoutLocationFact> locations,
         DateTimeOffset? layoutUpdatedAt = null,
-        DateTimeOffset? activeSavedAt = null) =>
-        OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, activeSavedAt);
+        DateTimeOffset? activeSavedAt = null,
+        IReadOnlyCollection<Guid>? systemLocationIds = null) =>
+        OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, activeSavedAt, systemLocationIds ?? []);
 
     private static List<string> Keys(OperatingProfileLayoutDto summary) => [.. summary.Pending.Select(item => item.Key)];
 
@@ -190,6 +191,93 @@ public sealed class OperatingProfileLayoutSummarizerTests
         Assert.Equal(["Warning", "Warning", "Info", "Info"], summary.Pending.Select(item => item.Severity));
         Assert.Equal("2 ubicaciones fuera del plano", summary.Pending[0].Text);
         Assert.Equal("Complete", summary.Status);
+    }
+
+    // Una zona atada con un Bin de empaque aísla el aviso de fuera del plano de los demás.
+    private static (Guid Zone, List<LayoutLocationFact> Locations) TiedZoneWithPacking()
+    {
+        var zone = Guid.NewGuid();
+        return (zone,
+        [
+            Loc(zone, null, "Z", LocationKind.Zone),
+            Loc(Guid.NewGuid(), zone, "K", LocationKind.Bin, LocationRole.Packing),
+        ]);
+    }
+
+    [Fact]
+    public void TheGeneralLocationDoesNotCountAsOutsideTheLayout()
+    {
+        var (zone, locations) = TiedZoneWithPacking();
+        var general = Guid.NewGuid();
+        locations.Add(Loc(general, null, "GENERAL", LocationKind.Bin));
+
+        var summary = Summarize(Layout(Element(LayoutElementKind.Zone, zone)), locations, systemLocationIds: [general]);
+
+        Assert.DoesNotContain("LocationsOutsideLayout", Keys(summary));
+    }
+
+    [Fact]
+    public void TheHandlingLocationDoesNotCountAsOutsideTheLayout()
+    {
+        var (zone, locations) = TiedZoneWithPacking();
+        var handling = Guid.NewGuid();
+        locations.Add(Loc(handling, null, "HANDLING", LocationKind.Bin, LocationRole.Handling));
+
+        var summary = Summarize(Layout(Element(LayoutElementKind.Zone, zone)), locations, systemLocationIds: [handling]);
+
+        Assert.DoesNotContain("LocationsOutsideLayout", Keys(summary));
+    }
+
+    [Fact]
+    public void ALocationIsSystemByIdNotByCode()
+    {
+        var (zone, locations) = TiedZoneWithPacking();
+        var general = Guid.NewGuid();
+        var handling = Guid.NewGuid();
+        locations.Add(Loc(general, null, "GENERAL", LocationKind.Bin));
+        locations.Add(Loc(handling, null, "HANDLING", LocationKind.Bin, LocationRole.Handling));
+        locations.Add(Loc(Guid.NewGuid(), null, "GENERAL", LocationKind.Bin));
+
+        var summary = Summarize(Layout(Element(LayoutElementKind.Zone, zone)), locations, systemLocationIds: [general, handling]);
+
+        Assert.Equal("1 ubicación fuera del plano", summary.Pending.Single(item => item.Key == "LocationsOutsideLayout").Text);
+    }
+
+    [Fact]
+    public void UserBinsAndDocksOutsideTheLayoutStillCount()
+    {
+        var (zone, locations) = TiedZoneWithPacking();
+        var untiedZone = Guid.NewGuid();
+        var general = Guid.NewGuid();
+        var handling = Guid.NewGuid();
+        locations.Add(Loc(general, null, "GENERAL", LocationKind.Bin));
+        locations.Add(Loc(handling, null, "HANDLING", LocationKind.Bin, LocationRole.Handling));
+        locations.Add(Loc(untiedZone, null, "Z2", LocationKind.Zone));
+        locations.Add(Loc(Guid.NewGuid(), untiedZone, "U1", LocationKind.Bin));
+        locations.Add(Loc(Guid.NewGuid(), null, "D1", LocationKind.Dock));
+
+        var summary = Summarize(Layout(Element(LayoutElementKind.Zone, zone)), locations, systemLocationIds: [general, handling]);
+
+        var outside = summary.Pending.Single(item => item.Key == "LocationsOutsideLayout");
+        Assert.Equal("2 ubicaciones fuera del plano", outside.Text);
+        Assert.Equal("Warning", outside.Severity);
+    }
+
+    [Fact]
+    public void TheReceivingDockOutsideTheLayoutStillCounts()
+    {
+        var (zone, locations) = TiedZoneWithPacking();
+        var receiving = Guid.NewGuid();
+        var general = Guid.NewGuid();
+        var handling = Guid.NewGuid();
+        locations.Add(Loc(general, null, "GENERAL", LocationKind.Bin));
+        locations.Add(Loc(handling, null, "HANDLING", LocationKind.Bin, LocationRole.Handling));
+        locations.Add(Loc(receiving, null, "RECEPCION", LocationKind.Zone, LocationRole.Receiving));
+        locations.Add(Loc(Guid.NewGuid(), receiving, "REC-01", LocationKind.Dock, LocationRole.Receiving));
+
+        var summary = Summarize(Layout(Element(LayoutElementKind.Zone, zone)), locations, systemLocationIds: [general, handling]);
+
+        Assert.Equal("1 ubicación fuera del plano", summary.Pending.Single(item => item.Key == "LocationsOutsideLayout").Text);
     }
 
     [Fact]

@@ -30,10 +30,12 @@ public static class OperatingProfileLayoutSummarizer
         LayoutDto layout,
         DateTimeOffset? layoutUpdatedAt,
         IReadOnlyList<LayoutLocationFact> locations,
-        DateTimeOffset? activeSavedAt)
+        DateTimeOffset? activeSavedAt,
+        IReadOnlyCollection<Guid> systemLocationIds)
     {
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(locations);
+        ArgumentNullException.ThrowIfNull(systemLocationIds);
 
         var hasLayout = layout.Building is not null;
         var elements = LayoutBinProjector.ElementByLocation(layout.Elements);
@@ -46,10 +48,19 @@ public static class OperatingProfileLayoutSummarizer
 
         int ElementsOf(LayoutElementKind kind) => layout.Elements.Count(element => element.Kind == kind.ToString());
 
+        // HANDLING y GENERAL cuelgan de la raíz y no se pueden atar a un elemento del plano: el usuario no puede corregir ese aviso.
+        // Se excluyen por identidad (no por código ni por rol) y por conjunto de ids, para que ninguna reste dos veces.
+        var onLayout = leaves.Select(leaf => leaf.Location.Id).ToHashSet();
+        var system = systemLocationIds.ToHashSet();
+
         var pending = PendingOf(
             hasLayout,
             leaves,
-            outside: hasLayout ? locations.Count(LayoutBinProjector.IsDrawableLeaf) - leaves.Count : 0,
+            outside: hasLayout
+                ? locations.Count(location => LayoutBinProjector.IsDrawableLeaf(location)
+                    && !onLayout.Contains(location.Id)
+                    && !system.Contains(location.Id))
+                : 0,
             unlinkedRacks: layout.Elements.Count(
                 element => element.Kind == nameof(LayoutElementKind.Rack) && element.LocationId is null));
         var status = pending.Any(item => item.Severity == nameof(DiagnosisSeverity.Blocking))
