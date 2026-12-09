@@ -46,6 +46,10 @@ internal sealed class OrdersReportSource(
     ITenantDefaultCurrency tenantDefaultCurrency) : IOrdersReportSource
 {
     /// <summary>
+    /// Lo anulado no se lista (spec 2026-12-08): un pedido cancelado o una venta POS anulada no
+    /// están en las filas ni en el total, así la tabla cuenta lo mismo que las cards del resumen. El
+    /// conteo y las filas llevan el mismo filtro, para que las páginas cierren contra el total.
+    ///
     /// Orden explícito y total sobre las dos fuentes: sin él, dos páginas consecutivas pueden
     /// repetir u omitir filas, porque PostgreSQL no garantiza ningún orden sin <c>ORDER BY</c>. Lo
     /// más nuevo primero, que es como se lee un reporte de pedidos; después el número, y el id como
@@ -57,7 +61,8 @@ internal sealed class OrdersReportSource(
         int pageSize,
         CancellationToken cancellationToken)
     {
-        var total = await CountAsync(criteria, """SELECT count(*)::int AS "Value" FROM r""", cancellationToken);
+        var total = await CountAsync(
+            criteria, """SELECT count(*)::int AS "Value" FROM r WHERE NOT r.is_void""", cancellationToken);
 
         var rows = await QueryAsync<ReportRow>(
             criteria,
@@ -66,9 +71,10 @@ internal sealed class OrdersReportSource(
                    r.occurred_at AS "OccurredAt", r.advisor_id AS "AdvisorId", r.client_id AS "ClientId",
                    r.status AS "Status", r.payment_status AS "PaymentStatus", r.currency AS "Currency",
                    r.subtotal AS "Subtotal", r.tax_amount AS "TaxAmount", r.freight_subtotal AS "FreightSubtotal",
-                   r.freight_tax_amount AS "FreightTaxAmount", r.total AS "Total", r.is_void AS "IsVoid",
+                   r.freight_tax_amount AS "FreightTaxAmount", r.total AS "Total",
                    r.snapshot_client_name AS "SnapshotClientName"
             FROM r
+            WHERE NOT r.is_void
             ORDER BY r.occurred_on DESC, r.occurred_at DESC, r.number, r.id
             LIMIT @page_limit OFFSET @page_offset
             """,
@@ -129,8 +135,8 @@ internal sealed class OrdersReportSource(
     {
         // Lo anulado no es una venta (spec 2026-09-16, decisión 6; spec 2026-10-23 §3): un pedido
         // cancelado y una venta POS anulada no suman en el total, la serie, los rankings ni el
-        // origen, y tampoco en el período anterior, que pasa por este mismo método. El listado no
-        // lo filtra: ahí lo anulado se ve con su estado.
+        // origen, y tampoco en el período anterior, que pasa por este mismo método. El listado
+        // tampoco lo trae desde el spec 2026-12-08, así que su total y orderCount cuentan lo mismo.
         //
         // Una fila por moneda: COP y USD nunca se suman (spec 2026-10-08, Reportes). Sin filas, el
         // conteo de abajo da cero.
@@ -665,8 +671,6 @@ internal sealed class OrdersReportSource(
         public decimal FreightTaxAmount { get; init; }
 
         public decimal Total { get; init; }
-
-        public bool IsVoid { get; init; }
 
         /// <summary>El nombre que guardó la venta POS; nulo en los pedidos.</summary>
         public string? SnapshotClientName { get; init; }

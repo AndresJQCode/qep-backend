@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-08 — Mergeado a `develop`, sin push: **la tabla de `/reports/orders` ya no trae ventas POS anuladas ni pedidos cancelados; cuenta lo mismo que las cards (decisión del owner)**
+  (rama `fix/reporte-pedidos-sin-anulados`, tarjeta `v7IqYrLN`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **las pruebas usan Kiri por defecto en Windows y Docker Desktop en macOS; un motor que no responde en 20 s falla en vez de colgar el turno**
   (rama `chore/kiri-por-defecto-windows`, tarjeta `rqNjkOV8`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **la empresa facturadora de un distribuidor debe tener correo; sin él no puede enviar órdenes por correo**
