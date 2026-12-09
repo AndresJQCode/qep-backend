@@ -11,6 +11,8 @@ internal sealed class IdentityTenantDataPurger(IdentityDbContext dbContext) : IT
 {
     public string Source => "identity";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
         new("identity", "user_preferences"),

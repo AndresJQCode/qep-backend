@@ -11,6 +11,8 @@ internal sealed class QuotationsTenantDataPurger(QuotationsDbContext dbContext) 
 {
     public string Source => "quotations";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
         new("quotations", "tenant_quotation_settings"),

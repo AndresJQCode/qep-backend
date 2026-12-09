@@ -14,6 +14,10 @@ public interface ITenantDataPurger
     /// <summary>Nombre del módulo que purga.</summary>
     string Source { get; }
 
+    /// <summary>Etapa en que corre (<see cref="TenantDataPurgeStage"/>): el procesador ordena por ella, y dentro de una etapa
+    /// respeta el orden de registro. Miembro obligatorio para que cada purgador lo declare a propósito.</summary>
+    int Stage { get; }
+
     /// <summary>Todas las columnas que este purgador deja sin filas de la empresa. La prueba de cobertura las compara con el
     /// esquema.</summary>
     IReadOnlyCollection<TenantDataTable> Tables { get; }
@@ -23,6 +27,20 @@ public interface ITenantDataPurger
 
     /// <summary>Borra y commitea. Devuelve cuántas filas borró: <c>0</c> en un reintento.</summary>
     Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Etapas de <see cref="ITenantDataPurger.Stage"/>. Una FK entre esquemas obliga a borrar primero a quien la tiene: el orden de
+/// registro en el composition root no puede ser lo que lo garantice, porque lo rompe el próximo que reordene los módulos.
+/// </summary>
+public static class TenantDataPurgeStage
+{
+    /// <summary>Casi todos los módulos: nadie de otro esquema los referencia por FK.</summary>
+    public const int Default = 0;
+
+    /// <summary>Quien es referenciado por FK desde otros módulos (<c>companies.companies</c>, desde <c>pos.cash_sessions</c>):
+    /// corre cuando ya borraron los que lo referencian.</summary>
+    public const int AfterReferrers = 1;
 }
 
 /// <summary>Una columna que apunta a una empresa.</summary>

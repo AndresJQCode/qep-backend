@@ -454,6 +454,8 @@ public sealed class TenantDeletionApiTests
     {
         public string Source => "faulty";
 
+        public int Stage => TenantDataPurgeStage.Default;
+
         public IReadOnlyCollection<TenantDataTable> Tables => [];
 
         public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) =>

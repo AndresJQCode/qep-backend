@@ -286,6 +286,8 @@ internal sealed class CountingPurger(TenantDataCounts counts) : ITenantDataPurge
 {
     public string Source => "doble";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables => [];
 
     public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(counts);

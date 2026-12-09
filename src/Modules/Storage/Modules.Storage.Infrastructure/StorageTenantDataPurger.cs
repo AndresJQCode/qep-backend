@@ -16,6 +16,8 @@ internal sealed class StorageTenantDataPurger(StorageDbContext dbContext, FileOb
 
     public string Source => "storage";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     // file_variants cae con su archivo por FK en cascada y no tiene columna de empresa.
     public IReadOnlyCollection<TenantDataTable> Tables { get; } = [new("storage", "file_resources")];
 
