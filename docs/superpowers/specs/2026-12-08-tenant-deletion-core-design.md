@@ -77,6 +77,7 @@ En código: `Tenant` (ya existe, `Modules.Tenancy.Domain`), `TenantDeletion` (nu
 | `TenantDeletionWorker` | `Modules.Tenancy.Infrastructure` | `BackgroundService` con lotes, reclamo, lease creciente y `Failed` al último intento, copia de `ShopifyCityCorrectionWorker` |
 | `ITenantPendingData` (puerto) / `TenantDeletionPendingData` (adaptador) | puerto en `Modules.Tenancy.Application`, adaptador en `src/Bootstrapper` | SQL crudo entre módulos, como `PlatformUsageSource` y `CustomerDeletionReferences` |
 | Purgadores de Identity, Authorization, ApiAccess, Storage, Notifications, Platform y el sembrado de Quotations | `Modules.<Modulo>.Infrastructure` de cada uno | Cada módulo borra y cuenta lo suyo, idempotente y con su propio commit, como `MembershipUserReferencePurger` |
+| `FileObjectPurge` | `Modules.Storage.Application` (público) | Servicio de Application que encapsula `StorageKey` para la infraestructura, como `FilePublication` (ver §2.7) |
 | Endpoints | `Modules.Tenancy.Api/OperatorEndpoints.cs` | Minimal API con `RequireAuthorization` + `IfMatchHeader.RequireVersion` |
 | Permiso | `OperatorPermissions.TenantsDelete = "operator.tenants.delete"` + política en `AddAuthorization` + `PermissionDefinition` + rol `admin` (`QepServiceCollectionExtensions`) | Las dos mitades del permiso (CLAUDE.md) |
 
@@ -112,11 +113,17 @@ En código: `Tenant` (ya existe, `Modules.Tenancy.Domain`), `TenantDeletion` (nu
       ninguna sonda lo retiene (bajo el lock de ciclo de vida, con sus purgadores); una persona con membresía viva en otra
       empresa la retiene `MembershipUserReferenceProbe` y se conserva. `SessionRevocationWorker` revoca sus sesiones. Es
       asíncrono y eventual, igual que quitar un miembro.
-4. **Fallo y reintento**: un intento que lanza deja el reclamo vivo hasta su lease (`Leases = [10 s, 1 min, 5 min]`); al
+4. **Fallo y reintento**: un intento que lanza deja el reclamo vivo hasta su lease (`Leases = [10 min, 15 min, 30 min]`); al
    intento `MaxAttempts = 3` la cola marca `Failed` con `last_error` (tipo y mensaje de la causa base, truncado a 512).
    `POST …/deletion/retry` (permiso `operator.tenants.delete`) pasa `Failed → Running` con `attempts = 0`, `lease_until = null`,
    audita `tenancy.tenant.deletion_retried` y responde `202` con el detalle. Ver la decisión abierta D3 para `Running` y «sin
    eliminación».
+   **Lease (corregido 2026-12-08):** el lease es a la vez dueño del intento y espera antes del siguiente
+   (`TenantDeletionQueue.TryClaimAsync`), y no se renueva. Con `10 s` de primer lease, una purga larga (muchos objetos en R2) la
+   reclamaría otra réplica en paralelo y gastaría intentos hasta `Failed`. Se sigue el patrón del repo para trabajos largos sin
+   renovación: un lease mayor que la peor corrida (`ExportJob.LeaseDuration` 10 min, `SiigoInvoiceBatchWorker.Lease` 12 min «porque
+   este lease no se renueva», `ReconcileStore.LeaseDuration` 30 min). En el repo no hay renovación de lease en ningún worker (la de
+   WMS es de tareas humanas), así que no se inventa un latido. El reintento del operador no espera: pone `lease_until = null`.
 5. **Bloqueo mientras se elimina**: con una eliminación `Running` o `Failed`, `ChangeTenantStatus`, `ChangeTenantModules`,
    `CopyTenantModules` (destino), `ChangeTenantProvider`, `ChangeWorkspaceCreation` y `ChangeModuleMenuVisibility` responden 422
    `tenancy.tenant.deletion_in_progress` (guard después de autorizar y antes de cargar el agregado). `Failed` también bloquea: los
@@ -181,12 +188,19 @@ Storage: filas de `storage.file_resources` del tenant con `status NOT IN ('Delet
 
 ### 2.7 R2
 
-El purgador de Storage, por lotes de filas del tenant (todas las del tenant, en cualquier estado): borra del bucket privado
-`StorageKey`, `StorageKey` de cada variante, `StorageKey.StagingFor(tenant, id)` y `StorageKey.ProcessedMarkerFor(staging)`
-(`IObjectStorage.DeleteAsync`, idempotente en S3), retira las copias públicas con `FilePublication.RemovePublicCopiesAsync`
-(original y variantes, idempotente), y después borra las filas del lote y commitea. Un fallo de R2 sube: el lote no se borra de la
-base y el reintento vuelve a borrar lo mismo. Las copias públicas sin fila (PDF de cotización y factura) quedan fuera, por el
-supuesto de la necesidad.
+El purgador de Storage, por lotes de filas del tenant (todas las del tenant, en cualquier estado), llama por cada fila a
+`FileObjectPurge.DeleteAllObjectsAsync(resource)`, y después borra las filas del lote y commitea. `FileObjectPurge` es una clase
+nueva, `public sealed`, en `Modules.Storage.Application` (registrada `AddScoped` en `StorageInfrastructureExtensions`, junto a
+`FilePublication`): borra del bucket privado `resource.StorageKey`, el `StorageKey` de cada variante,
+`StorageKey.StagingFor(resource.TenantId, resource.Id)` y `StorageKey.ProcessedMarkerFor(staging)` (`IObjectStorage.DeleteAsync`,
+idempotente en S3), y retira las copias públicas con `FilePublication.RemovePublicCopiesAsync` (original y variantes, idempotente).
+Un fallo de R2 sube: el lote no se borra de la base y el reintento vuelve a borrar lo mismo. Las copias públicas sin fila (PDF de
+cotización y factura) quedan fuera, por el supuesto de la necesidad.
+
+**Por qué una clase de Application y no `InternalsVisibleTo`:** `StorageKey` es `internal static` en `Modules.Storage.Application`
+y hoy ningún archivo de `Modules.Storage.Infrastructure` lo usa: las reglas de claves viven en Application y la infraestructura
+llama a un servicio público que las encapsula (`UnreferencedFileReleaser` → `FilePublication.RemovePublicCopiesAsync`). Abrir los
+internos de Application a Infrastructure dejaría que cualquier adaptador arme claves por su cuenta; se descarta.
 
 ### 2.8 Siembra que podría revivir
 
@@ -208,7 +222,7 @@ alta.
 - **Una sonda por módulo pendiente** en vez de la lista declarada: unas 25 clases que las rebanadas 2-4 reemplazan por sus
   purgadores; la tarjeta pide justamente «declarada como pendiente».
 - **Sin reintentos automáticos (fallar al primer error).** Un tropiezo pasajero de R2 o de la base pediría clic del operador; tres
-  intentos cortos (≈ 6 min) y luego `Failed` siguen la curva de los otros trabajos con lease.
+  intentos con lease creciente (≈ 55 min, ver §2.3.4) y luego `Failed` siguen la curva de los otros trabajos con lease.
 
 ### 2.10 Decisiones pendientes del owner (también en la tarjeta)
 
@@ -298,7 +312,9 @@ alta.
 - `src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityTenantDataPurger.cs`
 - `src/Modules/Authorization/Modules.Authorization.Infrastructure/Persistence/AuthorizationTenantDataPurger.cs`
 - `src/Modules/ApiAccess/Modules.ApiAccess.Infrastructure/ApiAccessTenantDataPurger.cs`
-- `src/Modules/Storage/Modules.Storage.Infrastructure/StorageTenantDataPurger.cs`
+- `src/Modules/Storage/Modules.Storage.Infrastructure/StorageTenantDataPurger.cs`, más
+  `src/Modules/Storage/Modules.Storage.Application/FileObjectPurge.cs` (nuevo, público; registro `AddScoped<FileObjectPurge>()` en
+  `StorageInfrastructureExtensions.cs`). Sin `InternalsVisibleTo` en `Modules.Storage.Application.csproj` (§2.7).
 - `src/Modules/Notifications/Modules.Notifications.Infrastructure/Persistence/NotificationsTenantDataPurger.cs`
 - `src/Modules/Platform/Modules.Platform.Infrastructure/Persistence/PlatformTenantDataPurger.cs`
 - `src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsTenantDataPurger.cs`
@@ -318,6 +334,19 @@ alta.
   `TenantDeletionPersistenceTests.cs`, `TenantDeletionPendingDataTests.cs` (nuevos).
 - `tests/ArchitectureTests/ArchitectureTests/CompositionRootTests.cs`: `TenantsDelete` en la lista de operador.
 - `tests/ArchitectureTests/ArchitectureTests/MultiReplicaInventory.cs`: `TenantDeletionWorker` (reclamo por `UPDATE` con lease).
+- `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/TenantLogoApiTests.cs`: `InMemoryObjectStorage` e
+  `InMemoryPublicObjectStorage` suman `Keys` (las claves guardadas) y un interruptor que hace fallar `DeleteAsync` (tarea 6).
+
+**Ya commiteado fuera de la lista original** (registrado el 2026-12-08)
+- `src/Modules/Tenancy/Modules.Tenancy.Infrastructure/Modules.Tenancy.Infrastructure.csproj`:
+  `<InternalsVisibleTo Include="Modules.Tenancy.IntegrationTests" />`, para correr `TenantDeletionWorker.DrainAsync` a mano.
+- `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/TenantModulesApiTests.cs`: `QepApiFactory` con
+  `Action<IServiceCollection>? testServices` opcional (vía `ConfigureTestServices`), para registrar dobles en el host propio.
+- `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/OperatorConsoleApiTests.cs`: el orden de propiedades del detalle suma
+  `deletion` al final.
+- Unitarias ajustadas a los dobles nuevos: `Change*HandlerTests.cs` y `CopyTenantModulesHandlerTests.cs` (el guard),
+  `OperatorReadHandlerTests.cs`, `InvitationServiceTests.cs`, `TenantRegistrationServiceTests.cs`, `TenantLogoHandlerTestDoubles.cs`,
+  `WorkspaceCreationTestDoubles.cs`.
 
 **Reglas**
 - `.claude/rules/sql-entre-modulos.md` y `.claude/rules/tenancy-y-servicios.md`: una entrada cada una (ver paso 10).
@@ -374,8 +403,9 @@ Tres bloques; cada tarea, su commit. RED de compilación sin contenedores; integ
 - RED (unitarias): `TenantDeletionProcessorTests`: corre `PurgeAsync` de cada purgador registrado y después el cierre; si un
   purgador lanza, la excepción sube y el cierre no corre; si `ITenantPendingData` encuentra filas, lanza antes del primer purgador.
 - GREEN: `ITenantDataPurger`, `TenantDeletionProcessor`, `TenantDeletionCompletion` (§2.3.3), `ITenantDeletionQueue`
-  (`ListPendingAsync`, `TryClaimAsync`, `MarkFailedAsync`), `TenantDeletionWorker` (`MaxAttempts = 3`, `Leases = [10 s, 1 min,
-  5 min]`, `PollInterval = 10 s`, `DrainAsync` interno), registro y `MultiReplicaInventory`.
+  (`ListPendingAsync`, `TryClaimAsync`, `MarkFailedAsync`), `TenantDeletionWorker` (`MaxAttempts = 3`, `Leases` de §2.3.4 —se
+  commiteó con `[10 s, 1 min, 5 min]` y lo corrige la tarea 6—, `PollInterval = 10 s`, `DrainAsync` interno), registro y
+  `MultiReplicaInventory`.
 - Firma: `Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)`, `Task<TenantDataCounts> CountAsync(Guid
   tenantId, CancellationToken cancellationToken)`, `IReadOnlyCollection<TenantDataTable> Tables { get; }`, `string Source { get; }`.
 - Commit: `feat: process tenant deletions in the background`.
@@ -393,8 +423,13 @@ Tres bloques; cada tarea, su commit. RED de compilación sin contenedores; integ
 - RED: `TenantDeletionApiTests.TheDeletedTenantFilesLeaveBothBuckets`: logo subido y publicado (como `TenantLogoApiTests`) ⇒ tras
   la eliminación, los dobles en memoria del bucket privado y del público no tienen ninguna clave del tenant, y
   `storage.file_resources` no tiene filas suyas. `…AnR2FailureKeepsTheRowsForTheRetry`: el doble privado falla en `DeleteAsync` ⇒
-  las filas siguen.
-- GREEN: `StorageTenantDataPurger` (§2.7) con `CountAsync` de `files`.
+  las filas siguen. Para eso, `InMemoryObjectStorage` e `InMemoryPublicObjectStorage` de `TenantLogoApiTests` suman `Keys` y un
+  interruptor de fallo en `DeleteAsync`, y el host propio los registra con `QepApiFactory(testServices: …)`.
+  `TenantDeletionPersistenceTests.AClaimedDeletionIsNotReclaimedWhileItsFirstLeaseRuns`: `TryClaimAsync` en `t` devuelve 1; en
+  `t + 5 min` devuelve `null` (otra réplica no la toma a mitad de purga); en `t + 10 min + 1 s` devuelve 2.
+- GREEN: `FileObjectPurge` (Application, §2.7) y `StorageTenantDataPurger` que lo usa, con `CountAsync` de `files`;
+  `TenantDeletionWorker.Leases = [10 min, 15 min, 30 min]` (§2.3.4). Si `AFailureLeavesFailedAndTheRetryFinishes` (tarea 9) ya
+  avanza el reloj, que avance más allá de cada lease nuevo.
 - Commit: `feat: delete tenant files from both buckets on deletion`.
 
 ### Bloque C — Criterios de punta a punta y cobertura
