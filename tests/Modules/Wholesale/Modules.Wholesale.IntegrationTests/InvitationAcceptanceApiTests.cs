@@ -524,6 +524,125 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal("pending", summary!.Status);
     }
 
+    // Tarjeta EgsbSiuQ: el nombre del dueño queda, recortado, en su membresía del tenant nuevo.
+    [Fact]
+    public async Task ANewTenantStoresTheOwnerNameInTheOwnerMembership()
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        using var session = WholesaleApiHarness.CreateSession(Factory, userId);
+
+        var response = await session.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "NewTenant", ownerName = "  Ana Pérez  " }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var accepted = (await response.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!;
+        Assert.Equal("Ana Pérez", await MemberNameAsync(accepted.TenantId, userId));
+    }
+
+    // El servidor no exige el nombre: sin él, la membresía queda sin nombre, no con uno vacío.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task ANewTenantWithABlankOwnerNameLeavesTheOwnerUnnamed(string? ownerName)
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        using var session = WholesaleApiHarness.CreateSession(Factory, userId);
+
+        var response = await session.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "NewTenant", ownerName }, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var accepted = (await response.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!;
+        Assert.Equal(NoName, await MemberNameAsync(accepted.TenantId, userId));
+    }
+
+    // El rechazo va antes de la marca de aceptación: no crea el tenant y la invitación sirve para corregir el nombre.
+    [Fact]
+    public async Task ATooLongOwnerNameIs422AndTheInvitationStaysPending()
+    {
+        var businessName = $"Distri Largo {Guid.NewGuid():N}"[..30];
+        var (_, invited, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail(), businessName: businessName);
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        using var session = WholesaleApiHarness.CreateSession(Factory, userId);
+        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/accept";
+
+        var response = await session.PostAsJsonAsync(url, new { mode = "NewTenant", ownerName = new string('a', 151) }, Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("tenancy.membership.display_name_invalid", await WholesaleApiHarness.CodeOfAsync(response));
+        using var anonymous = WholesaleApiHarness.CreateAnonymous(Factory);
+        var summary = await anonymous.GetFromJsonAsync<WholesaleInvitationResponse>(WholesaleApiHarness.InvitationUrl(token), Ct);
+        Assert.Equal("pending", summary!.Status);
+        var marked = await WholesaleApiHarness.RowsAsync<int>(
+            Factory,
+            $"""
+            SELECT count(*)::int AS "Value" FROM wholesale.distributors
+            WHERE id = {invited.Id} AND acceptance_started_at IS NOT NULL
+            """);
+        Assert.Equal(0, marked[0]);
+        var tenants = await WholesaleApiHarness.RowsAsync<int>(
+            Factory, $"""SELECT count(*)::int AS "Value" FROM tenancy.tenants WHERE display_name = {businessName}""");
+        Assert.Equal(0, tenants[0]);
+
+        // 150 es el límite, inclusive.
+        var atTheLimit = await session.PostAsJsonAsync(url, new { mode = "NewTenant", ownerName = new string('a', 150) }, Ct);
+        Assert.Equal(HttpStatusCode.OK, atTheLimit.StatusCode);
+    }
+
+    // Vincular no lee el nombre: ni lo valida ni renombra a quien ya era miembro.
+    [Fact]
+    public async Task LinkTenantIgnoresTheOwnerName()
+    {
+        var mine = await WholesaleApiHarness.NewTenantAsync(Factory);
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, WholesaleApiHarness.EmailOf(mine));
+        using var session = WholesaleApiHarness.CreateSession(Factory, mine.SubjectId, mine.TenantId);
+        var before = await MemberNameAsync(mine.TenantId, mine.SubjectId);
+
+        var response = await session.PostAsJsonAsync(
+            $"{WholesaleApiHarness.InvitationUrl(token)}/accept",
+            new { mode = "LinkTenant", tenantId = mine.TenantId, ownerName = new string('a', 151) },
+            Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(before, await MemberNameAsync(mine.TenantId, mine.SubjectId));
+    }
+
+    // D-16: repetir responde lo mismo, venga el nombre que venga, y conserva el de la primera vez.
+    [Fact]
+    public async Task ARepeatedAcceptKeepsTheFirstOwnerNameAndAnswersTheSame()
+    {
+        var (_, _, token) = await WholesaleApiHarness.InvitedAsync(Factory, NewEmail());
+        var userId = await WholesaleApiHarness.PasswordSessionAsync(Factory, token, Password);
+        using var session = WholesaleApiHarness.CreateSession(Factory, userId);
+        var url = $"{WholesaleApiHarness.InvitationUrl(token)}/accept";
+
+        var first = await session.PostAsJsonAsync(url, new { mode = "NewTenant", ownerName = "Ana Pérez" }, Ct);
+        var tooLong = await session.PostAsJsonAsync(url, new { mode = "NewTenant", ownerName = new string('b', 151) }, Ct);
+        var other = await session.PostAsJsonAsync(url, new { mode = "NewTenant", ownerName = "Otro Nombre" }, Ct);
+
+        Assert.Equal(
+            (HttpStatusCode.OK, HttpStatusCode.OK, HttpStatusCode.OK),
+            (first.StatusCode, tooLong.StatusCode, other.StatusCode));
+        var tenantId = (await first.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!.TenantId;
+        Assert.Equal(tenantId, (await tooLong.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!.TenantId);
+        Assert.Equal(tenantId, (await other.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!.TenantId);
+        Assert.Equal("Ana Pérez", await MemberNameAsync(tenantId, userId));
+    }
+
+    private const string NoName = "<null>";
+
+    /// <summary>El <c>display_name</c> guardado de la membresía; <see cref="NoName"/> si no tiene.</summary>
+    private async Task<string> MemberNameAsync(Guid tenantId, Guid userId) =>
+        (await WholesaleApiHarness.RowsAsync<string>(
+            Factory,
+            $"""
+            SELECT coalesce(display_name, {NoName}) AS "Value" FROM tenancy.memberships
+            WHERE tenant_id = {tenantId} AND user_id = {userId}
+            """)).Single();
+
     [Fact]
     public async Task NewTenantCreatesTheLinkedSupplierInTheDistributorAndTheCustomerInTheWholesaler()
     {
