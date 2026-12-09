@@ -222,6 +222,44 @@ public sealed class TenantDeletionApiTests
         Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM tenancy.tenants WHERE id = {0}", tenantId));
     }
 
+    [Fact]
+    public async Task APendingModuleRowBlocksTheDeletionAndChangesNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = Host(database.GetConnectionString());
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var owner = StubClient(factory, ownerId, tenantId, "customers.customer.manage");
+        await TenantDeletionPendingDataTests.CreateCustomerAsync(owner, tenantId);
+        using var client = Client(factory);
+        var slug = await SuspendAsync(client, tenantId);
+        var preview = await client.GetFromJsonAsync<JsonElement>(
+            Url($"tenants/{tenantId}/deletion-preview"), TestContext.Current.CancellationToken);
+        Assert.Equal(1, preview.GetProperty("customers").GetInt32());
+
+        await AssertRejectedAsync(
+            factory, client, tenantId, slug, HttpStatusCode.UnprocessableEntity, "tenancy.tenant.deletion_unsupported_data");
+        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM customers.customers WHERE tenant_id = {0}", tenantId));
+    }
+
+    /// <summary>El rechazo del contrato y nada cambiado: la misma versión, sin eliminación y sin auditoría de la solicitud.</summary>
+    private static async Task AssertRejectedAsync(
+        QepApiFactory factory, HttpClient client, Guid tenantId, string slug, HttpStatusCode status, string code)
+    {
+        var ifMatch = await IfMatchAsync(client, tenantId);
+
+        await AssertProblemAsync(await DeleteAsync(client, tenantId, ifMatch, slug), status, code);
+
+        await AssertNothingChangedAsync(factory, client, tenantId, ifMatch);
+    }
+
+    private static async Task AssertNothingChangedAsync(QepApiFactory factory, HttpClient client, Guid tenantId, string ifMatch)
+    {
+        Assert.Equal(ifMatch, await IfMatchAsync(client, tenantId));
+        Assert.Equal(0, await ScalarAsync(
+            factory, "SELECT count(*) AS \"Value\" FROM tenancy.tenant_deletions WHERE tenant_id = {0}", tenantId));
+        Assert.Equal(0, await AuditCountAsync(factory, tenantId, "tenancy.tenant.deletion_requested"));
+    }
+
     /// <summary>Los dos buckets en memoria: R2 es el borde, lo demás es el producto real.</summary>
     private sealed class Buckets
     {

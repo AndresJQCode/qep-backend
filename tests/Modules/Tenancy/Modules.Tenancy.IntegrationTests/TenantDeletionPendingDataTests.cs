@@ -44,7 +44,7 @@ public sealed class TenantDeletionPendingDataTests
             .FindTablesWithDataAsync(tenantId, TestContext.Current.CancellationToken);
     }
 
-    private static async Task CreateCustomerAsync(HttpClient client, Guid tenantId)
+    internal static async Task CreateCustomerAsync(HttpClient client, Guid tenantId)
     {
         var departments = await client.GetFromJsonAsync<List<IdPayload>>("/api/v1/departments", TestContext.Current.CancellationToken);
         var cities = await client.GetFromJsonAsync<List<IdPayload>>(
