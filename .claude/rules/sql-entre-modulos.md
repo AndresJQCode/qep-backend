@@ -134,3 +134,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `schedulingAppointments`, en cualquier estado: también una cancelada, PD-6; la salida es la fusión, que las mueve sin subir `version`)
   y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests` (réplica de `scheduling.appointments`),
   `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema` y `ADeleteIsBlockedByAnAppointmentInAnyState`.
+- **`TenantDeletionPendingData` lee por nombre todas las tablas de empresa que todavía no tienen purgador** (spec 2026-12-08; un
+  `EXISTS` por columna de su lista, más los conteos de la vista previa sobre `siigo.invoices`, `quotations.orders`,
+  `quotations.order_payment_proofs`, `pos.sales`, `pos.sale_payments`, `payroll.periods`, `customers.customers`,
+  `catalog.products`, `quotations.quotations` y `messaging.conversations`). Renombrar o quitar una tabla o una columna `tenant_id`
+  compila y deja la vista previa, la solicitud y el proceso de eliminar una empresa en error (`42P01`/`42703`). Lo amarran
+  `TenantDeletionPendingDataTests` y `TenantDeletionCoverageTests`. La rebanada que cubre un módulo saca sus tablas de la lista y
+  mueve su conteo al `CountAsync` de su purgador.
