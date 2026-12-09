@@ -40,6 +40,34 @@ internal sealed class WarehouseLayoutReadStore(WmsDbContext dbContext) : IWareho
             .Select(value => (DateTimeOffset?)value.UpdatedAt)
             .SingleOrDefaultAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Guid>> ListSystemLocationIdsAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
+    {
+        var id = new WarehouseId(warehouseId);
+        var row = await dbContext.Warehouses
+            .AsNoTracking()
+            .Where(warehouse => warehouse.TenantId == tenantId && warehouse.Id == id)
+            .Select(warehouse => new { warehouse.HandlingLocationId, warehouse.GeneralLocationId })
+            .SingleOrDefaultAsync(cancellationToken);
+
+        if (row is null)
+        {
+            return [];
+        }
+
+        List<Guid> ids = [];
+        if (row.HandlingLocationId is { } handling)
+        {
+            ids.Add(handling.Value);
+        }
+
+        if (row.GeneralLocationId is { } general)
+        {
+            ids.Add(general.Value);
+        }
+
+        return ids;
+    }
+
     public async Task<IReadOnlyList<LayoutLocationFact>> ListLocationsAsync(
         Guid tenantId, Guid warehouseId, CancellationToken cancellationToken)
     {
