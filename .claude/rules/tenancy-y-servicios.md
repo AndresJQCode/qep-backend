@@ -113,3 +113,9 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   después de un rollback: la consola no lo escribe hasta terminar el rollout. El valor cabe en `varchar(16)` (por eso `workspaces`).
   El interruptor (`tenants.allow_member_workspace_creation`) se escribe sólo por `ITenantWorkspaceCreation.SetAllowedAsync`, un `UPDATE` de esa columna sin el token `Version`; pasarlo por el agregado lo haría
   chocar en 412 con `/settings` (`WorkspaceCreationPersistenceTests`).
+- **Eliminar una empresa** (spec 2026-12-08). Una tabla nueva con `tenant_id` (o `%_tenant_id`) entra en un `ITenantDataPurger` de
+  su módulo o en la lista pendiente de `TenantDeletionPendingData`; si no, `TenantDeletionCoverageTests` falla.
+  `TenantDeletionCoverage.Kept` es sólo `audit.entries` y `tenancy.tenant_deletions`. Las cuentas no se borran desde la
+  eliminación: cada membresía sale con su `tenancy.membership-removed.v1` y decide `OrphanUserCleanupWorker`. Una eliminación
+  `Failed` bloquea los cambios igual que una `Running` (`TenantDeletionGuard`): un comando nuevo de la consola que escriba sobre una
+  empresa lleva el guard. El lease del worker no se renueva: tiene que superar la peor purga.

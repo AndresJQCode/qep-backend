@@ -485,6 +485,19 @@ public sealed class Membership
                 "The membership is already removed or expired.");
         }
 
+        MarkRemoved(occurredAt);
+    }
+
+    /// <summary>
+    /// La membresía se va porque se elimina la empresa entera (spec 2026-12-08): vale para cualquier estado y también para el
+    /// owner, que no queda sin autoridad que restituir. Levanta el mismo evento que <see cref="Remove"/> para que
+    /// <c>OrphanUserCleanupWorker</c> y <c>SessionRevocationWorker</c> decidan sobre la cuenta como siempre.
+    /// </summary>
+    public void ReleaseWithTenant(DateTimeOffset occurredAt) => MarkRemoved(occurredAt);
+
+    /// <summary>La cola común de <see cref="Remove"/> y <see cref="ReleaseWithTenant"/>: el estado, la versión y el evento.</summary>
+    private void MarkRemoved(DateTimeOffset occurredAt)
+    {
         State = MembershipState.Removed;
         Version++;
         UpdatedAt = occurredAt;

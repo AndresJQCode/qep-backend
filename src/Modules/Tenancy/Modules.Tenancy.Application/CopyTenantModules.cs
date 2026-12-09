@@ -54,7 +54,8 @@ public sealed class CopyTenantModulesHandler(
     IClock clock,
     IValidator<CopyTenantModulesCommand> validator,
     ITenantAccessVersion tenantAccessVersion,
-    IEnumerable<ITenantModulesActivated> activations)
+    IEnumerable<ITenantModulesActivated> activations,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<CopyTenantModulesCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(CopyTenantModulesCommand command, CancellationToken cancellationToken)
@@ -67,6 +68,9 @@ public sealed class CopyTenantModulesHandler(
         // en cruz (A→B y B→A a la vez) y la copia es una foto del origen.
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
+            // Dentro del candado: RequestTenantDeletion toma este mismo candado, así que ninguna eliminación se cuela
+            // entre este chequeo y el commit.
+            await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
             _ = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
                 ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
 

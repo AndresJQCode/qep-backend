@@ -34,7 +34,8 @@ public sealed class ListOperatorTenantsHandler(
         var items = listing.Rows
             .Select(row => new OperatorTenantListItemDto(
                 row.TenantId, row.Slug, row.DisplayName, row.Status.ToString(), row.CreatedAt,
-                row.ActiveModules, TenantModuleKeys.All.Count, operatorTenant.IsOperator(row.TenantId)))
+                row.ActiveModules, TenantModuleKeys.All.Count, operatorTenant.IsOperator(row.TenantId),
+                OperatorTenantDetails.DeletionOf(row.Deletion)))
             .ToArray();
         return new OperatorTenantPageDto(
             items, listing.Total, query.Page, query.PageSize,

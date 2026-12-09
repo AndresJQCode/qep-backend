@@ -31,7 +31,12 @@ public sealed class ChangeTenantProviderHandlerTests
         public ChangeTenantProviderHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Providers, Changes, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
-                new ChangeTenantProviderValidator());
+                new ChangeTenantProviderValidator(), Deletions);
+
+        private InMemoryTenantDeletions? _deletions;
+
+        // Perezoso: comparte la lista Steps de la fixture, que un inicializador de campo no puede leer.
+        public InMemoryTenantDeletions Deletions => _deletions ??= new(Steps);
 
         public Task<OperatorTenantDetailDto> SendAsync(string? provider, string? status, string? reason, string? note = null) =>
             Handler().HandleAsync(new ChangeTenantProviderCommand(Operator, Target.Id, provider, status, reason, note),
@@ -40,6 +45,36 @@ public sealed class ChangeTenantProviderHandlerTests
 
     private static TenantProvider ActiveZenvia(Fixture fixture) =>
         TenantProvider.Create(fixture.Target.Id, TenantProviderKeys.Zenvia, Now.AddDays(-10));
+
+    // Spec 2026-12-08, revisión G1: la comprobación decisiva va con el candado ya tomado; antes del candado, una eliminación
+    // pedida entre el guard y el candado dejaría pasar el cambio.
+    [Fact]
+    public async Task TheDeletionGuardRunsInsideTheLockWhenChangingProviders()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync("zenvia", "active", "contract");
+
+        Assert.StartsWith("lock:", fixture.Steps[0]);
+        Assert.NotEmpty(fixture.Deletions.StepsAtLookup);
+        Assert.True(fixture.Deletions.StepsAtLookup[^1] > 0, "The deletion guard must run after the tenant change lock is taken.");
+    }
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.
+    [Fact]
+    public async Task ATenantBeingDeletedCannotChangeItsProviders()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(fixture.Target.Id);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("zenvia", "active", "contract"));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        Assert.Empty(fixture.Providers.Added);
+        Assert.Empty(fixture.Changes.Added);
+        Assert.Empty(fixture.Audit.Entries);
+        Assert.DoesNotContain("save", fixture.Steps);
+    }
 
     [Fact]
     public async Task EnablingWithoutARowCreatesItAndLogsTheChange()

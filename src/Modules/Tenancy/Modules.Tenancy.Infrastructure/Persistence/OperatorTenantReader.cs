@@ -28,8 +28,19 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
             .Select(tenant => new OperatorTenantRow(
                 tenant.Id.Value, tenant.Slug, tenant.DisplayName, tenant.Status, tenant.CreatedAt,
                 dbContext.TenantModules.Count(module =>
-                    module.TenantId == tenant.Id && module.Status == TenantModuleStatus.Active)))
+                    module.TenantId == tenant.Id && module.Status == TenantModuleStatus.Active),
+                null))
             .ToListAsync(cancellationToken);
+
+        // Las eliminaciones abiertas de la página, en una sola consulta.
+        var pageIds = rows.Select(row => new TenantId(row.TenantId)).ToList();
+        var deletions = await dbContext.TenantDeletions.AsNoTracking()
+            .Where(value => pageIds.Contains(value.TenantId) && value.Status != TenantDeletionStatus.Completed)
+            .ToDictionaryAsync(
+                value => value.TenantId.Value,
+                value => new TenantDeletionState(value.Status, value.RequestedAt),
+                cancellationToken);
+        rows = rows.Select(row => row with { Deletion = deletions.GetValueOrDefault(row.TenantId) }).ToList();
 
         // El resumen cuenta todos los tenants, sin la búsqueda (§5).
         var allTenants = await tenants.CountAsync(cancellationToken);
@@ -111,10 +122,42 @@ internal sealed class OperatorTenantReader(TenancyDbContext dbContext) : IOperat
             .Select(change => new TenantStatusChange(change.OccurredAt, change.Reason))
             .FirstOrDefaultAsync(cancellationToken);
 
+        var deletion = await dbContext.TenantDeletions.AsNoTracking()
+            .Where(value => value.TenantId == tenantId && value.Status != TenantDeletionStatus.Completed)
+            .Select(value => new TenantDeletionState(value.Status, value.RequestedAt))
+            .SingleOrDefaultAsync(cancellationToken);
+
         return new OperatorTenantSnapshot(
             tenantId.Value, tenant.Slug, tenant.DisplayName, tenant.CreatedAt, tenant.Status, tenant.Version,
             modules, lastReasons, lastStatus, providers, lastProviderReasons,
-            tenant.AllowMemberWorkspaceCreation, lastWorkspaceCreation);
+            tenant.AllowMemberWorkspaceCreation, lastWorkspaceCreation, deletion);
+    }
+
+    public async Task<TenantAccountImpact> CountAccountsAsync(TenantId tenantId, CancellationToken cancellationToken)
+    {
+        // Las membresías de las personas de la empresa, también las de otras empresas. En memoria para usar la misma frontera
+        // de acceso vivo que la sonda de huérfanos (Membership.GrantsOrPromisesAccess), que no se traduce a SQL.
+        var memberships = await dbContext.Memberships.AsNoTracking()
+            .Where(membership => dbContext.Memberships.Any(
+                member => member.TenantId == tenantId && member.UserId == membership.UserId))
+            .ToListAsync(cancellationToken);
+
+        var deleted = 0;
+        var losingAccess = 0;
+        foreach (var user in memberships.GroupBy(membership => membership.UserId))
+        {
+            var liveElsewhere = user.Any(membership => membership.TenantId != tenantId && membership.GrantsOrPromisesAccess);
+            if (!liveElsewhere)
+            {
+                deleted++;
+            }
+            else if (user.Any(membership => membership.TenantId == tenantId && membership.GrantsOrPromisesAccess))
+            {
+                losingAccess++;
+            }
+        }
+
+        return new TenantAccountImpact(deleted, losingAccess);
     }
 
     public async Task<TenantChangeBatchPage> ListHistoryAsync(

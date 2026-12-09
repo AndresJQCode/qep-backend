@@ -41,7 +41,12 @@ public sealed class ChangeModuleMenuVisibilityHandlerTests
         public ChangeModuleMenuVisibilityHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Modules, new StepsUnitOfWork(Steps), Audit,
                 context ?? Context, new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now),
-                new ChangeModuleMenuVisibilityValidator());
+                new ChangeModuleMenuVisibilityValidator(), Deletions);
+
+        private InMemoryTenantDeletions? _deletions;
+
+        // Perezoso: comparte la lista Steps de la fixture, que un inicializador de campo no puede leer.
+        public InMemoryTenantDeletions Deletions => _deletions ??= new(Steps);
 
         public Task<OperatorTenantDetailDto> SendAsync(
             string moduleKey, bool? hidden, TenantId? target = null, IExecutionContext? context = null) =>
@@ -55,6 +60,34 @@ public sealed class ChangeModuleMenuVisibilityHandlerTests
             Assert.DoesNotContain("save", Steps);
             Assert.DoesNotContain("commit", Steps);
         }
+    }
+
+    // Spec 2026-12-08, revisión G1: la comprobación decisiva va con el candado ya tomado; antes del candado, una eliminación
+    // pedida entre el guard y el candado dejaría pasar el cambio.
+    [Fact]
+    public async Task TheDeletionGuardRunsInsideTheLockWhenChangingTheMenu()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync("catalog", true);
+
+        Assert.StartsWith("lock:", fixture.Steps[0]);
+        Assert.NotEmpty(fixture.Deletions.StepsAtLookup);
+        Assert.True(fixture.Deletions.StepsAtLookup[^1] > 0, "The deletion guard must run after the tenant change lock is taken.");
+    }
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se le cambia nada.
+    [Fact]
+    public async Task ATenantBeingDeletedCannotChangeItsMenu()
+    {
+        var fixture = new Fixture();
+        fixture.Deletions.Seed(fixture.Target.Id);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("catalog", true));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        Assert.False(fixture.Rows[0].HiddenInMenu);
+        fixture.AssertNothingWritten();
     }
 
     [Theory]

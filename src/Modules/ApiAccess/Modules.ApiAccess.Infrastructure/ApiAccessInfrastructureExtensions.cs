@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,7 @@ public static class ApiAccessInfrastructureExtensions
         services.AddScoped<IApiAccessAuditRecorder, ApiAccessAuditRecorder>();
         services.AddScoped<IApiKeyRequestLog, ApiKeyRequestLog>();
         services.AddScoped<IApiKeyRequestRepository, ApiKeyRequestRepository>();
+        services.AddScoped<ITenantDataPurger, ApiAccessTenantDataPurger>();
         services.AddHostedService<ApiKeyRequestPurgeWorker>();
 
         return services;

@@ -40,7 +40,8 @@ public sealed class ChangeTenantProviderHandler(
     IOperatorTenant operatorTenant,
     IOperatorTenantReader reader,
     IClock clock,
-    IValidator<ChangeTenantProviderCommand> validator)
+    IValidator<ChangeTenantProviderCommand> validator,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(ChangeTenantProviderCommand command, CancellationToken cancellationToken)
@@ -54,6 +55,9 @@ public sealed class ChangeTenantProviderHandler(
         // se toma antes de leer nada, el tenant incluido.
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
+            // Dentro del candado: RequestTenantDeletion toma este mismo candado, así que ninguna eliminación se cuela
+            // entre este chequeo y el commit.
+            await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
             _ = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
                 ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
 

@@ -52,7 +52,8 @@ public sealed class ChangeTenantModulesHandler(
     IClock clock,
     IValidator<ChangeTenantModulesCommand> validator,
     ITenantAccessVersion tenantAccessVersion,
-    IEnumerable<ITenantModulesActivated> activations)
+    IEnumerable<ITenantModulesActivated> activations,
+    ITenantDeletionRepository deletions)
     : ICommandHandler<ChangeTenantModulesCommand, OperatorTenantDetailDto>
 {
     public async Task<OperatorTenantDetailDto> HandleAsync(ChangeTenantModulesCommand command, CancellationToken cancellationToken)
@@ -65,6 +66,9 @@ public sealed class ChangeTenantModulesHandler(
         IReadOnlyList<PlannedModuleChange> plan;
         await using (var scope = await unitOfWork.BeginTenantChangeScopeAsync(command.TargetTenantId, cancellationToken))
         {
+            // Dentro del candado: RequestTenantDeletion toma este mismo candado, así que ninguna eliminación se cuela
+            // entre este chequeo y el commit.
+            await TenantDeletionGuard.EnsureNotDeletingAsync(deletions, command.TargetTenantId, cancellationToken);
             _ = await tenantRepository.GetAsync(command.TargetTenantId, cancellationToken)
                 ?? throw new ResourceNotFoundException("tenancy.tenant.not_found", "The tenant was not found.");
 

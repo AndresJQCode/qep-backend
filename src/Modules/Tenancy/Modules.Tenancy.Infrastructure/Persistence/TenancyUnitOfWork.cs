@@ -33,6 +33,9 @@ internal sealed class TenancyUnitOfWork(TenancyDbContext dbContext) : ITenancyUn
     /// <summary>PK de tenant_providers (AddTenantProviders, plan 2026-10-21). Mismo criterio que la de módulos.</summary>
     private const string TenantProvidersPrimaryKey = "PK_tenant_providers";
 
+    /// <summary>Índice único parcial de las eliminaciones abiertas (AddTenantDeletions, spec 2026-12-08).</summary>
+    private const string OpenTenantDeletionIndex = "IX_tenant_deletions_tenant_id_open";
+
     public async Task<IUserLifecycleScope> BeginUserLifecycleScopeAsync(
         string email,
         CancellationToken cancellationToken)
@@ -142,6 +145,16 @@ internal sealed class TenancyUnitOfWork(TenancyDbContext dbContext) : ITenancyUn
             throw new TenantDomainException(
                 TenantProviderChange.NoChangesCode,
                 "The provider row already exists.");
+        }
+        // Spec 2026-12-08: dos solicitudes de eliminación a la vez pasan el chequeo previo; el índice es la autoridad.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException
+            {
+                SqlState: UniqueViolation,
+                ConstraintName: OpenTenantDeletionIndex,
+            })
+        {
+            throw new TenantDomainException(TenantDeletion.InProgressCode, "The tenant is already being deleted.");
         }
     }
 }
