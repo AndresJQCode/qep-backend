@@ -12,7 +12,8 @@
   Omite la compilación.
 
 .PARAMETER Engine
-  Motor de contenedores de la integración: Docker (por defecto, el activo) o Kiri (Windows y Mac).
+  Motor de contenedores de la integración. Sin este parámetro es Kiri en Windows y Docker Desktop en el Mac;
+  -Engine Docker o -Engine Kiri manda en los dos. Si el motor no responde en 20 s, el script falla.
 
 .OUTPUTS
   TestResults/feature/report.md y un .trx por paso. Sale con 1 si algún paso no queda en verde.
@@ -21,14 +22,16 @@ param(
     [string]$Base = "develop",
     [switch]$DryRun,
     [switch]$NoBuild,
-    [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker"
+    [ValidateSet("Docker", "Kiri")][string]$Engine
 )
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 Import-Module (Join-Path $PSScriptRoot "TestSelection.psm1") -Force
-$containers = Get-ContainerEngine -Engine $Engine
+$engineArguments = @{}
+if ($PSBoundParameters.ContainsKey("Engine")) { $engineArguments.Engine = $Engine }
+$containers = Get-ContainerEngine @engineArguments
 
 function ConvertTo-RepoPath([string]$FullName) { $FullName.Substring($root.Length + 1) -replace '\\', '/' }
 
@@ -74,12 +77,9 @@ if (Get-Process testhost -ErrorAction SilentlyContinue) {
     Write-Host "AVISO: hay un testhost corriendo (otra sesión). La corrida rápida sigue; no lo detengas." -ForegroundColor Yellow
 }
 if ($plan.Steps | Where-Object { $_.Project -match 'IntegrationTests|Bootstrapper' }) {
-    # Con Stop, el stderr redirigido de un ejecutable lanza en PowerShell 5.1 aunque salga en 0.
-    $ErrorActionPreference = "Continue"
-    docker @($containers.InfoArguments) info *> $null
-    $dockerExit = $LASTEXITCODE
-    $ErrorActionPreference = "Stop"
-    if ($dockerExit -ne 0) { throw $containers.Unavailable }
+    $check = Test-EngineResponds -Arguments (@($containers.InfoArguments) + "info")
+    if ($check.TimedOut) { throw "$($containers.Unavailable) No respondió a tiempo (20 s)." }
+    if (-not $check.Responds) { throw $containers.Unavailable }
     Write-Host "Motor de contenedores: $($containers.Name)" -ForegroundColor Cyan
 }
 
