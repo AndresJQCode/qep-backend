@@ -294,7 +294,8 @@ public static class WholesaleInvitationEndpoints
 
     // Spec 2026-11-19 §3b y §7: para NewTenant el formulario llega prellenado (razón social y slug sugerido) y el distribuidor
     // puede corregirlos: lo que traiga el cuerpo se usa; lo que falte sale de la razón social y de lo que sugiere Tenancy.
-    // Quien no aceptó la versión vigente de los términos la manda aquí (422 sin ella).
+    // El OwnerName sólo se lee en NewTenant y va crudo: lo recorta y valida el dominio antes de la marca de aceptación, así que
+    // una repetición no lo mira. Quien no aceptó la versión vigente de los términos la manda aquí (422 sin ella).
     private static async Task<IResult> AcceptAsync(
         string token,
         AcceptWholesaleInvitationRequest request,
@@ -333,7 +334,7 @@ public static class WholesaleInvitationEndpoints
         var slug = string.IsNullOrWhiteSpace(request.Slug) ? null : request.Slug.Trim();
 
         return Results.Ok(await AcceptNewTenantAsync(
-            token, userId, email, displayName, slug, httpContext, scopeFactory, cancellationToken));
+            token, userId, email, displayName, slug, request.OwnerName, httpContext, scopeFactory, cancellationToken));
     }
 
     /// <summary>
@@ -370,6 +371,7 @@ public static class WholesaleInvitationEndpoints
         string? email,
         string displayName,
         string? requestedSlug,
+        string? ownerName,
         HttpContext httpContext,
         IServiceScopeFactory scopeFactory,
         CancellationToken cancellationToken)
@@ -382,7 +384,8 @@ public static class WholesaleInvitationEndpoints
                 var services = fresh?.ServiceProvider ?? httpContext.RequestServices;
                 var slug = requestedSlug
                     ?? await services.GetRequiredService<ITenantSlugSuggestions>().SuggestAsync(displayName, cancellationToken);
-                var choice = new NewTenantChoice(RegistrationEndpoints.ToRegistrationData(displayName, slug, null, null, null));
+                var choice = new NewTenantChoice(
+                    RegistrationEndpoints.ToRegistrationData(displayName, slug, null, null, null, ownerName: ownerName));
                 return await services.GetRequiredService<IDistributorInvitationService>().AcceptAsync(
                     token, userId, email, choice, httpContext.TraceIdentifier, cancellationToken);
             }
@@ -442,12 +445,15 @@ public sealed record LinkableTenantsResponse(IReadOnlyList<LinkableTenantDto> Te
 
 /// <summary>
 /// <c>Mode</c> <c>NewTenant</c> (spec 2026-11-19 §3b: <c>DisplayName</c> y <c>Slug</c> opcionales, los del formulario prellenado
-/// y corregido; sin ellos, la razón social y el slug sugerido) o <c>LinkTenant</c> con <c>TenantId</c>. <c>TermsVersion</c> la manda quien todavía no aceptó la vigente,
-/// y sólo se exige para <c>NewTenant</c>. Todo opcional en el tipo para que lo que falte sea un 422 con su campo y no un 400 del
-/// binding.
+/// y corregido; sin ellos, la razón social y el slug sugerido) o <c>LinkTenant</c> con <c>TenantId</c>. <c>OwnerName</c> es el
+/// nombre de la persona dueña del tenant nuevo: opcional, sólo se usa con <c>NewTenant</c> y viaja crudo, porque lo recorta y
+/// valida el dominio (<c>tenancy.membership.display_name_invalid</c>). <c>TermsVersion</c> la manda quien todavía no aceptó la
+/// vigente, y sólo se exige para <c>NewTenant</c>. Todo opcional en el tipo para que lo que falte sea un 422 con su campo y no un
+/// 400 del binding.
 /// </summary>
 public sealed record AcceptWholesaleInvitationRequest(
-    string? Mode, Guid? TenantId, string? TermsVersion, string? DisplayName = null, string? Slug = null);
+    string? Mode, Guid? TenantId, string? TermsVersion, string? DisplayName = null, string? Slug = null,
+    string? OwnerName = null);
 
 /// <summary>Claves del 422: <c>Mode</c> y <c>TenantId</c>. <c>TermsVersion</c> la exige el endpoint, que es quien sabe si el
 /// usuario ya aceptó.</summary>
