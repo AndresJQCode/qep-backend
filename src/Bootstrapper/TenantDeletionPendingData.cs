@@ -12,9 +12,11 @@ namespace Bootstrapper;
 /// eliminación respondiendo 500 (<c>42703</c>). Lo amarra <c>TenantDeletionPendingDataTests</c>.
 ///
 /// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
-/// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salió Messaging, y con él el conteo de <c>Conversations</c>. Lo que queda
-/// de conteo es <c>PayrollPeriods</c> (rebanada 4), y los demás campos van en cero: si siguiera contando lo cubierto, la vista previa lo
-/// sumaría dos veces. Desde la rebanada 3 tampoco hay condición parcial de Integrations: su purgador borra todas las conexiones.</para>
+/// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salieron mensajería, bots, IA, integraciones, Shopify, agenda, soporte
+/// y las ocurrencias de ciudades, y con ellos el conteo de <c>Conversations</c>: lo que queda es sólo la rebanada 4 (<c>billing</c>,
+/// <c>hr</c>, <c>loans</c>, <c>payroll</c> y <c>wms</c>). Lo que queda de conteo es <c>PayrollPeriods</c>, y los demás campos van en
+/// cero: si siguiera contando lo cubierto, la vista previa lo sumaría dos veces. Desde la rebanada 3 tampoco hay condición parcial de
+/// Integrations: su purgador borra todas las conexiones.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
 {
@@ -40,13 +42,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "serial_units", "settings", "stock_balances", "stock_movements", "task_assignment_modes", "task_dependencies",
             "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
             "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
-
-        // Sin rebanada asignada en la necesidad: soporte.
-        .. InSchema(
-            "support", "consents", "form_versions", "legal_acceptances", "legal_document_versions", "legal_text_versions",
-            "tenant_settings", "ticket_access", "ticket_attachments", "ticket_events", "ticket_messages", "ticket_notes",
-            "ticket_replies", "ticket_reply_documents", "ticket_surveys", "ticket_types", "tickets", "unassigned_alerts",
-            "unclassified_messages"),
     ];
 
     public IReadOnlyCollection<TenantDataTable> Tables => Pending;
