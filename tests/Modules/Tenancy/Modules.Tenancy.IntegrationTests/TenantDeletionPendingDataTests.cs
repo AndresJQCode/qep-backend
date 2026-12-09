@@ -25,7 +25,9 @@ public sealed class TenantDeletionPendingDataTests
         await CreateCustomerAsync(client, tenantId);
 
         Assert.Equal(TenantDataCounts.Zero with { Customers = 1 }, await CountAsync(factory, tenantId));
-        Assert.Equal(["customers.customers.tenant_id"], await FindAsync(factory, tenantId));
+        // Crear un cliente también mueve el consecutivo del CUC.
+        Assert.Equal(
+            ["customers.cuc_counters.tenant_id", "customers.customers.tenant_id"], await FindAsync(factory, tenantId));
     }
 
     private static async Task<TenantDataCounts> CountAsync(QepApiFactory factory, Guid tenantId)
