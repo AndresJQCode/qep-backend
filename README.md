@@ -2511,12 +2511,12 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
-- La tasa del IVA del envío y la de cada producto se guardan en el documento (`freightTaxPercentage`,
-  `taxPercentage`) y **siguen a la vigente al editar** una cotización (`Draft` o `Sent`) o un pedido editable:
-  toda edición y su vista previa releen las de todas las líneas y la del envío (spec 2026-12-08). Precio,
-  descuento, cantidad y total no cambian; cambian base e IVA. Guardar una tasa no recalcula nada por sí solo,
-  un documento no editable conserva las suyas y, sin tasa de envío activa, el envío sin cambios conserva la
-  que tenía.
+- La tasa del IVA del envío y la de cada producto son la foto guardada en el documento (`freightTaxPercentage`,
+  `taxPercentage`): cambiar una tasa, o reasignarle otra a un producto, **no cambia las cotizaciones ni los
+  pedidos ya guardados, tampoco al editarlos** (como Shopify, spec 2026-12-08). Una línea nueva toma la vigente
+  de su producto, así que un documento puede quedar con dos porcentajes. Cambiar la cantidad de una línea
+  existente recalcula su precio y descuento pero conserva su tasa. Sólo reprecia todo, tasa incluida, pasar a
+  una empresa de otra moneda; y un envío con modo o valor nuevo toma la tasa vigente del envío.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
 - **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de

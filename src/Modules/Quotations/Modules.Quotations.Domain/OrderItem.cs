@@ -247,15 +247,6 @@ public sealed class OrderItem
             Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
             occurredAt);
 
-    /// <summary>Rehace la línea con la tasa que el producto tiene hoy (spec 2026-12-08), sin tocar cantidad, precio, descuento
-    /// ni su origen, igual que <see cref="QuotationItem.RefreshProductTax"/>.</summary>
-    internal void RefreshProductTax(
-        int productTaxPercentage, bool chargesVat, string currency, string? billingCountry, PriceRounding rounding,
-        DateTimeOffset occurredAt) =>
-        Apply(
-            Quantity, UnitPrice, DiscountPercentage, productTaxPercentage, chargesVat, currency, billingCountry, rounding,
-            occurredAt);
-
     /// <summary>La misma línea, comparada como se guarda: precio redondeado con la regla del documento y con la tasa
     /// efectiva. Así una edición que llega igual a lo que el pedido ya tiene no cuenta como cambio.</summary>
     internal bool SameAs(OrderItem other) =>

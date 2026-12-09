@@ -26,7 +26,6 @@ public sealed class UpdateQuotationItemHandler(
     IQuotationProductPricingLookup pricingLookup,
     IQuotationSettingsStore settingsStore,
     ITenantPriceRounding priceRounding,
-    ShippingResolver shippingResolver,
     IMembershipDirectory membershipDirectory,
     ITenantDirectory tenantDirectory,
     IExecutionContext executionContext,
@@ -60,8 +59,8 @@ public sealed class UpdateQuotationItemHandler(
         var previousQuantity = item.Quantity;
 
         // US-4: la cantidad nueva puede caer en otra escala del mismo producto, así que el
-        // descuento se vuelve a resolver — nunca se conserva el anterior. El impuesto también:
-        // la tasa del producto pudo cambiar desde que se agregó la línea.
+        // descuento se vuelve a resolver — nunca se conserva el anterior. La tasa de impuesto, en
+        // cambio, es la que la línea ya tiene guardada (spec 2026-12-08, conservar la tasa guardada).
         var pricing = await QuotationProductPricingResolver.ResolveAsync(
             pricingLookup,
             command.TenantId,
@@ -79,7 +78,7 @@ public sealed class UpdateQuotationItemHandler(
             item.Id,
             command.Quantity,
             pricing.Pricing.DiscountPercentage,
-            pricing.Pricing.TaxPercentage,
+            item.ProductTaxRate,
             updatedBy,
             now);
 
@@ -104,9 +103,6 @@ public sealed class UpdateQuotationItemHandler(
         // provisional.
         await QuotationPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, quotation, now, cancellationToken);
-        // Después del recálculo, que baja la regla de redondeo vigente: toda línea y el envío al impuesto de hoy.
-        await CurrentTaxRefresh.RefreshAsync(
-            quotation, pricingLookup, shippingResolver, command.TenantId, now, cancellationToken);
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

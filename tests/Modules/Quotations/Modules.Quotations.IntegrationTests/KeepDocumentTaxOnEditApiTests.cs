@@ -7,13 +7,14 @@ using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 namespace Modules.Quotations.IntegrationTests;
 
 /// <summary>
-/// Al editar, toda línea y el envío usan el impuesto vigente (spec 2026-12-08), contra el adaptador real del catálogo: la
-/// tasa que cambió o el producto que pasó a otra se leen al guardar y al previsualizar.
+/// Editar no cambia la tasa guardada en las líneas ni en el envío (spec 2026-12-08, conservar la tasa guardada), contra el
+/// adaptador real del catálogo: la tasa que cambió o el producto que pasó a otra no mueven el documento al guardar ni al
+/// previsualizar.
 /// </summary>
-public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
+public sealed class KeepDocumentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
 {
     [Fact]
-    public async Task EditingOnlyTheNotesOfAQuotationMovesEveryLineAndTheFreightToTheCurrentRate()
+    public async Task EditingOnlyTheNotesOfAQuotationKeepsEveryLineAndTheFreightRate()
     {
         var fx = await SetUpAsync();
         var quotation = await CreateAsync(fx);
@@ -24,13 +25,29 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
 
         var saved = await ReadAsync<QuotationResponse>(response, HttpStatusCode.OK);
         Assert.Equal(2, saved.Items.Count);
-        Assert.All(saved.Items, item => Assert.Equal((20, 20_000m), (item.TaxPercentage, item.TaxAmount)));
-        Assert.Equal(2_000m, saved.FreightTaxAmount);
+        Assert.All(saved.Items, item => Assert.Equal((19, 19_159.66m), (item.TaxPercentage, item.TaxAmount)));
+        Assert.Equal(1_915.97m, saved.FreightTaxAmount);
         Assert.Equal(252_000m, saved.Total);
     }
 
     [Fact]
-    public async Task ThePreviewOfAQuotationEditGivesWhatTheSaveLeaves()
+    public async Task ChangingTheQuantityOnSaveKeepsTheLineRate()
+    {
+        var fx = await SetUpAsync();
+        var quotation = await CreateAsync(fx);
+        await RaiseRatesTo20Async(fx);
+
+        using var response = await SaveAsync(
+            fx, quotation, "Entregar en la mañana", [new(fx.FirstProductId, 2m), new(fx.SecondProductId, 1m)]);
+
+        var saved = await ReadAsync<QuotationResponse>(response, HttpStatusCode.OK);
+        var changed = saved.Items.Single(item => item.VariantId == fx.FirstProductId);
+        Assert.Equal((2m, 19), (changed.Quantity, changed.TaxPercentage));
+        Assert.Equal(19, saved.Items.Single(item => item.VariantId == fx.SecondProductId).TaxPercentage);
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAQuotationEditKeepsTheStoredRates()
     {
         var fx = await SetUpAsync();
         var quotation = await CreateAsync(fx);
@@ -44,7 +61,7 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
         using var saveResponse = await SaveAsync(fx, quotation, "Entregar en la mañana");
         var saved = await ReadAsync<QuotationResponse>(saveResponse, HttpStatusCode.OK);
 
-        Assert.All(preview.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.All(preview.Items, item => Assert.Equal(19, item.TaxPercentage));
         Assert.Equal(
             (saved.Subtotal, saved.TaxAmount, saved.FreightTaxAmount, saved.RetentionAmount, saved.NetTotal, saved.Total),
             (preview.Subtotal, preview.TaxAmount, preview.FreightTaxAmount, preview.RetentionAmount, preview.NetTotal,
@@ -55,7 +72,7 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
     }
 
     [Fact]
-    public async Task AProductReassignedToAnotherRateTakesItOnEdit()
+    public async Task AProductReassignedToAnotherRateKeepsItsStoredRateOnEdit()
     {
         var fx = await SetUpAsync();
         var quotation = await CreateAsync(fx);
@@ -66,12 +83,11 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
 
         var saved = await ReadAsync<QuotationResponse>(response, HttpStatusCode.OK);
         var reassigned = saved.Items.Single(item => item.VariantId == fx.FirstProductId);
-        Assert.Equal((5, 5_714.29m), (reassigned.TaxPercentage, reassigned.TaxAmount));
-        Assert.Equal(19, saved.Items.Single(item => item.VariantId == fx.SecondProductId).TaxPercentage);
+        Assert.Equal((19, 19_159.66m), (reassigned.TaxPercentage, reassigned.TaxAmount));
     }
 
     [Fact]
-    public async Task AnUnchangedFreightSavesWithoutAnActiveFreightRate()
+    public async Task AQuotationSavesWithItsStoredRatesWithoutAnActiveFreightRate()
     {
         var fx = await SetUpAsync();
         var quotation = await CreateAsync(fx);
@@ -81,12 +97,12 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
         using var response = await SaveAsync(fx, quotation, "Entregar en la mañana");
 
         var saved = await ReadAsync<QuotationResponse>(response, HttpStatusCode.OK);
-        Assert.All(saved.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.All(saved.Items, item => Assert.Equal(19, item.TaxPercentage));
         Assert.Equal(1_915.97m, saved.FreightTaxAmount);
     }
 
     [Fact]
-    public async Task EditingOnlyTheNotesOfAnEditableOrderMovesEveryLineAndTheFreightToTheCurrentRate()
+    public async Task EditingOnlyTheNotesOfAnEditableOrderKeepsEveryLineAndTheFreightRate()
     {
         var fx = await SetUpAsync();
         var order = await CreateOrderAsync(fx);
@@ -97,13 +113,13 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
 
         var saved = await ReadAsync<OrderDetailResponse>(response, HttpStatusCode.OK);
         Assert.Equal(2, saved.Items.Count);
-        Assert.All(saved.Items, item => Assert.Equal((20, 20_000m), (item.TaxPercentage, item.TaxAmount)));
-        Assert.Equal(2_000m, saved.Order.FreightTaxAmount);
+        Assert.All(saved.Items, item => Assert.Equal((19, 19_159.66m), (item.TaxPercentage, item.TaxAmount)));
+        Assert.Equal(1_915.97m, saved.Order.FreightTaxAmount);
         Assert.Equal(252_000m, saved.Order.Total);
     }
 
     [Fact]
-    public async Task ThePreviewOfAnOrderEditGivesWhatTheSaveLeaves()
+    public async Task ThePreviewOfAnOrderEditKeepsTheStoredRates()
     {
         var fx = await SetUpAsync();
         var order = await CreateOrderAsync(fx);
@@ -117,7 +133,7 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
         using var saveResponse = await SaveOrderAsync(fx, order, "Entregar en la mañana");
         var saved = await ReadAsync<OrderDetailResponse>(saveResponse, HttpStatusCode.OK);
 
-        Assert.All(preview.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.All(preview.Items, item => Assert.Equal(19, item.TaxPercentage));
         Assert.Equal(
             (saved.Order.Subtotal, saved.Order.TaxAmount, saved.Order.FreightTaxAmount, saved.Order.RetentionAmount,
                 saved.Order.NetTotal, saved.Order.Total),
@@ -202,16 +218,19 @@ public sealed class CurrentTaxOnEditApiTests(SharedQuotationsHost sharedHost) : 
             fx.Factory, settings.GetProperty("freightTaxRate").GetProperty("id").GetGuid(), percentage: 20);
     }
 
-    // Las mismas líneas y el mismo envío: lo único que cambia son las notas.
-    private static SaveQuotationRequest SaveBody(Fixture fx, QuotationResponse quotation, string notes) =>
+    // El mismo envío y, si no se piden otras, las mismas líneas: lo que cambia son las notas.
+    private static SaveQuotationRequest SaveBody(
+        Fixture fx, QuotationResponse quotation, string notes, QuotationEditItemRequest[]? items = null) =>
         new(
-            quotation.ValidUntil, quotation.PaymentMethod, notes, null, fx.Account, Lines(fx), Shipping: ChargedFreight);
+            quotation.ValidUntil, quotation.PaymentMethod, notes, null, fx.Account, items ?? Lines(fx),
+            Shipping: ChargedFreight);
 
-    private static async Task<HttpResponseMessage> SaveAsync(Fixture fx, QuotationResponse quotation, string notes)
+    private static async Task<HttpResponseMessage> SaveAsync(
+        Fixture fx, QuotationResponse quotation, string notes, QuotationEditItemRequest[]? items = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, $"{QuotationsUrl(fx.TenantId)}/{quotation.Id}")
         {
-            Content = JsonContent.Create(SaveBody(fx, quotation, notes)),
+            Content = JsonContent.Create(SaveBody(fx, quotation, notes, items)),
         };
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{quotation.Version}\"");
         return await fx.Client.SendAsync(request, TestContext.Current.CancellationToken);

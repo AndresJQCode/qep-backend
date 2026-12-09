@@ -5,10 +5,10 @@ using static Modules.Quotations.UnitTests.WholesaleOrderFixtures;
 namespace Modules.Quotations.UnitTests;
 
 /// <summary>
-/// Las ediciones de un pedido editable (spec 2026-12-08): guardar la edición y agregar líneas dejan todas las líneas,
-/// pagadas y regalos, con el impuesto vigente, sin repreciar.
+/// Las ediciones de un pedido editable (spec 2026-12-08, conservar la tasa guardada): guardar la edición y agregar líneas
+/// no cambian la tasa de las líneas que ya estaban, pagadas o regalos; sólo una línea nueva toma la vigente.
 /// </summary>
-public sealed class CurrentTaxOnOrderRoutesTests
+public sealed class KeepTaxOnOrderRoutesTests
 {
     private static readonly Guid V1 = Guid.CreateVersion7();
     private static readonly Guid V2 = Guid.CreateVersion7();
@@ -32,7 +32,9 @@ public sealed class CurrentTaxOnOrderRoutesTests
     private static ShippingResolver Resolver(IQuotationSettingsStore settings) =>
         new(new StubCarrierRepository(), new StubQuotationTaxRateLookup(null), settings);
 
-    private static Task<OrderDetailDto> SaveAsync(Order order, IQuotationsUnitOfWork unitOfWork, params OrderItemAddition[] items)
+    private static Task<OrderDetailDto> SaveAsync(
+        Order order, IQuotationsUnitOfWork unitOfWork, OrderItemAddition item, string? notes = null,
+        OrderItemAddition? gift = null)
     {
         var settings = Settings();
         var handler = new SaveOrderEditsHandler(
@@ -65,49 +67,87 @@ public sealed class CurrentTaxOnOrderRoutesTests
             lifecycleEvents: new RecordingQuotationLifecycleEventPublisher());
         return handler.HandleAsync(
             new SaveOrderEditsCommand(
-                TenantId, order.Id.Value, order.Version, items, OrderEditProofs.None, Notes: null, GlobalScaleFloor: null,
-                IsRetail: false),
+                TenantId, order.Id.Value, order.Version, [item], OrderEditProofs.None, notes, GlobalScaleFloor: null,
+                IsRetail: false, Gifts: gift is null ? null : [gift]),
             Ct);
     }
 
     [Fact]
-    public async Task SavingOnlyTheNotesMovesPaidLinesAndGifts()
+    public async Task SavingOnlyTheNotesKeepsPaidLinesAndGifts()
     {
         var order = Manual(
             Line(V1, 1m, 20_000m, taxPercentage: 19),
             Line(V2, 1m, 20_000m, taxPercentage: 19) with { IsGift = true });
 
-        await SaveAsync(order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 1m));
+        await SaveAsync(order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 1m), "Entregar en la mañana");
 
         Assert.Equal(2, order.Items.Count);
-        Assert.All(order.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.All(order.Items, item => Assert.Equal(19, item.TaxPercentage));
     }
 
     [Fact]
-    public async Task ASaveWhoseOnlyEffectIsTheCurrentRateIsPersisted()
+    public async Task ChangingTheQuantityOfAnOrderLineKeepsItsRate()
     {
         var order = Manual(Line(V1, 1m, 20_000m, taxPercentage: 19));
+
+        await SaveAsync(order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 3m));
+
+        var line = Assert.Single(order.Items);
+        Assert.Equal((3m, 19, 19), (line.Quantity, line.TaxPercentage, line.ProductTaxRate));
+    }
+
+    [Fact]
+    public async Task ChangingTheQuantityOfAWholesaleLineKeepsItsRate()
+    {
+        var order = Wholesale(Line(V1, 2m, 11_900m, taxPercentage: 19));
+
+        await SaveAsync(order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 4m));
+
+        var line = Assert.Single(order.Items);
+        Assert.Equal((4m, 11_900m, 19), (line.Quantity, line.UnitPrice, line.TaxPercentage));
+    }
+
+    [Fact]
+    public async Task ChangingTheQuantityOfAGiftKeepsItsRate()
+    {
+        var order = Manual(
+            Line(V1, 1m, 20_000m, taxPercentage: 19),
+            Line(V2, 1m, 20_000m, taxPercentage: 19) with { IsGift = true });
+
+        await SaveAsync(
+            order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 1m), gift: new OrderItemAddition(V2, 3m));
+
+        var gift = order.Items.Single(item => item.IsGift);
+        Assert.Equal((3m, 19, 19), (gift.Quantity, gift.TaxPercentage, gift.ProductTaxRate));
+    }
+
+    [Fact]
+    public async Task ASaveWithNoChangesIsNotPersisted()
+    {
+        var order = Manual(Line(V1, 1m, 20_000m, taxPercentage: 19));
+        var version = order.Version;
         var unitOfWork = new CountingUnitOfWork();
 
         await SaveAsync(order, unitOfWork, new OrderItemAddition(V1, 1m));
 
-        Assert.Equal(1, unitOfWork.Saves);
-        Assert.Equal(20, Assert.Single(order.Items).TaxPercentage);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Equal(version, order.Version);
+        Assert.Equal(19, Assert.Single(order.Items).TaxPercentage);
     }
 
     [Fact]
-    public async Task AWholesaleOrderTakesTheCurrentRateWithoutRepricing()
+    public async Task AWholesaleOrderKeepsItsStoredRate()
     {
         var order = Wholesale(Line(V1, 2m, 11_900m, taxPercentage: 19));
 
         await SaveAsync(order, new NoOpQuotationsUnitOfWork(), new OrderItemAddition(V1, 2m));
 
         var line = Assert.Single(order.Items);
-        Assert.Equal((2m, 11_900m, 20), (line.Quantity, line.UnitPrice, line.TaxPercentage));
+        Assert.Equal((2m, 11_900m, 19), (line.Quantity, line.UnitPrice, line.TaxPercentage));
     }
 
     [Fact]
-    public async Task AddingItemsMovesTheExistingLines()
+    public async Task AddingItemsKeepsTheExistingLines()
     {
         var order = Manual(Line(V1, 1m, 20_000m, taxPercentage: 19));
         var settings = Settings();
@@ -119,7 +159,6 @@ public sealed class CurrentTaxOnOrderRoutesTests
             new StubQuotationProductPricingLookup(Products),
             settings,
             new FixedTenantPriceRounding(),
-            Resolver(settings),
             Labels(),
             new StubMembershipDirectory(Advisor.Value),
             new StubTenantDirectory(),
@@ -133,7 +172,8 @@ public sealed class CurrentTaxOnOrderRoutesTests
         await handler.HandleAsync(new AddOrderItemsCommand(TenantId, order.Id.Value, [new OrderItemAddition(V3, 1m)]), Ct);
 
         Assert.Equal(2, order.Items.Count);
-        Assert.All(order.Items, item => Assert.Equal(20, item.TaxPercentage));
+        Assert.Equal(19, order.Items.Single(item => item.VariantId == V1).TaxPercentage);
+        Assert.Equal(20, order.Items.Single(item => item.VariantId == V3).TaxPercentage);
     }
 
     private sealed class CountingUnitOfWork : IQuotationsUnitOfWork
