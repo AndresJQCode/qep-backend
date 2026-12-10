@@ -1,10 +1,16 @@
 using System.Diagnostics.Metrics;
 using System.Net;
+using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Modules.Messaging.Application;
+using Modules.Messaging.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Qep.Testing;
@@ -126,11 +132,179 @@ public sealed class TenantDeletionIntakeTests
         Assert.Contains((1L, "whatsapp", "tenant_deleted"), f.Recorder.Measurements);
     }
 
+    // Q5: una campaña lanzada antes de la solicitud no congela su audiencia ni manda nada.
+    [Fact]
+    public async Task ACampaignOfATenantBeingDeletedSendsNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
+        f.Factory.MetaHandler.Respond($"/{WabaId}/message_templates", HttpStatusCode.OK, CampaignCatalog);
+        f.Factory.MetaHandler.Respond($"/{PhoneNumberId}/messages", HttpStatusCode.OK, """{"messaging_product":"whatsapp","messages":[{"id":"wamid.campaign"}]}""");
+        var customerId = await ScalarAsync<Guid>(
+            f.ConnectionString, "SELECT customer_id FROM messaging.conversations WHERE tenant_id = @t", ("t", f.TenantId));
+        using (var client = CreateClient(f.Host, f.Tenant.OwnerUserId, f.TenantId, [.. CampaignPermissions, .. ReadPermissions]))
+        {
+            var campaignsUrl = $"/api/v1/tenants/{f.TenantId}/messaging/campaigns";
+            var created = await client.PostAsJsonAsync(campaignsUrl, new
+            {
+                name = "Promo",
+                connectionId = f.ConnectionId,
+                template = new { name = "promo", language = "es" },
+                parameters = new Dictionary<string, object> { ["1"] = new { source = "customerName" } },
+                audience = new { tagIds = Array.Empty<Guid>(), customerIds = new[] { customerId } },
+            }, Ct);
+            Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+            var campaignId = (await created.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+            Assert.Equal(HttpStatusCode.OK, (await client.PostAsJsonAsync($"{campaignsUrl}/{campaignId}/launch", new { expectedVersion = 1 }, Ct)).StatusCode);
+        }
+
+        await RequestDeletionAsync(f.Host, f.TenantId);
+        var before = await FingerprintAsync(f, f.TenantId);
+
+        await DrainCampaignsAsync(f.Host);
+
+        Assert.Empty(TenantDataPurgerRows.Changed(before, await FingerprintAsync(f, f.TenantId)));
+        Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.campaign_recipients"));
+        Assert.Equal(0, MetaSends(f));
+    }
+
+    [Fact]
+    public async Task AScheduledMessageOfATenantBeingDeletedIsNotSent()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
+        f.Factory.MetaHandler.Respond($"/{PhoneNumberId}/messages", HttpStatusCode.OK, """{"messaging_product":"whatsapp","messages":[{"id":"wamid.scheduled"}]}""");
+        var conversationId = await ScalarAsync<Guid>(
+            f.ConnectionString, "SELECT id FROM messaging.conversations WHERE tenant_id = @t", ("t", f.TenantId));
+        var memberId = await OwnerMembershipIdAsync(f.ConnectionString, f.Tenant);
+        var now = DateTimeOffset.UtcNow;
+        // Un texto ya vencido, guardado por el repositorio como lo deja el POST (ScheduledMessageWorkerTests.SeedDueTextAsync).
+        using (var scope = f.Host.Services.CreateScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IScheduledMessageRepository>().AddAsync(
+                ScheduledMessage.CreateText(
+                    Guid.CreateVersion7(), f.TenantId, conversationId, Guid.CreateVersion7(), "Te escribo como quedamos", now.AddSeconds(-5), memberId,
+                    now.AddMinutes(-10)),
+                Ct);
+        }
+
+        await RequestDeletionAsync(f.Host, f.TenantId);
+        var before = await FingerprintAsync(f, f.TenantId);
+
+        await DrainScheduledMessagesAsync(f.Host);
+
+        // El reclamo de la cola lo deja Sending con su lease (es como la cola suelta un trabajo); no sale nada ni se escribe el mensaje.
+        Assert.Equal(["messaging.scheduled_messages.tenant_id"], TenantDataPurgerRows.Changed(before, await FingerprintAsync(f, f.TenantId)));
+        Assert.Equal("Sending", await ScalarAsync<string>(
+            f.ConnectionString, "SELECT status FROM messaging.scheduled_messages WHERE tenant_id = @t", ("t", f.TenantId)));
+        Assert.Equal(0, MetaSends(f));
+    }
+
+    [Fact]
+    public async Task AMediaCopyOfATenantBeingDeletedUploadsNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
+        var bytes = Encoding.UTF8.GetBytes("imagen de prueba");
+        var sha = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        f.Factory.MetaHandler.Respond("/media-1", HttpStatusCode.OK, $$"""{"url":"https://lookaside.test/m/1","mime_type":"image/jpeg","sha256":"{{sha}}","file_size":{{bytes.Length}},"id":"media-1"}""");
+        f.Factory.MetaHandler.RespondWith("^/m/1$", _ => new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+        await PostAndDrainAsync(f, MetaPayloads.InboundMedia(PhoneNumberId, FirstWaId, "wamid.media", NowSeconds - 30, "image", "media-1", "image/jpeg", caption: "foto"));
+        var messageId = await ScalarAsync<Guid>(
+            f.ConnectionString,
+            "SELECT m.id FROM messaging.messages m JOIN messaging.message_media media ON media.message_id = m.id WHERE m.tenant_id = @t",
+            ("t", f.TenantId));
+        await RequestDeletionAsync(f.Host, f.TenantId);
+        var before = await FingerprintAsync(f, f.TenantId);
+
+        await DrainMediaAsync(f.Host);
+
+        Assert.Empty(TenantDataPurgerRows.Changed(before, await FingerprintAsync(f, f.TenantId)));
+        Assert.DoesNotContain(MessagingMediaKeys.For(f.TenantId, messageId), f.Bucket.Objects.Keys);
+        Assert.Equal(1L, await CountAsync(
+            f.ConnectionString, "SELECT count(*) FROM messaging.message_media WHERE message_id = @id AND storage_key IS NULL", ("id", messageId)));
+    }
+
+    // La fila del historial la deja el evento de coexistencia, como en producción; después de la solicitud no se le pide nada a Meta.
+    [Fact]
+    public async Task AHistorySyncRequestOfATenantBeingDeletedAsksNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
+        await InsertCoexistenceEventAsync(f);
+        await DrainCoexistenceEventsAsync(f.Host);
+        Assert.Equal(1L, await CountAsync(
+            f.ConnectionString, "SELECT count(*) FROM messaging.history_syncs WHERE tenant_id = @t", ("t", f.TenantId)));
+        f.Factory.MetaHandler.Respond($"/{PhoneNumberId}/smb_app_data", HttpStatusCode.OK, """{"request_id":"R-1"}""");
+        await RequestDeletionAsync(f.Host, f.TenantId);
+        var before = await FingerprintAsync(f, f.TenantId);
+
+        await DrainHistorySyncRequestsAsync(f.Host);
+
+        Assert.DoesNotContain(
+            f.Factory.MetaHandler.Requests, request => request.Uri?.AbsolutePath.EndsWith("/smb_app_data", StringComparison.Ordinal) == true);
+        // El reclamo de la cola suma su intento y su lease (es como la cola suelta un trabajo); nada más de la fila cambia.
+        Assert.Equal(
+            "Pending|Pending|-|-",
+            await ScalarAsync<string>(
+                f.ConnectionString,
+                """
+                SELECT contacts_state || '|' || history_state || '|' || coalesce(contacts_request_id, '-') || '|' || coalesce(history_request_id, '-')
+                  FROM messaging.history_syncs WHERE tenant_id = @t
+                """,
+                ("t", f.TenantId)));
+        Assert.Equal(["messaging.history_syncs.tenant_id"], TenantDataPurgerRows.Changed(before, await FingerprintAsync(f, f.TenantId)));
+    }
+
+    // El evento de una conexión por coexistencia que seguía en el outbox no abre la importación del historial.
+    [Fact]
+    public async Task ACoexistenceEventOfATenantBeingDeletedOpensNoHistorySync()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var f = await ArrangeWhatsAppAsync(database.GetConnectionString());
+        await InsertCoexistenceEventAsync(f);
+        await RequestDeletionAsync(f.Host, f.TenantId);
+        var before = await FingerprintAsync(f, f.TenantId);
+
+        await DrainCoexistenceEventsAsync(f.Host);
+
+        Assert.Empty(TenantDataPurgerRows.Changed(before, await FingerprintAsync(f, f.TenantId)));
+        Assert.Equal(1L, await CountAsync(
+            f.ConnectionString, "SELECT count(*) FROM messaging.inbox_messages WHERE consumer = 'messaging.coexistence-events' AND processed_at IS NOT NULL"));
+    }
+
+    private const string CampaignCatalog = """
+        {"data":[
+          {"id":"1","name":"promo","language":"es","status":"APPROVED","category":"MARKETING",
+           "components":[{"type":"BODY","text":"Hola {{1}}"}]}
+        ]}
+        """;
+
+    /// <summary>Los envíos a Meta del número, sin los acuses de leído.</summary>
+    private static int MetaSends(Fixture f) =>
+        f.Factory.MetaHandler.Requests.Count(request =>
+            request.Uri?.AbsolutePath.EndsWith($"/{PhoneNumberId}/messages", StringComparison.Ordinal) == true && !IsReadReceipt(request));
+
+    /// <summary>La fila que escribe <c>IntegrationsEventPublisher</c> al conectar por coexistencia, con el literal del contrato
+    /// (<c>CoexistenceEventsTests</c>).</summary>
+    private static async Task InsertCoexistenceEventAsync(Fixture f) =>
+        Assert.Equal(1, await ExecuteAsync(
+            f.ConnectionString,
+            """
+            INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, processed_at, attempts)
+            VALUES (@id, 'integrations.whatsapp-coexistence-connected.v1', @payload::jsonb, 'tenant-deletion-intake', now(), now(), 0)
+            """,
+            ("id", Guid.NewGuid()),
+            ("payload", JsonSerializer.Serialize(new
+            {
+                tenantId = f.TenantId, connectionId = f.ConnectionId, providerKey = "whatsapp", occurredAt = DateTimeOffset.UtcNow.AddMinutes(-5),
+            }))));
+
     /// <summary>El host propio de cada prueba. <c>Host</c> es la fábrica sin el worker de la eliminación: todo request y todo worker van
     /// por él.</summary>
     private sealed record Fixture(
         QepApiFactory Factory, WebApplicationFactory<Program> Host, string ConnectionString, RegisteredTenant Tenant,
-        WebhookDiscardRecorder Recorder) : IDisposable
+        WebhookDiscardRecorder Recorder, FakeMessagingBucket Bucket) : IDisposable
     {
         public Guid TenantId => Tenant.TenantId;
 
@@ -143,12 +317,15 @@ public sealed class TenantDeletionIntakeTests
         }
     }
 
-    /// <summary>Una empresa con Messaging y la cola del motor prendida, sin conexión.</summary>
+    /// <summary>Una empresa con Messaging y la cola del motor prendida, sin conexión. El bucket es <see cref="FakeMessagingBucket"/>.</summary>
     private static async Task<Fixture> ArrangeAsync(string connectionString)
     {
         var factory = new QepApiFactory(connectionString, enqueueAutomation: true);
+        var bucket = new FakeMessagingBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
+            services.AddSingleton<IMessagingMediaStore>(bucket);
+            services.AddSingleton<IMessagingUploadStaging>(bucket);
             var workers = services
                 .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
                     && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
@@ -161,7 +338,8 @@ public sealed class TenantDeletionIntakeTests
         }));
         var tenant = await RegisterTenantAsync(host);
         await EnableMessagingAsync(connectionString, tenant.TenantId);
-        return new Fixture(factory, host, connectionString, tenant, new WebhookDiscardRecorder(host.Services.GetRequiredService<IMeterFactory>()));
+        return new Fixture(
+            factory, host, connectionString, tenant, new WebhookDiscardRecorder(host.Services.GetRequiredService<IMeterFactory>()), bucket);
     }
 
     /// <summary>La conexión de WhatsApp ocupada por un bot (así la ingesta encola en <c>automation_inbox</c>, como

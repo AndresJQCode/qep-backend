@@ -31,4 +31,8 @@ public static class RunOutcomes
 
     /// <summary>Ruling P2-R45: otra unidad tenía el lock de la conversación; la fila se reprograma a 5 s.</summary>
     public const string Locked = "locked";
+
+    /// <summary>Spec 2026-12-09 §2.6 (Q3): la empresa tiene la eliminación pedida. No se escribe en la fila (se suelta y vence su lease):
+    /// la borra el purgador de Mensajería.</summary>
+    public const string TenantDeleted = "tenant_deleted";
 }

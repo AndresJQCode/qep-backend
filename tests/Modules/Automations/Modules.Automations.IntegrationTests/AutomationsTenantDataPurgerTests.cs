@@ -88,8 +88,9 @@ public sealed class AutomationsTenantDataPurgerTests
         return tenant.TenantId;
     }
 
-    /// <summary>Un entrante de texto con la forma literal de Meta, copia mínima de <c>MetaPayloads.InboundText</c> de Mensajería.</summary>
-    private static string InboundText(string phoneNumberId, string wabaId, string waId, string text)
+    /// <summary>Un entrante de texto con la forma literal de Meta, copia mínima de <c>MetaPayloads.InboundText</c> de Mensajería. También lo usa
+    /// <c>AutomationsTenantDeletionIntakeTests</c>.</summary>
+    internal static string InboundText(string phoneNumberId, string wabaId, string waId, string text)
     {
         var userId = "CO." + waId;
         var timestamp = (DateTimeOffset.UtcNow.ToUnixTimeSeconds() - 60).ToString(CultureInfo.InvariantCulture);

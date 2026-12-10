@@ -30,7 +30,8 @@ public sealed class ScheduledMessageExecutor(
     ReadReceipts receipts,
     IScheduledMessageStore scheduled,
     ITenantClock tenantClock,
-    IClock clock)
+    IClock clock,
+    ITenantDeletionState deletionState)
 {
     /// <summary>Revisión final: lo que el lease tiene que tener por delante al reclamar el mensaje. Con menos, la recuperación podría tomar la
     /// fila a mitad del envío; el ejecutor no reclama y la deja a la recuperación.</summary>
@@ -42,6 +43,13 @@ public sealed class ScheduledMessageExecutor(
     public async Task ExecuteAsync(ClaimedScheduledMessage message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
+
+        // Spec 2026-12-09 §2.6 (Q5): el programado de una empresa con la eliminación pedida no se envía ni se cierra; queda reclamado y la
+        // recuperación lo devuelve al vencer el lease, hasta que el purgador de Mensajería lo borre (con su adjunto en R2).
+        if (await deletionState.IsDeletionRequestedAsync(message.TenantId, cancellationToken))
+        {
+            return;
+        }
 
         // 1. Gap G6: sin conversación no hay nada que cerrar; el FK en cascada se lleva la fila del programado con ella.
         var conversation = await conversations.FindAsync(message.TenantId, message.ConversationId, cancellationToken);
