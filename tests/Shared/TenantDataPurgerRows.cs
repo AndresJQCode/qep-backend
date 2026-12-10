@@ -23,7 +23,7 @@ internal static class TenantDataPurgerRows
         foreach (var table in purger.Tables)
         {
             await using var command = new NpgsqlCommand(
-                $"SELECT count(*) FROM {table.Schema}.{table.Table} WHERE {table.Column} = @tenant", connection);
+                $"""SELECT count(*) FROM "{table.Schema}"."{table.Table}" WHERE "{table.Column}" = @tenant""", connection);
             command.Parameters.AddWithValue("tenant", tenantId);
             rows[keyWithColumn ? $"{table.Table}.{table.Column}" : table.Table] =
                 (long)(await command.ExecuteScalarAsync(cancellationToken))!;

@@ -122,8 +122,19 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   copia pública de cada comprobante de pago y cada PDF de cotización guardado, van antes de borrar sus filas).
   **El orden entre módulos lo declara `ITenantDataPurger.Stage`** (spec 2026-12-09): `TenantDeletionProcessor` ordena los
   purgadores por esa etapa (orden estable; dentro de una etapa, el de registro). `TenantDataPurgeStage.Default` es de casi todos;
-  `AfterReferrers` es de quien otro módulo referencia por FK (hoy `CompaniesTenantDataPurger`, que `pos.cash_sessions.company_id`
-  referencia con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
+  `AfterReferrers` es de quien otro módulo referencia por FK (hoy `CompaniesTenantDataPurger`, que `pos.cash_sessions.company_id` y
+  `support.form_versions.organization_company_id` referencian con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
   reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
   proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
   `Guid.Empty` (ver `mayorista-compras`).
+  **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
+  empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
+  nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por
+  la **solicitud** (`Running`, `Failed` o `Completed`), no por el estado: inactivar no descarta nada, y una empresa ya eliminada no tiene
+  fila en `tenancy.tenants` (`ITenantDirectory.GetStatusAsync` da `null`, que es el tenant del stub). **Sin caché**, ni la de 60 s de
+  rutas y módulos: esa ventana es justo la que deja escribir a una empresa ya purgada. Un webhook se da por procesado con su motivo
+  (`tenant_deleted`); un trabajo reclamado se suelta sin efecto y vence su lease hasta que el purgador borre su fila. Un procesador
+  nuevo que escriba filas de una empresa lleva la guarda y su prueba con la eliminación pedida por el agregado `TenantDeletion`
+  (`TenantDeletionIntakeTests`, `ShopifyTenantDeletionIntakeTests`, `AutomationsTenantDeletionIntakeTests` y los casos
+  `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
+  escritura (R1 del spec).

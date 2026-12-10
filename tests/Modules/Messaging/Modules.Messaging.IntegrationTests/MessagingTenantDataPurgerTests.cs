@@ -177,7 +177,7 @@ public sealed class MessagingTenantDataPurgerTests
         Assert.Equal(TenantDataCounts.Zero with { Conversations = 2 }, counts);
     }
 
-    private sealed record Seeded(
+    internal sealed record Seeded(
         RegisteredTenant Tenant, Guid ConnectionId, string PhoneNumberId, string WabaId, Guid MediaConversationId, Guid MediaMessageId,
         Guid ScheduleConversationId)
     {
@@ -188,15 +188,18 @@ public sealed class MessagingTenantDataPurgerTests
         scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "messaging");
 
     // Host propio, fuera del pool: la prueba deriva el host (el bucket en memoria), y la fábrica del pool guardaría ese host derivado todo
-    // el ensamblado. Con la cola del motor prendida, para que la ingesta deje su fila en automation_inbox.
-    private static (QepApiFactory Factory, WebApplicationFactory<Program> Host, SwitchableBucket Bucket) Arrange(string connectionString)
+    // el ensamblado. Con la cola del motor prendida, para que la ingesta deje su fila en automation_inbox. La punta a punta de la
+    // eliminación (TenantDeletionMessagingApiTests) lo reusa con el operador y sin el worker de la eliminación (configure).
+    internal static (QepApiFactory Factory, WebApplicationFactory<Program> Host, SwitchableBucket Bucket) Arrange(
+        string connectionString, Guid? operatorTenantId = null, Action<IServiceCollection>? configure = null)
     {
-        var factory = new QepApiFactory(connectionString, enqueueAutomation: true);
+        var factory = new QepApiFactory(connectionString, enqueueAutomation: true, operatorTenantId: operatorTenantId);
         var bucket = new SwitchableBucket();
         var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
         {
             services.AddSingleton<IMessagingMediaStore>(bucket);
             services.AddSingleton<IMessagingUploadStaging>(bucket);
+            configure?.Invoke(services);
         }));
         var sha = Convert.ToHexStringLower(SHA256.HashData(ImageBytes));
         factory.MetaHandler.Respond("/media-1", HttpStatusCode.OK, $$"""{"url":"https://lookaside.test/m/1","mime_type":"image/jpeg","sha256":"{{sha}}","file_size":{{ImageBytes.Length}},"id":"media-1"}""");
@@ -206,7 +209,7 @@ public sealed class MessagingTenantDataPurgerTests
 
     /// <summary>Una empresa con su conexión ocupada por un bot (como <c>AutomationInboxTests</c>), un entrante con imagen en una
     /// conversación y un entrante de texto en otra, con un documento programado. La copia del medio la hace <c>DrainMediaAsync</c>.</summary>
-    private static async Task<Seeded> SeedConversationsAsync(
+    internal static async Task<Seeded> SeedConversationsAsync(
         QepApiFactory factory, WebApplicationFactory<Program> host, string connectionString, string phoneNumberId, string wabaId)
     {
         var tenant = await RegisterTenantAsync(host);
@@ -343,7 +346,7 @@ public sealed class MessagingTenantDataPurgerTests
 
     /// <summary>Las claves del bucket bajo los dos prefijos de medios de un mensaje de la empresa (los de <c>MessagingMediaKeys.For</c> y
     /// <c>Scheduled</c>); el staging queda al ciclo de vida de R2.</summary>
-    private static string[] KeysOf(SwitchableBucket bucket, Guid tenantId) =>
+    internal static string[] KeysOf(SwitchableBucket bucket, Guid tenantId) =>
         bucket.Objects.Keys
             .Where(key => key.StartsWith($"messaging/{tenantId}/", StringComparison.Ordinal)
                 || key.StartsWith($"messaging/scheduled/{tenantId}/", StringComparison.Ordinal))
@@ -351,7 +354,7 @@ public sealed class MessagingTenantDataPurgerTests
             .ToArray();
 
     /// <summary>El bucket en memoria del proyecto con un interruptor para que R2 no responda al borrar.</summary>
-    private sealed class SwitchableBucket : IMessagingMediaStore, IMessagingUploadStaging
+    internal sealed class SwitchableBucket : IMessagingMediaStore, IMessagingUploadStaging
     {
         private readonly FakeMessagingBucket inner = new();
 
