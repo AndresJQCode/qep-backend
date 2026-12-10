@@ -659,7 +659,7 @@ internal sealed partial class WebhookDeliveryProcessor(
         var routes = await directory.FindByAccountAsync(change.WabaId, cancellationToken);
         foreach (var route in await WithoutTenantsBeingDeletedAsync(deliveryId, routes, "message_template_status_update", cancellationToken))
         {
-            var template =await dbContext.MessageTemplates.SingleOrDefaultAsync(
+            var template = await dbContext.MessageTemplates.SingleOrDefaultAsync(
                 row => row.TenantId == route.TenantId && row.ConnectionId == route.ConnectionId && row.MetaTemplateId == change.MetaTemplateId,
                 cancellationToken);
             if (template is null)
