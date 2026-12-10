@@ -16,8 +16,8 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// consumer and message) and the same per-message isolation; instead of an email it writes <see cref="InAppNotification"/> entries.
 /// A message that builds no entries (a recipient without membership, a manual order) is still processed.
 /// <para>Spec 2026-12-09 §2.6 (Q8): a message of a tenant whose deletion was requested is processed with no entry, no resolution and no
-/// hook, so neither the bell nor the push of a deleted tenant gets a row. The tenant is the payload's <c>tenantId</c>, which every event the
-/// consumers read carries, and the tenant of each built entry or resolution; asked with no cache.</para>
+/// hook, so neither the bell nor the push of a deleted tenant gets a row. The tenant is the payload's <c>tenantId</c> when it has one (the
+/// push-only hooks read it from there too), and otherwise the tenant of each built entry or resolution; asked with no cache.</para>
 /// </summary>
 internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFactory, ILogger logger)
 {
