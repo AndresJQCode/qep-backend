@@ -27,6 +27,8 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<WmsAuthorization>();
         services.AddScoped<WmsCaller>();
         services.AddScoped<IWmsUnitOfWork, WmsUnitOfWork>();
+        // Spec 2026-12-10 §2.3 y §2.5: lo de la empresa que se elimina, con la excepción del ledger.
+        services.AddScoped<ITenantDataPurger, WmsTenantDataPurger>();
         // En vivo (spec 2026-11-28 §4.3): la ventana de ráfaga de cada bodega es estado por pod por diseño (MultiReplicaInventory).
         services.AddSingleton<WmsWarehouseNoticeCoalescer>();
         // Lo que el ledger anotó hasta el commit (spec 2026-12-07 §2.1): vive en el scope de la unidad de trabajo, no es estado por pod.

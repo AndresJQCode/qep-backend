@@ -8,32 +8,22 @@ namespace Bootstrapper;
 /// <summary>
 /// Adapta las tablas de los módulos sin purgador al puerto <see cref="ITenantPendingData"/> de Tenancy, que no los referencia (spec
 /// 2026-12-08 §2.6). Es SQL crudo sobre la conexión de <see cref="TenancyDbContext"/> y conoce por nombre cada tabla de
-/// <see cref="Tables"/> y de <see cref="CountAsync"/>: renombrar una columna compila y deja la vista previa y la solicitud de
-/// eliminación respondiendo 500 (<c>42703</c>). Lo amarra <c>TenantDeletionPendingDataTests</c>.
+/// <see cref="Tables"/>: renombrar una columna compila y deja la solicitud de eliminación respondiendo 500 (<c>42703</c>). Lo amarra
+/// <c>TenantDeletionPendingDataTests</c>.
 ///
-/// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
-/// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salieron mensajería, bots, IA, integraciones, Shopify, agenda, soporte
-/// y las ocurrencias de ciudades, y con ellos el conteo de <c>Conversations</c>: lo que queda es sólo la rebanada 4 (<c>billing</c>,
-/// <c>hr</c>, <c>loans</c>, <c>payroll</c> y <c>wms</c>). Desde la rebanada 3 tampoco hay condición parcial de Integrations: su
-/// purgador borra todas las conexiones. Con la rebanada 4 (spec 2026-12-10) la nómina cuenta sus periodos en su purgador, así que
-/// <see cref="CountAsync"/> ya no cuenta nada: si siguiera contando, la vista previa sumaría los periodos dos veces.</para>
+/// <para>Las rebanadas 2 y 3 (spec 2026-12-09) sacaron de aquí ventas, catálogo, mensajería y lo demás, y la rebanada 4 (spec
+/// 2026-12-10 §2.7) nómina, RRHH, préstamos, contratos de servicio y bodega: cada módulo cuenta y borra lo suyo desde su purgador, y la
+/// lista queda vacía. Ninguna empresa real recibe ya <c>tenancy.tenant.deletion_unsupported_data</c>.</para>
+///
+/// <para><b>Se conserva vacío a propósito</b> (D3 del spec): es la red para el próximo módulo que agregue una tabla con
+/// <c>tenant_id</c> sin su purgador. Esa tabla entra en <see cref="Pending"/> como <c>new("esquema", "tabla")</c>, y la eliminación de
+/// una empresa con filas ahí responde 422 en vez de dejar datos adentro. <see cref="CountAsync"/> no cuenta nada: lo que la vista previa
+/// muestra lo cuentan los purgadores (Files el de Storage, Conversations el de Messaging, PayrollPeriods el de Payroll) y contarlo aquí
+/// lo sumaría dos veces.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
 {
-    private static readonly TenantDataTable[] Pending =
-    [
-        // Rebanada 4: nómina, RRHH, préstamos, contratos de servicio (esquema billing) y bodega.
-        .. InSchema(
-            "wms", "adjustments", "assignment_wakeups", "balance_change_queue", "balance_checks", "document_stock_states",
-            "equipment", "equipment_type_seeds", "equipment_types", "handling_units", "identifiers", "import_previews",
-            "inbound_documents", "incident_events", "incidents", "intelligence_ai_requests", "inventory_event_stops",
-            "layout_elements", "locations", "lots", "member_scopes", "operating_profile_versions", "operation_receipts",
-            "operator_availability", "operator_availability_events", "operator_shift_extensions", "operator_shifts",
-            "outbound_orders", "outbound_rules", "owners", "receipt_counts", "receipts", "relocation_proposals", "reservations",
-            "serial_units", "settings", "stock_balances", "stock_movements", "task_assignment_modes", "task_dependencies",
-            "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
-            "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
-    ];
+    private static readonly TenantDataTable[] Pending = [];
 
     public IReadOnlyCollection<TenantDataTable> Tables => Pending;
 
@@ -53,11 +43,7 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         return found;
     }
 
-    /// <summary>Todo lo que la vista previa cuenta lo cuenta ya un purgador: Files el de Storage, Conversations el de Messaging y
-    /// PayrollPeriods el de Payroll.</summary>
+    /// <summary>Todo lo que la vista previa cuenta lo cuenta ya un purgador.</summary>
     public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult(TenantDataCounts.Zero);
-
-    private static IEnumerable<TenantDataTable> InSchema(string schema, params string[] tables) =>
-        tables.Select(table => new TenantDataTable(schema, table));
 }

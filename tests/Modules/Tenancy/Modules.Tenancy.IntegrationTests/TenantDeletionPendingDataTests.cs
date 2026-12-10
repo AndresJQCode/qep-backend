@@ -14,24 +14,22 @@ namespace Modules.Tenancy.IntegrationTests;
 /// <summary>El adaptador lee por nombre tablas de otros módulos: sólo contra el esquema migrado se sabe que existen.</summary>
 public sealed class TenantDeletionPendingDataTests
 {
+    // Spec 2026-12-10 §2.7: con la rebanada 4 cada módulo tiene su purgador y la lista pendiente queda vacía. El puerto se conserva
+    // como red para la próxima tabla sin purgador; un área de RRHH, que fue la última fila pendiente que se sembraba aquí, ya no bloquea.
     [Fact]
-    public async Task TheRealAdapterFindsAPendingRowAgainstTheMigratedSchema()
+    public async Task TheRealAdapterHasNoPendingTable()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, ownerId) = await RegisterAsync(factory);
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
+        using var client = StubClient(factory, ownerId, tenantId, "hr.settings.manage", "hr.employee.read");
+        await CreateAreaAsync(client, tenantId);
 
-        // Una empresa recién creada no tiene nada pendiente. Corre cada conteo y cada EXISTS contra las tablas reales.
-        Assert.Equal(TenantDataCounts.Zero, await CountAsync(factory, tenantId));
+        await using var scope = factory.Services.CreateAsyncScope();
+        Assert.Empty(scope.ServiceProvider.GetRequiredService<ITenantPendingData>().Tables);
         Assert.Empty(await FindAsync(factory, tenantId));
-
-        // La bodega sigue pendiente hasta la tarea 5 de la rebanada 4: sus filas se encuentran pero no se cuentan.
-        await EnableAsync(factory, tenantId, TenantModuleKeys.Wms);
-        using var client = StubClient(factory, ownerId, tenantId, "wms.warehouse.manage");
-        await CreateWarehouseAsync(client, tenantId);
-
         Assert.Equal(TenantDataCounts.Zero, await CountAsync(factory, tenantId));
-        Assert.Contains("wms.warehouses.tenant_id", await FindAsync(factory, tenantId));
     }
 
     // Spec 2026-12-09 (mensajería) D1: el purgador de Integrations borra todas las conexiones, de cualquier proveedor, y ninguna bloquea.
@@ -114,11 +112,11 @@ public sealed class TenantDeletionPendingDataTests
             .FindTablesWithDataAsync(tenantId, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Siembra una fila de un módulo que todavía no tiene purgador (bodega, rebanada 4).</summary>
-    internal static async Task CreateWarehouseAsync(HttpClient client, Guid tenantId)
+    /// <summary>Siembra un área de RRHH por la API.</summary>
+    private static async Task CreateAreaAsync(HttpClient client, Guid tenantId)
     {
         var response = await client.PostAsJsonAsync(
-            $"/api/v1/tenants/{tenantId}/wms/warehouses", new { code = "BOG", name = "Bodega Bogotá" }, TestContext.Current.CancellationToken);
+            $"/api/v1/tenants/{tenantId}/hr/areas", new { name = "Operación" }, TestContext.Current.CancellationToken);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 
