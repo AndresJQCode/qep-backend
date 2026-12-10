@@ -73,24 +73,32 @@ public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixtu
     public async Task HrAndPayrollPurgersRunBeforeTheCompaniesOne()
     {
         using var tenant = await NewTenantAsync(_fixture);
-        var company = await CreateCompanyAsync(tenant.Admin, tenant.Id);
-        var saved = await PutAsync(tenant.Payroll, $"{tenant.Url}/companies/{company.Id}/settings", SettingsBody(), "\"0\"");
+        var setup = await SeedSetupAsync(tenant);
+        await HireAsync(tenant, setup);
+        var saved = await PutAsync(tenant.Payroll, $"{tenant.Url}/companies/{setup.Company.Id}/settings", SettingsBody(), "\"0\"");
         Assert.True(saved.StatusCode == HttpStatusCode.OK, await BodyAsync(saved));
-        Assert.Equal(1L, await ScalarAsync(
-            "SELECT count(*) FROM payroll.company_settings WHERE tenant_id = @tenant AND company_id = @company", tenant.Id, company.Id));
+        await EnsureCurrentAsync(tenant, setup.Company.Id);
+        foreach (var referrer in new[] { "hr.sites", "hr.employment_contracts", "payroll.company_settings", "payroll.periods" })
+        {
+            Assert.True(
+                await ScalarAsync($"SELECT count(*) FROM {referrer} WHERE company_id = @company", tenant.Id, setup.Company.Id) > 0,
+                $"{referrer} does not point to the company");
+        }
+
         using var scope = _fixture.Factory.Services.CreateScope();
         var purgers = scope.ServiceProvider.GetServices<ITenantDataPurger>()
-            .Where(purger => purger.Source is "payroll" or "companies")
+            .Where(purger => purger.Source is "hr" or "payroll" or "companies")
             .OrderBy(purger => purger.Stage)
             .ToList();
-        Assert.Equal(2, purgers.Count);
+        Assert.Equal(3, purgers.Count);
 
         foreach (var purger in purgers)
         {
             await purger.PurgeAsync(tenant.Id, Ct);
         }
 
-        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM payroll.company_settings WHERE tenant_id = @tenant", tenant.Id));
+        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM hr.sites WHERE tenant_id = @tenant", tenant.Id));
+        Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM payroll.periods WHERE tenant_id = @tenant", tenant.Id));
         Assert.Equal(0L, await ScalarAsync("SELECT count(*) FROM companies.companies WHERE tenant_id = @tenant", tenant.Id));
     }
 

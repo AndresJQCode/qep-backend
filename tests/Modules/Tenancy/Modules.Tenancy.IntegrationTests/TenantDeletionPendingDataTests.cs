@@ -25,13 +25,13 @@ public sealed class TenantDeletionPendingDataTests
         Assert.Equal(TenantDataCounts.Zero, await CountAsync(factory, tenantId));
         Assert.Empty(await FindAsync(factory, tenantId));
 
-        // Un módulo que sigue pendiente hasta la rebanada 4: sus filas se encuentran pero no se cuentan.
-        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
-        using var client = StubClient(factory, ownerId, tenantId, "hr.settings.manage", "hr.employee.read");
-        await CreateAreaAsync(client, tenantId);
+        // La bodega sigue pendiente hasta la tarea 5 de la rebanada 4: sus filas se encuentran pero no se cuentan.
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Wms);
+        using var client = StubClient(factory, ownerId, tenantId, "wms.warehouse.manage");
+        await CreateWarehouseAsync(client, tenantId);
 
         Assert.Equal(TenantDataCounts.Zero, await CountAsync(factory, tenantId));
-        Assert.Equal(["hr.areas.tenant_id"], await FindAsync(factory, tenantId));
+        Assert.Contains("wms.warehouses.tenant_id", await FindAsync(factory, tenantId));
     }
 
     // Spec 2026-12-09 (mensajería) D1: el purgador de Integrations borra todas las conexiones, de cualquier proveedor, y ninguna bloquea.
@@ -114,11 +114,11 @@ public sealed class TenantDeletionPendingDataTests
             .FindTablesWithDataAsync(tenantId, TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Siembra una fila de un módulo que todavía no tiene purgador (RRHH, rebanada 4).</summary>
-    internal static async Task CreateAreaAsync(HttpClient client, Guid tenantId)
+    /// <summary>Siembra una fila de un módulo que todavía no tiene purgador (bodega, rebanada 4).</summary>
+    internal static async Task CreateWarehouseAsync(HttpClient client, Guid tenantId)
     {
         var response = await client.PostAsJsonAsync(
-            $"/api/v1/tenants/{tenantId}/hr/areas", new { name = "Operación" }, TestContext.Current.CancellationToken);
+            $"/api/v1/tenants/{tenantId}/wms/warehouses", new { code = "BOG", name = "Bodega Bogotá" }, TestContext.Current.CancellationToken);
         Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
     }
 

@@ -305,16 +305,16 @@ public sealed class TenantDeletionApiTests
         await using var database = await StartDatabaseAsync();
         using var factory = Host(database.GetConnectionString());
         var (tenantId, ownerId) = await RegisterAsync(factory);
-        // RRHH sigue pendiente hasta la rebanada 4: sus filas bloquean aunque la vista previa no las cuente.
-        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
-        using var owner = StubClient(factory, ownerId, tenantId, "hr.settings.manage", "hr.employee.read");
-        await TenantDeletionPendingDataTests.CreateAreaAsync(owner, tenantId);
+        // La bodega sigue pendiente hasta la tarea 5 de la rebanada 4: sus filas bloquean aunque la vista previa no las cuente.
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Wms);
+        using var owner = StubClient(factory, ownerId, tenantId, "wms.warehouse.manage");
+        await TenantDeletionPendingDataTests.CreateWarehouseAsync(owner, tenantId);
         using var client = Client(factory);
         var slug = await SuspendAsync(client, tenantId);
 
         await AssertRejectedAsync(
             factory, client, tenantId, slug, HttpStatusCode.UnprocessableEntity, "tenancy.tenant.deletion_unsupported_data");
-        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM hr.areas WHERE tenant_id = {0}", tenantId));
+        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM wms.warehouses WHERE tenant_id = {0}", tenantId));
     }
 
     [Fact]

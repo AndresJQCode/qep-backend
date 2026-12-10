@@ -26,10 +26,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         .. InSchema(
             "billing", "charges", "customer_messages", "customer_profiles", "daily_digests", "ipc_rates", "reminder_steps",
             "service_price_changes", "service_price_schedules", "services", "settings", "tenant_runs"),
-        .. InSchema(
-            "hr", "areas", "birthday_notice_digests", "birthday_notice_runs", "birthday_notice_settings", "daily_digests",
-            "employee_activity", "employees", "exit_exam_requirements", "medical_exams", "positions", "sites", "tenant_runs",
-            "workplaces"),
         .. InSchema("loans", "capital_payments", "installments", "loans", "tenant_runs"),
         .. InSchema(
             "wms", "adjustments", "assignment_wakeups", "balance_change_queue", "balance_checks", "document_stock_states",
