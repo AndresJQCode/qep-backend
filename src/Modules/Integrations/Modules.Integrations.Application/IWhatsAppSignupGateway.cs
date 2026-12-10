@@ -41,6 +41,10 @@ public interface IWhatsAppSignupGateway
     /// reintenta sin ellos.</summary>
     Task<GraphResult<bool>> SubscribeAppAsync(string wabaId, string accessToken, CancellationToken cancellationToken);
 
+    /// <summary>Spec 2026-12-10 §2.2: DELETE /{wabaId}/subscribed_apps, sin cuerpo. Suelta la app dueña del token (la de QEP) y con
+    /// ella el override del webhook; se usa al eliminar la empresa.</summary>
+    Task<GraphResult<bool>> UnsubscribeAppAsync(string wabaId, string accessToken, CancellationToken cancellationToken);
+
     /// <summary>GET /{phoneNumberId}?fields=display_phone_number,verified_name,quality_rating,status,platform_type.</summary>
     Task<GraphResult<WabaPhoneNumber>> GetPhoneNumberAsync(string phoneNumberId, string accessToken, CancellationToken cancellationToken);
 }

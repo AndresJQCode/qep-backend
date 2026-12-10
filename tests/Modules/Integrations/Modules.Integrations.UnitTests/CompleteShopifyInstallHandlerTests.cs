@@ -514,6 +514,10 @@ internal sealed class FakeShopifyAdminGateway : IShopifyAdminGateway
         return Task.FromResult(new ShopifyWebhookSubscription($"gid://shopify/WebhookSubscription/{Calls.Count}", topic, callback));
     }
 
+    // La baja (spec 2026-12-10) se prueba contra el gateway real; ningún handler de estas pruebas la usa.
+    public Task UninstallAppAsync(string shop, string accessToken, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     private void ThrowIfFailing(string step)
     {
         if (string.Equals(FailAt, step, StringComparison.Ordinal))

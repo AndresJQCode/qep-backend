@@ -87,4 +87,8 @@ public interface IInstagramLoginGateway
 
     /// <summary>POST /{v}/{igUserId}/subscribed_apps?subscribed_fields=… (V-2).</summary>
     Task<GraphResult<bool>> SubscribeAsync(string igUserId, string accessToken, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-10 §2.2: DELETE /{v}/{igUserId}/subscribed_apps, al eliminar la empresa. Supuesto sin verificar (S1):
+    /// Meta sólo documenta el DELETE para la página y la WABA; si lo rechaza, la baja queda Failed en el registro.</summary>
+    Task<GraphResult<bool>> UnsubscribeAsync(string igUserId, string accessToken, CancellationToken cancellationToken);
 }

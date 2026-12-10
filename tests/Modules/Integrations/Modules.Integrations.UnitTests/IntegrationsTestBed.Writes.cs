@@ -165,6 +165,10 @@ internal sealed class FakeInstagramLoginGateway : IInstagramLoginGateway
         Calls.Add($"subscribe:{igUserId}");
         return Task.FromResult(FailAt == "subscribe" ? new GraphResult<bool>(false, Failure) : new GraphResult<bool>(true, null));
     }
+
+    // La baja (spec 2026-12-10) se prueba contra el gateway real; ningún handler de estas pruebas la usa.
+    public Task<GraphResult<bool>> UnsubscribeAsync(string igUserId, string accessToken, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 }
 
 /// <summary>Graph de mentira para el signup: responde por paso y anota el orden. <see cref="FailAt"/> hace
@@ -214,6 +218,10 @@ internal sealed class FakeWhatsAppSignupGateway : IWhatsAppSignupGateway
         Calls.Add($"subscribe:{wabaId}");
         return Task.FromResult(FailAt == "subscribe" ? new GraphResult<bool>(false, Failure) : new GraphResult<bool>(true, null));
     }
+
+    // La baja (spec 2026-12-10) se prueba contra el gateway real; ningún handler de estas pruebas la usa.
+    public Task<GraphResult<bool>> UnsubscribeAppAsync(string wabaId, string accessToken, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     /// <summary>Hace fallar sólo la primera lectura del número: la que el signup hace antes de decidir si registra.</summary>
     public bool FailFirstRead { get; set; }
