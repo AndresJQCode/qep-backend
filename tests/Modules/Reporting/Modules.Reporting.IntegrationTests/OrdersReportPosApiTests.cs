@@ -72,21 +72,37 @@ public sealed class OrdersReportPosApiTests
         Assert.Equal(customer.Cuc, row.ClientCuc);
     }
 
-    /// <summary>Lo anulado no suma, pero se ve: igual que un pedido cancelado.</summary>
+    /// <summary>
+    /// Spec 2026-12-08: lo anulado no se lista ni ocupa página ni cuenta en <c>total</c>, así la
+    /// tabla y las cards del resumen cuentan lo mismo. La anulada es la más nueva: si se colara,
+    /// saldría de primera.
+    /// </summary>
     [Fact]
-    public async Task VoidedPosSaleIsListedAsVoided()
+    public async Task VoidedPosSaleIsLeftOutOfTheList()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var world = await ArrangeAsync(factory, database);
-        var sale = await CreatePosSaleAsync(
+        var kept = await CreatePosSaleAsync(
             world.Client, world.TenantId, world.SessionId, world.PosProductId, PosPrice);
-        await VoidPosSaleAsync(world.Client, world.TenantId, sale.Id);
+        var voided = await CreatePosSaleAsync(
+            world.Client, world.TenantId, world.SessionId, world.PosProductId, PosPrice);
+        await VoidPosSaleAsync(world.Client, world.TenantId, voided.Id);
 
         var page = await world.Client.GetFromJsonAsync<ReportPageDto<OrdersReportItem>>(
             $"{ReportsUrl(world.TenantId)}/orders", TestContext.Current.CancellationToken);
+        var firstPage = await world.Client.GetFromJsonAsync<ReportPageDto<OrdersReportItem>>(
+            $"{ReportsUrl(world.TenantId)}/orders?page=1&pageSize=1", TestContext.Current.CancellationToken);
+        var summary = await GetSummaryAsync(world);
 
-        Assert.Equal("Voided", Assert.Single(page!.Items, item => item.OrderId == sale.Id).Status);
+        Assert.NotNull(page);
+        Assert.Equal(1, page.Total);
+        Assert.Equal(kept.Id, Assert.Single(page.Items).OrderId);
+        Assert.DoesNotContain(page.Items, item => item.OrderId == voided.Id);
+        Assert.NotNull(firstPage);
+        Assert.Equal(1, firstPage.Total);
+        Assert.Equal(kept.Id, Assert.Single(firstPage.Items).OrderId);
+        Assert.Equal(summary.OrderCount, page.Total);
     }
 
     /// <summary>

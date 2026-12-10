@@ -169,3 +169,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`AiInboxProcessor.TriggerAppliesAsync`); las pausas `Manual` y `Handoff` las sigue frenando `Conversation.StartAutomation`. El
   `validation.failed` de `to` en `/api/v1/external/whatsapp/messages` que aparece cada minuto es otro tema (un integrador con el
   número mal formado).
+- **`IAiStructuredAnalysis` es el puerto de análisis para otro módulo** (hoy sólo Wms, por `Bootstrapper/WmsAiAnalyst.cs`; ningún
+  assembly de Wms ve Ai ni al revés). Es **una** llamada, con la herramienta `submit_analysis` estricta y sin `tool_choice` forzado: un
+  texto en vez de la herramienta es `InvalidAnswer`. Elige proveedor antes de llamar y **nunca** cae al otro después de un error; marca
+  `NeedsAttention` igual que `ModelToolLoop`. «Módulo apagado» es `ai` (que depende de Mensajería), no `copilot`. Su consumo **no** entra
+  en `ai.usage_records` (el `CHECK` exige agente o hilo): lo guarda quien consume. El log lleva ids, propósito, resultado y tokens, nunca
+  la clave, las instrucciones, el resumen, la pregunta ni la respuesta.

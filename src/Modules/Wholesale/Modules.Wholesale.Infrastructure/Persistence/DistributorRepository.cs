@@ -42,6 +42,11 @@ internal sealed class DistributorRepository(WholesaleDbContext dbContext) : IDis
             distributor => distributor.TenantId == wholesalerTenantId && distributor.DistributorTenantId == distributorTenantId,
             cancellationToken);
 
+    public async Task<IReadOnlyList<Distributor>> ListByLinkedTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        await dbContext.Distributors
+            .Where(distributor => distributor.DistributorTenantId == tenantId || distributor.Invitation.ReservedTenantId == tenantId)
+            .ToListAsync(cancellationToken);
+
     public Task<bool> IsLinkedAsync(Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken) =>
         dbContext.Distributors.AsNoTracking().AnyAsync(
             distributor => distributor.TenantId == wholesalerTenantId && distributor.DistributorTenantId == distributorTenantId,

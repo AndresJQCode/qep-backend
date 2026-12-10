@@ -27,8 +27,12 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<WmsAuthorization>();
         services.AddScoped<WmsCaller>();
         services.AddScoped<IWmsUnitOfWork, WmsUnitOfWork>();
+        // Spec 2026-12-10 §2.3 y §2.5: lo de la empresa que se elimina, con la excepción del ledger.
+        services.AddScoped<ITenantDataPurger, WmsTenantDataPurger>();
         // En vivo (spec 2026-11-28 §4.3): la ventana de ráfaga de cada bodega es estado por pod por diseño (MultiReplicaInventory).
         services.AddSingleton<WmsWarehouseNoticeCoalescer>();
+        // Lo que el ledger anotó hasta el commit (spec 2026-12-07 §2.1): vive en el scope de la unidad de trabajo, no es estado por pod.
+        services.AddScoped<WmsStockMovedBuffer>();
         // Quién puede escuchar el tópico de una bodega; el autorizador del hub (Wms.Api) sólo la llama.
         services.AddScoped<WmsRealtimeAccess>();
         services.AddScoped<IWmsAuditRecorder, WmsAuditRecorder>();
@@ -36,6 +40,37 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IWmsProvisioner, WmsProvisioner>();
         services.AddScoped<IWarehouseRepository, WarehouseRepository>();
         services.AddScoped<IOwnerRepository, OwnerRepository>();
+        // Spec 2026-12-07 (equipos de picking): los tipos y equipos, y la siembra única de los seis tipos de nacimiento.
+        services.AddScoped<IEquipmentTypeRepository, EquipmentTypeRepository>();
+        services.AddScoped<IEquipmentRepository, EquipmentRepository>();
+        services.AddScoped<IEquipmentTypeSeeds, EquipmentTypeSeeds>();
+        // Spec 2026-12-07 (perfil operativo): las versiones y el lector del historial que alimenta `facts`.
+        services.AddScoped<IOperatingProfileRepository, OperatingProfileRepository>();
+        services.AddScoped<IOperatingProfileFactsReader, OperatingProfileFactsReader>();
+        services.AddScoped<OperatingProfileComposer>();
+        services.AddScoped<OperatingProfileReferences>();
+        // Spec 2026-12-07 (reubicación de placas): las propuestas y sus lecturas.
+        services.AddScoped<IRelocationProposalRepository, RelocationProposalRepository>();
+        services.AddScoped<IRelocationReadStore, RelocationReadStore>();
+        services.AddScoped<RelocationSnapshotLoader>();
+        services.AddScoped<RelocationComposer>();
+        // Spec 2026-12-07 (reubicación asistida por IA): el registro de las llamadas y el tope por miembro (Wms:IntelligenceAi).
+        // Application recibe el objeto, no IOptions.
+        services.AddScoped<IIntelligenceAiRequestRepository, IntelligenceAiRequestRepository>();
+        services.AddOptions<WmsIntelligenceAiOptions>()
+            .Bind(configuration.GetSection(WmsIntelligenceAiOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<WmsIntelligenceAiOptions>, WmsIntelligenceAiOptionsValidator>();
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<IOptions<WmsIntelligenceAiOptions>>().Value;
+            return new IntelligenceAiLimits(options.RequestsPerHour, options.RequestsPerDay);
+        });
+        services.AddScoped<IntelligenceAiRunner>();
+        services.AddScoped<OperatingProfileDraftValidator>();
+        services.AddScoped<OperatingProfileDiagnostician>();
+        // Spec 2026-12-07 (diagnóstico y simulación): el historial que se reproduce.
+        services.AddScoped<IWarehouseIntelligenceReader, WarehouseIntelligenceReader>();
         services.AddScoped<IUnitOfMeasureRepository, UnitOfMeasureRepository>();
         services.AddScoped<IVariantProfileRepository, VariantProfileRepository>();
         services.AddScoped<IIdentifierRepository, IdentifierRepository>();
@@ -52,6 +87,10 @@ public static class WmsInfrastructureExtensions
         services.AddScoped<IBalanceReconciliation, BalanceReconciliation>();
         services.AddScoped<IPartitionMaintenance, PartitionMaintenance>();
         services.AddScoped<IInventoryLedger, InventoryLedger>();
+        services.AddScoped<IWarehouseLayoutReadStore, WarehouseLayoutReadStore>();
+        // Escritura del plano de la bodega (spec 2026-12-06 §2.3).
+        services.AddScoped<IWarehouseLayoutRepository, WarehouseLayoutRepository>();
+        services.AddScoped<ILayoutElementUsageProbe, LayoutElementUsageProbe>();
         services.AddScoped<StockReadQueries>();
         services.AddScoped<IStockReadQueries>(provider => provider.GetRequiredService<StockReadQueries>());
         services.AddScoped<IMovementReader>(provider => provider.GetRequiredService<StockReadQueries>());

@@ -6,6 +6,7 @@ using Modules.Automations.Application.Engine;
 using Modules.Automations.Application.Http;
 using Modules.Automations.Domain;
 using Modules.Automations.Domain.Engine;
+using Modules.Tenancy.Application;
 
 namespace Modules.Automations.UnitTests;
 
@@ -600,6 +601,55 @@ public sealed partial class RunProcessorTests
     }
 
     /// <summary>
+    /// Spec 2026-12-09 §2.6 (Q3): con la eliminación de la empresa pedida el motor no hace nada, ni el <c>StandDownAsync</c> del módulo
+    /// apagado: la corrida viva y la conversación quedan como estaban, no sale ningún mensaje y la fila se suelta sin cerrarla (la borra el
+    /// purgador de Mensajería).
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATenantBeingDeletedRunsNothingNotEvenTheStandDown(bool moduleEnabled)
+    {
+        var bed = new Bed(
+            startFailure: null,
+            new AutomationConversationState("Open", null, "Active", ChatbotId, ConnectionId, DateTimeOffset.UtcNow, "Laura", "573001234567"),
+            moduleEnabled: moduleEnabled,
+            beingDeleted: true);
+        var run = WaitingRun(DateTimeOffset.UtcNow.AddMinutes(-1));
+        bed.Runs.Added.Add(run);
+
+        var outcome = await bed.Processor().ProcessAsync(Item, TestContext.Current.CancellationToken);
+
+        Assert.Equal(RunOutcomes.TenantDeleted, outcome);
+        Assert.Empty(bed.Inbox.Calls);
+        Assert.Equal(RunStatus.Waiting, run.Status);
+        Assert.Single(bed.Runs.Added);
+        Assert.Equal((0, 0), (bed.Conversations.Started, bed.Conversations.Ended));
+        Assert.Empty(bed.Messenger.Sent);
+        Assert.Empty(bed.Audit.Actions);
+        Assert.Equal(0, bed.Unit.Saves);
+    }
+
+    /// <summary>Spec 2026-12-09 §2.6 (Q3): el barrido de abandonadas tampoco toca la corrida de una empresa que se elimina.</summary>
+    [Fact]
+    public async Task AStaleRunOfATenantBeingDeletedIsNotAbandoned()
+    {
+        var now = DateTimeOffset.UtcNow;
+        var bed = new Bed(
+            startFailure: null,
+            new AutomationConversationState("Open", null, "Active", ChatbotId, ConnectionId, now.AddHours(-26), "Laura", "573001234567"),
+            beingDeleted: true);
+        var run = WaitingRun(now.AddHours(-25));
+        bed.Runs.Added.Add(run);
+
+        Assert.False(await bed.Processor().AbandonAsync(new AbandonedRun(TenantId, ConversationId, run.Id), now, TestContext.Current.CancellationToken));
+
+        Assert.Equal(RunStatus.Waiting, run.Status);
+        Assert.Equal(0, bed.Conversations.Ended);
+        Assert.Empty(bed.Audit.Actions);
+    }
+
+    /// <summary>
     /// Ruling P2-R45: otra unidad tiene el lock de la conversación (la misma fila, reclamada otra vez porque la unidad original pasó su
     /// lease). Esta no espera detrás: reprograma la fila a 5 s con su testigo, no la cierra y no toca nada (ni la corrida ni la
     /// conversación ni el motor).
@@ -1190,7 +1240,7 @@ public sealed partial class RunProcessorTests
         IHttpBlockExecutor? http = null, bool moduleEnabled = true, bool lockBusy = false, Exception? endFailure = null, IAutomationMedia? media = null,
         EngineSettings? engineSettings = null, RecordingDataConsents? dataConsents = null, ChatbotTrigger trigger = ChatbotTrigger.NewConversation,
         bool hoursOpen = true, bool resolvedAfterRun = false, bool aiEnabled = true, IChatbotMediaStore? chatbotMedia = null,
-        RecordingCrm? crm = null)
+        RecordingCrm? crm = null, bool beingDeleted = false)
     {
         public RecordingInbox Inbox { get; } = new();
 
@@ -1220,8 +1270,15 @@ public sealed partial class RunProcessorTests
                 new ModuleStatus(moduleEnabled, aiEnabled), NullLogger<RunEffects>.Instance);
             return new RunProcessor(
                 Unit, Runs, new ServingChatbots(flow, engineSettings, trigger), Inbox, conversations, new TenantNames(), new Connections(), hours,
-                files, new ModuleStatus(moduleEnabled, aiEnabled), audit, effects, clock ?? new FixedClock(), NullLogger<RunProcessor>.Instance);
+                files, new ModuleStatus(moduleEnabled, aiEnabled), new TenantDeletions(beingDeleted ? TenantId : null), audit, effects,
+                clock ?? new FixedClock(), NullLogger<RunProcessor>.Instance);
         }
+    }
+
+    /// <summary>La guarda de eliminación de Tenancy (spec 2026-12-09 §2.5): sólo <paramref name="deleted"/> la tiene pedida.</summary>
+    internal sealed class TenantDeletions(Guid? deleted) : ITenantDeletionState
+    {
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(tenantId == deleted);
     }
 
     /// <param name="busy">Ruling P2-R45: otra unidad tiene el lock de la conversación.</param>

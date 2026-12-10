@@ -24,7 +24,7 @@ internal sealed partial class TaskWorld
     /// <summary>Lo que el catálogo devuelve a la búsqueda de variantes, y con qué argumentos se le pidió.</summary>
     public List<WmsVariantSnapshot> CatalogHits { get; } = [];
 
-    public List<(string? Search, bool ActiveOnly, int Page, int PageSize)> CatalogSearches { get; } = [];
+    public List<(string? Search, bool ActiveOnly, IReadOnlyCollection<Guid>? OnlyVariantIds, int Page, int PageSize)> CatalogSearches { get; } = [];
 
     public int StockProbeReads { get; set; }
 

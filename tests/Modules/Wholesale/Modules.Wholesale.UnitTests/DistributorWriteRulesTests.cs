@@ -158,6 +158,55 @@ public sealed class DistributorWriteRulesTests
             new UpdateDistributorValidator().Validate(update).Errors.Select(error => error.PropertyName).Distinct());
     }
 
+    // Spec 2026-12-08: el correo de la empresa facturadora es opcional; si viene, con forma de correo y a lo sumo 254.
+    [Fact]
+    public void InviteWithAMalformedBillingCompanyEmailFailsOnBillingCompanyEmail()
+    {
+        Assert.Equal(["BillingCompanyEmail"], Failed(Invite() with { BillingCompanyEmail = "sin-arroba" }));
+        Assert.Equal(["BillingCompanyEmail"], Failed(Invite() with { BillingCompanyEmail = new string('a', 245) + "@distri.co" }));
+        Assert.Empty(Failed(Invite() with { BillingCompanyEmail = "  Pagos@Mayorista.CO " }));
+    }
+
+    [Fact]
+    public void UpdateWithAMalformedBillingCompanyEmailFailsOnBillingCompanyEmail()
+    {
+        Assert.Equal(["BillingCompanyEmail"], FailedUpdate("sin-arroba"));
+        Assert.Equal(["BillingCompanyEmail"], FailedUpdate(new string('a', 245) + "@distri.co"));
+    }
+
+    // Companies exige además un punto en medio del dominio: sin esta regla acá, el rechazo saldría de la empresa como
+    // 422 companies.company.email_invalid, sin el mapa errors que el formulario lee.
+    [Theory]
+    [InlineData("pagos@mayorista")]
+    [InlineData("pagos@.mayorista")]
+    [InlineData("pagos@mayorista.")]
+    public void ABillingCompanyEmailWithoutADotInsideTheDomainFailsOnBillingCompanyEmail(string email)
+    {
+        Assert.Equal(["BillingCompanyEmail"], Failed(Invite() with { BillingCompanyEmail = email }));
+        Assert.Equal(["BillingCompanyEmail"], FailedUpdate(email));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("  ")]
+    public void BlankBillingCompanyEmailIsValid(string? email)
+    {
+        Assert.Empty(Failed(Invite() with { BillingCompanyEmail = email }));
+        Assert.Empty(FailedUpdate(email));
+    }
+
+    private static string[] FailedUpdate(string? billingCompanyEmail)
+    {
+        var command = new UpdateDistributorCommand(
+            Tenant, Guid.CreateVersion7(), 1, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7())
+        {
+            BillingCompanyEmail = billingCompanyEmail,
+        };
+
+        return new UpdateDistributorValidator().Validate(command).Errors.Select(error => error.PropertyName).Distinct().ToArray();
+    }
+
     [Theory]
     [InlineData("paused", false)]
     [InlineData("1", false)]

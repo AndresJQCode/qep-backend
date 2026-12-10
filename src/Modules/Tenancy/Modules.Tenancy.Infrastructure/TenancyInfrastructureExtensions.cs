@@ -34,6 +34,14 @@ public static class TenancyInfrastructureExtensions
         services.AddScoped<ITenantProviderRepository, TenantProviderRepository>();
         services.AddScoped<ITenantChangeRepository, TenantChangeRepository>();
         services.AddScoped<IOperatorTenantReader, OperatorTenantReader>();
+        // Spec 2026-12-08: la eliminación de una empresa.
+        services.AddScoped<ITenantDeletionRepository, TenantDeletionRepository>();
+        services.AddScoped<ITenantDeletionQueue, TenantDeletionQueue>();
+        services.AddScoped<TenantDeletionProcessor>();
+        services.AddScoped<TenantDeletionCompletion>();
+        services.AddHostedService<TenantDeletionWorker>();
+        // Spec 2026-12-09 §2.5: la guarda de los webhooks y de las colas, sin caché.
+        services.AddScoped<ITenantDeletionState, TenantDeletionStateReader>();
         services.AddScoped<ITenantDirectory, TenantDirectory>();
         // Spec 2026-09-17: el día de negocio es el del tenant. Scoped para memorizar el huso por
         // request (TenantClock).

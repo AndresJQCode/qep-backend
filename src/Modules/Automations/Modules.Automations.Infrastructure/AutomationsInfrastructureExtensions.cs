@@ -36,6 +36,8 @@ public static class AutomationsInfrastructureExtensions
         services.AddScoped<ISimulationRepository, SimulationRepository>();
         services.AddScoped<IRunUnitRepository, RunUnitRepository>();
         services.AddScoped<IAutomationsUnitOfWork, AutomationsUnitOfWork>();
+        // Spec 2026-12-09 §2.3: lo que Automations guarda de una empresa que se elimina.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, AutomationsTenantDataPurger>();
         // Auditoría atómica: la entrada viaja en el mismo SaveChanges del cambio (ADR 0019).
         services.AddScoped<IAutomationsAuditRecorder, AutomationsAuditRecorder>();
         services.AddScoped<IAutomationsAuditQueries, AutomationsAuditQueries>();

@@ -124,7 +124,8 @@ public sealed class WholesaleOrderEditsTests
         var order = Wholesale(Line(Kept, 2m, 11_900m));
         var events = new RecordingQuotationLifecycleEventPublisher();
         var handler = new CancelOrderHandler(
-            new StubOrderListRepository(order), new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
+            new StubOrderListRepository(order), new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
             new StubMembershipDirectory(Guid.CreateVersion7()), new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now),
             new NeverOpenExternalInvoice());
 
@@ -134,13 +135,35 @@ public sealed class WholesaleOrderEditsTests
         Assert.Equal([(order.Id.Value, false)], events.WholesaleCancelled);
     }
 
+    // Spec 2026-12-09 §2.5: sin distribuidor (se eliminó) se anula el pedido y se avisa a Inventario, pero no hay orden de compra a la
+    // que mandar el evento mayorista; sin esta guarda daba 500.
+    [Fact]
+    public async Task CancellingAnUnlinkedWholesaleOrderPublishesOnlyTheOrderCancellation()
+    {
+        var order = Wholesale(Line(Kept, 2m, 11_900m));
+        order.ReleaseWholesaleBuyer(Now);
+        var events = new RecordingQuotationLifecycleEventPublisher();
+        var handler = new CancelOrderHandler(
+            new StubOrderListRepository(order), new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
+            new StubMembershipDirectory(Guid.CreateVersion7()), new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now),
+            new NeverOpenExternalInvoice());
+
+        await handler.HandleAsync(new CancelOrderCommand(TenantId, order.Id.Value, "Sin stock"), Ct);
+
+        Assert.Equal(["cancelled"], events.Published.Select(entry => entry.Event));
+        Assert.Empty(events.WholesaleCancelled);
+        Assert.Equal(OrderStatus.Cancelled, order.Status);
+    }
+
     [Fact]
     public async Task CancellingAManualOrderDoesNotPublishWholesaleCancelled()
     {
         var order = Manual(new OrderLineInput(Kept, Kept, 2m, 20_000m, 0m, 0));
         var events = new RecordingQuotationLifecycleEventPublisher();
         var handler = new CancelOrderHandler(
-            new StubOrderListRepository(order), new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
+            new StubOrderListRepository(order), new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
+            new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), events,
             new StubMembershipDirectory(Guid.CreateVersion7()), new StubExecutionContext(SubjectId, TenantId), new FixedClock(Now),
             new NeverOpenExternalInvoice());
 

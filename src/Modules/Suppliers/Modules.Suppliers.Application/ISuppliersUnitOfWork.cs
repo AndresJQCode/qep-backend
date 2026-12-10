@@ -10,4 +10,18 @@ public interface ISuppliersUnitOfWork
     /// el insert que ya chocó.
     /// </summary>
     void DiscardPendingChanges();
+
+    /// <summary>Abre una transacción sobre la conexión del contexto del módulo. Sin confirmarla, se revierte al liberarla.</summary>
+    Task<ISuppliersTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma en exclusiva el candado de las referencias al proveedor (el que cada orden de compra toma compartido al guardar):
+    /// espera a las órdenes en vuelo y no deja entrar otras hasta que termine la transacción. Exige una transacción abierta.
+    /// </summary>
+    Task LockSupplierReferencesAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken);
+}
+
+public interface ISuppliersTransaction : IAsyncDisposable
+{
+    Task CommitAsync(CancellationToken cancellationToken);
 }

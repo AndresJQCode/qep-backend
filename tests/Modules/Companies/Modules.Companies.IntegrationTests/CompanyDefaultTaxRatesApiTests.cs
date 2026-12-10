@@ -120,6 +120,101 @@ public sealed class CompanyDefaultTaxRatesApiTests
         Assert.Equal(3, (await RatesAsync(database.GetConnectionString())).Count);
     }
 
+    [Fact]
+    public async Task ASpanishCompanyWithVatSeedsTheFourSpanishRates()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateAdmin(factory);
+
+        Assert.Equal(HttpStatusCode.Created, (await PostSpanishCompanyAsync(client, "Iberia")).StatusCode);
+
+        var rates = await RatesAsync(database.GetConnectionString());
+        Assert.Equal(4, rates.Count);
+        Assert.All(rates, rate =>
+        {
+            Assert.Equal("IVA", rate.Type);
+            Assert.Equal("ES", rate.Country);
+            Assert.True(rate.IsActive);
+        });
+        Assert.Equal(
+            new HashSet<(string, decimal)> { ("IVA 21 %", 21m), ("IVA 10 %", 10m), ("IVA 4 %", 4m), ("Exento", 0m) },
+            rates.Select(rate => (rate.Name, rate.Percentage)).ToHashSet());
+        Assert.Equal(
+            rates.Single(rate => rate.Name == "IVA 21 %").Id,
+            await FreightTaxRateIdAsync(database.GetConnectionString()));
+    }
+
+    [Fact]
+    public async Task TwoSpanishCompaniesCreateFourRatesNotEight()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateAdmin(factory);
+
+        Assert.Equal(HttpStatusCode.Created, (await PostSpanishCompanyAsync(client, "Iberia")).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostSpanishCompanyAsync(client, "Levante")).StatusCode);
+
+        Assert.Equal(4, (await RatesAsync(database.GetConnectionString())).Count);
+    }
+
+    [Fact]
+    public async Task ConcurrentSpanishCompaniesStillCreateFourRates()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateAdmin(factory);
+
+        var responses = await Task.WhenAll(
+            PostSpanishCompanyAsync(client, "Iberia"),
+            PostSpanishCompanyAsync(client, "Levante"));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        Assert.Equal(4, (await RatesAsync(database.GetConnectionString())).Count);
+    }
+
+    // El «no tiene IVA activo» es de cada país: con IVA colombiano, la empresa española igual siembra. El índice único de
+    // nombre y porcentaje no incluye el país, así que la «Exento» de España se salta, y la del envío no se pisa.
+    [Fact]
+    public async Task AColombianAndASpanishCompanyShareTheExemptName()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateAdmin(factory);
+        var cityId = await EnsureCityIdAsync(client);
+
+        Assert.Equal(HttpStatusCode.Created, (await PostCompanyAsync(client, "Andes", cityId, chargesVat: true)).StatusCode);
+        Assert.Equal(HttpStatusCode.Created, (await PostSpanishCompanyAsync(client, "Iberia")).StatusCode);
+
+        var rates = await RatesAsync(database.GetConnectionString());
+        Assert.Equal(
+            new HashSet<(string, string)>
+            {
+                ("CO", "IVA 19 %"), ("CO", "IVA 5 %"), ("CO", "Exento"),
+                ("ES", "IVA 21 %"), ("ES", "IVA 10 %"), ("ES", "IVA 4 %"),
+            },
+            rates.Select(rate => (rate.Country, rate.Name)).ToHashSet());
+        Assert.Equal(6, rates.Count);
+        Assert.Equal(
+            rates.Single(rate => rate.Name == "IVA 19 %").Id,
+            await FreightTaxRateIdAsync(database.GetConnectionString()));
+    }
+
+    private static Task<HttpResponseMessage> PostSpanishCompanyAsync(HttpClient client, string name) =>
+        client.PostAsJsonAsync(
+            CompaniesUrl(),
+            new
+            {
+                name,
+                bankAccounts = Array.Empty<object>(),
+                taxId = "B12345678",
+                country = "ES",
+                documentType = "NIF",
+                cityName = "Madrid",
+                chargesVat = true,
+            },
+            TestContext.Current.CancellationToken);
+
     private static HttpClient CreateAdmin(QepApiFactory factory) =>
         CreateClient(
             factory,

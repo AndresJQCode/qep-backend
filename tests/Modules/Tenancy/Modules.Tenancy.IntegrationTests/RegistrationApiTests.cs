@@ -3,6 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
 using Npgsql;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
@@ -227,6 +230,148 @@ public sealed class RegistrationApiTests
         Assert.Equal("0", count![0]);
     }
 
+    // Spec 2026-12-08: sin slug se genera del nombre, y el nombre de la persona queda en su membresía.
+    [Fact]
+    public async Task RegisterWithoutSlugGeneratesItFromTheNameAndStoresTheOwnerName()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        using var firstOwner = CreateOwnerClient(factory, NewEmail());
+        using var secondOwner = CreateOwnerClient(factory, NewEmail());
+
+        var first = await firstOwner.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new { displayName = "Ferretería Central", ownerName = " Ana Pérez " },
+            TestContext.Current.CancellationToken);
+        var second = await secondOwner.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new { displayName = "Ferretería Central", slug = "" },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Created, first.StatusCode);
+        Assert.Equal(HttpStatusCode.Created, second.StatusCode);
+        var firstTenant = await first.Content.ReadFromJsonAsync<RegisterPayload>(TestContext.Current.CancellationToken);
+        var secondTenant = await second.Content.ReadFromJsonAsync<RegisterPayload>(TestContext.Current.CancellationToken);
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        Assert.Equal("ferreteria-central", await SlugOfAsync(connection, firstTenant!.TenantId));
+        Assert.Equal("ferreteria-central-2", await SlugOfAsync(connection, secondTenant!.TenantId));
+        var owner = await QueryRowAsync(
+            connection,
+            "SELECT display_name FROM tenancy.memberships WHERE tenant_id = @tenantId AND user_id = @userId",
+            ("tenantId", firstTenant.TenantId),
+            ("userId", firstTenant.OwnerUserId));
+        Assert.Equal("Ana Pérez", owner![0]);
+    }
+
+    [Fact]
+    public async Task RegisterWithATooLongOwnerNameIs422AndCreatesNoUser()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        var email = NewEmail();
+        using var client = CreateOwnerClient(factory, email);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/v1/auth/register-tenant",
+            new { displayName = "Acme Organization", ownerName = new string('a', 151) },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
+        Assert.Equal("tenancy.membership.display_name_invalid", problem!.Code);
+        Assert.Equal("0", await CountUsersAsync(database.GetConnectionString(), email));
+    }
+
+    // D-1 del spec 2026-12-08: Google valida antes de aprovisionar, así que un slug tomado no deja un usuario sin membresía.
+    [Fact]
+    public async Task RegisterWithATakenWrittenSlugCreatesNoUser()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        var slug = NewSlug();
+        using var firstOwner = CreateOwnerClient(factory, NewEmail());
+        Assert.Equal(HttpStatusCode.Created, (await RegisterAsync(firstOwner, slug)).StatusCode);
+        var email = NewEmail();
+        using var secondOwner = CreateOwnerClient(factory, email);
+
+        var response = await RegisterAsync(secondOwner, slug);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("0", await CountUsersAsync(database.GetConnectionString(), email));
+    }
+
+    // Spec 2026-12-08: dos altas a la vez reciben la misma sugerencia; la que pierde el índice pide otra.
+    [Fact]
+    public async Task TwoRegistrationsRacingForTheSameGeneratedSlugBothSucceed()
+    {
+        var race = new SlugRace();
+        await using var database = await StartDatabaseAsync();
+        // Host propio: reemplaza las sugerencias.
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        using var raced = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(race.Install));
+        using var firstOwner = CreateOwnerClient(raced, NewEmail());
+        using var secondOwner = CreateOwnerClient(raced, NewEmail());
+        var body = new { displayName = "Carrera Central" };
+
+        var responses = await Task.WhenAll(
+            firstOwner.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken),
+            secondOwner.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Created, response.StatusCode));
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var slugs = await QueryRowAsync(
+            connection,
+            "SELECT string_agg(slug, ',' ORDER BY slug) FROM tenancy.tenants WHERE display_name = @name",
+            ("name", body.displayName));
+        Assert.Equal("carrera-central,carrera-central-2", slugs![0]);
+        Assert.True(race.Calls >= 3, $"Only {race.Calls} suggestions: nobody retried.");
+    }
+
+    // Spec 2026-12-08: el doble envío sin slug deja un solo tenant. De la segunda respuesta no se afirma nada: con Google, el
+    // aprovisionamiento de un owner ya vinculado falla antes de llegar al tenant (defecto anterior, de Identity).
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoubleSubmitWithoutSlugLeavesOneTenant(bool atOnce)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), true);
+        using var client = CreateOwnerClient(factory, NewEmail());
+        var body = new { displayName = "Doble Envio" };
+
+        var first = client.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken);
+        if (!atOnce)
+        {
+            await first;
+        }
+
+        var responses = await Task.WhenAll(
+            first, client.PostAsJsonAsync("/api/v1/auth/register-tenant", body, TestContext.Current.CancellationToken));
+
+        Assert.Contains(responses, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Equal("1", await CountTenantsNamedAsync(database.GetConnectionString(), body.displayName));
+    }
+
+    private static async Task<string> CountTenantsNamedAsync(string connectionString, string displayName)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        return (await QueryRowAsync(
+            connection, "SELECT count(*) FROM tenancy.tenants WHERE display_name = @name", ("name", displayName)))![0];
+    }
+
+    private static async Task<string> SlugOfAsync(NpgsqlConnection connection, Guid tenantId) =>
+        (await QueryRowAsync(connection, "SELECT slug FROM tenancy.tenants WHERE id = @id", ("id", tenantId)))![0];
+
+    private static async Task<string> CountUsersAsync(string connectionString, string email)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        return (await QueryRowAsync(connection, "SELECT count(*) FROM identity.users WHERE email = @email", ("email", email)))![0];
+    }
+
     private static string NewEmail() => $"owner-{Guid.NewGuid():N}@example.com";
 
     private static string NewSlug() => $"org-{Guid.NewGuid():N}"[..12];
@@ -278,7 +423,7 @@ public sealed class RegistrationApiTests
         return values;
     }
 
-    private static HttpClient CreateOwnerClient(QepApiFactory factory, string email)
+    private static HttpClient CreateOwnerClient(WebApplicationFactory<Program> factory, string email)
     {
         var client = factory.CreateClient();
         // El owner entró con Google (email verificado simulado por el stub de desarrollo).
@@ -324,6 +469,33 @@ public sealed class RegistrationApiTests
             builder.UseSetting(
                 "Registration:PublicTenantSignupEnabled",
                 signupEnabled ? "true" : "false");
+        }
+    }
+}
+
+/// <summary>Las dos primeras sugerencias devuelven la misma, como dos altas que leen antes de que ninguna guarde.</summary>
+internal sealed class SlugRace
+{
+    private int _calls;
+    private string? _first;
+
+    public int Calls => Volatile.Read(ref _calls);
+
+    public void Install(IServiceCollection services)
+    {
+        var original = services.Last(descriptor => descriptor.ServiceType == typeof(ITenantSlugSuggestions));
+        services.Remove(original);
+        services.AddScoped<ITenantSlugSuggestions>(provider => new Stale(
+            (ITenantSlugSuggestions)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!), this));
+    }
+
+    private sealed class Stale(ITenantSlugSuggestions inner, SlugRace race) : ITenantSlugSuggestions
+    {
+        public async Task<string> SuggestAsync(string displayName, CancellationToken cancellationToken)
+        {
+            var call = Interlocked.Increment(ref race._calls);
+            var suggested = await inner.SuggestAsync(displayName, cancellationToken);
+            return call <= 2 ? Interlocked.CompareExchange(ref race._first, suggested, null) ?? suggested : suggested;
         }
     }
 }

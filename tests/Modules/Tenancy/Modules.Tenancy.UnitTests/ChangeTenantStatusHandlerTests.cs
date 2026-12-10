@@ -20,13 +20,14 @@ public sealed class ChangeTenantStatusHandlerTests
         public RecordingAuditRecorder Audit { get; } = new();
         public FixedOperatorTenantReader Reader { get; } = new();
         public OperatorContext Context { get; } = new(Operator, OperatorPermissions.TenantsManage);
+        public InMemoryTenantDeletions Deletions { get; } = new();
 
         public Fixture() => Reader.Snapshots[Target.Id] = OperatorSnapshots.Of(Target.Id, OperatorSnapshots.Signup());
 
         public ChangeTenantStatusHandler Handler(IExecutionContext? context = null) =>
             new(new StepsTenantRepository(Steps, Target), Changes, new StepsUnitOfWork(Steps), Audit, context ?? Context,
                 new FixedOperatorTenant(Operator.Value), Reader, new FixedClock(Now), new ChangeTenantStatusValidator(),
-                new RecordingTenantAccessVersion(Steps));
+                new RecordingTenantAccessVersion(Steps), Deletions);
 
         public Task<OperatorTenantDetailDto> SendAsync(
             string? status, string? reason, long version = 1, TenantId? target = null, string? note = "Factura de septiembre") =>
@@ -63,6 +64,24 @@ public sealed class ChangeTenantStatusHandlerTests
         Assert.Equal(
             [$"bump:{target}", "save", $"bump:{target}"],
             fixture.Steps.Where(step => step == "save" || step.StartsWith("bump:", StringComparison.Ordinal)));
+    }
+
+    // Spec 2026-12-08: con la empresa a medio borrar no se reactiva.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReactivatingATenantBeingDeletedIsRejected(bool failed)
+    {
+        var fixture = new Fixture();
+        fixture.Target.Suspend(ChangeReason.Nonpayment, Now);
+        fixture.Deletions.Seed(fixture.Target.Id, failed);
+
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => fixture.SendAsync("active", "contract", version: 2));
+
+        Assert.Equal("tenancy.tenant.deletion_in_progress", error.Code);
+        Assert.Equal((TenantStatus.Suspended, 2L), (fixture.Target.Status, fixture.Target.Version));
+        Assert.Empty(fixture.Changes.Added);
+        Assert.DoesNotContain("save", fixture.Steps);
     }
 
     [Fact]

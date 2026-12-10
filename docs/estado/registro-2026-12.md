@@ -3,6 +3,105 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-10 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra nómina, RRHH, préstamos, contratos de servicio y bodega, con su ledger, sólo durante la eliminación; ya no queda ningún módulo pendiente. Cuarta de cinco rebanadas**
+  (rama `feature/tenant-deletion-payroll-wms`, tarjeta `uOI4ebIB`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra conversaciones, bots, IA, Shopify, integraciones, agenda, tickets y ciudades, y los webhooks y colas de una empresa en eliminación no escriben nada; tercera de cinco rebanadas**
+  (rama `feature/tenant-deletion-messaging`, tarjeta `DzasN0fE`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra catálogo, clientes, cotizaciones, pedidos, POS, embudo, facturas de Siigo, guías de Coordinadora y tienda, y suelta el vínculo de la otra empresa sin tocar sus pedidos; segunda de cinco rebanadas**
+  (rama `feature/tenant-deletion-sales`, tarjeta `GaMzg0WW`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **el aviso «ubicaciones fuera del plano» del asistente de WMS ya no cuenta `HANDLING` ni `GENERAL`, que el usuario no puede atar al plano**
+  (rama `feature/wms-plano-fuera-del-plano-sistema`, tarjeta `jJ9vkX4q`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **el operador puede eliminar para siempre una empresa inactiva sin datos de negocio (vista previa, solicitud, proceso en segundo plano y reintento); primera de cinco rebanadas**
+  (rama `feature/tenant-deletion-core`, tarjeta `BW5aSZsu`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **aceptar una invitación mayorista creando empresa ya recibe `ownerName`; el miembro owner deja de nacer sin nombre**
+  (rama `feature/wholesale-owner-name`, tarjeta `EgsbSiuQ`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **editar una cotización o un pedido ya no cambia la tasa de impuesto guardada (como Shopify); se retira el refresco al editar**
+  (rama `fix/keep-document-tax-on-edit`, tarjeta `yesjYXZx`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **la tabla de `/reports/orders` ya no trae ventas POS anuladas ni pedidos cancelados; cuenta lo mismo que las cards (decisión del owner)**
+  (rama `fix/reporte-pedidos-sin-anulados`, tarjeta `v7IqYrLN`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **las pruebas usan Kiri por defecto en Windows y Docker Desktop en macOS; un motor que no responde en 20 s falla en vez de colgar el turno**
+  (rama `chore/kiri-por-defecto-windows`, tarjeta `rqNjkOV8`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **la empresa facturadora de un distribuidor debe tener correo; sin él no puede enviar órdenes por correo**
+  (rama `feature/correo-empresa-facturadora`, tarjeta `j5QileVL`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **una venta POS se puede anular con su caja ya cerrada, sin cambiar el arqueo** (migración aditiva)
+  (rama `feature/pos-anular-caja-cerrada`, tarjeta `zQ6QVkEU`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **el detalle de la orden de compra devuelve la foto de cada línea (`imageUrl`, `thumbnailUrl`)**
+  (rama `fix/foto-lineas-orden-compra`, tarjeta `oYyY9O2s`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **el alta de tenant y de workspace ya no exige `slug` y guarda el nombre del owner (`ownerName`)**
+  (rama `feature/registro-slug-opcional`, tarjeta `3IVIwqGp`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **el catálogo de roles ya no ofrece permisos de capacidades apagadas** (y un rol que sólo tenga esos permisos no se puede asignar)
+  (rama `feature/catalogo-roles-modulos`, tarjeta `bjYqBWyZ`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **aviso al arrancar sin `Terms:CurrentVersion`, y el token `#{…}#` del pipeline cuenta como sin versión** (antes se aceptaba como versión)
+  (crear `TERMS_CURRENT_VERSION` antes de desplegar; rama `feature/terms-version-warning`, tarjeta `KEtRC6ic`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **editar una cotización o pedido aplica el impuesto vigente a todas las líneas y al envío** (ya no queda IVA mezclado)
+  (rama `feature/current-tax-on-edit`, tarjeta `bIwnUllU`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **se puede eliminar un proveedor sin órdenes de compra ni vínculo** (409 `in_use` / `linked`; `canDelete` en el detalle)
+  (rama `feature/delete-supplier`, tarjeta `Gj33BBsP`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **`itemizesTax` en las respuestas de cotización y pedido** (la pantalla ya no deduce si el documento separa IVA)
+  (rama `feature/itemizes-tax-response`, tarjeta `C8XAin1z`).
+- 2026-12-08 — Mergeado a `develop`, sin push: **se puede eliminar un distribuidor aceptado que nunca hizo pedidos** (409 `has_orders`; el proveedor vinculado queda sin vínculo)
+  (rama `feature/delete-accepted-distributor`, tarjeta `CS10eMHs`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **el IVA se separa en la moneda del país de la empresa facturadora** (una empresa ES en EUR ya no sale sin IVA; cambia montos calculados)
+  (rama `feature/itemize-tax-by-billing-country`, tarjeta `8Ufz08p0`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **España en tasas de impuesto** (`IVA` y `Retencion`, IVA precargado por país de la empresa, `taxUnitValue` en las opciones)
+  (rama `feature/spain-tax-rates`, tarjeta `DKqZvgfL`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **el mínimo de compra se lee y guarda también con sólo `orders`**, y la fila nueva ya no pierde los montos por defecto
+  (rama `feature/shared-minimum-purchase`, tarjeta `NEY2SzWd`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **anular un pedido anula su cotización de origen** (`Converted`/`Sent` → `Voided`); cambia datos guardados y el reparto por estado de los reportes
+  (rama `feature/cancel-order-voids-quotation`, tarjeta `iKzOnmia`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **estrategia elegida, conjuntos y cifras del paso 9 del perfil operativo** (WMS); activar ahora exige una estrategia vigente
+  (rama `feature/wms-profile-simulation-contract`, tarjeta `a7jqcrJW`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **`elementKinds`, `layout/station-locations` y código `MESA-NN` en el plano del WMS**; Warehouse Studio ya puede poner la mesa de trabajo sin adivinar
+  (rama `feature/wms-station-locations`, tarjeta `bLecYY5T`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **`layout/products` y filtro por varias variantes en `layout/bins`** (WMS); el filtro «Producto» del studio deja de perder productos con más de 200 filas
+  (rama `feature/wms-studio-filtro-productos`, tarjeta `UCJnsFz9`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **catálogos del perfil operativo del WMS con las claves y textos de la maqueta**; las restricciones de equipo y operario ahora se aplican siempre
+  (rama `feature/wms-catalogos-perfil-operativo`, tarjeta `Y1tbITwQ`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **resumen del plano (`layout`) en el perfil operativo del WMS**; el paso 1 del asistente ya no necesita contar el plano en el navegador
+  (rama `feature/wms-resumen-plano-perfil`, tarjeta `O3mBBexo`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **mesa de trabajo (`Station`) en el plano de la bodega** (el `PUT` crea su ubicación `Packing`; migración aditiva; habilita dibujarla en Warehouse Studio)
+  (rama `feature/wms-plano-mesa-trabajo`, tarjeta `j1dovKOd`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **reubicación asistida por IA y analista de la bodega (WMS)**; la IA sólo propone parámetros y explica, no toca inventario. Merge `6b2ff02a5`,
+  sin gate; sus unitarias, las de arquitectura y 48 de integración pasaron después sobre `f4154a928` (rama `feature/wms-reubicacion-ia`, tarjeta `Db6dkaWs`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **copiar los módulos de un tenant a otro desde la consola de la plataforma** (espejo: prende y apaga), merge `f4154a928`, sin gate:
+  `CopyTenantModulesApiTests` no ha corrido (rama `feature/copiar-modulos-tenant`, tarjeta `fnch1xCo`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **rotación, recorrido y clase ABC por ubicación (WMS)** en `GET …/intelligence/bins`, para colorear
+  el plano con las mismas cifras que la propuesta (rama `feature/wms-inteligencia-bins`, tarjeta `b83D2yPk`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **`binCount` en la vista previa del bloque de estanterías** (la pantalla dibuja las posiciones sin calcularlas; campo aditivo, sin migración)
+  (rama `feature/wms-preview-bincount`, tarjeta `lIMpgNYl`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **el generador de estanterías puede crear la zona del bloque** (`newZone` en vez de `zoneId`, misma transacción); además corrige una prueba que dejó `develop` sin compilar
+  (rama `feature/wms-zona-del-bloque`, tarjeta `4J63FNB5`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **escritura del plano y generador de estanterías** (`PUT /layout`, vista previa, generación idempotente y borrado de elementos; habilita el editor de Warehouse Studio);
+  sin migración (rama `feature/wms-plano-bodega`, tarjeta `Lblpbjie`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **agregados del visor en `/layout/bins`** (conteo por estado, grupos por zona/pasillo/estantería, atención, filtros multivalor y últimos movimientos en la ficha);
+  aditivo, sin migración (rama `feature/wms-visor-agregados`, tarjeta `tMGZi9oU`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **evento `wmsStockMoved` por el hub** (un aviso por ruta de movimiento tras el commit, para el visor «En vivo»);
+  aditivo, sin migración, sin outbox ni saldos iniciales por diseño (rama `feature/wms-en-vivo-stock-moved`, tarjeta `b6TNlJdA`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **`media.sizeBytes` en los mensajes** (hilo, búsqueda y envíos; `null` mientras el entrante no se copia)
+  para la burbuja de documento de Android; aditivo, sin migración (rama `feature/media-size-bytes`, tarjeta `daRAkvAw`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **`sourceNumber` en `TaskDto` y `TaskSummaryDto`** (número del pedido de salida o del documento
+  de entrada de la tarea) para la app de bodega; aditivo, sin migración, a lo sumo dos lecturas por composición (rama `feature/task-source-number`, tarjeta `KlG40grX`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **documento del cliente (`identificationType`/`identificationNumber`) en el `customer` de la
+  conversación**, para «Datos del contacto» en Android; aditivo, sin migración (rama `feature/customer-document-in-conversation`, tarjeta `gLyQTQjo`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **reubicación con motor de reglas (WMS)**: indicadores, propuesta determinista y aprobación que
+  crea tareas `Move`; mueve saldo suelto, no placas (rama `feature/wms-reubicacion-reglas`, tarjeta `U1uPkBT2`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **diagnóstico y simulación de picking (WMS)**; activar un perfil con hallazgos `Blocking`
+  ahora responde 422 (rama `feature/wms-diagnostico-simulacion`, tarjeta `X0SDZwDW`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **perfil operativo de la bodega (WMS)**, versionado y activable, con `facts` de 90 días y permisos
+  `wms.intelligence.*`; habilita diagnóstico y reubicación (merge `062f2a97c`, tarjeta `B3MxGphC`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **el push de mensaje entrante sólo se omite si el miembro tiene una conexión activa** (`ReportVisibility` del hub, presencia activa en Valkey; una pestaña oculta ya no frena el push al celular) (rama `feature/push-presencia-activa`, tarjeta `CV4CxYM4`).
+- 2026-12-07 — Mergeado a `develop`, sin push: **equipos de picking del WMS** (tipos de equipo por tenant con seis semillas y equipos por
+  bodega; migración aditiva `AddPickingEquipment`; 404 propios fuera del contrato) (rama `feature/wms-equipos-picking`, tarjeta `ofmacSOE`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **un `PUT` de equipo que choca con su borrado en paralelo responde 412, no 500**
+  (`FK_team_members_team` traducida; hallazgo de la revisión de `16VCWOo0`, rama `fix/messaging-team-fk-conflict`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **`activeTenants[].memberDisplayName` en la sesión** (`GET /auth/me`, `POST /auth/session` y
+  login), el nombre de la persona en cada tenant para saludar en Android; aditivo, sin migración (rama `feature/auth-me-member-display-name`, tarjeta `l0DDkC50`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **equipos de la bandeja** (CRUD en `/messaging/teams`, permiso `messaging.team.manage`) y
+  `teams[]` + `openConversations` en `GET messaging/assignees`; migración aditiva `AddTeams` (rama `feature/messaging-teams`, tarjeta `16VCWOo0`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **el tenant de un distribuidor nace con `catalog` escondido del menú** al aceptar la
+  invitación de un mayorista; alta atómica, sin migración (rama `feature/distribuidor-oculta-productos`, tarjeta `OQjk4nVF`).
+- 2026-12-06 — Mergeado a `develop`, sin push: **plano de la bodega para el visor** (`GET …/layout`, `…/layout/bins` y la ficha de una ubicación, con el estado de
+  pantalla calculado en el backend; migración aditiva `AddWarehouseLayout`; rama `feature/wms-warehouse-layout`, tarjeta `5TlXk8TD`).
 - 2026-12-06 — Mergeado a `develop`, sin push: **8 pruebas de integración de Wms otra vez en verde**; 7 rebobinaban migraciones y
   `DeleteExistingWarehouses` les borraba lo sembrado (rama `fix/wms-pruebas-migracion`, pedido directo del owner, sin tarjeta).
 - 2026-12-05 — Mergeado a `develop`, sin push: **el chatbot responde a stickers, y a reacciones sólo si ya atendía**

@@ -30,6 +30,8 @@ public static class SupportInfrastructureExtensions
 
         services.AddScoped<ISupportUnitOfWork, SupportUnitOfWork>();
         services.AddScoped<ISupportProvisioner, SupportProvisioner>();
+        // Spec 2026-12-09 §2.3 (mensajería): lo que Soporte guarda de una empresa que se elimina, con sus PDF formales.
+        services.AddScoped<ITenantDataPurger, SupportTenantDataPurger>();
         services.AddScoped<ISupportTicketNumberGenerator, SupportTicketNumberGenerator>();
         services.AddScoped<ISupportSettingsRepository, SupportSettingsRepository>();
         services.AddScoped<ISupportTicketTypeRepository, SupportTicketTypeRepository>();

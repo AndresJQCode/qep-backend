@@ -74,6 +74,27 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
         session.Property(value => value.ClosingNote).HasColumnName("closing_note").HasMaxLength(PosLimits.NoteMaxLength);
         session.Property(value => value.OpenedAt).HasColumnName("opened_at");
         session.Property(value => value.ClosedAt).HasColumnName("closed_at");
+        // Spec 2026-12-08: lo anulado después del cierre. Con default 0, un pod viejo sigue insertando cajas
+        // durante el rollout, y 0 es el valor correcto de toda caja que ya existía.
+        session.Property(value => value.VoidedAfterCloseCount)
+            .HasColumnName("voided_after_close_count")
+            .HasDefaultValue(0);
+        session.Property(value => value.VoidedAfterCloseTotal)
+            .HasColumnName("voided_after_close_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
+        session.Property(value => value.VoidedAfterCloseCashTotal)
+            .HasColumnName("voided_after_close_cash_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
+        session.Property(value => value.VoidedAfterCloseCardTotal)
+            .HasColumnName("voided_after_close_card_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
+        session.Property(value => value.VoidedAfterCloseTransferTotal)
+            .HasColumnName("voided_after_close_transfer_total")
+            .HasPrecision(14, 2)
+            .HasDefaultValue(0m);
         session.Property(value => value.Version).HasColumnName("version").IsConcurrencyToken();
         session.Property(value => value.CreatedAt).HasColumnName("created_at");
         session.Property(value => value.UpdatedAt).HasColumnName("updated_at");

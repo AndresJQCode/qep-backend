@@ -34,7 +34,8 @@ public sealed class TransitionPurchaseOrderEmailTests
         _unitOfWork,
         _audit,
         new RecordingPurchaseOrderEvents(),
-        new PurchaseOrderComposer(_context, _suppliers, _members, new FakeReceivingModeReader()),
+        new PurchaseOrderComposer(
+            _context, _suppliers, _members, new FakeReceivingModeReader(), new FakeCatalogLookup(), new FakeWholesaleCatalog()),
         _intake,
         new PurchaseOrderEmailDelivery(_email, _documents, _unitOfWork, _audit),
         new FakeReceivingModeReader(),

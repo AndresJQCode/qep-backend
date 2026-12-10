@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -32,6 +33,9 @@ public static class PurchasesInfrastructureExtensions
         services.AddScoped<IPurchasesSettingsRepository, PurchasesSettingsRepository>();
         services.AddScoped<IPurchasesUnitOfWork, PurchasesUnitOfWork>();
         services.AddScoped<IPurchasesAuditPublisher, PurchasesAuditPublisher>();
+        // Spec 2026-12-09: eliminar una empresa (y soltar las órdenes de otras que dependían de ella como mayorista).
+        services.AddScoped<PurchaseOrderSupplierRelease>();
+        services.AddScoped<ITenantDataPurger, PurchasesTenantDataPurger>();
         services.AddScoped<IPurchaseOrderEventPublisher, PurchaseOrderEventPublisher>();
 
         // Mayorista fase 3: el consumidor de los eventos del pedido mayorista (aprobado, anulado), con reclamo e inbox propio.

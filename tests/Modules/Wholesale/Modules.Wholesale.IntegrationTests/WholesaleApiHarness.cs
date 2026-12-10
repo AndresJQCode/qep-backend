@@ -288,7 +288,8 @@ internal static class WholesaleApiHarness
         CreateClient(factory, tenant.SubjectId, tenant.TenantId, WholesalePermissions.DistributorRead);
 
     /// <summary>Una empresa facturadora con NIT en Medellín (o la primera ciudad sembrada si no está).</summary>
-    public static async Task<Guid> CreateCompanyAsync(HttpClient client, Guid tenantId, string name, string taxId = "900111222")
+    public static async Task<Guid> CreateCompanyAsync(
+        HttpClient client, Guid tenantId, string name, string taxId = "900111222", string? email = "ventas@mayorista.co")
     {
         var response = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/companies",
@@ -300,7 +301,7 @@ internal static class WholesaleApiHarness
                 country = "CO",
                 documentType = "NIT",
                 phone = "3001234567",
-                email = "ventas@mayorista.co",
+                email,
                 address = "Calle 10 # 40-20",
                 cityId = await MedellinAsync(client),
             },

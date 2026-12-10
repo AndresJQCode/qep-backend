@@ -173,6 +173,9 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
                 order => order.TenantId == tenantId && order.Id == orderId,
                 cancellationToken);
 
+    public async Task<IReadOnlyList<Order>> ListByWholesaleBuyerAsync(Guid buyerTenantId, CancellationToken cancellationToken) =>
+        await dbContext.Orders.Where(order => order.BuyerTenantId == buyerTenantId).ToListAsync(cancellationToken);
+
     public Task<Order?> FindByExternalKeyAsync(
         Guid tenantId, OrderSource source, string externalKey, CancellationToken cancellationToken) =>
         WithAggregate(dbContext.Orders)

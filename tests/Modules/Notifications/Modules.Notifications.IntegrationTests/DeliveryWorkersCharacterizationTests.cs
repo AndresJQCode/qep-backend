@@ -1,5 +1,7 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Notifications.Application;
+using Modules.Notifications.Infrastructure.Messaging;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
 namespace Modules.Notifications.IntegrationTests;
@@ -117,6 +119,43 @@ public sealed class DeliveryWorkersCharacterizationTests
             new NotificationRow("Failed", string.Empty, "recipient_email_unavailable"),
             await WaitForNotificationAsync(database.GetConnectionString(), unknownUserId, CustomerExportEmailTemplate.TemplateRef));
         Assert.Empty(channel.Sent);
+    }
+
+    // Spec 2026-12-09 §2.6 (Q8): un evento de una empresa con la eliminación pedida que seguía en el outbox se consume (inbox
+    // marcado) sin correo y sin fila en notifications.notifications. La guarda es de la base, así que vale para cada worker con
+    // empresa, también con el tenantId anidado de Tenancy. Los workers se drenan a mano (sin hospedar) para que la aserción de
+    // «no se mandó» no dependa de esperar un tick.
+    [Theory]
+    [MemberData(nameof(Events))]
+    public async Task AnEventOfATenantBeingDeletedSendsNoEmailAndRecordsNothing(string eventName, string templateRef)
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(), channel, configureServices: InAppTestSupport.RemoveTenantDeletionWorker);
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        var message = await InsertOutboxAsync(
+            database.GetConnectionString(), eventName, PayloadFor(eventName, tenantId, ownerUserId));
+        await InAppTestSupport.RequestTenantDeletionAsync(factory, tenantId);
+
+        var workers = factory.Services.GetServices<OutboxDeliveryWorker>().ToList();
+        foreach (var worker in workers)
+        {
+            await worker.DrainAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Empty(await NotificationsForAsync(database.GetConnectionString(), ownerUserId, templateRef));
+        Assert.DoesNotContain(channel.Sent, sent => sent.ToAddress == email);
+        var processed = new List<InboxRow>();
+        foreach (var worker in workers)
+        {
+            if (await FindInboxAsync(database.GetConnectionString(), worker.ConsumerName, message) is { ProcessedAt: not null } row)
+            {
+                processed.Add(row);
+            }
+        }
+
+        Assert.Single(processed);
     }
 
     // Los payloads tal como los escriben los productores: Tenancy anida el tenantId en "value".

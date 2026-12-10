@@ -1,7 +1,9 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Purchases.Application;
+using Modules.Purchases.Domain;
 using Npgsql;
 
 namespace Modules.Purchases.Infrastructure.Persistence;
@@ -12,7 +14,7 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveHoldingSupplierReferencesAsync(cancellationToken);
         }
         // Traducido acá y no en Application, que no referencia EF Core.
         catch (DbUpdateConcurrencyException exception)
@@ -37,6 +39,19 @@ internal sealed class PurchasesUnitOfWork(PurchasesDbContext dbContext) : IPurch
                 "concurrency.conflict", "The purchases settings were created by another request.", exception);
         }
     }
+
+    // Spec 2026-12-08: el lado del escritor de SupplierReferenceLock. Una orden nueva, o que cambia de proveedor, toma el
+    // compartido de ese proveedor y comprueba que siga (ReferenceLock.SaveHoldingAsync): si el borrado ganó la carrera, aquí no
+    // se guarda nada. Los demás guardados no cambian el proveedor y no lo toman.
+    private static readonly ReferenceSource OrderSupplier =
+        new(typeof(PurchaseOrder), nameof(PurchaseOrder.SupplierId), PurchasesConflicts.SupplierNotFoundCode);
+
+    private Task<int> SaveHoldingSupplierReferencesAsync(CancellationToken cancellationToken) =>
+        SupplierReferenceLock.Protocol.SaveHoldingAsync(
+            dbContext,
+            ReferenceLock.Collect(dbContext.ChangeTracker, OrderSupplier),
+            reference => PurchasesConflicts.SupplierNotFound(reference.Id),
+            cancellationToken);
 
     // Copia de SupportUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo, también el número emitido.
     public async Task<IPurchasesTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>

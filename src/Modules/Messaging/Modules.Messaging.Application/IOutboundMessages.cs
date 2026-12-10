@@ -35,9 +35,12 @@ public sealed record OutboundDraft(
 /// <c>Kind</c> y <c>MediaMimeType</c> (spec 2026-10-11 §6.5): la idempotencia devuelve la burbuja de audio con su
 /// <c>media.url</c>. <c>DetailsJson</c> (spec 2026-10-11 §5.2): la plantilla de un mensaje <c>Template</c>, para devolver lo guardado.
 /// <c>MediaFileName</c> y <c>Caption</c> (messaging-media-reply R5): repetir un clientId devuelve la burbuja con su nombre y su pie.
+/// <c>MediaSizeBytes</c> (spec 2026-12-06): el <c>message_media.size_bytes</c> guardado, para que la respuesta repetida traiga el mismo
+/// <c>media.sizeBytes</c> que la primera; <c>null</c> si el mensaje no tiene medio o la columna está vacía. Es obligatorio (sin valor por
+/// defecto) para que el compilador marque cada sitio que arma la fila.
 /// <c>RetryDisabled</c> (spec 2026-11-09 D8b): un <c>Failed</c> que el asesor descartó desde «Programados»; su clientId ya no se reenvía.</summary>
 public sealed record ExistingOutbound(
-    Guid Id, MessageStatus Status, DateTimeOffset OccurredAt, Guid? SentByMemberId, string Text, Guid? ReplyToMessageId = null,
+    Guid Id, MessageStatus Status, DateTimeOffset OccurredAt, Guid? SentByMemberId, string Text, long? MediaSizeBytes, Guid? ReplyToMessageId = null,
     MessageKind Kind = MessageKind.Text, string? MediaMimeType = null, string? DetailsJson = null, string? MediaFileName = null, string? Caption = null, Guid? SentByChatbotId = null,
     int? FailureCode = null, Guid? SentByApiKeyId = null, string? SentByApiKeyName = null, bool RetryDisabled = false, Guid? SentByAgentId = null);
 

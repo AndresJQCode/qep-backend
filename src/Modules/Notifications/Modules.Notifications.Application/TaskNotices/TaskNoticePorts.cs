@@ -57,4 +57,9 @@ public interface ITaskNoticeWhatsApp
 public interface ITaskNoticePresence
 {
     Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-07 §2.6: does the member have a connection that is not hidden? The push gate asks this one, so a tab forgotten in the
+    /// background does not stop the push to the phone. Same rule for failures as <see cref="IsConnectedAsync"/>: it throws, and the caller
+    /// treats it as «not active».</summary>
+    Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 }

@@ -311,6 +311,15 @@ public static class MessagingErrorCodes
     /// <summary>Spec 2026-10-21 §5: el horario predeterminado no se borra.</summary>
     public const string BusinessHoursIsDefault = "messaging.business_hours.is_default";
 
+    /// <summary>Spec 2026-12-06 §2: el equipo no existe en el tenant (404).</summary>
+    public const string TeamNotFound = "messaging.team.not_found";
+
+    /// <summary>Spec 2026-12-06 §2: el nombre del equipo va de 1 a 60 caracteres.</summary>
+    public const string TeamNameInvalid = "messaging.team.name_invalid";
+
+    /// <summary>Spec 2026-12-06 §2: ya hay un equipo con ese nombre en el tenant (409).</summary>
+    public const string TeamNameTaken = "messaging.team.name_taken";
+
     /// <summary>Spec 2026-10-26 §3.3: bloquear sólo existe en WhatsApp con número (no Instagram ni conversaciones sin <c>wa_id</c>).</summary>
     public const string BlockUnsupportedChannel = "messaging.contact.block_unsupported_channel";
 

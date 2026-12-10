@@ -233,6 +233,32 @@ public sealed class MessagingCustomerDirectoryAudienceTests
         Assert.Equal([new CustomerRefDto(first.Id, "Laura", true), new CustomerRefDto(second.Id, "Pedro", false)], refs);
     }
 
+    // Spec 2026-12-06: null significa «sin documento», así que los otros clientes del número también lo traen.
+    [Fact]
+    public async Task ListByPhoneCarriesTheIdentification()
+    {
+        var withDocument = new CustomerPhoneMatch(Guid.NewGuid(), "Laura", true, "CC", "1.020.334.118");
+        var withoutDocument = new CustomerPhoneMatch(Guid.NewGuid(), "Pedro", false);
+        var phones = new FakePhones { ByPhone = [withDocument, withoutDocument] };
+
+        var refs = await AdapterOver(new FakeWhatsApp(), phones: phones).ListByPhoneAsync(Tenant, "573001112233", 11, TestContext.Current.CancellationToken);
+
+        Assert.Equal(("CC", "1.020.334.118"), (refs[0].IdentificationType, refs[0].IdentificationNumber));
+        Assert.Equal((null, null), (refs[1].IdentificationType, refs[1].IdentificationNumber));
+    }
+
+    [Fact]
+    public async Task SharedPhonesCarryTheIdentificationOfTheActiveCustomer()
+    {
+        var laura = new CustomerPhoneMatch(Guid.NewGuid(), "Laura Gómez", true, "CE", "A1234567");
+        var phones = new FakePhones { Active = { ["+573001234567"] = laura } };
+
+        var resolved = await AdapterOver(new FakeWhatsApp(), phones: phones)
+            .ResolveSharedPhonesAsync(Tenant, ["573001234567"], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new CustomerRefDto(laura.Id, "Laura Gómez", true, null, "CE", "A1234567"), resolved["573001234567"].Customer);
+    }
+
     [Fact]
     public async Task ResolveSharedPhonesAsksCustomersOnceWithThePlusAndSplitsEveryNumber()
     {

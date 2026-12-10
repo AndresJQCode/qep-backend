@@ -52,6 +52,21 @@ public sealed class ConversationPushTests
     }
 
     // D-2 and P-2: without an assignee, every active member of the tenant who can read conversations (the owner's admin role included).
+    // Spec 2026-12-09 §2.6 (Q8): el entrante de una empresa con la eliminación pedida no deja filas de push (el consumidor es sólo de push:
+    // su gancho corre sin entradas).
+    [Fact]
+    public async Task AnInboundOfATenantBeingDeletedPushesNothing()
+    {
+        await using var rig = await Rig.StartAsync();
+        await rig.NewMemberAsync();
+        await RequestTenantDeletionAsync(rig.Factory, rig.TenantId);
+
+        var message = await rig.InboundAsync(Guid.CreateVersion7(), assignedMemberId: null);
+
+        Assert.Empty(await rig.ConversationDeliveriesAsync());
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, message))!.ProcessedAt);
+    }
+
     [Fact]
     public async Task AnUnassignedConversationPushesEveryReaderOfTheTenant()
     {
@@ -184,6 +199,25 @@ public sealed class ConversationPushTests
         Assert.Single(rig.Sender.Sent);
         var done = Assert.Single(await rig.DeliveriesAsync());
         Assert.Equal(("Sent", 1), (done.Status, done.Attempts));
+    }
+
+    // Spec 2026-12-07 A16: a tab forgotten in the background keeps the member «connected» but not «active», and must not stop the push.
+    [Fact]
+    public async Task AConnectedButInactiveMemberGetsThePush()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        rig.Presence.Active = false;
+        var (member, _) = await rig.NewMemberAsync();
+        await rig.AddDeviceAsync(member, "token-a");
+        var now = DateTimeOffset.UtcNow;
+        await rig.InsertDeliveryAsync(member, Guid.CreateVersion7(), now);
+
+        await rig.RunAsync(now);
+
+        Assert.Single(rig.Sender.Sent);
+        var done = Assert.Single(await rig.DeliveriesAsync());
+        Assert.Equal(("Sent", null), (done.Status, done.SkipReason));
     }
 
     [Fact]
@@ -393,6 +427,7 @@ public sealed class ConversationPushTests
                     services.AddSingleton<IPushSender>(sender);
                     services.RemoveAll<ITaskNoticePresence>();
                     services.AddSingleton<ITaskNoticePresence>(presence);
+                    RemoveTenantDeletionWorker(services);
                     if (namesThrow)
                     {
                         services.RemoveAll<IInAppNotificationNames>();
@@ -588,6 +623,12 @@ public sealed class ConversationPushTests
         public bool Connected { get; set; }
 
         public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) => Task.FromResult(Connected);
+
+        // Spec 2026-12-07 §2.6: «active» defaults to «connected», so the tests that never say otherwise keep their meaning.
+        public bool? Active { get; set; }
+
+        public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Task.FromResult(Active ?? Connected);
     }
 
     private sealed class ThrowingNames : IInAppNotificationNames

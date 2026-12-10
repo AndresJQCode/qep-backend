@@ -357,6 +357,45 @@ public sealed class MembershipTests
     }
 
     [Fact]
+    public void CreateActiveStoresTheOwnerNameTrimmed()
+    {
+        Assert.Equal("Ana Pérez", CreateOwnerNamed("  Ana Pérez ").DisplayName);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void CreateActiveWithoutNameOrBlankLeavesItUnnamed(string? displayName)
+    {
+        Assert.Null(CreateOwnerNamed(displayName).DisplayName);
+    }
+
+    [Fact]
+    public void CreateActiveRejectsANameLongerThan150()
+    {
+        var error = Assert.Throws<TenantDomainException>(() => CreateOwnerNamed(new string('a', 151)));
+
+        Assert.Equal("tenancy.membership.display_name_invalid", error.Code);
+        Assert.Equal(new string('a', 150), CreateOwnerNamed(new string('a', 150)).DisplayName);
+    }
+
+    [Fact]
+    public void EnsureValidOwnerDisplayNameReturnsTheTrimmedNameOrNull()
+    {
+        Assert.Equal("Ana", Membership.EnsureValidOwnerDisplayName(" Ana "));
+        Assert.Null(Membership.EnsureValidOwnerDisplayName("  "));
+        var error = Assert.Throws<TenantDomainException>(
+            () => Membership.EnsureValidOwnerDisplayName(new string('a', 151)));
+        Assert.Equal("tenancy.membership.display_name_invalid", error.Code);
+    }
+
+    private static Membership CreateOwnerNamed(string? displayName) =>
+        Membership.CreateActive(
+            MembershipId.New(), Guid.CreateVersion7(), TenantId.New(), [Membership.AdminRole],
+            Membership.RegistrationOrigin, InvitedAt, displayName);
+
+    [Fact]
     public void InviteWithEmptyUserThrows()
     {
         var exception = Assert.Throws<TenantDomainException>(() =>

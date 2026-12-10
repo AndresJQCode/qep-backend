@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain.Catalog;
 using BuildingBlocks.Domain.Pricing;
+using BuildingBlocks.Domain.Taxes;
 
 namespace Modules.Quotations.Domain;
 
@@ -28,6 +29,7 @@ public sealed class OrderItem
         bool chargesVat,
         int position,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         ProductKind kind,
         SalesUnit salesUnit,
@@ -46,7 +48,7 @@ public sealed class OrderItem
         IsGift = isGift;
         Apply(
             quantity, unitPrice, isGift ? GiftDiscountPercentage : discountPercentage, productTaxPercentage, chargesVat,
-            currency, rounding, occurredAt);
+            currency, billingCountry, rounding, occurredAt);
     }
 
     /// <summary>El descuento fijo de una línea de regalo (spec 2026-11-21): el precio real se conserva y el cliente no paga.</summary>
@@ -96,7 +98,8 @@ public sealed class OrderItem
 
     public decimal Subtotal { get; private set; }
 
-    /// <summary>La tasa efectiva (spec 2026-11-17, R1): 0 fuera de COP y cuando la empresa emisora no cobra IVA.</summary>
+    /// <summary>La tasa efectiva (spec 2026-11-17, R1): 0 cuando la moneda no es la del país de la empresa facturadora
+    /// (spec 2026-12-07) y cuando la empresa emisora no cobra IVA.</summary>
     public int TaxPercentage { get; private set; }
 
     /// <summary>La tasa del producto al tomar la foto (R1), igual que <see cref="QuotationItem.ProductTaxPercentage"/>.
@@ -163,6 +166,7 @@ public sealed class OrderItem
         bool chargesVat,
         int position,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         ProductKind kind,
         SalesUnit salesUnit,
@@ -170,7 +174,7 @@ public sealed class OrderItem
         bool isGift = false) =>
         new(
             id, orderId, variantId, productId, quantity, unitPrice, discountPercentage, productTaxPercentage, chargesVat,
-            position, currency, rounding, kind, salesUnit, occurredAt, isGift);
+            position, currency, billingCountry, rounding, kind, salesUnit, occurredAt, isGift);
 
     /// <summary>Renumera la línea tras reemplazar las de una edición externa, para que dos no compartan posición.</summary>
     internal void MoveTo(int position) => Position = position;
@@ -183,9 +187,12 @@ public sealed class OrderItem
         decimal unitPrice,
         bool chargesVat,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt) =>
-        Apply(Quantity, unitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, rounding, occurredAt);
+        Apply(
+            Quantity, unitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
 
     internal void CaptureProduct(QuotationProductSnapshot product)
     {
@@ -204,12 +211,13 @@ public sealed class OrderItem
         int productTaxPercentage,
         bool chargesVat,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt) =>
         // Un regalo conserva su 100 %: sólo la cantidad se edita.
         Apply(
             quantity, UnitPrice, IsGift ? GiftDiscountPercentage : discountPercentage, productTaxPercentage, chargesVat,
-            currency, rounding, occurredAt);
+            currency, billingCountry, rounding, occurredAt);
 
     /// <summary>Spec 2026-11-14 §4: la línea que una edición de la plataforma conserva, con el precio y el descuento que la
     /// plataforma cobró ahora (sin repreciar contra el catálogo). Conserva su id y su costo congelado.</summary>
@@ -221,20 +229,26 @@ public sealed class OrderItem
         bool chargesVat,
         int position,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt)
     {
         DiscountOrigin = QuotationDiscountOrigin.Own;
         Position = position;
-        Apply(quantity, unitPrice, discountPercentage, productTaxPercentage, chargesVat, currency, rounding, occurredAt);
+        Apply(
+            quantity, unitPrice, discountPercentage, productTaxPercentage, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
     }
 
     /// <summary>Rehace la línea con el IVA de la empresa emisora (spec 2026-11-17, R2) desde la tasa del producto.</summary>
-    internal void ApplyChargesVat(bool chargesVat, string currency, PriceRounding rounding, DateTimeOffset occurredAt) =>
-        Apply(Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, rounding, occurredAt);
+    internal void ApplyChargesVat(
+        bool chargesVat, string currency, string? billingCountry, PriceRounding rounding, DateTimeOffset occurredAt) =>
+        Apply(
+            Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
 
-    /// <summary>La misma línea, comparada como se guarda: precio redondeado con la regla del documento y sin IVA fuera de
-    /// COP. Así una edición que llega igual a lo que el pedido ya tiene no cuenta como cambio.</summary>
+    /// <summary>La misma línea, comparada como se guarda: precio redondeado con la regla del documento y con la tasa
+    /// efectiva. Así una edición que llega igual a lo que el pedido ya tiene no cuenta como cambio.</summary>
     internal bool SameAs(OrderItem other) =>
         VariantId == other.VariantId
         && IsGift == other.IsGift
@@ -262,7 +276,7 @@ public sealed class OrderItem
     }
 
     // Misma regla que QuotationItem.Apply: la tasa efectiva es la del producto sólo si la empresa cobra IVA y la moneda
-    // lo discrimina (spec 2026-11-17, R1).
+    // es la de su país (spec 2026-11-17, R1; spec 2026-12-07).
     private void Apply(
         decimal quantity,
         decimal unitPrice,
@@ -270,6 +284,7 @@ public sealed class OrderItem
         int productTaxPercentage,
         bool chargesVat,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt)
     {
@@ -280,7 +295,7 @@ public sealed class OrderItem
                 "The item tax percentage must be between 0 and 100.");
         }
 
-        var effective = chargesVat && QuotationItem.ItemizesTaxIn(currency) ? productTaxPercentage : 0;
+        var effective = chargesVat && TaxCountries.ItemizesTaxIn(currency, billingCountry) ? productTaxPercentage : 0;
         Compute(quantity, unitPrice, discountPercentage, effective, productTaxPercentage, rounding, occurredAt);
     }
 

@@ -26,6 +26,9 @@ internal sealed class FakeMembership : IMembershipDirectory
 /// <summary>Las órdenes en memoria, acotadas al tenant como el repositorio real.</summary>
 internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
 {
+    public Task<IReadOnlyList<PurchaseOrder>> ListBySupplierTenantAsync(Guid supplierTenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public List<PurchaseOrder> Orders { get; } = [];
 
     public PurchaseOrder Seed(PurchaseOrder order)
@@ -186,6 +189,22 @@ internal sealed class FakeWholesaleCatalog : IWholesaleCatalog
 
     /// <summary>Spec 2026-11-19: el flag vivo de la lista del mayorista (por defecto se muestran).</summary>
     public bool ShowPrices { get; set; } = true;
+
+    public Dictionary<Guid, PurchasesLineImage> Images { get; } = [];
+
+    /// <summary>Cada lectura de fotos, una entrada por llamada al puerto.</summary>
+    public List<(Guid BuyerTenantId, Guid WholesalerTenantId, IReadOnlyCollection<Guid> VariantIds)> ImageRequests { get; } = [];
+
+    // Como el adaptador: sin relación no lanza, no devuelve nada.
+    public Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> FindVisibleImagesAsync(
+        Guid buyerTenantId, Guid wholesalerTenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    {
+        ImageRequests.Add((buyerTenantId, wholesalerTenantId, variantIds.ToArray()));
+        IReadOnlyDictionary<Guid, PurchasesLineImage> found = Forbidden
+            ? new Dictionary<Guid, PurchasesLineImage>()
+            : variantIds.Where(Images.ContainsKey).Distinct().ToDictionary(id => id, id => Images[id]);
+        return Task.FromResult(found);
+    }
 
     private void EnsureAllowed()
     {

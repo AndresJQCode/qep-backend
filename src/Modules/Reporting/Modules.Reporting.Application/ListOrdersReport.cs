@@ -6,7 +6,8 @@ namespace Modules.Reporting.Application;
 
 /// <summary>
 /// El listado paginado del reporte de pedidos: una fila por pedido convertido, con los datos de su
-/// cotizacion de origen.
+/// cotizacion de origen. No trae pedidos cancelados ni ventas POS anuladas (spec 2026-12-08), que
+/// se ven en sus modulos.
 ///
 /// Los filtros viajan en <see cref="OrdersReportFilter"/> y no sueltos en la firma porque el
 /// resumen toma exactamente los mismos (menos la paginacion): compartir el record es lo que hace

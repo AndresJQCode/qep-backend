@@ -43,7 +43,8 @@ public sealed class ListVariantProfilesHandler(
         var pageSize = WmsPaging.NormalizePageSize(query.PageSize);
         var search = string.IsNullOrWhiteSpace(query.Search) ? null : query.Search.Trim();
 
-        var result = await catalog.SearchVariantsAsync(query.TenantId, search, activeOnly: false, page, pageSize, cancellationToken);
+        var result = await catalog.SearchVariantsAsync(
+            query.TenantId, search, activeOnly: false, onlyVariantIds: null, page, pageSize, cancellationToken);
         if (result.Items.Count == 0)
         {
             return new VariantProfilePageDto([], page, pageSize, result.TotalCount);

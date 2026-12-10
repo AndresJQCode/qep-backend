@@ -45,6 +45,23 @@ public sealed class ValkeyAclTests(ValkeyAclServer server) : IClassFixture<Valke
         await mux.GetSubscriber().PublishAsync(RedisChannel.Literal("qep:wake:probe"), "");
     }
 
+    // Spec 2026-12-07 §2.3: the commands of the active presence key (qep:rt:active:...), ZCOUNT the only new one for the repo.
+    [Fact]
+    public async Task TheActivePresencePrimitivesPassTheProductionAcl()
+    {
+        await using var mux = await ConnectionMultiplexer.ConnectAsync(
+            ValkeyConnection.BuildOptions(ValkeyTestServer.ConnectionString(server.Container, asQep: true)));
+        var db = mux.GetDatabase();
+        RedisKey key = "qep:rt:active:probe";
+
+        Assert.True(await db.SortedSetAddAsync(key, "conn-1", 100));
+        Assert.True(await db.SortedSetAddAsync(key, "conn-2", 200));
+        Assert.True(await db.KeyExpireAsync(key, TimeSpan.FromSeconds(120)));
+        Assert.Equal(1L, await db.SortedSetLengthAsync(key, 100, double.PositiveInfinity, Exclude.Start));
+        Assert.Equal(1L, await db.SortedSetRemoveRangeByScoreAsync(key, double.NegativeInfinity, 150, Exclude.Stop));
+        Assert.True(await db.SortedSetRemoveAsync(key, "conn-2"));
+    }
+
     // ValkeyACLDenied (2026-11-17) disparaba todo el tiempo: el cliente mandaba INFO y CONFIG al conectar y en cada chequeo
     // de configuración (ConfigCheckSeconds, 60 s), y -@dangerous los rechaza. El ruido tapa la señal de seguridad: con las
     // opciones del backend y la ACL de producción (con +info), conectar, usar y reconfigurar no deja nada en ACL LOG.

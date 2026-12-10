@@ -126,9 +126,10 @@ internal static class OrderItemEdits
             var pricing = QuotationProductPricingResolver.Resolve(
                 products.GetValueOrDefault(line.VariantId), tenantId, line.VariantId, line.Quantity,
                 order.Currency, isRetail);
+            // La escala se vuelve a resolver y la tasa guardada se conserva (spec 2026-12-08).
             order.UpdateItemQuantity(
                 item.Id, line.Quantity, pricing.Pricing.DiscountPercentage,
-                pricing.Pricing.TaxPercentage, updatedBy, occurredAt);
+                item.ProductTaxRate, updatedBy, occurredAt);
             edits.Add(new OrderItemEdit(
                 OrderItemEditKind.QuantityChanged, line.VariantId, pricing.Name, previousQuantity, line.Quantity));
         }

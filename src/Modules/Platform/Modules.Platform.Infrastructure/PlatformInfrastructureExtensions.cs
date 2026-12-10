@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,7 @@ public static class PlatformInfrastructureExtensions
         // Escribe fuera de la transaccion del request, con un DbContext propio que arma con los
         // DbContextOptions que registro AddDbContext. Ver IRequestFailureLog.
         services.AddScoped<IRequestFailureLog, RequestFailureLog>();
+        services.AddScoped<ITenantDataPurger, PlatformTenantDataPurger>();
 
         return services;
     }

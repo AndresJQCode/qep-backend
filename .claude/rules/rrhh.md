@@ -30,3 +30,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Si la referencia aparece después de la marca y el objeto ya no está en R2, el archivo queda `Purged` con un `Error` en el
   log** (decisión del owner): devolverlo a `Available` dejaría una fila sin objeto. Es la ventana residual del spec; ese `Error`
   («used by Hr but its object was already deleted from R2») es la única señal de un registro que nombra un PDF purgado.
+- **Eliminar la empresa no pasa por `documents-released`** (spec 2026-12-10 §2.8). `HrTenantDataPurger` borra las filas de Hr sin
+  publicar `hr.employee.documents-released.v1` ni llamar a R2, y ningún `HrDocument` pasa por `FileResource.SoftDelete`: los PDF son
+  filas de `storage.file_resources` y los borra `StorageTenantDataPurger`, en cualquier estado, primero de R2, sin preguntar a
+  `IHrDocumentReferences` (en la eliminación no queda nadie que los use). Un evento publicado desde el purgador lo consumiría Storage
+  sobre filas ya borradas. Fuera de la eliminación, la regla de arriba sigue igual.

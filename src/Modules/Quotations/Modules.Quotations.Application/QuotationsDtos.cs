@@ -156,7 +156,10 @@ public sealed record QuotationDto(
     /// el valor por defecto. Con default sólo
     /// porque va después de los opcionales: el mapeo lo escribe siempre.
     /// </summary>
-    string PaymentMode = "Prepaid");
+    string PaymentMode = "Prepaid",
+    /// <summary>Ver <see cref="QuotationResponse.ItemizesTax"/>: <see cref="Quotation.ItemizesTax"/> del documento. Con
+    /// default sólo porque va después de los opcionales: el mapeo lo escribe siempre.</summary>
+    bool ItemizesTax = false);
 
 /// <summary>Una retención que aplicó (spec impuestos por tipo §9.3): la tasa congelada, la base sobre la que se
 /// calculó y su monto. <c>Type</c> viaja como texto ("Retefuente", "ReteICA").</summary>
@@ -985,7 +988,14 @@ public sealed record QuotationResponse(
     /// el valor por defecto. Con default para no
     /// tocar las construcciones que ya existen: el compositor lo llena siempre.
     /// </summary>
-    string PaymentMode = "Prepaid");
+    string PaymentMode = "Prepaid",
+    /// <summary>
+    /// Si el documento discrimina el IVA en su moneda (<c>TaxCountries.ItemizesTaxIn</c> con el país congelado de la
+    /// empresa). BFF: la pantalla pinta línea, envío y totales igual que el backend sin conocer la tabla de países. No mira
+    /// <c>billingAccount.chargesVat</c>: lo efectivo de una línea son los dos. Con default sólo porque va después de los
+    /// opcionales: el compositor lo escribe siempre.
+    /// </summary>
+    bool ItemizesTax = false);
 
 /// <summary>Una referencia de municipio (spec ReteICA por empresa §9.1): la misma forma en tasas, empresas, clientes y
 /// documentos.</summary>

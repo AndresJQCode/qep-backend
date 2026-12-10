@@ -41,7 +41,9 @@ public sealed record SupplierRegionDto(Guid Id, string Name);
 /// <c>null</c>, nunca ausentes. <c>LinkedTenant</c> es el mayorista en QEP; el nombre es el vigente. Lo fija sólo la
 /// aceptación de una invitación, nunca el cuerpo de POST o PUT. <c>LinkedRelationshipStatus</c> (mayorista fase 3, adenda) es
 /// el estado de la relación con ese mayorista (<c>Active</c>, <c>Blocked</c>, <c>Invited</c>), o <c>null</c> sin mayorista o sin
-/// relación: con <c>Blocked</c> la pantalla no pide el catálogo y explica por qué.
+/// relación: con <c>Blocked</c> la pantalla no pide el catálogo y explica por qué. <c>CanDelete</c> (spec 2026-12-08) lo
+/// decide el backend porque la pantalla no ve las órdenes de compra; coincide con lo que haría el <c>DELETE</c>: <c>true</c>
+/// sólo sin mayorista vinculado y sin órdenes de ningún estado.
 /// </summary>
 public sealed record SupplierResponse(
     Guid Id,
@@ -66,6 +68,7 @@ public sealed record SupplierResponse(
     DateTimeOffset UpdatedAt,
     SupplierLinkedTenantDto? LinkedTenant,
     string? LinkedRelationshipStatus,
+    bool CanDelete,
     SupplierRegionDto? Region = null);
 
 /// <summary>Sólo banco y número: la grilla muestra dónde pagarle, no la moneda de cada cuenta (como en Empresas).</summary>

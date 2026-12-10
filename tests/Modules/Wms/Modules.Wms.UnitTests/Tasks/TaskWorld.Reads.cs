@@ -70,9 +70,10 @@ internal sealed partial class TaskWorld
     private sealed class FakeCatalog(TaskWorld world) : IWmsCatalogReader
     {
         public Task<WmsVariantPage> SearchVariantsAsync(
-            Guid tenantId, string? search, bool activeOnly, int page, int pageSize, CancellationToken ct)
+            Guid tenantId, string? search, bool activeOnly, IReadOnlyCollection<Guid>? onlyVariantIds, int page, int pageSize,
+            CancellationToken ct)
         {
-            world.CatalogSearches.Add((search, activeOnly, page, pageSize));
+            world.CatalogSearches.Add((search, activeOnly, onlyVariantIds, page, pageSize));
             return Task.FromResult(new WmsVariantPage([.. world.CatalogHits], world.CatalogHits.Count));
         }
 
@@ -132,6 +133,9 @@ internal sealed partial class TaskWorld
 
         public Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct) =>
             Task.FromResult(world.Eligible.Contains(memberId));
+
+        public Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct) =>
+            throw new NotSupportedException();
 
         public Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct)
         {

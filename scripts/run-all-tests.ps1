@@ -20,7 +20,8 @@
   Omite la compilación previa.
 
 .PARAMETER Engine
-  Motor de contenedores de la integración: Docker (por defecto, el activo) o Kiri (Windows y Mac).
+  Motor de contenedores de la integración. Sin este parámetro es Kiri en Windows y Docker Desktop en el Mac;
+  -Engine Docker o -Engine Kiri manda en los dos. Si el motor no responde en 20 s, el script falla.
 
 .OUTPUTS
   TestResults/report.md (resumen y fallas) y TestResults/progress.log, que se actualizan al empezar y al terminar cada
@@ -33,7 +34,7 @@ param(
     [int]$MaxThreads = 4,
     [int]$HangMinutes = 15,
     [switch]$NoBuild,
-    [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker"
+    [ValidateSet("Docker", "Kiri")][string]$Engine
 )
 
 $ErrorActionPreference = "Stop"
@@ -43,14 +44,13 @@ Import-Module (Join-Path $PSScriptRoot "TestSelection.psm1") -Force
 Import-Module (Join-Path $PSScriptRoot "SuiteProgress.psm1") -Force
 
 # Pre-requisitos: sin motor de contenedores las pruebas de integración fallan todas por conexión.
-$containers = Get-ContainerEngine -Engine $Engine
+$engineArguments = @{}
+if ($PSBoundParameters.ContainsKey("Engine")) { $engineArguments.Engine = $Engine }
+$containers = Get-ContainerEngine @engineArguments
 if ($Kind -ne "Unit") {
-    # Con Stop, el stderr redirigido de un ejecutable lanza en PowerShell 5.1 aunque salga en 0.
-    $ErrorActionPreference = "Continue"
-    docker @($containers.InfoArguments) info *> $null
-    $dockerExit = $LASTEXITCODE
-    $ErrorActionPreference = "Stop"
-    if ($dockerExit -ne 0) { throw $containers.Unavailable }
+    $check = Test-EngineResponds -Arguments (@($containers.InfoArguments) + "info")
+    if ($check.TimedOut) { throw "$($containers.Unavailable) No respondió a tiempo (20 s)." }
+    if (-not $check.Responds) { throw $containers.Unavailable }
 }
 if (Get-Process testhost -ErrorAction SilentlyContinue) {
     throw "Hay un testhost corriendo (otra sesión). Espera a que termine; no lo detengas."

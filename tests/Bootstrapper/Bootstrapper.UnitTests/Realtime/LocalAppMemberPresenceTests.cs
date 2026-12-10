@@ -18,7 +18,7 @@ public sealed class LocalAppMemberPresenceTests
         var tenant = Guid.NewGuid();
         var member = Guid.NewGuid();
         connections.Register("tab-1", tenant, member);
-        presence.Connected(tenant, member);
+        presence.Connected(tenant, member, "tab-1");
 
         Assert.True(await presence.IsConnectedAsync(tenant, member, Ct));
     }
@@ -33,7 +33,7 @@ public sealed class LocalAppMemberPresenceTests
         connections.Register("tab-1", tenant, member);
 
         connections.Remove("tab-1");
-        presence.Disconnected(tenant, member);
+        presence.Disconnected(tenant, member, "tab-1");
 
         Assert.False(await presence.IsConnectedAsync(tenant, member, Ct));
     }
@@ -49,7 +49,7 @@ public sealed class LocalAppMemberPresenceTests
         connections.Register("tab-2", tenant, member);
 
         connections.Remove("tab-1");
-        presence.Disconnected(tenant, member);
+        presence.Disconnected(tenant, member, "tab-1");
 
         Assert.True(await presence.IsConnectedAsync(tenant, member, Ct));
     }
@@ -63,5 +63,63 @@ public sealed class LocalAppMemberPresenceTests
         connections.Register("tab-1", Guid.NewGuid(), member);
 
         Assert.False(await presence.IsConnectedAsync(Guid.NewGuid(), member, Ct));
+    }
+
+    // Spec 2026-12-07 §2.1: a connection is born active, so Android and an old web (which never report) count as today.
+    [Fact]
+    public async Task AConnectionThatNeverReportsIsActive()
+    {
+        var connections = new AppHubConnections();
+        var presence = new LocalAppMemberPresence(connections);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        connections.Register("tab-1", tenant, member);
+
+        Assert.True(await presence.IsActiveAsync(tenant, member, Ct));
+    }
+
+    // WMS and the escalation keep asking IsConnectedAsync: a hidden tab is still QEP open (spec §1.3).
+    [Fact]
+    public async Task AHiddenConnectionIsConnectedButNotActive()
+    {
+        var connections = new AppHubConnections();
+        var presence = new LocalAppMemberPresence(connections);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        connections.Register("tab-1", tenant, member);
+
+        Assert.True(connections.TrySetHidden("tab-1", hidden: true));
+
+        Assert.True(await presence.IsConnectedAsync(tenant, member, Ct));
+        Assert.False(await presence.IsActiveAsync(tenant, member, Ct));
+    }
+
+    [Fact]
+    public async Task AnotherVisibleTabKeepsTheMemberActive()
+    {
+        var connections = new AppHubConnections();
+        var presence = new LocalAppMemberPresence(connections);
+        var tenant = Guid.NewGuid();
+        var member = Guid.NewGuid();
+        connections.Register("tab-1", tenant, member);
+        connections.Register("tab-2", tenant, member);
+
+        connections.TrySetHidden("tab-1", hidden: true);
+
+        Assert.True(await presence.IsActiveAsync(tenant, member, Ct));
+        connections.TrySetHidden("tab-2", hidden: true);
+        Assert.False(await presence.IsActiveAsync(tenant, member, Ct));
+    }
+
+    [Fact]
+    public void SettingTheSameStateOrAnUnknownConnectionChangesNothing()
+    {
+        var connections = new AppHubConnections();
+        connections.Register("tab-1", Guid.NewGuid(), Guid.NewGuid());
+
+        Assert.False(connections.TrySetHidden("tab-1", hidden: false));
+        Assert.False(connections.TrySetHidden("nope", hidden: true));
+        Assert.True(connections.TrySetHidden("tab-1", hidden: true));
+        Assert.False(connections.TrySetHidden("tab-1", hidden: true));
     }
 }

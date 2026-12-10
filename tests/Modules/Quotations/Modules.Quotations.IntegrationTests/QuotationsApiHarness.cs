@@ -841,6 +841,22 @@ internal static class QuotationsApiHarness
             TestContext.Current.CancellationToken);
     }
 
+    /// <summary>Le asigna otra tasa a un producto que ya está en documentos, por SQL como lo haría su pantalla.</summary>
+    public static async Task AssignProductTaxRateAsync(QepApiFactory factory, Guid productId, Guid taxRateId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE catalog.products
+            SET tax_rate_id = {taxRateId},
+                version = version + 1,
+                updated_at = now()
+            WHERE id = {productId}
+            """,
+            TestContext.Current.CancellationToken);
+    }
+
     /// <summary>El valor de la unidad tributaria de un año (spec impuestos por tipo §7.3), por SQL: cargarlo por la API
     /// es de la consola del operador.</summary>
     public static async Task InsertTaxUnitValueAsync(QepApiFactory factory, string country, int year, decimal value)
@@ -1460,8 +1476,31 @@ internal static class QuotationsApiHarness
     /// <summary>Devuelve una cabecera de PDF valida y nada mas: lo que estas pruebas
     /// verifican es el flujo, no el documento. El contenido del PDF lo cubre
     /// `QCodePdfRendererTests` contra el contrato del servicio.</summary>
-    private sealed class StubPdfStorage : IQuotationPdfStorage
+    internal sealed class StubPdfStorage : IQuotationPdfStorage
     {
+        /// <summary>Las claves que se le pidió borrar (spec 2026-12-09 §2.7), en orden.</summary>
+        public ConcurrentQueue<string> DeletedKeys { get; } = new();
+
+        /// <summary>Con <c>true</c>, borrar falla como una caída de R2: lo usa la prueba del reintento.</summary>
+        public bool FailDeletes { get; set; }
+
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
+        {
+            if (FailDeletes)
+            {
+                throw new InvalidOperationException("Simulated R2 failure deleting a quotation PDF.");
+            }
+
+            DeletedKeys.Enqueue(storageKey);
+            return Task.CompletedTask;
+        }
+
+        public void Reset()
+        {
+            DeletedKeys.Clear();
+            FailDeletes = false;
+        }
+
         public Task<string> PublishInvoiceAsync(ReadOnlyMemory<byte> content, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<string> SaveAsync(
@@ -1538,6 +1577,9 @@ internal static class QuotationsApiHarness
         /// <summary>The stub that replaces the PDF service; exposes the last document rendered.</summary>
         public StubPdfRenderer PdfRenderer { get; } = new();
 
+        /// <summary>El almacén de PDF de cotización, sin R2: anota los borrados de la eliminación de una empresa.</summary>
+        internal StubPdfStorage PdfStorage { get; } = new();
+
         /// <summary>Spec 2026-10-13 §7: el interceptor de <see cref="OutboxSaveFailureInterceptor"/>, uno por host. La prueba lo
         /// arma justo antes de la llamada que quiere hacer fallar y lo desarma después.</summary>
         public OutboxSaveFailureInterceptor SaveFailure { get; } = new();
@@ -1564,6 +1606,7 @@ internal static class QuotationsApiHarness
         {
             ObjectStorage.Clear();
             PdfRenderer.Reset();
+            PdfStorage.Reset();
             SaveFailure.FailWhenSaving = null;
             PublicObjectStorage.Reset();
             WhatsAppChannels.Reset();
@@ -1651,7 +1694,7 @@ internal static class QuotationsApiHarness
                 // configurado -- que es el caso aca, y a proposito: un envio que no puede
                 // publicar el PDF no debe darse por bueno. Estas pruebas no ejercitan R2.
                 services.RemoveAll<IQuotationPdfStorage>();
-                services.AddSingleton<IQuotationPdfStorage, StubPdfStorage>();
+                services.AddSingleton<IQuotationPdfStorage>(PdfStorage);
 
                 // Spec 2026-10-13 §7: se suma a la configuración que dejó AddQuotationsInfrastructure (EF Core 9+ compone las
                 // dos), así que llega al DbContext del request y también al de IQuotationSendFailureLog. Desarmado no hace nada.

@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain.Catalog;
 using BuildingBlocks.Domain.Pricing;
+using BuildingBlocks.Domain.Taxes;
 
 namespace Modules.Quotations.Domain;
 
@@ -167,6 +168,13 @@ public sealed class Order
     /// <see cref="OrderSource.Wholesale"/>.</summary>
     public Guid? PurchaseOrderId { get; private set; }
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: si el pedido todavía tiene a quién avisar en el tenant del distribuidor (<see cref="BuyerTenantId"/> y
+    /// <see cref="PurchaseOrderId"/>). Un pedido mayorista que perdió el vínculo porque el distribuidor se eliminó se aprueba y se anula
+    /// sin evento de vuelta: no hay orden que confirmar ni comprador al que avisar.
+    /// </summary>
+    public bool HasWholesaleBuyer => BuyerTenantId is not null && PurchaseOrderId is not null;
+
     /// <summary>D-1: «Por aprobar» es una marca, no un estado. Cuándo y quién aprobó el pedido mayorista; desde ahí deja
     /// de ser editable (D-3) y la orden del distribuidor queda confirmada con estas líneas.</summary>
     public DateTimeOffset? WholesaleApprovedAt { get; private set; }
@@ -253,34 +261,49 @@ public sealed class Order
     public bool ChargesVat => BillingAccount?.ChargesVat ?? true;
 
     /// <summary>
-    /// Si aplicar esa cuenta (<see cref="ApplyBillingContext"/>) vuelve a gravar el envío (spec 2026-11-17, R2): hoy sin
-    /// IVA, con IVA después, con un envío cobrado con valor en COP. Una cuenta null conserva la que hay, y la misma empresa
-    /// conserva su IVA congelado, así que ninguna de las dos cambia nada. Si dice que sí, el handler lee la tasa del envío del tenant (puede faltar:
-    /// <c>order.order.freight_tax_rate_missing</c>) y la pasa.
+    /// Si la moneda del documento discrimina el IVA según el país congelado de la empresa (spec 2026-12-07). No mira
+    /// <see cref="ChargesVat"/>: una línea lleva IVA sólo cuando se cumplen los dos.
+    /// </summary>
+    public bool ItemizesTax => TaxCountries.ItemizesTaxIn(Currency, BillingAccount?.Country);
+
+    /// <summary>
+    /// Si aplicar esa cuenta (<see cref="ApplyBillingContext"/>) vuelve a gravar el envío (spec 2026-11-17, R2; spec
+    /// 2026-12-07): hoy sin IVA discriminado, con él después, con un envío cobrado con valor. Una cuenta null conserva la
+    /// que hay, y la misma empresa conserva su IVA congelado. Si dice que sí, el handler lee la tasa del envío del tenant
+    /// (puede faltar: <c>order.order.freight_tax_rate_missing</c>) y la pasa.
     /// </summary>
     public bool NeedsFreightTaxRateFor(QuotationBillingAccount? billingAccount) =>
         billingAccount is not null
-        && billingAccount.CompanyId != BillingAccount?.CompanyId
-        && !ChargesVat
-        && billingAccount.ChargesVat
+        && !ItemizesVat
+        && ItemizesVatWith(FrozenVat(billingAccount))
         && FreightChargeMode == Domain.FreightChargeMode.Charged
-        && FreightAmount > 0
-        && QuotationItem.ItemizesTaxIn(Currency);
+        && FreightAmount > 0;
+
+    // La regla de una línea (spec 2026-12-07): la empresa cobra IVA y la moneda del documento es la de su país.
+    private bool ItemizesVat => ItemizesVatWith(BillingAccount);
+
+    private bool ItemizesVatWith(QuotationBillingAccount? account) =>
+        (account?.ChargesVat ?? true) && TaxCountries.ItemizesTaxIn(Currency, account?.Country);
+
+    // El IVA es la foto de la empresa al elegirla (spec 2026-11-17 §5.2): reenviar la misma empresa no lo relee, aunque la
+    // empresa lo haya cambiado después. Sólo otra empresa trae el suyo.
+    private QuotationBillingAccount FrozenVat(QuotationBillingAccount account) =>
+        BillingAccount is { } current && current.CompanyId == account.CompanyId
+            ? account with { ChargesVat = current.ChargesVat }
+            : account;
 
     private void ApplyChargesVat(int? freightTaxPercentageWithVat, DateTimeOffset occurredAt)
     {
         foreach (var item in _items)
         {
-            item.ApplyChargesVat(ChargesVat, Currency, PriceRounding, occurredAt);
+            item.ApplyChargesVat(ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
         }
 
-        if (!ChargesVat)
+        if (!ItemizesVat)
         {
             FreightTaxPercentage = 0;
         }
-        else if (FreightChargeMode == Domain.FreightChargeMode.Charged
-            && FreightAmount > 0
-            && QuotationItem.ItemizesTaxIn(Currency))
+        else if (FreightChargeMode == Domain.FreightChargeMode.Charged && FreightAmount > 0)
         {
             FreightTaxPercentage = freightTaxPercentageWithVat
                 ?? throw new InvalidOperationException(
@@ -348,7 +371,7 @@ public sealed class Order
     /// <summary>Subtotal del envío, sin IVA. Cero salvo que el envío se cobre en el documento.</summary>
     public decimal FreightSubtotal { get; private set; }
 
-    /// <summary>IVA del envío. Cero con excedente de IVA o fuera de COP.</summary>
+    /// <summary>IVA del envío. Cero con excedente de IVA o si el documento no discrimina IVA (spec 2026-12-07).</summary>
     public decimal FreightTaxAmount { get; private set; }
 
     /// <summary>Lo facturado por los productos, sin el envío.</summary>
@@ -579,8 +602,8 @@ public sealed class Order
             // unidad, también: son los de la línea de la cotización, no los que el producto tenga hoy (spec 2026-11-18 §3.4).
             var copy = OrderItem.Create(
                 OrderItemId.New(), order.Id, item.VariantId, item.ProductId, item.Quantity, item.UnitPrice, item.DiscountPercentage,
-                item.ProductTaxRate, order.ChargesVat, order._items.Count + 1, order.Currency, order.PriceRounding,
-                item.Kind, item.SalesUnit, occurredAt);
+                item.ProductTaxRate, order.ChargesVat, order._items.Count + 1, order.Currency, order.BillingAccount?.Country,
+                order.PriceRounding, item.Kind, item.SalesUnit, occurredAt);
             copy.ApplyDiscount(item.DiscountPercentage, item.DiscountOrigin, order.Currency, order.PriceRounding, occurredAt);
             if (item.ProductCode is not null)
             {
@@ -844,7 +867,8 @@ public sealed class Order
         var order = new Order(
             id, tenantId, orderNumber, source, null, externalReference, header, parties, billingAccount,
             paymentStatus, notes, createdBy, occurredAt, orderDate, allowNoClient);
-        order.AssignShipping(shipping.Validated(order.IsStorePickup, order.Currency, "order.order"));
+        order.AssignShipping(
+            shipping.Validated(order.IsStorePickup, order.Currency, order.BillingAccount?.Country, "order.order"));
         // El medio de pago entra aparte del envío (spec 2026-12-05), con las mismas reglas que SetPaymentMode.
         if (paymentMode == PaymentMode.CashOnDelivery && order.IsStorePickup)
         {
@@ -1146,16 +1170,11 @@ public sealed class Order
         EnsureEditable("The billing account and the operation city can only change while the order is editable.");
         var previousCompanyId = BillingAccount?.CompanyId;
         var chargedVat = ChargesVat;
+        var itemized = ItemizesVat;
         var accountChanged = false;
         if (billingAccount is not null)
         {
-            var normalized = billingAccount.Normalized();
-            // El IVA es la foto de la empresa al elegirla (spec 2026-11-17 §5.2): reenviar la misma empresa no lo relee,
-            // aunque la empresa lo haya cambiado después. Sólo otra empresa trae el suyo.
-            if (BillingAccount is { } current && current.CompanyId == normalized.CompanyId)
-            {
-                normalized = normalized with { ChargesVat = current.ChargesVat };
-            }
+            var normalized = FrozenVat(billingAccount.Normalized());
 
             // El municipio de la empresa no cuenta: una cuenta anterior a este trabajo lo completa en silencio.
             accountChanged = normalized with { CityId = BillingAccount?.CityId } != BillingAccount;
@@ -1170,8 +1189,9 @@ public sealed class Order
             BillingAccount = normalized;
         }
 
-        // R2: otra empresa con otro IVA rehace las líneas y el envío. Touch, más abajo, rehace los totales.
-        if (chargedVat != ChargesVat)
+        // R2: otra empresa con otro IVA, o que cambia si se discrimina, rehace las líneas y el envío. Touch, más abajo, rehace
+        // los totales.
+        if (chargedVat != ChargesVat || itemized != ItemizesVat)
         {
             ApplyChargesVat(freightTaxPercentageWithVat, occurredAt);
         }
@@ -1377,7 +1397,7 @@ public sealed class Order
         // taxPercentage es la tasa del producto; la línea aplica el IVA de la empresa (spec 2026-11-17, R1).
         var item = OrderItem.Create(
             itemId, Id, variantId, productId, quantity, unitPrice, discountPercentage, taxPercentage, ChargesVat,
-            _items.Count + 1, Currency, PriceRounding, kind, salesUnit, occurredAt, isGift);
+            _items.Count + 1, Currency, BillingAccount?.Country, PriceRounding, kind, salesUnit, occurredAt, isGift);
         if (origin != QuotationDiscountOrigin.Own)
         {
             item.ApplyDiscount(discountPercentage, origin, Currency, PriceRounding, occurredAt);
@@ -1403,7 +1423,8 @@ public sealed class Order
         EnsureLinesEditable();
         EnsureEditable("Products can only be edited while the order is editable.");
         FindItem(itemId).UpdateQuantity(
-            quantity, discountPercentage, taxPercentage, ChargesVat, Currency, PriceRounding, occurredAt);
+            quantity, discountPercentage, taxPercentage, ChargesVat, Currency, BillingAccount?.Country, PriceRounding,
+            occurredAt);
         Touch(updatedBy, occurredAt);
     }
 
@@ -1419,7 +1440,8 @@ public sealed class Order
         }
 
         EnsureEditable("Prices can only be changed while the order is editable.");
-        FindItem(itemId).ChangeUnitPrice(unitPrice, ChargesVat, Currency, PriceRounding, occurredAt);
+        FindItem(itemId).ChangeUnitPrice(
+            unitPrice, ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
         Touch(updatedBy, occurredAt);
     }
 
@@ -1469,7 +1491,7 @@ public sealed class Order
     {
         ArgumentNullException.ThrowIfNull(shipping);
         EnsureEditable("The shipping can only change while the order is editable.");
-        AssignShipping(shipping.Validated(IsStorePickup, Currency, "order.order"));
+        AssignShipping(shipping.Validated(IsStorePickup, Currency, BillingAccount?.Country, "order.order"));
         Touch(updatedBy, occurredAt);
     }
 
@@ -1847,6 +1869,25 @@ public sealed class Order
         WholesaleApprovedBy = approvedBy;
         UpdatedAt = occurredAt;
         Version++;
+    }
+
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: el distribuidor (el tenant que hizo la orden de compra) se eliminó, así que el pedido deja de apuntar a
+    /// él y a su orden. No cambia nada más: el pedido, sus líneas y su estado son del mayorista. Sube <see cref="Version"/> para que
+    /// un formulario abierto con la versión anterior no reescriba el vínculo. Sin vínculo no cambia nada y devuelve <c>false</c>.
+    /// </summary>
+    public bool ReleaseWholesaleBuyer(DateTimeOffset occurredAt)
+    {
+        if (BuyerTenantId is null && PurchaseOrderId is null)
+        {
+            return false;
+        }
+
+        BuyerTenantId = null;
+        PurchaseOrderId = null;
+        UpdatedAt = occurredAt;
+        Version++;
+        return true;
     }
 
     private static void EnsureCancellableByBuyer(bool cancellable)
@@ -2457,7 +2498,7 @@ public sealed class Order
             }
         }
 
-        var shipping = edit.Shipping?.Validated(IsStorePickup, Currency, "order.order");
+        var shipping = edit.Shipping?.Validated(IsStorePickup, Currency, BillingAccount?.Country, "order.order");
         var paymentModeChanged = edit.PaymentMode is { } paymentMode && paymentMode != PaymentMode;
         if (paymentModeChanged && edit.PaymentMode == PaymentMode.CashOnDelivery)
         {
@@ -2540,8 +2581,8 @@ public sealed class Order
             // Las líneas de una plataforma externa nacen físicas y por unidad (spec 2026-11-18 §3.4).
             .Select((line, index) => OrderItem.Create(
                 OrderItemId.New(), Id, line.VariantId, line.ProductId, line.Quantity, line.UnitPrice, line.DiscountPercentage,
-                line.TaxPercentage, ChargesVat, index + 1, Currency, PriceRounding, ProductKind.Physical, SalesUnit.Unit,
-                occurredAt))
+                line.TaxPercentage, ChargesVat, index + 1, Currency, BillingAccount?.Country, PriceRounding,
+                ProductKind.Physical, SalesUnit.Unit, occurredAt))
             .ToArray();
     }
 
@@ -2570,7 +2611,7 @@ public sealed class Order
             {
                 kept.ApplyExternal(
                     input.Quantity, input.UnitPrice, input.DiscountPercentage, input.TaxPercentage, ChargesVat, index + 1,
-                    Currency, PriceRounding, occurredAt);
+                    Currency, BillingAccount?.Country, PriceRounding, occurredAt);
                 if (input.Product is { } snapshot)
                 {
                     kept.CaptureProduct(snapshot);
@@ -2720,7 +2761,8 @@ public sealed class Order
     {
         var totals = DocumentTotals.Compute(
             _items.Select(item => item.Amounts),
-            FreightAmounts.For(FreightChargeMode, FreightAmount, FreightTaxPercentage, Currency, PriceRounding),
+            FreightAmounts.For(
+                FreightChargeMode, FreightAmount, FreightTaxPercentage, Currency, BillingAccount?.Country, PriceRounding),
             AppliesVatSurplus,
             WithholdingCandidates.For(
                 _withholdings.OrderBy(withholding => withholding.Position).Select(withholding => withholding.Rate),

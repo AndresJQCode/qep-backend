@@ -186,7 +186,8 @@ internal static class QuotationEditsApplication
             ? null
             : await shippingResolver.ResolveAsync(
                 tenantId, shippingRequest, quotation.ShippingDetails, payment, quotation.PaymentMode,
-                quotation.IsStorePickup, quotation.Currency, quotation.ChargesVat, "quotation.quotation", cancellationToken);
+                quotation.IsStorePickup, quotation.Currency, quotation.BillingAccount?.Country, quotation.ChargesVat,
+                "quotation.quotation", cancellationToken);
         if (shipping is not null)
         {
             quotation.SetShipping(shipping, updatedBy, now);

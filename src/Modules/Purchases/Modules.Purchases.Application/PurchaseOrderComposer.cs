@@ -4,14 +4,16 @@ using Modules.Tenancy.Application;
 namespace Modules.Purchases.Application;
 
 /// <summary>
-/// Arma los DTOs del contrato. Proveedores y nombres de miembros se resuelven en lote (una llamada por puerto, nunca una por
-/// orden), y <c>allowedActions</c> cruza el estado con el permiso de gestionar (D-4).
+/// Arma los DTOs del contrato. Proveedores, nombres de miembros y fotos de las líneas se resuelven en lote (una llamada por
+/// puerto, nunca una por orden ni por línea), y <c>allowedActions</c> cruza el estado con el permiso de gestionar (D-4).
 /// </summary>
 public sealed class PurchaseOrderComposer(
     IExecutionContext executionContext,
     IPurchasesSupplierLookup suppliers,
     IPurchasesMemberDirectory members,
-    IReceivingModeReader receivingMode)
+    IReceivingModeReader receivingMode,
+    IPurchasesCatalogLookup catalog,
+    IWholesaleCatalog wholesaleCatalog)
 {
     /// <summary>Lo que se muestra cuando la membresía ya no existe o el proveedor no está en el directorio.</summary>
     public const string UnknownName = "Sin nombre";
@@ -40,6 +42,7 @@ public sealed class PurchaseOrderComposer(
         // Spec T3a §12 I10: un tenant que recibe con el WMS no ofrece «receive» (el handler lo rechazaría con 422). Una sola lectura.
         var receivesWithWms = order.Status == PurchaseOrderStatus.Confirmed
             && await receivingMode.IsReceivingEnabledAsync(order.TenantId, cancellationToken);
+        var images = await LineImagesAsync(order, cancellationToken);
 
         return new PurchaseOrderDetailDto(
             order.Id.Value,
@@ -52,7 +55,7 @@ public sealed class PurchaseOrderComposer(
             order.Notes,
             new PurchaseOrderMemberDto(order.CreatedByMemberId, NameOf(names, order.CreatedByMemberId)),
             order.CreatedAt,
-            order.Lines.Select(ToLine).ToList(),
+            order.Lines.Select(line => ToLine(line, images)).ToList(),
             totals is null ? null : ToTotals(totals),
             order.RequestedTotals()?.Total,
             order.History
@@ -134,7 +137,51 @@ public sealed class PurchaseOrderComposer(
         return actions;
     }
 
-    private static PurchaseOrderLineDto ToLine(PurchaseOrderLine line) => new(
+    /// <summary>
+    /// La foto de cada línea, por id de línea. Una línea con variante propia sale del catálogo del tenant y no cae a la del
+    /// mayorista aunque la suya falte; sin variante propia, de la variante del mayorista de esa orden. A lo sumo una llamada a
+    /// cada catálogo, y ninguna al que no tenga líneas.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<Guid, PurchasesLineImage>> LineImagesAsync(
+        PurchaseOrder order, CancellationToken cancellationToken)
+    {
+        var ownIds = order.Lines
+            .Where(line => line.VariantId is not null)
+            .Select(line => line.VariantId!.Value)
+            .Distinct()
+            .ToArray();
+        IReadOnlyDictionary<Guid, PurchasesLineImage> own = ownIds.Length == 0
+            ? new Dictionary<Guid, PurchasesLineImage>()
+            : await catalog.FindImagesAsync(order.TenantId, ownIds, cancellationToken);
+
+        var wholesalerIds = order.Lines
+            .Where(line => line.VariantId is null && line.SupplierVariantId is not null)
+            .Select(line => line.SupplierVariantId!.Value)
+            .Distinct()
+            .ToArray();
+        IReadOnlyDictionary<Guid, PurchasesLineImage> wholesaler =
+            order.SupplierTenantId is { } supplierTenantId && wholesalerIds.Length > 0
+                ? await wholesaleCatalog.FindVisibleImagesAsync(
+                    order.TenantId, supplierTenantId, wholesalerIds, cancellationToken)
+                : new Dictionary<Guid, PurchasesLineImage>();
+
+        var images = new Dictionary<Guid, PurchasesLineImage>();
+        foreach (var line in order.Lines)
+        {
+            var image = line.VariantId is { } variantId
+                ? own.GetValueOrDefault(variantId)
+                : line.SupplierVariantId is { } supplierVariantId ? wholesaler.GetValueOrDefault(supplierVariantId) : null;
+            if (image is not null)
+            {
+                images[line.Id] = image;
+            }
+        }
+
+        return images;
+    }
+
+    private static PurchaseOrderLineDto ToLine(
+        PurchaseOrderLine line, IReadOnlyDictionary<Guid, PurchasesLineImage> images) => new(
         line.Id,
         line.VariantId,
         line.Code,
@@ -150,7 +197,9 @@ public sealed class PurchaseOrderComposer(
         line is { ListBasePrice: { } basePrice, ListDiscountPercent: { } discount, ListUnitPrice: { } unitPrice }
             ? new PurchaseOrderListPriceDto(basePrice, discount, unitPrice)
             : null,
-        line.CreatedInCatalog);
+        line.CreatedInCatalog,
+        images.GetValueOrDefault(line.Id)?.ImageUrl,
+        images.GetValueOrDefault(line.Id)?.ThumbnailUrl);
 
     private static string ModeOf(PurchaseOrder order) =>
         order.IsLinked ? PurchaseOrderModes.Linked : PurchaseOrderModes.External;

@@ -37,6 +37,7 @@ public sealed class InviteDistributorValidator : AbstractValidator<InviteDistrib
         RuleFor(command => command.PriceListId).NotEqual(Guid.Empty);
         RuleFor(command => command.AdvisorId).NotEqual(Guid.Empty);
         RuleFor(command => command.BillingCompanyId).NotEqual(Guid.Empty);
+        RuleFor(command => command.BillingCompanyEmail).BillingCompanyEmail();
         RuleFor(command => command.Phone).NoticePhone();
         RuleFor(command => command.WhatsAppConnectionId)
             .NotEqual(Guid.Empty)
@@ -110,7 +111,7 @@ internal sealed class DistributorProfileValidator : AbstractValidator<IDistribut
         country is not null && country.Trim() is { Length: 2 } code && code.All(char.IsAsciiLetter);
 
     // Lo mismo que EmailAddress() de FluentValidation (una @ que no está en los extremos), sin el chequeo que no recorta.
-    private static bool IsEmail(string email)
+    internal static bool IsEmail(string email)
     {
         var at = email.IndexOf('@', StringComparison.Ordinal);
         return at > 0 && at == email.LastIndexOf('@') && at < email.Length - 1 && !email.Any(char.IsWhiteSpace);
@@ -124,6 +125,7 @@ public sealed class UpdateDistributorValidator : AbstractValidator<UpdateDistrib
         RuleFor(command => command.PriceListId).NotEqual(Guid.Empty);
         RuleFor(command => command.AdvisorId).NotEqual(Guid.Empty);
         RuleFor(command => command.BillingCompanyId).NotEqual(Guid.Empty);
+        RuleFor(command => command.BillingCompanyEmail).BillingCompanyEmail();
         RuleFor(command => command.Phone).NoticePhone();
         RuleFor(command => command.WhatsAppConnectionId)
             .NotEqual(Guid.Empty)
@@ -139,6 +141,31 @@ internal static class DistributorTextRules
         rule
             .Must(phone => phone is null || phone.Trim().Length <= DistributorTextLimits.Phone)
             .WithMessage($"The phone has at most {DistributorTextLimits.Phone} characters.");
+
+    /// <summary>Spec 2026-12-08: opcional; si viene, con lo que <c>CompanyContactInfo</c> acepta (forma de correo, un punto en
+    /// medio del dominio) y a lo sumo <see cref="DistributorTextLimits.Email"/> recortado (su <c>EmailMaxLength</c>). Lo que
+    /// Companies rechazaría saldría sin el mapa <c>errors</c>. Se replica porque Wholesale no referencia Companies: si cambia la
+    /// regla de una, hay que cambiar la otra. Corre aunque la empresa ya tenga correo.</summary>
+    public static IRuleBuilderOptions<T, string?> BillingCompanyEmail<T>(this IRuleBuilder<T, string?> rule) =>
+        rule
+            .Must(email => string.IsNullOrWhiteSpace(email) || email.Trim().Length <= DistributorTextLimits.Email)
+            .WithMessage($"The email has at most {DistributorTextLimits.Email} characters.")
+            .Must(email => string.IsNullOrWhiteSpace(email) || IsCompanyEmail(email.Trim()))
+            .WithMessage("The email is not valid.");
+
+    // La regla del correo del distribuidor más la del dominio de CompanyContactInfo.IsPlausibleEmail: su primer punto no puede
+    // abrirlo ni cerrarlo.
+    private static bool IsCompanyEmail(string email)
+    {
+        if (!DistributorProfileValidator.IsEmail(email))
+        {
+            return false;
+        }
+
+        var domain = email[(email.IndexOf('@', StringComparison.Ordinal) + 1)..];
+        var dot = domain.IndexOf('.', StringComparison.Ordinal);
+        return dot > 0 && dot < domain.Length - 1;
+    }
 
     public static IRuleBuilderOptions<T, string> TrimmedText<T>(this IRuleBuilder<T, string> rule, int maxLength) =>
         rule

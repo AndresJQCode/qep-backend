@@ -45,9 +45,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   (`SupportPublicUploads.IsKey`). Si la clave pierde el v8, un miembro que abre subidas sin adjuntarlas deja al formulario sin adjuntos.
 - **La respuesta formal se genera una sola vez** (fase 4b, H7). El PDF se guarda antes de la fila `Pending` y una respuesta retomada
   manda el **guardado** (`ticket_reply_documents` y su `DocumentClientId`), nunca vuelve a llamar al generador. `ticket_reply_documents`
-  es prueba legal: sólo se inserta (su único borrado es la cascada de una respuesta que nunca salió) y el `Down` de
-  `AddSupportReplyDocuments` no se corre. Nada bajo `support/` en R2 lleva regla de ciclo de vida. Un error después del commit no borra
-  el PDF: `SendTicketReply` relee la fila por `clientId` antes de descartarlo.
+  es prueba legal: sólo se inserta (se borra por la cascada de una respuesta que nunca salió y, con su PDF, al eliminar la empresa) y
+  el `Down` de `AddSupportReplyDocuments` no se corre. Nada bajo `support/` en R2 lleva regla de ciclo de vida: **la única purga de la
+  fila y del PDF formal es la eliminación de la empresa** (`SupportTenantDataPurger` con `ISupportDocumentStorage.PurgeAsync`, que deja
+  subir el error de R2, no el `DeleteAsync` best effort; decisión del owner del 2026-12-09, DA-1 del spec 2026-12-09 de mensajería).
+  Un error después del commit no borra el PDF: `SendTicketReply` relee la fila por `clientId` antes de descartarlo.
 - **`Support:Pdf:ApiKey` es una clave propia de `qcode-pdf`, nunca `Quotations:Pdf:ApiKey`**, y es obligatoria en `Production` (sin
   ella el pod no arranca). `qcode-pdf` identifica al cliente por el hash de la clave.
 - **Firma la respuesta formal el responsable del ticket, no quien envía** (owner 2026-11-16, Q-7). Sin responsable, `422

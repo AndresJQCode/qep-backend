@@ -43,6 +43,12 @@ public sealed class VariantLogisticsProfile
 
     public UomCode? DisplayUom { get; private set; }
 
+    public bool IsFragile { get; private set; }
+
+    public bool IsBulky { get; private set; }
+
+    public bool SpecialHandling { get; private set; }
+
     public IReadOnlyList<UomConversion> Conversions => _conversions;
 
     public long Version { get; private set; }
@@ -166,6 +172,9 @@ public sealed class VariantLogisticsProfile
         HeightCm = changes.HeightCm;
         StorageClass = string.IsNullOrWhiteSpace(changes.StorageClass) ? null : changes.StorageClass.Trim();
         DisplayUom = changes.DisplayUom;
+        IsFragile = changes.Handling?.IsFragile ?? IsFragile;
+        IsBulky = changes.Handling?.IsBulky ?? IsBulky;
+        SpecialHandling = changes.Handling?.SpecialHandling ?? SpecialHandling;
         // En el lugar y no reconstruyendo: EF rastrea cada conversión por su Id, y una instancia nueva con el Id de una rastreada
         // se rechaza. Las que se quedan se actualizan, las nuevas se agregan y las que ya no vienen se sacan de la colección.
         _conversions.RemoveAll(existing => !conversions.Any(c => c.Existing == existing));

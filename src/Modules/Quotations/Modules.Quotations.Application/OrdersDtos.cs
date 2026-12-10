@@ -137,7 +137,10 @@ public sealed record OrderDto(
     /// el valor por defecto. Con default sólo
     /// porque va después de los opcionales: el mapeo lo escribe siempre.
     /// </summary>
-    string PaymentMode = "Prepaid");
+    string PaymentMode = "Prepaid",
+    /// <summary>Ver <see cref="OrderResponse.ItemizesTax"/>: <see cref="Order.ItemizesTax"/> del pedido. Con default sólo
+    /// porque va después de los opcionales: el mapeo lo escribe siempre.</summary>
+    bool ItemizesTax = false);
 
 /// <summary>Los dos valores de la aprobación mayorista (D-1), por nombre en el JSON.</summary>
 public static class WholesaleApprovals
@@ -568,7 +571,15 @@ public sealed record OrderResponse(
     /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default para no
     /// tocar las construcciones que ya existen: el compositor lo llena siempre.
     /// </summary>
-    string PaymentMode = OrderPaymentModes.Prepaid);
+    string PaymentMode = OrderPaymentModes.Prepaid,
+    /// <summary>
+    /// Si el documento discrimina el IVA en su moneda (<c>TaxCountries.ItemizesTaxIn</c> con el país congelado de la
+    /// empresa). BFF: la pantalla pinta línea, envío y totales igual que el backend sin conocer la tabla de países. No mira
+    /// <c>billingAccount.chargesVat</c>: lo efectivo de una línea son los dos. Viaja acá y no en la raíz de
+    /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default sólo porque va después
+    /// de los opcionales: el compositor lo escribe siempre.
+    /// </summary>
+    bool ItemizesTax = false);
 
 /// <summary>Fila de la lista de pedidos. <c>QuotationId</c> y <c>QuotationNumber</c> son opcionales
 /// desde el spec 2026-10-15: un pedido manual o externo no tiene cotización. <c>Source</c> y

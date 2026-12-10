@@ -60,6 +60,24 @@ public sealed class TaskNoticeEscalationTests
         Assert.Empty(rig.Email.Sent);
     }
 
+    // Spec 2026-12-07 A18 (D-2): the escalation to WhatsApp or email keeps asking «connected», not «active»: a hidden tab still defers it.
+    [Fact]
+    public async Task AConnectedButInactiveMemberStillDefersTheEscalation()
+    {
+        await using var rig = await Rig.StartAsync();
+        rig.Presence.Connected = true;
+        rig.Presence.Active = false;
+        var row = await rig.SeedAsync();
+
+        await rig.RunAsync(T0);
+
+        var state = await rig.ReadAsync(row.EscalationId);
+        Assert.Equal("Pending", state.Status);
+        Assert.Equal(T0.AddMinutes(1), state.DueAt);
+        Assert.Empty(rig.WhatsApp.Sends);
+        Assert.Empty(rig.Email.Sent);
+    }
+
     // The cheap checks and the presence come before the recipient: a connected member is asked about every minute and must cost nothing.
     [Fact]
     public async Task AConnectedMemberIsDeferredWithoutResolvingTheRecipient()
@@ -554,6 +572,12 @@ public sealed class TaskNoticeEscalationTests
 
         public Task<bool> IsConnectedAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             Throws ? throw new InvalidOperationException("Presence is down.") : Task.FromResult(Connected);
+
+        // Spec 2026-12-07 §2.6: «active» defaults to «connected», so the tests that never say otherwise keep their meaning.
+        public bool? Active { get; set; }
+
+        public Task<bool> IsActiveAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            Throws ? throw new InvalidOperationException("Presence is down.") : Task.FromResult(Active ?? Connected);
     }
 
     private sealed class FakeWhatsApp : ITaskNoticeWhatsApp

@@ -122,6 +122,49 @@ public sealed class DistributorTests
     private const string Phone = "+573001234567";
     private static readonly Guid Connection = Guid.CreateVersion7();
 
+    // Spec 2026-12-09 §2.5: el tenant del distribuidor se eliminó; la relación se conserva en su estado y sin vínculo.
+    [Fact]
+    public void ReleasingTheDistributorTenantKeepsItsStatus()
+    {
+        var distributorTenant = Guid.CreateVersion7();
+        var customer = Guid.CreateVersion7();
+        var distributor = Invite();
+        distributor.Accept(Guid.CreateVersion7(), distributorTenant, customer, Now.AddHours(1));
+        distributor.Block(Now.AddHours(2));
+        var version = distributor.Version;
+
+        var released = distributor.ReleaseDistributorTenant(distributorTenant, Now.AddHours(3));
+
+        Assert.True(released);
+        Assert.Null(distributor.DistributorTenantId);
+        Assert.Equal((DistributorStatus.Blocked, customer), (distributor.Status, distributor.CustomerId));
+        Assert.Equal(version + 1, distributor.Version);
+        Assert.Equal(Now.AddHours(3), distributor.UpdatedAt);
+
+        // Ya sin vínculo, otro llamado no cambia nada; y un tenant ajeno tampoco.
+        Assert.False(distributor.ReleaseDistributorTenant(distributorTenant, Now.AddHours(4)));
+        Assert.Equal(version + 1, distributor.Version);
+        Assert.False(Active().ReleaseDistributorTenant(Guid.CreateVersion7(), Now.AddHours(4)));
+    }
+
+    // D5 del spec: la columna no admite nulo, así que el id reservado se rota; reintentar una aceptación a medias no puede crear un
+    // tenant con el id de la empresa eliminada.
+    [Fact]
+    public void ReleasingTheReservedTenantPicksANewId()
+    {
+        var distributor = Invite();
+        var reserved = distributor.Invitation.ReservedTenantId;
+        var version = distributor.Version;
+
+        var released = distributor.ReleaseDistributorTenant(reserved, Now.AddHours(1));
+
+        Assert.True(released);
+        Assert.NotEqual(reserved, distributor.Invitation.ReservedTenantId);
+        Assert.NotEqual(Guid.Empty, distributor.Invitation.ReservedTenantId);
+        Assert.Equal(DistributorStatus.Invited, distributor.Status);
+        Assert.Equal(version + 1, distributor.Version);
+    }
+
     private static Distributor Invite(
         string email = "ana@distri.co", string tokenHash = Hash1, string? phone = null, Guid? connection = null,
         string? emailProofHash = null) =>
@@ -325,24 +368,35 @@ public sealed class DistributorTests
         Assert.Equal(version, distributor.Version);
     }
 
+    // Spec 2026-12-07: aceptado también se puede borrar, mientras no tenga pedidos.
     [Fact]
-    public void DeleteOnlyWhileInvited()
+    public void EnsureDeletableAllowsEveryStateWithoutOrders()
     {
-        Invite().EnsureDeletable();
-
-        foreach (var distributor in new[] { Active(), Blocked() })
+        foreach (var distributor in new[] { Invite(), Active(), Blocked() })
         {
-            var error = Assert.Throws<WholesaleDomainException>(distributor.EnsureDeletable);
-            Assert.Equal(WholesaleErrorCodes.DistributorInvalidTransition, error.Code);
+            distributor.EnsureDeletable(hasWholesaleOrders: false);
         }
     }
 
     [Fact]
-    public void AllowedActionsFollowTheState()
+    public void EnsureDeletableRefusesAnAcceptedDistributorWithOrders()
+    {
+        foreach (var distributor in new[] { Active(), Blocked() })
+        {
+            var error = Assert.Throws<WholesaleDomainException>(() => distributor.EnsureDeletable(hasWholesaleOrders: true));
+            Assert.Equal("wholesale.distributor.has_orders", error.Code);
+        }
+
+        // Invitado no tiene tenant, así que no puede tener pedidos.
+        Invite().EnsureDeletable(hasWholesaleOrders: true);
+    }
+
+    [Fact]
+    public void AnAcceptedDistributorAllowsDeleteByState()
     {
         Assert.Equal([DistributorAction.Edit, DistributorAction.Resend, DistributorAction.Delete], Invite().AllowedActions());
-        Assert.Equal([DistributorAction.Edit, DistributorAction.Block], Active().AllowedActions());
-        Assert.Equal([DistributorAction.Edit, DistributorAction.Unblock], Blocked().AllowedActions());
+        Assert.Equal([DistributorAction.Edit, DistributorAction.Block, DistributorAction.Delete], Active().AllowedActions());
+        Assert.Equal([DistributorAction.Edit, DistributorAction.Unblock, DistributorAction.Delete], Blocked().AllowedActions());
     }
 
     // Una invitación vencida se puede reenviar (renueva la vigencia) y borrar: el vencimiento es perezoso, no un estado.

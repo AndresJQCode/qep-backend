@@ -47,12 +47,12 @@ internal static class MemberWorkspaceApiHarness
     }
 
     /// <summary>Una persona con sesión viva y dueña de un tenant recién registrado.</summary>
-    public static async Task<Person> RegisterAsync(WebApplicationFactory<Program> factory)
+    public static async Task<Person> RegisterAsync(WebApplicationFactory<Program> factory, string? ownerName = null)
     {
         var client = NewClient(factory);
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/v1/auth/register-tenant")
         {
-            Content = JsonContent.Create(new { displayName = "Origen", slug = NewSlug("origen") }),
+            Content = JsonContent.Create(new { displayName = "Origen", slug = NewSlug("origen"), ownerName }),
         };
         request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue(
             "Bearer", IssueGoogleIdToken(Guid.NewGuid().ToString(), NewEmail()));

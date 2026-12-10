@@ -375,7 +375,7 @@ public sealed class PosSaleApiTests
     }
 
     [Fact]
-    public async Task VoidGivesTheMoneyBackWhileOpenAndIsRejectedOnceClosed()
+    public async Task VoidGivesTheMoneyBackWhileOpenAndLeavesTheSignedCountOnceClosed()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
@@ -405,12 +405,34 @@ public sealed class PosSaleApiTests
         close.Headers.TryAddWithoutValidation("If-Match", $"\"{register.Session.Version}\"");
         Assert.Equal(HttpStatusCode.OK, (await world.Admin.SendAsync(close, TestContext.Current.CancellationToken)).StatusCode);
 
+        var before = await world.Admin.GetFromJsonAsync<PosPage<PosSaleListItemResponse>>($"{world.Url}/sales", TestContext.Current.CancellationToken);
         var late = await world.Admin.PostAsJsonAsync($"{world.Url}/sales/{keptId}/void", new { reason = "Tarde" }, TestContext.Current.CancellationToken);
         var list = await world.Admin.GetFromJsonAsync<PosPage<PosSaleListItemResponse>>($"{world.Url}/sales", TestContext.Current.CancellationToken);
+        var summary = await world.Admin.GetFromJsonAsync<PosSessionSummaryResponse>($"{world.Url}/sessions/{session.Id}", TestContext.Current.CancellationToken);
+        var closedSessions = await world.Admin.GetFromJsonAsync<PosPage<PosSessionSummaryResponse>>($"{world.Url}/sessions?status=Closed", TestContext.Current.CancellationToken);
 
-        Assert.Contains("pos.sale.void_session_closed", await late.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var kept = before!.Items.Single(item => item.Id == keptId);
+        Assert.Equal((true, (string?)null), (kept.Voidable, kept.VoidBlockedReason));
+        Assert.Equal(HttpStatusCode.OK, late.StatusCode);
+        Assert.DoesNotContain("pos.sale.void_session_closed", await late.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal("Voided", (await late.Content.ReadFromJsonAsync<PosSaleResponse>(TestContext.Current.CancellationToken))!.Status);
         Assert.Equal((false, "AlreadyVoided"), (list!.Items.Single(item => item.Id == voidedId).Voidable, list.Items.Single(item => item.Id == voidedId).VoidBlockedReason));
-        Assert.Equal((false, "SessionClosed"), (list.Items.Single(item => item.Id == keptId).Voidable, list.Items.Single(item => item.Id == keptId).VoidBlockedReason));
+        Assert.Equal((false, "AlreadyVoided"), (list.Items.Single(item => item.Id == keptId).Voidable, list.Items.Single(item => item.Id == keptId).VoidBlockedReason));
+
+        PosPaymentTotalResponse[] cashOnly = [new("Cash", 11_900m), new("Card", 0m), new("Transfer", 0m)];
+        foreach (var item in new[] { summary!, Assert.Single(closedSessions!.Items) })
+        {
+            Assert.Equal(1, item.SalesCount);
+            Assert.Equal(1, item.VoidedCount);
+            Assert.Equal(11_900m, item.SalesTotal);
+            Assert.Equal(cashOnly, item.PaymentTotals);
+            Assert.Equal(111_900m, item.ExpectedCash);
+            Assert.Equal(111_900m, item.CountedCash);
+            Assert.Equal(0m, item.CashDifference);
+            Assert.Equal(1, item.VoidedAfterCloseCount);
+            Assert.Equal(11_900m, item.VoidedAfterCloseTotal);
+            Assert.Equal(cashOnly, item.VoidedAfterClosePaymentTotals);
+        }
     }
 
     // Auditoría en la misma transacción que el cambio, y ninguna fila si el cambio falla.

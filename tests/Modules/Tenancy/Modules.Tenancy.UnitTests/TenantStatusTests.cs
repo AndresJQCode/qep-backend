@@ -96,6 +96,25 @@ public sealed class TenantStatusTests
         Assert.Equal("tenancy.tenant.already_active",
             Assert.Throws<TenantDomainException>(() => NewTenant().Reactivate(ChangeReason.Contract, Later)).Code);
 
+    // Spec 2026-12-08: eliminar exige que la empresa ya esté inactiva.
+    [Fact]
+    public void RequestingTheDeletionOfAnActiveTenantIsNotInactive() =>
+        Assert.Equal("tenancy.tenant.not_inactive",
+            Assert.Throws<TenantDomainException>(() => NewTenant().RequestDeletion(Later)).Code);
+
+    // Sube la versión para que un reactivar con la versión vieja choque en 412; el estado no cambia.
+    [Fact]
+    public void RequestingTheDeletionBumpsTheVersionAndKeepsTheTenantSuspended()
+    {
+        var tenant = NewTenant();
+        tenant.Suspend(ChangeReason.Nonpayment, Later);
+
+        tenant.RequestDeletion(Later.AddHours(1));
+
+        Assert.Equal((TenantStatus.Suspended, 3L), (tenant.Status, tenant.Version));
+        Assert.Equal(Later.AddHours(1), tenant.UpdatedAt);
+    }
+
     // EnsureActive ya existía (Tenant.cs:211-218): un tenant inactivo no edita sus ajustes.
     [Fact]
     public void ASuspendedTenantCannotUpdateItsSettings()

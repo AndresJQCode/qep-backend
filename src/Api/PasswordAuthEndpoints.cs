@@ -199,10 +199,10 @@ public static partial class PasswordAuthEndpoints
     }
 
     // Orden fijo, y cada paso depende del anterior para no delatar si el email existe:
-    // flag -> cuerpo -> validar -> formato y slug libre (antes de cualquier rama por usuario, así un
-    // 422 por slug tomado es idéntico con email nuevo o existente) -> aprovisionar -> tenant -> mail.
-    // Con un email que ya tiene cuenta también se crea el tenant, a nombre de ese usuario; sólo el
-    // slug tomado lo frena. El mail de verificación sale después del tenant y sólo para usuarios
+    // flag -> cuerpo -> validar -> formato y, si el slug viaja, que esté libre (antes de cualquier rama
+    // por usuario, así un 422 por slug tomado es idéntico con email nuevo o existente) -> aprovisionar
+    // -> tenant -> mail. Con un email que ya tiene cuenta también se crea el tenant, a nombre de ese
+    // usuario; sólo un slug escrito y tomado lo frena. El mail de verificación sale después del tenant y sólo para usuarios
     // nuevos: quien pierde la carrera por el slug no recibe ninguno. La respuesta es siempre un 202 vacío.
     private static async Task<IResult> RegisterTenantAsync(
         HttpContext httpContext,
@@ -242,12 +242,7 @@ public static partial class PasswordAuthEndpoints
 
         await passwordRegistration.ValidateAsync(request.Email, request.Password, cancellationToken);
 
-        // Un JSON con null en estos campos llegaría al dominio como NullReferenceException (500).
-        if (request.Slug is null)
-        {
-            throw new TenantDomainException("tenancy.slug.invalid", "Tenant slug is required.");
-        }
-
+        // Un JSON con null en este campo llegaría al dominio como NullReferenceException (500).
         if (request.DisplayName is null)
         {
             throw new TenantDomainException(
@@ -255,15 +250,15 @@ public static partial class PasswordAuthEndpoints
                 "Display name is required.");
         }
 
-        await tenantRegistration.EnsureRegistrableAsync(
-            RegistrationEndpoints.ToRegistrationData(
-                request.DisplayName,
-                request.Slug,
-                request.DefaultCulture,
-                request.TimeZone,
-                request.DateFormat,
-                request.Language),
-            cancellationToken);
+        var data = RegistrationEndpoints.ToRegistrationData(
+            request.DisplayName,
+            request.Slug,
+            request.DefaultCulture,
+            request.TimeZone,
+            request.DateFormat,
+            request.Language,
+            ownerName: request.OwnerName);
+        await tenantRegistration.EnsureRegistrableAsync(data, cancellationToken);
 
         var correlationId = httpContext.TraceIdentifier;
         var outcome = await passwordRegistration.ProvisionOwnerAsync(
@@ -276,13 +271,7 @@ public static partial class PasswordAuthEndpoints
         {
             await tenantRegistration.RegisterOwnerTenantAsync(
                 ownerUserId,
-                RegistrationEndpoints.ToRegistrationData(
-                    request.DisplayName,
-                    request.Slug,
-                    request.DefaultCulture,
-                    request.TimeZone,
-                    request.DateFormat,
-                    request.Language),
+                data,
                 correlationId,
                 cancellationToken);
         }
@@ -334,12 +323,15 @@ public sealed record RegisterTenantWithPasswordRequest(
     string Email,
     string Password,
     string DisplayName,
-    string Slug,
+    // Spec 2026-12-08: ausente o vacío, se genera del nombre.
+    string? Slug = null,
     string? DefaultCulture = null,
     string? TimeZone = null,
     string? DateFormat = null,
     // Spec 2026-11-22 (i18n): es-419 | es-ES; ausente o vacío es es-419.
-    string? Language = null);
+    string? Language = null,
+    // El nombre de la persona dueña; queda en su membresía.
+    string? OwnerName = null);
 
 public sealed record VerifyEmailRequest(string Token);
 

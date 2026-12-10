@@ -49,8 +49,9 @@ tarjeta. Esa tarjeta no es trabajo: vive en la lista «Pruebas» y nadie la toma
 del owner, sobre `develop`**, **a mano** cuando el owner la pide, y siempre antes de llevar `develop` a `main`; no va atada
 a la noche. **No se lanza en el PC de desarrollo en horas de trabajo.** El resultado se refleja en la tarjeta de estado, en
 su lista, comparado con la corrida anterior. El Mac necesita PowerShell 7 (`pwsh`), el SDK de .NET que fija
-`global.json`, un motor de contenedores con al menos 12 GB de RAM (hoy Kiri, con `run-all-tests.ps1 -Engine Kiri`) y el
-plugin `qcode-dev-ai` (`turno.ps1`).
+`global.json`, un motor de contenedores con al menos 12 GB de RAM y el
+plugin `qcode-dev-ai` (`turno.ps1`). Por defecto los dos scripts usan Kiri en Windows y Docker Desktop en el Mac;
+`-Engine` explícito manda, y si el motor no responde en 20 s fallan con su aviso (decisión del owner, 2026-12-08).
 `run-all-tests.ps1` ya no depende de CIM (`Get-LiveProcesses` usa `Get-Process` fuera de Windows) y compara rutas con
 `/` o `\`; **falta la primera corrida real en el Mac** para darlo por verificado, igual que `turno.ps1` en macOS.
 
@@ -65,13 +66,13 @@ plugin `qcode-dev-ai` (`turno.ps1`).
 | Clave                                                                     | Valor                                                                                                       |
 | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
 | Máximo de ramas esperando el gate antes de dejar de tomar tarjetas nuevas | `0` (sin tope; decisión del owner, 2026-12-04: «quitar límite de ramas». `topes.ps1 -Max 0` nunca da lleno) |
-| Máximo de implementadores a la vez                                        | `2`                                                                                                         |
+| Máximo de implementadores a la vez                                        | `6` (decisión del owner, 2026-12-07: «ampliar el tope a 6»; antes `2`)                                      |
 
 ## Despachador
 
 | Clave                                         | Valor                                                                                     |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Tarea programada (id en la app de escritorio) | `despachar-qep-backend`                                                                   |
+| Tarea programada (id en la app de escritorio) | `despachar-qep-backend-2`                                                                 |
 | Frecuencia de la ronda (cron, hora local)     | `*/10 * * * *` (cada 10 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
 
 ## Modelos

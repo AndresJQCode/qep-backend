@@ -62,12 +62,12 @@ public sealed class OrdersReportApiTests
     }
 
     /// <summary>
-    /// Spec 2026-09-16, decisión 6: el listado sí muestra un pedido anulado, con su estado. Es la
-    /// otra mitad de <c>OrdersReportSummaryApiTests.SummaryLeavesOutACancelledOrder</c>: el filtro
-    /// del resumen no puede colarse en la consulta del listado.
+    /// Spec 2026-12-08: el listado deja fuera un pedido cancelado, igual que
+    /// <c>OrdersReportSummaryApiTests.SummaryLeavesOutACancelledOrder</c> en el resumen, para que la
+    /// tabla y las cards cuenten lo mismo.
     /// </summary>
     [Fact]
-    public async Task ListStillReturnsACancelledOrderWithItsStatus()
+    public async Task ListLeavesOutACancelledOrder()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
@@ -78,9 +78,12 @@ public sealed class OrdersReportApiTests
         var productId = await CreateProductAsync(client, tenant.TenantId);
         var quotation = await CreateSentQuotationAsync(
             client, factory, tenant.TenantId, customer.Id, productId);
-        var order = await ConvertToOrderAsync(client, factory, tenant.TenantId, quotation);
+        var kept = await ConvertToOrderAsync(client, factory, tenant.TenantId, quotation);
+        var otherQuotation = await CreateSentQuotationAsync(
+            client, factory, tenant.TenantId, customer.Id, productId);
+        var cancelled = await ConvertToOrderAsync(client, factory, tenant.TenantId, otherQuotation);
         (await client.PostAsJsonAsync(
-            $"/api/v1/tenants/{tenant.TenantId}/orders/{order.Id}/cancel",
+            $"/api/v1/tenants/{tenant.TenantId}/orders/{cancelled.Id}/cancel",
             new CancelOrderRequest("El cliente desistió"),
             TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
 
@@ -89,9 +92,8 @@ public sealed class OrdersReportApiTests
 
         Assert.NotNull(page);
         Assert.Equal(1, page.Total);
-        var item = Assert.Single(page.Items);
-        Assert.Equal(order.Id, item.OrderId);
-        Assert.Equal("Cancelled", item.Status);
+        Assert.Equal(kept.Id, Assert.Single(page.Items).OrderId);
+        Assert.DoesNotContain(page.Items, item => item.Status == "Cancelled");
     }
 
     [Fact]

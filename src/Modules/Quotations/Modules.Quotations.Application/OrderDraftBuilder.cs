@@ -69,7 +69,7 @@ public sealed class OrderDraftBuilder(
         await PartyRegionRules.EnsureAsync(geographyLookup, parties, cancellationToken);
         var payment = PaymentOf(input, parties);
         var shipping = await ResolveShippingAsync(
-            input, parties, payment, account.Currency, account.ChargesVat, cancellationToken);
+            input, parties, payment, account.Currency, account.Country, account.ChargesVat, cancellationToken);
         var order = Order.CreateManual(
             OrderId.New(), input.TenantId, orderNumber, header, parties, account,
             shipping, lines,
@@ -98,7 +98,7 @@ public sealed class OrderDraftBuilder(
         var (header, parties, lines) = await PriceAsync(input, customer, account, currency, orderDate, cancellationToken);
         var payment = PaymentOf(input, parties);
         var shipping = await ResolveShippingAsync(
-            input, parties, payment, currency, account?.ChargesVat ?? true, cancellationToken);
+            input, parties, payment, currency, account?.Country, account?.ChargesVat ?? true, cancellationToken);
         var order = Order.Preview(
             OrderId.New(), input.TenantId, PreviewOrderNumber, header, parties, account,
             shipping, lines,
@@ -114,14 +114,14 @@ public sealed class OrderDraftBuilder(
     private async Task<DateOnly> LocalDateAsync(Guid tenantId, DateTimeOffset now, CancellationToken cancellationToken) =>
         DocumentDates.LocalDate(await tenantClock.GetAsync(tenantId, cancellationToken), now);
 
-    // El pedido todavía no existe: la recogida y la moneda salen del borrador, las mismas con las que el
+    // El pedido todavía no existe: la recogida, la moneda y el país salen del borrador, los mismos con los que el
     // agregado va a validar el envío. Sin cuerpo (o con recogida) el resolver devuelve null: sin envío.
     private async Task<ShippingDetails> ResolveShippingAsync(
-        OrderDraftInput input, QuotationParties parties, PaymentModeChoice payment, string currency, bool chargesVat,
-        CancellationToken cancellationToken) =>
+        OrderDraftInput input, QuotationParties parties, PaymentModeChoice payment, string currency, string? billingCountry,
+        bool chargesVat, CancellationToken cancellationToken) =>
         await shippingResolver.ResolveAsync(
             input.TenantId, input.Shipping, ShippingDetails.None, payment, PaymentMode.Prepaid, parties.IsStorePickup,
-            currency, chargesVat, "order.order", cancellationToken)
+            currency, billingCountry, chargesVat, "order.order", cancellationToken)
         ?? ShippingDetails.None;
 
     // Al crear no hay medio que conservar: sin paymentMode ni envío es Prepaid (D-4), así que Mode nunca es null.

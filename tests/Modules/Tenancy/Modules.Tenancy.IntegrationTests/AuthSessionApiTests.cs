@@ -592,6 +592,33 @@ public sealed class AuthSessionApiTests
             RolesOf(current!, seededTenantId));
     }
 
+    [Fact]
+    public async Task SessionCarriesThePersonsMembershipDisplayNameInEachTenant()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        await SeedSeededTenantAsync(factory);
+        var email = NewEmail();
+
+        // InviteAsync guarda la membresía con el nombre «Ana Pérez»: es el que la app Android saluda.
+        using (var admin = CreateAdminClient(factory))
+        {
+            Assert.Equal(HttpStatusCode.Created, (await InviteAsync(admin, email)).StatusCode);
+        }
+
+        using var client = CreateLoginClient(factory, Guid.CreateVersion7().ToString(), email, verified: true);
+        var login = await client.PostAsync(
+            "/api/v1/auth/session", null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, login.StatusCode);
+        var session = await login.Content.ReadFromJsonAsync<SessionPayload>(
+            TestContext.Current.CancellationToken);
+        Assert.NotNull(session);
+        var tenant = Assert.Single(
+            session!.ActiveTenants,
+            tenant => tenant.TenantId == Guid.Parse(SeededTenantId));
+        Assert.Equal("Ana Pérez", tenant.MemberDisplayName);
+    }
+
     private static IReadOnlyList<SessionRolePayload> RolesOf(SessionPayload session, Guid tenantId)
     {
         var tenant = Assert.Single(session.ActiveTenants, tenant => tenant.TenantId == tenantId);
@@ -713,7 +740,8 @@ public sealed class AuthSessionApiTests
     private sealed record ActiveTenantPayload(
         Guid TenantId,
         string DisplayName,
-        IReadOnlyList<SessionRolePayload>? Roles);
+        IReadOnlyList<SessionRolePayload>? Roles,
+        string? MemberDisplayName = null);
 
     private sealed record SessionRolePayload(string Role, string DisplayName);
 }

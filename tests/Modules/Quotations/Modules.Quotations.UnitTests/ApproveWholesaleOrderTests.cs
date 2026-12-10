@@ -46,6 +46,24 @@ public sealed class ApproveWholesaleOrderTests
         Assert.Equal((OrderHistoryEventType.WholesaleApproved, Approver), (history.EventType, history.MemberId!.Value.Value));
     }
 
+    // Spec 2026-12-09 §2.5: aprobar un pedido cuyo distribuidor se eliminó no tiene a quién avisar; sin esta guarda daba 500.
+    [Fact]
+    public async Task AnUnlinkedWholesaleOrderIsApprovedWithoutAWholesaleEvent()
+    {
+        var order = Wholesale(Line(Guid.CreateVersion7(), 2m, 11_900m));
+        order.ReleaseWholesaleBuyer(Now.AddHours(1));
+        var orders = new StubOrderListRepository(order);
+
+        var result = await Handler(orders).HandleAsync(new ApproveWholesaleOrderCommand(TenantId, order.Id.Value), Ct);
+
+        Assert.Equal(Now.AddHours(2), order.WholesaleApprovedAt);
+        Assert.Equal(order.Version, result.Version);
+        Assert.Empty(_events.WholesaleApproved);
+        Assert.DoesNotContain("wholesale.approved", _events.Published.Select(entry => entry.Event));
+        Assert.Equal(["quotation.order.wholesale_approved"], _audit.Actions);
+        Assert.Equal(OrderHistoryEventType.WholesaleApproved, Assert.Single(orders.History).EventType);
+    }
+
     [Fact]
     public async Task ApproveNeedsOrderManage()
     {

@@ -338,8 +338,9 @@ function Invoke-ParallelRuns {
     return $results
 }
 
-# El motor de contenedores de las pruebas de integración. Docker (por defecto) es el que esté activo, Docker Desktop
-# en el PC y en el Mac. Kiri es opcional, probado en Windows y en el Mac (2026-12-04, Kiri 0.3.0).
+# El motor de contenedores de las pruebas de integración. Sin -Engine lo decide el sistema: Kiri en Windows y Docker
+# (el contexto activo, Docker Desktop) en el Mac; un -Engine explícito manda en los dos (decisión del owner,
+# 2026-12-08). Kiri está probado en Windows y en el Mac (2026-12-04, Kiri 0.3.0).
 # - TestArguments van a `dotnet test`: `-e` le pasa DOCKER_HOST al host de pruebas sin tocar la sesión de quien corre
 #   el script. En Windows, Testcontainers sólo acepta `npipe://./pipe/kiri`; con DOCKER_CONTEXT=kiri, o con la forma de
 #   cuatro barras, cae a Docker Desktop sin avisar. En el Mac, Kiri expone el socket Unix `~/.kiri/run/docker.sock`
@@ -348,11 +349,14 @@ function Invoke-ParallelRuns {
 # - InfoArguments van a `docker info`: el contexto `kiri` trae la forma que acepta el CLI en los dos sistemas.
 function Get-ContainerEngine {
     param(
-        [ValidateSet("Docker", "Kiri")][string]$Engine = "Docker",
+        [ValidateSet("Docker", "Kiri")][string]$Engine,
         [bool]$OnWindows = ($PSVersionTable.PSEdition -eq "Desktop" -or $IsWindows),
         [string]$KiriSocket = (Join-Path $HOME ".kiri/run/docker.sock")
     )
 
+    if (-not $PSBoundParameters.ContainsKey("Engine")) {
+        $Engine = if ($OnWindows) { "Kiri" } else { "Docker" }
+    }
     if ($Engine -eq "Docker") {
         return [pscustomobject]@{
             Name          = "Docker"
@@ -370,4 +374,34 @@ function Get-ContainerEngine {
     }
 }
 
-Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine
+# ¿Responde el motor? `docker info` con plazo: contra un motor colgado el CLI espera para siempre (en Kiri retuvo el
+# turno del gate más de tres horas). La salida va a archivos temporales: no ensucia la consola ni dispara el error de
+# stderr de PowerShell 5.1. Si se vence el plazo, detiene sólo el proceso que lanzó.
+function Test-EngineResponds {
+    param(
+        [string]$FilePath = "docker",
+        [Parameter(Mandatory)][string[]]$Arguments,
+        [int]$TimeoutSeconds = 20
+    )
+
+    $line = ($Arguments | ForEach-Object { Format-NativeArgument $_ }) -join ' '
+    $log = Join-Path ([IO.Path]::GetTempPath()) "engine-check-$([guid]::NewGuid().ToString('N'))"
+    $process = $null
+    try {
+        $process = Start-Process -FilePath $FilePath -ArgumentList $line -NoNewWindow -PassThru `
+            -RedirectStandardOutput "$log.out" -RedirectStandardError "$log.err"
+        # Sin leer el Handle, ExitCode puede quedar vacío en 5.1 con -NoNewWindow.
+        $null = $process.Handle
+        $exited = $process.WaitForExit($TimeoutSeconds * 1000)
+        return [pscustomobject]@{ Responds = ($exited -and $process.ExitCode -eq 0); TimedOut = (-not $exited) }
+    }
+    finally {
+        if ($process -and -not $process.HasExited) {
+            Stop-Process -Id $process.Id -Force -ErrorAction SilentlyContinue
+            $null = $process.WaitForExit(5000)
+        }
+        Remove-Item -LiteralPath "$log.out", "$log.err" -Force -ErrorAction SilentlyContinue
+    }
+}
+
+Export-ModuleMember -Function Get-TestPlan, Read-TrxResult, Test-StepPassed, Get-ThreadArguments, Get-GitStamp, Get-BlockingApiProcess, Get-LiveProcesses, Split-TestSteps, Get-ParallelLimit, Invoke-ParallelRuns, Get-ContainerEngine, Test-EngineResponds

@@ -20,6 +20,12 @@ internal static partial class WmsRealtimeLog
     [LoggerMessage(Level = LogLevel.Warning, Message = "Wms operators board notice for tenant {TenantId} warehouse {WarehouseId} was not published.")]
     public static partial void OperatorsBoardNoticeFailed(ILogger logger, Guid tenantId, Guid warehouseId, Exception exception);
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Wms stock moved notice for tenant {TenantId} warehouse {WarehouseId} movement {MovementId} was not published.")]
+    public static partial void StockMovedNoticeFailed(ILogger logger, Guid tenantId, Guid warehouseId, Guid movementId, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Wms stock moved notices of tenant {TenantId} warehouse {WarehouseId}: {Total} routes in one commit, only the first {Cap} are noticed.")]
+    public static partial void StockMovedCapped(ILogger logger, Guid tenantId, Guid warehouseId, int total, int cap);
+
     [LoggerMessage(Level = LogLevel.Warning, Message = "Wms operators board of tenant {TenantId}: the shift warehouses could not be read; only the task warehouse is noticed.")]
     public static partial void ShiftBoardsUnresolved(ILogger logger, Guid tenantId, Exception exception);
 }

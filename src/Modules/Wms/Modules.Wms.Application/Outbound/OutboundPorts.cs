@@ -17,6 +17,11 @@ public interface IOutboundOrderRepository
     /// antes de cargar el pedido de salida.</summary>
     Task<Guid?> FindSourceOrderIdAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 
+    /// <summary>El número (<c>OrderNumber</c>) de cada pedido de salida pedido, sin rastreo y sin líneas, por lote: id del pedido de salida →
+    /// número. Los ids que no existen en el tenant no aparecen. Lo usa la composición de tareas para no leer un pedido por tarea.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindOrderNumbersAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> ids, CancellationToken cancellationToken);
+
     /// <summary>T6 §6.3: sólo el estado de un pedido de salida (el rastreado si esta transacción lo cargó), sin líneas. Lo usa la ficha de un
     /// <c>Pick</c> para decir a qué se entrega. <c>null</c> si no existe en el tenant.</summary>
     Task<OutboundOrderStatus?> FindStatusAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);

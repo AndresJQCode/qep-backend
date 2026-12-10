@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Shopify.Application;
 using Modules.Shopify.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Shopify.Infrastructure.Messaging;
 
@@ -46,7 +47,11 @@ internal sealed partial class QuotationOrderEventsProcessor(IServiceScopeFactory
         var record = message.Record;
         if (QuotationOrderEventPayloads.TryReadShippingPartyChanged(record.PayloadJson, out var fact))
         {
-            await message.Services.GetRequiredService<ShopifyShippingPartyChangedApplier>().ApplyAsync(fact, cancellationToken);
+            // Spec 2026-12-09 §2.6 (Q2): el evento de una empresa con la eliminación pedida se consume sin encolar el envío a Shopify.
+            if (!await message.Services.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(fact.TenantId, cancellationToken))
+            {
+                await message.Services.GetRequiredService<ShopifyShippingPartyChangedApplier>().ApplyAsync(fact, cancellationToken);
+            }
         }
         else
         {

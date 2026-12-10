@@ -14,13 +14,23 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   una sentencia más antes de la de Shopify, que sigue siendo la última. Renombrar esa columna compila y rompe la fusión en
   ejecución; la amarran `CustomerMergeReferencesTests` y `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema`.
 - **`WmsCatalogReader.SearchVariantsAsync` lee `catalog.product_variants` y `catalog.products` por nombre** (`name`, `code`,
-  `barcode`, `is_active`, `position`, `tenant_id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
+  `barcode`, `is_active`, `position`, `tenant_id`, `v.id`; brechas de la consola G-1/G-2, spec 2026-11-28 bloques 2-3). Es SQL crudo en
   Bootstrapper, con ILIKE escapado (`\`, `%`, `_`) y los dos `tenant_id` filtrados. Renombrar una columna compila y deja
-  `GET /wms/variants` y `/wms/variant-profiles/list` en 500; lo amarra `VariantSearchApiTests`, que corre contra el esquema migrado.
+  `GET /wms/variants`, `/wms/variant-profiles/list` y `layout/products` en 500; lo amarran `VariantSearchApiTests` y
+  `WarehouseLayoutProductsApiTests`, que corren contra el esquema migrado.
 - **`WmsOperatorReachability` lee `notifications.push_devices (tenant_id, member_id)` por nombre** (spec WMS 2026-11-30 §5.2.4, R3), en SQL
   crudo sobre la conexión del `NotificationsDbContext` y sólo con `Notifications:Push:Provider = fcm`. Renombrar esas columnas compila y deja
   a todo operario sin hub como «no alcanzable» (con R4, sin ofertas), sin error: lo amarra
   `OperatorSignalApiTests.ReachabilityAdapterReadsThePushDevicesSchema`, que crea el adaptador real con `fcm` contra el esquema migrado.
+- **`WholesaleDistributorOrders` lee `quotations.orders (tenant_id, source, buyer_tenant_id)` por nombre** (spec 2026-12-07), en SQL
+  crudo sobre la conexión del `WholesaleDbContext` para quedar en la transacción del borrado. `source` es el nombre de
+  `OrderSource.Wholesale` y cuentan todos los estados. Renombrar una de esas columnas compila y deja en 500 el detalle de un
+  distribuidor aceptado y su `DELETE`; lo amarra `DeleteAcceptedDistributorApiTests`, que corre contra el esquema migrado.
+- **`SupplierPurchaseOrders` lee `purchases.purchase_orders (tenant_id, supplier_id)` y `SupplierReferenceLock.Protocol.Exists`
+  lee `suppliers.suppliers (tenant_id, id)` por nombre** (spec 2026-12-08). El primero es SQL crudo en Bootstrapper sobre la conexión
+  del `SuppliersDbContext`; el segundo corre en la de Purchases, dentro del guardado de la orden. Renombrar una de esas columnas
+  compila y deja en 500 el detalle y el `DELETE` del proveedor, o las altas y ediciones de órdenes. Los amarran
+  `DeleteSupplierApiTests` (Purchases.IntegrationTests) y `SupplierDeleteApiTests`, que corren contra el esquema migrado.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a
@@ -73,9 +83,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Bootstrapper, un `UNION ALL` de las dos tablas (`ReportRowsSql`), porque son de `DbContext` distintos y EF no los une.
   Renombrar una columna de cualquiera de las dos compila y deja `/reports/orders` y `/summary` respondiendo 500: lo amarran
   `OrdersReportPosApiTests` y las demás pruebas `OrdersReport*`, que corren contra el esquema migrado. Un estado nuevo de
-  `PosSaleStatus` u `OrderStatus` que no sea venta tiene que entrar en `is_void`, o empieza a sumar en el resumen sin
-  error. Y un filtro opcional nuevo se omite del texto cuando no viene, no se manda como parámetro nulo: PostgreSQL no
-  tipa un `NULL` suelto (`could not determine data type of parameter`).
+  `PosSaleStatus` u `OrderStatus` que no sea venta tiene que entrar en `is_void`, o empieza a sumar en el resumen y a
+  aparecer en el listado sin error (los dos filtran con `WHERE NOT r.is_void`; spec 2026-12-08). Y un filtro opcional
+  nuevo se omite del texto cuando no viene, no se manda como parámetro nulo: PostgreSQL no tipa un `NULL` suelto
+  (`could not determine data type of parameter`).
 - **`QueueMetricsSource` lee seis tablas por nombre** (observabilidad fase 2, 2026-10-30): `messaging.webhook_deliveries`,
   `automation_inbox`, `message_media` (unida a `messages`), `campaign_recipients` (unida a `campaigns`),
   `platform.outbox_messages` y `shopify.webhook_deliveries`. Es SQL crudo en `src/Bootstrapper/Observability/`. Renombrar una
@@ -123,3 +134,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `schedulingAppointments`, en cualquier estado: también una cancelada, PD-6; la salida es la fusión, que las mueve sin subir `version`)
   y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests` (réplica de `scheduling.appointments`),
   `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema` y `ADeleteIsBlockedByAnAppointmentInAnyState`.
+- **`TenantDeletionPendingData` ya no lee ninguna tabla ni cuenta nada** (spec 2026-12-10 §2.7): con la rebanada 4 nómina, RRHH,
+  préstamos, contratos de servicio (`billing`) y bodega tienen su purgador, la lista pendiente quedó vacía y `CountAsync` devuelve
+  ceros sin consultar (`PayrollPeriods` lo cuenta `PayrollTenantDataPurger`; los conteos de ventas, catálogo y conversaciones, cada
+  purgador; si el adaptador siguiera contándolos, la vista previa los sumaría dos veces). El adaptador se conserva como red: **una
+  tabla nueva con `tenant_id` sin purgador entra ahí** (`new("esquema", "tabla")`) y la eliminación de una empresa con filas en ella
+  responde 422 `tenancy.tenant.deletion_unsupported_data`. Desde ese momento vuelve a leer por nombre: renombrar o quitar esa tabla
+  o columna compila y deja la solicitud y el proceso en error (`42P01`/`42703`). Lo amarran `TenantDeletionPendingDataTests` y
+  `TenantDeletionCoverageTests` (`NoTableIsPendingAnyMore` falla mientras haya algo en la lista).
+  Ya no hay **condición parcial** de `integrations.connections`: `IntegrationsTenantDataPurger` borra todas las conexiones de la
+  empresa, de cualquier `provider_key`, y los `shopify_installs` que inició (`initiated_tenant_id`). La baja en el proveedor (Meta,
+  Shopify) es de la rebanada 5; lo que esos proveedores sigan mandando lo descarta la guarda de eliminación (`tenancy-y-servicios.md`).
+  La amarra `AConnectionOfAnyProviderNoLongerBlocks`.
+- **`ShopifyConnectionDirectory` y la guarda de eliminación.** El adaptador lee rutas y conexiones de Integrations por sus puertos y,
+  desde el spec 2026-12-09, pregunta `ITenantDeletionState` en `OperationalTokenAsync`: la conexión de una empresa con la eliminación
+  pedida sale no operativa (sin token) y `ListOperationalAsync` no la lista. La ruta sigue saliendo para que el webhook la descarte con
+  `tenant_deleted`. Lo amarran `ConnectionDirectoryOfATenantBeingDeletedIsNotOperational` y
+  `ShopifyTenantDeletionIntakeTests.AnOperationalConnectionOfATenantBeingDeletedIsNotOperational`.

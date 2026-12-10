@@ -36,6 +36,7 @@ public sealed class SupportSurveySender(
     ISupportUnitOfWork unitOfWork,
     ISupportAuditPublisher auditPublisher,
     ISupportRealtime realtime,
+    ITenantDeletionState deletionState,
     IClock clock)
 {
     /// <summary>Revisión del bloque C: lotes chicos. Cada encuesta renueva su reclamo antes de mandarse, pero un lote corto también
@@ -69,6 +70,13 @@ public sealed class SupportSurveySender(
         var renewedUntil = ToMicroseconds(clock.UtcNow + ClaimLease);
         if (!await surveys.RenewClaimAsync(surveyId, claimedUntil, renewedUntil, cancellationToken)
             || await surveys.FindAsync(surveyId, cancellationToken) is not { Status: SupportSurveyStatus.Pending } survey)
+        {
+            return;
+        }
+
+        // Spec 2026-12-09 §2.6 (Q6): la encuesta de una empresa con la eliminación pedida no sale ni se cierra: queda Pending y vuelve al
+        // vencer el reclamo, hasta que el purgador de Soporte la borre. Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(survey.TenantId, cancellationToken))
         {
             return;
         }

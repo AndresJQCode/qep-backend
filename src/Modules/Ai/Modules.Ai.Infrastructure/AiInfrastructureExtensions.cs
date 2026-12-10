@@ -31,6 +31,8 @@ public static class AiInfrastructureExtensions
             options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", AiDbContext.Schema)));
         services.AddScoped<IAgentRepository, AgentRepository>();
         services.AddScoped<IAiUnitOfWork, AiUnitOfWork>();
+        // Spec 2026-12-09 §2.3: lo que Ai guarda de una empresa que se elimina.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, AiTenantDataPurger>();
         services.AddScoped<IAiAuditRecorder, AiAuditRecorder>();
         // La membresía de quien llama, una vez por request: autor del borrador y de la publicación.
         services.AddScoped<AiCaller>();
@@ -93,6 +95,9 @@ public static class AiInfrastructureExtensions
         services.AddScoped<IAiSessionUnitOfWork, AiSessionUnitOfWork>();
         services.AddScoped<IAiModuleStatus, AiModuleStatus>();
         services.AddScoped<AiInboxProcessor>();
+        // Spec 2026-12-07 §5: el análisis estructurado que consumen otros módulos por Bootstrapper, con su tope de Ai:Analysis.
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<AiOptions>>().Value.Analysis.ToLimits());
+        services.AddScoped<IAiStructuredAnalysis, AiStructuredAnalysis>();
         // Spec 2026-11-17 (copiloto): configuración e hilos.
         services.AddScoped<ICopilotRepository, CopilotRepository>();
         // D-C11: los topes por miembro, de Ai:Copilot (validados con AiOptions al arrancar).

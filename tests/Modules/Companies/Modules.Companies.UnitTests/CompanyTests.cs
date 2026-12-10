@@ -592,4 +592,57 @@ public sealed class CompanyTests
         Assert.Equal(MadridRegionId, company.RegionId);
         Assert.Equal("ES", company.Country);
     }
+
+    // ---- Correo faltante que llena Mayorista (spec 2026-12-08) ----
+
+    [Fact]
+    public void FillMissingEmailSetsTheEmailOfACompanyWithoutOne()
+    {
+        var company = Create();
+        var later = Now.AddMinutes(5);
+
+        var changed = company.FillMissingEmail(" Pagos@Mayorista.CO ", later);
+
+        Assert.True(changed);
+        Assert.Equal("pagos@mayorista.co", company.Email);
+        Assert.Equal(2, company.Version);
+        Assert.Equal(later, company.UpdatedAt);
+    }
+
+    [Fact]
+    public void FillMissingEmailNeverOverwritesAnExistingEmail()
+    {
+        var company = Create(contact: new CompanyContactInfo { Email = "ventas@mayorista.co" });
+
+        var changed = company.FillMissingEmail("otro@mayorista.co", Now.AddMinutes(5));
+
+        Assert.False(changed);
+        Assert.Equal("ventas@mayorista.co", company.Email);
+        Assert.Equal(1, company.Version);
+        Assert.Equal(Now, company.UpdatedAt);
+    }
+
+    [Fact]
+    public void FillMissingEmailRejectsAnInvalidEmail()
+    {
+        var company = Create();
+
+        var exception = Fails(() => company.FillMissingEmail("sin-arroba", Now.AddMinutes(5)));
+
+        Assert.Equal("companies.company.email_invalid", exception.Code);
+        Assert.Null(company.Email);
+        Assert.Equal(1, company.Version);
+    }
+
+    [Fact]
+    public void FillMissingEmailOnAnInactiveCompanyIs422Inactive()
+    {
+        var company = Create();
+        company.Deactivate(Now);
+
+        var exception = Fails(() => company.FillMissingEmail("pagos@mayorista.co", Now.AddMinutes(5)));
+
+        Assert.Equal("companies.company.inactive", exception.Code);
+        Assert.Null(company.Email);
+    }
 }

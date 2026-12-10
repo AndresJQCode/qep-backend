@@ -104,8 +104,8 @@ public sealed class WholesaleInvitationPasswordSession(
                 [new ValidationFailure("TermsVersion", "The terms version is required.") { ErrorCode = "NotEmptyValidator" }]);
         }
 
-        var current = termsOptions.CurrentVersion?.Trim();
-        if (string.IsNullOrEmpty(current))
+        var current = termsOptions.ResolvedCurrentVersion();
+        if (current is null)
         {
             throw new IdentityDomainException(TermsAcceptanceService.UnavailableCode, "No terms version is configured.");
         }

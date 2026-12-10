@@ -9,8 +9,16 @@ public sealed class WebhookDiscardReasonsTests
     [Fact]
     public void TheReasonsAreTheContractTheAlertsRead() =>
         Assert.Equal(
-            ["unknown_route", "without_user_id", "paused", "module_off", "foreign_status", "unhandled_field", "foreign_event", "ignored", "history_invalid"],
+            ["unknown_route", "without_user_id", "paused", "module_off", "foreign_status", "unhandled_field", "foreign_event", "ignored", "history_invalid", "tenant_deleted"],
             WebhookDiscardReasons.All);
+
+    /// <summary>Spec 2026-12-09 §2.6: el descarte de una empresa que se elimina es esperado y no tiene nada que hacer; no alerta.</summary>
+    [Fact]
+    public void TheTenantDeletedReasonDoesNotAlert()
+    {
+        Assert.Equal("tenant_deleted", WebhookDiscardReasons.TenantDeleted);
+        Assert.Equal(["unknown_route", "without_user_id"], WebhookDiscardReasons.Alerting);
+    }
 
     [Fact]
     public void TheProvidersAreTheContractTheAlertsRead()

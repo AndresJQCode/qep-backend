@@ -25,7 +25,10 @@ public sealed record UpdateVariantProfileCommand(
     string? StorageClass,
     string? DisplayUom,
     IReadOnlyList<UomConversionRequest> Conversions,
-    long Version) : ICommand<VariantProfileDto>
+    long Version,
+    bool? IsFragile = null,
+    bool? IsBulky = null,
+    bool? SpecialHandling = null) : ICommand<VariantProfileDto>
 {
     public static UpdateVariantProfileCommand From(Guid tenantId, Guid variantId, UpdateVariantProfileRequest request)
     {
@@ -47,7 +50,10 @@ public sealed record UpdateVariantProfileCommand(
             request.StorageClass,
             request.DisplayUom,
             (request.Conversions ?? []).Select(c => c ?? new UomConversionRequest(string.Empty, 0m, null)).ToList(),
-            request.Version);
+            request.Version,
+            request.IsFragile,
+            request.IsBulky,
+            request.SpecialHandling);
     }
 }
 
@@ -183,7 +189,8 @@ public sealed class UpdateVariantProfileHandler(
             command.HeightCm,
             command.StorageClass,
             displayUom,
-            command.Conversions.Select(conversion => (conversion.Code, conversion.Factor, conversion.Barcode)).ToList());
+            command.Conversions.Select(conversion => (conversion.Code, conversion.Factor, conversion.Barcode)).ToList(),
+            new ProductHandling(command.IsFragile, command.IsBulky, command.SpecialHandling));
 
         // Sin fila la «versión actual» es 0: es lo que el GET devolvió para el default, y cualquier otra es una lectura vieja.
         WmsVersions.Ensure(profile?.Version ?? 0, command.Version);
@@ -198,11 +205,15 @@ public sealed class UpdateVariantProfileHandler(
             profiles.Add(profile);
             identifiers.AddRange(Identifier.ForVariant(command.TenantId, command.VariantId, variant.Code, variant.Barcode, now));
             changed["code"] = variant.Code;
+            changed["isFragile"] = Flag(profile.IsFragile);
+            changed["isBulky"] = Flag(profile.IsBulky);
+            changed["specialHandling"] = Flag(profile.SpecialHandling);
             action = ProfileCreated;
         }
         else
         {
             var before = (profile.BaseUom, profile.BaseUomPrecision, profile.Tracking, profile.TracksExpiry);
+            var handling = (profile.IsFragile, profile.IsBulky, profile.SpecialHandling);
             profile.Update(changes, hasStock, now);
             if (before.BaseUom != profile.BaseUom)
             {
@@ -221,7 +232,22 @@ public sealed class UpdateVariantProfileHandler(
 
             if (before.TracksExpiry != profile.TracksExpiry)
             {
-                changed["tracksExpiry"] = profile.TracksExpiry ? "true" : "false";
+                changed["tracksExpiry"] = Flag(profile.TracksExpiry);
+            }
+
+            if (handling.IsFragile != profile.IsFragile)
+            {
+                changed["isFragile"] = Flag(profile.IsFragile);
+            }
+
+            if (handling.IsBulky != profile.IsBulky)
+            {
+                changed["isBulky"] = Flag(profile.IsBulky);
+            }
+
+            if (handling.SpecialHandling != profile.SpecialHandling)
+            {
+                changed["specialHandling"] = Flag(profile.SpecialHandling);
             }
 
             action = ProfileUpdated;
@@ -243,6 +269,8 @@ public sealed class UpdateVariantProfileHandler(
 
         return VariantProfileDtoMapper.ToDto(profile, variant, hasStock, stored: true);
     }
+
+    private static string Flag(bool value) => value ? "true" : "false";
 
     /// <summary>Un identificador <c>Presentation</c> por cada conversión con código de barras. Sólo toca lo que cambió: borrar y volver
     /// a insertar el mismo valor en un mismo guardado choca con el índice único (<c>tenant_id, value</c>).</summary>

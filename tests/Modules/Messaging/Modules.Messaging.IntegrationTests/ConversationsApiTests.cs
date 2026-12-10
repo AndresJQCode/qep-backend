@@ -116,6 +116,52 @@ public sealed class ConversationsApiTests
         Assert.Equal(JsonValueKind.Null, page.GetProperty("items")[0].GetProperty("customer").GetProperty("company").ValueKind);
     }
 
+    // Spec 2026-12-06: la ficha del contacto dibuja el documento con sólo messaging.conversation.read (sin customers.customer.read).
+    [Fact]
+    public async Task TheConversationCarriesTheCustomerDocumentWithOnlyReadPermission()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = await ArrangeAsync(database, ReadPermissions);
+        using var _ = f.Factory;
+        var customerId = await CreateCustomerAsync(f.Factory, f.Tenant, name: "Ana Pérez", phone: "300 123 4567");
+        await IngestAsync(f, "573001234567", "w1", 1760000100, "hola");
+
+        var page = await f.Client.GetFromJsonAsync<JsonElement>(ConversationsUrl(f.Tenant.TenantId), Ct);
+        var item = page.GetProperty("items")[0];
+        var detail = await f.Client.GetFromJsonAsync<JsonElement>(ConversationUrl(f.Tenant.TenantId, item.GetProperty("id").GetGuid()), Ct);
+
+        foreach (var customer in new[] { item.GetProperty("customer"), detail.GetProperty("customer") })
+        {
+            Assert.Equal(customerId, customer.GetProperty("id").GetGuid());
+            Assert.Equal("NIT", customer.GetProperty("identificationType").GetString());
+            Assert.Equal("900.123.456-1", customer.GetProperty("identificationNumber").GetString());
+            Assert.Equal("Ana Pérez", customer.GetProperty("name").GetString());
+            Assert.True(customer.GetProperty("isComplete").GetBoolean());
+            Assert.Equal(JsonValueKind.Null, customer.GetProperty("company").ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task AConversationOfACustomerWithoutDocumentCarriesBothNull()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var f = await ArrangeAsync(database, ReadPermissions);
+        using var _ = f.Factory;
+        await IngestAsync(f, "573009999999", "w1", 1760000100, "hola", "Pedro");
+
+        var page = await f.Client.GetFromJsonAsync<JsonElement>(ConversationsUrl(f.Tenant.TenantId), Ct);
+        var item = page.GetProperty("items")[0];
+        var detail = await f.Client.GetFromJsonAsync<JsonElement>(ConversationUrl(f.Tenant.TenantId, item.GetProperty("id").GetGuid()), Ct);
+
+        foreach (var customer in new[] { item.GetProperty("customer"), detail.GetProperty("customer") })
+        {
+            Assert.Equal(JsonValueKind.Null, customer.GetProperty("identificationType").ValueKind);
+            Assert.Equal(JsonValueKind.Null, customer.GetProperty("identificationNumber").ValueKind);
+        }
+    }
+
     [Theory]
     [InlineData("lau", "573001234567")]
     [InlineData("9999", "573009999999")]

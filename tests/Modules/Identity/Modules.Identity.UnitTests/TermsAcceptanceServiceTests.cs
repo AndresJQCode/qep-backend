@@ -32,6 +32,7 @@ public sealed class TermsAcceptanceServiceTests
     [InlineData(null)]
     [InlineData("")]
     [InlineData("   ")]
+    [InlineData("#{TERMS_CURRENT_VERSION}#")]
     public async Task WithoutAConfiguredVersionNothingIsAccepted(string? configured)
     {
         var service = NewService(configured);
@@ -45,6 +46,19 @@ public sealed class TermsAcceptanceServiceTests
         // Tampoco se da por aceptada una versión que no existe.
         acceptances.Stored.Add((userId, "2026-11-19"));
         await Assert.ThrowsAsync<IdentityDomainException>(() => service.HasAcceptedCurrentAsync(userId, ct));
+    }
+
+    // Aunque la pantalla devuelva el mismo token que quedó en la configuración, no es una versión: no se guarda.
+    [Fact]
+    public async Task AnUnresolvedPipelineTokenIsNeverAcceptedAsAVersion()
+    {
+        var service = NewService("#{TERMS_CURRENT_VERSION}#");
+
+        var exception = await Assert.ThrowsAsync<IdentityDomainException>(() =>
+            service.RecordAsync(userId, "#{TERMS_CURRENT_VERSION}#", TestContext.Current.CancellationToken));
+
+        Assert.Equal("identity.terms.unavailable", exception.Code);
+        Assert.Empty(acceptances.Stored);
     }
 
     [Fact]

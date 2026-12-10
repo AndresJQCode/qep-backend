@@ -124,6 +124,11 @@ public interface ICampaignDispatchStore
 /// <see cref="SendAsync"/> corre en el suyo y no comparte <c>DbContext</c> con los demás. Entrega como máximo una vez (decisión 12): la
 /// llamada a Meta se hace sin transacción abierta y con <see cref="CancellationToken.None"/>, y si el proceso cae a mitad, el lease
 /// vence y la recuperación lo deja <c>Failed unknown_outcome</c> en lugar de reenviarlo.
+/// <para>Spec 2026-12-09 §2.6 (Q5): una campaña de una empresa con la eliminación pedida no congela su audiencia, y sus destinatarios ya
+/// reclamados no pasan el presupuesto ni se envían: quedan reclamados y, al vencer el lease, la recuperación los devuelve a
+/// <c>Pending</c>. Lo normal es que el purgador los borre antes; si la eliminación se queda en <c>Failed</c> y se gastan
+/// <see cref="MaxAttempts"/> leases, la recuperación los deja <c>Failed not_sent</c> y el cierre da la campaña por terminada (con su
+/// auditoría <c>CampaignCompleted</c>). La activación de las programadas es una sola sentencia para todas las empresas y no crea filas: no se filtra.</para>
 /// </summary>
 public sealed partial class CampaignDispatcher(
     ICampaignDispatchStore store,
@@ -133,7 +138,8 @@ public sealed partial class CampaignDispatcher(
     IMessageTemplates templates,
     IConnectionSendBudget budget,
     IClock clock,
-    ITenantClock tenantClock)
+    ITenantClock tenantClock,
+    ITenantDeletionState deletionState)
 {
     /// <summary>§6.3: cinco intentos y después <c>Failed</c>.</summary>
     public const int MaxAttempts = 5;
@@ -164,7 +170,10 @@ public sealed partial class CampaignDispatcher(
         await store.ActivateDueAsync(clock.UtcNow, cancellationToken);
         foreach (var target in await store.ListUnfrozenAsync(cancellationToken))
         {
-            await FreezeAsync(target, cancellationToken);
+            if (!await deletionState.IsDeletionRequestedAsync(target.TenantId, cancellationToken))
+            {
+                await FreezeAsync(target, cancellationToken);
+            }
         }
     }
 
@@ -191,6 +200,12 @@ public sealed partial class CampaignDispatcher(
         TimeSpan? wait = null;
         foreach (var group in claimed.GroupBy(recipient => recipient.ConnectionId))
         {
+            // Q5: antes del presupuesto, que también es una fila de la empresa (connection_send_budgets). Una conexión es de una sola empresa.
+            if (await deletionState.IsDeletionRequestedAsync(group.First().TenantId, cancellationToken))
+            {
+                continue;
+            }
+
             var recipients = group.ToList();
             var grant = await budget.AcquireAsync(recipients[0].TenantId, group.Key, recipients.Count, now, cancellationToken);
             var granted = Math.Clamp(grant.Granted, 0, recipients.Count);

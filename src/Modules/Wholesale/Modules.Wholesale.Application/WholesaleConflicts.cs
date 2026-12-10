@@ -50,6 +50,11 @@ internal static class WholesaleConflicts
         }
     }
 
+    /// <summary>Spec 2026-12-07: sólo se elimina un aceptado que nunca hizo pedidos; la salida es bloquearlo.</summary>
+    public static ResourceConflictException HasOrders() =>
+        new(WholesaleErrorCodes.DistributorHasOrders,
+            "El distribuidor ya te hizo pedidos: no se puede eliminar. Puedes bloquearlo.");
+
     public static ResourceConflictException IdentificationTaken() =>
         new(WholesaleErrorCodes.DistributorIdentificationTaken, "Another distributor already has that identification number.");
 
@@ -65,6 +70,16 @@ internal static class WholesaleConflicts
     public static WholesaleDomainException CompanyInvalid() =>
         new(WholesaleErrorCodes.DistributorCompanyInvalid,
             "La empresa no existe, está inactiva o su documento no sirve para el proveedor del distribuidor.");
+
+    /// <summary>Spec 2026-12-08: el correo de la empresa facturadora se copia al proveedor del distribuidor.</summary>
+    public static WholesaleDomainException CompanyEmailRequired() =>
+        new(WholesaleErrorCodes.DistributorCompanyEmailRequired,
+            "La empresa facturadora no tiene correo. Escribe uno para continuar.");
+
+    /// <summary>Llenarlo es editar la empresa.</summary>
+    public static RequestForbiddenException CompanyEmailForbidden() =>
+        new(WholesaleErrorCodes.DistributorCompanyEmailForbidden,
+            "No tienes permiso para editar la empresa. Pide que le agreguen el correo.");
 
     /// <summary>La ciudad que el mayorista eligió para un distribuidor colombiano no existe en Geography.</summary>
     public static WholesaleDomainException CityNotFound() =>

@@ -146,6 +146,29 @@ public interface IWholesaleUnitOfWork
     /// que traer la fila de la base y no la copia modificada en memoria, ni reenviar la auditoría que chocó.
     /// </summary>
     void DiscardPendingChanges();
+
+    /// <summary>Abre una transacción sobre la conexión del contexto del módulo. Sin confirmarla, se revierte al liberarla.</summary>
+    Task<IWholesaleTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma en exclusiva el candado de las referencias del cliente (el que cada pedido toma compartido al guardar): espera a los
+    /// pedidos en vuelo y no deja entrar otros hasta que termine la transacción. Exige una transacción abierta.
+    /// </summary>
+    Task LockCustomerReferencesAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
+}
+
+public interface IWholesaleTransaction : IAsyncDisposable
+{
+    Task CommitAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Spec 2026-12-07: si el distribuidor le hizo algún pedido al mayorista, de cualquier estado, anulados incluidos. Adaptador en
+/// Bootstrapper sobre <c>quotations.orders</c>, que corre en la conexión y la transacción del módulo.
+/// </summary>
+public interface IWholesaleDistributorOrders
+{
+    Task<bool> AnyAsync(Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -191,6 +214,13 @@ public interface IDistributorRepository
     /// </summary>
     Task<Distributor?> FindByTenantsAsync(
         Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: las relaciones de CUALQUIER mayorista cuyo <c>distributor_tenant_id</c> o cuyo
+    /// <c>reserved_tenant_id</c> de la invitación es <paramref name="tenantId"/>, con tracking. Lectura del sistema entre tenants,
+    /// sólo para la eliminación de ese tenant: ningún handler la expone.
+    /// </summary>
+    Task<IReadOnlyList<Distributor>> ListByLinkedTenantAsync(Guid tenantId, CancellationToken cancellationToken);
 
     /// <summary>Si el tenant del distribuidor ya tiene relación con este mayorista.</summary>
     Task<bool> IsLinkedAsync(Guid wholesalerTenantId, Guid distributorTenantId, CancellationToken cancellationToken);
@@ -353,6 +383,24 @@ public interface IWholesaleSupplierLinker
         WholesaleCompanyRef company,
         Guid actorUserId,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Spec 2026-12-07: deja sin vínculo, sin borrarlo, al proveedor que representa al mayorista en el tenant del distribuidor.
+    /// Corre dentro de la transacción abierta del módulo y confirma o se revierte con ella.
+    /// </summary>
+    Task UnlinkSupplierAsync(
+        Guid distributorTenantId, Guid wholesalerTenantId, Guid actorUserId, CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Spec 2026-12-08: llena el correo que le falta a la empresa facturadora; adaptador en Bootstrapper sobre Companies. Una empresa
+/// que ya tiene correo no se toca.
+/// </summary>
+public interface IWholesaleBillingCompanyEmail
+{
+    /// <summary>Corre dentro de la transacción abierta del módulo y confirma o se revierte con ella.</summary>
+    Task FillMissingAsync(
+        Guid tenantId, Guid companyId, string email, Guid actorUserId, CancellationToken cancellationToken);
 }
 
 /// <summary>

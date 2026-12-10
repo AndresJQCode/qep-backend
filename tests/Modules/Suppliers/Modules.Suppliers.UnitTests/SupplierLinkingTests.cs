@@ -170,8 +170,42 @@ public sealed class SupplierLinkingTests
         Assert.Equal(2, fixture.UnitOfWork.Saves);
     }
 
+    // Spec 2026-12-07: el mayorista eliminó la relación y el proveedor del distribuidor queda sin vínculo.
+    [Fact]
+    public async Task UnlinkAsyncUnlinksTheSupplierOfThatWholesalerAndAudits()
+    {
+        var fixture = new Fixture();
+        var linked = Supplier.CreateLinked(Tenant, Wholesaler, Data(), new NoPhones(), Now.AddDays(-1));
+        fixture.Repository.Stored.Add(linked);
+
+        await fixture.Linking().UnlinkAsync(Tenant, Wholesaler, Actor, TestContext.Current.CancellationToken);
+
+        Assert.Null(linked.LinkedTenantId);
+        var audit = Assert.Single(fixture.Audit.Entries);
+        Assert.Equal((Tenant, Actor, "suppliers.supplier.unlinked", linked.Id.ToString()),
+            (audit.TenantId, audit.ActorId, audit.Action, audit.ResourceId));
+        Assert.Equal(1, fixture.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task UnlinkAsyncWithoutALinkedSupplierWritesNothing()
+    {
+        var fixture = new Fixture();
+        var other = Supplier.CreateLinked(Tenant, Guid.CreateVersion7(), Data(), new NoPhones(), Now.AddDays(-1));
+        fixture.Repository.Stored.Add(other);
+
+        await fixture.Linking().UnlinkAsync(Tenant, Wholesaler, Actor, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(other.LinkedTenantId);
+        Assert.Empty(fixture.Audit.Entries);
+        Assert.Equal(0, fixture.UnitOfWork.Saves);
+    }
+
     private sealed class FakeSupplierRepository : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public List<Supplier> Stored { get; } = [];
 
         public List<Supplier> Added { get; } = [];
@@ -188,6 +222,8 @@ public sealed class SupplierLinkingTests
                 supplier.Identification.Number == number));
 
         public void Add(Supplier supplier) => Added.Add(supplier);
+
+        public void Remove(Supplier supplier) => throw new NotSupportedException();
 
         public Task<Supplier?> GetAsync(Guid tenantId, SupplierId supplierId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -249,6 +285,12 @@ public sealed class SupplierLinkingTests
         }
 
         public void DiscardPendingChanges() => Discards++;
+
+        public Task<ISuppliersTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task LockSupplierReferencesAsync(Guid tenantId, Guid supplierId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class NoPhones : ISupplierPhoneNormalizer

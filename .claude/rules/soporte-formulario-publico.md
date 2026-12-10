@@ -19,9 +19,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`support.legal_document_versions` y `support.legal_acceptances` son prueba legal: sólo se insertan** (spec 2026-11-15 §5). Ningún
   método de dominio las edita ni las borra, `legal_acceptances` no tiene FK (ni al ticket ni a la versión: guarda su foto del HTML
   servido, que es lo que prueba) y el `Down` de `AddSupportLegalDocuments` no las borra. **Ese `Down` no se corre en producción**: el
-  rollback es revertir el código. Una purga futura de tickets tiene que dejar las aceptaciones fuera, y una migración nueva de Support que
-  las toque tampoco puede borrarlas en su `Down`. Lo mismo vale para `support.consents` y `support.legal_text_versions` de la fase 3, que
-  conservan sus filas.
+  rollback es revertir el código. **Su única purga es la eliminación de la empresa** (`SupportTenantDataPurger`; decisión del owner del
+  2026-12-09, DA-1 del spec 2026-12-09 de mensajería): se borran con ella. Cualquier otra purga de tickets tiene que dejar las
+  aceptaciones fuera, y una migración nueva de Support que las toque tampoco puede borrarlas en su `Down`. Lo mismo vale para
+  `support.consents` y `support.legal_text_versions` de la fase 3, que conservan sus filas hasta que se elimine la empresa.
 - **Todo HTML de un documento legal pasa por `ISupportHtmlSanitizer`**: al publicar, al servir `GET /form` y en la foto. Un camino nuevo
   que escriba `content_html` sin el puerto abre XSS en el portal público. `legal_text_versions` y `consents` siguen mapeadas sin
   escritor: quitarlas del modelo hace que EF las borre en la siguiente migración.

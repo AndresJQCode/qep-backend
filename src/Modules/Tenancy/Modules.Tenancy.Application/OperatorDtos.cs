@@ -13,9 +13,11 @@ public sealed record OperatorTenantPageDto(
 /// <param name="TotalModules"><c>TenantModuleKeys.All.Count</c>: la pantalla no conoce la lista del backend
 /// para dibujar «n de N».</param>
 /// <param name="IsOperator">Marca al operador sin que la SPA conozca la configuración.</param>
+/// <param name="Deletion">La eliminación abierta (spec 2026-12-08) o null: la lista pinta «Eliminando…» sin pedir el detalle de
+/// cada fila. Al final, para no mover el orden posicional del resto.</param>
 public sealed record OperatorTenantListItemDto(
     Guid TenantId, string Slug, string DisplayName, string Status, DateTimeOffset CreatedAt,
-    int ActiveModules, int TotalModules, bool IsOperator);
+    int ActiveModules, int TotalModules, bool IsOperator, OperatorTenantDeletionDto? Deletion);
 
 public sealed record OperatorTenantSummaryDto(int Total, int WithoutModules, int Inactive);
 
@@ -27,11 +29,29 @@ public sealed record OperatorTenantSummaryDto(int Total, int WithoutModules, int
 /// (plan 2026-10-21): mismo motivo que <paramref name="Modules"/>; un tenant nuevo no tiene ninguna.</param>
 /// <param name="WorkspaceCreation">Si los miembros del tenant pueden crear workspaces (spec 2026-12-02). Al final, para no mover
 /// el orden posicional del resto.</param>
+/// <param name="Deletion">La eliminación abierta (spec 2026-12-08) o null. La pantalla la necesita para pintar «Eliminando…» o
+/// «Error al eliminar» con «Reintentar» sin otra lectura. Al final, por la misma razón que
+/// <paramref name="WorkspaceCreation"/>.</param>
 public sealed record OperatorTenantDetailDto(
     Guid TenantId, string Slug, string DisplayName, DateTimeOffset CreatedAt, string Status,
     DateTimeOffset? StatusChangedAt, string? StatusReason, long Version, bool IsOperator,
     IReadOnlyList<OperatorTenantModuleDto> Modules, IReadOnlyList<OperatorTenantProviderDto> Providers,
-    OperatorWorkspaceCreationDto WorkspaceCreation);
+    OperatorWorkspaceCreationDto WorkspaceCreation, OperatorTenantDeletionDto? Deletion);
+
+/// <param name="State"><c>Running</c> o <c>Failed</c>. Nunca <c>Completed</c>: esa empresa ya no existe.</param>
+public sealed record OperatorTenantDeletionDto(string State, DateTimeOffset RequestedAt);
+
+/// <summary>
+/// Lo que se perdería al eliminar la empresa. Los once campos viajan siempre, en cero si no hay nada: la pantalla no conoce la
+/// lista de módulos del backend para dibujar el que falte. <paramref name="AccountsDeleted"/> y
+/// <paramref name="AccountsLosingAccess"/> son una estimación sobre las membresías: al eliminar, otra referencia al usuario (su
+/// historia en otro módulo) puede retener una cuenta que aquí salía como borrada.
+/// </summary>
+/// <param name="AccountsDeleted">Cuentas de la empresa sin ninguna membresía viva en otra.</param>
+/// <param name="AccountsLosingAccess">Cuentas que pierden el acceso a esta empresa y siguen en otra.</param>
+public sealed record OperatorTenantDeletionPreviewDto(
+    int Invoices, int Orders, int Payments, int PayrollPeriods, int Customers, int Products, int Quotations, int Conversations,
+    int Files, int AccountsDeleted, int AccountsLosingAccess);
 
 /// <param name="Status"><c>active</c> o <c>inactive</c>, nunca <c>none</c>: es una columna del tenant y siempre tiene valor.</param>
 /// <param name="Since">Del último cambio en el historial; null si la consola nunca lo tocó.</param>
@@ -78,3 +98,14 @@ public sealed record OperatorHistoryBatchDto(
 /// <param name="ProviderKey">Sólo en un cambio de proveedor. Al final, para no mover el orden posicional del
 /// resto.</param>
 public sealed record OperatorHistoryChangeDto(string? ModuleKey, string? FromStatus, string ToStatus, string? ProviderKey);
+
+/// <summary>Spec 2026-12-07: la vista previa de la copia de módulos. Claves en el orden de <c>TenantModuleKeys.All</c>.
+/// <paramref name="ToActivate"/> y <paramref name="ToDeactivate"/> dicen además qué motivos tiene que pedir la pantalla;
+/// los dos vacíos es una respuesta válida: deshabilita «Copiar» en vez de mandar un POST que daría
+/// <c>tenancy.modules.no_changes</c>.</summary>
+/// <param name="SourceDisplayName">Para titular el diálogo sin pedir el detalle del origen.</param>
+/// <param name="ToDeactivate">Lo que la copia apaga en el destino: sus usuarios pierden el acceso.</param>
+/// <param name="Unchanged">Activos en el destino que se conservan.</param>
+public sealed record OperatorModuleCopyPreviewDto(
+    Guid SourceTenantId, string SourceDisplayName, IReadOnlyList<string> ToActivate, IReadOnlyList<string> ToDeactivate,
+    IReadOnlyList<string> Unchanged);

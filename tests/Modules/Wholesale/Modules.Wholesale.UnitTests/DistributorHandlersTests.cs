@@ -266,12 +266,10 @@ public sealed class DistributorHandlersTests
                 new TransitionDistributorCommand(_world.Tenant, active.Id.Value, 4, DistributorAction.Unblock, "t"), Ct)),
             await Assert.ThrowsAsync<ResourceConflictException>(() => _world.TransitionHandler().HandleAsync(
                 new TransitionDistributorCommand(_world.Tenant, active.Id.Value, 4, DistributorAction.Resend, "t"), Ct)),
-            await Assert.ThrowsAsync<ResourceConflictException>(() =>
-                _world.DeleteHandler().HandleAsync(new DeleteDistributorCommand(_world.Tenant, active.Id.Value, 4), Ct)),
         };
 
         Assert.Equal(("Blocked", "Active"), (blocked.Status, unblocked.Status));
-        Assert.Equal(["unblock"], blocked.AllowedActions.Except(["edit"]));
+        Assert.Equal(["unblock", "delete"], blocked.AllowedActions.Except(["edit"]));
         Assert.Equal(
             ["wholesale.distributor.blocked", "wholesale.distributor.unblocked"],
             _world.Audit.Entries.Select(entry => entry.Action));
@@ -294,6 +292,91 @@ public sealed class DistributorHandlersTests
         Assert.Null(await _world.Distributors.FindByTokenHashAsync(InvitationTokens.HashOf(token), Ct));
         Assert.Equal("wholesale.distributor.deleted", Assert.Single(_world.Audit.Entries).Action);
         Assert.Equal(1, _world.UnitOfWork.Saves);
+    }
+
+    // Spec 2026-12-07: los pedidos se miran antes y otra vez bajo el candado del cliente; el vínculo se quita en la transacción.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DeleteAnAcceptedDistributorWithoutOrdersUnlinksTheSupplierInOneTransaction(bool blocked)
+    {
+        var distributor = _world.SeedActive();
+        if (blocked)
+        {
+            distributor.Block(DistributorWorld.Now.AddHours(2));
+        }
+
+        var deleted = await _world.DeleteHandler().HandleAsync(
+            new DeleteDistributorCommand(_world.Tenant, distributor.Id.Value, distributor.Version), Ct);
+
+        Assert.True(deleted);
+        Assert.Equal(
+            [
+                "AnyAsync",
+                "BeginTransaction",
+                $"LockCustomerReferences({_world.Tenant},{distributor.CustomerId})",
+                "AnyAsync",
+                $"UnlinkSupplier({distributor.DistributorTenantId},{_world.Tenant},{_world.Context.SubjectId})",
+                "Save",
+                "Commit",
+                "Dispose",
+            ],
+            _world.CallLog);
+        Assert.All(_world.Orders.Calls, call => Assert.Equal((_world.Tenant, distributor.DistributorTenantId!.Value), call));
+        Assert.Same(distributor, Assert.Single(_world.Distributors.Removed));
+        Assert.Equal("wholesale.distributor.deleted", Assert.Single(_world.Audit.Entries).Action);
+    }
+
+    [Fact]
+    public async Task DeleteAnAcceptedDistributorWithOrdersIs409AndWritesNothing()
+    {
+        var distributor = _world.SeedActive();
+        _world.Orders.Answers.Enqueue(true);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.DeleteHandler().HandleAsync(
+            new DeleteDistributorCommand(_world.Tenant, distributor.Id.Value, distributor.Version), Ct));
+
+        Assert.Equal("wholesale.distributor.has_orders", error.Code);
+        Assert.Equal(["AnyAsync"], _world.CallLog);
+        Assert.Empty(_world.Audit.Entries);
+        Assert.Empty(_world.Distributors.Removed);
+        Assert.Contains(distributor, _world.Distributors.Distributors);
+    }
+
+    [Fact]
+    public async Task DeleteWhenAnOrderAppearsUnderTheLockIs409AndRollsBack()
+    {
+        var distributor = _world.SeedActive();
+        _world.Orders.Answers.Enqueue(false);
+        _world.Orders.Answers.Enqueue(true);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() => _world.DeleteHandler().HandleAsync(
+            new DeleteDistributorCommand(_world.Tenant, distributor.Id.Value, distributor.Version), Ct));
+
+        Assert.Equal("wholesale.distributor.has_orders", error.Code);
+        Assert.Equal(
+            [
+                "AnyAsync",
+                "BeginTransaction",
+                $"LockCustomerReferences({_world.Tenant},{distributor.CustomerId})",
+                "AnyAsync",
+                "Dispose",
+            ],
+            _world.CallLog);
+        Assert.Empty(_world.Audit.Entries);
+        Assert.Empty(_world.Distributors.Removed);
+    }
+
+    [Fact]
+    public async Task DeleteAnInvitedDistributorDoesNotAskForOrdersNorTouchesSuppliers()
+    {
+        var distributor = _world.SeedInvited();
+
+        var deleted = await _world.DeleteHandler().HandleAsync(
+            new DeleteDistributorCommand(_world.Tenant, distributor.Id.Value, 1), Ct);
+
+        Assert.True(deleted);
+        Assert.Equal(["BeginTransaction", "Save", "Commit", "Dispose"], _world.CallLog);
     }
 
     [Fact]

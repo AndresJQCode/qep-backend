@@ -83,6 +83,21 @@ public sealed class CashSession
 
     public DateTimeOffset? ClosedAt { get; private set; }
 
+    /// <summary>
+    /// Lo anulado después del cierre, aparte del arqueo: los acumulados de arriba quedan como se
+    /// firmaron y esto dice cuánto de ellos se deshizo después. Una caja abierta los tiene en cero.
+    /// </summary>
+    public int VoidedAfterCloseCount { get; private set; }
+
+    public decimal VoidedAfterCloseTotal { get; private set; }
+
+    /// <summary>Efectivo aplicado (recibido − cambio), igual que <see cref="CashTotal"/>.</summary>
+    public decimal VoidedAfterCloseCashTotal { get; private set; }
+
+    public decimal VoidedAfterCloseCardTotal { get; private set; }
+
+    public decimal VoidedAfterCloseTransferTotal { get; private set; }
+
     public long Version { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -178,12 +193,13 @@ public sealed class CashSession
     }
 
     /// <summary>
-    /// Resta exactamente lo que sumó RegisterSale. Una caja cerrada es un arqueo que alguien ya
-    /// firmó: tocarla lo dejaría mintiendo.
+    /// Con la caja abierta resta exactamente lo que sumó RegisterSale. Una caja cerrada es un arqueo
+    /// que alguien ya firmó y queda como está (spec 2026-12-08): la venta se suma aparte, a lo
+    /// anulado después del cierre. En los dos casos mueve la Version, que es lo que serializa dos
+    /// anulaciones a la vez y evita perder una suma.
     /// </summary>
     public void RegisterVoid(PosSale sale, DateTimeOffset at)
     {
-        EnsureOpen("pos.sale.void_session_closed", "The sale belongs to a closed cash session.");
         EnsureOwns(sale);
 
         // Restar una venta que sigue completada dejaría el arqueo bajo lo que de verdad entró.
@@ -192,9 +208,17 @@ public sealed class CashSession
             throw new InvalidOperationException($"Sale '{sale.Id}' is not voided and cannot be unregistered.");
         }
 
-        Accumulate(sale, -1);
-        SalesCount--;
-        VoidedCount++;
+        if (Status == CashSessionStatus.Open)
+        {
+            Accumulate(sale, -1);
+            SalesCount--;
+            VoidedCount++;
+        }
+        else
+        {
+            AddVoidedAfterClose(sale);
+        }
+
         Touch(at);
     }
 
@@ -206,27 +230,48 @@ public sealed class CashSession
         }
     }
 
-    // Lo aplicado por medio: en Cash es lo aplicado al total (recibido menos cambio), no el billete.
     private void Accumulate(PosSale sale, int sign)
     {
+        var (cash, card, transfer) = AmountsByMethod(sale);
         SalesTotal += sign * sale.Total;
+        CashTotal += sign * cash;
+        CardTotal += sign * card;
+        TransferTotal += sign * transfer;
+    }
+
+    private void AddVoidedAfterClose(PosSale sale)
+    {
+        var (cash, card, transfer) = AmountsByMethod(sale);
+        VoidedAfterCloseCount++;
+        VoidedAfterCloseTotal += sale.Total;
+        VoidedAfterCloseCashTotal += cash;
+        VoidedAfterCloseCardTotal += card;
+        VoidedAfterCloseTransferTotal += transfer;
+    }
+
+    // Lo aplicado por medio: en Cash es lo aplicado al total (recibido menos cambio), no el billete.
+    private static (decimal Cash, decimal Card, decimal Transfer) AmountsByMethod(PosSale sale)
+    {
+        decimal cash = 0, card = 0, transfer = 0;
         foreach (var payment in sale.Payments)
         {
             switch (payment.Method)
             {
                 case PosPaymentMethod.Cash:
-                    CashTotal += sign * payment.Amount;
+                    cash += payment.Amount;
                     break;
                 case PosPaymentMethod.Card:
-                    CardTotal += sign * payment.Amount;
+                    card += payment.Amount;
                     break;
                 case PosPaymentMethod.Transfer:
-                    TransferTotal += sign * payment.Amount;
+                    transfer += payment.Amount;
                     break;
                 default:
                     throw new InvalidOperationException($"Unknown payment method '{payment.Method}'.");
             }
         }
+
+        return (cash, card, transfer);
     }
 
     private void EnsureOpen(string code, string message)

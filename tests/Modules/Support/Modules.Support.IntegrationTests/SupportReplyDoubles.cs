@@ -214,6 +214,23 @@ internal sealed class RecordingSupportDocumentStorage : ISupportDocumentStorage
         Objects.TryRemove(storageKey, out _);
         return Task.CompletedTask;
     }
+
+    /// <summary>Spec 2026-12-09 §2.7 (mensajería): con <c>true</c>, purgar lanza como R2 caído y nada sale del bucket.</summary>
+    public bool FailPurge { get; set; }
+
+    public ConcurrentQueue<string> Purged { get; } = new();
+
+    public Task PurgeAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        if (FailPurge)
+        {
+            throw new HttpRequestException("R2 is unreachable.");
+        }
+
+        Purged.Enqueue(storageKey);
+        Objects.TryRemove(storageKey, out _);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Fase 4b: el membrete sin Companies ni el formulario. <see cref="Data"/> en null es un tenant sin empresa que responda

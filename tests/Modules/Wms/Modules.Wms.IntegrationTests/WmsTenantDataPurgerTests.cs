@@ -1,0 +1,265 @@
+using System.Net;
+using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
+using Modules.Wms.Infrastructure.Persistence;
+using Modules.Wms.IntegrationTests.Inbound;
+using Modules.Wms.IntegrationTests.Outbound;
+using Npgsql;
+using Qep.Testing;
+using Testcontainers.PostgreSql;
+using static Modules.Wms.IntegrationTests.WmsApiHarness;
+
+namespace Modules.Wms.IntegrationTests;
+
+/// <summary>
+/// Spec 2026-12-10 §2.3 y §2.5 (rebanada 4, tarea 5): el purgador de la bodega deja sin filas lo de la empresa que se elimina, con su
+/// ledger, y no toca nada de la otra; sólo abre la excepción del ledger para una empresa con su eliminación pedida, y el ledger vuelve
+/// a ser inmutable después.
+/// </summary>
+public sealed class WmsTenantDataPurgerTests
+{
+    /// <summary>
+    /// Las tablas que la siembra no llena, cada una con su motivo. Se excluyen sólo del «antes &gt; 0», nunca del «0 después». El mínimo
+    /// del spec (§6, tarea 5) son las tablas que alguna FK RESTRICT referencia más el ledger, los saldos, las tareas con sus eventos, las
+    /// novedades, la entrada, la salida, los ajustes y el equipo; ninguna de estas es referenciada con RESTRICT, así que su orden no
+    /// puede romper la purga, y su borrado es el mismo DELETE por tenant_id que el «0 después» sigue comprobando.
+    /// </summary>
+    private static readonly Dictionary<string, string> NotSeeded = new(StringComparer.Ordinal)
+    {
+        ["assignment_wakeups"] = "la escribe el motor de asignación automática al despertar a un operario disponible",
+        ["balance_checks"] = "la escribe BalanceReconciliationWorker en su corrida periódica",
+        ["import_previews"] = "la escribe la vista previa de la importación de saldos iniciales por Excel",
+        ["intelligence_ai_requests"] = "la escribe el análisis de bodega con IA, que llama a un proveedor externo",
+        ["inventory_event_stops"] = "la escribe el consumidor de inventario sólo cuando detiene un evento que no puede aplicar",
+        ["layout_elements"] = "cuelga en cascada del plano de la bodega (warehouse_layouts)",
+        ["member_scopes"] = "la escribe la asignación de alcance por bodega de un miembro",
+        ["operating_profile_versions"] = "la escribe guardar un perfil operativo",
+        ["operator_availability"] = "la escribe la señal de disponibilidad del operario desde el celular",
+        ["operator_availability_events"] = "historial de la disponibilidad del operario",
+        ["operator_shift_extensions"] = "cuelga en cascada de un turno de operario extendido",
+        ["operator_shifts"] = "la escribe abrir el turno de un operario",
+        ["relocation_proposals"] = "la escribe proponer reubicaciones desde la inteligencia de bodega",
+        ["task_assignment_modes"] = "cuelga en cascada de los ajustes; sólo se escribe al elegir un modo de asignación",
+        ["task_dependencies"] = "cuelga en cascada de una tarea con dependencias (reabastecimiento antes del picking)",
+        ["warehouse_layouts"] = "la escribe el editor del plano de la bodega",
+        ["warehouse_shift_schedules"] = "la escribe el horario de turnos de la bodega",
+        ["warehouse_shifts"] = "cuelga en cascada del horario de turnos de la bodega",
+    };
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static readonly Guid Tenant = Guid.Parse(WmsApiHarness.TenantId);
+
+    private static readonly Guid Witness = Guid.Parse(OtherTenantId);
+
+    [Fact]
+    public async Task ThePurgeLeavesNoWmsRowOfTheTenantAndKeepsTheOtherOne()
+    {
+        await using var f = await CrossDockFixture.CreateAsync(enabled: false);
+        var database = f.Outbound.Database;
+        var factory = f.Outbound.Factory;
+        await SeedEverythingAsync(f);
+        await SeedWitnessAsync(factory, database);
+        await RequestDeletionAsync(factory, Tenant);
+        using var scope = factory.Services.CreateScope();
+        var purger = Purger(scope);
+        var connectionString = database.GetConnectionString();
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, Witness);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, Tenant);
+        // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
+        Assert.All(
+            before.Where(row => !NotSeeded.ContainsKey(row.Key)),
+            row => Assert.True(row.Value > 0, $"{row.Key} was not seeded"));
+        Assert.True(await MovementsInDefaultAsync(database, Tenant) > 0);
+
+        var purged = await purger.PurgeAsync(Tenant, Ct);
+
+        Assert.True(purged > 0);
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, Tenant), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, Witness));
+        Assert.Equal(0, await purger.PurgeAsync(Tenant, Ct));
+    }
+
+    // Criterio 2: el ledger mezcla empresas en cada partición; la de la testigo queda entera en las dos.
+    [Fact]
+    public async Task TheOtherTenantsMovementsStayInEveryPartition()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        var tenant = await SeedMovementAnchorsAsync(factory, database);
+        var witness = await SeedMovementAnchorsAsync(factory, database, OtherTenantId);
+        await InsertRawMovementAsync(database, tenant, DateTimeOffset.UtcNow);
+        await InsertRawMovementAsync(database, tenant, DateTimeOffset.UtcNow.AddYears(5));
+        Guid[] witnessMovements =
+        [
+            await InsertRawMovementAsync(database, witness, DateTimeOffset.UtcNow),
+            await InsertRawMovementAsync(database, witness, DateTimeOffset.UtcNow.AddYears(5)),
+        ];
+        await RequestDeletionAsync(factory, Tenant);
+        using var scope = factory.Services.CreateScope();
+
+        await Purger(scope).PurgeAsync(Tenant, Ct);
+
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE tenant_id = @t", ("t", Tenant)));
+        Assert.Equal(witnessMovements.Order(), await MovementIdsAsync(database, "wms.stock_movements", Witness));
+        Assert.Equal([witnessMovements[1]], await MovementIdsAsync(database, "wms.stock_movements_default", Witness));
+    }
+
+    [Fact]
+    public async Task ThePurgeRefusesATenantWithoutADeletionRequest()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var anchors = await SeedMovementAnchorsAsync(factory, database);
+        await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
+        using var scope = factory.Services.CreateScope();
+        var purger = Purger(scope);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => purger.PurgeAsync(Tenant, Ct));
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE tenant_id = @t", ("t", Tenant)));
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.warehouses WHERE tenant_id = @t", ("t", Tenant)));
+    }
+
+    // Criterio 3: el ajuste de la purga muere con cada transacción; después, en el mismo scope, el ledger vuelve a rechazar el DELETE.
+    [Fact]
+    public async Task TheLedgerIsImmutableAgainAfterThePurge()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        await InsertRawMovementAsync(database, await SeedMovementAnchorsAsync(factory, database), DateTimeOffset.UtcNow);
+        var witness = await InsertRawMovementAsync(
+            database, await SeedMovementAnchorsAsync(factory, database, OtherTenantId), DateTimeOffset.UtcNow);
+        await RequestDeletionAsync(factory, Tenant);
+        using var scope = factory.Services.CreateScope();
+        await Purger(scope).PurgeAsync(Tenant, Ct);
+        var again = await InsertRawMovementAsync(database, await SeedMovementAnchorsAsync(factory, database), DateTimeOffset.UtcNow);
+        var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
+
+        foreach (var id in new[] { again, witness })
+        {
+            var exception = await Assert.ThrowsAsync<PostgresException>(() =>
+                dbContext.Database.ExecuteSqlAsync($"DELETE FROM wms.stock_movements WHERE id = {id}", Ct));
+            Assert.Equal("wms.ledger.immutable", exception.MessageText);
+        }
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE id = @id", ("id", again)));
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE id = @id", ("id", witness)));
+    }
+
+    private static ITenantDataPurger Purger(IServiceScope scope) =>
+        scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "wms");
+
+    /// <summary>La eliminación pedida por el agregado, como la deja la solicitud del operador.</summary>
+    private static async Task RequestDeletionAsync(QepApiFactory factory, Guid tenantId)
+    {
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
+            new Modules.Tenancy.Domain.TenantId(tenantId), "wms-api-tests", "Wms API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
+    }
+
+    /// <summary>
+    /// La empresa que se elimina, por la API y el harness: bodega con sus ubicaciones, dueño, variantes, lote y serie; stock posteado y
+    /// un ajuste contabilizado; un pedido reservado, liberado y asignado (reservas, estado del documento, pedido de salida y su tarea),
+    /// la regla de salida; un documento de entrada con su recepción, una placa y conteos, confirmada por menos de lo esperado (novedad
+    /// y tarea de almacenamiento); un equipo con su tipo; y movimientos en la partición del mes y en <c>DEFAULT</c>.
+    /// </summary>
+    private static async Task SeedEverythingAsync(CrossDockFixture f)
+    {
+        var outbound = f.Outbound;
+        var setup = outbound.Setup;
+        var manager = outbound.Manager;
+
+        // Stock y ajuste contabilizado: ledger, saldos y la cola de cambios de saldo.
+        await outbound.StockAsync(outbound.Bin, 10m);
+        await AdjustmentTestSupport.PostedAsync(manager, setup, outbound.Bin, 1m);
+
+        // Lote y serie.
+        await WmsLedgerSeeding.CreateLotAsync(outbound.Factory, setup, setup.VariantId, "L-0001");
+        var serialVariant = await CreateVariantAsync(outbound.Factory, "SER-1", null, [1], "Producto con serie");
+        await WmsLedgerSeeding.SetTrackingAsync(manager, serialVariant, "Serial");
+        await WmsLedgerSeeding.ReceiveSerialAsync(outbound.Factory, setup, "SN-0001", outbound.Bin, variant: serialVariant);
+
+        // Salida: regla, pedido reservado, liberado y asignado.
+        await outbound.SetRuleAsync("Store", "Manual", "Supervisor");
+        var order = await outbound.ReservedOrderAsync([outbound.Line(2m)]);
+        var released = await outbound.ReleaseAsync(order.Id);
+        await outbound.AllocateAsync(released.Id, released.Version);
+
+        // Entrada: documento por 10, recepción con una placa y conteos por 8; al confirmar, la novedad por lo que faltó.
+        var receiving = f.Receiving;
+        var document = await receiving.OpenDocumentAsync(receiving.ConfirmedOrder(ReceivingFixture.Line(setup.VariantId, 10m)).Id);
+        var receipt = await receiving.StartReceiptAsync(document.Id);
+        var unit = await receiving.OpenUnitAsync(receipt.Id);
+        await receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(setup.VariantId, 5m, handlingUnitId: unit.Id));
+        await receiving.CountAsync(receipt.Id, ReceivingFixture.CountBody(setup.VariantId, 3m));
+        var counted = await receiving.GetReceiptAsync(receipt.Id);
+        await receiving.ConfirmAsync(receipt.Id, counted.Version);
+
+        // Una novedad con su evento, por los puertos del handler (las pruebas de novedades siembran así).
+        await Incidents.IncidentTestSupport.NumberAndSaveAsync(
+            outbound.Factory, setup, number => Incidents.IncidentTestSupport.NewIncident(setup, number));
+
+        // Equipo con su tipo. Listar los tipos siembra el catálogo de fábrica de la empresa.
+        await EquipmentTestSupport.ListTypesAsync(manager);
+        var type = await EquipmentTestSupport.CreateTypeAsync(manager, "Zorra hidráulica");
+        await EquipmentTestSupport.CreateEquipmentAsync(manager, outbound.WarehouseId, "CAR-01", type.GetProperty("id").GetGuid());
+
+        // Un movimiento en la partición DEFAULT: la API valida la ventana de occurredAt, así que va crudo.
+        await InsertRawMovementAsync(
+            outbound.Database,
+            new MovementAnchors(setup.OwnerId, setup.BinA, setup.Receiving, setup.WarehouseId),
+            DateTimeOffset.UtcNow.AddYears(5));
+    }
+
+    /// <summary>La testigo: su bodega, sus ubicaciones y su dueño, movimientos en las dos particiones y un equipo con su tipo.</summary>
+    private static async Task SeedWitnessAsync(QepApiFactory factory, PostgreSqlContainer database)
+    {
+        await SeedTenantAsync(factory, OtherTenantId);
+        var anchors = await SeedMovementAnchorsAsync(factory, database, OtherTenantId);
+        await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow);
+        await InsertRawMovementAsync(database, anchors, DateTimeOffset.UtcNow.AddYears(5));
+        using var manager = CreateClient(factory, OtherSubjectId, OtherTenantId, AllPermissions);
+        await EquipmentTestSupport.ListTypesAsync(manager, OtherTenantId);
+        var type = await EquipmentTestSupport.JsonAsync(
+            await manager.SendAsync(
+                EquipmentTestSupport.Write(HttpMethod.Post, EquipmentTestSupport.TypesUrl(OtherTenantId), new { name = "Zorra hidráulica" }), Ct),
+            HttpStatusCode.Created);
+        await EquipmentTestSupport.JsonAsync(
+            await manager.SendAsync(
+                EquipmentTestSupport.Write(
+                    HttpMethod.Post,
+                    EquipmentTestSupport.EquipmentUrl(anchors.WarehouseId, OtherTenantId),
+                    EquipmentTestSupport.EquipmentBody("CAR-01", type.GetProperty("id").GetGuid())),
+                Ct),
+            HttpStatusCode.Created);
+    }
+
+    private static Task<long> MovementsInDefaultAsync(PostgreSqlContainer database, Guid tenantId) =>
+        ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements_default WHERE tenant_id = @t", ("t", tenantId));
+
+    private static async Task<List<Guid>> MovementIdsAsync(PostgreSqlContainer database, string table, Guid tenantId)
+    {
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand($"SELECT id FROM {table} WHERE tenant_id = @t ORDER BY id", connection);
+        command.Parameters.AddWithValue("t", tenantId);
+        var ids = new List<Guid>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            ids.Add(reader.GetGuid(0));
+        }
+
+        return ids;
+    }
+}

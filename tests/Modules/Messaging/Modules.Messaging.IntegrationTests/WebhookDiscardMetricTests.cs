@@ -9,73 +9,12 @@ namespace Modules.Messaging.IntegrationTests;
 /// <c>qep.webhook.discarded</c> con su proveedor y su motivo. Los literales son contrato con las alertas de <c>migracion-k8s</c>.</summary>
 public sealed class WebhookDiscardMetricTests
 {
-    private const string InstrumentName = "qep.webhook.discarded";
-
     private static long NowSeconds => DateTimeOffset.UtcNow.ToUnixTimeSeconds();
 
-    /// <summary>Las mediciones del host de la prueba: el filtro por <c>Meter.Scope</c> evita que las pruebas en paralelo se crucen.</summary>
-    private sealed class DiscardRecorder : IDisposable
-    {
-        private readonly MeterListener _listener = new();
-        private readonly List<(long Value, string? Provider, string? Reason)> _measurements = [];
-
-        public DiscardRecorder(IMeterFactory factory)
-        {
-            _listener.InstrumentPublished = (instrument, listener) =>
-            {
-                if (instrument.Name == InstrumentName && ReferenceEquals(instrument.Meter.Scope, factory))
-                {
-                    listener.EnableMeasurementEvents(instrument);
-                }
-            };
-            _listener.SetMeasurementEventCallback<long>((_, value, tags, _) =>
-            {
-                // Los ceros son la semilla de las series de la alerta (MessagingMetricsTests), no descartes.
-                if (value == 0)
-                {
-                    return;
-                }
-
-                string? provider = null;
-                string? reason = null;
-                foreach (var tag in tags)
-                {
-                    if (tag.Key == "provider")
-                    {
-                        provider = tag.Value as string;
-                    }
-                    else if (tag.Key == "reason")
-                    {
-                        reason = tag.Value as string;
-                    }
-                }
-
-                lock (_measurements)
-                {
-                    _measurements.Add((value, provider, reason));
-                }
-            });
-            _listener.Start();
-        }
-
-        public IReadOnlyList<(long Value, string? Provider, string? Reason)> Measurements
-        {
-            get
-            {
-                lock (_measurements)
-                {
-                    return [.. _measurements];
-                }
-            }
-        }
-
-        public void Dispose() => _listener.Dispose();
-    }
-
-    private sealed record Fixture(QepApiFactory Factory, HttpClient Anonymous, DiscardRecorder Recorder);
+    private sealed record Fixture(QepApiFactory Factory, HttpClient Anonymous, WebhookDiscardRecorder Recorder);
 
     private static Fixture Watch(QepApiFactory factory) =>
-        new(factory, factory.CreateClient(), new DiscardRecorder(factory.Services.GetRequiredService<IMeterFactory>()));
+        new(factory, factory.CreateClient(), new WebhookDiscardRecorder(factory.Services.GetRequiredService<IMeterFactory>()));
 
     /// <summary>Tenant con Messaging y la conexión de WhatsApp del número <c>"111"</c>.</summary>
     private static async Task<Fixture> ArrangeWhatsAppAsync(TestDatabase database)

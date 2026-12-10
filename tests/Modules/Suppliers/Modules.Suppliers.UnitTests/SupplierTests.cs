@@ -485,6 +485,39 @@ public sealed class SupplierTests
         Assert.Equal((Wholesaler, 1, Now), (supplier.LinkedTenantId, supplier.Version, supplier.UpdatedAt));
     }
 
+    // Spec 2026-12-07: eliminar al distribuidor deja el proveedor como un externo más, con sus datos.
+    [Fact]
+    public void UnlinkClearsTheLinkAndKeepsTheData()
+    {
+        var supplier = Supplier.CreateLinked(
+            TenantId,
+            Wholesaler,
+            Data(bankAccounts: [Account()], contacts: [new SupplierContact { Name = "Ana" }]),
+            Phones,
+            Now);
+        var before = (supplier.Name, supplier.Identification, supplier.Contact, supplier.IsActive);
+
+        var unlinked = supplier.Unlink(Later);
+
+        Assert.True(unlinked);
+        Assert.Null(supplier.LinkedTenantId);
+        Assert.Equal((2, Later), (supplier.Version, supplier.UpdatedAt));
+        Assert.Equal(before, (supplier.Name, supplier.Identification, supplier.Contact, supplier.IsActive));
+        Assert.Single(supplier.BankAccounts);
+        Assert.Single(supplier.Contacts);
+    }
+
+    [Fact]
+    public void UnlinkOfAnExternalSupplierChangesNothing()
+    {
+        var supplier = Create();
+
+        var unlinked = supplier.Unlink(Later);
+
+        Assert.False(unlinked);
+        Assert.Equal((1, Now), (supplier.Version, supplier.UpdatedAt));
+    }
+
     // ---- Region (provincia guardada, spec 2026-11-23) ----
 
     private static readonly Guid MadridRegionId = Guid.Parse("01900000-0000-7000-8000-0000000000e1");

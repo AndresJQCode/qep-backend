@@ -113,6 +113,28 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Spec 2026-12-07 (reubicación asistida por IA): el WMS llega a la IA por un puerto propio que Bootstrapper conecta con el de Ai. Si
+    /// cualquiera de los dos registros faltara, las rutas de IA del WMS responderían 500.
+    /// </summary>
+    [Fact]
+    public void TheWarehouseAiAnalystResolvesThroughTheAiPort()
+    {
+        var services = BuildPlatformServices();
+        // El host real pone estos dos; la clave del tenant los necesita al armarse (Integrations).
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+
+        var analyst = scope.ServiceProvider.GetRequiredService<IWarehouseAiAnalyst>();
+        var analysis = scope.ServiceProvider.GetRequiredService<IAiStructuredAnalysis>();
+
+        // The adapter is internal to Bootstrapper: it is told by name.
+        Assert.Equal("WmsAiAnalyst", analyst.GetType().Name);
+        Assert.IsType<AiStructuredAnalysis>(analysis);
+    }
+
+    /// <summary>
     /// Spec 2026-11-22 D-14: el horario de atención es un contrato de BuildingBlocks que implementa Mensajería. Si su registro faltara o
     /// se armara mal, el aviso de «sin asignar» de Soporte fallaría en el primer tick del worker, no al compilar.
     /// </summary>
@@ -452,7 +474,10 @@ public sealed class CompositionRootTests
         // + los dos de Coordinadora (coordinadora.settings.manage, coordinadora.shipment.manage, spec 2026-11-21).
         // + el de ajustes de compras (purchases.settings.manage, spec 2026-12-03).
         // + el de gestionar recepciones (wms.receipt.manage, spec WMS 2026-12-04, aprobado por el owner).
-        Assert.Equal(142, PermissionConstants().Length);
+        // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
+        // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
+        // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
+        Assert.Equal(146, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -677,6 +702,24 @@ public sealed class CompositionRootTests
         Assert.Empty(definition.RequiredModules!);
     }
 
+    /// <summary>Spec 2026-12-06 D3 y D6 (autorizado por el owner): de núcleo y de fábrica sólo en <c>admin</c>: los equipos son configuración
+    /// del negocio, como los horarios y las plantillas. Leerlos pide <c>messaging.conversation.read</c>.</summary>
+    [Fact]
+    public void AdminCarriesTeamManageAndAdvisorDoesNot()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
+
+        Assert.Equal("messaging.team.manage", MessagingPermissions.TeamManage);
+        Assert.Contains(MessagingPermissions.TeamManage, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(MessagingPermissions.TeamManage, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(MessagingPermissions.TeamManage, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(MessagingPermissions.TeamManage, FactoryPermissions(provider, "cashier"));
+        var definition = Assert.Single(catalog.ListPermissions(), candidate => candidate.Permission == MessagingPermissions.TeamManage);
+        Assert.Equal("Messaging", definition.Category);
+        Assert.Empty(definition.RequiredModules!);
+    }
+
     /// <summary>Spec 2026-10-14 D-T5: de núcleo (el módulo lo revisa cada handler) y de fábrica sólo en <c>admin</c>: lo que la empresa
     /// manda en su nombre y lo que Meta cobra lo decide quien administra.</summary>
     [Fact]
@@ -888,6 +931,68 @@ public sealed class CompositionRootTests
         }
     }
 
+    /// <summary>Spec 2026-12-08: son de núcleo para la autorización (el 403 sale con su código) y el catálogo de roles sólo
+    /// los ofrece con la capacidad prendida.</summary>
+    [Theory]
+    [InlineData("messaging.conversation.read", "messaging")]
+    [InlineData("messaging.conversation.manage", "messaging")]
+    [InlineData("messaging.campaign.manage", "messaging")]
+    [InlineData("messaging.quick_reply.manage", "messaging")]
+    [InlineData("messaging.resolution_reason.manage", "messaging")]
+    [InlineData("messaging.business_hours.manage", "messaging")]
+    [InlineData("messaging.team.manage", "messaging")]
+    [InlineData("messaging.template.manage", "messaging")]
+    [InlineData("pipeline.deal.read", "pipeline")]
+    [InlineData("pipeline.deal.manage", "pipeline")]
+    [InlineData("pipeline.settings.manage", "pipeline")]
+    [InlineData("automations.chatbot.read", "automations")]
+    [InlineData("automations.chatbot.manage", "automations")]
+    [InlineData("ai.agent.read", "ai")]
+    [InlineData("ai.agent.manage", "ai")]
+    [InlineData("ai.copilot.use", "copilot")]
+    [InlineData("ai.copilot.manage", "copilot")]
+    public void TheCorePermissionsOfACapabilityAreOfferedOnlyWithIt(string permission, string capability)
+    {
+        var definition = RegisteredPermissionDefinitions().Single(item => item.Permission == permission);
+
+        Assert.Empty(definition.RequiredModules!);
+        Assert.Equal([capability], definition.OfferedWith.Select(module => module.Value));
+    }
+
+    /// <summary>Spec 2026-12-08: un permiso de núcleo que no es de plataforma pertenece a una capacidad, y sin
+    /// <c>OfferedWith</c> el catálogo de roles lo ofrecería con ella apagada.</summary>
+    [Fact]
+    public void EveryCorePermissionOutsideThePlatformDeclaresItsCapability()
+    {
+        string[] platformCategories = ["Tenancy", "Storage", "Platform", "Operator", "Integrations"];
+
+        var undeclared = RegisteredPermissionDefinitions()
+            .Where(definition => definition.RequiredModules is { Count: 0 }
+                && definition.OfferedWith.Count == 0
+                && !platformCategories.Contains(definition.Category))
+            .Select(definition => definition.Permission)
+            .ToArray();
+
+        Assert.True(undeclared.Length == 0, $"Sin OfferedWith: {string.Join(", ", undeclared)}");
+    }
+
+    /// <summary>Spec 2026-12-08: Asesor concede además permisos de núcleo, así que se sigue pudiendo asignar.</summary>
+    [Fact]
+    public void TheAdvisorRoleIsStillAssignableWithoutMessagingNorPipeline()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var mask = provider.GetRequiredService<ModuleEntitlementMask>();
+        var modules = Modules.Tenancy.Domain.TenantModuleSet.FromStored(ModuleKeys.DefaultForNewTenants);
+        var advisor = FactoryPermissions(provider, "advisor");
+
+        var offered = RoleAssignability.OfferedPermissions(advisor, modules, false, mask);
+
+        Assert.True(RoleAssignability.IsAssignable(advisor, modules, false, mask));
+        Assert.DoesNotContain(offered, permission =>
+            permission.StartsWith("messaging.", StringComparison.Ordinal)
+            || permission.StartsWith("pipeline.", StringComparison.Ordinal));
+    }
+
     /// <summary>Spec 2026-10-08 §2: el admin de fábrica los lleva; el filtro decide dónde valen.</summary>
     [Fact]
     public void TheAdminRoleCarriesTheOperatorPermissionsAsCoreOperatorCategory()
@@ -895,7 +1000,8 @@ public sealed class CompositionRootTests
         using var provider = BuildPlatformServices().BuildServiceProvider();
         var catalog = provider.GetRequiredService<IRoleCatalog>();
         string[] operatorPermissions =
-            [OperatorPermissions.TenantsRead, OperatorPermissions.ModulesManage, OperatorPermissions.TenantsManage];
+            [OperatorPermissions.TenantsRead, OperatorPermissions.ModulesManage, OperatorPermissions.TenantsManage,
+                OperatorPermissions.TenantsDelete];
 
         Assert.All(operatorPermissions, permission =>
             Assert.Contains(permission, FactoryPermissions(provider, "admin")));
@@ -1062,6 +1168,9 @@ public sealed class CompositionRootTests
             (WmsPermissions.ShipmentDispatch, "wms.shipment", "Despacho de pedidos", "dispatch"),
             // Productividad del supervisor §8.1 (D-1, aprobado por el owner, 2026-12-02): ver las cifras de los operarios.
             (WmsPermissions.ProductivityRead, "wms.productivity", "Productividad de operarios", "read"),
+            // Perfil operativo de la bodega (D3, aprobado por el owner, 2026-12-06): ver y configurar. Sólo `admin`, ninguna plantilla.
+            (WmsPermissions.IntelligenceRead, "wms.intelligence", "Inteligencia de bodega", "read"),
+            (WmsPermissions.IntelligenceManage, "wms.intelligence", "Inteligencia de bodega", "manage"),
         ];
         Assert.Equal(
             typeof(WmsPermissions).GetFields().Select(field => (string)field.GetRawConstantValue()!).Order(StringComparer.Ordinal),
@@ -1489,6 +1598,17 @@ public sealed class CompositionRootTests
         }
 
         Assert.DoesNotContain(RegisteredPermissionDefinitions(), item => item.Permission == "wholesale.price_list.manage");
+    }
+
+    /// <summary>
+    /// Spec 2026-12-08: Mayorista consulta el permiso de Empresas antes de llenar el correo de la facturadora, con el mismo
+    /// literal porque no referencia Companies.
+    /// </summary>
+    [Fact]
+    public void TheCompanyManageLiteralOfWholesaleIsCompaniesOne()
+    {
+        Assert.Equal("companies.company.manage", CompaniesPermissions.CompanyManage);
+        Assert.Equal(CompaniesPermissions.CompanyManage, WholesalePermissions.CompanyManage);
     }
 
     /// <summary>

@@ -43,6 +43,9 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   sólo rechaza los roles **agregados**, porque la pantalla reenvía todos al guardar. La regla vive en `RoleAssignability`
   y la comparten `/authorization/catalog` y `RoleReferenceValidator`; no la copies en un handler. Una prueba que invite o
   asigne un rol de módulo prende el módulo antes (`PosApiHarness.InviteCashierAsync` ya lo hace).
+- **Un permiso de núcleo (`RequiredModules: []`) cuyo handler revisa una capacidad declara `OfferedWith` con esa clave**
+  (spec 2026-12-08), para que el catálogo de roles sólo lo ofrezca con ella prendida; no lo pases a `RequiredModules`, que cambia
+  el 403. Lo exige `CompositionRootTests.EveryCorePermissionOutsideThePlatformDeclaresItsCapability`.
 - **El módulo de cobros recurrentes se llama `ServiceContracts` en el código y `billing` en todo lo desplegado** (owner,
   2026-10-30). Carpeta `src/Modules/ServiceContracts/`, namespaces `Modules.ServiceContracts.*`, agregado `ServiceContract`
   (antes `BillingService`), tipos `ServiceContracts*` (`ServiceContractsDbContext`, `ServiceContractsPermissions`,
@@ -110,3 +113,32 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   después de un rollback: la consola no lo escribe hasta terminar el rollout. El valor cabe en `varchar(16)` (por eso `workspaces`).
   El interruptor (`tenants.allow_member_workspace_creation`) se escribe sólo por `ITenantWorkspaceCreation.SetAllowedAsync`, un `UPDATE` de esa columna sin el token `Version`; pasarlo por el agregado lo haría
   chocar en 412 con `/settings` (`WorkspaceCreationPersistenceTests`).
+- **Eliminar una empresa** (spec 2026-12-08). Una tabla nueva con `tenant_id` (o `%_tenant_id`) entra en un `ITenantDataPurger` de
+  su módulo o en la lista pendiente de `TenantDeletionPendingData`; si no, `TenantDeletionCoverageTests` falla. Desde la rebanada 4
+  (spec 2026-12-10) todos los módulos tienen purgador y la lista pendiente está vacía (`NoTableIsPendingAnyMore`): una tabla nueva
+  va en el purgador de su módulo; la lista sólo es la red que responde 422 si alguien la olvida.
+  `TenantDeletionCoverage.Kept` es sólo `audit.entries` y `tenancy.tenant_deletions`. Las cuentas no se borran desde la
+  eliminación: cada membresía sale con su `tenancy.membership-removed.v1` y decide `OrphanUserCleanupWorker`. Una eliminación
+  `Failed` bloquea los cambios igual que una `Running` (`TenantDeletionGuard`): un comando nuevo de la consola que escriba sobre una
+  empresa lleva el guard. El lease del worker no se renueva: tiene que superar la peor purga (las de R2 de Quotations, que borran la
+  copia pública de cada comprobante de pago y cada PDF de cotización guardado, van antes de borrar sus filas).
+  **El orden entre módulos lo declara `ITenantDataPurger.Stage`** (spec 2026-12-09): `TenantDeletionProcessor` ordena los
+  purgadores por esa etapa (orden estable; dentro de una etapa, el de registro). `TenantDataPurgeStage.Default` es de casi todos;
+  `AfterReferrers` es de quien otro módulo referencia por FK (hoy `CompaniesTenantDataPurger`, que `pos.cash_sessions.company_id`,
+  `support.form_versions.organization_company_id`, `hr.sites.company_id`, `hr.employment_contracts.company_id`,
+  `payroll.company_settings.company_id`, `payroll.periods.company_id`, `payroll.vacations.company_id` y `payroll.absences.company_id`
+  referencian con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
+  reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
+  proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
+  `Guid.Empty` (ver `mayorista-compras`).
+  **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
+  empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
+  nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por
+  la **solicitud** (`Running`, `Failed` o `Completed`), no por el estado: inactivar no descarta nada, y una empresa ya eliminada no tiene
+  fila en `tenancy.tenants` (`ITenantDirectory.GetStatusAsync` da `null`, que es el tenant del stub). **Sin caché**, ni la de 60 s de
+  rutas y módulos: esa ventana es justo la que deja escribir a una empresa ya purgada. Un webhook se da por procesado con su motivo
+  (`tenant_deleted`); un trabajo reclamado se suelta sin efecto y vence su lease hasta que el purgador borre su fila. Un procesador
+  nuevo que escriba filas de una empresa lleva la guarda y su prueba con la eliminación pedida por el agregado `TenantDeletion`
+  (`TenantDeletionIntakeTests`, `ShopifyTenantDeletionIntakeTests`, `AutomationsTenantDeletionIntakeTests` y los casos
+  `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
+  escritura (R1 del spec).

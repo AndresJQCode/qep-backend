@@ -355,8 +355,8 @@ public sealed partial class DistributorInvitationService(
                 return new TargetPlan(reserved, true, async cancellation =>
                 {
                     await registration.RegisterInvitedTenantAsync(
-                        new TenantId(reserved), userId, tenantData, WholesaleModuleSets.InvitedDistributor, correlationId,
-                        cancellation);
+                        new TenantId(reserved), userId, tenantData, WholesaleModuleSets.InvitedDistributor,
+                        WholesaleModuleSets.InvitedDistributorHiddenInMenu, correlationId, cancellation);
                     return WholesaleModuleSets.InvitedDistributor;
                 });
 

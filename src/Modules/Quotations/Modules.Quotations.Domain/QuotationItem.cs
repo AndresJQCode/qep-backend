@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain.Catalog;
 using BuildingBlocks.Domain.Pricing;
+using BuildingBlocks.Domain.Taxes;
 
 namespace Modules.Quotations.Domain;
 
@@ -28,6 +29,7 @@ public sealed class QuotationItem
         bool chargesVat,
         int position,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         ProductKind kind,
         SalesUnit salesUnit,
@@ -42,7 +44,9 @@ public sealed class QuotationItem
         Position = position;
         CreatedAt = occurredAt;
         UpdatedAt = occurredAt;
-        Apply(quantity, unitPrice, discountPercentage, productTaxPercentage, chargesVat, currency, rounding, occurredAt);
+        Apply(
+            quantity, unitPrice, discountPercentage, productTaxPercentage, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
     }
 
     public QuotationItemId Id { get; private set; }
@@ -114,11 +118,10 @@ public sealed class QuotationItem
     /// </summary>
     public decimal Subtotal { get; private set; }
 
-    /// <summary>Tasa de impuesto del producto (<c>Catalog.TaxRate.Percentage</c>), snapshot al
-    /// momento de agregar/editar la línea — mismo criterio que <see cref="UnitPrice"/>: una
-    /// cotización es un documento histórico, no sigue la tasa del producto si ésta cambia
-    /// después. 0 si el producto no tiene tasa de impuesto asignada, y **siempre 0 en USD**: en
-    /// dólares el IVA no se discrimina (ver <see cref="Apply"/>).
+    /// <summary>Tasa de impuesto del producto (<c>Catalog.TaxRate.Percentage</c>), foto al agregar la línea — mismo
+    /// criterio que <see cref="UnitPrice"/>: ninguna edición de la línea la cambia (spec 2026-12-08), sólo el cambio de
+    /// moneda del documento la vuelve a leer. 0 si el producto no tiene tasa de impuesto asignada, y **siempre 0** cuando
+    /// la moneda del documento no es la del país de la empresa facturadora (spec 2026-12-07; ver <see cref="Apply"/>).
     ///
     /// Es la tasa <b>efectiva</b> (spec 2026-11-17, R1): 0 también cuando la empresa emisora no cobra IVA. La del
     /// producto se guarda aparte, en <see cref="ProductTaxPercentage"/>.</summary>
@@ -137,8 +140,8 @@ public sealed class QuotationItem
     /// <summary>El IVA **contenido** en lo cobrado por la línea, no uno agregado encima: el
     /// precio del producto ya lo trae. El impuesto de la cotización es la suma de este
     /// campo en todas sus líneas (<see cref="Quotation.RecalculateTotals"/>), no un porcentaje
-    /// único aplicado al subtotal completo. En USD es 0: el precio se cobra entero y el IVA no se
-    /// discrimina, así que <see cref="Subtotal"/> es lo cobrado completo.</summary>
+    /// único aplicado al subtotal completo. Es 0 cuando el IVA no se discrimina (por ejemplo en USD): el
+    /// precio se cobra entero, así que <see cref="Subtotal"/> es lo cobrado completo.</summary>
     public decimal TaxAmount { get; private set; }
 
     /// <summary>
@@ -203,13 +206,14 @@ public sealed class QuotationItem
         bool chargesVat,
         int position,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         ProductKind kind,
         SalesUnit salesUnit,
         DateTimeOffset occurredAt) =>
         new(
             id, quotationId, variantId, productId, quantity, unitPrice, discountPercentage, productTaxPercentage, chargesVat,
-            position, currency, rounding, kind, salesUnit, occurredAt);
+            position, currency, billingCountry, rounding, kind, salesUnit, occurredAt);
 
     /// <summary>
     /// Congela código y nombre si la línea todavía no los tiene. Nunca los pisa: lo que el cliente
@@ -233,16 +237,23 @@ public sealed class QuotationItem
         int productTaxPercentage,
         bool chargesVat,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt) =>
-        Apply(quantity, UnitPrice, discountPercentage, productTaxPercentage, chargesVat, currency, rounding, occurredAt);
+        Apply(
+            quantity, UnitPrice, discountPercentage, productTaxPercentage, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
 
     /// <summary>
     /// Rehace la línea con el IVA de la empresa emisora (spec 2026-11-17, R2) desde la tasa del producto, sin tocar
-    /// cantidad, precio ni descuento. La usa el agregado cuando cambia <c>ChargesVat</c> del documento.
+    /// cantidad, precio ni descuento. La usa el agregado cuando cambia <c>ChargesVat</c> del documento, o cuando otra
+    /// empresa cambia si el IVA se discrimina (spec 2026-12-07).
     /// </summary>
-    internal void ApplyChargesVat(bool chargesVat, string currency, PriceRounding rounding, DateTimeOffset occurredAt) =>
-        Apply(Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, rounding, occurredAt);
+    internal void ApplyChargesVat(
+        bool chargesVat, string currency, string? billingCountry, PriceRounding rounding, DateTimeOffset occurredAt) =>
+        Apply(
+            Quantity, UnitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
 
     /// <summary>La línea de un proyecto sigue al total de su alcance (spec 2026-11-26 §5): cambia el precio y conserva
     /// cantidad, descuento y tasa del producto, como <c>OrderItem.ChangeUnitPrice</c>.</summary>
@@ -250,9 +261,12 @@ public sealed class QuotationItem
         decimal unitPrice,
         bool chargesVat,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt) =>
-        Apply(Quantity, unitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, rounding, occurredAt);
+        Apply(
+            Quantity, unitPrice, DiscountPercentage, ProductTaxRate, chargesVat, currency, billingCountry, rounding,
+            occurredAt);
 
     /// <summary>Cambia sólo el descuento y rehace los importes de la línea, conservando cantidad,
     /// precio y tasa. Lo usa el recálculo global de la cotización
@@ -276,7 +290,8 @@ public sealed class QuotationItem
     /// tasa se resuelven contra el catálogo junto con el precio, y conservar los viejos
     /// mezclaría dos monedas dentro de una misma línea.</summary>
     internal void Reprice(
-        QuotationItemPricing pricing, string currency, bool chargesVat, PriceRounding rounding, DateTimeOffset occurredAt) =>
+        QuotationItemPricing pricing, string currency, string? billingCountry, bool chargesVat, PriceRounding rounding,
+        DateTimeOffset occurredAt) =>
         Apply(
             Quantity,
             pricing.UnitPrice,
@@ -284,10 +299,11 @@ public sealed class QuotationItem
             pricing.TaxPercentage,
             chargesVat,
             currency,
+            billingCountry,
             rounding,
             occurredAt);
 
-    // La tasa efectiva (R1): la del producto si la empresa cobra IVA y la moneda lo discrimina; si no, 0.
+    // La tasa efectiva (R1): la del producto si la empresa cobra IVA y la moneda es la de su país; si no, 0.
     private void Apply(
         decimal quantity,
         decimal unitPrice,
@@ -295,6 +311,7 @@ public sealed class QuotationItem
         int productTaxPercentage,
         bool chargesVat,
         string currency,
+        string? billingCountry,
         PriceRounding rounding,
         DateTimeOffset occurredAt)
     {
@@ -305,15 +322,15 @@ public sealed class QuotationItem
                 "The item tax percentage must be between 0 and 100.");
         }
 
-        // Fuera de COP el IVA no se discrimina (hotfix 2026-10-14; en main era solo USD, develop
-        // ya maneja cualquier moneda del catalogo). El precio se cobra completo, como si trajera
-        // el IVA adentro, pero la linea no lo separa: tasa 0, impuesto 0 y la base es lo cobrado
-        // entero. Se pisa la tasa y no solo el monto para que UnitPriceWithoutTax, el
+        // El IVA sólo se discrimina en la moneda del país de la empresa facturadora (spec 2026-12-07,
+        // TaxCountries.ItemizesTaxIn; sin país vale COP). En otra moneda el precio se cobra completo,
+        // como si trajera el IVA adentro, pero la linea no lo separa: tasa 0, impuesto 0 y la base es
+        // lo cobrado entero. Se pisa la tasa y no solo el monto para que UnitPriceWithoutTax, el
         // Excel de pedidos ("Tasa IVA", "Valor Unit sin IVA") y la pantalla cuenten la misma
         // historia. Lo mismo con una empresa que no cobra IVA (spec 2026-11-17 §5.2): con tasa 0
         // el cliente paga el precio de lista. La tasa del producto no se pierde: queda en
         // ProductTaxPercentage.
-        var effective = chargesVat && ItemizesTaxIn(currency) ? productTaxPercentage : 0;
+        var effective = chargesVat && TaxCountries.ItemizesTaxIn(currency, billingCountry) ? productTaxPercentage : 0;
         Compute(quantity, unitPrice, discountPercentage, effective, productTaxPercentage, rounding, occurredAt);
     }
 
@@ -375,13 +392,6 @@ public sealed class QuotationItem
         Subtotal = amounts.Subtotal;
         UpdatedAt = occurredAt;
     }
-
-    /// <summary>Si en esa moneda el IVA se discrimina. Solo en COP, que es donde el IVA existe: en
-    /// USD y en cualquier otra moneda del catalogo el precio se cobra completo y la linea no separa
-    /// el impuesto (hotfix 2026-10-14). Misma regla que <c>itemizesTaxIn</c> en el frontend.</summary>
-    internal static bool ItemizesTaxIn(string currency) => currency == TaxItemizedCurrency;
-
-    private const string TaxItemizedCurrency = "COP";
 
     private static decimal Round(decimal value) => VatIncludedLine.Round(value);
 }

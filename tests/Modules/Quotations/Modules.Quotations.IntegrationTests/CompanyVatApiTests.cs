@@ -82,6 +82,36 @@ public sealed class CompanyVatApiTests(SharedQuotationsHost sharedHost) : IClass
         Assert.Equal(0m, reread.Order.TaxAmount);
     }
 
+    // La pantalla lee itemizesTax del JSON: en la cotización, en el detalle del pedido y en la respuesta de una acción.
+    [Fact]
+    public async Task QuotationAndOrderResponsesCarryItemizesTax()
+    {
+        var fx = await SetUpAsync();
+
+        // La cotización va con la empresa sin IVA porque lleva envío cobrado y el fixture no tiene tasa de envío; el campo
+        // no mira el IVA de la empresa.
+        using var quotationResponse = await CreateQuotationWithFreightAsync(fx, fx.WithoutVat);
+        var quotation = await ReadAsync<JsonElement>(quotationResponse, HttpStatusCode.Created);
+        Assert.True(quotation.GetProperty("itemizesTax").GetBoolean());
+
+        using var orderResponse = await fx.Client.PostAsJsonAsync(
+            $"/api/v1/tenants/{fx.TenantId}/orders",
+            new CreateOrderRequest(
+                fx.ClientId, "Transferencia", null, false, null, null, fx.WithVat,
+                [new OrderEditItemRequest(fx.ProductId, 1m)], []),
+            TestContext.Current.CancellationToken);
+        var detail = await ReadAsync<JsonElement>(orderResponse, HttpStatusCode.Created);
+        var order = detail.GetProperty("order");
+        Assert.True(order.GetProperty("itemizesTax").GetBoolean());
+
+        using var prepareResponse = await fx.Client.PostAsync(
+            $"/api/v1/tenants/{fx.TenantId}/orders/{order.GetProperty("id").GetGuid()}/prepare",
+            content: null,
+            TestContext.Current.CancellationToken);
+        var prepared = await ReadAsync<JsonElement>(prepareResponse, HttpStatusCode.OK);
+        Assert.True(prepared.GetProperty("itemizesTax").GetBoolean());
+    }
+
     // ---- Fixture ----
 
     private sealed record Fixture(

@@ -116,6 +116,55 @@ public sealed class WarehouseSeedOnActivationTests(OwnTenancyHost host) : IClass
             "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'wms.warehouse.created'", ("t", tenant)));
     }
 
+    // Spec 2026-12-07 (equipos de picking) §4.3: prender wms siembra los seis tipos de equipo con la marca del tenant.
+    [Fact]
+    public async Task TurningOnWmsSeedsTheEquipmentTypes()
+    {
+        var factory = Factory();
+        var tenant = await RegisterAsync(factory);
+        Assert.Equal(0L, await EquipmentTypeCountAsync(tenant));
+
+        await ChangeModuleAsync(factory, tenant, "wms", "active");
+
+        Assert.Equal(
+            "Canastilla|Carro de picking|Contenedor|Estibador manual|Montacargas|Transpaleta eléctrica",
+            await ScalarAsync<string>(
+                "SELECT string_agg(name, '|' ORDER BY name COLLATE \"C\") FROM wms.equipment_types WHERE tenant_id = @t", ("t", tenant)));
+        Assert.Equal(6L, await ScalarAsync<long>(
+            "SELECT count(*) FROM wms.equipment_types WHERE tenant_id = @t AND is_seed AND version = 1", ("t", tenant)));
+        Assert.Equal(1L, await ScalarAsync<long>(
+            "SELECT count(*) FROM wms.equipment_type_seeds WHERE tenant_id = @t", ("t", tenant)));
+    }
+
+    [Fact]
+    public async Task TurningWmsOffAndOnAgainDoesNotSeedTheTypesTwice()
+    {
+        var factory = Factory();
+        var tenant = await RegisterAsync(factory);
+
+        await ChangeModuleAsync(factory, tenant, "wms", "active");
+        // Un tipo renombrado no reaparece con su nombre de nacimiento: la marca impide sembrar otra vez.
+        await ExecuteAsync(
+            "UPDATE wms.equipment_types SET name = 'Zorra' WHERE tenant_id = @t AND name = 'Canastilla'", ("t", tenant));
+        await ChangeModuleAsync(factory, tenant, "wms", "inactive");
+        await ChangeModuleAsync(factory, tenant, "wms", "active");
+
+        Assert.Equal(6L, await EquipmentTypeCountAsync(tenant));
+        Assert.Equal(0L, await ScalarAsync<long>(
+            "SELECT count(*) FROM wms.equipment_types WHERE tenant_id = @t AND name = 'Canastilla'", ("t", tenant)));
+    }
+
+    [Fact]
+    public async Task TurningOnAnotherModuleSeedsNoEquipmentTypes()
+    {
+        var factory = Factory();
+        var tenant = await RegisterAsync(factory);
+
+        await ChangeModuleAsync(factory, tenant, "pos", "active");
+
+        Assert.Equal(0L, await EquipmentTypeCountAsync(tenant));
+    }
+
     [Fact]
     public async Task TurningOnAnotherModuleSeedsNoWarehouse()
     {
@@ -245,6 +294,9 @@ public sealed class WarehouseSeedOnActivationTests(OwnTenancyHost host) : IClass
             new InventoryMessage(Guid.CreateVersion7(), "purchases.order.received.v1", payload, at, 1), Ct);
         await unitOfWork.SaveChangesAsync(Ct);
     }
+
+    private Task<long> EquipmentTypeCountAsync(Guid tenant) =>
+        ScalarAsync<long>("SELECT count(*) FROM wms.equipment_types WHERE tenant_id = @t", ("t", tenant));
 
     private Task<long> WarehouseCountAsync(Guid tenant) =>
         ScalarAsync<long>("SELECT count(*) FROM wms.warehouses WHERE tenant_id = @t", ("t", tenant));

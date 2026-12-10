@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BuildingBlocks.Application;
 using Modules.Audit.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Shopify.Application;
 
@@ -9,6 +10,8 @@ namespace Modules.Shopify.Application;
 /// <list type="number">
 /// <item>La tienda por su dominio. Sin ruta → <c>unknown_shop</c>, sin efecto. El webhook ya respondió 200: no revela si la tienda
 /// existe (§12).</item>
+/// <item>Spec 2026-12-09 §2.6 (W3): la empresa de la tienda con la eliminación pedida → <c>tenant_deleted</c>, sin efecto. Sin
+/// caché: la pregunta va en cada entrega.</item>
 /// <item><c>app/uninstalled</c> → la conexión queda <c>NeedsAttention</c> con <c>app_uninstalled</c> (por <see cref="IShopifyConnectionHealth"/>, con adaptador en Bootstrapper).</item>
 /// <item>Cumplimiento: <c>customers/data_request</c> y <c>customers/redact</c> se auditan (D-S9), con el dominio, el id del
 /// cliente en Shopify y los ids de pedidos, nunca su email ni su teléfono. <c>customers/redact</c> además borra, antes de auditar, la
@@ -25,6 +28,7 @@ namespace Modules.Shopify.Application;
 public sealed class ShopifyWebhookDeliveryProcessor(
     IShopifyConnectionDirectory connections,
     IShopifyConnectionHealth health,
+    ITenantDeletionState deletionState,
     IShopifyOrderPayloadParser parser,
     ShopifyOrderIngestion ingestion,
     IShopifyStoreRepository stores,
@@ -54,6 +58,11 @@ public sealed class ShopifyWebhookDeliveryProcessor(
         if (connection is null)
         {
             return ShopifyDeliveryResult.Ignored(ShopifyIgnoredReasons.UnknownShop);
+        }
+
+        if (await deletionState.IsDeletionRequestedAsync(connection.TenantId, cancellationToken))
+        {
+            return ShopifyDeliveryResult.Ignored(ShopifyIgnoredReasons.TenantDeleted);
         }
 
         try

@@ -131,6 +131,8 @@ public static class MessagingInfrastructureExtensions
         services.AddScoped<IBotDelegationRepository, BotDelegationRepository>();
         // Spec 2026-10-21 §5: los horarios de atención; el repositorio es también el puerto IBusinessHours (misma instancia por scope).
         services.AddScoped<IBusinessHoursRepository, BusinessHoursRepository>();
+        // Spec 2026-12-06 §2: los equipos de la bandeja y sus personas; el nombre repetido lo traduce MessagingSaveChanges.
+        services.AddScoped<ITeamRepository, TeamRepository>();
         // Spec 2026-10-28: la extracción SQL del reporte de mensajería.
         services.AddScoped<IMessagingReportSource, MessagingReportSource>();
         // El cast es a propósito: las dos interfaces tienen que compartir la instancia scoped (un solo repositorio por solicitud).
@@ -187,6 +189,8 @@ public static class MessagingInfrastructureExtensions
         services.AddSingleton<CustomerDeletion.CustomerMediaPurgeProcessor>();
         services.AddSingleton<CustomerDeletion.ICustomerMediaPurgeProcessor>(provider => provider.GetRequiredService<CustomerDeletion.CustomerMediaPurgeProcessor>());
         services.AddHostedService<CustomerDeletion.CustomerMediaPurgeWorker>();
+        // Spec 2026-12-09 §2.3: lo que Messaging guarda de una empresa que se elimina, con sus medios de R2.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, MessagingTenantDataPurger>();
         // Spec 2026-10-29: el worker que le pide a Meta los contactos y el historial de cada importación Pending.
         services.TryAddSingleton(Coexistence.HistorySyncRequestSchedule.Default);
         services.AddSingleton<Coexistence.HistorySyncRequestProcessor>();

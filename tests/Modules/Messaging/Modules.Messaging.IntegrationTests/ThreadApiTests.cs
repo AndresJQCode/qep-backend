@@ -157,6 +157,45 @@ public sealed class ThreadApiTests
         Assert.DoesNotContain("failureTitle", page.GetRawText(), StringComparison.Ordinal);
     }
 
+    // Spec 2026-12-06: el entrante sin copiar a R2 no tiene tamaño (null, nunca 0); el que la copia dejó guardado viaja con su número.
+    // El host del pool no corre el MediaCopyWorker: el tamaño se siembra con el UPDATE que la copia haría.
+    [Fact]
+    public async Task AMediaHasNoSizeUntilItIsCopiedAndThenTheStoredOne()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnableMessagingAsync(connectionString, tenant.TenantId);
+        await SeedWhatsAppConnectionAsync(factory, tenant.TenantId, "Ventas", "111", "222");
+        using var anonymous = factory.CreateClient();
+        await PostWebhookAsync(anonymous, MetaPayloads.InboundMedia("111", "573001234567", "w1", 1760000001, "document", "media-1", "application/pdf", caption: "la orden", filename: "orden.pdf"));
+        await DrainDeliveriesAsync(factory);
+        using var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ReadPermissions);
+        var conversationId = (await client.GetFromJsonAsync<JsonElement>(ConversationsUrl(tenant.TenantId), Ct)).GetProperty("items")[0].GetProperty("id").GetGuid();
+
+        var before = await DocumentMediaAsync(client, tenant.TenantId, conversationId);
+
+        Assert.Equal(JsonValueKind.Null, before.Media.GetProperty("sizeBytes").ValueKind);
+        Assert.Equal(("application/pdf", "orden.pdf", "la orden"),
+            (before.Media.GetProperty("mimeType").GetString(), before.Media.GetProperty("fileName").GetString(), before.Media.GetProperty("caption").GetString()));
+
+        await ExecuteAsync(connectionString, "UPDATE messaging.message_media SET size_bytes = 225280 WHERE message_id = @id", ("id", before.MessageId));
+
+        var after = await DocumentMediaAsync(client, tenant.TenantId, conversationId);
+
+        Assert.Equal(225280L, after.Media.GetProperty("sizeBytes").GetInt64());
+        Assert.Equal(before.Media.GetProperty("url").GetString(), after.Media.GetProperty("url").GetString());
+    }
+
+    private static async Task<(Guid MessageId, JsonElement Media)> DocumentMediaAsync(HttpClient client, Guid tenantId, Guid conversationId)
+    {
+        var page = await client.GetFromJsonAsync<JsonElement>(MessagesUrl(tenantId, conversationId), Ct);
+        var document = page.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("kind").GetString() == "Document");
+        return (document.GetProperty("id").GetGuid(), document.GetProperty("media").Clone());
+    }
+
     // D-M20: displayName nunca es null.
     [Fact]
     public async Task AMessageFromAMemberThatNoLongerExistsSaysMiembroEliminado()

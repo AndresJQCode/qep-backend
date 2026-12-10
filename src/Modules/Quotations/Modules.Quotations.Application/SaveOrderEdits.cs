@@ -289,7 +289,8 @@ public sealed class SaveOrderEditsHandler(
                 ? null
                 : await shippingResolver.ResolveAsync(
                     command.TenantId, command.Shipping, order.ShippingDetails, payment, order.PaymentMode,
-                    order.IsStorePickup, order.Currency, order.ChargesVat, "order.order", cancellationToken);
+                    order.IsStorePickup, order.Currency, order.BillingAccount?.Country, order.ChargesVat, "order.order",
+                    cancellationToken);
             var shippingResolved = shipping is not null && shipping != order.ShippingDetails;
             if (shippingResolved)
             {

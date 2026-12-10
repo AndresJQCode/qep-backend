@@ -22,6 +22,24 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`Supplier.LinkedTenantId` lo escribe sólo `ISupplierLinking`** (D-8). El formulario de proveedores no lo acepta (un
   `linkedTenantId` en el cuerpo se ignora) y un proveedor vinculado no cambia de documento: 422
   `suppliers.supplier.linked_identity_locked`.
+- **Quitar el vínculo también es de `ISupplierLinking` y va en la transacción del borrado del distribuidor** (spec 2026-12-07).
+  `DELETE` de un distribuidor aceptado sólo pasa sin pedidos `Wholesale` (`409 wholesale.distributor.has_orders`): se cuentan antes
+  de abrir la transacción y otra vez, en sentencia aparte, bajo `CustomerReferenceLock.Exclusive` del cliente (el que cada pedido
+  toma compartido). `WholesaleSupplierLinker.UnlinkSupplierAsync` enrola el `SuppliersDbContext` en la transacción de Wholesale; no
+  lo saques de ella ni escribas `linked_tenant_id` a mano. **Riesgo residual:** un envío que validó la relación antes del commit del
+  borrado y guarda el pedido después lo crea igual, porque Quotations no revalida la relación bajo el candado.
+- **El correo que le falta a la empresa facturadora se llena en la transacción de Wholesale** (spec 2026-12-08). Invitar, y editar
+  cambiando de empresa, exigen correo (`422 wholesale.distributor.company_email_required`; `403 company_email_forbidden` sin
+  `companies.company.manage`). `WholesaleBillingCompanyEmail` enrola el `CompaniesDbContext` en esa transacción y escribe con
+  `ICompanyEmailCompletion`; después del commit ese contexto queda inservible, por eso el detalle se compone **antes** de
+  `CommitAsync`. No escribas `companies.companies.email` con SQL ni lo saques de la transacción, o una invitación que falla
+  deja la empresa cambiada.
+- **Borrar un proveedor se serializa contra las órdenes de compra con `SupplierReferenceLock`** (spec 2026-12-08), porque
+  `purchases.purchase_orders.supplier_id` no tiene FK entre esquemas. El `DELETE` cuenta las órdenes antes de la transacción y,
+  ya con el `Exclusive`, otra vez en sentencia aparte; `PurchasesUnitOfWork` (con `ReferenceLock.SaveHoldingAsync`) toma el `Shared` por cada orden nueva o que cambia
+  de proveedor y después comprueba que el proveedor siga (READ COMMITTED). Una ruta nueva que escriba `supplier_id` guarda por
+  ese unit of work; una tabla nueva que guarde un id de proveedor entra en `SupplierPurchaseOrders`, o el borrado la deja
+  huérfana. Un proveedor vinculado no se borra ni se desvincula para borrarlo (409 `suppliers.supplier.linked`).
 - **El link de la invitación de mayorista sale de `Notifications:AppBaseUrl`** (`AccountLinks.WholesaleInvitation`, ruling W1),
   no de una variable propia: no hay `WholesaleInvitationUrl` que dar de alta en el pipeline. El token viaja sólo en el payload
   del outbox; `SensitivePaths.Mask` lo tapa en `platform.request_failures` y en su línea de log, también el de la invitación de
@@ -64,8 +82,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El cliente del mayorista nace en el paso 7 con el correo de la cuenta**, antes del commit final que reemplaza el del
   distribuidor (`DistributorInvitationService`). Es idempotente por documento: en un reintento, un cliente que ya existe con ese
   documento se reutiliza y **no** se actualiza (tampoco su correo).
-- **`NewTenant` sí lee nombre y slug del cuerpo** (`WholesaleInvitationEndpoints.cs:323-327`; la regla anterior decía lo
-  contrario y el código manda): el nombre es el `displayName` del cuerpo y, si no viene, la razón social del distribuidor; el slug
+- **`NewTenant` sí lee nombre, slug y `ownerName` del cuerpo** (`WholesaleInvitationEndpoints.AcceptAsync`; la regla anterior decía
+  lo contrario y el código manda). `ownerName` sólo se usa con `NewTenant` y lo valida `EnsureRegistrableAsync` antes de la marca;
+  no le pongas regla en `AcceptWholesaleInvitationValidator`, que corre antes de reconocer la repetición y la rompería. El nombre es el `displayName` del cuerpo y, si no viene, la razón social del distribuidor; el slug
   es el del cuerpo y, si no viene, el que sugiere `ITenantSlugSuggestions` (spec 2026-11-19 §3b). El país **no** sale del cuerpo:
   es el del distribuidor. Si una carrera se lo gana (`tenancy.slug.taken`), el endpoint reintenta hasta 3 veces,
   cada vez en un scope nuevo: el DbContext de Tenancy del intento fallido se queda con el tenant reservado sin guardar.
@@ -157,3 +176,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `ThePriceListPermissionIsCatalogsAndGoesToAdminOnly` los amarra. Las rutas de vista previa, categorías y productos piden además
   `wholesale.distributor.read`, que es lo que las cierra con el módulo apagado. `wholesale.price_lists` queda sin uso hasta su
   migración de contrato.
+- **Eliminar una empresa vinculada no borra lo de la otra: lo desvincula por el agregado** (spec 2026-12-09, rebanada 2). Si la
+  eliminada es el distribuidor, `WholesaleBuyerRelease` deja el pedido `Wholesale` del mayorista con `BuyerTenantId` y
+  `PurchaseOrderId` en `null` (`Order.ReleaseWholesaleBuyer`) y `DistributorTenantRelease` deja la relación sin tenant
+  (`Distributor.ReleaseDistributorTenant`: conserva el estado y el cliente, sube `Version`, y rota el `reserved_tenant_id` de la
+  invitación a un `Guid` nuevo porque la columna es `NOT NULL` y apuntaría al id eliminado). Si es el mayorista,
+  `PurchaseOrderSupplierRelease` pasa las órdenes de compra de los distribuidores al modo externo
+  (`PurchaseOrder.ReleaseSupplierTenant`; `LinkedOrderNumber` y las líneas no cambian) y cada proveedor vinculado se desvincula por
+  `ISupplierLinking.UnlinkAsync` (la única escritura de `linked_tenant_id`). Todas auditan en la otra empresa con actor `Guid.Empty`
+  (`quotation.order.wholesale_buyer_released`, `wholesale.distributor.tenant_released`,
+  `purchases.order.supplier_tenant_released`, `suppliers.supplier.unlinked`), sin entrada de historial. Un pedido `Wholesale` sin
+  vínculo se pinta (`wholesale: null`) y se aprueba o se anula **sin** evento mayorista: `Order.HasWholesaleBuyer` es la guarda de
+  `ApproveWholesaleOrder` y `CancelOrder`, y `QuotationLifecycleEventPublisher.WholesaleLinkOf` sigue lanzando si alguien lo llama sin
+  vínculo (es un error llamarlo). Las lecturas entre tenants que usan los purgadores (`ListByWholesaleBuyerAsync`,
+  `ListBySupplierTenantAsync`, `ListByLinkedTenantAsync`, `ListTenantsLinkedToAsync`) no las expone ningún handler. Lo amarran
+  `TenantDeletionLinkedApiTests` y las pruebas de cada purgador.

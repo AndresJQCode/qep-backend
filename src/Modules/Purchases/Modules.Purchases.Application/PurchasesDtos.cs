@@ -39,6 +39,11 @@ public sealed record PurchaseOrderMemberDto(Guid MemberId, string Name);
 /// Una línea del detalle. Código, nombre y tasa son la foto que guardó la orden, no el catálogo de hoy. <c>LineStatus</c> y
 /// <c>Subtotal</c> (sin IVA, con lo confirmado si existe) los calcula el backend: la pantalla nunca multiplica.
 /// <c>UnitCost</c> y <c>Subtotal</c> son null en una orden vinculada que todavía no tiene precio (spec 2026-11-19).
+/// <para>BFF: la foto es la única parte de la línea que se lee del catálogo de hoy, y viaja ya resuelta (URL pública) para que
+/// la pantalla pinte la miniatura sin cruzar variantes ni conocer Storage. <c>ImageUrl</c> es la foto de la variante o la
+/// portada del producto; <c>ThumbnailUrl</c>, la miniatura (320 px) del **mismo** archivo. <c>null</c> es sin foto (o sin
+/// miniatura): nunca la de otro archivo. Sin variante propia (orden vinculada sin confirmar) salen de la variante del
+/// mayorista, sólo mientras la relación deje ver su catálogo.</para>
 /// </summary>
 public sealed record PurchaseOrderLineDto(
     Guid Id,
@@ -57,7 +62,9 @@ public sealed record PurchaseOrderLineDto(
     /// <summary>Mayorista fase 3: la foto de la lista; null en una externa y en una línea que agregó el mayorista.</summary>
     PurchaseOrderListPriceDto? ListPrice = null,
     /// <summary>Mayorista fase 3 (D-18): la variante propia la creó la confirmación.</summary>
-    bool CreatedInCatalog = false);
+    bool CreatedInCatalog = false,
+    string? ImageUrl = null,
+    string? ThumbnailUrl = null);
 
 /// <summary>Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.</summary>
 public sealed record PurchaseOrderTotalsDto(decimal Subtotal, decimal Tax, decimal Total);

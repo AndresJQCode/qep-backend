@@ -18,6 +18,9 @@ public static class WmsEndpoints
 
         WarehouseEndpoints.Map(group);
         LocationEndpoints.Map(group);
+        LayoutEndpoints.Map(group);
+        EquipmentEndpoints.Map(group);
+        OperatingProfileEndpoints.Map(group);
         OwnerEndpoints.Map(group);
         UomEndpoints.Map(group);
         VariantProfileEndpoints.Map(group);
@@ -34,6 +37,8 @@ public static class WmsEndpoints
         ShiftEndpoints.Map(group);
         HandlingUnitEndpoints.Map(group);
         ProductivityEndpoints.Map(group);
+        RelocationEndpoints.Map(group);
+        IntelligenceAiEndpoints.Map(group);
 
         return endpoints;
     }

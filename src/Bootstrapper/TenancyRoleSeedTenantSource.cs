@@ -7,7 +7,8 @@ namespace Bootstrapper;
 
 /// <summary>
 /// Tenancy → Authorization (spec 2026-11-25, roles por tenant): los tenants que la siembra del arranque revisa, en cualquier
-/// estado. Un tenant suspendido también necesita sus roles para cuando vuelva.
+/// estado. Un tenant suspendido también necesita sus roles para cuando vuelva. El que se está eliminando no (spec 2026-12-08
+/// §2.8): si un arranque cae entre el purgador de Authorization y el cierre, la siembra volvería a crear sus roles.
 /// </summary>
 internal sealed class TenancyRoleSeedTenantSource(TenancyDbContext tenancy) : IRoleSeedTenantSource
 {
@@ -16,6 +17,7 @@ internal sealed class TenancyRoleSeedTenantSource(TenancyDbContext tenancy) : IR
         // El id es un value object convertido: se materializa tipado y se desenvuelve fuera de la consulta.
         var ids = await tenancy.Tenants
             .AsNoTracking()
+            .Where(tenant => !OpenDeletions().Contains(tenant.Id))
             .Select(tenant => tenant.Id)
             .ToListAsync(cancellationToken);
         return ids.ConvertAll(id => id.Value);
@@ -30,8 +32,14 @@ internal sealed class TenancyRoleSeedTenantSource(TenancyDbContext tenancy) : IR
         var ids = await tenancy.TenantModules
             .AsNoTracking()
             .Where(module => module.ModuleKey == moduleKey && module.Status == TenantModuleStatus.Active)
+            .Where(module => !OpenDeletions().Contains(module.TenantId))
             .Select(module => module.TenantId)
             .ToListAsync(cancellationToken);
         return ids.ConvertAll(id => id.Value);
     }
+
+    private IQueryable<TenantId> OpenDeletions() =>
+        tenancy.TenantDeletions
+            .Where(deletion => deletion.Status != TenantDeletionStatus.Completed)
+            .Select(deletion => deletion.TenantId);
 }

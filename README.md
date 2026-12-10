@@ -122,6 +122,7 @@ local y por variable de entorno en k8s
 | `OTEL_SERVICE_NAME`                                    | sin definir (cae a `qep-api`)                                                                                                                         | `service.name` del recurso; en k8s lo fija el Deployment                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | `ForwardedHeaders:KnownNetworks`                       | ausente (sólo el loopback del framework)                                                                                                              | Redes CIDR desde las que se confía en `X-Real-IP` y `X-Forwarded-Proto`; `X-Forwarded-For` se ignora (ver [Pipeline HTTP](#pipeline-http-programcs)). De ahí sale la IP del cliente para el rate limiter `public`, la sesión y la auditoría del registro. Una red inválida ⇒ la API no inicia. En k8s: los nodos del ingress y el pod CIDR de Cilium                                                                                                                                                                                                                                                                                                                                                              |
 | `Cors:AllowedOrigins`                                  | ausente (sin CORS); `appsettings.Development.json` trae `http://localhost:3002`                                                                       | Orígenes exactos desde los que el navegador llama a la API con la cookie de sesión. Cada uno `https://host[:puerto]`, sin barra final, path ni comodín; uno inválido ⇒ la API no inicia. Sólo en `Development` vale además `http://localhost[:puerto]`: es `bun dev` llamando directo con `VITE_API_BASE_URL=http://localhost:5000`, sin el proxy de Vite (que no reenvía el WebSocket del hub de Mensajería). Un túnel con host propio (`https://…`) se suma por user-secrets en `Cors:AllowedOrigins:1`. La defensa CSRF depende de que sea exacta: un comodín —ni siquiera `*.qcode.co`, donde corren otras apps— la desactiva (ver [Pipeline HTTP](#pipeline-http-programcs)). En k8s: `https://qep.qcode.co` |
+| `Terms:CurrentVersion`                                 | `2026-11` (`appsettings.Development.json`)                                                                                                            | Versión vigente de los términos: la publica `GET /api/v1/wholesale-invitations/{token}` en `termsVersion` y es la que acepta el invitado. Ausente, vacía, en blanco o con el token `#{…}#` sin resolver cuenta como sin versión: `termsVersion` sale `null`, el alta falla cerrado con `identity.terms.unavailable` y el arranque lo advierte (`4112`, sin valor; `4113`, token sin resolver). La API arranca igual (sin `ValidateOnStart`). Despliegue: [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)                                                                                                                                                                                    |
 | `Authentication:UseDevelopmentStub`                    | `true` en Development, pero **los dos perfiles de `launchSettings.json` lo fijan en `false`**                                                         | Stub de identidad por headers `X-*`. Fuera de Development, `true` aborta el arranque                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `Authentication:Authority`                             | ausente (cae a `https://accounts.google.com`)                                                                                                         | Emisor OIDC; sólo se define para pisar el de Google                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | `Authentication:Audience`                              | ausente                                                                                                                                               | Audiencia JWT; requerida fuera de Development salvo que se dé `Authentication:Google:ClientId`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
@@ -941,9 +942,14 @@ lista     = R(precio de lista)
 unitario  = R(lista × (1 − descuento/100))
 línea     = Round2(cantidad × unitario)               // lo que se cobra, IVA adentro
 descuento = Round2(cantidad × lista) − línea          // con IVA: lo guarda el POS
-IVA       = Round2(línea × tasa / (100 + tasa))       // sólo COP discrimina IVA
+IVA       = Round2(línea × tasa / (100 + tasa))       // sólo si el documento discrimina IVA
 base      = línea − IVA
 ```
+
+El IVA se discrimina sólo cuando la moneda del documento es la del país de la empresa que factura (spec 2026-12-07):
+`COP` para una empresa de Colombia, `EUR` para una de España. Sin empresa, con una cuenta guardada sin país o con una
+empresa de un país sin definición, vale la regla de Colombia (sólo `COP`). En cualquier otra combinación la tasa
+queda en 0 y el precio se cobra completo.
 
 `R` es la regla de la moneda: `(decimales, modo)`. El modo es `Nearest` (al más cercano, la mitad se
 aleja de cero), `Up` (hacia arriba) o `Down` (hacia abajo). Los decimales van de `0` a los del
@@ -1022,6 +1028,10 @@ trabajos en vuelo. La SPA lo lee de `GET /api/v1/tenants/{tenantId}/modules` (au
 permiso), que siempre devuelve todos los del catálogo con `enabled`, `contracted` y `missingDependencies`, y se
 entera en hasta 5 minutos.
 
+El catálogo de roles (`GET /api/v1/tenants/{tenantId}/authorization/catalog`) tampoco ofrece los permisos de `messaging`,
+`pipeline`, `automations`, `ai` y `copilot` con la capacidad apagada, aunque para la autorización sean de núcleo (el 403 sigue
+siendo `tenancy.module_not_enabled`) y los roles los conserven guardados.
+
 Un tenant del signup nace con los siete sin `pos`, `messaging` ni `pipeline` (los seis base más `shopify`) mientras `Entitlements:GrantDefaultModulesOnSignup`
 esté en `true` (el default), y sin ninguno en `false`. El de la semilla nace con todos los del catálogo. Ni el
 signup ni la semilla escriben historial: el origen queda en `source`.
@@ -1034,6 +1044,21 @@ de operador**: la sección «Plataforma» de la SPA, que sólo aparece para el t
 nota opcional, quién y cuándo, agrupada por lote; el historial no se edita ni se borra. Un lote que
 dejaría un módulo activo sin una dependencia se rechaza con
 `422 tenancy.modules.inconsistent_dependencies`: la consola arma la cascada sola.
+
+**Copiar los módulos de otro tenant** (spec [2026-12-07](docs/superpowers/specs/2026-12-07-copiar-modulos-entre-tenants-design.md)).
+`POST …/operator/tenants/{targetTenantId}/modules/copy` (`operator.modules.manage`, sin `If-Match`) con
+`{ "sourceTenantId": "…", "activationReason": "…", "deactivationReason": "…", "note": "…" | null }` deja las claves activas del destino
+iguales a las **efectivas** del origen: **prende lo que falta y apaga lo que sobra** (los usuarios del destino pierden esos módulos al
+instante; los datos no se borran). Un origen sin módulos efectivos apaga todo. `activationReason` (`contract`, `courtesy`,
+`correction`) y `deactivationReason` (`nonpayment`, `cancellation`, `correction`) son obligatorios sólo si hay cambios en su dirección.
+No copia la visibilidad en el menú, los proveedores, la creación de workspaces, roles, configuración ni datos. Responde 200 con el
+detalle del destino; queda como un solo lote (`kind: "module"`) en su historial, cada fila con el motivo de su dirección (el `reason`
+del lote en `history` es el de su primera fila), y como `tenancy.tenant_modules.copied` (con `source:<id del origen>`) en auditoría. El
+origen no cambia. La vista previa es `GET …/operator/tenants/{targetTenantId}/modules/copy-preview?sourceTenantId=…`
+(`operator.tenants.read`): `{ sourceTenantId, sourceDisplayName, toActivate, toDeactivate, unchanged }`. Errores:
+`404 tenancy.tenant.not_found` (destino), `422 tenancy.modules.copy_source_not_found` (origen), `422 validation.failed`
+(`sourceTenantId` ausente o igual al destino, `activationReason`, `deactivationReason`, `note`) y, sólo en el `POST`,
+`422 tenancy.modules.reason_not_allowed` (motivo de la otra dirección) y `422 tenancy.modules.no_changes` (ya son iguales).
 
 **Proveedores por tenant.** Un proveedor de Integraciones que exige habilitación (hoy sólo `zenvia`)
 también lo prende y apaga la consola, con `POST …/operator/tenants/{targetTenantId}/providers/changes`
@@ -1519,20 +1544,21 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/orders`                                                   | `GET` (filtros, entre ellos `source` y `timeZone`), `POST` (pedido manual), `preview` (`POST`), `export` (`POST`, mismos filtros), y por pedido `GET`, `PUT` (`If-Match`), `preview`, `mark-paid`, `unmark-paid`, `prepare`, `unprepare`, `archive`, `unarchive`, `approve` (pedido `Wholesale`), `cancel`, `invoice`, `uninvoice`, `proofs` (`POST`, `DELETE`), `items` (`POST`), `send` (`POST`, cuerpo opcional); el `GET` de la lista acepta `wholesaleApproval`=`Pending`\|`Approved` y responde `pendingWholesaleApprovals` (ver [Pedidos](#pedidos-datos-propios-y-pedido-manual), [Enviar el pedido por WhatsApp](#enviar-el-pedido-por-whatsapp) y [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `quotations.order.read` / `.manage` (`prepare`, `unprepare`, `archive`, `unarchive`, `approve`) / `.approve` (`mark-paid`, `unmark-paid`) / `.cancel` / `.invoice` |
 | `/api/v1/tenants/{tenantId}/orders-settings`                                          | `GET`, `PUT` (los tres ajustes del pedido; ver [Pedidos](#pedidos-datos-propios-y-pedido-manual))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/pos`                                                      | 14 operaciones: caja y ventas del punto de venta (ver [POS](#pos-caja-y-ventas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `pos.register.operate` / `pos.sale.read` / `.create` / `.void` / `.customer`                                                                                       |
-| `/api/v1/tenants/{tenantId}/suppliers`                                                | `GET` (`search`, `status`=`active`\|`inactive`, `category`, `page`, `pageSize` por defecto 50, tope 200; orden por nombre), `POST` (201 + `Location`), `categories` (`GET`, distintas y ordenadas, máx. 200), `export` (`POST`, mismos filtros sin paginación; 202 `{ fileName, supplierCount, expiresAt }` y el archivo llega por correo), y por proveedor `GET`, `PUT` (las listas `bankAccounts` y `contacts` que llegan son las que quedan), `activate` y `deactivate` (`POST`). Módulo `suppliers` (apagado por defecto). Errores propios: `suppliers.supplier.identification_taken`, `.city_not_found`, `.status_filter_invalid`, `.already_active`, `.already_inactive`, `.not_found`, `suppliers.export.empty`, `suppliers.export.too_many_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `suppliers.supplier.read` (`GET`, `categories`, `export`) / `suppliers.supplier.manage` (`POST`, `PUT`, `activate`, `deactivate`)                                  |
-| `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`). Costos sin IVA; el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch` (422), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404) | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`)                      |
+| `/api/v1/tenants/{tenantId}/suppliers`                                                | `GET` (`search`, `status`=`active`\|`inactive`, `category`, `page`, `pageSize` por defecto 50, tope 200; orden por nombre), `POST` (201 + `Location`), `categories` (`GET`, distintas y ordenadas, máx. 200), `export` (`POST`, mismos filtros sin paginación; 202 `{ fileName, supplierCount, expiresAt }` y el archivo llega por correo), y por proveedor `GET`, `PUT` (las listas `bankAccounts` y `contacts` que llegan son las que quedan), `activate` y `deactivate` (`POST`) y `DELETE` (204, sin `If-Match`; borra también sus cuentas y contactos). El detalle trae `canDelete`: `true` sólo sin mayorista vinculado y sin órdenes de compra de ningún estado. Módulo `suppliers` (apagado por defecto). Errores propios: `suppliers.supplier.identification_taken`, `.city_not_found`, `.status_filter_invalid`, `.already_active`, `.already_inactive`, `.not_found`, `.in_use` y `.linked` (409, del `DELETE`), `suppliers.export.empty`, `suppliers.export.too_many_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `suppliers.supplier.read` (`GET`, `categories`, `export`) / `suppliers.supplier.manage` (`POST`, `PUT`, `activate`, `deactivate`, `DELETE`)                                |
+| `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`). Costos sin IVA; el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch` (422), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`)                      |
 | `/api/v1/tenants/{tenantId}/purchases/suppliers/{supplierId}/catalog`                 | `GET` (`search`, `page`, `pageSize` por defecto 50, tope 200): el catálogo del mayorista de un proveedor vinculado en su moneda, con `priceList { name, discountPercent }` y, por variante, base, descuento y precio de lista con IVA más `unitCost` sin IVA (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). `404 suppliers.supplier.not_found`, `422 purchases.order.supplier_not_linked`, `403 wholesale.relationship.inactive`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `purchases.order.manage`                                                                                                                                           |
 | `/api/v1/tenants/{tenantId}/wholesale/price-lists/preview`                            | `POST` (la lista sin guardar, `{ adjustmentPercent, visibility, categoryIds, exclusions }`: hasta 20 variantes con precio base y de lista y `totalProducts`; no escribe). Las listas mismas están en `/catalog/price-lists` desde el spec 2026-11-22. Módulo `wholesale`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
 | `/api/v1/tenants/{tenantId}/wholesale/categories`                                     | `GET` (las categorías del catálogo como árbol plano `{ id, name, parentId }`, para elegir la visibilidad sin `catalog.product.read`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
-| `/api/v1/tenants/{tenantId}/wholesale/distributors`                                   | `GET` (`status`=`Invited`\|`Active`\|`Blocked`, `search`, `page`, `pageSize` por defecto 50, tope 200; `counts`), `options` (`GET`, listas, asesores, empresas facturadoras y `whatsAppConnections`), `POST` (invita: 201 + `Location`; `cityId` obligatorio con `country = "CO"` y `cityName` con otro país, `address` opcional, `422 wholesale.distributor.city_not_found` si la ciudad no existe; manda el correo y, con `phone`, el aviso por WhatsApp), y por distribuidor `GET` (`phone`, `city` `{ id, name }` o `null`, `address`, `invitation.whatsAppNotice`), `PUT` (lista, asesor, empresa y, invitado, `phone`, `whatsAppConnectionId` y los datos del distribuidor: `businessName`, `country`, `identificationType`, `identificationNumber`, `contactName`, `email`, `cityId`, `cityName`, `address`, todos opcionales; `If-Match`; ver [Editar un distribuidor](#editar-un-distribuidor)), `resend-invitation`, `block`, `unblock` (`POST`, `If-Match`) y `DELETE` (sólo `Invited`, `If-Match`)                                                                                                                                                                                                                                                        | `wholesale.distributor.read` (`GET`) / `wholesale.distributor.manage` (el resto)                                                                                   |
+| `/api/v1/tenants/{tenantId}/wholesale/distributors`                                   | `GET` (`status`=`Invited`\|`Active`\|`Blocked`, `search`, `page`, `pageSize` por defecto 50, tope 200; `counts`), `options` (`GET`, listas, asesores, empresas facturadoras con `hasEmail` y `whatsAppConnections`), `POST` (invita: 201 + `Location`; `billingCompanyEmail` si la empresa facturadora no tiene correo, ver [abajo](#mayorista-listas-de-precios-distribuidores-e-invitación); `cityId` obligatorio con `country = "CO"` y `cityName` con otro país, `address` opcional, `422 wholesale.distributor.city_not_found` si la ciudad no existe; manda el correo y, con `phone`, el aviso por WhatsApp), y por distribuidor `GET` (`phone`, `city` `{ id, name }` o `null`, `address`, `invitation.whatsAppNotice`), `PUT` (lista, asesor, empresa y, invitado, `phone`, `whatsAppConnectionId` y los datos del distribuidor: `businessName`, `country`, `identificationType`, `identificationNumber`, `contactName`, `email`, `cityId`, `cityName`, `address`, todos opcionales; `If-Match`; ver [Editar un distribuidor](#editar-un-distribuidor)), `resend-invitation`, `block`, `unblock` (`POST`, `If-Match`) y `DELETE` (`If-Match`; ver [Eliminar un distribuidor](#eliminar-un-distribuidor))                                                                                                                                                                                                                                                        | `wholesale.distributor.read` (`GET`) / `wholesale.distributor.manage` (el resto)                                                                                   |
 | `/api/v1/wholesale-invitations/{token}`                                               | `GET` (anónimo, límite `public`), `email-code` (`POST`, anónimo, `credentials`), `session` (`POST`, bearer de Google o stub, límite `credentials`), `session-with-password` (`POST`, anónimo, `credentials`), `linkable-tenants` (`GET`, sesión QEP) y `accept` (`POST`, sesión QEP); ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | —                                                                                                                                                                  |
-| `/api/v1/tenants/{tenantId}/operator/tenants`                                         | `GET`, y por tenant `GET`, `modules/changes` (`POST`), `providers/changes` (`POST`), `workspace-creation/changes` (`POST`), `status` (`POST`, `If-Match`), `history` (`GET`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `operator.tenants.read` / `operator.modules.manage` / `operator.tenants.manage`, sólo en el tenant operador                 |
+| `/api/v1/tenants/{tenantId}/operator/tenants`                                         | `GET`, y por tenant `GET`, `modules/changes` (`POST`), `modules/copy-preview` (`GET`), `modules/copy` (`POST`), `providers/changes` (`POST`), `workspace-creation/changes` (`POST`), `status` (`POST`, `If-Match`), `history` (`GET`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `operator.tenants.read` / `operator.modules.manage` / `operator.tenants.manage`, sólo en el tenant operador                 |
 | `/api/v1/tenants/{tenantId}/integrations`                                             | `catalog` (`GET`), `connections` (`GET`, `POST`), y por conexión `GET`, `PUT` (`If-Match`), `test` (`POST`), `pause` y `resume` (`POST`, `If-Match`), `DELETE` (`If-Match`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `integrations.connection.read` / `.manage`                                                                                                                         |
 | `/api/v1/tenants/{tenantId}/integrations/whatsapp/embedded-signup`                    | `POST`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `integrations.connection.manage`                                                                                                                                   |
 | `/api/v1/tenants/{tenantId}/messaging`                                                | `conversations` (`GET`), por conversación `GET`, `messages` (`GET`, `POST`), `messages/audio` (`POST`, multipart), `read` (`POST`), `resolve` (`POST`, `If-Match`, cuerpo opcional `{ reasonId }` o `{ reasonName }`) y `reopen` (`POST`, `If-Match`), `automation/pause`, `automation/resume`, `automation/start` y `automation/continue` (`POST`, `If-Match`, `.manage`; ver [Asistente en la conversación](#asistente-en-la-conversación)); `messages/search` (`GET`); `media/{messageId}` (`GET`); `conversations/{id}/customer` (`PUT`, `If-Match`, cuerpo `{ customerId }`, `.manage`; ver [Identidad, clientes y asignación](#identidad-clientes-y-asignación-spec-2026-10-10))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                | `messaging.conversation.read` / `.manage`                                                                                                                          |
 | `/api/v1/tenants/{tenantId}/messaging/quick-replies`                                  | `GET`, `POST`; por respuesta `PUT` (`version` en el cuerpo) y `DELETE` (`?version=`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `messaging.conversation.read` (`GET`) / `messaging.quick_reply.manage`                                                                                             |
 | `/api/v1/tenants/{tenantId}/messaging/resolution-reasons`                             | `GET`; por motivo `PATCH` (`If-Match`) y `DELETE` (archiva). Se crean al resolver                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `messaging.conversation.read` (`GET`) / `messaging.resolution_reason.manage`                                                                                       |
 | `/api/v1/tenants/{tenantId}/messaging/business-hours`                                 | `GET`, `POST`; por horario `PUT` (`If-Match`), `DELETE` (`If-Match`), `duplicate` (`POST`) y `default` (`POST`, `If-Match`) (ver [Horarios de atención](#horarios-de-atención))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | `messaging.conversation.read` (`GET`) / `messaging.business_hours.manage`                                                                                          |
+| `/api/v1/tenants/{tenantId}/messaging/teams`                                          | `GET`, `POST`; por equipo `PUT` (`If-Match`), `DELETE` (`If-Match`) (ver [Equipos de la bandeja](#equipos-de-la-bandeja)) |
 | `/api/v1/tenants/{tenantId}/messaging/connections/{connectionId}/template-management` | `GET`, `templates` (`POST`), por plantilla `DELETE`, `quotation` (`POST`), `sync` (`POST`), `wholesale-invitation-notice` (`POST`, cuerpo opcional `{ body }`) y `wholesale-invitation-notice/draft` (`GET`), la plantilla del aviso de invitación de mayorista (ver [Plantillas de WhatsApp desde QEP](#plantillas-de-whatsapp-desde-qep) y [Aviso por WhatsApp de la invitación](#aviso-por-whatsapp-de-la-invitación)); `appointment-reminder` (`POST`, cuerpo opcional `{ body }`) y `appointment-reminder/draft` (`GET`), la plantilla `qep_agenda_recordatorio` del recordatorio de cita de la Agenda; `hr-birthday-notice` (`POST`, cuerpo opcional `{ body }`) y `hr-birthday-notice/draft` (`GET`), la plantilla `qep_cumpleanos_equipo` del aviso de cumpleaños de RR. HH. (la pantalla la trae en `hrBirthdayNoticeTemplate`)                                                                                                                                                                                                                                                                                                                                                                                                                              | `messaging.template.manage`                                                                                                                                        |
 | `/api/webhooks/whatsapp`                                                              | `GET` (verificación), `POST` (firmado por Meta)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | anónimo, limitador `webhook`, exento de CSRF                                                                                                                       |
 
@@ -1750,6 +1776,23 @@ claim (ni la ruta ni el cuerpo lo nombran). Empieza por la tabla `orders`.
   primero; durante el rollout un pod viejo responde `404` y el frontend conserva su copia local. Reversa: volver a la imagen
   anterior; la tabla queda sin uso y no se corre el `Down`, que perdería lo guardado.
 
+### Registro público: `slug` y `ownerName`
+
+Spec: [2026-12-08](docs/superpowers/specs/2026-12-08-registro-tenant-slug-opcional-design.md). Vale para
+`POST /api/v1/auth/register-tenant` y `POST /api/v1/auth/password/register-tenant`.
+
+| Campo       | Qué es                                                                                                                                                                                                                                                                              |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `slug`      | Opcional. Ausente, `""` o en blanco: se genera de `displayName` (con `-2`… `-20` si está tomado, y después un número al azar) y, si otro alta lo toma antes de guardar, se pide otro, hasta 3 intentos. Si viaja, rigen `tenancy.slug.invalid`, `.reserved` y `.taken`, sin reemplazo. |
+| `ownerName` | Opcional: el nombre de la persona, que queda como `displayName` de su membresía de owner. Se recorta; vacío deja la membresía sin nombre. Más de 150 caracteres responde `422 tenancy.membership.display_name_invalid`, sin crear el usuario.                                           |
+
+Los dos registros validan el cuerpo antes de crear el usuario: un cuerpo inválido responde `422` aunque el correo de Google no
+esté verificado.
+
+Sin `slug`, un doble envío no crea dos tenants: repetir el pedido (misma persona, mismo `displayName` recortado) en 10 minutos
+devuelve el ya creado, sin escribir. Con contraseña responde `202` las dos veces. Con Google, repetir el registro de una persona
+que ya quedó vinculada responde `500` antes de llegar al tenant (defecto anterior del aprovisionamiento en Identity).
+
 ### Crear un workspace desde la sesión
 
 Spec: [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-design.md). «Workspace» es el nombre de pantalla de un tenant.
@@ -1759,20 +1802,21 @@ Spec: [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-des
 | `POST` | `/api/v1/tenants/{tenantId}/workspaces` | Ninguno: cualquier miembro activo, con el interruptor del tenant encendido |
 
 `{tenantId}` es el workspace **activo**, desde donde se crea, y tiene que coincidir con `X-Tenant-Id`. Va con la cookie de sesión y
-`X-Qep-Client: web`, sin `If-Match`. El cuerpo es `{ displayName, slug, timeZone?, language? }`; los dos opcionales, ausentes o
-vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /api/v1/tenants/{nuevo}/settings` y
+`X-Qep-Client: web`, sin `If-Match`. El cuerpo es `{ displayName, slug?, timeZone?, language? }`. `slug` ausente o vacío se genera de
+`displayName`, como en el registro público; `timeZone` y `language`, ausentes o vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /api/v1/tenants/{nuevo}/settings` y
 `{ tenantId, ownerUserId }`, donde `tenantId` es el **nuevo**. No emite otra cookie: la misma sesión ya sirve allá. La SPA relee
 `/auth/me` y sólo entonces cambia de workspace.
 
 - **Quién puede.** El interruptor es `tenancy.tenants.allow_member_workspace_creation`, apagado por defecto, y lo mueve la
   [consola de operador](#consola-de-operador). Con él encendido no se mira el rol. La membresía, el estado y el interruptor se releen
   de la base en cada pedido. No depende de `Registration:PublicTenantSignupEnabled`.
-- **Con qué nace.** Quien lo crea es su dueño con rol `admin`. Lleva los módulos del signup, país `CO` y moneda `COP`. No hereda nada
-  del tenant de origen.
+- **Con qué nace.** Quien lo crea es su dueño con rol `admin`. Lleva los módulos del signup, país `CO` y moneda `COP`. Del tenant de
+  origen sólo se copia el nombre de la persona (el `displayName` de su membresía); no hereda nada más.
 - **La pista del menú** es `activeTenants[].canCreateWorkspaces` en `/auth/me`. Sirve para dibujar la entrada, no autoriza, y no
   refleja el tope de 24 horas.
 - **Repetir el mismo pedido** (misma persona, mismo `slug` y `displayName`) en los 10 minutos siguientes devuelve `201` con el
-  workspace ya creado, sin escribir nada.
+  workspace ya creado, sin escribir nada. Sin `slug`, el mismo pedido es la misma persona y el mismo `displayName` (recortado):
+  quien quiera dos workspaces con el mismo nombre en esos 10 minutos recibe el primero.
 - **Si el aprovisionamiento falla** después de confirmar (roles o compra mínima), responde `201` igual y queda un log `Error` (4111)
   con el id del tenant: sigue con los valores por defecto de ese módulo.
 
@@ -1782,7 +1826,7 @@ vacíos, toman los valores de `register-tenant`. Responde `201` con `Location: /
 | 403    | (ninguno)                                  | Sin `X-Qep-Client`                                                                             |
 | 403    | `authorization.denied`                     | Sin `X-Tenant-Id`, distinto del de la ruta, tenant ajeno, inexistente o inactivo, o membresía no activa |
 | 403    | `tenancy.workspace_creation.disabled`      | El interruptor está apagado                                                                    |
-| 422    | `validation.failed`                        | `errors.DisplayName` o `errors.Slug` vacíos; `TimeZone` de más de 100 o `Language` de más de 10 |
+| 422    | `validation.failed`                        | `errors.DisplayName` vacío; `TimeZone` de más de 100 o `Language` de más de 10                 |
 | 422    | `tenancy.slug.invalid`, `.reserved`, `.taken` | Los de `register-tenant`                                                                    |
 | 422    | `tenancy.settings.display_name.invalid`, `.time_zone.invalid`, `.language.invalid` | Los de `register-tenant`                               |
 | 429    | `tenancy.workspace_creation.limit_reached` | Ya es dueño de 5 tenants creados en las últimas 24 horas (cuentan los de `/register`); trae `Retry-After` |
@@ -1885,7 +1929,7 @@ Cambia, en un solo request, el nombre con el que el tenant presenta a la persona
 el PDF de cotización— y su código de asesor, el entero con el que la identifica el sistema externo
 del tenant. Van juntos porque el diálogo los edita juntos: con dos requests, el segundo viajaría
 con el `If-Match` viejo y respondería `412`. Vale en cualquier estado de la membresía y sobre la
-propia: el owner, que entra por `register-tenant` sin nombre ni código, los carga desde acá.
+propia: el owner, que entra por `register-tenant` sin código (y sin nombre si no mandó `ownerName`), los carga desde acá.
 
 Exige `If-Match` con la versión cargada, igual que `PUT .../roles`, y responde `200` con la fila
 del roster y el `ETag` nuevo. Guardar sin cambios no sube la versión ni se audita; un cambio real
@@ -2194,10 +2238,10 @@ pasos 4 y 5 de `AddOrderOwnData` acotado a `client_id IS NULL` y se restauran lo
 - **`withoutClient`** en el resumen: las ventas POS a consumidor final, que no tienen ficha de cliente. No entran
   a `byClient` ni a su fila «Otros», así que `byClient` + `withoutClient` = `totals`. En el listado esas filas
   traen `clientId = null`, `clientName = "Consumidor final"` y `clientCuc = null`.
-- **Lo anulado no suma**: un pedido `Cancelled` y una venta `Voided` no cuentan en ningún agregado ni en el período
-  anterior, pero se ven en el listado con su estado. El estado de una venta es `Completed` o `Voided`, y su
-  estado de pago siempre `FullPaymentReceived`: por eso `paymentStatus` con cualquier otro valor
-  (`PartialPaymentReceived`, `PaymentPending` o `PendingVerification`) la excluye.
+- **Lo anulado no suma ni se lista** (spec 2026-12-08): un pedido `Cancelled` y una venta `Voided` no cuentan en
+  ningún agregado ni en el período anterior, y el listado no los trae ni los cuenta en `total`. Se ven en Pedidos y en
+  POS. El estado de pago de una venta siempre es `FullPaymentReceived`: por eso `paymentStatus` con cualquier otro
+  valor (`PartialPaymentReceived`, `PaymentPending` o `PendingVerification`) la excluye.
 - **El cajero entra como asesor**: `cashier_id` es una membresía, igual que el `advisor_id` del pedido. El filtro
   `advisorId`, el ranking por asesor y el alcance de quien no tiene `reporting.all_advisors.read` valen para los
   dos. No cambia ningún permiso.
@@ -2462,12 +2506,17 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   `OnDelivery` (lo paga el cliente a la transportadora: el valor es informativo y **no suma**) o `Free`
   (valor 0). `null` es «sin envío registrado».
 - `freightAmount` es el valor **con IVA incluido**. El backend lo desglosa con el mismo redondeo de una
-  línea: $ 15.000 al 19 % da `freightSubtotal` 12.605,04 y `freightTaxAmount` 2.394,96. Fuera de COP el IVA
-  no se discrimina y la tasa queda en 0.
+  línea: $ 15.000 al 19 % da `freightSubtotal` 12.605,04 y `freightTaxAmount` 2.394,96. Si la moneda del
+  documento no es la del país de la empresa que factura, el IVA no se discrimina y la tasa queda en 0. En COP
+  el valor del envío va en pesos enteros; en las demás monedas admite dos decimales.
 - **`shipping` ausente en un guardado deja el envío como estaba**, salvo que la entrega pase a recogida
   en tienda: ahí se limpia. Una recogida que sí trae envío responde `shipping_not_allowed_on_pickup`.
-- La tasa del IVA del envío se toma de la configuración del tenant al fijar el valor y se guarda como foto
-  (`freightTaxPercentage`): cambiarla después no re-precia documentos ya cotizados.
+- La tasa del IVA del envío y la de cada producto son la foto guardada en el documento (`freightTaxPercentage`,
+  `taxPercentage`): cambiar una tasa, o reasignarle otra a un producto, **no cambia las cotizaciones ni los
+  pedidos ya guardados, tampoco al editarlos** (como Shopify, spec 2026-12-08). Una línea nueva toma la vigente
+  de su producto, así que un documento puede quedar con dos porcentajes. Cambiar la cantidad de una línea
+  existente recalcula su precio y descuento pero conserva su tasa. Sólo reprecia todo, tasa incluida, pasar a
+  una empresa de otra moneda; y un envío con modo o valor nuevo toma la tasa vigente del envío.
 - Los totales suman el envío en campos propios y el mínimo de compra **no** lo cuenta. El PDF imprime la
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
 - **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de
@@ -2518,10 +2567,11 @@ los cinco con columna propia, como número; vacía si el pedido no tiene comprob
 Después (2026-09-26) va `Tasa IVA` (`tax_rate`): la tasa de IVA de cada línea como fracción y
 como número —19 % sale `0.19`, 0 % sale `0`—, tomada de la foto que la línea guardó del producto
 al agregarse (`OrderItem.TaxPercentage`), no de la tarifa de hoy. `IVA` (`tax`) sigue siendo el
-monto. En un pedido en **USD** las dos salen en `0` (hotfix 2026-10-14): en dólares el IVA no se
-discrimina —el precio se cobra completo, como si lo trajera adentro— y `Valor Unit sin IVA` es el
-precio tal cual. Por lo mismo, en USD tampoco se resta la retención en la fuente aunque el cliente
-la practique: `Retención` sale en `0` y el neto es igual al total.
+monto. En un pedido cuya moneda no es la del país de la empresa que factura (por ejemplo, **USD**)
+las dos salen en `0`: el IVA no se discrimina —el precio se cobra completo, como si lo trajera
+adentro— y `Valor Unit sin IVA` es el precio tal cual. Por lo mismo, ahí tampoco se resta la
+retención en la fuente aunque el cliente la practique: `Retención` sale en `0` y el neto es igual al
+total.
 
 Después (2026-09-26) va `NIT Empresa` (`company_tax_id`): el NIT de la empresa por la que se
 factura el pedido, la misma que nombra `EMPRESA`, tal como está hoy en Companies. Con la misma
@@ -2836,6 +2886,14 @@ El correo lleva `{Notifications:AppBaseUrl}/wholesale-invitations/{token}?ev={pr
 link viejo pasa a `404`). `ev` es la prueba de buzón (spec `2026-11-24-invitacion-distribuidor-prueba-de-correo-design.md`): sólo
 la lleva el link del correo; el de «Copiar», `invitationUrl` y el aviso de WhatsApp van sin ella.
 
+La empresa facturadora tiene que tener correo (spec `2026-12-08-correo-empresa-facturadora-design.md`): se copia al proveedor
+vinculado al aceptar, y sin él el distribuidor no puede mandar órdenes por correo. `GET …/distributors/options` dice por empresa
+si lo tiene (`companies[].hasEmail`). `POST …/distributors` recibe `billingCompanyEmail` (`string` o `null`), que sólo llena un
+correo vacío, en la misma transacción que la invitación: si la empresa ya tiene uno, se ignora, y si la invitación falla, la
+empresa no cambia. Errores: `422 wholesale.distributor.company_email_required` (la empresa no tiene correo y no llegó),
+`403 wholesale.distributor.company_email_forbidden` (llegó sin `companies.company.manage`) y `422 validation.failed` en
+`BillingCompanyEmail` (formato inválido o más de 254 caracteres).
+
 | Método | Ruta                                                          | Autenticación                                                    | Límite        |
 | ------ | ------------------------------------------------------------- | ---------------------------------------------------------------- | ------------- |
 | `GET`  | `/api/v1/wholesale-invitations/{token}`                       | Anónimo                                                          | `public`      |
@@ -2864,7 +2922,9 @@ correo no tiene que ser el invitado. Por sí solo no prueba el buzón; el del co
 - `session` abre la sesión del correo **verificado** de Google (`403` si no está verificado), sea o no el invitado: usa el
   usuario que ya tiene esa cuenta de Google o ese correo y aprovisiona sólo si no hay ninguno
   (`WholesaleInvitationGoogleSession`).
-- `accept` recibe `{ mode: "NewTenant", termsVersion? }` o `{ mode: "LinkTenant", tenantId }`. `NewTenant` crea el tenant del
+- `accept` recibe `{ mode: "NewTenant", termsVersion?, ownerName? }` o `{ mode: "LinkTenant", tenantId }`. `ownerName` (opcional,
+  se recorta, máximo 150) queda como `displayName` de la membresía owner del tenant nuevo; ausente o en blanco la deja sin
+  nombre, y con `LinkTenant` se ignora. `NewTenant` crea el tenant del
   distribuidor con la razón social de la invitación como nombre y un slug que sugiere el servidor (con sufijo si está tomado;
   si se lo ganan en una carrera, reintenta hasta 3 veces), con `catalog, customers, companies, quotations, orders, reporting,
 suppliers, purchases`, aunque el alta pública esté apagada; un `displayName` o `slug` en el cuerpo se usan si vienen (el país es
@@ -2883,17 +2943,29 @@ suppliers, purchases`, aunque el alta pública esté apagada; un `displayName` o
   `.unavailable` (el mayorista no está activo, apagó `wholesale` o su empresa facturadora no sirve) y
   `wholesale.distributor.already_linked`; `403 wholesale.relationship.inactive` (la relación está bloqueada) y
   `wholesale.invitation.not_tenant_owner`; `401 identity.credentials.invalid`; `422 wholesale.invitation.self_link`,
-  `identity.terms.unavailable`, `identity.terms.version_mismatch`, los de `register-tenant` y `validation.failed` (`Mode`,
-  `TenantId`, `TermsVersion`, `Password`).
+  `identity.terms.unavailable`, `identity.terms.version_mismatch`, `tenancy.membership.display_name_invalid` (`ownerName` de
+  más de 150 con `NewTenant`; no crea nada y la invitación sigue pendiente), los demás de `register-tenant` y `validation.failed`
+  (`Mode`, `TenantId`, `TermsVersion`, `Password`).
+
+**Despliegue.** `TERMS_CURRENT_VERSION` en el grupo de variables `Backend-<env>` de Azure DevOps es requisito: el ConfigMap
+([`prod-configMap.yaml`](k8s/prod-configMap.yaml)) trae `Terms__CurrentVersion: "#{TERMS_CURRENT_VERSION}#"`, y si la variable
+no existe el pipeline deja ese texto literal. **La variable se crea antes de desplegar**: antes un token sin resolver se
+publicaba y se aceptaba como versión; ahora, igual que vacía, falla cerrado con `identity.terms.unavailable` (el distribuidor
+no puede crear la cuenta ni la empresa) y el arranque deja la advertencia `4112` (sin valor) o `4113` (token). Cambiar el valor
+obliga a los usuarios a aceptar la versión nueva (`HasAcceptedCurrentAsync` sólo cuenta la vigente). Las aceptaciones ya
+guardadas con el token, si existen, quedan como una versión anterior; no se borran.
 
 #### Editar un distribuidor
 
 `PUT …/wholesale/distributors/{id}` (`If-Match`; cuerpo `{ priceListId, advisorId, billingCompanyId, phone?,
 whatsAppConnectionId?, businessName?, country?, identificationType?, identificationNumber?, contactName?, email?, cityId?,
-cityName?, address? }`). Decisión del owner 2026-11-24: mientras está `Invited` se editan los datos que se llenaron al invitar.
+cityName?, address?, billingCompanyEmail? }`). Decisión del owner 2026-11-24: mientras está `Invited` se editan los datos que se llenaron al invitar.
 
 - Lista, asesor y empresa facturadora se editan en cualquier estado. `phone` y `whatsAppConnectionId` sólo cuentan invitado
   (afuera se ignoran) y `phone` ausente **borra** los dos.
+- Si cambia `billingCompanyId` y la empresa nueva no tiene correo, rigen las reglas de `billingCompanyEmail` de invitar (`422
+  wholesale.distributor.company_email_required`, `403 wholesale.distributor.company_email_forbidden`). Sin cambiar de empresa
+  no se pide y lo que llegue se ignora.
 - Los datos del distribuidor son opcionales: ausente o `null` **conserva** lo guardado. No se puede borrar el nombre ni la
   ciudad; la dirección se borra con `""`.
 - Invitado, rigen las reglas de invitar: `422 validation.failed` con `errors` por campo (`Email`, `BusinessName`, `Country`,
@@ -2912,6 +2984,20 @@ cityName?, address? }`). Decisión del owner 2026-11-24: mientras está `Invited
   valores se acepta (en Colombia `cityName` no cuenta, y afuera `cityId` tampoco).
 - Cambiar el correo **no** reenvía la invitación ni rota el token: para que llegue al correo nuevo, usa `resend-invitation`.
 - La auditoría (`wholesale.distributor.updated`) nombra los campos que cambiaron, nunca sus valores.
+
+#### Eliminar un distribuidor
+
+`DELETE …/wholesale/distributors/{id}` (`If-Match` obligatorio, `wholesale.distributor.manage`, `204`).
+
+- `Invited`: se borra la relación con su invitación y el link pasa a `404`.
+- `Active` o `Blocked`: sólo si el distribuidor **nunca** le hizo un pedido al mayorista (pedidos `Wholesale`, de cualquier
+  estado, anulados incluidos). En la misma transacción se borra la relación con su invitación y el proveedor vinculado del
+  distribuidor queda sin vínculo (conserva sus datos; auditoría `suppliers.supplier.unlinked`). El distribuidor deja de ver el
+  catálogo. El cliente creado en el mayorista se conserva y la empresa se puede volver a invitar. Las órdenes de compra en
+  borrador del distribuidor no se tocan.
+- Con pedidos: `409 wholesale.distributor.has_orders`, sin cambiar nada. Además `404 wholesale.distributor.not_found`,
+  `412 concurrency.conflict` y `428` sin `If-Match`.
+- `allowedActions` del detalle trae `delete` sólo cuando el `DELETE` pasaría.
 
 #### Aviso por WhatsApp de la invitación
 
@@ -4230,7 +4316,10 @@ está copiado responde 404 sin código. Responde `Accept-Ranges: bytes` y un `Ra
 fuera del objeto es **416** con `Content-Range: bytes */total`; varios tramos o un valor que no se entiende se ignoran y se
 sirve el archivo entero (200). El campo `sha256` de Meta se acepta en hex (64) o base64 (44); si
 llega en otro formato el medio se guarda **sin verificar** y queda un warning `stored without
-verification` por fila en el log.
+verification` por fila en el log. Cada `media` de un mensaje (hilo, búsqueda y la respuesta de los envíos) trae
+`sizeBytes`: los bytes de `message_media.size_bytes` (spec 2026-12-06), para que la burbuja de documento dibuje
+«nombre · tipo · tamaño» sin descargar el archivo. Es `null` (nunca `0`) mientras el entrante no se copió o si la copia se
+rindió; el saliente siempre lo trae. Viaja sólo en el mensaje: los eventos de tiempo real llevan ids y el cliente relee el hilo.
 
 **Respuestas rápidas.** Textos del tenant con un atajo (`horarios`, sin `/`) que el asesor inserta en el compositor
 (spec 2026-10-12). Leerlas pide `messaging.conversation.read`; crearlas, editarlas y borrarlas,
@@ -4275,7 +4364,7 @@ en `true`.
   responde (`messaging.conversation.assigned_to_other`); responder una conversación sin asignar la toma;
   resolver no libera, pero el entrante que reabre una resuelta sí suelta al asesor. Una conversación nueva de un cliente con
   dueño hereda el asignado de su conversación **no resuelta** más reciente con asesor, si todavía puede responder; sin ninguna,
-  nace sin asesor y el entrante se encola como el de cualquier conversación sin asesor. `GET /messaging/assignees` lista a quién transferir. `assignedTo.isMe` lo calcula el servidor.
+  nace sin asesor y el entrante se encola como el de cualquier conversación sin asesor. `GET /messaging/assignees` lista a quién transferir: cada ítem trae `memberId`, `displayName`, `isMe`, `teams` (`[{ teamId, name }]` por nombre, **vacía** si la persona no está en ningún [equipo](#equipos-de-la-bandeja)) y `openConversations` (las `Open` asignadas a esa persona, **0** si no tiene; la misma definición que `mine` de los contadores), calculados con una consulta agrupada por dato, sin una consulta por persona. `assignedTo.isMe` lo calcula el servidor.
 - **Indicador de escritura.** `POST …/conversations/{id}/typing` (`.manage`, sin cuerpo, 204) le muestra «escribiendo» al contacto en WhatsApp e
   Instagram, best effort. Es no-op si el asesor no podría contestar ya mismo, y no cambia la conversación ni la toma. Sólo sale hacia el contacto: Meta no avisa por webhook que el contacto esté escribiendo.
 - **Número compartido.** Dos clientes pueden tener el mismo WhatsApp (R3). Toda respuesta de **una** sola conversación (el detalle y las que devuelven su resumen) lleva
@@ -4812,6 +4901,29 @@ en `admin`); leer, `messaging.conversation.read`. El 422 `validation.failed` tra
 Un festivo (`holidayCountry = "CO"`, Ley 51 de 1983, calculados por `ColombianHolidays`) cierra el día completo, salvo que exista una
 excepción con franjas para esa fecha: la excepción gana. `GET …/messaging/connections` devuelve por conexión `businessHoursScheduleId`,
 `businessHoursName` y `openNow`.
+
+#### Equipos de la bandeja
+
+Un tenant agrupa a quienes atienden la bandeja en equipos («Ventas», «Soporte») para que, al transferir una conversación, se vea a qué equipo
+pertenece cada asesor (spec 2026-12-06). Un equipo sólo agrupa: no condiciona la asignación ni los permisos. Viven en `messaging.teams`
+(nombre único por tenant sin distinguir mayúsculas, `IX_teams_tenant_name`, creado por SQL) y `messaging.team_members` (`team_id`, `member_id`,
+`tenant_id`; PK `(team_id, member_id)`, `ON DELETE CASCADE` desde el equipo). `member_id` es referencia blanda a la membresía de Tenancy. Una
+persona puede estar en varios equipos.
+
+| Ruta (bajo `…/messaging/teams`) | `If-Match`     | Respuesta                                                                                  | Errores propios                          |
+| ------------------------------- | -------------- | ------------------------------------------------------------------------------------------ | ---------------------------------------- |
+| `GET /`                         | no             | `items` (por nombre, con `members` vigentes por nombre) y `people` (las personas elegibles) |                                          |
+| `POST /`                        | no             | 201 con `Location` y el equipo                                                             | 409 `messaging.team.name_taken`          |
+| `PUT /{id}`                     | sí (412 / 428) | 200; reemplaza el nombre y las personas                                                    | 404 `not_found`, 409 `name_taken`        |
+| `DELETE /{id}`                  | sí (412 / 428) | 204; la pertenencia cae en la misma transacción                                            | 404 `not_found`                          |
+
+El cuerpo de `POST` y `PUT` es `{ name, memberIds }` (nombre de 1 a 60 caracteres, recortado; `memberIds` obligatorio aunque vaya vacío y sin
+repetidos). Los códigos propios llevan el prefijo `messaging.team.` (`not_found`, `name_taken` y `name_invalid`, el último sólo como defensa
+del dominio). Sólo pueden ser miembros las personas que hoy salen en `GET /messaging/assignees` (membresía activa con
+`messaging.conversation.manage`): otra persona es `422 validation.failed` con la clave `MemberIds` en `errors` (`Name` para el nombre). Quien pierde
+el acceso no se muestra en `GET /` y su fila se limpia al siguiente guardado del equipo, sin contarla como cambio. Escribir pide
+`messaging.team.manage` (de fábrica sólo en `admin`); leer, `messaging.conversation.read`. Auditoría (`resource_type = "team"`, en la misma
+transacción): `messaging.team.created`, `updated`, `deleted` y `members_changed` (sólo si cambió la pertenencia viva).
 
 ### Mensajería (Instagram)
 
@@ -6858,12 +6970,13 @@ cookie. Al conectar, sin claim de tenant o sin membresía activa la conexión se
 
 | Qué                | Valor                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Métodos            | `Subscribe(topic)` (no devuelve nada; repetirlo no duplica), `Unsubscribe(topic)` (nunca falla), `SetPresence(topic, state)` con `state` ∈ `composing`, `none`                                                                                                                                                                                                                                                                                                           |
+| Métodos            | `Subscribe(topic)` (no devuelve nada; repetirlo no duplica), `Unsubscribe(topic)` (nunca falla), `SetPresence(topic, state)` con `state` ∈ `composing`, `none`, `ReportVisibility(visible)` (`visible: boolean`, sin respuesta; la web lo invoca en cada `visibilitychange` **y una vez tras cada conexión y reconexión**, porque una conexión nace activa; repetir el estado no escribe nada; Android no lo llama y su conexión cuenta como activa mientras exista)                                                                                                                                                                                                                                                                                                           |
 | Tópicos de Soporte | `support` (la bandeja) y `support:ticket:{ticketId}` (un detalle, el id en minúsculas, formato `D`). Exigen el módulo `support` y `support.ticket.read` o `support.ticket.manage`; un ticket, además, del tenant. `SetPresence` sólo en un ticket al que **esa conexión** ya se suscribió y con `manage`. Lo demás —tópico mal formado, sin autorizador, más de 50 por conexión, estado desconocido— es `HubException` con `support.realtime.topic_forbidden` (owner O3) |
 | Eventos            | `supportTicketChanged { ticketId }` a los suscritos al ticket y a la bandeja; `presenceChanged { topic, members: [{ memberId, name, state }] }` a cada conexión del ticket **sin su propio miembro** (lista vacía: nadie más escribe). Suscribirse a un ticket manda enseguida la foto de la presencia sólo a esa conexión                                                                                                                                               |
 | Grupo              | `{tenantId}:{topic}`: el tenant es siempre el de la conexión, nunca uno que mande el cliente                                                                                                                                                                                                                                                                                                                                                                             |
 | Fanout             | `pg_notify('qep_realtime', …)` después del commit (`PgRealtimePublisher`, conexión con pool); cada pod tiene un `RealtimeEventsListener` en `LISTEN qep_realtime` con conexión propia sin pool (la misma regla de `ConnectionStrings:QepDatabaseListener`) que entrega los avisos **en orden** a sus conexiones. Dos `LISTEN` por pod mientras Mensajería no se mude                                                                                                     |
 | Presencia          | Valkey, clave `qep:rt:presence:{tenantId}:{topic}` (área `Valkey:Areas:Presence`), una entrada por **conexión** (`{memberId}:{connectionId}`) que vale 45 s; la clave expira a los 60 s y la pantalla renueva cada 20 s. Sin Valkey, memoria del pod. `RealtimePresenceSweeper` relee cada 5 s lo que el pod entregó no vacío, así una entrada de un pod caído desaparece a los ≤ 50 s                                                                                   |
+| Presencia activa   | Spec `docs/superpowers/specs/2026-12-07-push-presencia-activa-design.md`. El push (campana y conversación) se omite con `skip_reason = connected` sólo si el miembro tiene una conexión **activa** (`IAppMemberPresence.IsActiveAsync`): una pestaña que el navegador reporta oculta no cuenta. Valkey, clave `qep:rt:active:{tenantId}:{memberId}`, una entrada por conexión con su marca de actividad; la lee un `ZCOUNT` con el umbral `AppPresence:InactivityThresholdSeconds` (60 s por defecto, entre 31 y 120), el latido de 30 s renueva las no ocultas y reportar oculta o desconectar la quita. `IsConnectedAsync` no cambia (WMS y el escalamiento de avisos de tarea lo siguen leyendo) |
 
 Avisan crear (consola, conversación y formulario público), estado, responsable, tipo, cliente, fijar, soltar, seguir el hilo, responder,
 nota, clasificar y «De ninguno», y el worker del hilo. Un aviso que falla se registra y no deshace la escritura. La fusión y el borrado de
@@ -7646,14 +7759,16 @@ PowerShell 7 (`pwsh`), el SDK de .NET que fija `global.json`, Docker Desktop con
 .\scripts\test-feature.ps1 -DryRun         # muestra el plan sin compilar ni probar
 .\scripts\test-feature.ps1 -Base HEAD~3    # compara contra otra referencia
 .\scripts\test-feature.ps1 -NoBuild        # usa la compilación que ya existe
-.\scripts\test-feature.ps1 -Engine Kiri    # la integración corre en Kiri en vez de Docker Desktop
+.\scripts\test-feature.ps1 -Engine Docker  # en Windows, la integración corre en Docker Desktop en vez de Kiri
 ```
 
-**Motor de contenedores.** Por defecto la integración usa el Docker activo (Docker Desktop). `-Engine Kiri`, en los dos
-scripts, la manda a [Kiri](https://github.com/libracoder/kiri): necesita Kiri abierto (`kiri doctor` en verde) y no cambia
-el `docker` de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la
-primera corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0,
-ya con las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s).
+**Motor de contenedores.** Por defecto la integración usa [Kiri](https://github.com/libracoder/kiri) en Windows y el
+Docker activo (Docker Desktop) en el Mac (decisión del owner, 2026-12-08); `-Engine Docker` o `-Engine Kiri`, en los dos
+scripts, manda en los dos sistemas. Antes de probar, el script espera hasta 20 s a que el motor responda y, si no, falla
+con el aviso de ese motor: nunca cae a otro. Kiri necesita estar abierto (`kiri doctor` en verde) y no cambia el `docker`
+de tu terminal ni tu `postgres18`, que siguen en Docker Desktop. Kiri guarda sus propias imágenes, así que la primera
+corrida baja `postgres:18-alpine` y vuelve a construir `qep-postgres-migrada`. Medido el 2026-12-04 con Kiri 0.3.0, ya con
+las imágenes bajadas, sale **más lento** que Docker Desktop (`BillingCitySeedTests`: 69 s contra 39 s).
 Para una corrida a mano, en Windows `dotnet test ... -e DOCKER_HOST=npipe://./pipe/kiri`: con `DOCKER_CONTEXT=kiri`, o con
 la forma `npipe:////` del contexto, Testcontainers cae a Docker Desktop sin avisar. En el Mac Kiri expone un socket Unix y
 la variable es `DOCKER_HOST=unix://$HOME/.kiri/run/docker.sock` (verificado el 2026-12-04: Geography en verde); sin ella las pruebas van a
@@ -7689,7 +7804,8 @@ Para que la tarjeta se actualice, inicia sesión en Trello una vez en tu PC con
 el permiso en el navegador y guarda el token cifrado para tu usuario de Windows, sin pegar tokens. Los detalles, y la
 alternativa con `TRELLO_KEY` y `TRELLO_TOKEN` en el entorno, están en `docs/tablero-pruebas.md` del plugin. Sin sesión
 la suite corre igual y el avance queda sólo en `TestResults\`. La clave y el token nunca van en el repo. Necesita el
-equipo encendido, Docker Desktop abierto y ningún `Api.exe` ni `testhost` vivo. Si algo de eso
+equipo encendido, el motor de contenedores abierto (Kiri en Windows, Docker Desktop en el Mac) y ningún `Api.exe` ni
+`testhost` vivo. Si algo de eso
 falta no hay reporte nuevo: se nota en la fecha y el commit del encabezado. Las pruebas de los propios scripts se corren
 con `powershell -NoProfile -File scripts\tests\TestSelection.Tests.ps1` y `scripts\tests\SuiteProgress.Tests.ps1`.
 
@@ -7700,10 +7816,10 @@ Postgres con Testcontainers y se agotan puertos y memoria. Usa el script, que co
 
 ```powershell
 .\scripts\run-all-tests.ps1                          # todo: unitarias primero, luego integración
-.\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita Docker)
+.\scripts\run-all-tests.ps1 -Kind Unit               # sólo unitarias (no necesita motor de contenedores)
 .\scripts\run-all-tests.ps1 -Filter Quotations       # sólo los proyectos cuya ruta contenga el texto
 .\scripts\run-all-tests.ps1 -Filter Quotations -NoBuild -MaxThreads 2
-.\scripts\run-all-tests.ps1 -Engine Kiri             # integración en Kiri (ver «Motor de contenedores»)
+.\scripts\run-all-tests.ps1 -Engine Docker           # en Windows, integración en Docker Desktop (ver «Motor de contenedores»)
 ```
 
 Los proyectos que declaran `[assembly: CollectionBehavior(MaxParallelThreads = n)]` (comparten un solo contenedor) corren
@@ -7713,7 +7829,8 @@ con ese número; los demás, con 4. `-MaxThreads` pisa los dos casos: úsalo si 
 arrancan cada contenedor desde una imagen local, `qep-postgres-migrada:<hash>`, con las migraciones ya aplicadas: la primera
 prueba que la necesita la construye (lo que tarda un arranque con migraciones) y las demás arrancan en ~1 s en vez de migrar
 los 33 módulos. El hash sale de los assemblies de producción, así que un cambio de código da una imagen nueva; las de más de 3
-días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas:
+días se borran solas. Para volver al camino de antes: `$env:QEP_TEST_POSTGRES_MIGRATED = "0"`. Para borrarlas todas (en
+Windows están en Kiri: agrega `--context kiri` a los dos `docker`):
 
 ```powershell
 docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach-Object { docker image rm $_ }
@@ -7721,8 +7838,9 @@ docker images qep-postgres-migrada --format "{{.Repository}}:{{.Tag}}" | ForEach
 
 Antes de correrlo:
 
-- **Docker Desktop debe estar corriendo** (`docker info` responde), o Kiri con `-Engine Kiri`. Sin daemon, todas las pruebas de integración
-  fallan por conexión y el resumen de `dotnet test` muestra miles de "errores" aunque el build esté limpio.
+- **El motor de contenedores del sistema debe responder:** Kiri en Windows, Docker Desktop en el Mac; `-Engine` cambia
+  cuál. Si no responde, el script falla antes de empezar. En una corrida a mano con `dotnet test` y sin motor, todas las
+  pruebas de integración fallan por conexión y el resumen muestra miles de "errores" aunque el build esté limpio.
 - No debe haber `Api.exe` ni `testhost` vivos; el script se detiene si los encuentra. El build host de C# Dev Kit
   (`dotnet.exe` de VS Code) no estorba.
 - `Modules.Ai.Eval` queda fuera: es la evaluación con IA real y se corre aparte (ver su sección).

@@ -48,7 +48,9 @@ public sealed class ListTenantHistoryHandler(
         var items = history.Batches
             .Select(batch =>
             {
-                // Todas las filas de un lote comparten actor, motivo, nota y momento: se escriben juntas.
+                // Todas las filas de un lote comparten actor, nota y momento: se escriben juntas. El motivo también, salvo
+                // en una copia de módulos que prende y apaga (spec 2026-12-07): ahí cada dirección guarda el suyo y el
+                // lote muestra el de su primera fila.
                 var head = batch[0];
                 return new OperatorHistoryBatchDto(
                     head.BatchId, TenantChangeVocabulary.ToText(head.Kind), head.OccurredAt, head.ActorUserId,

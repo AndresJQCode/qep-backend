@@ -187,6 +187,13 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeTenantModulesCommand, OperatorTenantDetailDto>,
             ChangeTenantModulesHandler>();
+        // Spec 2026-12-07: copiar módulos entre tenants. Los validadores entran con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<CopyTenantModulesCommand, OperatorTenantDetailDto>,
+            CopyTenantModulesHandler>();
+        services.AddScoped<
+            IQueryHandler<GetModuleCopyPreviewQuery, OperatorModuleCopyPreviewDto>,
+            GetModuleCopyPreviewHandler>();
         services.AddScoped<
             ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>,
             ChangeTenantProviderHandler>();
@@ -199,6 +206,17 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
             ChangeTenantStatusHandler>();
+        // Spec 2026-12-08: eliminar una empresa. ITenantDataPurger lo registra cada módulo.
+        services.AddScoped<
+            IQueryHandler<GetTenantDeletionPreviewQuery, OperatorTenantDeletionPreviewDto>,
+            GetTenantDeletionPreviewHandler>();
+        services.AddScoped<
+            ICommandHandler<RequestTenantDeletionCommand, OperatorTenantDetailDto>,
+            RequestTenantDeletionHandler>();
+        services.AddScoped<
+            ICommandHandler<RetryTenantDeletionCommand, OperatorTenantDetailDto>,
+            RetryTenantDeletionHandler>();
+        services.AddScoped<ITenantPendingData, TenantDeletionPendingData>();
         services.AddScoped<
             IQueryHandler<ListTenantHistoryQuery, OperatorHistoryPageDto>,
             ListTenantHistoryHandler>();
@@ -417,6 +435,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<DeactivateSupplierCommand, SupplierResponse>,
             DeactivateSupplierHandler>();
+        services.AddScoped<ICommandHandler<DeleteSupplierCommand, bool>, DeleteSupplierHandler>();
         services.AddScoped<
             ICommandHandler<ExportSuppliersCommand, ExportSuppliersResult>,
             ExportSuppliersHandler>();
@@ -1494,6 +1513,119 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CancelTaskLineCommand, Modules.Wms.Application.TaskDto>,
             Modules.Wms.Application.CancelTaskLineHandler>();
+        // Spec 2026-12-06 (plano de la bodega para el visor). El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetWarehouseLayoutQuery, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.GetWarehouseLayoutHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListLayoutBinsQuery, Modules.Wms.Application.LayoutBinsDto>,
+            Modules.Wms.Application.ListLayoutBinsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListStationLocationsQuery, Modules.Wms.Application.StationLocationsDto>,
+            Modules.Wms.Application.ListStationLocationsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListLayoutProductsQuery, Modules.Wms.Application.LayoutProductPageDto>,
+            Modules.Wms.Application.ListLayoutProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetLayoutBinQuery, Modules.Wms.Application.LayoutBinDetailDto>,
+            Modules.Wms.Application.GetLayoutBinHandler>();
+        // Spec 2026-12-06 (plano de la bodega, rebanada 2). Los validadores entran con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ReplaceWarehouseLayoutCommand, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.ReplaceWarehouseLayoutHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.PreviewRackBlockQuery, Modules.Wms.Application.RackBlockPreviewDto>,
+            Modules.Wms.Application.PreviewRackBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.GenerateRackBlockCommand, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.GenerateRackBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteLayoutElementCommand, Modules.Wms.Application.LayoutDto>,
+            Modules.Wms.Application.DeleteLayoutElementHandler>();
+        // Spec 2026-12-07 (reubicación de placas): el resumen del modo Inteligencia y las propuestas.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceSummaryQuery, Modules.Wms.Application.IntelligenceSummaryDto>,
+            Modules.Wms.Application.GetIntelligenceSummaryHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceBinsQuery, Modules.Wms.Application.IntelligenceBinsDto>,
+            Modules.Wms.Application.GetIntelligenceBinsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.CreateRelocationProposalHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetRelocationProposalQuery, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.GetRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ApproveRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.ApproveRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DiscardRelocationProposalCommand, Modules.Wms.Application.RelocationProposalDto>,
+            Modules.Wms.Application.DiscardRelocationProposalHandler>();
+        // Spec 2026-12-07 (reubicación asistida por IA): ninguno escribe en tareas, ledger ni propuestas.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetIntelligenceAiStatusQuery, Modules.Wms.Application.IntelligenceAiStatusDto>,
+            Modules.Wms.Application.GetIntelligenceAiStatusHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.RecommendRelocationCommand, Modules.Wms.Application.RelocationRecommendationDto>,
+            Modules.Wms.Application.RecommendRelocationHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ExplainRelocationProposalCommand, Modules.Wms.Application.RelocationExplanationDto>,
+            Modules.Wms.Application.ExplainRelocationProposalHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.AskIntelligenceQuestionCommand, Modules.Wms.Application.IntelligenceAnswerDto>,
+            Modules.Wms.Application.AskIntelligenceQuestionHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListIntelligenceAiLogQuery, Modules.Wms.Application.IntelligenceAiLogPage>,
+            Modules.Wms.Application.ListIntelligenceAiLogHandler>();
+        // Spec 2026-12-07 (equipos de picking): los ocho handlers, uno por uno (no hay auto-registro). Los validadores entran solos.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListEquipmentTypesQuery, Modules.Wms.Application.EquipmentTypesDto>,
+            Modules.Wms.Application.ListEquipmentTypesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateEquipmentTypeCommand, Modules.Wms.Application.EquipmentTypeDto>,
+            Modules.Wms.Application.CreateEquipmentTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateEquipmentTypeCommand, Modules.Wms.Application.EquipmentTypeDto>,
+            Modules.Wms.Application.UpdateEquipmentTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteEquipmentTypeCommand, bool>,
+            Modules.Wms.Application.DeleteEquipmentTypeHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.ListWarehouseEquipmentQuery, Modules.Wms.Application.WarehouseEquipmentDto>,
+            Modules.Wms.Application.ListWarehouseEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.CreateEquipmentCommand, Modules.Wms.Application.EquipmentDto>,
+            Modules.Wms.Application.CreateEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.UpdateEquipmentCommand, Modules.Wms.Application.EquipmentDto>,
+            Modules.Wms.Application.UpdateEquipmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.DeleteEquipmentCommand, bool>,
+            Modules.Wms.Application.DeleteEquipmentHandler>();
+        // Spec 2026-12-07 (perfil operativo): la lectura entera del asistente y lo que QEP calcula del historial.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.GetOperatingProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetOperatingProfileFactsQuery, Modules.Wms.Application.OperatingProfileFactsDto>,
+            Modules.Wms.Application.GetOperatingProfileFactsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.GetSimulationDatasetsQuery, Modules.Wms.Application.SimulationDatasetsDto>,
+            Modules.Wms.Application.GetSimulationDatasetsHandler>();
+        // Spec 2026-12-07 (diagnóstico y simulación): son consultas aunque la ruta sea POST.
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.DiagnoseOperatingProfileQuery, Modules.Wms.Application.OperatingProfileDiagnosisDto>,
+            Modules.Wms.Application.DiagnoseOperatingProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Wms.Application.SimulateOperatingProfileQuery, Modules.Wms.Application.OperatingProfileSimulationDto>,
+            Modules.Wms.Application.SimulateOperatingProfileHandler>();
+        // Spec 2026-12-07 (perfil operativo): guardar una versión. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.SaveOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.SaveOperatingProfileVersionHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Wms.Application.ActivateOperatingProfileVersionCommand, Modules.Wms.Application.OperatingProfileDto>,
+            Modules.Wms.Application.ActivateOperatingProfileVersionHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Wms.Application.GetTaskBoardQuery, Modules.Wms.Application.TaskBoardDto>,
             Modules.Wms.Application.GetTaskBoardHandler>();
@@ -2324,6 +2456,11 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<DeleteBusinessHoursCommand, bool>, DeleteBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<DuplicateBusinessHoursCommand, BusinessHoursDto>, DuplicateBusinessHoursHandler>();
         services.AddScoped<ICommandHandler<SetDefaultBusinessHoursCommand, BusinessHoursDto>, SetDefaultBusinessHoursHandler>();
+        // Spec 2026-12-06: los equipos de la bandeja. Sin registrar el handler, la ruta responde 500.
+        services.AddScoped<IQueryHandler<ListTeamsQuery, TeamListDto>, ListTeamsHandler>();
+        services.AddScoped<ICommandHandler<CreateTeamCommand, TeamDto>, CreateTeamHandler>();
+        services.AddScoped<ICommandHandler<UpdateTeamCommand, TeamDto>, UpdateTeamHandler>();
+        services.AddScoped<ICommandHandler<DeleteTeamCommand, bool>, DeleteTeamHandler>();
         // Spec 2026-10-29 §5: estado y reintento de la importación del historial por coexistencia. Sin estos registros, 500.
         services.AddScoped<IQueryHandler<GetHistorySyncQuery, HistorySyncDto>, GetHistorySyncHandler>();
         services.AddScoped<ICommandHandler<RetryHistorySyncCommand, HistorySyncDto>, RetryHistorySyncHandler>();
@@ -3095,6 +3232,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Purchases.Application.IPurchasesProductImages, PurchasesProductImages>();
         // Y la adenda del contrato: el estado de la relación con el mayorista en la lista y el detalle de proveedores.
         services.AddScoped<ISupplierRelationshipLookup, SuppliersWholesaleRelationshipLookup>();
+        // Spec 2026-12-08: si el proveedor tiene órdenes de compra, para eliminarlo y para el canDelete de su detalle.
+        services.AddScoped<ISupplierPurchaseOrders, SupplierPurchaseOrders>();
 
         // Wholesale, spec 2026-11-17: Catalog, Companies, Tenancy, Suppliers y Customers entran por puertos del módulo.
         services.AddScoped<Modules.Wholesale.Application.IWholesaleCatalogReader, WholesaleCatalogReader>();
@@ -3103,6 +3242,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Wholesale.Application.IWholesaleMemberDirectory, WholesaleMemberDirectory>();
         services.AddScoped<Modules.Wholesale.Application.IWholesaleTenantDirectory, WholesaleTenantDirectory>();
         services.AddScoped<Modules.Wholesale.Application.IWholesaleSupplierLinker, WholesaleSupplierLinker>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleBillingCompanyEmail, WholesaleBillingCompanyEmail>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleDistributorOrders, WholesaleDistributorOrders>();
         services.AddScoped<Modules.Wholesale.Application.IWholesaleCustomerProvisioning, WholesaleCustomerProvisioning>();
         services.AddScoped<Modules.Wholesale.Application.IWholesaleCompanyProvisioning, WholesaleCompanyProvisioning>();
         // Spec 2026-11-18: el aviso por WhatsApp de la invitación; Customers (teléfono), Integrations y Mensajería por puertos.
@@ -3343,6 +3484,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
         // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
         services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
+        // Spec 2026-12-07 (reubicación asistida por IA): la IA del módulo Ai vista desde el WMS, sin referencia entre los dos módulos.
+        services.AddScoped<Modules.Wms.Application.IWarehouseAiAnalyst, WmsAiAnalyst>();
         services.AddScoped<Modules.Wms.Application.ReceivingGate>();
         services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
         // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.
@@ -3587,6 +3730,8 @@ public static class QepServiceCollectionExtensions
                 OperatorPermissions.TenantsRead,
                 OperatorPermissions.ModulesManage,
                 OperatorPermissions.TenantsManage,
+                // Spec 2026-12-08: eliminar empresas, con el mismo criterio.
+                OperatorPermissions.TenantsDelete,
                 // Spec 2026-10-26 §6: la consola de ciudades del operador, con el mismo criterio que las tres de arriba.
                 GeographyOperatorPermissions.CitiesRead,
                 GeographyOperatorPermissions.CitiesManage,
@@ -3618,6 +3763,8 @@ public static class QepServiceCollectionExtensions
                 MessagingPermissions.ResolutionReasonManage,
                 // Spec 2026-10-21 D-H8: el horario decide cuándo atiende el asistente en nombre de la empresa; de fábrica sólo en admin.
                 MessagingPermissions.BusinessHoursManage,
+                // Spec 2026-12-06 D3: los equipos de la bandeja son configuración del negocio; de fábrica sólo en admin.
+                MessagingPermissions.TeamManage,
                 // Spec 2026-10-14 D-T5: las plantillas de WhatsApp se gestionan desde QEP; de fábrica sólo en admin.
                 MessagingPermissions.TemplateManage,
                 // Spec 2026-10-13 D32: el embudo de ventas completo. De núcleo; la capacidad pipeline la revisa cada handler.
@@ -3722,7 +3869,10 @@ public static class QepServiceCollectionExtensions
                 WmsPermissions.PickPerform,
                 WmsPermissions.PackPerform,
                 WmsPermissions.ShipmentDispatch,
-                WmsPermissions.ProductivityRead
+                WmsPermissions.ProductivityRead,
+                // Spec 2026-12-07 (perfil operativo): sólo admin; ninguna plantilla los lleva.
+                WmsPermissions.IntelligenceRead,
+                WmsPermissions.IntelligenceManage
             ]));
         // Spec 2026-11-25 (roles por tenant): admin es el único rol de sistema. Las de abajo son plantillas: no conceden
         // nada ni salen en ningún catálogo; TenantRoleSeeder crea con ellas las filas de authorization.roles de cada tenant, que
@@ -4492,6 +4642,16 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("operator.tenants", "Tenants", "manage"),
         });
+        services.AddSingleton(new PermissionDefinition(
+            OperatorPermissions.TenantsDelete,
+            "Eliminar empresas",
+            "Permite borrar para siempre una empresa inactiva y sus datos.",
+            "Operator",
+            "high",
+            RequiredModules: [])
+        {
+            Shape = new("operator.tenants", "Tenants", "delete"),
+        });
         // Spec 2026-10-26 §6: misma categoría y núcleo. Gestionar es "high": un sinónimo corrige pedidos y clientes de todos los
         // tenants.
         services.AddSingleton(new PermissionDefinition(
@@ -4604,6 +4764,9 @@ public static class QepServiceCollectionExtensions
         });
         // Spec 2026-10-09 §6.3: categoría "Messaging" y núcleo (RequiredModules vacío), para que el
         // enmascarado por módulos no las toque y el 403 con módulo apagado salga con su código.
+        // Spec 2026-12-08: de aquí a los del copiloto (Messaging, Pipeline, Automations y Ai) siguen de núcleo por el 403 con su
+        // código, y cada uno declara en OfferedWith la capacidad que revisa su handler para que el catálogo de roles sólo lo
+        // ofrezca con ella prendida.
         services.AddSingleton(new PermissionDefinition(
             MessagingPermissions.ConversationRead,
             "Ver la bandeja de WhatsApp",
@@ -4613,6 +4776,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.conversation", "Conversaciones", "read"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         services.AddSingleton(new PermissionDefinition(
             MessagingPermissions.ConversationManage,
@@ -4623,6 +4787,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.conversation", "Conversaciones", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-11 §6.4: núcleo como las otras dos de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4634,6 +4799,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.campaign", "Campañas", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-12 §3.5: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4645,6 +4811,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.quick_reply", "Respuestas rápidas", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-15 §3.7: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4656,6 +4823,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.resolution_reason", "Motivos de resolución", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-21 D-H8: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4667,6 +4835,19 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.business_hours", "Horarios de atención", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
+        });
+        // Spec 2026-12-06 D3: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
+        services.AddSingleton(new PermissionDefinition(
+            MessagingPermissions.TeamManage,
+            "Administrar equipos",
+            "Permite crear, editar y borrar los equipos de la bandeja y elegir quién pertenece a cada uno.",
+            "Messaging",
+            "low",
+            RequiredModules: [])
+        {
+            Shape = new("messaging.team", "Equipos", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-14 §4.6: núcleo como las demás de Messaging; el módulo lo revisa cada handler.
         services.AddSingleton(new PermissionDefinition(
@@ -4678,6 +4859,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("messaging.template", "Plantillas", "manage"),
+            OfferedWith = [ModuleKeys.Messaging],
         });
         // Spec 2026-10-13 D23 y P1 del plan: categoría "Pipeline" y núcleo (RequiredModules vacío), para que el enmascarado por
         // módulos no las toque y el 403 con la capacidad apagada salga con su código.
@@ -4690,6 +4872,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("pipeline.deal", "Negocios", "read"),
+            OfferedWith = [ModuleKeys.Pipeline],
         });
         services.AddSingleton(new PermissionDefinition(
             PipelinePermissions.DealManage,
@@ -4700,6 +4883,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("pipeline.deal", "Negocios", "manage"),
+            OfferedWith = [ModuleKeys.Pipeline],
         });
         services.AddSingleton(new PermissionDefinition(
             PipelinePermissions.SettingsManage,
@@ -4710,6 +4894,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("pipeline.settings", "Configuración del embudo", "manage"),
+            OfferedWith = [ModuleKeys.Pipeline],
         });
         // Spec 2026-10-21 D-C10: categoría "Automations" y núcleo (RequiredModules vacío), como Pipeline: con [automations] el 403
         // con la capacidad apagada saldría authorization.denied en vez de tenancy.module_not_enabled.
@@ -4722,6 +4907,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("automations.chatbot", "Chatbots", "read"),
+            OfferedWith = [ModuleKeys.Automations],
         });
         services.AddSingleton(new PermissionDefinition(
             AutomationsPermissions.ChatbotManage,
@@ -4732,6 +4918,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("automations.chatbot", "Chatbots", "manage"),
+            OfferedWith = [ModuleKeys.Automations],
         });
         // Spec 2026-10-29 §1: categoría "Ai" y núcleo (RequiredModules vacío), como Automations: con [ai] el 403 con la capacidad
         // apagada saldría authorization.denied en vez de tenancy.module_not_enabled.
@@ -4744,6 +4931,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.agent", "Agentes IA", "read"),
+            OfferedWith = [ModuleKeys.Ai],
         });
         services.AddSingleton(new PermissionDefinition(
             AiPermissions.AgentManage,
@@ -4754,6 +4942,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.agent", "Agentes IA", "manage"),
+            OfferedWith = [ModuleKeys.Ai],
         });
         // Spec 2026-11-17 (copiloto), D-C14: de núcleo como los de agentes; cada handler revisa la capacidad copilot.
         services.AddSingleton(new PermissionDefinition(
@@ -4765,6 +4954,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.copilot", "Copiloto", "use"),
+            OfferedWith = [ModuleKeys.Copilot],
         });
         services.AddSingleton(new PermissionDefinition(
             AiPermissions.CopilotManage,
@@ -4775,6 +4965,7 @@ public static class QepServiceCollectionExtensions
             RequiredModules: [])
         {
             Shape = new("ai.copilot", "Copiloto", "manage"),
+            OfferedWith = [ModuleKeys.Copilot],
         });
         // Spec 2026-10-23 D-14: proveedores exige el módulo suppliers.
         services.AddSingleton(new PermissionDefinition(
@@ -5413,6 +5604,27 @@ public static class QepServiceCollectionExtensions
         {
             Shape = new("wms.productivity", "Productividad de operarios", "read"),
         });
+        // Spec 2026-12-07 (perfil operativo, D3 aprobado por el owner): ver y configurar el perfil operativo de la bodega.
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.IntelligenceRead,
+            "Ver el perfil operativo de las bodegas",
+            "Permite ver cómo está configurada la operación de cada bodega y las cifras que QEP calcula de su historial.",
+            "Bodegas",
+            "low",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.intelligence", "Inteligencia de bodega", "read"),
+        });
+        services.AddSingleton(new PermissionDefinition(
+            WmsPermissions.IntelligenceManage,
+            "Configurar el perfil operativo de las bodegas",
+            "Permite guardar y activar versiones del perfil operativo de cada bodega.",
+            "Bodegas",
+            "medium",
+            RequiredModules: [ModuleKeys.Wms])
+        {
+            Shape = new("wms.intelligence", "Inteligencia de bodega", "manage"),
+        });
         services.AddSingleton(new PermissionDefinition(
             WmsPermissions.InventoryEventsManage,
             "Gestionar eventos de inventario detenidos",
@@ -5774,6 +5986,9 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 OperatorPermissions.TenantsManage,
                 policy => AddPermissionRequirement(policy, OperatorPermissions.TenantsManage))
+            .AddPolicy(
+                OperatorPermissions.TenantsDelete,
+                policy => AddPermissionRequirement(policy, OperatorPermissions.TenantsDelete))
             // Sin estas dos, RequireAuthorization de la consola de ciudades no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
             .AddPolicy(
                 GeographyOperatorPermissions.CitiesRead,
@@ -5830,6 +6045,10 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 MessagingPermissions.BusinessHoursManage,
                 policy => AddPermissionRequirement(policy, MessagingPermissions.BusinessHoursManage))
+            // Spec 2026-12-06: sin esta política, RequireAuthorization(TeamManage) no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
+            .AddPolicy(
+                MessagingPermissions.TeamManage,
+                policy => AddPermissionRequirement(policy, MessagingPermissions.TeamManage))
             // Spec 2026-10-14: sin esta política, RequireAuthorization(TemplateManage) no resuelve y el síntoma es 500, no 403 (CLAUDE.md).
             .AddPolicy(
                 MessagingPermissions.TemplateManage,
@@ -6079,6 +6298,13 @@ public static class QepServiceCollectionExtensions
             .AddPolicy(
                 WmsPermissions.ProductivityRead,
                 policy => AddPermissionRequirement(policy, WmsPermissions.ProductivityRead))
+            // Spec 2026-12-07 (perfil operativo). Sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            .AddPolicy(
+                WmsPermissions.IntelligenceRead,
+                policy => AddPermissionRequirement(policy, WmsPermissions.IntelligenceRead))
+            .AddPolicy(
+                WmsPermissions.IntelligenceManage,
+                policy => AddPermissionRequirement(policy, WmsPermissions.IntelligenceManage))
             .AddPolicy(
                 WmsPermissions.InventoryEventsManage,
                 policy => AddPermissionRequirement(policy, WmsPermissions.InventoryEventsManage))

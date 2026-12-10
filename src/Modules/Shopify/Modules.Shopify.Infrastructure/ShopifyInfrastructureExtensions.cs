@@ -26,6 +26,8 @@ public static class ShopifyInfrastructureExtensions
             options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", ShopifyDbContext.Schema)));
 
         services.AddScoped<IShopifyUnitOfWork, ShopifyUnitOfWork>();
+        // Spec 2026-12-09 (mensajería) §2.3: lo que Shopify guarda de una empresa que se elimina, con sus entregas de webhook.
+        services.AddScoped<ITenantDataPurger, ShopifyTenantDataPurger>();
         // §9: auditoría atómica propia sobre audit.entries (nunca el IAuditRecorder ligado a TenancyDbContext).
         services.AddScoped<IShopifyAuditRecorder, ShopifyAuditRecorder>();
 

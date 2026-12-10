@@ -421,14 +421,11 @@ public sealed class PosSaleTests
     }
 
     [Theory]
-    [InlineData(PosSaleStatus.Completed, CashSessionStatus.Open, true, null)]
-    [InlineData(PosSaleStatus.Voided, CashSessionStatus.Open, false, "AlreadyVoided")]
-    [InlineData(PosSaleStatus.Voided, CashSessionStatus.Closed, false, "AlreadyVoided")]
-    [InlineData(PosSaleStatus.Completed, CashSessionStatus.Closed, false, "SessionClosed")]
-    public void VoidabilityDescribesTheSaleNotTheCaller(
-        PosSaleStatus status, CashSessionStatus sessionStatus, bool voidable, string? reason)
+    [InlineData(PosSaleStatus.Completed, true, null)]
+    [InlineData(PosSaleStatus.Voided, false, "AlreadyVoided")]
+    public void VoidabilityDescribesTheSaleNotTheCaller(PosSaleStatus status, bool voidable, string? reason)
     {
-        Assert.Equal((voidable, reason), PosVoidability.For(status, sessionStatus));
+        Assert.Equal((voidable, reason), PosVoidability.For(status));
     }
 
     // Spec 2026-10-20 §3.4: el nombre visible de una variante puede pasar de los 200 de

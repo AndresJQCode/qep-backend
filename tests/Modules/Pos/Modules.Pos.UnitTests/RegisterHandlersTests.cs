@@ -265,6 +265,11 @@ public sealed class RegisterHandlersTests
         Assert.Equal(117_000m, summary.CountedCash);
         Assert.Equal(-890m, summary.CashDifference);
         Assert.Equal("Faltan 890", summary.Note);
+        Assert.Equal(0, summary.VoidedAfterCloseCount);
+        Assert.Equal(0m, summary.VoidedAfterCloseTotal);
+        Assert.Equal(
+            [new PosPaymentTotalResponse("Cash", 0m), new("Card", 0m), new("Transfer", 0m)],
+            summary.VoidedAfterClosePaymentTotals);
         Assert.Equal(1, bed.UnitOfWork.SaveCalls);
         var audit = Assert.Single(bed.Audit.Entries);
         Assert.Equal(("pos.session.closed", "cash_session", session.Id.ToString()), (audit.Action, audit.ResourceType, audit.ResourceId));

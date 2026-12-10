@@ -33,8 +33,12 @@ internal static class WebhookDiscardReasons
     /// <summary>Un mensaje del historial de coexistencia sin id o sin fecha.</summary>
     public const string HistoryInvalid = "history_invalid";
 
+    /// <summary>Spec 2026-12-09 §2.6: la empresa de la ruta tiene la eliminación pedida o ya está eliminada. <b>No</b> entra en
+    /// <see cref="Alerting"/>: es un descarte esperado y no hay nada que hacer (Meta sigue mandando hasta la baja en el proveedor).</summary>
+    public const string TenantDeleted = "tenant_deleted";
+
     public static IReadOnlyList<string> All { get; } =
-        [UnknownRoute, WithoutUserId, Paused, ModuleOff, ForeignStatus, UnhandledField, ForeignEvent, Ignored, HistoryInvalid];
+        [UnknownRoute, WithoutUserId, Paused, ModuleOff, ForeignStatus, UnhandledField, ForeignEvent, Ignored, HistoryInvalid, TenantDeleted];
 
     /// <summary>Los que lee la alerta; <see cref="MessagingMetrics"/> siembra sus series en cero.</summary>
     public static IReadOnlyList<string> Alerting { get; } = [UnknownRoute, WithoutUserId];

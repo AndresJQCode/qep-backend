@@ -11,6 +11,10 @@ public interface IWmsMemberDirectory
     /// <summary><c>true</c> sólo si la membresía está activa en el tenant y alguno de sus roles concede el permiso.</summary>
     Task<bool> CanPerformAsync(Guid tenantId, Guid memberId, string permission, CancellationToken ct);
 
+    /// <summary>De los ids pedidos, las membresías activas del tenant. Para validar a quién nombra un perfil operativo (spec
+    /// 2026-12-07): una suspendida, una retirada, una de otro tenant y un id inventado no vienen.</summary>
+    Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct);
+
     /// <summary>Las membresías activas del tenant que conceden el permiso.</summary>
     Task<IReadOnlyList<Guid>> ListWithPermissionAsync(Guid tenantId, string permission, CancellationToken ct);
 }

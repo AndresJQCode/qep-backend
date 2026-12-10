@@ -87,9 +87,20 @@ public sealed class CreateMemberWorkspaceHandlerTests
         }));
 
         Assert.Equal(
-            ["DisplayName", "Language", "Slug", "TimeZone"],
+            ["DisplayName", "Language", "TimeZone"],
             error.Errors.Select(failure => failure.PropertyName).Distinct().Order(StringComparer.Ordinal));
         Assert.Empty(fixture.Registration.Calls);
+    }
+
+    // Spec 2026-12-08: sin slug el alta lo genera.
+    [Fact]
+    public async Task AnEmptySlugIsNotAValidationError()
+    {
+        var fixture = new Fixture();
+
+        await fixture.SendAsync(Data with { Slug = string.Empty });
+
+        Assert.Equal(string.Empty, Assert.Single(fixture.Registration.Calls).Data.Slug);
     }
 
     // El validador sólo cubre presencia y largo de los opcionales: no tapa slug.invalid ni display_name.invalid.
@@ -126,6 +137,7 @@ public sealed class CreateMemberWorkspaceHandlerTests
 
         public Task<bool> RegisterInvitedTenantAsync(
             TenantId tenantId, Guid ownerUserId, TenantRegistrationData data, IReadOnlyList<TenantModuleKey> modules,
+            IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
             string correlationId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }

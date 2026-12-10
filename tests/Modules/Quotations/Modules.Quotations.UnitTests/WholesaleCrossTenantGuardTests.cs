@@ -20,6 +20,7 @@ public sealed class WholesaleCrossTenantGuardTests
             new StubQuotationCustomerLookup(new QuotationCustomerRef(
                 ClientId, TenantId, null, IsActive: true, "Cliente", null, null, WithRetention: false, VatSurplus: false)),
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), orders,
+            new StubQuotationRepository(OriginQuotationVoidingTests.Converted().Quotation),
             new NoOpQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), new RecordingQuotationLifecycleEventPublisher(),
             new SequentialOrderNumberGenerator(), new DefaultNumberingFormats(), new FixedTenantClock(Now),
             new StubQuotationWithholdingLookup());

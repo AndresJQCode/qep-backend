@@ -74,8 +74,9 @@ public static class MemberWorkspaceEndpoints
     }
 }
 
-/// <summary>Los dos primeros son obligatorios y van nullable para que falten como 422 con su campo y no como 400 del binder. Los
-/// otros dos, ausentes o vacíos, toman los valores de <c>register-tenant</c>: el formulario no los muestra.</summary>
+/// <summary>Sólo <c>DisplayName</c> es obligatorio, y va nullable para que falte como 422 con su campo y no como 400 del binder.
+/// <c>Slug</c> ausente o vacío se genera del nombre; <c>TimeZone</c> y <c>Language</c> toman los valores de
+/// <c>register-tenant</c>. El formulario no muestra esos tres.</summary>
 public sealed record CreateMemberWorkspaceRequest(
     string? DisplayName = null,
     string? Slug = null,

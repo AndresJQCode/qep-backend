@@ -8,6 +8,7 @@ using Modules.Identity.Application;
 using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
 using Modules.Tenancy.Application;
+using Npgsql;
 using static Modules.Identity.IntegrationTests.PasswordAuthApiHarness;
 
 namespace Modules.Identity.IntegrationTests;
@@ -312,13 +313,8 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(expected, response.StatusCode);
     }
 
-    [Theory]
-    [InlineData(null, "Acme", "tenancy.slug.invalid")]
-    [InlineData("a-valid-slug-1", null, "tenancy.settings.display_name.invalid")]
-    public async Task RegisterWithANullSlugOrDisplayNameReturns422AndCreatesNoUser(
-        string? slug,
-        string? displayName,
-        string expectedCode)
+    [Fact]
+    public async Task RegisterWithANullDisplayNameReturns422AndCreatesNoUser()
     {
         await using var database = await StartDatabaseAsync();
         var cs = database.GetConnectionString();
@@ -329,11 +325,101 @@ public sealed class PasswordAuthApiTests
         var response = await PostJsonAsync(
             client,
             "/api/v1/auth/password/register-tenant",
-            new { email, password = Pw, displayName, slug });
+            new { email, password = Pw, displayName = (string?)null, slug = "a-valid-slug-1" });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(expectedCode, (await ProblemAsync(response)).Code);
+        Assert.Equal("tenancy.settings.display_name.invalid", (await ProblemAsync(response)).Code);
         Assert.Equal(0, await CountUsersWithEmailAsync(cs, email));
+    }
+
+    // Spec 2026-12-08: sin slug se genera del nombre, y el nombre de la persona queda en su membresía.
+    [Fact]
+    public async Task RegisterWithoutSlugCreatesTheTenantWithAGeneratedSlugAndTheOwnerName()
+    {
+        await using var database = await StartDatabaseAsync();
+        var cs = database.GetConnectionString();
+        await using var factory = new PasswordAuthApiFactory(cs);
+        using var client = CreateClient(factory);
+        var email = NewEmail();
+
+        var response = await PostJsonAsync(
+            client,
+            "/api/v1/auth/password/register-tenant",
+            new { email, password = Pw, displayName = "Ferretería Central", ownerName = " Ana Pérez " });
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(("ferreteria-central", "Ana Pérez"), await OwnerTenantAsync(cs, await FindUserIdAsync(cs, email)));
+    }
+
+    [Fact]
+    public async Task RegisterWithATooLongOwnerNameReturns422AndCreatesNoUser()
+    {
+        await using var database = await StartDatabaseAsync();
+        var cs = database.GetConnectionString();
+        await using var factory = new PasswordAuthApiFactory(cs);
+        using var client = CreateClient(factory);
+        var email = NewEmail();
+
+        var response = await PostJsonAsync(
+            client,
+            "/api/v1/auth/password/register-tenant",
+            new { email, password = Pw, displayName = "Acme", ownerName = new string('a', 151) });
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("tenancy.membership.display_name_invalid", (await ProblemAsync(response)).Code);
+        Assert.Equal(0, await CountUsersWithEmailAsync(cs, email));
+    }
+
+    // Spec 2026-12-08: el doble envío sin slug deja un solo tenant, uno tras otro o a la vez con un email nuevo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ADoubleSubmitWithoutSlugCreatesOneTenant(bool atOnce)
+    {
+        await using var database = await StartDatabaseAsync();
+        var cs = database.GetConnectionString();
+        await using var factory = new PasswordAuthApiFactory(cs);
+        using var client = CreateClient(factory);
+        var email = NewEmail();
+        var body = new { email, password = Pw, displayName = "Doble Envio" };
+
+        var first = PostJsonAsync(client, "/api/v1/auth/password/register-tenant", body);
+        if (!atOnce)
+        {
+            await first;
+        }
+
+        var responses = await Task.WhenAll(first, PostJsonAsync(client, "/api/v1/auth/password/register-tenant", body));
+
+        Assert.All(responses, response => Assert.Equal(HttpStatusCode.Accepted, response.StatusCode));
+        Assert.Equal(1, await CountMembershipsAsync(cs, await FindUserIdAsync(cs, email)));
+    }
+
+    private static async Task<long> CountMembershipsAsync(string connectionString, Guid userId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            "SELECT count(*) FROM tenancy.memberships WHERE user_id = @userId", connection);
+        command.Parameters.AddWithValue("userId", userId);
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    private static async Task<(string Slug, string OwnerName)> OwnerTenantAsync(string connectionString, Guid userId)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT t.slug, m.display_name FROM tenancy.memberships m
+            JOIN tenancy.tenants t ON t.id = m.tenant_id
+            WHERE m.user_id = @userId
+            """,
+            connection);
+        command.Parameters.AddWithValue("userId", userId);
+        await using var reader = await command.ExecuteReaderAsync(TestContext.Current.CancellationToken);
+        Assert.True(await reader.ReadAsync(TestContext.Current.CancellationToken));
+        return (reader.GetString(0), reader.IsDBNull(1) ? string.Empty : reader.GetString(1));
     }
 
     [Fact]
@@ -811,9 +897,10 @@ public sealed class PasswordAuthApiTests
             Guid ownerUserId,
             TenantRegistrationData data,
             IReadOnlyList<Modules.Tenancy.Domain.TenantModuleKey> modules,
+            IReadOnlyCollection<Modules.Tenancy.Domain.TenantModuleKey> hiddenInMenu,
             string correlationId,
             CancellationToken cancellationToken) =>
-            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, correlationId, cancellationToken);
+            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, hiddenInMenu, correlationId, cancellationToken);
 
         public Task<Guid> RegisterMemberWorkspaceAsync(
             Modules.Tenancy.Domain.TenantId originTenantId,
@@ -842,9 +929,10 @@ public sealed class PasswordAuthApiTests
             Guid ownerUserId,
             TenantRegistrationData data,
             IReadOnlyList<Modules.Tenancy.Domain.TenantModuleKey> modules,
+            IReadOnlyCollection<Modules.Tenancy.Domain.TenantModuleKey> hiddenInMenu,
             string correlationId,
             CancellationToken cancellationToken) =>
-            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, correlationId, cancellationToken);
+            inner.RegisterInvitedTenantAsync(tenantId, ownerUserId, data, modules, hiddenInMenu, correlationId, cancellationToken);
 
         public Task<Guid> RegisterMemberWorkspaceAsync(
             Modules.Tenancy.Domain.TenantId originTenantId,

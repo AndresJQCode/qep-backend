@@ -7,6 +7,9 @@ namespace Modules.Wholesale.UnitTests;
 
 internal sealed class FakeDistributorRepository : IDistributorRepository
 {
+    public Task<IReadOnlyList<Distributor>> ListByLinkedTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public List<Distributor> Distributors { get; } = [];
 
     public List<Distributor> Removed { get; } = [];
@@ -203,11 +206,12 @@ internal sealed class FakeCompanyLookup : IWholesaleCompanyLookup
 {
     public List<WholesaleCompanyRef> Companies { get; } = [];
 
-    public WholesaleCompanyRef Add(string name, string documentType = "NIT", bool isActive = true)
+    public WholesaleCompanyRef Add(
+        string name, string documentType = "NIT", bool isActive = true, string? email = "ventas@mayorista.co")
     {
         var company = new WholesaleCompanyRef(
             Guid.CreateVersion7(), name, documentType, "900111222", "CO", Guid.CreateVersion7(), "Medellín",
-            "3001234567", "ventas@mayorista.co", "Calle 1 # 2-3", isActive,
+            "3001234567", email, "Calle 1 # 2-3", isActive,
             documentType is "NIT" or "CC" or "CE" or "PASAPORTE");
         Companies.Add(company);
         return company;
@@ -218,6 +222,19 @@ internal sealed class FakeCompanyLookup : IWholesaleCompanyLookup
 
     public Task<IReadOnlyList<WholesaleCompanyRef>> ListActiveAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult<IReadOnlyList<WholesaleCompanyRef>>(Companies.Where(company => company.IsActive).ToList());
+}
+
+/// <summary>El puerto hacia Companies que llena el correo faltante: anota en el log compartido, con el actor.</summary>
+internal sealed class FakeBillingCompanyEmail : IWholesaleBillingCompanyEmail
+{
+    public List<string> Log { get; init; } = [];
+
+    public Task FillMissingAsync(
+        Guid tenantId, Guid companyId, string email, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        Log.Add($"FillCompanyEmail({tenantId},{companyId},{email},{actorUserId})");
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Geografía en memoria: sólo las ciudades que se siembran existen; <c>Calls</c> anota cada búsqueda.</summary>
@@ -302,7 +319,7 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
     /// <summary>Miembros activos con el rol de sistema admin, por tenant (además del owner).</summary>
     public Dictionary<Guid, HashSet<Guid>> Admins { get; } = [];
 
-    public List<(Guid TenantId, Guid Owner, TenantRegistrationData Data, IReadOnlyList<TenantModuleKey> Modules)> Registered { get; } = [];
+    public List<(Guid TenantId, Guid Owner, TenantRegistrationData Data, IReadOnlyList<TenantModuleKey> Modules, IReadOnlyCollection<TenantModuleKey> HiddenInMenu)> Registered { get; } = [];
 
     public List<(Guid TenantId, IReadOnlyList<TenantModuleKey> Keys, Guid Actor, string Note)> Grants { get; } = [];
 
@@ -358,6 +375,7 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
         Guid ownerUserId,
         TenantRegistrationData data,
         IReadOnlyList<TenantModuleKey> modules,
+        IReadOnlyCollection<TenantModuleKey> hiddenInMenu,
         string correlationId,
         CancellationToken cancellationToken)
     {
@@ -369,7 +387,7 @@ internal sealed class FakeTenancy : ITenantDirectory, ITenantModules, ITenantReg
         }
 
         BeforeWrite?.Invoke();
-        Registered.Add((tenantId.Value, ownerUserId, data, modules));
+        Registered.Add((tenantId.Value, ownerUserId, data, modules, hiddenInMenu));
         Tenants[tenantId.Value] = (data.DisplayName, TenantStatus.Active, ownerUserId, modules.ToHashSet());
         return Task.FromResult(true);
     }
@@ -537,6 +555,16 @@ internal sealed class FakeSupplierLinker : IWholesaleSupplierLinker
 
         Calls.Add((distributorTenantId, wholesalerTenantId, wholesalerName, company, actorUserId));
         return Task.FromResult(Guid.CreateVersion7());
+    }
+
+    /// <summary>El orden de las llamadas, compartido con los demás puertos que la prueba observa.</summary>
+    public List<string> Log { get; init; } = [];
+
+    public Task UnlinkSupplierAsync(
+        Guid distributorTenantId, Guid wholesalerTenantId, Guid actorUserId, CancellationToken cancellationToken)
+    {
+        Log.Add($"UnlinkSupplier({distributorTenantId},{wholesalerTenantId},{actorUserId})");
+        return Task.CompletedTask;
     }
 }
 

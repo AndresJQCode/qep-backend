@@ -29,4 +29,4 @@ public sealed record PosSaleFilter(
     int PageSize);
 
 /// <summary>Venta con lo que la lista necesita de su caja, resuelto en lote (no una consulta por fila).</summary>
-public sealed record PosSaleListRow(PosSale Sale, string CashierName, CashSessionStatus SessionStatus);
+public sealed record PosSaleListRow(PosSale Sale, string CashierName);

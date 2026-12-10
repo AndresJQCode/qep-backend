@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Taxes;
+
 namespace Modules.Quotations.Domain;
 
 /// <summary>
@@ -21,12 +23,16 @@ public sealed record ShippingDetails(
     /// cargó envío.</summary>
     public static ShippingDetails None { get; } = new(null, null, null, 0m, 0);
 
+    // Los pesos enteros son una regla de la moneda, no del IVA: un envío en euros de una empresa española discrimina IVA
+    // y admite céntimos (spec 2026-12-07 §2.4).
+    private const string WholeAmountCurrency = "COP";
+
     /// <summary>
     /// Las reglas de coherencia de spec §5.2, las mismas en los dos agregados; <paramref name="errorPrefix"/>
-    /// es <c>quotation.quotation</c> o <c>order.order</c>. Devuelve el envío como se guarda: fuera de COP la
-    /// tasa queda en 0, sea cual sea la que llegó, porque ahí el IVA no se discrimina.
+    /// es <c>quotation.quotation</c> o <c>order.order</c>. Devuelve el envío como se guarda: si el documento no
+    /// discrimina el IVA (<see cref="TaxCountries.ItemizesTaxIn"/>) la tasa queda en 0, sea cual sea la que llegó.
     /// </summary>
-    internal ShippingDetails Validated(bool isStorePickup, string currency, string errorPrefix)
+    internal ShippingDetails Validated(bool isStorePickup, string currency, string? billingCountry, string errorPrefix)
     {
         if (isStorePickup && this != None)
         {
@@ -35,8 +41,7 @@ public sealed record ShippingDetails(
                 "A store pickup cannot carry a carrier or a freight.");
         }
 
-        var itemizesTax = QuotationItem.ItemizesTaxIn(currency);
-        if (FreightAmount < 0 || (itemizesTax && FreightAmount != decimal.Truncate(FreightAmount)))
+        if (FreightAmount < 0 || (currency == WholeAmountCurrency && FreightAmount != decimal.Truncate(FreightAmount)))
         {
             throw new QuotationsDomainException(
                 $"{errorPrefix}.freight_amount_invalid",
@@ -57,6 +62,6 @@ public sealed record ShippingDetails(
                 "A free freight, or no freight at all, cannot carry an amount.");
         }
 
-        return itemizesTax ? this : this with { FreightTaxPercentage = 0 };
+        return TaxCountries.ItemizesTaxIn(currency, billingCountry) ? this : this with { FreightTaxPercentage = 0 };
     }
 }

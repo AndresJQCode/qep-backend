@@ -34,9 +34,87 @@ public sealed class TaxCountriesTests
         Assert.Same(TaxCountries.Colombia, TaxCountries.Find(" co "));
 
     [Fact]
+    public void SpainHasIvaAndRetencion()
+    {
+        var es = TaxCountries.Find("es");
+
+        Assert.Same(TaxCountries.Spain, es);
+        Assert.Equal("ES", es!.Country);
+        Assert.Null(es.TaxUnitName);
+        Assert.Equal("EUR", es.TaxCurrency);
+        Assert.Equal(["IVA", "Retencion"], es.Types.Select(t => t.Type));
+        Assert.Equal(
+            new TaxTypeDefinition("IVA", TaxBehavior.Adds, false, false, TaxScope.National), es.Types[0]);
+        Assert.Equal(
+            new TaxTypeDefinition("Retencion", TaxBehavior.Withholds, true, false, TaxScope.National), es.Types[1]);
+    }
+
+    [Fact]
+    public void ColombiaVatDefaultsAreTodays()
+    {
+        var defaults = TaxCountries.Colombia.VatDefaults!;
+
+        Assert.Equal(
+            [new TaxDefaultRate("IVA 19 %", 19m), new("IVA 5 %", 5m), new("Exento", 0m)], defaults.Rates);
+        Assert.Equal(19m, defaults.GeneralPercentage);
+    }
+
+    [Fact]
+    public void SpainVatDefaults()
+    {
+        var defaults = TaxCountries.Spain.VatDefaults!;
+
+        Assert.Equal(
+            [new TaxDefaultRate("IVA 21 %", 21m), new("IVA 10 %", 10m), new("IVA 4 %", 4m), new("Exento", 0m)],
+            defaults.Rates);
+        Assert.Equal(21m, defaults.GeneralPercentage);
+    }
+
+    public static TheoryData<string> CountriesWithVatDefaults() =>
+        new(TaxCountries.All.Where(c => c.VatDefaults is not null).Select(c => c.Country));
+
+    [Theory]
+    [MemberData(nameof(CountriesWithVatDefaults))]
+    public void EveryCountryWithDefaultsIsConsistent(string country)
+    {
+        var defaults = TaxCountries.Find(country)!.VatDefaults!;
+
+        Assert.Contains(defaults.Rates, rate => rate.Percentage == defaults.GeneralPercentage);
+        Assert.Equal(TaxBehavior.Adds, TaxCountries.FindType(country, TaxCountries.IvaType)!.Behavior);
+        Assert.All(defaults.Rates, rate => Assert.Equal(decimal.Truncate(rate.Percentage), rate.Percentage));
+        Assert.Equal(defaults.Rates.Count, defaults.Rates.Select(rate => rate.Name).Distinct().Count());
+    }
+
+    // Spec 2026-12-07 §2.1: el IVA se discrimina en la moneda del país de la empresa facturadora; sin país conocido vale
+    // la de Colombia.
+    [Theory]
+    [InlineData("COP", "CO", true)]
+    [InlineData("COP", null, true)]
+    [InlineData("COP", "US", true)]
+    [InlineData("COP", " co ", true)]
+    [InlineData("EUR", "ES", true)]
+    [InlineData("EUR", " es ", true)]
+    [InlineData("EUR", "CO", false)]
+    [InlineData("EUR", null, false)]
+    [InlineData("EUR", "PT", false)]
+    [InlineData("USD", "CO", false)]
+    [InlineData("USD", "ES", false)]
+    [InlineData("USD", null, false)]
+    [InlineData("COP", "ES", false)]
+    public void ItemizesTaxInTheCurrencyOfTheBillingCountry(string currency, string? country, bool expected) =>
+        Assert.Equal(expected, TaxCountries.ItemizesTaxIn(currency, country));
+
+    [Fact]
+    public void RetencionTypeIsTheWireValue() => Assert.Equal("Retencion", TaxCountries.RetencionType);
+
+    [Fact]
+    public void CountriesComeInTableOrder() =>
+        Assert.Equal([TaxCountries.Colombia, TaxCountries.Spain], TaxCountries.All);
+
+    [Fact]
     public void UnknownCountryIsNull()
     {
-        Assert.Null(TaxCountries.Find("ES"));
+        Assert.Null(TaxCountries.Find("PT"));
         Assert.Null(TaxCountries.Find(null));
     }
 
@@ -48,8 +126,11 @@ public sealed class TaxCountriesTests
     }
 
     [Fact]
-    public void TypeOfAnotherCountryIsNull() =>
-        Assert.Null(TaxCountries.FindType("ES", "IVA"));
+    public void TypeOfAnotherCountryIsNull()
+    {
+        Assert.Null(TaxCountries.FindType("ES", "Retefuente"));
+        Assert.Null(TaxCountries.FindType("PT", "IVA"));
+    }
 
     // Spec ReteICA por empresa §7.1: el alcance territorial decide las reglas, nunca el nombre del tipo.
     [Fact]

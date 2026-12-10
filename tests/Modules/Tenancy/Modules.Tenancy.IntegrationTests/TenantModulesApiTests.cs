@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using Api;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Domain;
@@ -261,6 +262,147 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         Assert.False(roles.Single(role => role.Role == "pos-only").Assignable);
     }
 
+    private static readonly string[] CapabilityPermissions =
+    [
+        "messaging.conversation.read", "messaging.conversation.manage", "messaging.campaign.manage",
+        "messaging.quick_reply.manage", "messaging.resolution_reason.manage", "messaging.business_hours.manage",
+        "messaging.team.manage", "messaging.template.manage",
+        "pipeline.deal.read", "pipeline.deal.manage", "pipeline.settings.manage",
+        "automations.chatbot.read", "automations.chatbot.manage",
+        "ai.agent.read", "ai.agent.manage", "ai.copilot.use", "ai.copilot.manage",
+    ];
+
+    // Spec 2026-12-08: el signup no prende messaging, pipeline, automations, ai ni copilot.
+    [Fact]
+    public async Task TheCatalogHidesTheCapabilityPermissionsOfATenantWithoutThem()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var client = StubClient(factory, ownerId, tenantId, "advisorship.read");
+
+        var catalog = await CatalogAsync(client, tenantId);
+
+        var offered = catalog.Permissions.Select(permission => permission.Permission).ToArray();
+        Assert.DoesNotContain(offered, IsCapabilityPermission);
+        Assert.DoesNotContain(catalog.Roles.SelectMany(role => role.Permissions), IsCapabilityPermission);
+        Assert.Contains("integrations.connection.read", offered);
+        Assert.Contains("integrations.connection.manage", offered);
+        Assert.Contains("tenancy.settings.read", offered);
+        Assert.True(catalog.Roles.Single(role => role.Role == "advisor").Assignable);
+        Assert.True(catalog.Roles.Single(role => role.Role == "admin").Assignable);
+    }
+
+    [Fact]
+    public async Task TheCatalogOffersTheCapabilityPermissionsOnceTheyAreOn()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        foreach (var key in new[]
+        {
+            TenantModuleKeys.Messaging, TenantModuleKeys.Pipeline, TenantModuleKeys.Automations,
+            TenantModuleKeys.Ai, TenantModuleKeys.Copilot,
+        })
+        {
+            await EnableAsync(factory, tenantId, key);
+        }
+
+        using var client = StubClient(factory, ownerId, tenantId, "advisorship.read");
+
+        var catalog = await CatalogAsync(client, tenantId);
+
+        var offered = catalog.Permissions.Select(permission => permission.Permission).ToArray();
+        var admin = catalog.Roles.Single(role => role.Role == "admin").Permissions;
+        Assert.All(CapabilityPermissions, permission =>
+        {
+            Assert.Contains(permission, offered);
+            Assert.Contains(permission, admin);
+        });
+    }
+
+    [Fact]
+    public async Task TurningAiOffHidesOnlyTheAgentPermissions()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Messaging);
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Ai);
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Copilot);
+        await DisableAsync(factory, tenantId, TenantModuleKeys.Ai);
+        using var client = StubClient(factory, ownerId, tenantId, "advisorship.read");
+
+        var catalog = await CatalogAsync(client, tenantId);
+
+        var offered = catalog.Permissions.Select(permission => permission.Permission).ToArray();
+        Assert.DoesNotContain("ai.agent.read", offered);
+        Assert.DoesNotContain("ai.agent.manage", offered);
+        Assert.Contains("ai.copilot.use", offered);
+        Assert.Contains("ai.copilot.manage", offered);
+        Assert.Contains("messaging.conversation.read", offered);
+    }
+
+    private static readonly string[] InboxOnlyRoles = ["inbox-only"];
+
+    // Spec 2026-12-08: lo guardado no se toca; el rol recupera lo suyo si la capacidad vuelve.
+    [Fact]
+    public async Task ARoleWithOnlyMessagingPermissionsIsSavedButNotOfferedWithoutMessaging()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var client = StubClient(
+            factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage");
+
+        await CreateCustomRoleAsync(client, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
+
+        var offered = (await CatalogRolesAsync(client, tenantId)).Single(role => role.Role == "inbox-only");
+        Assert.Empty(offered.Permissions);
+        Assert.False(offered.Assignable);
+
+        var saved = await client.GetFromJsonAsync<List<SavedRoleDto>>(
+            $"/api/v1/tenants/{tenantId}/authorization/roles", TestContext.Current.CancellationToken);
+        Assert.NotNull(saved);
+        Assert.Equal(
+            "messaging.conversation.read", Assert.Single(saved.Single(role => role.Role == "inbox-only").Permissions));
+
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Messaging);
+
+        var recovered = (await CatalogRolesAsync(client, tenantId)).Single(role => role.Role == "inbox-only");
+        Assert.True(recovered.Assignable);
+        Assert.Equal("messaging.conversation.read", Assert.Single(recovered.Permissions));
+    }
+
+    [Fact]
+    public async Task InvitingWithAMessagingOnlyRoleWithoutMessagingIsRejected()
+    {
+        var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        using var client = StubClient(
+            factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage", "advisorship.invite");
+        await CreateCustomRoleAsync(client, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
+
+        var invite = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/memberships",
+            new
+            {
+                email = $"member-{Guid.NewGuid():N}@example.com",
+                displayName = "Ana Pérez",
+                roles = InboxOnlyRoles,
+                advisorCode = (int?)null,
+            },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, invite.StatusCode);
+        Assert.Contains(
+            "tenancy.membership.role_unavailable",
+            await invite.Content.ReadAsStringAsync(TestContext.Current.CancellationToken),
+            StringComparison.Ordinal);
+    }
+
+    private static bool IsCapabilityPermission(string permission) =>
+        permission.StartsWith("messaging.", StringComparison.Ordinal) ||
+        permission.StartsWith("pipeline.", StringComparison.Ordinal) ||
+        permission.StartsWith("automations.", StringComparison.Ordinal) ||
+        permission.StartsWith("ai.", StringComparison.Ordinal);
+
     private static async Task CreateCustomRoleAsync(
         HttpClient client, Guid tenantId, string key, string displayName, string permission)
     {
@@ -271,15 +413,22 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
 
-    private static async Task<List<CatalogRoleDto>> CatalogRolesAsync(HttpClient client, Guid tenantId)
+    private static async Task<List<CatalogRoleDto>> CatalogRolesAsync(HttpClient client, Guid tenantId) =>
+        (await CatalogAsync(client, tenantId)).Roles;
+
+    private static async Task<CatalogDto> CatalogAsync(HttpClient client, Guid tenantId)
     {
         var catalog = await client.GetFromJsonAsync<CatalogDto>(
             $"/api/v1/tenants/{tenantId}/authorization/catalog", TestContext.Current.CancellationToken);
         Assert.NotNull(catalog);
-        return catalog.Roles;
+        return catalog;
     }
 
-    private sealed record CatalogDto(List<CatalogRoleDto> Roles);
+    private sealed record CatalogDto(List<CatalogRoleDto> Roles, List<CatalogPermissionDto> Permissions);
+
+    private sealed record CatalogPermissionDto(string Permission);
+
+    private sealed record SavedRoleDto(string Role, string[] Permissions);
 
     private sealed record CatalogRoleDto(string Role, string DisplayName, string[] Permissions, bool Assignable);
 
@@ -392,7 +541,8 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
     private sealed record EffectivePermissionsDto(Guid TenantId, string[] Permissions);
 
     internal sealed class QepApiFactory(
-        string connectionString, bool? grantDefaultModulesOnSignup = null, Guid? operatorTenantId = null)
+        string connectionString, bool? grantDefaultModulesOnSignup = null, Guid? operatorTenantId = null,
+        Action<IServiceCollection>? testServices = null, bool publicPaymentProofLinks = false)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -410,7 +560,15 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
+            // Prendido sólo por la prueba que ejerce la copia pública de los comprobantes de pago: sin bucket público el validador
+            // no deja arrancar el host.
+            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", publicPaymentProofLinks ? "true" : "false");
+            if (publicPaymentProofLinks)
+            {
+                builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
+                builder.UseSetting("Storage:R2:PublicBaseUrl", "https://assets.qep.test");
+            }
+
             // Pinned too: Seed:Enabled=true in those user-secrets seeds the development and operator tenants, and the
             // operator console counts them.
             builder.UseSetting("Seed:Enabled", "false");
@@ -425,6 +583,10 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
             // user-secrets de quien corre las pruebas convertiría en operador a un tenant ajeno.
             // Vacío vale lo mismo que ausente (OperatorTenantOptionsTests).
             builder.UseSetting("Platform:OperatorTenantId", operatorTenantId?.ToString() ?? string.Empty);
+            if (testServices is not null)
+            {
+                builder.ConfigureTestServices(testServices);
+            }
         }
     }
 }

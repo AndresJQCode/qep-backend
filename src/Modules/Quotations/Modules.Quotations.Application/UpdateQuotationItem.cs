@@ -59,8 +59,8 @@ public sealed class UpdateQuotationItemHandler(
         var previousQuantity = item.Quantity;
 
         // US-4: la cantidad nueva puede caer en otra escala del mismo producto, así que el
-        // descuento se vuelve a resolver — nunca se conserva el anterior. El impuesto también:
-        // la tasa del producto pudo cambiar desde que se agregó la línea.
+        // descuento se vuelve a resolver — nunca se conserva el anterior. La tasa de impuesto, en
+        // cambio, es la que la línea ya tiene guardada (spec 2026-12-08, conservar la tasa guardada).
         var pricing = await QuotationProductPricingResolver.ResolveAsync(
             pricingLookup,
             command.TenantId,
@@ -78,7 +78,7 @@ public sealed class UpdateQuotationItemHandler(
             item.Id,
             command.Quantity,
             pricing.Pricing.DiscountPercentage,
-            pricing.Pricing.TaxPercentage,
+            item.ProductTaxRate,
             updatedBy,
             now);
 

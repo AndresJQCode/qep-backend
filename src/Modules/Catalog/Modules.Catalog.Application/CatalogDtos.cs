@@ -485,11 +485,20 @@ public sealed record TaxRateOptionsDto(IReadOnlyList<TaxRateCountryOptionDto> Co
 
 /// <param name="TaxUnit">"UVT", o null si el país no tiene unidad tributaria.</param>
 /// <param name="Currency">La moneda en la que el país discrimina impuestos.</param>
+/// <param name="TaxUnitValue">Cuánto vale hoy la unidad, a modo informativo; null si el país no tiene unidad o no hay un
+/// valor cargado del año en curso o anterior.</param>
 public sealed record TaxRateCountryOptionDto(
     string Country,
     string? TaxUnit,
     string Currency,
-    IReadOnlyList<TaxRateTypeOptionDto> Types);
+    IReadOnlyList<TaxRateTypeOptionDto> Types,
+    TaxRateTaxUnitValueDto? TaxUnitValue);
+
+/// <summary>
+/// Backend for Frontend: el año en curso depende del huso del tenant, que el navegador no conoce, así que el valor lo elige
+/// el backend. <paramref name="IsCurrentYear"/> en false le dice a la pantalla que avise que el valor es de un año anterior.
+/// </summary>
+public sealed record TaxRateTaxUnitValueDto(int Year, decimal Value, bool IsCurrentYear);
 
 /// <param name="Scope">"National" o "Municipal": la pantalla pide el municipio sólo en un tipo municipal.</param>
 public sealed record TaxRateTypeOptionDto(

@@ -22,7 +22,8 @@ public sealed class WarehouseTaskDtoComposer(
     IHandlingUnitRepository handlingUnits,
     HandlingUnitDtoComposer handlingUnitComposer,
     PackFinishReader packFinish,
-    ISerialUnitRepository serialUnits)
+    ISerialUnitRepository serialUnits,
+    IReceiptRepository receipts)
 {
     private const string UnknownName = "Sin nombre";
 
@@ -63,7 +64,8 @@ public sealed class WarehouseTaskDtoComposer(
             task.TenantId,
             MembersOf(task).Concat(history.Where(value => value.MemberId is not null).Select(value => value.MemberId!.Value)),
             cancellationToken);
-        var summary = ToSummary(task, codes, names, clock.UtcNow, AllowedActionsOf(task));
+        var sourceNumbers = await SourceNumbersAsync(task.TenantId, [task], cancellationToken);
+        var summary = ToSummary(task, codes, names, clock.UtcNow, AllowedActionsOf(task), sourceNumbers);
         var inProgress = task.Status == WarehouseTaskStatus.InProgress;
         var (orderChanged, blockers) = await PackFinishOfAsync(task, cancellationToken);
 
@@ -144,7 +146,8 @@ public sealed class WarehouseTaskDtoComposer(
             orderChanged,
             task.Type == WarehouseTaskType.Pack && task.Status is not (WarehouseTaskStatus.Done or WarehouseTaskStatus.Cancelled)
                 && blockers.Count == 0,
-            blockers);
+            blockers,
+            summary.SourceNumber);
     }
 
     /// <summary>T7 §6.3: en un <c>Pack</c> abierto, el aviso temprano de que Quotations cambió el pedido y lo que falta para terminar (los mismos
@@ -322,10 +325,11 @@ public sealed class WarehouseTaskDtoComposer(
             cancellationToken);
         var names = await NamesAsync(tenantId, tasks.SelectMany(MembersOf), cancellationToken);
         var now = clock.UtcNow;
+        var sourceNumbers = await SourceNumbersAsync(tenantId, tasks, cancellationToken);
 
         return
         [
-            .. tasks.Select(task => ToSummary(task, codes, names, now, AllowedActionsOf(task))),
+            .. tasks.Select(task => ToSummary(task, codes, names, now, AllowedActionsOf(task), sourceNumbers)),
         ];
     }
 
@@ -338,7 +342,8 @@ public sealed class WarehouseTaskDtoComposer(
         IReadOnlyDictionary<LocationId, string> codes,
         IReadOnlyDictionary<Guid, string> names,
         DateTimeOffset now,
-        IReadOnlyList<string> allowedActions)
+        IReadOnlyList<string> allowedActions,
+        IReadOnlyDictionary<Guid, string> sourceNumbers)
     {
         var claimer = task.Status == WarehouseTaskStatus.InProgress ? task.ClaimedByMemberId : null;
         var first = FirstLine(task);
@@ -366,7 +371,51 @@ public sealed class WarehouseTaskDtoComposer(
             task.Version,
             allowedActions,
             task.BlockedReason?.ToString(),
-            task.QuantityInHand);
+            task.QuantityInHand,
+            sourceNumbers.GetValueOrDefault(task.Id));
+    }
+
+    /// <summary>BFF: el número legible del documento de origen de cada tarea (id de la tarea → número), para que la app dibuje «Pedido 10233»
+    /// sin pedir la ficha del documento. Agrupa los orígenes por tipo y hace a lo sumo una lectura por tipo, sin importar cuántas tareas
+    /// compone: los pedidos de salida de las tareas <c>OutboundOrder</c> y los documentos de entrada de las recepciones de las <c>Receipt</c>.
+    /// Una novedad o una tarea manual no vienen de un documento y quedan fuera; un documento que no existe o con número en blanco también.</summary>
+    private async Task<IReadOnlyDictionary<Guid, string>> SourceNumbersAsync(
+        Guid tenantId, IReadOnlyList<WarehouseTask> tasks, CancellationToken cancellationToken)
+    {
+        var numbers = new Dictionary<Guid, string>();
+        var outboundIds = SourceIdsOf(tasks, TaskSourceType.OutboundOrder);
+        if (outboundIds.Count > 0)
+        {
+            var found = await outboundOrders.FindOrderNumbersAsync(tenantId, outboundIds, cancellationToken);
+            AddNumbers(numbers, tasks, TaskSourceType.OutboundOrder, found);
+        }
+
+        var receiptIds = SourceIdsOf(tasks, TaskSourceType.Receipt);
+        if (receiptIds.Count > 0)
+        {
+            var found = await receipts.FindDocumentNumbersAsync(tenantId, receiptIds, cancellationToken);
+            AddNumbers(numbers, tasks, TaskSourceType.Receipt, found);
+        }
+
+        return numbers;
+    }
+
+    private static List<Guid> SourceIdsOf(IReadOnlyList<WarehouseTask> tasks, TaskSourceType sourceType) =>
+        [.. tasks.Where(task => task.SourceType == sourceType && task.SourceId is not null).Select(task => task.SourceId!.Value).Distinct()];
+
+    private static void AddNumbers(
+        Dictionary<Guid, string> numbers,
+        IReadOnlyList<WarehouseTask> tasks,
+        TaskSourceType sourceType,
+        IReadOnlyDictionary<Guid, string> found)
+    {
+        foreach (var task in tasks.Where(task => task.SourceType == sourceType && task.SourceId is not null))
+        {
+            if (found.GetValueOrDefault(task.SourceId!.Value) is { } number && !string.IsNullOrWhiteSpace(number))
+            {
+                numbers[task.Id] = number;
+            }
+        }
     }
 
     private static WarehouseTaskLine? FirstLine(WarehouseTask task) => task.Lines.MinBy(line => line.Position);

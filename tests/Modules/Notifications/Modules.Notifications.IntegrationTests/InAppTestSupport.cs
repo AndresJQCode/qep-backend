@@ -3,7 +3,10 @@ using System.Text.Json;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Modules.Notifications.Infrastructure.InApp;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Npgsql;
 
 namespace Modules.Notifications.IntegrationTests;
@@ -19,7 +22,31 @@ internal static class InAppTestSupport
             {
                 services.RemoveAll<IRealtimeMemberPublisher>();
                 services.AddSingleton<IRealtimeMemberPublisher>(publisher);
+                RemoveTenantDeletionWorker(services);
             });
+
+    /// <summary>Spec 2026-12-09 §2.6: sin el worker de la eliminación de empresas. Una prueba de la guarda registra una eliminación
+    /// (<see cref="RequestTenantDeletionAsync"/>) y el worker purgaría por detrás lo que la prueba compara.</summary>
+    public static void RemoveTenantDeletionWorker(IServiceCollection services)
+    {
+        foreach (var descriptor in services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
+            .ToList())
+        {
+            services.Remove(descriptor);
+        }
+    }
+
+    /// <summary>Spec 2026-12-09 §2.5: la eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de
+    /// Tenancy del host.</summary>
+    public static async Task RequestTenantDeletionAsync(NotificationsApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
+            new TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
 
     /// <summary>One drain tick of the consumer, the way the loop would run it.</summary>
     public static Task<bool> DrainAsync(NotificationsApiFactory factory, string consumer)

@@ -1,5 +1,6 @@
 using BuildingBlocks.Domain.Catalog;
 using BuildingBlocks.Domain.Pricing;
+using BuildingBlocks.Domain.Taxes;
 
 namespace Modules.Quotations.Domain;
 
@@ -216,7 +217,7 @@ public sealed class Quotation
     /// <summary>Subtotal del envío, sin IVA. Cero salvo que el envío se cobre en el documento.</summary>
     public decimal FreightSubtotal { get; private set; }
 
-    /// <summary>IVA del envío. Cero con excedente de IVA o fuera de COP.</summary>
+    /// <summary>IVA del envío. Cero con excedente de IVA o si el documento no discrimina IVA (spec 2026-12-07).</summary>
     public decimal FreightTaxAmount { get; private set; }
 
     /// <summary>Lo facturado por los productos, sin el envío.</summary>
@@ -236,7 +237,8 @@ public sealed class Quotation
     /// <see cref="Domain.FreightChargeMode.Charged"/>.</summary>
     public decimal FreightAmount { get; private set; }
 
-    /// <summary>Foto de la tasa del envío al fijar el valor; 0 fuera de COP.</summary>
+    /// <summary>Foto de la tasa del envío al fijar el valor; 0 si el documento no discrimina IVA. Editar el documento no
+    /// la cambia (spec 2026-12-08); un envío con modo o valor nuevo toma la vigente del tenant.</summary>
     public int FreightTaxPercentage { get; private set; }
 
     /// <summary>Si el pedido que salga de esta cotización se cobra contraentrega (spec §6). Es la columna
@@ -364,7 +366,8 @@ public sealed class Quotation
             AssignProjectScope(scope.RoundedWith(rounding));
             foreach (var item in _items)
             {
-                item.ChangeUnitPrice(ProjectScope!.Total ?? 0m, ChargesVat, Currency, rounding, occurredAt);
+                item.ChangeUnitPrice(
+                    ProjectScope!.Total ?? 0m, ChargesVat, Currency, BillingAccount?.Country, rounding, occurredAt);
             }
         }
         else
@@ -629,7 +632,7 @@ public sealed class Quotation
         }
         else if (line is not null && line.UnitPrice != total)
         {
-            line.ChangeUnitPrice(total, ChargesVat, Currency, PriceRounding, occurredAt);
+            line.ChangeUnitPrice(total, ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
             changed = true;
         }
 
@@ -686,7 +689,7 @@ public sealed class Quotation
     {
         ArgumentNullException.ThrowIfNull(shipping);
         EnsureEditable();
-        AssignShipping(shipping.Validated(IsStorePickup, Currency, "quotation.quotation"));
+        AssignShipping(shipping.Validated(IsStorePickup, Currency, BillingAccount?.Country, "quotation.quotation"));
         Touch(updatedBy, occurredAt);
     }
 
@@ -792,7 +795,7 @@ public sealed class Quotation
         // taxPercentage es la tasa del producto; la línea aplica el IVA de la empresa (spec 2026-11-17, R1).
         var item = QuotationItem.Create(
             itemId, Id, variantId, productId, quantity, unitPrice, discountPercentage, taxPercentage, ChargesVat,
-            _items.Count + 1, Currency, PriceRounding, kind, salesUnit, occurredAt);
+            _items.Count + 1, Currency, BillingAccount?.Country, PriceRounding, kind, salesUnit, occurredAt);
         _items.Add(item);
         Touch(updatedBy, occurredAt);
     }
@@ -811,7 +814,8 @@ public sealed class Quotation
         EnsureManualLines();
 
         FindItem(itemId).UpdateQuantity(
-            quantity, discountPercentage, taxPercentage, ChargesVat, Currency, PriceRounding, occurredAt);
+            quantity, discountPercentage, taxPercentage, ChargesVat, Currency, BillingAccount?.Country, PriceRounding,
+            occurredAt);
         Touch(updatedBy, occurredAt);
     }
 
@@ -861,8 +865,8 @@ public sealed class Quotation
     /// historial.
     ///
     /// <paramref name="freightTaxPercentageWithVat"/> es la tasa del envío del tenant, y sólo hace falta cuando
-    /// <see cref="NeedsFreightTaxRateFor"/> dice que sí: pasar a una empresa con IVA con un envío cobrado en COP vuelve a
-    /// gravarlo (spec 2026-11-17, R2). Faltar ahí es un error del llamador, no del usuario.</summary>
+    /// <see cref="NeedsFreightTaxRateFor"/> dice que sí: pasar a una empresa cuyo IVA se discrimina, con un envío cobrado,
+    /// vuelve a gravarlo (spec 2026-11-17, R2; spec 2026-12-07). Faltar ahí es un error del llamador, no del usuario.</summary>
     public MunicipalReResolution UpdateDetails(
         DateOnly? validUntil,
         string? paymentMethod,
@@ -986,23 +990,34 @@ public sealed class Quotation
     /// </summary>
     public bool ChargesVat => BillingAccount?.ChargesVat ?? true;
 
+    /// <summary>
+    /// Si la moneda del documento discrimina el IVA según el país congelado de la empresa (spec 2026-12-07). No mira
+    /// <see cref="ChargesVat"/>: una línea lleva IVA sólo cuando se cumplen los dos.
+    /// </summary>
+    public bool ItemizesTax => TaxCountries.ItemizesTaxIn(Currency, BillingAccount?.Country);
+
     // Enviar y convertir exigen la empresa emisora, no la cuenta (spec 2026-11-17 §4.2): una empresa sin cuenta emite
     // igual, con «Pago: por definir».
     private bool HasBillingCompany => BillingAccount is not null;
 
     /// <summary>
-    /// Si guardar esa cuenta vuelve a gravar el envío (spec 2026-11-17, R2): hoy sin IVA, con IVA después, con un envío
-    /// cobrado con valor y en una moneda que discrimina el IVA, sin que la cuenta cambie la moneda (ahí el envío se
-    /// limpia). Si dice que sí, el handler lee la tasa del envío del tenant —que puede faltar:
+    /// Si guardar esa cuenta vuelve a gravar el envío (spec 2026-11-17, R2; spec 2026-12-07): hoy sin IVA discriminado,
+    /// con él después, con un envío cobrado con valor y sin que la cuenta cambie la moneda (ahí el envío se limpia). Si
+    /// dice que sí, el handler lee la tasa del envío del tenant —que puede faltar:
     /// <c>quotation.quotation.freight_tax_rate_missing</c>— y la pasa a <see cref="UpdateDetails"/>.
     /// </summary>
     public bool NeedsFreightTaxRateFor(QuotationBillingAccount? billingAccount) =>
-        !ChargesVat
-        && (FrozenVat(billingAccount)?.ChargesVat ?? true)
+        !ItemizesVat
+        && ItemizesVatWith(FrozenVat(billingAccount))
         && FreightChargeMode == Domain.FreightChargeMode.Charged
         && FreightAmount > 0
-        && CurrencyFor(billingAccount) == Currency
-        && QuotationItem.ItemizesTaxIn(Currency);
+        && CurrencyFor(billingAccount) == Currency;
+
+    // La regla de una línea (spec 2026-12-07): la empresa cobra IVA y la moneda del documento es la de su país.
+    private bool ItemizesVat => ItemizesVatWith(BillingAccount);
+
+    private bool ItemizesVatWith(QuotationBillingAccount? account) =>
+        (account?.ChargesVat ?? true) && TaxCountries.ItemizesTaxIn(Currency, account?.Country);
 
     // El IVA es la foto de la empresa al elegirla (spec 2026-11-17 §5.2): reenviar la misma empresa —el guardado manda el
     // encabezado entero— no lo relee aunque la empresa lo haya cambiado después. Sólo otra empresa trae el suyo.
@@ -1011,22 +1026,20 @@ public sealed class Quotation
             ? account with { ChargesVat = current.ChargesVat }
             : account;
 
-    // R2: cambió el IVA de la empresa emisora. Cada línea se rehace desde la tasa del producto y el envío sigue al
-    // documento; los totales los rehace Touch.
+    // R2: cambió el IVA de la empresa emisora, o si se discrimina. Cada línea se rehace desde la tasa del producto y el
+    // envío sigue al documento; los totales los rehace Touch.
     private void ApplyChargesVat(int? freightTaxPercentageWithVat, DateTimeOffset occurredAt)
     {
         foreach (var item in _items)
         {
-            item.ApplyChargesVat(ChargesVat, Currency, PriceRounding, occurredAt);
+            item.ApplyChargesVat(ChargesVat, Currency, BillingAccount?.Country, PriceRounding, occurredAt);
         }
 
-        if (!ChargesVat)
+        if (!ItemizesVat)
         {
             FreightTaxPercentage = 0;
         }
-        else if (FreightChargeMode == Domain.FreightChargeMode.Charged
-            && FreightAmount > 0
-            && QuotationItem.ItemizesTaxIn(Currency))
+        else if (FreightChargeMode == Domain.FreightChargeMode.Charged && FreightAmount > 0)
         {
             FreightTaxPercentage = freightTaxPercentageWithVat
                 ?? throw new InvalidOperationException(
@@ -1045,11 +1058,12 @@ public sealed class Quotation
         DateTimeOffset occurredAt)
     {
         var chargedVat = ChargesVat;
+        var itemized = ItemizesVat;
         BillingAccount = FrozenVat(billingAccount?.Normalized());
         var currency = CurrencyFor(BillingAccount);
         if (currency == Currency)
         {
-            if (chargedVat != ChargesVat)
+            if (chargedVat != ChargesVat || itemized != ItemizesVat)
             {
                 ApplyChargesVat(freightTaxPercentageWithVat, occurredAt);
             }
@@ -1069,7 +1083,7 @@ public sealed class Quotation
             AssignProjectScope(scope.WithoutPrices());
             foreach (var item in _items)
             {
-                item.ChangeUnitPrice(0m, ChargesVat, currency, rounding, occurredAt);
+                item.ChangeUnitPrice(0m, ChargesVat, currency, BillingAccount?.Country, rounding, occurredAt);
             }
         }
         else
@@ -1083,7 +1097,7 @@ public sealed class Quotation
                         "Every line needs a price in the new currency before the quotation can change currency.");
                 }
 
-                item.Reprice(pricing, currency, ChargesVat, rounding, occurredAt);
+                item.Reprice(pricing, currency, BillingAccount?.Country, ChargesVat, rounding, occurredAt);
             }
         }
 
@@ -1271,6 +1285,32 @@ public sealed class Quotation
         UpdatedBy = voidedBy;
         UpdatedAt = occurredAt;
         Version++;
+    }
+
+    /// <summary>
+    /// Anula la cotización porque se anuló el pedido que salió de ella (decisión del owner, 2026-12-07).
+    /// Es un camino aparte de <see cref="Void"/>, que sigue sin aceptar una convertida. Aplica a
+    /// <see cref="QuotationStatus.Converted"/> y a <see cref="QuotationStatus.Sent"/> (las convertidas antes del
+    /// 2026-09-13, sin backfill). En cualquier otro estado no hace nada y devuelve false: la anulación del
+    /// pedido no puede fallar por su cotización. Sin persona detrás (<paramref name="voidedBy"/> null),
+    /// <see cref="UpdatedBy"/> conserva el último editor humano, como en <see cref="Expire"/>.
+    /// </summary>
+    public bool VoidForCancelledOrder(MemberId? voidedBy, DateTimeOffset occurredAt)
+    {
+        if (Status is not (QuotationStatus.Converted or QuotationStatus.Sent))
+        {
+            return false;
+        }
+
+        Status = QuotationStatus.Voided;
+        if (voidedBy is { } member)
+        {
+            UpdatedBy = member;
+        }
+
+        UpdatedAt = occurredAt;
+        Version++;
+        return true;
     }
 
     /// <summary>
@@ -1672,7 +1712,8 @@ public sealed class Quotation
         var activeSource = ActiveWithholdingSource;
         var totals = DocumentTotals.Compute(
             LineAmounts,
-            FreightAmounts.For(FreightChargeMode, FreightAmount, FreightTaxPercentage, Currency, PriceRounding),
+            FreightAmounts.For(
+                FreightChargeMode, FreightAmount, FreightTaxPercentage, Currency, BillingAccount?.Country, PriceRounding),
             AppliesVatSurplus,
             WithholdingCandidates.For(
                 WithholdingsOf(activeSource).Select(withholding => withholding.Rate),

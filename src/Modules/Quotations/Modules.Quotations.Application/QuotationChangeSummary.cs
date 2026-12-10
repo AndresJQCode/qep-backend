@@ -144,6 +144,9 @@ public static class QuotationChangeSummary
     public static string ConvertedToOrder(string orderNumber) =>
         Trim($"Convertida en el pedido {orderNumber}.");
 
+    public static string VoidedByOrderCancellation(string orderNumber) =>
+        Trim($"Anulada: se anuló el pedido {orderNumber}.");
+
     /// <summary>
     /// Qué campos del encabezado cambiaron entre dos fotos del mismo agregado. Devuelve
     /// <c>null</c> cuando no cambió nada: el <c>PATCH</c> del editor se manda entero en cada

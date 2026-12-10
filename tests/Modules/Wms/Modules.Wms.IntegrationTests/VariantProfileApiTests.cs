@@ -1,10 +1,12 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Application;
 using Npgsql;
+using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -586,5 +588,105 @@ public sealed class VariantProfileApiTests
         Assert.Equal("BAR-X", barcodes["B"]);
         var presentations = (await IdentifiersAsync(factory, variantId)).Where(i => i.Kind == "Presentation").ToList();
         Assert.Equal(["BAR-X", "BAR-Y"], presentations.Select(i => i.Value).Order().ToArray());
+    }
+
+    /// <summary>El cuerpo de siempre más las marcas de manejo (spec 2026-12-07); las que van en <c>null</c> no se envían.</summary>
+    private static JsonObject WithHandling(long version, bool? isFragile = null, bool? isBulky = null, bool? specialHandling = null)
+    {
+        var body = JsonSerializer.SerializeToNode(Body(version), JsonSerializerOptions.Web)!.AsObject();
+        foreach (var (name, value) in new[] { ("isFragile", isFragile), ("isBulky", isBulky), ("specialHandling", specialHandling) })
+        {
+            if (value is { } flag)
+            {
+                body[name] = flag;
+            }
+        }
+
+        return body;
+    }
+
+    private static (bool Fragile, bool Bulky, bool Special) HandlingOf(JsonElement profile) =>
+        (profile.GetProperty("isFragile").GetBoolean(),
+            profile.GetProperty("isBulky").GetBoolean(),
+            profile.GetProperty("specialHandling").GetBoolean());
+
+    private static async Task<JsonElement> PutOkAsync(HttpClient client, Guid variantId, object body)
+    {
+        var response = await client.SendAsync(Put(variantId, body), Ct);
+        var text = await BodyAsync(response);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, text);
+        using var document = JsonDocument.Parse(text);
+        return document.RootElement.Clone();
+    }
+
+    private static Task<string> ChangedFieldsAsync(PostgreSqlContainer database, string action, Guid variantId) =>
+        ScalarAsync<string>(
+            database,
+            "SELECT changed_fields::text FROM audit.entries WHERE action = @action AND resource_id = @id",
+            ("action", action),
+            ("id", variantId.ToString()));
+
+    [Fact]
+    public async Task HandlingFlagsDefaultFalseAndRoundTrip()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
+        using var client = CreateManager(factory);
+        // Sin fila, el default ya trae las tres en false.
+        Assert.Equal((false, false, false), HandlingOf(await GetOneAsync(client, variantId)));
+
+        var saved = await PutOkAsync(client, variantId, WithHandling(0, isFragile: true, specialHandling: true));
+
+        Assert.Equal((true, false, true), HandlingOf(saved));
+        Assert.Equal((true, false, true), HandlingOf(await GetOneAsync(client, variantId)));
+        var list = await client.GetAsync($"{ProfilesUrl}/list", Ct);
+        using var document = JsonDocument.Parse(await BodyAsync(list));
+        var listed = document.RootElement.GetProperty("items").EnumerateArray()
+            .Single(item => item.GetProperty("variantId").GetGuid() == variantId);
+        Assert.Equal((true, false, true), HandlingOf(listed));
+    }
+
+    [Fact]
+    public async Task APutWithoutTheFlagsKeepsThem()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
+        using var client = CreateManager(factory);
+        await PutOkAsync(client, variantId, WithHandling(0, isFragile: true, isBulky: true, specialHandling: true));
+
+        // Una consola vieja no manda los campos: no los apaga.
+        var kept = await PutOkAsync(client, variantId, Body(1));
+        var off = await PutOkAsync(client, variantId, WithHandling(2, isBulky: false));
+
+        Assert.Equal((true, true, true), HandlingOf(kept));
+        Assert.Equal((true, false, true), HandlingOf(off));
+    }
+
+    [Fact]
+    public async Task ChangingAFlagIsAudited()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var variantId = await CreateVariantAsync(factory, "SKU-1", null, []);
+        using var client = CreateManager(factory);
+        await PutOkAsync(client, variantId, Body(0));
+        using var created = JsonDocument.Parse(await ChangedFieldsAsync(database, "wms.profile.created", variantId));
+        // Al crear van las tres.
+        Assert.Equal("false", created.RootElement.GetProperty("isFragile").GetString());
+        Assert.Equal("false", created.RootElement.GetProperty("isBulky").GetString());
+        Assert.Equal("false", created.RootElement.GetProperty("specialHandling").GetString());
+
+        await PutOkAsync(client, variantId, WithHandling(1, isFragile: true));
+
+        using var updated = JsonDocument.Parse(await ChangedFieldsAsync(database, "wms.profile.updated", variantId));
+        Assert.Equal("true", updated.RootElement.GetProperty("isFragile").GetString());
+        // Sólo lo que cambió.
+        Assert.False(updated.RootElement.TryGetProperty("isBulky", out var _));
+        Assert.False(updated.RootElement.TryGetProperty("specialHandling", out var _));
     }
 }

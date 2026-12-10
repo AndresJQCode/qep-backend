@@ -51,6 +51,11 @@ public sealed class CashSessionTests
         Assert.Equal(Now, session.OpenedAt);
         Assert.Null(session.ExpectedCash);
         Assert.Null(session.ClosedAt);
+        Assert.Equal(0, session.VoidedAfterCloseCount);
+        Assert.Equal(0m, session.VoidedAfterCloseTotal);
+        Assert.Equal(0m, session.VoidedAfterCloseCashTotal);
+        Assert.Equal(0m, session.VoidedAfterCloseCardTotal);
+        Assert.Equal(0m, session.VoidedAfterCloseTransferTotal);
     }
 
     [Fact]
@@ -212,22 +217,102 @@ public sealed class CashSessionTests
     }
 
     [Fact]
-    public void AClosedSessionTakesNoSaleAndNoVoid()
+    public void AClosedSessionTakesNoSale()
+    {
+        var session = OpenSession();
+        session.RegisterSale(Sale(session), Now);
+        session.Close(117_890m, null, Now);
+
+        var selling = Assert.Throws<PosDomainException>(() => session.RegisterSale(Sale(session), Now));
+
+        Assert.Equal("pos.session.not_open", selling.Code);
+        Assert.Equal(1, session.SalesCount);
+        Assert.Equal(0, session.VoidedCount);
+        Assert.Equal(17_890m, session.CashTotal);
+        Assert.Equal(3, session.Version);
+    }
+
+    // Decisión del owner (2026-12-08): el arqueo firmado «queda como se firmó».
+    [Fact]
+    public void RegisterVoidOnAClosedSessionKeepsTheSignedCountAndAddsToVoidedAfterClose()
+    {
+        var session = OpenSession(100_000m);
+        var sale = Sale(session);
+        session.RegisterSale(sale, Now);
+        session.Close(117_890m, "Cuadró", Now);
+        sale.Void("Cliente se arrepintió", Cashier, Now);
+
+        session.RegisterVoid(sale, Now);
+
+        Assert.Equal(CashSessionStatus.Closed, session.Status);
+        Assert.Equal(1, session.SalesCount);
+        Assert.Equal(0, session.VoidedCount);
+        Assert.Equal(37_890m, session.SalesTotal);
+        Assert.Equal(17_890m, session.CashTotal);
+        Assert.Equal(20_000m, session.CardTotal);
+        Assert.Equal(0m, session.TransferTotal);
+        Assert.Equal(117_890m, session.ExpectedCash);
+        Assert.Equal(117_890m, session.CountedCash);
+        Assert.Equal(0m, session.CashDifference);
+        Assert.Equal("Cuadró", session.ClosingNote);
+        Assert.Equal(Now, session.ClosedAt);
+        Assert.Equal(1, session.VoidedAfterCloseCount);
+        Assert.Equal(37_890m, session.VoidedAfterCloseTotal);
+        Assert.Equal(17_890m, session.VoidedAfterCloseCashTotal);
+        Assert.Equal(20_000m, session.VoidedAfterCloseCardTotal);
+        Assert.Equal(0m, session.VoidedAfterCloseTransferTotal);
+        Assert.Equal(4, session.Version);
+    }
+
+    [Fact]
+    public void TwoVoidsAfterCloseAddUpByPaymentMethod()
+    {
+        var session = OpenSession(100_000m);
+        var split = Sale(session);
+        var transferred = Sale(session, payments: [Transfer(37_890m)]);
+        session.RegisterSale(split, Now);
+        session.RegisterSale(transferred, Now);
+        session.Close(117_890m, null, Now);
+        split.Void("Cliente se arrepintió", Cashier, Now);
+        transferred.Void("Cliente se arrepintió", Cashier, Now);
+
+        session.RegisterVoid(split, Now);
+        session.RegisterVoid(transferred, Now);
+
+        Assert.Equal(2, session.VoidedAfterCloseCount);
+        Assert.Equal(75_780m, session.VoidedAfterCloseTotal);
+        Assert.Equal(17_890m, session.VoidedAfterCloseCashTotal);
+        Assert.Equal(20_000m, session.VoidedAfterCloseCardTotal);
+        Assert.Equal(37_890m, session.VoidedAfterCloseTransferTotal);
+        Assert.Equal(2, session.SalesCount);
+        Assert.Equal(75_780m, session.SalesTotal);
+    }
+
+    [Fact]
+    public void RegisterVoidOnAClosedSessionRequiresTheSaleToBeVoided()
     {
         var session = OpenSession();
         var sale = Sale(session);
         session.RegisterSale(sale, Now);
         session.Close(117_890m, null, Now);
 
-        var selling = Assert.Throws<PosDomainException>(() => session.RegisterSale(Sale(session), Now));
-        var voiding = Assert.Throws<PosDomainException>(() => session.RegisterVoid(sale, Now));
+        Assert.Throws<InvalidOperationException>(() => session.RegisterVoid(sale, Now));
 
-        Assert.Equal("pos.session.not_open", selling.Code);
-        Assert.Equal("pos.sale.void_session_closed", voiding.Code);
-        Assert.Equal(1, session.SalesCount);
-        Assert.Equal(0, session.VoidedCount);
-        Assert.Equal(17_890m, session.CashTotal);
+        Assert.Equal(0, session.VoidedAfterCloseCount);
         Assert.Equal(3, session.Version);
+    }
+
+    [Fact]
+    public void AVoidOfAnotherSessionsSaleIsRejectedEvenWhenClosed()
+    {
+        var session = OpenSession();
+        session.Close(100_000m, null, Now);
+        var foreign = Sale(OpenSession());
+        foreign.Void("Cliente se arrepintió", Cashier, Now);
+
+        Assert.Throws<InvalidOperationException>(() => session.RegisterVoid(foreign, Now));
+        Assert.Equal(0, session.VoidedAfterCloseCount);
+        Assert.Equal(2, session.Version);
     }
 
     [Fact]

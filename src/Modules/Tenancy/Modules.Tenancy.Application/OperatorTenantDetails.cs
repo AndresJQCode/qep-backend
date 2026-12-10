@@ -59,6 +59,11 @@ internal static class OperatorTenantDetails
                 snapshot.LastWorkspaceCreationChange?.OccurredAt,
                 snapshot.LastWorkspaceCreationChange is { } workspaceChange
                     ? TenantChangeVocabulary.ToText(workspaceChange.Reason)
-                    : null));
+                    : null),
+            DeletionOf(snapshot.Deletion));
     }
+
+    /// <summary>El de la fila de la lista y el del detalle: el nombre del enum, como <c>status</c>.</summary>
+    public static OperatorTenantDeletionDto? DeletionOf(TenantDeletionState? deletion) =>
+        deletion is null ? null : new OperatorTenantDeletionDto(deletion.Status.ToString(), deletion.RequestedAt);
 }

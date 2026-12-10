@@ -191,7 +191,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Una corrida completa que se ve rota puede ser la máquina, no el código** (2026-10-31 y 2026-11-24). Centenares de
   `Failed to connect to 127.0.0.1:<puerto>` (880 de 942 rojas, 711 en Messaging) son Windows sin puertos efímeros
   (`Solo se permite un uso de cada dirección de socket`) o el contenedor compartido sin conexiones (`53300 too many clients`), y
-  miles de «errores» en segundos son Docker Desktop apagado. Corre por proyecto, uno a la vez, y repite por nombre lo que
+  miles de «errores» en segundos son el motor de contenedores apagado (Kiri en Windows, Docker Desktop en el Mac). Corre por proyecto, uno a la vez, y repite por nombre lo que
   quede (`--no-build --filter "FullyQualifiedName~X|FullyQualifiedName~Y"`). Tampoco una corrida lenta es un cuelgue:
   `Modules.Automations.IntegrationTests` tarda ~72 min y `Modules.Customers.IntegrationTests` ~91 min, con el `.exe` de pruebas
   (xunit v3) en ~17 GB de RAM mientras `testhost` se ve ocioso; el 2026-11-26 se detuvo Automations a los 67 min creyéndolo

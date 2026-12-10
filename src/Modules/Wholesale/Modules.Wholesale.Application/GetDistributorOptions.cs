@@ -41,7 +41,8 @@ public sealed class GetDistributorOptionsHandler(
             active
                 .OrderBy(company => company.Name, StringComparer.CurrentCultureIgnoreCase)
                 .Select(company => new DistributorCompanyOptionDto(
-                    company.Id, company.Name, company.DocumentType, company.DocumentNumber, company.Eligible))
+                    company.Id, company.Name, company.DocumentType, company.DocumentNumber, company.Eligible,
+                    !string.IsNullOrWhiteSpace(company.Email)))
                 .ToList(),
             ready.Select(connection => new DistributorWhatsAppConnectionDto(connection.Id, connection.Label)).ToList(),
             settings?.Country ?? DistributorDefaults.Country);

@@ -34,7 +34,7 @@ public sealed class LinkedPurchaseOrderHandlersTests
 
     private PurchaseOrderLineBuilder Builder() => new(_suppliers, _catalog, _wholesale);
 
-    private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members, new FakeReceivingModeReader());
+    private PurchaseOrderComposer Composer() => new(_context, _suppliers, _members, new FakeReceivingModeReader(), _catalog, _wholesale);
 
     private CreatePurchaseOrderHandler CreateHandler() => new(
         _context, new FakeMembership(), new FakePurchasesClock(PurchaseOrderTestData.Now), Builder(), _orders,

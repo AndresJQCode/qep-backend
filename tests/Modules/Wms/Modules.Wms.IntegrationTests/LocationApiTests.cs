@@ -164,6 +164,28 @@ public sealed class LocationApiTests
         Assert.Equal("wms.location.code_taken", await CodeOfAsync(response));
     }
 
+    // Spec 2026-12-07 (mesa de trabajo) criterio 8: las extensiones que nombran la mesa son sólo del PUT del plano.
+    [Fact]
+    public async Task APostedLocationWithATakenCodeHasNoStationExtensions()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var warehouseId = await CreateWarehouseAsync(client);
+        await PostLocationAsync(client, warehouseId, NewBody("A", "Zone", "Storage"));
+
+        var response = await client.SendAsync(Write(HttpMethod.Post, LocationsUrl(warehouseId), NewBody("A", "Zone", "Storage")), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("wms.location.code_taken", await CodeOfAsync(response));
+        using var problem = JsonDocument.Parse(await BodyAsync(response));
+        foreach (var extension in new[] { "elementIndex", "elementId", "elementName", "locationCode" })
+        {
+            Assert.False(problem.RootElement.TryGetProperty(extension, out var value), $"{extension}: {value}");
+        }
+    }
+
     [Fact]
     public async Task AVirtualKindOrRoleIs422()
     {

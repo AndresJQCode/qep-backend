@@ -1,0 +1,83 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using BuildingBlocks.Application;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Catalog.Application;
+using Modules.Companies.Application;
+using Qep.Testing;
+using static Modules.Companies.IntegrationTests.CompaniesApiHarness;
+
+namespace Modules.Companies.IntegrationTests;
+
+/// <summary>
+/// Spec 2026-12-09 §2.3 y §2.4: el purgador de Companies deja sin filas las empresas del tenant que se elimina (con sus tasas de
+/// retención y cuentas bancarias) y no toca las de la otra. Que corra después de Pos (la FK de la caja) lo amarran
+/// <c>PosTenantDataPurgerTests</c> y la eliminación de extremo a extremo.
+/// </summary>
+public sealed class CompaniesTenantDataPurgerTests
+{
+    private static readonly string[] Permissions =
+    [
+        CompaniesPermissions.CompanyRead, CompaniesPermissions.CompanyManage, CatalogPermissions.TaxRateRead,
+        CatalogPermissions.TaxRateManage,
+    ];
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task ThePurgeLeavesNoCompanyRowOfTheTenant()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedAsync(factory, TenantId);
+        await SeedAsync(factory, OtherTenantId);
+        using var scope = factory.Services.CreateScope();
+        var purger = PurgerOf(scope);
+        var tenant = Guid.Parse(TenantId);
+        var witness = Guid.Parse(OtherTenantId);
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, witness);
+        var before = await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, tenant);
+        Assert.All(purger.Tables, table => Assert.True(before[table.Table] > 0, $"{table.Table} was not seeded"));
+
+        var purged = await purger.PurgeAsync(tenant, Ct);
+
+        Assert.True(purged > 0);
+        Assert.All(await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, tenant), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(database.GetConnectionString(), purger, witness));
+        Assert.Equal(0, await purger.PurgeAsync(tenant, Ct));
+    }
+
+    private static ITenantDataPurger PurgerOf(IServiceScope scope) =>
+        scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "companies");
+
+    /// <summary>Una empresa con cuenta bancaria y una tasa de retención municipal.</summary>
+    private static async Task SeedAsync(QepApiFactory factory, string tenantId)
+    {
+        using var client = CreateClient(factory, SubjectId, tenantId, Permissions);
+        var cityId = await EnsureCityIdAsync(client);
+        var company = await CreateCompanyAsync(client, "Andes", "CTA-1", tenantId: tenantId, cityId: cityId);
+        var rate = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/tax-rates",
+            new { name = "ReteICA", percentage = 0.966m, type = "ReteICA", country = "CO", cityId, appliesTo = "All" },
+            Ct);
+        Assert.Equal(HttpStatusCode.Created, rate.StatusCode);
+        var rateId = (await rate.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
+
+        var updated = await client.PutAsJsonAsync(
+            $"{CompaniesUrl(tenantId)}/{company.Id}",
+            new
+            {
+                name = "Andes",
+                bankAccounts = new[] { BankAccount("CTA-1") },
+                taxId = "900.111.222-3",
+                country = "CO",
+                documentType = "NIT",
+                cityId,
+                withholdingTaxRateIds = new[] { rateId },
+            },
+            Ct);
+        Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
+    }
+
+}

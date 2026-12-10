@@ -108,7 +108,7 @@ internal sealed class CompanyCreation(
         if (CompanyDefaultTaxRateSeeding.Applies(company.ChargesVat, company.Country))
         {
             await CompanyDefaultTaxRateSeeding.TryEnsureAsync(
-                defaultTaxRates, logger, company.TenantId, actorId, cancellationToken);
+                defaultTaxRates, logger, company.TenantId, company.Country, actorId, cancellationToken);
         }
     }
 }

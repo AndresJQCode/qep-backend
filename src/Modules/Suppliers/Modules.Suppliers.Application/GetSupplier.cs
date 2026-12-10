@@ -11,7 +11,8 @@ public sealed class GetSupplierHandler(
     ISupplierGeographyLookup geographyLookup,
     IExecutionContext executionContext,
     ITenantDirectory tenantDirectory,
-    ISupplierRelationshipLookup relationships)
+    ISupplierRelationshipLookup relationships,
+    ISupplierPurchaseOrders purchaseOrders)
     : IQueryHandler<GetSupplierQuery, SupplierResponse>
 {
     public async Task<SupplierResponse> HandleAsync(
@@ -25,6 +26,7 @@ public sealed class GetSupplierHandler(
             query.TenantId, new SupplierId(query.SupplierId), cancellationToken)
             ?? throw SupplierNotFound.For(query.SupplierId);
 
-        return await supplier.ToResponseAsync(geographyLookup, tenantDirectory, relationships, cancellationToken);
+        return await supplier.ToResponseAsync(
+            geographyLookup, tenantDirectory, relationships, purchaseOrders, cancellationToken);
     }
 }

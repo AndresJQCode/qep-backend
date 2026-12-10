@@ -16,8 +16,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 
 - **`siigo.settings.price_mode` decide cómo viaja el precio del ítem:** `BaseWithDiscount` (de fábrica) manda el precio de lista y `discount`; `DiscountedPrice`
   manda el precio ya descontado (`Subtotal / cantidad`) y `discount: 0`. El total no cambia entre modos, y un `priceMode` ausente en el `PUT …/document` conserva el guardado.
-- **`siigo.invoices` es el registro de un documento legal: no tiene purga y su `Down` no se corre.** Una fila `Created` o
-  `Stamped` es una factura que existe en Siigo; borrarla aquí no la borra allá y deja el pedido sin rastro de ella.
+- **`siigo.invoices` es el registro de un documento legal: su única purga es la eliminación de la empresa, y su `Down` no se corre.**
+  Una fila `Created` o `Stamped` es una factura que existe en Siigo; borrarla aquí no la borra allá ni en la DIAN y deja el pedido
+  sin rastro de ella. Eliminar una empresa (`SiigoTenantDataPurger`, spec 2026-12-09, decisión del owner del 2026-12-08: purgador de
+  Siigo y conteo `invoices`) borra sus facturas, tandas, vínculos y fallas con ella. Ningún otro camino las borra. La conexión
+  `siigo` la borra el purgador de Integrations; sin ella la empresa no queda con una cuenta de Siigo huérfana.
 - **«Enviar a la DIAN» (`send_to_dian`) nace apagado y prenderlo lo decide quien configura.** No hay empresa de pruebas de Siigo:
   cada factura sale contra la cuenta real, y una emitida a la DIAN no se borra. Con el interruptor apagado la factura queda creada y
   sin emitir, y una persona la revisa en Siigo. Una prueba o un seed nunca lo prende.

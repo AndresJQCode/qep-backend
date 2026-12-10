@@ -64,6 +64,26 @@ public sealed class UnresolvedCityReporterTests
         Assert.Equal(Seen, occurrence.SeenAt);
     }
 
+    // Spec 2026-12-09 §2.6 (Q9): el pedido de una empresa con la eliminación pedida no deja ocurrencia ni fila en la bandeja; no hay nada
+    // que corregir, así que sale como Ignored.
+    [Fact]
+    public async Task ATenantBeingDeletedReportsNoOccurrence()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var warmUpClient = factory.CreateClient();
+        var department = await ValleAsync(factory);
+        await RequestTenantDeletionAsync(factory, ReportTenantId);
+
+        var result = await ReportAsync(factory, Report(department, "Calli"));
+
+        Assert.Equal(UnresolvedCityReportOutcome.Ignored, result.Outcome);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<GeographyDbContext>();
+        Assert.Empty(await RowsAsync(dbContext));
+        Assert.Empty(await OccurrencesAsync(dbContext));
+    }
+
     [Fact]
     public async Task FiveOrdersOfTheSameTextAreOneRowWithFiveOccurrences()
     {

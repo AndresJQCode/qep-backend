@@ -34,7 +34,8 @@ public sealed class TransitionPurchaseOrderAutoConfirmTests
         _unitOfWork,
         _audit,
         new RecordingPurchaseOrderEvents(),
-        new PurchaseOrderComposer(_context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader()),
+        new PurchaseOrderComposer(
+            _context, _suppliers, new FakeMemberDirectory(), new FakeReceivingModeReader(), new FakeCatalogLookup(), new FakeWholesaleCatalog()),
         new FakeWholesaleOrderIntake(),
         new PurchaseOrderEmailDelivery(new FakePurchaseOrderEmail(), new FakePurchaseOrderDocumentBuilder(), _unitOfWork, _audit),
         new FakeReceivingModeReader(),

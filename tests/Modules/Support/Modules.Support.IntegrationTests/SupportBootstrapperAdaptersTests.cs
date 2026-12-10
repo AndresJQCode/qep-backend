@@ -296,6 +296,33 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
         Assert.All(options, option => Assert.True(option.IsActive));
     }
 
+    // Spec 2026-12-09 §2.7 (mensajería): la purga de la eliminación de la empresa saca el PDF del bucket y, a diferencia del borrado
+    // best effort, deja subir el error de R2: el intento de eliminación falla y el reintento vuelve a borrar lo mismo.
+    [Fact]
+    public async Task TheDocumentStoragePurgeDeletesTheObjectAndLetsAnR2FailureUp()
+    {
+        var tenant = Guid.CreateVersion7();
+        byte[] content = [0x25, 0x50, 0x44, 0x46];
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var storage = scope.ServiceProvider.GetRequiredService<ISupportDocumentStorage>();
+        var purged = await storage.SaveAsync(tenant, content, Ct);
+        var kept = await storage.SaveAsync(tenant, content, Ct);
+
+        await storage.PurgeAsync(purged, Ct);
+        _storage.FailDelete = true;
+        try
+        {
+            await Assert.ThrowsAsync<HttpRequestException>(() => storage.PurgeAsync(kept, Ct));
+        }
+        finally
+        {
+            _storage.FailDelete = false;
+        }
+
+        Assert.Null(await _storage.StatAsync(purged, Ct));
+        Assert.NotNull(await _storage.StatAsync(kept, Ct));
+    }
+
     // Fase 4b (H8): el PDF de la respuesta formal va al bucket privado bajo support/ (sin regla de ciclo de vida: 10 años de
     // retención), con una clave nueva por documento, y se lee de vuelta tal cual. La descarga firmada lleva la vida que pide quien llama.
     [Fact]

@@ -249,6 +249,26 @@ public sealed class CustomerWhatsAppDirectoryTests
         Assert.Empty(foreign);
     }
 
+    // Spec 2026-12-06: null = el cliente no tiene documento; el completo trae el suyo con el cable de CustomerDto.
+    [Fact]
+    public async Task FindRefsCarriesTheIdentificationAndNullWithoutIt()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        await SeedTenantAsync(factory);
+        using var client = CreateManager(factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var complete = await CreateCustomerAsync(client, city.CityId, classification.Id);
+        var incomplete = await InScopeAsync(factory, d => d.EnsureAsync(Tenant, new WhatsAppContact("CO.L", null, "Laura Pérez", null), TestContext.Current.CancellationToken));
+
+        var refs = await InScopeAsync(factory, d => d.FindRefsAsync(Tenant, [complete.Id, incomplete.CustomerId], TestContext.Current.CancellationToken));
+
+        Assert.Equal(("NIT", "900.123.456-1"), (refs[complete.Id].IdentificationType, refs[complete.Id].IdentificationNumber));
+        Assert.Null(refs[incomplete.CustomerId].IdentificationType);
+        Assert.Null(refs[incomplete.CustomerId].IdentificationNumber);
+    }
+
     [Fact]
     public async Task AnUnknownPhoneCreatesAnIncompleteCustomerWithoutBsuid()
     {

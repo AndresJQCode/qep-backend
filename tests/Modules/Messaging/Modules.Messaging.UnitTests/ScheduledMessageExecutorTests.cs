@@ -28,7 +28,7 @@ public sealed class ScheduledMessageExecutorTests
         new(
             _bed.Conversations, _bed.Repository, _bed.Outbound, _bed.Meta, _bed.Instagram, _bed.Store, _bed.Staging, _bed.Compressor,
             _bed.Connections, _bed.Notifier, _bed.Receipts, _scheduled, tenantClock ?? new FakeTenantClock(new FakeClock(_bed.Now)),
-            new FakeClock(_bed.Now));
+            new FakeClock(_bed.Now), new NoTenantDeletions());
 
     /// <summary>El vencimiento del lease que devolvió el reclamo del worker.</summary>
     private DateTimeOffset LockedUntil => _bed.Now + ScheduledMessageDispatcher.LeaseLength;
@@ -53,7 +53,7 @@ public sealed class ScheduledMessageExecutorTests
         Media(conversation, MessageKind.Image, ".jpg", Jpeg, "image/jpeg", "foto.jpg", caption);
 
     private static ExistingOutbound Row(MessageStatus status, bool retryDisabled = false) =>
-        new(Guid.CreateVersion7(), status, DateTimeOffset.UnixEpoch, null, "Hola", RetryDisabled: retryDisabled);
+        new(Guid.CreateVersion7(), status, DateTimeOffset.UnixEpoch, null, "Hola", null, RetryDisabled: retryDisabled);
 
     private string FinalKey(Guid messageId) => MessagingMediaKeys.For(_bed.TenantId, messageId);
 
