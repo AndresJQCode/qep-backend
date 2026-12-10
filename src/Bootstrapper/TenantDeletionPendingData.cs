@@ -24,10 +24,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
     [
         // Rebanada 4: nómina, RRHH, préstamos, contratos de servicio (esquema billing) y bodega.
         .. InSchema(
-            "billing", "charges", "customer_messages", "customer_profiles", "daily_digests", "ipc_rates", "reminder_steps",
-            "service_price_changes", "service_price_schedules", "services", "settings", "tenant_runs"),
-        .. InSchema("loans", "capital_payments", "installments", "loans", "tenant_runs"),
-        .. InSchema(
             "wms", "adjustments", "assignment_wakeups", "balance_change_queue", "balance_checks", "document_stock_states",
             "equipment", "equipment_type_seeds", "equipment_types", "handling_units", "identifiers", "import_previews",
             "inbound_documents", "incident_events", "incidents", "intelligence_ai_requests", "inventory_event_stops",
