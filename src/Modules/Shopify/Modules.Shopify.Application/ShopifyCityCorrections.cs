@@ -139,24 +139,6 @@ public sealed class ShopifyCitySynonymEventApplier(
     /// de pedido si la ciudad era lo único que le faltaba a la parte de envío (<paramref name="partyCityOnly"/>, con correo: desvío
     /// S10), y uno de cliente si esa importación lo creó incompleto sólo por la ciudad (desvíos S4 y S7).
     /// </summary>
-    /// <summary>La guarda de eliminación de cada empresa de un mismo evento, preguntada una vez por empresa mientras dura ese evento: un
-    /// sinónimo trae muchas ocurrencias de pocas empresas. No sobrevive al evento, así que no es caché (§2.5).</summary>
-    private sealed class TenantsBeingDeleted(ITenantDeletionState deletionState)
-    {
-        private readonly Dictionary<Guid, bool> answers = [];
-
-        public async Task<bool> ContainsAsync(Guid tenantId, CancellationToken cancellationToken)
-        {
-            if (!answers.TryGetValue(tenantId, out var deleting))
-            {
-                deleting = await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken);
-                answers[tenantId] = deleting;
-            }
-
-            return deleting;
-        }
-    }
-
     internal static IEnumerable<ShopifyCityCorrectionJob> ResolveJobs(
         Guid tenantId,
         Guid synonymId,
@@ -179,6 +161,24 @@ public sealed class ShopifyCitySynonymEventApplier(
         {
             yield return ShopifyCityCorrectionJob.Resolve(
                 tenantId, synonymId, ShopifyCityCorrectionTarget.Customer, customer, mirrorOrderId, operatorSubjectId, sourceMessageId, now);
+        }
+    }
+
+    /// <summary>La guarda de eliminación de cada empresa de un mismo evento, preguntada una vez por empresa mientras dura ese evento: un
+    /// sinónimo trae muchas ocurrencias de pocas empresas. No sobrevive al evento, así que no es caché (§2.5).</summary>
+    private sealed class TenantsBeingDeleted(ITenantDeletionState deletionState)
+    {
+        private readonly Dictionary<Guid, bool> answers = [];
+
+        public async Task<bool> ContainsAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            if (!answers.TryGetValue(tenantId, out var deleting))
+            {
+                deleting = await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken);
+                answers[tenantId] = deleting;
+            }
+
+            return deleting;
         }
     }
 }
