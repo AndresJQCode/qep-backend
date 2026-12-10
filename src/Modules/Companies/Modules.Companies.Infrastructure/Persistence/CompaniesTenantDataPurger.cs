@@ -5,9 +5,11 @@ namespace Modules.Companies.Infrastructure.Persistence;
 
 /// <summary>
 /// Spec 2026-12-09 §2.3: las empresas facturadoras del tenant. Es el único purgador de la etapa
-/// <see cref="TenantDataPurgeStage.AfterReferrers"/>: <c>pos.cash_sessions.company_id</c> y
-/// <c>support.form_versions.organization_company_id</c> la referencian por FK RESTRICT, así que corre cuando Pos ya borró sus cajas y
-/// Soporte sus versiones del formulario (spec §2.4; la de Soporte, spec 2026-12-09 de mensajería §2.4).
+/// <see cref="TenantDataPurgeStage.AfterReferrers"/>: <c>pos.cash_sessions.company_id</c>,
+/// <c>support.form_versions.organization_company_id</c>, <c>hr.sites.company_id</c>, <c>hr.employment_contracts.company_id</c>,
+/// <c>payroll.company_settings.company_id</c>, <c>payroll.periods.company_id</c>, <c>payroll.vacations.company_id</c> y
+/// <c>payroll.absences.company_id</c> la referencian por FK RESTRICT, así que corre cuando Pos, Soporte, RRHH y Nómina ya borraron lo
+/// suyo (spec §2.4; la de Soporte, spec 2026-12-09 de mensajería §2.4; las de RRHH y Nómina, spec 2026-12-10 §2.4).
 /// </summary>
 internal sealed class CompaniesTenantDataPurger(CompaniesDbContext dbContext) : ITenantDataPurger
 {

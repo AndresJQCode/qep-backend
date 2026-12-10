@@ -134,15 +134,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `schedulingAppointments`, en cualquier estado: también una cancelada, PD-6; la salida es la fusión, que las mueve sin subir `version`)
   y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests` (réplica de `scheduling.appointments`),
   `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema` y `ADeleteIsBlockedByAnAppointmentInAnyState`.
-- **`TenantDeletionPendingData` lee por nombre todas las tablas de empresa que todavía no tienen purgador** (spec 2026-12-08; un
-  `EXISTS` por columna de su lista, más el conteo de la vista previa sobre `payroll.periods`, el único que queda). Desde la rebanada 3
-  (spec 2026-12-09, mensajería) la lista es sólo de la rebanada 4: `billing`, `hr`, `loans`, `payroll` y `wms`. Los conteos de ventas,
-  catálogo y conversaciones —`siigo.invoices`, `quotations.orders`, `quotations.order_payment_proofs`, `pos.sale_payments`,
-  `customers.customers`, `catalog.products`, `quotations.quotations`, `messaging.conversations`— los cuenta cada purgador; si el
-  adaptador siguiera contándolos, la vista previa los sumaría dos veces. Renombrar o quitar una tabla o una columna `tenant_id` compila
-  y deja la vista previa, la solicitud y el proceso de eliminar una empresa en error (`42P01`/`42703`). Lo amarran
-  `TenantDeletionPendingDataTests` y `TenantDeletionCoverageTests`. La rebanada que cubre un módulo saca sus tablas de la lista y mueve
-  su conteo al `CountAsync` de su purgador.
+- **`TenantDeletionPendingData` ya no lee ninguna tabla ni cuenta nada** (spec 2026-12-10 §2.7): con la rebanada 4 nómina, RRHH,
+  préstamos, contratos de servicio (`billing`) y bodega tienen su purgador, la lista pendiente quedó vacía y `CountAsync` devuelve
+  ceros sin consultar (`PayrollPeriods` lo cuenta `PayrollTenantDataPurger`; los conteos de ventas, catálogo y conversaciones, cada
+  purgador; si el adaptador siguiera contándolos, la vista previa los sumaría dos veces). El adaptador se conserva como red: **una
+  tabla nueva con `tenant_id` sin purgador entra ahí** (`new("esquema", "tabla")`) y la eliminación de una empresa con filas en ella
+  responde 422 `tenancy.tenant.deletion_unsupported_data`. Desde ese momento vuelve a leer por nombre: renombrar o quitar esa tabla
+  o columna compila y deja la solicitud y el proceso en error (`42P01`/`42703`). Lo amarran `TenantDeletionPendingDataTests` y
+  `TenantDeletionCoverageTests` (`NoTableIsPendingAnyMore` falla mientras haya algo en la lista).
   Ya no hay **condición parcial** de `integrations.connections`: `IntegrationsTenantDataPurger` borra todas las conexiones de la
   empresa, de cualquier `provider_key`, y los `shopify_installs` que inició (`initiated_tenant_id`). La baja en el proveedor (Meta,
   Shopify) es de la rebanada 5; lo que esos proveedores sigan mandando lo descarta la guarda de eliminación (`tenancy-y-servicios.md`).

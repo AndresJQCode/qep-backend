@@ -38,8 +38,10 @@ public static class TenantDataPurgeStage
     /// <summary>Casi todos los módulos: nadie de otro esquema los referencia por FK.</summary>
     public const int Default = 0;
 
-    /// <summary>Quien es referenciado por FK desde otros módulos (<c>companies.companies</c>, desde <c>pos.cash_sessions</c> y
-    /// <c>support.form_versions</c>): corre cuando ya borraron los que lo referencian.</summary>
+    /// <summary>Quien es referenciado por FK desde otros módulos (<c>companies.companies</c>, desde <c>pos.cash_sessions</c>,
+    /// <c>support.form_versions</c>, <c>hr.sites</c>, <c>hr.employment_contracts</c>, <c>payroll.company_settings</c>,
+    /// <c>payroll.periods</c>, <c>payroll.vacations</c> y <c>payroll.absences</c>): corre cuando ya borraron los que lo
+    /// referencian.</summary>
     public const int AfterReferrers = 1;
 }
 

@@ -5,11 +5,14 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Hr.Application;
+using Modules.Payroll.Application;
 using Modules.Quotations.Application;
 using Modules.Storage.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
+using Modules.Wms.Application;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 using static Modules.Tenancy.IntegrationTests.TenantModulesApiTests;
 
@@ -269,6 +272,80 @@ public sealed class TenantDeletionApiTests
         Assert.Equal(bystanderRows, await PurgerRowsAsync(factory, bystanderId));
     }
 
+    // Spec 2026-12-10, criterios 1, 2 y 4: una empresa con un empleado con contrato y su PDF, un periodo de nómina y una bodega con un
+    // ajuste contabilizado (movimientos del ledger y saldos) se elimina sin responder deletion_unsupported_data, con su PDF. La testigo
+    // queda igual: sus filas, su PDF y sus movimientos del ledger con los mismos ids.
+    [Fact]
+    public async Task ATenantWithPayrollContractsAndInventoryIsDeletedWithItsFiles()
+    {
+        await using var database = await StartDatabaseAsync();
+        var buckets = new Buckets();
+        using var factory = Host(database.GetConnectionString(), buckets.Register);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        var (bystanderId, bystanderOwnerId) = await RegisterAsync(factory);
+        await SeedPayrollContractsAndInventoryAsync(factory, buckets, tenantId, ownerId);
+        await SeedPayrollContractsAndInventoryAsync(factory, buckets, bystanderId, bystanderOwnerId);
+        Assert.NotEmpty(KeysOf(buckets.Private.Keys, tenantId));
+        var bystanderPrivate = KeysOf(buckets.Private.Keys, bystanderId);
+        Assert.NotEmpty(bystanderPrivate);
+        var bystanderRows = await PurgerRowsAsync(factory, bystanderId, PayrollAndInventorySources);
+        var bystanderMovements = await MovementIdsAsync(factory, bystanderId);
+        Assert.NotEmpty(bystanderMovements);
+        var seeded = await PurgerRowsAsync(factory, tenantId, PayrollAndInventorySources);
+        foreach (var table in SeededPayrollAndInventoryTables)
+        {
+            Assert.True(seeded[table] > 0, $"{table} was not seeded");
+        }
+
+        using var client = Client(factory);
+        var slug = await SuspendAsync(client, tenantId);
+        var preview = await client.GetFromJsonAsync<JsonElement>(
+            Url($"tenants/{tenantId}/deletion-preview"), TestContext.Current.CancellationToken);
+        Assert.Equal(1, preview.GetProperty("payrollPeriods").GetInt32());
+        var accepted = await DeleteAsync(client, tenantId, await IfMatchAsync(client, tenantId), slug);
+        Assert.Equal(HttpStatusCode.Accepted, accepted.StatusCode);
+
+        await DrainAsync(factory);
+
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        Assert.All(
+            await PurgerRowsAsync(factory, tenantId, PayrollAndInventorySources),
+            table => Assert.True(table.Value == 0, $"{table.Key} kept {table.Value}"));
+        Assert.Empty(KeysOf(buckets.Private.Keys, tenantId));
+        Assert.Equal(0, await FileRowsAsync(factory, tenantId));
+        Assert.Equal(1, await AuditCountAsync(factory, tenantId, "tenancy.tenant.deleted"));
+        Assert.Equal(bystanderPrivate, KeysOf(buckets.Private.Keys, bystanderId));
+        Assert.Equal(bystanderRows, await PurgerRowsAsync(factory, bystanderId, PayrollAndInventorySources));
+        Assert.Equal(bystanderMovements, await MovementIdsAsync(factory, bystanderId));
+    }
+
+    // Criterio 3: después de eliminar una empresa con bodega, el ledger de la que queda sigue sin admitir un DELETE fuera de una
+    // eliminación, por la misma conexión de la API.
+    [Fact]
+    public async Task ALedgerDeleteOutsideADeletionStillFails()
+    {
+        await using var database = await StartDatabaseAsync();
+        var buckets = new Buckets();
+        using var factory = Host(database.GetConnectionString(), buckets.Register);
+        var (tenantId, ownerId) = await RegisterAsync(factory);
+        var (bystanderId, bystanderOwnerId) = await RegisterAsync(factory);
+        await SeedPayrollContractsAndInventoryAsync(factory, buckets, tenantId, ownerId);
+        await SeedPayrollContractsAndInventoryAsync(factory, buckets, bystanderId, bystanderOwnerId);
+        using var client = Client(factory);
+        await RequestDeletionAsync(client, tenantId);
+        await DrainAsync(factory);
+        Assert.Equal("Completed", await DeletionStatusAsync(factory, tenantId));
+        var movements = await MovementIdsAsync(factory, bystanderId);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var exception = await Assert.ThrowsAsync<Npgsql.PostgresException>(() =>
+            scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database.ExecuteSqlAsync(
+                $"DELETE FROM wms.stock_movements WHERE tenant_id = {bystanderId}", TestContext.Current.CancellationToken));
+
+        Assert.Equal("wms.ledger.immutable", exception.MessageText);
+        Assert.Equal(movements, await MovementIdsAsync(factory, bystanderId));
+    }
+
     [Fact]
     public async Task ThePreviewCountsTheSalesModules()
     {
@@ -297,24 +374,6 @@ public sealed class TenantDeletionApiTests
             },
             counts);
         Assert.True(preview.GetProperty("files").GetInt32() > 0);
-    }
-
-    [Fact]
-    public async Task APendingModuleRowBlocksTheDeletionAndChangesNothing()
-    {
-        await using var database = await StartDatabaseAsync();
-        using var factory = Host(database.GetConnectionString());
-        var (tenantId, ownerId) = await RegisterAsync(factory);
-        // RRHH sigue pendiente hasta la rebanada 4: sus filas bloquean aunque la vista previa no las cuente.
-        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
-        using var owner = StubClient(factory, ownerId, tenantId, "hr.settings.manage", "hr.employee.read");
-        await TenantDeletionPendingDataTests.CreateAreaAsync(owner, tenantId);
-        using var client = Client(factory);
-        var slug = await SuspendAsync(client, tenantId);
-
-        await AssertRejectedAsync(
-            factory, client, tenantId, slug, HttpStatusCode.UnprocessableEntity, "tenancy.tenant.deletion_unsupported_data");
-        Assert.Equal(1, await ScalarAsync(factory, "SELECT count(*) AS \"Value\" FROM hr.areas WHERE tenant_id = {0}", tenantId));
     }
 
     [Fact]
@@ -726,16 +785,22 @@ public sealed class TenantDeletionApiTests
             .SingleAsync(TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Todas las columnas que declaran los purgadores de los módulos de la rebanada de ventas, con sus filas de la empresa. Salen
-    /// de lo que el host registra: la lista no se escribe a mano.</summary>
-    private static async Task<SortedDictionary<string, long>> PurgerRowsAsync(QepApiFactory factory, Guid tenantId)
+    private static readonly string[] SalesSources =
+    [
+        "catalog", "customers", "companies", "pos", "pipeline", "quotations", "siigo", "coordinadora", "integrations", "store",
+        "purchases", "suppliers", "wholesale",
+    ];
+
+    /// <summary>Los purgadores de la rebanada 4 (spec 2026-12-10).</summary>
+    private static readonly string[] PayrollAndInventorySources = ["payroll", "hr", "loans", "service_contracts", "wms"];
+
+    /// <summary>Todas las columnas que declaran los purgadores de <paramref name="sources"/> (sin indicar, los de la rebanada de ventas),
+    /// con sus filas de la empresa. Salen de lo que el host registra: la lista no se escribe a mano.</summary>
+    private static async Task<SortedDictionary<string, long>> PurgerRowsAsync(
+        QepApiFactory factory, Guid tenantId, IReadOnlyCollection<string>? sources = null)
     {
         await using var scope = factory.Services.CreateAsyncScope();
-        var sources = new[]
-        {
-            "catalog", "customers", "companies", "pos", "pipeline", "quotations", "siigo", "coordinadora", "integrations", "store",
-            "purchases", "suppliers", "wholesale",
-        };
+        sources ??= SalesSources;
         var rows = new SortedDictionary<string, long>(StringComparer.Ordinal);
         foreach (var table in scope.ServiceProvider.GetServices<ITenantDataPurger>()
                      .Where(purger => sources.Contains(purger.Source))
@@ -855,6 +920,168 @@ public sealed class TenantDeletionApiTests
             },
             ct);
         await EnsureOkAsync(sale);
+    }
+
+    /// <summary>Lo que <see cref="SeedPayrollContractsAndInventoryAsync"/> tiene que dejar.</summary>
+    private static readonly string[] SeededPayrollAndInventoryTables =
+    [
+        "hr.employees.tenant_id", "hr.sites.tenant_id", "payroll.periods.tenant_id", "wms.warehouses.tenant_id",
+        "wms.adjustments.tenant_id", "wms.stock_movements.tenant_id", "wms.stock_balances.tenant_id",
+    ];
+
+    private static readonly string[] PayrollAndInventoryPermissions =
+    [
+        "companies.company.read", "companies.company.manage", "catalog.product.read", "catalog.product.manage",
+        HrPermissions.EmployeeRead, HrPermissions.EmployeeManage, HrPermissions.ContractRead, HrPermissions.ContractManage,
+        HrPermissions.SettingsManage, PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage, WmsPermissions.WarehouseManage,
+        WmsPermissions.OwnerManage, WmsPermissions.DocumentRead, WmsPermissions.AdjustmentPropose, WmsPermissions.AdjustmentApprove,
+    ];
+
+    /// <summary>Por las APIs de cada módulo: una empresa de Companies con su sede y lugar de trabajo, un empleado con contrato cuyo PDF
+    /// sube por la sesión de Hr al bucket privado, el periodo de nómina en curso, y una bodega con un ajuste contabilizado (ledger y
+    /// saldos).</summary>
+    private static async Task SeedPayrollContractsAndInventoryAsync(QepApiFactory factory, Buckets buckets, Guid tenantId, Guid ownerId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Hr);
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Payroll);
+        await EnableAsync(factory, tenantId, TenantModuleKeys.Wms);
+        using var owner = StubClient(factory, ownerId, tenantId, PayrollAndInventoryPermissions);
+        var hr = $"/api/v1/tenants/{tenantId}/hr";
+
+        var departments = await owner.GetFromJsonAsync<List<JsonElement>>("/api/v1/departments", ct);
+        var cities = await owner.GetFromJsonAsync<List<JsonElement>>(
+            $"/api/v1/cities?departmentId={departments![0].GetProperty("id").GetGuid()}", ct);
+        var company = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/companies",
+            new
+            {
+                name = "Comercializadora QEP S.A.S.",
+                bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber = $"{Random.Shared.Next(100000000, 999999999)}", currency = "COP" } },
+                chargesVat = true,
+                taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2",
+                country = "CO",
+                documentType = "NIT",
+                cityId = cities![0].GetProperty("id").GetGuid(),
+                phone = "6045551234",
+                email = "rrhh@qep.example.co",
+                address = "Cra 50 # 10-20, Rionegro",
+            },
+            ct));
+        var companyId = company.GetProperty("id").GetGuid();
+        var site = await ReadAsync(await owner.PostAsJsonAsync(
+            $"{hr}/sites", new { companyId, name = "Principal", address = (string?)null, cityId = (Guid?)null, compensationFund = "COMFAMA" }, ct));
+        var workplace = await ReadAsync(await owner.PostAsJsonAsync(
+            $"{hr}/workplaces",
+            new { name = "Bodega", siteId = site.GetProperty("id").GetGuid(), ciiuCode = "4711", riskClass = "I", highRiskPension = false },
+            ct));
+        var area = await ReadAsync(await owner.PostAsJsonAsync($"{hr}/areas", new { name = "Operaciones" }, ct));
+        var position = await ReadAsync(await owner.PostAsJsonAsync($"{hr}/positions", new { name = "Analista" }, ct));
+
+        // El PDF del contrato: la sesión de subida de Hr, los bytes en el R2 simulado y el alta que lo nombra.
+        var pdf = System.Text.Encoding.ASCII.GetBytes("%PDF-1.7\ncontrato laboral");
+        var upload = await ReadAsync(await owner.PostAsJsonAsync(
+            $"{hr}/files/upload-session", new { fileName = "contrato.pdf", mimeType = "application/pdf", sizeBytes = pdf.Length }, ct));
+        buckets.Private.Upload(new Uri(upload.GetProperty("uploadUrl").GetString()!).AbsolutePath.TrimStart('/'), pdf);
+        await ReadAsync(await owner.PostAsJsonAsync(
+            $"{hr}/employees",
+            new Dictionary<string, object?>
+            {
+                ["firstName"] = "Ana",
+                ["lastName"] = "Pérez",
+                ["documentType"] = "CC",
+                ["documentNumber"] = "1020304050",
+                ["country"] = null,
+                ["foreignPensionExempt"] = false,
+                ["cityId"] = null,
+                ["memberId"] = null,
+                ["payment"] = null,
+                ["contract"] = new Dictionary<string, object?>
+                {
+                    ["contract"] = new Dictionary<string, object?>
+                    {
+                        ["companyId"] = companyId,
+                        ["contractType"] = "Employee",
+                        ["duration"] = "Indefinite",
+                        ["salaryType"] = "Monthly",
+                        ["startDate"] = "2026-01-15",
+                        ["endDate"] = null,
+                        ["documentFileId"] = upload.GetProperty("fileId").GetGuid(),
+                    },
+                    ["salary"] = new Dictionary<string, object?> { ["amount"] = 2_500_000m, ["teleworker"] = false, ["acknowledgeBelowMinimum"] = false },
+                    ["assignment"] = new Dictionary<string, object?>
+                    {
+                        ["positionId"] = position.GetProperty("id").GetGuid(),
+                        ["areaId"] = area.GetProperty("id").GetGuid(),
+                        ["workplaceId"] = workplace.GetProperty("id").GetGuid(),
+                    },
+                },
+            },
+            ct));
+
+        // El periodo de nómina en curso.
+        await ReadAsync(await owner.PostAsync($"/api/v1/tenants/{tenantId}/payroll/companies/{companyId}/periods/ensure-current", null, ct));
+
+        // La bodega: un bin, una variante del catálogo y un ajuste aprobado y contabilizado (ledger y saldos).
+        var wms = $"/api/v1/tenants/{tenantId}/wms";
+        var warehouse = await ReadAsync(await owner.PostAsJsonAsync($"{wms}/warehouses", new { code = "BOG", name = "Bodega Bogotá" }, ct));
+        var warehouseId = warehouse.GetProperty("id").GetGuid();
+        var zone = await ReadAsync(await owner.PostAsJsonAsync(
+            $"{wms}/warehouses/{warehouseId}/locations",
+            new LocationRequest(null, "A", "Zone", "Storage", false, false, null, null, null, 0, null),
+            ct));
+        var bin = await ReadAsync(await owner.PostAsJsonAsync(
+            $"{wms}/warehouses/{warehouseId}/locations",
+            new LocationRequest(zone.GetProperty("id").GetGuid(), "A-01", "Bin", "Picking", true, true, null, null, null, 0, null),
+            ct));
+        var product = await ReadAsync(await owner.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/products",
+            new
+            {
+                name = "Vela de soja",
+                gallery = Array.Empty<Guid>(),
+                variants = new[] { new { id = (Guid?)null, code = "VS-1", pricing = new { prices = new Dictionary<string, decimal> { ["COP"] = 10_000m } } } },
+            },
+            ct));
+        using var propose = new HttpRequestMessage(HttpMethod.Post, $"{wms}/adjustments")
+        {
+            Content = JsonContent.Create(new
+            {
+                warehouseId,
+                ownerId = (Guid?)null,
+                reason = "CountVariance",
+                note = (string?)null,
+                occurredAt = (DateTimeOffset?)null,
+                lines = new[]
+                {
+                    new
+                    {
+                        locationId = bin.GetProperty("id").GetGuid(),
+                        variantId = product.GetProperty("variants")[0].GetProperty("id").GetGuid(),
+                        lotCode = (string?)null,
+                        expirationDate = (DateOnly?)null,
+                        status = "Available",
+                        quantityDelta = 5m,
+                        serials = (string[]?)null,
+                    },
+                },
+                autoApprove = true,
+            }),
+        };
+        propose.Headers.Add("Idempotency-Key", Guid.NewGuid().ToString());
+        var adjustment = await ReadAsync(await owner.SendAsync(propose, ct));
+        await ReadAsync(await owner.PostAsJsonAsync(
+            $"{wms}/adjustments/{adjustment.GetProperty("id").GetGuid()}/post",
+            new { version = adjustment.GetProperty("version").GetInt64() },
+            ct));
+    }
+
+    private static async Task<List<Guid>> MovementIdsAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Database
+            .SqlQuery<Guid>($"SELECT id AS \"Value\" FROM wms.stock_movements WHERE tenant_id = {tenantId} ORDER BY id")
+            .ToListAsync(TestContext.Current.CancellationToken);
     }
 
     private static async Task EnsureOkAsync(HttpResponseMessage response) =>

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Modules.Tenancy.Application;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
@@ -17,6 +18,8 @@ namespace Modules.Wms.Infrastructure.Messaging;
 /// (5 s, 30 s, 5 min... hasta 8 h) y en el intento <see cref="InventoryRetryCurve.MaxAttempts"/> el mensaje se <b>detiene</b>: deja de
 /// reclamarse, se registra en Error y sólo frena a su documento (la puerta por documento sigue contándolo como pendiente, así que
 /// nunca pasa uno posterior en desorden). Singleton: el estado es del proceso.</para>
+/// <para>Empresa en eliminación (spec 2026-12-10 §2.6): el evento de una empresa con su eliminación pedida
+/// (<see cref="ITenantDeletionState"/>, sin caché) se marca procesado sin efecto, como un payload malformado.</para>
 /// </summary>
 internal sealed partial class WmsInventoryEventsProcessor(
     IServiceScopeFactory scopeFactory,
@@ -31,6 +34,9 @@ internal sealed partial class WmsInventoryEventsProcessor(
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) belongs to tenant {TenantId}, which is being deleted; it is marked as processed without effect.")]
+    private static partial void LogTenantDeleted(ILogger logger, Guid messageId, string eventName, Guid tenantId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Wms could not claim outbox message {MessageId}; it is retried on the next tick.")]
     private static partial void LogClaimFailed(ILogger logger, Exception exception, Guid messageId);
@@ -54,16 +60,23 @@ internal sealed partial class WmsInventoryEventsProcessor(
 
         // El reclamo ya se commiteó solo; desde acá todo va en una transacción. Sin Commit, el Dispose la deshace.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
-        if (InventoryEventPayloads.TryParse(record.EventName, record.PayloadJson, out _))
+        if (!InventoryEventPayloads.TryParse(record.EventName, record.PayloadJson, out var parsed))
+        {
+            LogMalformed(logger, record.Id, record.EventName);
+        }
+        else if (await message.Services.GetRequiredService<ITenantDeletionState>()
+                     .IsDeletionRequestedAsync(parsed.TenantId, cancellationToken))
+        {
+            // Spec 2026-12-10 §2.6: el purgador de la bodega pudo correr ya, y una fila escrita ahora (reserva, asiento del ledger,
+            // estado o detención) quedaría en una empresa eliminada sin que nadie la pudiera borrar. Procesado sin efecto.
+            LogTenantDeleted(logger, record.Id, record.EventName, parsed.TenantId);
+        }
+        else
         {
             var applier = message.Services.GetRequiredService<IInventoryEventApplier>();
             await applier.ApplyAsync(
                 new InventoryMessage(record.Id, record.EventName, record.PayloadJson, record.OccurredAt, message.Attempts),
                 cancellationToken);
-        }
-        else
-        {
-            LogMalformed(logger, record.Id, record.EventName);
         }
 
         await Claims.MarkProcessedAsync(message, cancellationToken);

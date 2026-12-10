@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -52,6 +53,9 @@ public static class ServiceContractsInfrastructureExtensions
         services.AddScoped<PriceReviewDigestEventPublisher>();
         services.AddScoped<IServiceContractsReminderProcessor, ServiceContractsReminderProcessor>();
         services.AddHostedService<ServiceContractsReminderWorker>();
+
+        // Spec 2026-12-10 §2.3: lo de la empresa que se elimina.
+        services.AddScoped<ITenantDataPurger, ServiceContractsTenantDataPurger>();
 
         return services;
     }

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-10 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra nómina, RRHH, préstamos, contratos de servicio y bodega, con su ledger, sólo durante la eliminación; ya no queda ningún módulo pendiente. Cuarta de cinco rebanadas**
+  (rama `feature/tenant-deletion-payroll-wms`, tarjeta `uOI4ebIB`).
 - 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra conversaciones, bots, IA, Shopify, integraciones, agenda, tickets y ciudades, y los webhooks y colas de una empresa en eliminación no escriben nada; tercera de cinco rebanadas**
   (rama `feature/tenant-deletion-messaging`, tarjeta `DzasN0fE`).
 - 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra catálogo, clientes, cotizaciones, pedidos, POS, embudo, facturas de Siigo, guías de Coordinadora y tienda, y suelta el vínculo de la otra empresa sin tocar sus pedidos; segunda de cinco rebanadas**

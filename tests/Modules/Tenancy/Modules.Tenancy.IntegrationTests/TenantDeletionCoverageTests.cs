@@ -39,6 +39,19 @@ public sealed class TenantDeletionCoverageTests
         Assert.Empty(declared.Except(schema));
     }
 
+    // Spec 2026-12-10 §2.7 (criterio 4): cada módulo borra lo suyo; ninguna tabla queda en la lista pendiente.
+    [Fact]
+    public async Task NoTableIsPendingAnyMore()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var scope = factory.Services.CreateScope();
+
+        var pending = scope.ServiceProvider.GetRequiredService<ITenantPendingData>().Tables;
+
+        Assert.True(pending.Count == 0, $"Still pending:\n{string.Join('\n', pending.Select(table => $"{table.Schema}.{table.Table}"))}");
+    }
+
     private static List<string> Declared(QepApiFactory factory)
     {
         using var scope = factory.Services.CreateScope();
