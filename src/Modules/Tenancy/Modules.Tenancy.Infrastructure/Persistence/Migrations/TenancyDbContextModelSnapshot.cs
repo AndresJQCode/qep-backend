@@ -446,6 +446,10 @@ namespace Modules.Tenancy.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(300)")
                         .HasColumnName("note");
 
+                    b.Property<string>("ProviderOffboarding")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("provider_offboarding");
+
                     b.Property<string>("PurgedRows")
                         .HasColumnType("jsonb")
                         .HasColumnName("purged_rows");

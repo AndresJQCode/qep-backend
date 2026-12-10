@@ -418,6 +418,13 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             .HasConversion(
                 rows => JsonSerializer.Serialize(rows, JsonSerializerOptions.Default),
                 json => JsonSerializer.Deserialize<Dictionary<string, int>>(json, JsonSerializerOptions.Default)!);
+        // Spec 2026-12-10 §2.4: el registro de la baja ante los proveedores; null mientras no corre.
+        deletion.Property(value => value.ProviderOffboarding)
+            .HasColumnName("provider_offboarding")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                entries => JsonSerializer.Serialize(entries, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<List<TenantDeletionProviderEntry>>(json, JsonSerializerOptions.Default)!);
         deletion.HasIndex(value => value.TenantId)
             .IsUnique()
             .HasFilter("status <> 'Completed'")
