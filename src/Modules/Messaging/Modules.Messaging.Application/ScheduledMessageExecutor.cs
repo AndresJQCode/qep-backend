@@ -44,8 +44,9 @@ public sealed class ScheduledMessageExecutor(
     {
         ArgumentNullException.ThrowIfNull(message);
 
-        // Spec 2026-12-09 §2.6 (Q5): el programado de una empresa con la eliminación pedida no se envía ni se cierra; queda reclamado y la
-        // recuperación lo devuelve al vencer el lease, hasta que el purgador de Mensajería lo borre (con su adjunto en R2).
+        // Spec 2026-12-09 §2.6 (Q5): el programado de una empresa con la eliminación pedida no se envía ni se cierra aquí; queda reclamado.
+        // Lo normal es que el purgador de Mensajería lo borre (con su adjunto en R2) antes de que venza el lease; si no (la eliminación
+        // quedó en Failed), al vencer la recuperación lo cierra Failed unknown_outcome y avisa, sin enviarlo.
         if (await deletionState.IsDeletionRequestedAsync(message.TenantId, cancellationToken))
         {
             return;

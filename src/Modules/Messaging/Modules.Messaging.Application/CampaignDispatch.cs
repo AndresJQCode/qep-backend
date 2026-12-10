@@ -125,8 +125,10 @@ public interface ICampaignDispatchStore
 /// llamada a Meta se hace sin transacción abierta y con <see cref="CancellationToken.None"/>, y si el proceso cae a mitad, el lease
 /// vence y la recuperación lo deja <c>Failed unknown_outcome</c> en lugar de reenviarlo.
 /// <para>Spec 2026-12-09 §2.6 (Q5): una campaña de una empresa con la eliminación pedida no congela su audiencia, y sus destinatarios ya
-/// reclamados no pasan el presupuesto ni se envían: quedan reclamados y la recuperación los devuelve al vencer el lease, hasta que el
-/// purgador los borre. La activación de las programadas es una sola sentencia para todas las empresas y no crea filas: no se filtra.</para>
+/// reclamados no pasan el presupuesto ni se envían: quedan reclamados y, al vencer el lease, la recuperación los devuelve a
+/// <c>Pending</c>. Lo normal es que el purgador los borre antes; si la eliminación se queda en <c>Failed</c> y se gastan
+/// <see cref="MaxAttempts"/> leases, la recuperación los deja <c>Failed not_sent</c> y el cierre da la campaña por terminada (con su
+/// auditoría <c>CampaignCompleted</c>). La activación de las programadas es una sola sentencia para todas las empresas y no crea filas: no se filtra.</para>
 /// </summary>
 public sealed partial class CampaignDispatcher(
     ICampaignDispatchStore store,
