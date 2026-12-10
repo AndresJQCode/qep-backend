@@ -146,7 +146,9 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
   `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea
   **antes** de purgar. Corre **una sola vez** por eliminación: un reintento ve el registro y no vuelve a llamar (repetir un
-  `appUninstall` daría un 401 falso, y los tokens pueden estar borrados). Un fallo del proveedor **no lanza**: vuelve `Failed` con
-  un código fijo y la eliminación sigue; lo que sí lanza (la base, un bug) sube sin guardar nada y cuenta como intento. No es un
+  `appUninstall` daría un 401 falso, y los tokens pueden estar borrados). Lo que pase en la llamada a un proveedor **no lanza**:
+  un fallo del proveedor vuelve `Failed` con un código fijo, y cualquier excepción de la llamada (incluido un bug del cliente del
+  proveedor) vuelve `Failed` con `unexpected_error`; la eliminación sigue con las demás cuentas. Sólo suben, sin guardar nada y
+  contando como intento, lo que lanza la base (las consultas de las cuentas, fuera de cada llamada) y el apagado del host. No es un
   purgador (no usa `Stage`): no lo metas en un `ITenantDataPurger` ni guardes el resultado en `last_error` o `purged_rows`. La baja
   entera cabe en 3 min (`IntegrationsTenantProviderOffboarding.DefaultBudget`) porque el lease no se renueva.

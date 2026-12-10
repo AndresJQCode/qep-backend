@@ -16,9 +16,11 @@ public interface ITenantProviderOffboarding
     string Source { get; }
 
     /// <summary>
-    /// Da de baja ante cada proveedor las cuentas de la empresa que ninguna otra usa. Un fallo del proveedor NO lanza: vuelve como
-    /// <see cref="ProviderOffboardingOutcome.Failed"/> con su motivo. Lo que lanza (la base, un bug) sube y cuenta como intento
-    /// fallido de la eliminación.
+    /// Da de baja ante cada proveedor las cuentas de la empresa que ninguna otra usa. Lo que pase en la llamada a un proveedor NO
+    /// lanza: un fallo del proveedor vuelve como <see cref="ProviderOffboardingOutcome.Failed"/> con su motivo, y una excepción
+    /// inesperada de la llamada (incluido un bug del cliente del proveedor) vuelve como Failed con <c>unexpected_error</c>. Sólo
+    /// suben, y cuentan como intento fallido de la eliminación, lo que lanza la base (las consultas de las cuentas, fuera de cada
+    /// llamada) y la cancelación de <paramref name="cancellationToken"/> (el apagado del host).
     /// </summary>
     Task<IReadOnlyList<ProviderOffboardingResult>> OffboardAsync(Guid tenantId, CancellationToken cancellationToken);
 }
