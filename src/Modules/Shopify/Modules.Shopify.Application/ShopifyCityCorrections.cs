@@ -2,6 +2,7 @@ using System.Text.Json;
 using BuildingBlocks.Application;
 using Modules.Audit.Domain;
 using Modules.Shopify.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Shopify.Application;
 
@@ -66,9 +67,14 @@ public sealed record CitySynonymCorrectedFact(
 /// Spec 2026-10-26 D-C6: un evento abarca muchos pedidos de muchos tenants y el inbox reclama por mensaje, así que el consumidor no
 /// corrige: siembra una fila de trabajo por pedido o cliente (desvío S5) y el worker que corrige va de a uno. Sólo agrega al tracker:
 /// el procesador guarda con el inbox en el mismo SaveChanges, así que un mensaje procesado nunca queda sin sus trabajos.
+/// Spec 2026-12-09 §2.6 (Q2): una empresa con la eliminación pedida no recibe trabajos; las demás del mismo evento sí.
 /// </summary>
 public sealed class ShopifyCitySynonymEventApplier(
-    IShopifyCityCorrectionJobRepository jobs, IShopifyCityCorrectionRepository corrections, IShopifyUnitOfWork unitOfWork, IClock clock)
+    IShopifyCityCorrectionJobRepository jobs,
+    IShopifyCityCorrectionRepository corrections,
+    IShopifyUnitOfWork unitOfWork,
+    ITenantDeletionState deletionState,
+    IClock clock)
 {
     /// <summary>El <c>source</c> con que Shopify reporta sus ocurrencias a Geography.</summary>
     public const string ShopifySource = "shopify";
@@ -76,13 +82,19 @@ public sealed class ShopifyCitySynonymEventApplier(
     /// <summary>Por ocurrencia de Shopify, lo que <see cref="ResolveJobs"/> dice. El mismo pedido o cliente en dos ocurrencias (la
     /// fila del espejo se borró y el pedido volvió a llegar) se siembra una vez: el índice único (mensaje, destino, id) rechazaría
     /// el guardado y el mensaje no terminaría nunca.</summary>
-    public Task ApplyResolvedAsync(Guid messageId, CitySynonymResolvedFact fact, CancellationToken cancellationToken)
+    public async Task ApplyResolvedAsync(Guid messageId, CitySynonymResolvedFact fact, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(fact);
         var now = clock.UtcNow;
         var seeded = new HashSet<(ShopifyCityCorrectionTarget, Guid)>();
+        var deleting = new TenantsBeingDeleted(deletionState);
         foreach (var occurrence in fact.Occurrences.Where(occurrence => string.Equals(occurrence.Source, ShopifySource, StringComparison.Ordinal)))
         {
+            if (await deleting.ContainsAsync(occurrence.TenantId, cancellationToken))
+            {
+                continue;
+            }
+
             foreach (var job in ResolveJobs(
                 occurrence.TenantId,
                 fact.SynonymId,
@@ -101,8 +113,6 @@ public sealed class ShopifyCitySynonymEventApplier(
                 }
             }
         }
-
-        return Task.CompletedTask;
     }
 
     /// <summary>§4.6 y O8: un <c>Recorrect</c> por cada huella del sinónimo, de los dos orígenes y de todos los tenants, salvo las
@@ -114,9 +124,10 @@ public sealed class ShopifyCitySynonymEventApplier(
         ArgumentNullException.ThrowIfNull(fact);
         await unitOfWork.LockCitySynonymAsync(fact.SynonymId, cancellationToken);
         var now = clock.UtcNow;
+        var deleting = new TenantsBeingDeleted(deletionState);
         foreach (var correction in await corrections.ListBySynonymAsync(fact.SynonymId, cancellationToken))
         {
-            if (correction.CityId != fact.CityId)
+            if (correction.CityId != fact.CityId && !await deleting.ContainsAsync(correction.TenantId, cancellationToken))
             {
                 jobs.Add(ShopifyCityCorrectionJob.Recorrect(correction, fact.OperatorSubjectId, messageId, now));
             }
@@ -128,6 +139,24 @@ public sealed class ShopifyCitySynonymEventApplier(
     /// de pedido si la ciudad era lo único que le faltaba a la parte de envío (<paramref name="partyCityOnly"/>, con correo: desvío
     /// S10), y uno de cliente si esa importación lo creó incompleto sólo por la ciudad (desvíos S4 y S7).
     /// </summary>
+    /// <summary>La guarda de eliminación de cada empresa de un mismo evento, preguntada una vez por empresa mientras dura ese evento: un
+    /// sinónimo trae muchas ocurrencias de pocas empresas. No sobrevive al evento, así que no es caché (§2.5).</summary>
+    private sealed class TenantsBeingDeleted(ITenantDeletionState deletionState)
+    {
+        private readonly Dictionary<Guid, bool> answers = [];
+
+        public async Task<bool> ContainsAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            if (!answers.TryGetValue(tenantId, out var deleting))
+            {
+                deleting = await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken);
+                answers[tenantId] = deleting;
+            }
+
+            return deleting;
+        }
+    }
+
     internal static IEnumerable<ShopifyCityCorrectionJob> ResolveJobs(
         Guid tenantId,
         Guid synonymId,
@@ -195,6 +224,7 @@ public sealed class ShopifyCityCorrectionProcessor(
     IShopifyAuditRecorder audit,
     ShopifyOrderPushes pushes,
     IShopifyUnitOfWork unitOfWork,
+    ITenantDeletionState deletionState,
     IClock clock)
 {
     /// <summary>Desvío S7: la versión con que nace el incompleto de una venta externa. Si ya no es ésa, alguien lo editó después
@@ -207,6 +237,13 @@ public sealed class ShopifyCityCorrectionProcessor(
     public async Task ProcessAsync(ShopifyCityCorrectionJob job, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(job);
+        // Spec 2026-12-09 §2.6 (Q2): el trabajo de una empresa con la eliminación pedida se suelta sin efecto, ni siquiera el cierre.
+        // Su fila la borra el purgador de Shopify; hasta entonces el lease la deja quieta.
+        if (await deletionState.IsDeletionRequestedAsync(job.TenantId, cancellationToken))
+        {
+            return;
+        }
+
         var synonym = await synonyms.FindAsync(job.SynonymId, cancellationToken);
         if (synonym is not { IsDeleted: false })
         {

@@ -47,6 +47,10 @@ public static class ShopifyIgnoredReasons
     public const string UnknownShop = "unknown_shop";
     public const string UnsupportedTopic = "unsupported_topic";
 
+    /// <summary>Spec 2026-12-09 §2.6 (W3): la empresa de la tienda tiene la eliminación pedida o ya está eliminada. Nada de la entrega
+    /// se aplica: ni el espejo, ni los productos, ni la auditoría de cumplimiento, ni el aviso de desinstalación.</summary>
+    public const string TenantDeleted = "tenant_deleted";
+
     // Spec 2026-11-17 §6 y plan D9: los products/* sin efecto.
 
     /// <summary>La tienda todavía no terminó una importación de productos: el comercio no eligió traerlos.</summary>

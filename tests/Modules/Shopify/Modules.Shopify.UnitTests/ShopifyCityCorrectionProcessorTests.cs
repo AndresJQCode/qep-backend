@@ -37,6 +37,26 @@ public sealed class ShopifyCityCorrectionProcessorTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Spec 2026-12-09 §2.6 (Q2): el trabajo de una empresa con la eliminación pedida se suelta sin efecto: ni pedido ni cliente, ni
+    // huella, ni auditoría, ni cierre. Su fila la borra el purgador de Shopify.
+    [Fact]
+    public async Task AJobOfATenantBeingDeletedWritesNothing()
+    {
+        var world = new CorrectionWorld();
+        world.Synonyms.Point(SynonymId, ValleId, CaliId);
+        world.Deletions.Deleted.Add(TenantId);
+        var job = world.Seed(world.ResolveOrder());
+
+        await world.ProcessAsync(job);
+
+        Assert.Equal(0, world.Writer.Calls);
+        Assert.Equal(ShopifyCityCorrectionJobStatus.Pending, job.Status);
+        Assert.Empty(world.Shop.Database.CityCorrections);
+        Assert.Empty(world.Shop.Database.Audit);
+        Assert.Empty(world.Pushes);
+        Assert.Equal(0, world.Shop.UnitOfWork.Saves);
+    }
+
     [Fact]
     public async Task AResolveOrderJobAttachesTheShippingWithTheSynonymCityAndAudits()
     {
@@ -601,6 +621,8 @@ public sealed class ShopifyCityCorrectionProcessorTests
 
         public FakeCityCorrectionWriter Writer { get; } = new();
 
+        public FakeTenantDeletionState Deletions { get; } = new();
+
         public FakeCityCorrectionJobQueue Queue => new(Shop.Database) { Requested = requested };
 
         public ShopifyCityCorrectionJob ResolveOrder() =>
@@ -630,6 +652,7 @@ public sealed class ShopifyCityCorrectionProcessorTests
                 new FakeAuditRecorder(Shop.Database),
                 new ShopifyOrderPushes(new FakeOrderPushRepository(Shop.Database)),
                 Shop.UnitOfWork,
+                Deletions,
                 new FakeClock(Now))
                 .ProcessAsync(job, Ct);
 
