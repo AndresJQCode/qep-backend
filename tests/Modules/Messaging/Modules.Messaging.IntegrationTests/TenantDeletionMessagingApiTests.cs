@@ -78,6 +78,55 @@ public sealed class TenantDeletionMessagingApiTests
             ("t", tenant.TenantId)));
     }
 
+    /// <summary>Spec 2026-12-10, criterios 1, 2 y 3 de punta a punta: la empresa tiene su línea en la WABA 222 y el bot en la 224, que
+    /// la testigo también usa. Meta rechaza la baja de la 222 con un 500; la empresa se elimina igual, el registro dice qué WABA no se
+    /// pudo dar de baja y la compartida no se toca.</summary>
+    [Fact]
+    public async Task ATenantIsDeletedEvenWhenMetaRefusesAndTheRecordSaysWhich()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var (factory, host, _) = Arrange(connectionString);
+        using var _factory = factory;
+        using var _host = host;
+        var tenant = await SeedAsync(factory, host, connectionString, "111", "222", "113", "224");
+        var witness = await SeedAsync(factory, host, connectionString, "333", "444", "335", "224");
+        var witnessConnections = await CountAsync(
+            connectionString, "SELECT count(*) FROM integrations.connections WHERE tenant_id = @t", ("t", witness.TenantId));
+        var witnessRoutes = await CountAsync(
+            connectionString, "SELECT count(*) FROM integrations.connection_routes WHERE tenant_id = @t", ("t", witness.TenantId));
+        factory.MetaHandler.RespondWith("/222/subscribed_apps", request => request.Method == HttpMethod.Delete
+            ? FakeMetaGraphHandler.Json(HttpStatusCode.InternalServerError, "{}")
+            : FakeMetaGraphHandler.Json(HttpStatusCode.OK, """{"success":true}"""));
+
+        await DeleteTenantAsync(host, connectionString, tenant.TenantId);
+
+        Assert.Equal("Completed", await ScalarAsync<string>(
+            connectionString, "SELECT status FROM tenancy.tenant_deletions WHERE tenant_id = @t", ("t", tenant.TenantId)));
+        using (var record = JsonDocument.Parse(await ScalarAsync<string>(
+            connectionString,
+            "SELECT provider_offboarding::text FROM tenancy.tenant_deletions WHERE tenant_id = @t",
+            ("t", tenant.TenantId))))
+        {
+            Assert.Equal(
+                [("whatsapp-cloud", "222", "Failed", "http_500"), ("whatsapp-cloud", "224", "KeptShared", (string?)null)],
+                record.RootElement.EnumerateArray().Select(entry => (
+                    entry.GetProperty("Provider").GetString(),
+                    entry.GetProperty("Account").GetString(),
+                    entry.GetProperty("Outcome").GetString(),
+                    entry.GetProperty("Reason").GetString())));
+        }
+
+        var unsubscribe = Assert.Single(factory.MetaHandler.Requests, request => request.Method == HttpMethod.Delete);
+        Assert.EndsWith("/222/subscribed_apps", unsubscribe.Uri!.AbsolutePath, StringComparison.Ordinal);
+        Assert.Equal(0L, await CountAsync(
+            connectionString, "SELECT count(*) FROM integrations.connections WHERE tenant_id = @t", ("t", tenant.TenantId)));
+        Assert.Equal(witnessConnections, await CountAsync(
+            connectionString, "SELECT count(*) FROM integrations.connections WHERE tenant_id = @t", ("t", witness.TenantId)));
+        Assert.Equal(witnessRoutes, await CountAsync(
+            connectionString, "SELECT count(*) FROM integrations.connection_routes WHERE tenant_id = @t", ("t", witness.TenantId)));
+    }
+
     [Fact]
     public async Task ThePreviewCountsTheConversations()
     {

@@ -23,7 +23,11 @@ internal sealed partial class TenantDeletionWorker(
     internal static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(10);
 
     /// <summary>La espera después del intento n es <c>Leases[n - 1]</c>. El reclamo es a la vez el dueño del intento y no se
-    /// renueva, así que cada una es mayor que la peor corrida (muchos objetos en R2); el reintento del operador no la espera.</summary>
+    /// renueva, así que cada una es mayor que la peor corrida (muchos objetos en R2); el reintento del operador no la espera.
+    /// El primer intento además da de baja a los proveedores antes de purgar, con un tope de 3 min
+    /// (<c>IntegrationsTenantProviderOffboarding.DefaultBudget</c>): a sus purgas les quedan al menos 7 de los 10 min. Los
+    /// siguientes no repiten la baja (<c>TenantDeletionProcessor</c> la anota en <c>provider_offboarding</c> antes de purgar), así
+    /// que su lease entero es para las purgas.</summary>
     internal static readonly IReadOnlyList<TimeSpan> Leases =
     [
         TimeSpan.FromMinutes(10), TimeSpan.FromMinutes(15), TimeSpan.FromMinutes(30),

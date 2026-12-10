@@ -89,6 +89,31 @@ public sealed class TenantDeletionTests
         Assert.Equal(3, deletion.PurgedRows!["storage"]);
     }
 
+    // Spec 2026-12-10 §2.4: la baja ante los proveedores se anota una sola vez, mientras la eliminación corre.
+    [Fact]
+    public void ANewDeletionHasNotOffboardedYet() => Assert.Null(NewDeletion().ProviderOffboarding);
+
+    [Fact]
+    public void TheProviderOffboardingIsRecordedOnce()
+    {
+        var deletion = NewDeletion();
+        TenantDeletionProviderEntry[] entries =
+        [
+            new("whatsapp-cloud", "222", "Failed", "http_500"),
+            new("shopify", "tienda-a.myshopify.com", "Done", null),
+        ];
+
+        deletion.RecordProviderOffboarding(entries);
+
+        Assert.Equal(entries, deletion.ProviderOffboarding);
+        Assert.Throws<InvalidOperationException>(() => deletion.RecordProviderOffboarding([]));
+
+        var completed = NewDeletion();
+        completed.Complete(Later, new Dictionary<string, int>());
+        Assert.Throws<InvalidOperationException>(() => completed.RecordProviderOffboarding(entries));
+        Assert.Throws<InvalidOperationException>(() => FailedDeletion().RecordProviderOffboarding(entries));
+    }
+
     // RequestDeletion está en TenantStatusTests.
     // La empresa se va entera: la regla del dueño no aplica, y el evento es el mismo de quitar a un miembro para que
     // OrphanUserCleanupWorker y SessionRevocationWorker hagan lo suyo.

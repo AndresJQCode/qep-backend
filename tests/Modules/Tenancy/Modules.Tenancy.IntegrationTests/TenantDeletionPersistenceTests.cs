@@ -46,6 +46,42 @@ public sealed class TenantDeletionPersistenceTests
         Assert.Equal(3, completed.PurgedRows!["storage"]);
     }
 
+    // Spec 2026-12-10 §2.4: el registro de la baja ante los proveedores es jsonb, y null mientras no corre.
+    [Fact]
+    public async Task TheProviderOffboardingRoundTripsAsJsonb()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var offboarded = Deletion(TenantId.New());
+        TenantDeletionProviderEntry[] entries =
+        [
+            new("whatsapp-cloud", "222", "Failed", "http_500"),
+            new("shopify", "tienda-a.myshopify.com", "Done", null),
+        ];
+        offboarded.RecordProviderOffboarding(entries);
+        var pending = Deletion(TenantId.New());
+        await AddAsync(provider, offboarded);
+        await AddAsync(provider, pending);
+
+        await using var read = provider.CreateAsyncScope();
+        var dbContext = read.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var reread = await dbContext.TenantDeletions.AsNoTracking()
+            .SingleAsync(value => value.Id == offboarded.Id, cancellationToken);
+        Assert.Equal(entries, reread.ProviderOffboarding);
+        var notYet = await dbContext.TenantDeletions.AsNoTracking()
+            .SingleAsync(value => value.Id == pending.Id, cancellationToken);
+        Assert.Null(notYet.ProviderOffboarding);
+        var columnType = await dbContext.Database.SqlQuery<string>(
+                $"SELECT data_type AS \"Value\" FROM information_schema.columns WHERE table_schema = 'tenancy' AND table_name = 'tenant_deletions' AND column_name = 'provider_offboarding'")
+            .SingleAsync(cancellationToken);
+        Assert.Equal("jsonb", columnType);
+        var nulls = await dbContext.Database.SqlQuery<int>(
+                $"SELECT count(*)::int AS \"Value\" FROM tenancy.tenant_deletions WHERE provider_offboarding IS NULL AND id = {pending.Id}")
+            .SingleAsync(cancellationToken);
+        Assert.Equal(1, nulls);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
