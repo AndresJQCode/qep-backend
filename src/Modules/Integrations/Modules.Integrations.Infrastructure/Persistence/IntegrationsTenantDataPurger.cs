@@ -8,8 +8,9 @@ namespace Modules.Integrations.Infrastructure.Persistence;
 /// Shopify, Siigo, Coordinadora, API externa y claves de IA); borrar una conexión cae en cascada a sus secretos y a sus rutas. Y las
 /// instalaciones de Shopify que la empresa inició (<c>shopify_installs.initiated_tenant_id</c>), que guardan tokens cifrados; una iniciada
 /// desde Shopify no tiene empresa y no se toca. Revierte la D1 de la rebanada 2, que dejaba bloqueando las conexiones con baja en el
-/// proveedor: hasta la rebanada 5, eliminar una empresa deja su número en la WABA de Meta y la app instalada en la tienda, y sus tokens se
-/// destruyen aquí. Lo que esos proveedores sigan mandando lo descarta la guarda de eliminación.
+/// proveedor. La baja ante Meta y Shopify (spec 2026-12-10, <c>IntegrationsTenantProviderOffboarding</c>) ya corrió antes, en el
+/// procesador de la eliminación, con estos mismos tokens: aquí sólo se destruyen. Lo que un proveedor siga mandando (una baja que falló o
+/// una cuenta compartida) lo descarta la guarda de eliminación.
 /// </summary>
 internal sealed class IntegrationsTenantDataPurger(IntegrationsDbContext dbContext) : ITenantDataPurger
 {
