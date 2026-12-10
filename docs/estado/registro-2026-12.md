@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-10 — Mergeado a `develop`, sin push: **los paquetes `Microsoft.*` 10.0.x pasan a 10.0.16, `Microsoft.Bcl.Cryptography` queda fijado y `Microsoft.OpenApi` sube a 2.13.0; NuGetAudit (GHSA-jhxf-6qff-p2jg y GHSA-47j5-f64q-w7xc) había roto el restore de toda la solución.** La imagen `aspnet` del `Dockerfile` sigue en 10.0.13
+  (rama `fix/nuget-audit-dotnet-10-0-16`, sin tarjeta: bloqueaba el gate de `lsZ6CYqK`).
 - 2026-12-10 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra nómina, RRHH, préstamos, contratos de servicio y bodega, con su ledger, sólo durante la eliminación; ya no queda ningún módulo pendiente. Cuarta de cinco rebanadas**
   (rama `feature/tenant-deletion-payroll-wms`, tarjeta `uOI4ebIB`).
 - 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra conversaciones, bots, IA, Shopify, integraciones, agenda, tickets y ciudades, y los webhooks y colas de una empresa en eliminación no escriben nada; tercera de cinco rebanadas**
