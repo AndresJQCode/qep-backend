@@ -69,6 +69,20 @@ public sealed class UnassignedAlertWorkerTests : IAsyncLifetime
         Assert.Equal(T0, payload.GetProperty("unassignedSince").GetDateTimeOffset());
     }
 
+    // Spec 2026-12-09 §2.6 (Q6): una empresa con la eliminación pedida no recibe el aviso: ni reclamo en unassigned_alerts ni evento.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoAlert()
+    {
+        var (tenant, _) = await ArmedTenantAsync(hours: 4, schedule: null);
+        var ticket = await UnassignedTicketAsync(tenant, T0);
+        await RequestTenantDeletionAsync(Factory, tenant);
+
+        Assert.Equal(0, await RunAsync(T0.AddHours(5)));
+
+        Assert.Equal(0, await EventCountAsync(ticket));
+        Assert.Equal(0L, await ScalarAsync(Factory, "SELECT count(*) FROM support.unassigned_alerts WHERE tenant_id = @t", ("t", tenant)));
+    }
+
     [Fact]
     public async Task ATicketAssignedBeforeTheThresholdDoesNotAlert()
     {

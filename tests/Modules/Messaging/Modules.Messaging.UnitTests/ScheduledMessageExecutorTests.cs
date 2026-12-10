@@ -28,7 +28,7 @@ public sealed class ScheduledMessageExecutorTests
         new(
             _bed.Conversations, _bed.Repository, _bed.Outbound, _bed.Meta, _bed.Instagram, _bed.Store, _bed.Staging, _bed.Compressor,
             _bed.Connections, _bed.Notifier, _bed.Receipts, _scheduled, tenantClock ?? new FakeTenantClock(new FakeClock(_bed.Now)),
-            new FakeClock(_bed.Now));
+            new FakeClock(_bed.Now), new NoTenantDeletions());
 
     /// <summary>El vencimiento del lease que devolvió el reclamo del worker.</summary>
     private DateTimeOffset LockedUntil => _bed.Now + ScheduledMessageDispatcher.LeaseLength;

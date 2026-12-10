@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Localization;
 using Microsoft.EntityFrameworkCore;
@@ -25,6 +26,9 @@ namespace Modules.Notifications.Infrastructure.Messaging;
 /// propio con un lease (<see cref="InboxClaims"/>) antes de enviar. Queda un residual, el mismo de
 /// antes: si el proceso muere entre el envío y el guardado, el correo sale de nuevo cuando vence el
 /// lease. Infobip no recibe una clave de idempotencia, así que eso no se puede cerrar del todo.
+///
+/// Spec 2026-12-09 §2.6 (Q8): un mensaje cuyo payload trae el <c>tenantId</c> de una empresa con la eliminación pedida se da
+/// por procesado sin correo ni notificación, antes de <see cref="DeliverAsync"/>. Se pregunta sin caché.
 /// </summary>
 internal abstract partial class OutboxDeliveryWorker(
     IServiceScopeFactory scopeFactory,
@@ -87,6 +91,7 @@ internal abstract partial class OutboxDeliveryWorker(
             services.GetRequiredService<IClock>(),
             dbContext,
             services.GetRequiredService<IUserPreferenceService>());
+        var deletionState = services.GetRequiredService<ITenantDeletionState>();
 
         // Candidatos: sin fila en el inbox, o con una reclamada y sin terminar cuyo lease venció.
         var now = context.Clock.UtcNow;
@@ -105,7 +110,7 @@ internal abstract partial class OutboxDeliveryWorker(
         {
             try
             {
-                await ProcessAsync(dbContext, context, record, stoppingToken);
+                await ProcessAsync(dbContext, context, deletionState, record, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -207,6 +212,7 @@ internal abstract partial class OutboxDeliveryWorker(
     private async Task ProcessAsync(
         NotificationsDbContext dbContext,
         DeliveryContext context,
+        ITenantDeletionState deletionState,
         OutboxRecord record,
         CancellationToken stoppingToken)
     {
@@ -218,7 +224,7 @@ internal abstract partial class OutboxDeliveryWorker(
             return;
         }
 
-        Notification notification;
+        Notification? notification;
         if (attempts > MaxAttempts)
         {
             LogAttemptsExhausted(logger, record.Id, attempts.Value, Consumer);
@@ -226,6 +232,13 @@ internal abstract partial class OutboxDeliveryWorker(
             notification = Notification.CreateEmail(
                 Guid.Empty, Guid.Empty, string.Empty, TemplateRef, context.Clock.UtcNow);
             notification.MarkFailed(AttemptsExhaustedReason, context.Clock.UtcNow);
+        }
+        else if (PayloadTenantOf(record) is { } tenantId
+            && await deletionState.IsDeletionRequestedAsync(tenantId, stoppingToken))
+        {
+            // Spec 2026-12-09 §2.6 (Q8): la empresa se está eliminando. El mensaje se da por procesado sin correo y sin
+            // notificación, igual que en InAppOutboxConsumer.
+            notification = null;
         }
         else
         {
@@ -240,9 +253,42 @@ internal abstract partial class OutboxDeliveryWorker(
             candidate => candidate.Consumer == Consumer && candidate.MessageId == record.Id,
             CancellationToken.None);
         entry.ProcessedAt = context.Clock.UtcNow;
-        dbContext.Notifications.Add(notification);
-        await BeforeSaveAsync(dbContext, notification, CancellationToken.None);
+        if (notification is not null)
+        {
+            dbContext.Notifications.Add(notification);
+            await BeforeSaveAsync(dbContext, notification, CancellationToken.None);
+        }
+
         await dbContext.SaveChangesAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// El <c>tenantId</c> del payload, si lo trae: como guid (los productores de exportaciones, Mayorista) o anidado en
+    /// <c>value</c> (Tenancy, el value object serializado). Un payload ilegible devuelve <c>null</c> y lo rechaza
+    /// <see cref="DeliverAsync"/>, como siempre; un correo sin empresa (registro, comprador) tampoco tiene guarda.
+    /// </summary>
+    private static Guid? PayloadTenantOf(OutboxRecord record)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(record.PayloadJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("tenantId", out var tenant))
+            {
+                return null;
+            }
+
+            if (tenant.ValueKind == JsonValueKind.Object && tenant.TryGetProperty("value", out var nested))
+            {
+                tenant = nested;
+            }
+
+            return tenant.ValueKind == JsonValueKind.String && tenant.TryGetGuid(out var tenantId) ? tenantId : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>

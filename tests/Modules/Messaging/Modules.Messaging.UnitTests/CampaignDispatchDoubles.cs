@@ -198,6 +198,12 @@ internal sealed class FakeTenantClock(IClock clock) : ITenantClock
     }
 }
 
+/// <summary>La guarda de eliminación de Tenancy (spec 2026-12-09 §2.5) sin ninguna empresa en eliminación.</summary>
+internal sealed class NoTenantDeletions : ITenantDeletionState
+{
+    public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(false);
+}
+
 /// <summary>El despachador sobre el banco de Messaging: el mismo tenant, conexión Active (111/token), catálogo con <c>promo</c>, clientes
 /// y reloj fijo, más un presupuesto de envío de mentira.</summary>
 internal sealed class DispatchBed
@@ -208,7 +214,8 @@ internal sealed class DispatchBed
         Bed.Templates.Catalog.Add(FakeMessageTemplates.Hello("promo", "es", "MARKETING"));
         Clock = new FakeClock(Bed.Now);
         TenantClock = new FakeTenantClock(Clock);
-        Dispatcher = new CampaignDispatcher(Store, Bed.Meta, Bed.Connections, Bed.Customers, Bed.Templates, Budget, Clock, TenantClock);
+        Dispatcher = new CampaignDispatcher(
+            Store, Bed.Meta, Bed.Connections, Bed.Customers, Bed.Templates, Budget, Clock, TenantClock, new NoTenantDeletions());
     }
 
     public MessagingTestBed Bed { get; }

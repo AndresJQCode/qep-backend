@@ -5,6 +5,8 @@
     <InternalsVisibleTo Include="Modules.Tenancy.IntegrationTests" />
     <!-- Spec 2026-12-09: la prueba de las dos empresas vinculadas también corre una pasada del worker. -->
     <InternalsVisibleTo Include="Modules.Purchases.IntegrationTests" />
+    <!-- Spec 2026-12-09 (mensajería): la punta a punta de la eliminación con conversaciones, bots y tickets también. -->
+    <InternalsVisibleTo Include="Modules.Messaging.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <FrameworkReference Include="Microsoft.AspNetCore.App" />

@@ -250,7 +250,7 @@ public sealed class RunProcessorRecordingTests
             var recorder = new RunUnitWriter(Units, clock, Logs.CreateLogger<RunUnitWriter>());
             return new RunProcessor(
                 UnitOfWork, Runs, chatbots, Inbox, conversations, new TenantNames(), new Connections(), hours, media, new ModuleStatus(moduleEnabled),
-                audit, effects, clock, NullLogger<RunProcessor>.Instance, recorder);
+                new RunProcessorTests.TenantDeletions(null), audit, effects, clock, NullLogger<RunProcessor>.Instance, recorder);
         }
     }
 

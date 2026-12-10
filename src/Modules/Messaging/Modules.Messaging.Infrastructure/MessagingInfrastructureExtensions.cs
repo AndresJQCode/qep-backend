@@ -189,6 +189,8 @@ public static class MessagingInfrastructureExtensions
         services.AddSingleton<CustomerDeletion.CustomerMediaPurgeProcessor>();
         services.AddSingleton<CustomerDeletion.ICustomerMediaPurgeProcessor>(provider => provider.GetRequiredService<CustomerDeletion.CustomerMediaPurgeProcessor>());
         services.AddHostedService<CustomerDeletion.CustomerMediaPurgeWorker>();
+        // Spec 2026-12-09 §2.3: lo que Messaging guarda de una empresa que se elimina, con sus medios de R2.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, MessagingTenantDataPurger>();
         // Spec 2026-10-29: el worker que le pide a Meta los contactos y el historial de cada importación Pending.
         services.TryAddSingleton(Coexistence.HistorySyncRequestSchedule.Default);
         services.AddSingleton<Coexistence.HistorySyncRequestProcessor>();

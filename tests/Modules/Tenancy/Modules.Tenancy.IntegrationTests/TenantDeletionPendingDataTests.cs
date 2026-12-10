@@ -34,8 +34,7 @@ public sealed class TenantDeletionPendingDataTests
         Assert.Equal(["hr.areas.tenant_id"], await FindAsync(factory, tenantId));
     }
 
-    // Spec 2026-12-09 D1: una conexión de Siigo o de Coordinadora la borra su purgador; cualquier otra tiene una baja en el proveedor que
-    // no es de esta rebanada, y mientras exista la empresa sigue bloqueada.
+    // Spec 2026-12-09 (mensajería) D1: el purgador de Integrations borra todas las conexiones, de cualquier proveedor, y ninguna bloquea.
     [Fact]
     public async Task ASiigoConnectionNoLongerBlocks()
     {
@@ -50,19 +49,16 @@ public sealed class TenantDeletionPendingDataTests
     }
 
     [Fact]
-    public async Task AConnectionOfAnotherProviderStillBlocks()
+    public async Task AConnectionOfAnyProviderNoLongerBlocks()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         var (tenantId, _) = await RegisterAsync(factory);
         using var protectedHost = WithSecretProtection(factory);
-        await AddConnectionAsync(protectedHost, tenantId, IntegrationProviders.Siigo);
 
         await AddConnectionAsync(protectedHost, tenantId, IntegrationProviders.Zenvia);
 
-        Assert.Equal(
-            ["integrations.connections.tenant_id (provider_key fuera de siigo y coordinadora)"],
-            await FindAsync(factory, tenantId));
+        Assert.Empty(await FindAsync(factory, tenantId));
     }
 
     /// <summary>El mismo host con una llave para cifrar los secretos de la conexión (calculada, no escrita: bytes 0 a 31).</summary>

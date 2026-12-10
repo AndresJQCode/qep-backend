@@ -12,27 +12,16 @@ namespace Bootstrapper;
 /// eliminación respondiendo 500 (<c>42703</c>). Lo amarra <c>TenantDeletionPendingDataTests</c>.
 ///
 /// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
-/// purgador. Lo que queda de conteo es <c>PayrollPeriods</c> (rebanada 4) y <c>Conversations</c> (rebanada 3), y los demás campos van
-/// en cero: si siguiera contando lo cubierto, la vista previa lo sumaría dos veces. También queda una condición parcial: una
-/// conexión de Integrations que no sea de Siigo ni de Coordinadora sigue bloqueando.</para>
+/// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salieron mensajería, bots, IA, integraciones, Shopify, agenda, soporte
+/// y las ocurrencias de ciudades, y con ellos el conteo de <c>Conversations</c>: lo que queda es sólo la rebanada 4 (<c>billing</c>,
+/// <c>hr</c>, <c>loans</c>, <c>payroll</c> y <c>wms</c>). Lo que queda de conteo es <c>PayrollPeriods</c>, y los demás campos van en
+/// cero: si siguiera contando lo cubierto, la vista previa lo sumaría dos veces. Desde la rebanada 3 tampoco hay condición parcial de
+/// Integrations: su purgador borra todas las conexiones.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
 {
     private static readonly TenantDataTable[] Pending =
     [
-        // Rebanada 3: mensajería y automatización.
-        .. InSchema(
-            "ai", "agent_connections", "agent_versions", "agents", "copilot_messages", "copilot_questions", "copilot_settings",
-            "copilot_threads", "model_jobs", "sessions", "tests", "tool_calls", "turns", "usage_records"),
-        .. InSchema(
-            "automations", "chatbot_connections", "chatbot_templates", "chatbot_versions", "chatbots", "conversation_runs",
-            "http_calls", "run_units", "simulations"),
-        .. InSchema(
-            "messaging", "automation_inbox", "bot_delegations", "business_hours_schedules", "campaign_recipients", "campaigns",
-            "connection_bots", "connection_business_hours", "connection_send_budgets", "conversations", "history_syncs",
-            "message_template_retired_header_images", "message_templates", "messages", "quick_replies", "quick_reply_orders",
-            "resolution_reasons", "scheduled_messages", "team_members", "teams", "template_mirror_syncs"),
-
         // Rebanada 4: nómina, RRHH, préstamos, contratos de servicio (esquema billing) y bodega.
         .. InSchema(
             "billing", "charges", "customer_messages", "customer_profiles", "daily_digests", "ipc_rates", "reminder_steps",
@@ -53,24 +42,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "serial_units", "settings", "stock_balances", "stock_movements", "task_assignment_modes", "task_dependencies",
             "task_events", "tasks", "units_of_measure", "uom_conversions", "variant_profiles", "warehouse_layouts",
             "warehouse_shift_schedules", "warehouse_shifts", "warehouses"),
-
-        // Rebanada 5: Shopify y su instalación (decisión D4 del spec 2026-12-09: desinstalar la app es una baja en un proveedor, como la
-        // de WhatsApp). Compras, proveedores, mayoristas y los vínculos entre empresas ya los cubren sus purgadores.
-        .. InSchema(
-            "shopify", "city_correction_jobs", "city_corrections", "custom_line_mappings", "order_edits", "order_pushes", "orders",
-            "product_imports", "product_links", "stores"),
-        new("integrations", "shopify_installs", "initiated_tenant_id"),
-
-        // Sin rebanada asignada en la necesidad: agenda, soporte y ciudades sin resolver.
-        .. InSchema("geography", "unresolved_city_occurrences", "unresolved_foreign_city_occurrences"),
-        .. InSchema(
-            "scheduling", "appointments", "availability_blocks", "closures", "locations", "resources", "services", "sessions",
-            "settings"),
-        .. InSchema(
-            "support", "consents", "form_versions", "legal_acceptances", "legal_document_versions", "legal_text_versions",
-            "tenant_settings", "ticket_access", "ticket_attachments", "ticket_events", "ticket_messages", "ticket_notes",
-            "ticket_replies", "ticket_reply_documents", "ticket_surveys", "ticket_types", "tickets", "unassigned_alerts",
-            "unclassified_messages"),
     ];
 
     public IReadOnlyCollection<TenantDataTable> Tables => Pending;
@@ -88,46 +59,19 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             }
         }
 
-        // Integrations (D1 del spec 2026-12-09): su purgador borra sólo las conexiones de Siigo y de Coordinadora. Cualquier otra
-        // (WhatsApp, Instagram, Zenvia, Shopify, API externa, claves de IA) tiene una baja en el proveedor que no es de esta
-        // rebanada y sigue bloqueando. Las rutas cuelgan de las conexiones, así que no se preguntan aparte. No es una entrada de
-        // Tables: la prueba de cobertura contaría la tabla dos veces (también está en el purgador).
-        var otherConnection = await tenancy.Database.SqlQuery<bool>($"""
-            SELECT EXISTS (
-                SELECT 1 FROM integrations.connections
-                WHERE tenant_id = {tenantId} AND provider_key NOT IN ('siigo', 'coordinadora')) AS "Value"
-            """).SingleAsync(cancellationToken);
-        if (otherConnection)
-        {
-            found.Add("integrations.connections.tenant_id (provider_key fuera de siigo y coordinadora)");
-        }
-
         return found;
     }
 
     public async Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken)
     {
-        var row = await tenancy.Database.SqlQuery<CountRow>($"""
-            SELECT
-                (SELECT count(*) FROM payroll.periods WHERE tenant_id = {tenantId})::int AS "PayrollPeriods",
-                (SELECT count(*) FROM messaging.conversations WHERE tenant_id = {tenantId})::int AS "Conversations"
-            """).ToListAsync(cancellationToken);
+        var payrollPeriods = await tenancy.Database.SqlQuery<int>($"""
+            SELECT count(*)::int AS "Value" FROM payroll.periods WHERE tenant_id = {tenantId}
+            """).SingleAsync(cancellationToken);
 
-        var counts = row[0];
-        // Files lo cuenta el purgador de Storage.
-        return TenantDataCounts.Zero with
-        {
-            PayrollPeriods = counts.PayrollPeriods, Conversations = counts.Conversations,
-        };
+        // Files lo cuenta el purgador de Storage, y Conversations el de Messaging.
+        return TenantDataCounts.Zero with { PayrollPeriods = payrollPeriods };
     }
 
     private static IEnumerable<TenantDataTable> InSchema(string schema, params string[] tables) =>
         tables.Select(table => new TenantDataTable(schema, table));
-
-    private sealed class CountRow
-    {
-        public int PayrollPeriods { get; init; }
-
-        public int Conversations { get; init; }
-    }
 }

@@ -555,7 +555,7 @@ internal sealed class ConnectionWorld
 
     public static readonly DateTimeOffset Now = new(2026, 10, 18, 12, 0, 0, TimeSpan.Zero);
 
-    public ConnectionWorld(ConnectionStatus status, bool shopifyEnabled, string? tokenExpiresAt = null)
+    public ConnectionWorld(ConnectionStatus status, bool shopifyEnabled, string? tokenExpiresAt = null, bool beingDeleted = false)
     {
         var now = Now;
         var fields = new Dictionary<string, string>(StringComparer.Ordinal)
@@ -595,6 +595,7 @@ internal sealed class ConnectionWorld
             new FakeTenantModules(Connection.TenantId, TenantModuleSet.FromStored(shopifyEnabled
                 ? TenantModuleKeys.DefaultForNewTenants
                 : TenantModuleKeys.DefaultForNewTenants.Where(key => key != TenantModuleKeys.Shopify))),
+            new FakeTenantDeletionState(beingDeleted ? Connection.TenantId : null),
             new FixedClock(now));
     }
 
@@ -674,6 +675,13 @@ internal sealed class FakeTenantModules(Guid tenantId, TenantModuleSet modules) 
 {
     public Task<TenantModuleSet?> FindAsync(Guid tenantId1, CancellationToken cancellationToken) =>
         Task.FromResult(tenantId1 == tenantId ? modules : null);
+}
+
+/// <summary>La guarda de eliminación de Tenancy (spec 2026-12-09 §2.5): sólo <paramref name="deleted"/> la tiene pedida.</summary>
+internal sealed class FakeTenantDeletionState(Guid? deleted) : ITenantDeletionState
+{
+    public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(tenantId == deleted);
 }
 
 internal sealed class RecordingHealthReporter : IConnectionHealthReporter

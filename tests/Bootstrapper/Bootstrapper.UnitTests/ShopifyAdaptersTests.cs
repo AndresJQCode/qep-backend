@@ -748,6 +748,21 @@ public sealed class ShopifyAdaptersTests
         Assert.Empty(await world.Directory.ListOperationalAsync(Ct));
     }
 
+    // Spec 2026-12-09 §2.6 (Q1): la conexión de una empresa con la eliminación pedida no es operativa, así el envío de pedidos, la
+    // importación de productos y la conciliación no la toman. La ruta sigue saliendo: el webhook la necesita para descartar.
+    [Fact]
+    public async Task ConnectionDirectoryOfATenantBeingDeletedIsNotOperational()
+    {
+        var world = new ConnectionWorld(ConnectionStatus.Active, shopifyEnabled: true, beingDeleted: true);
+
+        var found = await world.Directory.FindByShopDomainAsync(ConnectionWorld.Domain, Ct);
+
+        Assert.NotNull(found);
+        Assert.False(found.IsOperational);
+        Assert.Null(found.AccessToken);
+        Assert.Empty(await world.Directory.ListOperationalAsync(Ct));
+    }
+
     [Fact]
     public async Task ConnectionDirectoryUnknownShopIsNull()
     {

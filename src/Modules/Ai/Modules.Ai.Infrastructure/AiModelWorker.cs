@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Ai.Application;
+using Modules.Tenancy.Application;
 
 namespace Modules.Ai.Infrastructure;
 
@@ -100,6 +101,13 @@ internal sealed partial class AiModelWorker(
 
             try
             {
+                // Spec 2026-12-09 §2.6 (Q4): el trabajo de una empresa con la eliminación pedida no llega al modelo, ni a la respuesta, ni a
+                // tool_calls o usage_records. Queda reclamado y vuelve al vencer su lease hasta que el purgador de Ai lo borre.
+                if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(job.TenantId, cancellationToken))
+                {
+                    continue;
+                }
+
                 if (job.CopilotThreadId is not null)
                 {
                     // Spec 2026-11-17 (copiloto) §7: el mismo worker, otro procesador.

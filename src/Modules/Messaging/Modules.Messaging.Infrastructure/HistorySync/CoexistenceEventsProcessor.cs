@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Messaging.Infrastructure.Coexistence;
 
@@ -47,7 +48,9 @@ internal sealed partial class CoexistenceEventsProcessor(IServiceScopeFactory sc
         var record = message.Record;
         // El insert crudo y el SaveChanges que marca el inbox comparten transacción: o quedan los dos, o ninguno.
         await using var transaction = await message.DbContext.Database.BeginTransactionAsync(cancellationToken);
-        if (CoexistenceEventPayload.TryRead(record.PayloadJson, out var tenantId, out var connectionId, out var connectedAt))
+        if (CoexistenceEventPayload.TryRead(record.PayloadJson, out var tenantId, out var connectionId, out var connectedAt)
+            // Spec 2026-12-09 §2.6 (Q5): el evento de una empresa con la eliminación pedida se consume sin abrir la importación.
+            && !await message.Services.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
         {
             // Un reintento o un evento repetido no pisa la fila que ya existe: la hora de conexión es la del primero.
             var sync = HistorySync.Start(tenantId, connectionId, connectedAt, message.Now);

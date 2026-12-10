@@ -507,6 +507,9 @@ internal sealed class InMemorySupportObjectStorage : IObjectStorage
 
     public TimeSpan? LastDownloadExpiry { get; private set; }
 
+    /// <summary>Con <c>true</c>, borrar lanza como R2 caído y el objeto se queda.</summary>
+    public bool FailDelete { get; set; }
+
     public void Put(string key, byte[] content) => _objects[key] = content.ToArray();
 
     public Task<Uri> CreatePresignedUploadUrlAsync(string key, string contentType, CancellationToken cancellationToken) =>
@@ -531,6 +534,11 @@ internal sealed class InMemorySupportObjectStorage : IObjectStorage
 
     public Task DeleteAsync(string key, CancellationToken cancellationToken)
     {
+        if (FailDelete)
+        {
+            throw new HttpRequestException("R2 is unreachable.");
+        }
+
         _objects.TryRemove(key, out _);
         return Task.CompletedTask;
     }

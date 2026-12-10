@@ -136,6 +136,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `WebhookDeliveryProcessor`) llama `MessagingMetrics.RecordDiscarded` al lado del log, suma su motivo en
   `WebhookDiscardReasons` y en `WebhookDiscardReasonsTests`, y decide si entra en la alerta. Si no suma, el descarte vuelve a
   ser silencioso. Shopify todavía no cuenta (sin clientes conectados); los puntos están en el spec.
+- **`tenant_deleted`: la empresa de la ruta tiene la eliminación pedida** (spec 2026-12-09 §2.6). Cada cambio de WhatsApp con ruta
+  (mensajes, estados, cambio de número, historial, ecos, contactos, `user_id_update`, `account_update`, estado de plantillas) y cada
+  entrada de Instagram pregunta `WebhookRouting.IsTenantBeingDeletedAsync` **después** de la ruta, también cuando sale de la caché de
+  60 s, y lo descarta entero con `RecordDiscarded(…, tenant_deleted)`. **No entra en `QepWebhookDiscarding`** (`Alerting` sigue siendo
+  `unknown_route` y `without_user_id`): es un descarte esperado mientras Meta siga mandando a un número que no se dio de baja. La
+  guarda no se cachea (ver `tenancy-y-servicios.md`). Las colas de Mensajería (campañas, programados, copia de medios, petición de
+  historial, evento de coexistencia) la preguntan antes de escribir y sueltan el trabajo sin efecto.
+- **Eliminar una empresa borra sus medios de `messaging/…`** (spec 2026-12-09 §2.7). `MessagingTenantDataPurger` recorre las
+  conversaciones por lotes y, por cada mensaje con medio sin `storage_file_id`, borra la clave guardada (`message_media.storage_key`)
+  **y** la determinística (`MessagingMediaKeys.For`) si la columna quedó nula: cubre la copia que subió `MediaCopyProcessor` y cayó
+  antes del `UPDATE`. Los adjuntos de programados (`messaging/scheduled/…`) se borran por `media_storage_key`. Un fallo de R2 sube
+  antes de borrar las filas del lote. El staging queda a su regla de ciclo de vida de un día: el bucket privado no se lista.
 - **`Messaging:Automation:Enqueue` está prendido (plan 2) y es lo único que hace que el bot conteste.** Sin el flag el webhook no
   encola y el bot queda mudo sin error. La cola se purga (filas procesadas a los 7 días, `Automations:Workers:InboxRetentionDays`) y
   antes de desplegar la migración `AddAutomationEngine` en un ambiente donde alguien puso a mano `automation_status` ≠ 'None', la
