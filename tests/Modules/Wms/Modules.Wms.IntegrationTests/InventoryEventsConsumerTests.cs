@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Modules.Tenancy.Application;
 using Modules.Wms.Application;
 using Modules.Wms.Infrastructure.Messaging;
 using Testcontainers.PostgreSql;
@@ -42,13 +43,14 @@ public sealed class InventoryEventsConsumerTests
         long version,
         DateTimeOffset occurredAt,
         string eventName = Created,
-        string? payloadOverride = null)
+        string? payloadOverride = null,
+        Guid? tenantId = null)
     {
         var id = Guid.CreateVersion7();
         var payload = payloadOverride
             ?? string.Create(
                 CultureInfo.InvariantCulture,
-                $$"""{"tenantId":"{{Tenant}}","orderId":"{{documentId}}","version":{{version}},"occurredAt":"{{occurredAt:O}}","awaitingWholesaleApproval":false,"lines":[]}""");
+                $$"""{"tenantId":"{{tenantId ?? Tenant}}","orderId":"{{documentId}}","version":{{version}},"occurredAt":"{{occurredAt:O}}","awaitingWholesaleApproval":false,"lines":[]}""");
         await ExecuteAsync(
             database,
             """
@@ -282,6 +284,46 @@ public sealed class InventoryEventsConsumerTests
         Assert.NotNull(await ScalarAsync<DateTime?>(
             database, "SELECT processed_at FROM wms.inbox_messages WHERE message_id = @id", ("id", message)));
         Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains("malformed", StringComparison.Ordinal));
+    }
+
+    // Spec 2026-12-10 §2.6: un evento de una empresa con su eliminación pedida se marca procesado sin escribir nada de ella (ni
+    // reserva, ni ledger, ni estado, ni detención); el mismo evento de otra empresa sí se aplica, con el aplicador real.
+    [Fact]
+    public async Task AnInventoryEventOfATenantBeingDeletedPostsNothing()
+    {
+        var logs = new CapturedLogs();
+        var (database, factory) = await OpenAsync(configureServices: services => services.AddLogging(builder => builder.AddProvider(logs)));
+        await using var _db = database;
+        using var _f = factory;
+        var witness = Guid.Parse(OtherTenantId);
+        await SeedTenantAsync(factory, OtherTenantId);
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(Modules.Tenancy.Domain.TenantDeletion.Request(
+                new Modules.Tenancy.Domain.TenantId(Tenant), "wms-api-tests", "Wms API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+            await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        var deleted = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent());
+        var other = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(1), tenantId: witness);
+
+        await Processor(factory).ProcessBatchAsync(Ct);
+
+        foreach (var message in new[] { deleted, other })
+        {
+            Assert.NotNull(await ScalarAsync<DateTime?>(
+                database, "SELECT processed_at FROM wms.inbox_messages WHERE message_id = @id", ("id", message)));
+        }
+
+        foreach (var table in new[] { "stock_movements", "stock_balances", "reservations", "document_stock_states", "inventory_event_stops" })
+        {
+            Assert.True(
+                await ScalarAsync<long>(database, $"SELECT count(*) FROM wms.{table} WHERE tenant_id = @t", ("t", Tenant)) == 0,
+                $"wms.{table} has rows of the tenant being deleted");
+        }
+
+        Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.document_stock_states WHERE tenant_id = @t", ("t", witness)));
+        Assert.Contains(logs.Entries, entry => entry.Level == LogLevel.Warning && entry.Message.Contains(deleted.ToString(), StringComparison.Ordinal));
     }
 
     [Fact]
