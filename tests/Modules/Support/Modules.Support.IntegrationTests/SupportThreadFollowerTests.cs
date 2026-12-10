@@ -51,6 +51,26 @@ public sealed class SupportThreadFollowerTests : IAsyncLifetime
         Assert.Equal(0, await UnclassifiedCountAsync(conversation));
     }
 
+    // Spec 2026-12-09 §2.6 (Q6): con la eliminación de la empresa pedida el entrante no se vincula, no reabre el ticket ni queda sin
+    // clasificar.
+    [Fact]
+    public async Task AnInboundOfATenantBeingDeletedIsNotLinked()
+    {
+        var (tenant, conversation) = await NewConversationAsync();
+        var ticket = await SaveConversationTicketAsync(Factory, tenant, conversation, Since);
+        await UpdateTicketAsync(
+            Factory, tenant, ticket.Id,
+            value => value.ChangeStatus(SupportTicketStatus.WaitingOnCustomer, Guid.CreateVersion7(), Since.AddMinutes(1), Clock));
+        var message = await SeedMessageAsync(Factory, tenant, conversation, Since.AddMinutes(5));
+        await RequestTenantDeletionAsync(Factory, tenant);
+
+        await ProcessAsync();
+
+        Assert.Null(await LinkStateAsync(ticket.Id, message));
+        Assert.Equal(0, await UnclassifiedCountAsync(conversation));
+        Assert.Equal(SupportTicketStatus.WaitingOnCustomer, (await FindTicketAsync(Factory, tenant, ticket.Id)).Status);
+    }
+
     // Review Focus 1: Meta reintenta horas después; la hora del mensaje es anterior al ticket aunque su llegada sea posterior.
     [Fact]
     public async Task AnInboundOlderThanTheTicketIsNotLinked()

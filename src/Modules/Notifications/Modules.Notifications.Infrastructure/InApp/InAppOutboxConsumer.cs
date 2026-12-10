@@ -1,3 +1,4 @@
+using System.Text.Json;
 using BuildingBlocks.Application;
 using BuildingBlocks.Application.Realtime;
 using Microsoft.EntityFrameworkCore;
@@ -14,6 +15,9 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// drained in sequence by <see cref="Messaging.NotificationsDeliveryWorker"/>, with the same claim (<see cref="InboxClaims"/>, a lease per
 /// consumer and message) and the same per-message isolation; instead of an email it writes <see cref="InAppNotification"/> entries.
 /// A message that builds no entries (a recipient without membership, a manual order) is still processed.
+/// <para>Spec 2026-12-09 §2.6 (Q8): a message of a tenant whose deletion was requested is processed with no entry, no resolution and no
+/// hook, so neither the bell nor the push of a deleted tenant gets a row. The tenant is the payload's <c>tenantId</c>, which every event the
+/// consumers read carries, and the tenant of each built entry or resolution; asked with no cache.</para>
 /// </summary>
 internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFactory, ILogger logger)
 {
@@ -82,6 +86,7 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
             services.GetRequiredService<IClock>(),
             dbContext);
         var publisher = services.GetRequiredService<IRealtimeMemberPublisher>();
+        var deletionState = services.GetRequiredService<ITenantDeletionState>();
 
         var now = context.Clock.UtcNow;
         var oldest = now - MaxEventAge;
@@ -101,7 +106,7 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
         {
             try
             {
-                await ProcessAsync(dbContext, context, publisher, record, cancellationToken);
+                await ProcessAsync(dbContext, context, publisher, deletionState, record, cancellationToken);
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
@@ -126,6 +131,7 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
         NotificationsDbContext dbContext,
         InAppContext context,
         IRealtimeMemberPublisher publisher,
+        ITenantDeletionState deletionState,
         OutboxRecord record,
         CancellationToken cancellationToken)
     {
@@ -139,22 +145,69 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
 
         IReadOnlyList<InAppNotification> entries = [];
         IReadOnlyList<InAppResolution> resolutions = [];
+        var tenantDeleted = false;
         if (attempts > MaxAttempts)
         {
             // What fails may be the payload itself, so it is not read again.
             LogAttemptsExhausted(logger, record.Id, attempts.Value, Consumer);
         }
+        else if (PayloadTenantOf(record) is { } tenantId && await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+        {
+            tenantDeleted = true;
+        }
         else
         {
-            entries = await BuildAsync(record, context, cancellationToken);
-            resolutions = await ResolutionsAsync(record, context, cancellationToken);
+            entries = await WithoutTenantsBeingDeletedAsync(
+                await BuildAsync(record, context, cancellationToken), entry => entry.TenantId, deletionState, cancellationToken);
+            resolutions = await WithoutTenantsBeingDeletedAsync(
+                await ResolutionsAsync(record, context, cancellationToken), resolution => resolution.TenantId, deletionState, cancellationToken);
         }
 
         var inserted = await InAppNotificationWriter.SaveAsync(
             dbContext, Consumer, record.Id, entries, resolutions, now, publisher, cancellationToken,
             onInserted: created => OnInsertedAsync(dbContext, record, created, now, cancellationToken),
-            runHookWithoutEntries: attempts <= MaxAttempts && RunsHookWithoutEntries(record));
+            runHookWithoutEntries: attempts <= MaxAttempts && !tenantDeleted && RunsHookWithoutEntries(record));
         LogEntriesCreated(logger, record.Id, inserted, Consumer);
+    }
+
+    /// <summary>The payload's <c>tenantId</c>, when it has one that reads as a guid.</summary>
+    private static Guid? PayloadTenantOf(OutboxRecord record)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(record.PayloadJson);
+            return document.RootElement.ValueKind == JsonValueKind.Object
+                && document.RootElement.TryGetProperty("tenantId", out var tenant)
+                && tenant.ValueKind == JsonValueKind.String
+                && tenant.TryGetGuid(out var tenantId)
+                    ? tenantId
+                    : null;
+        }
+        catch (JsonException)
+        {
+            // An unreadable payload is BuildAsync's to reject, as before.
+            return null;
+        }
+    }
+
+    private static async Task<IReadOnlyList<T>> WithoutTenantsBeingDeletedAsync<T>(
+        IReadOnlyList<T> items, Func<T, Guid> tenantOf, ITenantDeletionState deletionState, CancellationToken cancellationToken)
+    {
+        if (items.Count == 0)
+        {
+            return items;
+        }
+
+        var deleting = new HashSet<Guid>();
+        foreach (var tenantId in items.Select(tenantOf).Distinct())
+        {
+            if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                deleting.Add(tenantId);
+            }
+        }
+
+        return deleting.Count == 0 ? items : [.. items.Where(item => !deleting.Contains(tenantOf(item)))];
     }
 }
 

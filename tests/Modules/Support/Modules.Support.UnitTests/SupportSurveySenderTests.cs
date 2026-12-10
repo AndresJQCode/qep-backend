@@ -37,7 +37,7 @@ public sealed class SupportSurveySenderTests
     private SupportSurveySender Sender() =>
         new(
             null!, null!, null!, new NullModules(), new FakeTenants(), _channels, _email, new FakePublicOptions(), null!,
-            new SupportSystemAuthor(_members, null!), null!, null!, null!, new FixedClock(Now));
+            new SupportSystemAuthor(_members, null!), null!, null!, null!, new NoDeletions(), new FixedClock(Now));
 
     private static SupportTenantSettings Settings(bool surveyEnabled)
     {
@@ -364,6 +364,12 @@ public sealed class SupportSurveySenderTests
         public string BaseUrl => "https://soporte.example.com";
 
         public string Hostname => "soporte.example.com";
+    }
+
+    // La decisión de canal no mira la guarda de eliminación: la mira ProcessAsync (SupportSurveyApiTests).
+    private sealed class NoDeletions : ITenantDeletionState
+    {
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(false);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : IClock

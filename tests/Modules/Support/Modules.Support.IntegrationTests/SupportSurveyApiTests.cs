@@ -104,6 +104,30 @@ public sealed class SupportSurveyApiTests : IAsyncLifetime
         Assert.Equal(("Sent", "Email"), (survey.GetProperty("status").GetString(), survey.GetProperty("channel").GetString()));
     }
 
+    // Spec 2026-12-09 §2.6 (Q6): con la eliminación de la empresa pedida la encuesta no sale ni se cierra: queda Pending (la purga la
+    // borra), sin correo, sin auditoría y sin aviso.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoSurvey()
+    {
+        var scenario = await StartAsync(Factory);
+        await EnableSurveyAsync(scenario);
+        var resolved = await scenario.MoveAsync(await scenario.CreateAsync(), "Resolved");
+        await RequestTenantDeletionAsync(Factory, scenario.TenantId);
+        // Resolver ya avisó el ticket; lo que se mira es el aviso del envío.
+        _realtime.Clear();
+
+        await ProcessClaimedAsync();
+
+        Assert.Empty(_email.Sent);
+        Assert.Empty(_channels.SurveySends);
+        Assert.Equal(
+            "Pending",
+            await TextAsync(Factory, "SELECT status FROM support.ticket_surveys WHERE ticket_id = @id", ("id", Id(resolved))));
+        Assert.Equal(0, await CountAuditEntriesAsync(Factory, SupportAuditActions.TicketSurveySent, Id(resolved).ToString()));
+        Assert.Equal(0, await CountAuditEntriesAsync(Factory, SupportAuditActions.TicketSurveySkipped, Id(resolved).ToString()));
+        Assert.DoesNotContain(Id(resolved), _realtime.Tickets);
+    }
+
     // El tenant con la encuesta apagada (el default): «sin encuesta» con survey_disabled, auditada como tal.
     [Fact]
     public async Task ASurveyOffTenantIsSkippedAndAudited()
