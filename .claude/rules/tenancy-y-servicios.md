@@ -142,3 +142,11 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   (`TenantDeletionIntakeTests`, `ShopifyTenantDeletionIntakeTests`, `AutomationsTenantDeletionIntakeTests` y los casos
   `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
   escritura (R1 del spec).
+  **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
+  `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
+  `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea
+  **antes** de purgar. Corre **una sola vez** por eliminación: un reintento ve el registro y no vuelve a llamar (repetir un
+  `appUninstall` daría un 401 falso, y los tokens pueden estar borrados). Un fallo del proveedor **no lanza**: vuelve `Failed` con
+  un código fijo y la eliminación sigue; lo que sí lanza (la base, un bug) sube sin guardar nada y cuenta como intento. No es un
+  purgador (no usa `Stage`): no lo metas en un `ITenantDataPurger` ni guardes el resultado en `last_error` o `purged_rows`. La baja
+  entera cabe en 3 min (`IntegrationsTenantProviderOffboarding.DefaultBudget`) porque el lease no se renueva.
