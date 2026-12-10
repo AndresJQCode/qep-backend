@@ -25,6 +25,9 @@ public sealed class IntegrationsTenantProviderOffboardingTests
     private const string ShopifyToken = "shpat_offboarding-token-SENTINEL";
     private const string Store = "tienda-a.myshopify.com";
 
+    /// <summary>Sella con una llave que el host no tiene: <see cref="ISecretProtector.TryUnprotect"/> devuelve false.</summary>
+    private static readonly SecretSealer SealWithRetiredKey = (_, _, _) => new ProtectedSecret("retired-key", [1, 2, 3]);
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static string GraphQl(string shop) => $"^{Regex.Escape(shop)}/admin/api/[0-9-]+/graphql\\.json$";
@@ -169,6 +172,92 @@ public sealed class IntegrationsTenantProviderOffboardingTests
         Assert.Empty(factory.ShopifyHandler.Requests);
     }
 
+    // Instagram no se refresca acá (lo hace InstagramTokenRefreshWorker): un token vencido no se manda.
+    [Fact]
+    public async Task AnExpiredInstagramTokenIsNotCalled()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var tenantId = Guid.CreateVersion7();
+        await SeedInstagramConnectionAsync(factory, tenantId, "9001", InstagramToken, tokenExpiresAt: DateTimeOffset.UtcNow.AddMinutes(-5));
+
+        var results = await OffboardAsync(factory, tenantId);
+
+        Assert.Equal(
+            [new ProviderOffboardingResult("instagram", "9001", ProviderOffboardingOutcome.Failed, "token_expired")],
+            results);
+        Assert.Empty(factory.InstagramHandler.Requests);
+    }
+
+    // Un secreto sellado con una llave que el host ya no tiene no se deja descifrar: no hay con qué llamar.
+    [Fact]
+    public async Task ASecretThatCannotBeDecryptedIsRecordedAsNoTokenWithoutCalling()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var tenantId = Guid.CreateVersion7();
+        await SeedUndecryptableWhatsAppConnectionAsync(factory, tenantId, "Ventas", "111", "222", WabaToken);
+        await SeedInstagramConnectionAsync(factory, tenantId, "9001", InstagramToken, undecryptable: true);
+
+        var results = await OffboardAsync(factory, tenantId);
+
+        Assert.Equal(
+            [
+                new ProviderOffboardingResult("whatsapp-cloud", "222", ProviderOffboardingOutcome.Failed, "no_token"),
+                new ProviderOffboardingResult("instagram", "9001", ProviderOffboardingOutcome.Failed, "no_token"),
+            ],
+            results);
+        Assert.Empty(factory.MetaHandler.Requests);
+        Assert.Empty(factory.InstagramHandler.Requests);
+    }
+
+    // Lo que lanza la llamada al proveedor (aquí, un bug del cliente HTTP) queda unexpected_error y la baja sigue con las demás.
+    [Fact]
+    public async Task AnUnexpectedErrorOfACallIsRecordedAndTheOtherAccountsAreStillCalled()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var tenantId = Guid.CreateVersion7();
+        await SeedWhatsAppConnectionAsync(factory, tenantId, "Ventas", "111", "222", WabaToken);
+        await SeedInstagramConnectionAsync(factory, tenantId, "9001", InstagramToken);
+        await SeedShopifyConnectionAsync(factory, tenantId, Store, ShopifyToken);
+        ScriptUninstall(factory.ShopifyHandler, Store);
+        factory.MetaHandler.Throw = new InvalidOperationException("boom");
+
+        var results = await OffboardAsync(factory, tenantId);
+
+        Assert.Equal(
+            [
+                new ProviderOffboardingResult("whatsapp-cloud", "222", ProviderOffboardingOutcome.Failed, "unexpected_error"),
+                new ProviderOffboardingResult("instagram", "9001", ProviderOffboardingOutcome.Done, null),
+                new ProviderOffboardingResult("shopify", Store, ProviderOffboardingOutcome.Done, null),
+            ],
+            results);
+        Assert.Single(factory.InstagramHandler.Requests);
+        Assert.Single(factory.ShopifyHandler.Requests);
+    }
+
+    // El apagado del host no es el presupuesto: la cancelación sube y la cuenta no se anota budget_exhausted.
+    [Fact]
+    public async Task TheHostShutdownCancelsTheOffboardingInsteadOfRecordingBudgetExhausted()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var tenantId = Guid.CreateVersion7();
+        await SeedWhatsAppConnectionAsync(factory, tenantId, "Ventas", "111", "222", WabaToken);
+        using var host = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        // El host se apaga mientras Meta responde; el cuerpo tarda más que la prueba.
+        factory.MetaHandler.RespondWith("/subscribed_apps", _ =>
+        {
+            host.Cancel();
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = new SlowContent(TimeSpan.FromSeconds(30)) };
+        });
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => OffboardAsync(factory, tenantId, cancellationToken: host.Token));
+
+        Assert.Single(factory.MetaHandler.Requests);
+    }
+
     [Fact]
     public async Task TheCallsStopWhenTheBudgetRunsOut()
     {
@@ -251,7 +340,7 @@ public sealed class IntegrationsTenantProviderOffboardingTests
     }
 
     private static async Task<IReadOnlyList<ProviderOffboardingResult>> OffboardAsync(
-        WebApplicationFactory<Program> host, Guid tenantId, TimeSpan? budget = null)
+        WebApplicationFactory<Program> host, Guid tenantId, TimeSpan? budget = null, CancellationToken? cancellationToken = null)
     {
         using var scope = host.Services.CreateScope();
         var offboarding = scope.ServiceProvider.GetServices<ITenantProviderOffboarding>().Single(value => value.Source == "integrations");
@@ -260,11 +349,42 @@ public sealed class IntegrationsTenantProviderOffboardingTests
             ((IntegrationsTenantProviderOffboarding)offboarding).Budget = limit;
         }
 
-        return await offboarding.OffboardAsync(tenantId, Ct);
+        return await offboarding.OffboardAsync(tenantId, cancellationToken ?? Ct);
     }
 
-    /// <summary>Una conexión de Instagram con su ruta, por el repositorio del host (como <c>SeedWhatsAppConnectionAsync</c>).</summary>
-    private static async Task SeedInstagramConnectionAsync(WebApplicationFactory<Program> host, Guid tenantId, string igUserId, string token)
+    /// <summary>Una conexión whatsapp-cloud con su ruta, como <c>IntegrationsApiHarness.SeedWhatsAppConnectionAsync</c>, pero con el
+    /// token sellado con una llave que el host no tiene.</summary>
+    private static async Task SeedUndecryptableWhatsAppConnectionAsync(
+        WebApplicationFactory<Program> host, Guid tenantId, string name, string phoneNumberId, string wabaId, string accessToken)
+    {
+        using var scope = host.Services.CreateScope();
+        var connection = IntegrationConnection.Create(
+            IntegrationProviders.WhatsAppCloud,
+            tenantId,
+            name,
+            new Dictionary<string, string>
+            {
+                [WhatsAppCloudFieldKeys.DisplayPhoneNumber] = "+57 300 123 4567",
+                [WhatsAppCloudFieldKeys.VerifiedName] = "Prueba",
+                [WhatsAppCloudFieldKeys.PhoneNumberId] = phoneNumberId,
+                [WhatsAppCloudFieldKeys.WabaId] = wabaId,
+                [WhatsAppCloudFieldKeys.QualityRating] = "GREEN",
+            },
+            new Dictionary<string, string> { [WhatsAppCloudFieldKeys.AccessToken] = accessToken },
+            SealWithRetiredKey,
+            Guid.CreateVersion7(),
+            DateTimeOffset.UtcNow);
+        scope.ServiceProvider.GetRequiredService<IIntegrationConnectionRepository>().Add(connection);
+        scope.ServiceProvider.GetRequiredService<IConnectionRouteRepository>().Add(
+            IntegrationConnectionRoute.Create(IntegrationProviders.WhatsAppCloud.Key, phoneNumberId, wabaId, tenantId, connection.Id));
+        await scope.ServiceProvider.GetRequiredService<IIntegrationsUnitOfWork>().SaveChangesAsync(Ct);
+    }
+
+    /// <summary>Una conexión de Instagram con su ruta, por el repositorio del host (como <c>SeedWhatsAppConnectionAsync</c>). Por
+    /// defecto el token vence en 50 días; con <paramref name="undecryptable"/> queda sellado con una llave que el host no tiene.</summary>
+    private static async Task SeedInstagramConnectionAsync(
+        WebApplicationFactory<Program> host, Guid tenantId, string igUserId, string token, DateTimeOffset? tokenExpiresAt = null,
+        bool undecryptable = false)
     {
         using var scope = host.Services.CreateScope();
         var protector = scope.ServiceProvider.GetRequiredService<ISecretProtector>();
@@ -276,10 +396,10 @@ public sealed class IntegrationsTenantProviderOffboardingTests
             {
                 [InstagramFieldKeys.IgUserId] = igUserId,
                 [InstagramFieldKeys.Username] = "origenbotanico",
-                [InstagramFieldKeys.TokenExpiresAt] = ShopifyTokenRefresh.Format(DateTimeOffset.UtcNow.AddDays(50)),
+                [InstagramFieldKeys.TokenExpiresAt] = ShopifyTokenRefresh.Format(tokenExpiresAt ?? DateTimeOffset.UtcNow.AddDays(50)),
             },
             new Dictionary<string, string> { [InstagramFieldKeys.AccessToken] = token },
-            protector.Protect,
+            undecryptable ? SealWithRetiredKey : new SecretSealer(protector.Protect),
             Guid.CreateVersion7(),
             DateTimeOffset.UtcNow);
         scope.ServiceProvider.GetRequiredService<IIntegrationConnectionRepository>().Add(connection);
