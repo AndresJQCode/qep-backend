@@ -14,9 +14,9 @@ namespace Bootstrapper;
 /// <para>Con la rebanada 2 (spec 2026-12-09) lo de ventas y catálogo salió de aquí: cada módulo cuenta y borra lo suyo desde su
 /// purgador. Con la rebanada 3 (spec 2026-12-09, mensajería) salieron mensajería, bots, IA, integraciones, Shopify, agenda, soporte
 /// y las ocurrencias de ciudades, y con ellos el conteo de <c>Conversations</c>: lo que queda es sólo la rebanada 4 (<c>billing</c>,
-/// <c>hr</c>, <c>loans</c>, <c>payroll</c> y <c>wms</c>). Lo que queda de conteo es <c>PayrollPeriods</c>, y los demás campos van en
-/// cero: si siguiera contando lo cubierto, la vista previa lo sumaría dos veces. Desde la rebanada 3 tampoco hay condición parcial de
-/// Integrations: su purgador borra todas las conexiones.</para>
+/// <c>hr</c>, <c>loans</c>, <c>payroll</c> y <c>wms</c>). Desde la rebanada 3 tampoco hay condición parcial de Integrations: su
+/// purgador borra todas las conexiones. Con la rebanada 4 (spec 2026-12-10) la nómina cuenta sus periodos en su purgador, así que
+/// <see cref="CountAsync"/> ya no cuenta nada: si siguiera contando, la vista previa sumaría los periodos dos veces.</para>
 /// </summary>
 internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITenantPendingData
 {
@@ -31,7 +31,6 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
             "employee_activity", "employees", "exit_exam_requirements", "medical_exams", "positions", "sites", "tenant_runs",
             "workplaces"),
         .. InSchema("loans", "capital_payments", "installments", "loans", "tenant_runs"),
-        .. InSchema("payroll", "absences", "company_settings", "concepts", "periods", "recurring_concepts", "vacations"),
         .. InSchema(
             "wms", "adjustments", "assignment_wakeups", "balance_change_queue", "balance_checks", "document_stock_states",
             "equipment", "equipment_type_seeds", "equipment_types", "handling_units", "identifiers", "import_previews",
@@ -62,15 +61,10 @@ internal sealed class TenantDeletionPendingData(TenancyDbContext tenancy) : ITen
         return found;
     }
 
-    public async Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken)
-    {
-        var payrollPeriods = await tenancy.Database.SqlQuery<int>($"""
-            SELECT count(*)::int AS "Value" FROM payroll.periods WHERE tenant_id = {tenantId}
-            """).SingleAsync(cancellationToken);
-
-        // Files lo cuenta el purgador de Storage, y Conversations el de Messaging.
-        return TenantDataCounts.Zero with { PayrollPeriods = payrollPeriods };
-    }
+    /// <summary>Todo lo que la vista previa cuenta lo cuenta ya un purgador: Files el de Storage, Conversations el de Messaging y
+    /// PayrollPeriods el de Payroll.</summary>
+    public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(TenantDataCounts.Zero);
 
     private static IEnumerable<TenantDataTable> InSchema(string schema, params string[] tables) =>
         tables.Select(table => new TenantDataTable(schema, table));
