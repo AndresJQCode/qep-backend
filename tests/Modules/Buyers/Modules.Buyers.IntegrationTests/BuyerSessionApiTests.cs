@@ -97,6 +97,59 @@ public sealed class BuyerSessionApiTests
         }
     }
 
+    private static async Task AssertLockedAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal("store.buyer.login_locked", (string?)(await JsonAsync(response))["code"]);
+        Assert.True(response.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+    }
+
+    // Cada petición del harness lleva otra IP: el bloqueo es por cuenta y no lo esquiva repartir los intentos.
+    [Fact]
+    public async Task FiveFailedLoginsFromDifferentIpsLockTheAccount()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api, password: "mala-contrasena-larga")).StatusCode);
+        }
+
+        await AssertLockedAsync(await LoginAsync(api));
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.sessions"));
+    }
+
+    [Fact]
+    public async Task AnUnknownEmailLocksTheSameWay()
+    {
+        await using var api = await OpenAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api, email: "nadie@correo.com")).StatusCode);
+        }
+
+        await AssertLockedAsync(await LoginAsync(api, email: " Nadie@Correo.com "));
+    }
+
+    [Fact]
+    public async Task ACorrectPasswordClearsTheFailures()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api, password: "mala-contrasena-larga")).StatusCode);
+            }
+
+            Assert.Equal(HttpStatusCode.OK, (await LoginAsync(api)).StatusCode);
+        }
+    }
+
     [Fact]
     public async Task AnUnverifiedAccountWithTheRightPasswordIs403AndQueuesNothing()
     {

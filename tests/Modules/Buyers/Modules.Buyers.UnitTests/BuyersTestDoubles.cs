@@ -10,6 +10,33 @@ internal sealed class FakeClock(DateTimeOffset utcNow) : IClock
     public DateTimeOffset UtcNow { get; set; } = utcNow;
 }
 
+/// <summary>El contador de fallos del login en el borde (Valkey): anota lo que se le pregunta y lo que se le cuenta.</summary>
+internal sealed class FakeLoginThrottle : IBuyerLoginThrottle
+{
+    public TimeSpan? LockedFor { get; set; }
+    public List<string> Asked { get; } = [];
+    public List<string> Failures { get; } = [];
+    public List<string> Cleared { get; } = [];
+
+    public Task<TimeSpan?> GetLockRemainingAsync(string emailKey, CancellationToken cancellationToken)
+    {
+        Asked.Add(emailKey);
+        return Task.FromResult(LockedFor);
+    }
+
+    public Task RecordFailureAsync(string emailKey, CancellationToken cancellationToken)
+    {
+        Failures.Add(emailKey);
+        return Task.CompletedTask;
+    }
+
+    public Task ClearAsync(string emailKey, CancellationToken cancellationToken)
+    {
+        Cleared.Add(emailKey);
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed record QueuedEvent(string EventName, object Payload, DateTimeOffset OccurredAt);
 
 /// <summary>

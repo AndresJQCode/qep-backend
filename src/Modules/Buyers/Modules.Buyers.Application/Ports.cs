@@ -161,6 +161,22 @@ public interface IBuyersUnitOfWork
     void DiscardPendingChanges();
 }
 
+/// <summary>
+/// Bloqueo del login por cuenta (correo), además del cupo por IP: cuenta las contraseñas malas de un correo —exista o no la
+/// cuenta— desde cualquier IP. La clave es <see cref="BuyerLoginLockout.KeyOf"/>. Ninguna operación lanza por un fallo del almacén
+/// compartido (Valkey): el adaptador vuelve a su contador en memoria del pod.
+/// </summary>
+public interface IBuyerLoginThrottle
+{
+    /// <returns>Cuánto le queda al bloqueo, o <c>null</c> si el correo no está bloqueado.</returns>
+    Task<TimeSpan?> GetLockRemainingAsync(string emailKey, CancellationToken cancellationToken);
+
+    Task RecordFailureAsync(string emailKey, CancellationToken cancellationToken);
+
+    /// <summary>Borra el contador: una contraseña correcta o un restablecimiento.</summary>
+    Task ClearAsync(string emailKey, CancellationToken cancellationToken);
+}
+
 public enum BuyerPasswordCheck
 {
     Failed,

@@ -87,6 +87,7 @@ public sealed class ResetBuyerPasswordHandler(
     IBuyerEmailTokenRepository tokens,
     IBuyerAccountRepository accounts,
     IBuyerPasswordHasher hasher,
+    IBuyerLoginThrottle throttle,
     BuyerSessions sessions,
     IBuyersUnitOfWork unitOfWork,
     IValidator<ResetBuyerPasswordBody> validator,
@@ -108,10 +109,12 @@ public sealed class ResetBuyerPasswordHandler(
 
         // El token ya se consumió: si otra escritura (un re-registro, un re-hash del login) confirmó en el medio, el
         // restablecimiento se aplica de nuevo sobre la cuenta releída en vez de perderse.
-        return await BuyerConcurrency.RetryOnceAsync(unitOfWork, async () =>
+        var email = string.Empty;
+        var reset = await BuyerConcurrency.RetryOnceAsync(unitOfWork, async () =>
         {
             var account = await accounts.FindAsync(accountId, cancellationToken)
                 ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The password reset link is not valid.");
+            email = account.Email;
             account.ChangePasswordHash(hash, now);
             account.MarkEmailVerified(now);
             // Restablecer prueba el correo, no la autoría del registro: el consentimiento pendiente se descarta, no se escribe.
@@ -121,5 +124,9 @@ public sealed class ResetBuyerPasswordHandler(
             await sessions.RevokeAllAsync(account.Id, BuyerSession.RevokedReasons.PasswordReset, cancellationToken);
             return true;
         });
+
+        // Restablecer es la salida del dueño si alguien le bloqueó la cuenta a propósito: el bloqueo del login se levanta.
+        await throttle.ClearAsync(BuyerLoginLockout.KeyOf(email), cancellationToken);
+        return reset;
     }
 }
