@@ -3199,7 +3199,7 @@ UseForwardedHeaders → UseExceptionHandler → CORS (con orígenes) → Request
   → UseRateLimiter → CSRF (sin el stub) → UseAuthentication → UseAuthorization → endpoints
 ```
 
-El middleware guarda cada fallo en `platform.request_failures`. `RequestFailurePurgeWorker` borra a diario, en lotes y de todos los tenants, los de hace más de 15 días; la purga manual por tenant (`DELETE /request-log`) conserva 7 y sigue vigente.
+El middleware guarda cada fallo en `platform.request_failures`. `RequestFailurePurgeWorker` borra a diario, en lotes y de todos los tenants, los de hace más de 15 días; la purga manual por tenant (`DELETE /request-log`) conserva 7 y sigue vigente. Los 401, 403, 404 y 405 de un llamador sin autenticar no se guardan (son ruido que cualquiera provoca gratis, incluido el 403 de CSRF); la línea del log estructurado se mantiene (`RequestFailureCapture.ShouldCapture`).
 
 `UseForwardedHeaders` va primero para que todo lo que lee `RemoteIpAddress` —la
 partición del rate limiter, la IP de la sesión y la de la auditoría del
