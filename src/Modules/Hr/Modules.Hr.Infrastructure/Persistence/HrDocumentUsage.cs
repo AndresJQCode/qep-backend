@@ -11,6 +11,42 @@ namespace Modules.Hr.Infrastructure.Persistence;
 /// </summary>
 internal sealed class HrDocumentUsage(HrDbContext dbContext) : IHrDocumentUsage
 {
+    public async Task<IReadOnlySet<HrDocumentKind>> FindKindsAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken)
+    {
+        var employees = dbContext.Employees.AsNoTracking().Where(employee => employee.TenantId == tenantId);
+        var contracts = dbContext.Contracts.AsNoTracking()
+            .Join(employees, contract => contract.EmployeeId, employee => employee.Id, (contract, _) => contract);
+
+        var inContracts = await contracts.AnyAsync(contract => contract.DocumentFileId == fileId, cancellationToken)
+            || await dbContext.SalaryRecords.AsNoTracking()
+                .Where(record => record.DocumentFileId == fileId)
+                .Join(contracts, record => record.ContractId, contract => contract.Id, (record, _) => record)
+                .AnyAsync(cancellationToken)
+            || await dbContext.AssignmentRecords.AsNoTracking()
+                .Where(record => record.DocumentFileId == fileId)
+                .Join(contracts, record => record.ContractId, contract => contract.Id, (record, _) => record)
+                .AnyAsync(cancellationToken)
+            || await dbContext.ContractRenewals.AsNoTracking()
+                .Where(renewal => renewal.DocumentFileId == fileId)
+                .Join(contracts, renewal => renewal.ContractId, contract => contract.Id, (renewal, _) => renewal)
+                .AnyAsync(cancellationToken);
+        var inExams = await dbContext.MedicalExams.AsNoTracking()
+            .AnyAsync(exam => exam.TenantId == tenantId && exam.DocumentFileId == fileId, cancellationToken);
+
+        var kinds = new HashSet<HrDocumentKind>();
+        if (inContracts)
+        {
+            kinds.Add(HrDocumentKind.Contract);
+        }
+
+        if (inExams)
+        {
+            kinds.Add(HrDocumentKind.MedicalExam);
+        }
+
+        return kinds;
+    }
+
     public async Task<IReadOnlySet<Guid>> FindUsedAsync(
         Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken)
     {

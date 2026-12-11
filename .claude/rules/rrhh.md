@@ -20,7 +20,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   pruebas de su feature, y el PDF que guarda se purga en cuanto otro registro suelte el mismo `fileId`. La purga es inmediata y
   no tiene gracia: lo borrado no se recupera. `HrDocumentReferencesTests` (composición, con un PDF en cada tabla) tiene que
   sumar la tabla nueva. Spec [`2026-11-26-hr-editar-eliminar-cargo-lugar-design.md`](../../docs/superpowers/specs/2026-11-26-hr-editar-eliminar-cargo-lugar-design.md),
-  «Referencias».
+  «Referencias». **La misma clase decide qué permisos exige descargar el PDF:** `GET /hr/files/{fileId}` clasifica el archivo con
+  `IHrDocumentUsage.FindKindsAsync` (`HrDocumentKind`: `Contract` o `MedicalExam`) y exige los permisos de cada tipo
+  (`HrDocumentKindPermissions`); un archivo que ningún registro nombra es 404. Una sexta tabla declara también su tipo en
+  `FindKindsAsync` y su caso en `HrDocumentReferencesTests.EachOfTheFiveTablesHasItsKind`; sin eso su PDF quedaría como 404 en la
+  descarga. Spec [`2026-12-11-hr-files-download-permission-by-type-design.md`](../../docs/superpowers/specs/2026-12-11-hr-files-download-permission-by-type-design.md).
 - **Un `HrDocument` sólo pasa a `Deleted` por la marca de `HrDocumentPurge`; `FileResource.SoftDelete` lo rechaza
   (`storage.file.invalid_state`).** Para un `HrDocument`, `Deleted` significa «marcado para purgar»: la purga lo confirma antes
   de la segunda pregunta y de R2, y un reintento que lo encuentra así retoma la purga. Por eso un camino nuevo que suelte un PDF
