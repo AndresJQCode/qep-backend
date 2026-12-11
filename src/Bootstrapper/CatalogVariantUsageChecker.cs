@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using Modules.Catalog.Application;
 using Modules.Catalog.Infrastructure.Persistence;
+using Npgsql;
+using NpgsqlTypes;
 
 namespace Bootstrapper;
 
@@ -54,10 +56,81 @@ namespace Bootstrapper;
 /// rechazada no escribe nada. Renombrar esas columnas compila y rompe esta consulta con <c>42703</c>; la amarran
 /// <c>CatalogVariantUsageCheckerTests</c> (réplica a mano) y
 /// <c>StockProbeTests.TheRealCheckerSeesAnOpenIncidentAgainstTheMigratedSchema</c> (esquema migrado).
+///
+/// **Un solo SQL de WMS para dos puertos** (spec 2026-12-11, D-2). La clase implementa también <see cref="IVariantWmsUsageChecker"/>:
+/// el borrado de producto sólo se frena por WMS, porque las líneas de cotizaciones, pedidos y POS se congelan (spec 2026-11-08, D-5).
+/// La lista de tablas de WMS vive en <c>WmsUsageSql</c> y la comparten <see cref="FindUsedAsync"/> (unida a las líneas) y
+/// <see cref="FindUsedByWmsAsync"/>: un estado de tarea nuevo entra una sola vez y vale para el PUT y para el DELETE.
 /// </summary>
-internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVariantUsageChecker
+internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVariantUsageChecker, IVariantWmsUsageChecker
 {
-    public async Task<IReadOnlySet<Guid>> FindUsedAsync(
+    private const string SalesLinesUsageSql = """
+        SELECT qi.variant_id AS "Value"
+        FROM quotations.quotation_items qi
+        JOIN quotations.quotations q ON q.id = qi.quotation_id
+        WHERE q.tenant_id = @tenant_id AND qi.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT oi.variant_id
+        FROM quotations.order_items oi
+        JOIN quotations.orders o ON o.id = oi.order_id
+        WHERE o.tenant_id = @tenant_id AND oi.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT sl.variant_id
+        FROM pos.sale_lines sl
+        JOIN pos.sales s ON s.id = sl.sale_id
+        WHERE s.tenant_id = @tenant_id AND sl.variant_id = ANY(@variant_ids)
+        """;
+
+    private const string WmsUsageSql = """
+        SELECT m.variant_id AS "Value"
+        FROM wms.stock_movements m
+        WHERE m.tenant_id = @tenant_id AND m.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT b.variant_id
+        FROM wms.stock_balances b
+        WHERE b.tenant_id = @tenant_id AND b.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT al.variant_id
+        FROM wms.adjustment_lines al
+        JOIN wms.adjustments a ON a.id = al.adjustment_id
+        WHERE a.tenant_id = @tenant_id AND a.status IN ('Proposed', 'Approved') AND al.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT l.variant_id
+        FROM wms.lots l
+        WHERE l.tenant_id = @tenant_id AND l.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT tl.variant_id
+        FROM wms.task_lines tl
+        JOIN wms.tasks t ON t.id = tl.task_id
+        WHERE t.tenant_id = @tenant_id AND t.status IN ('Planned', 'Ready', 'Assigned', 'InProgress', 'Blocked', 'NeedsRecovery')
+          AND tl.line_status = 'Open' AND tl.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT i.variant_id
+        FROM wms.incidents i
+        WHERE i.tenant_id = @tenant_id AND i.status IN ('Open', 'InReview') AND i.variant_id = ANY(@variant_ids)
+        UNION
+        SELECT ol.variant_id
+        FROM wms.outbound_order_lines ol
+        JOIN wms.outbound_orders o ON o.id = ol.outbound_order_id
+        WHERE o.tenant_id = @tenant_id AND o.status <> 'Cancelled' AND ol.line_status <> 'Cancelled' AND ol.variant_id = ANY(@variant_ids)
+        """;
+
+    public Task<IReadOnlySet<Guid>> FindUsedAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken) =>
+        // UNION ya deduplica: es el SELECT DISTINCT de todas las tablas en una sola ida.
+        QueryAsync(SalesLinesUsageSql + "\nUNION\n" + WmsUsageSql, tenantId, variantIds, cancellationToken);
+
+    public Task<IReadOnlySet<Guid>> FindUsedByWmsAsync(
+        Guid tenantId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken) =>
+        QueryAsync(WmsUsageSql, tenantId, variantIds, cancellationToken);
+
+    // Las constantes de SQL son literales de esta clase, nunca entrada; los valores viajan como parámetros tipados.
+    private async Task<IReadOnlySet<Guid>> QueryAsync(
+        string sql,
         Guid tenantId,
         IReadOnlyCollection<Guid> variantIds,
         CancellationToken cancellationToken)
@@ -69,56 +142,11 @@ internal sealed class CatalogVariantUsageChecker(CatalogDbContext catalog) : IVa
         }
 
         var ids = variantIds.Distinct().ToArray();
-
-        // UNION ya deduplica: es el SELECT DISTINCT de todas las tablas en una sola ida.
-        var used = await catalog.Database.SqlQuery<Guid>($"""
-            SELECT qi.variant_id AS "Value"
-            FROM quotations.quotation_items qi
-            JOIN quotations.quotations q ON q.id = qi.quotation_id
-            WHERE q.tenant_id = {tenantId} AND qi.variant_id = ANY({ids})
-            UNION
-            SELECT oi.variant_id
-            FROM quotations.order_items oi
-            JOIN quotations.orders o ON o.id = oi.order_id
-            WHERE o.tenant_id = {tenantId} AND oi.variant_id = ANY({ids})
-            UNION
-            SELECT sl.variant_id
-            FROM pos.sale_lines sl
-            JOIN pos.sales s ON s.id = sl.sale_id
-            WHERE s.tenant_id = {tenantId} AND sl.variant_id = ANY({ids})
-            UNION
-            SELECT m.variant_id
-            FROM wms.stock_movements m
-            WHERE m.tenant_id = {tenantId} AND m.variant_id = ANY({ids})
-            UNION
-            SELECT b.variant_id
-            FROM wms.stock_balances b
-            WHERE b.tenant_id = {tenantId} AND b.variant_id = ANY({ids})
-            UNION
-            SELECT al.variant_id
-            FROM wms.adjustment_lines al
-            JOIN wms.adjustments a ON a.id = al.adjustment_id
-            WHERE a.tenant_id = {tenantId} AND a.status IN ('Proposed', 'Approved') AND al.variant_id = ANY({ids})
-            UNION
-            SELECT l.variant_id
-            FROM wms.lots l
-            WHERE l.tenant_id = {tenantId} AND l.variant_id = ANY({ids})
-            UNION
-            SELECT tl.variant_id
-            FROM wms.task_lines tl
-            JOIN wms.tasks t ON t.id = tl.task_id
-            WHERE t.tenant_id = {tenantId} AND t.status IN ('Planned', 'Ready', 'Assigned', 'InProgress', 'Blocked', 'NeedsRecovery')
-              AND tl.line_status = 'Open' AND tl.variant_id = ANY({ids})
-            UNION
-            SELECT i.variant_id
-            FROM wms.incidents i
-            WHERE i.tenant_id = {tenantId} AND i.status IN ('Open', 'InReview') AND i.variant_id = ANY({ids})
-            UNION
-            SELECT ol.variant_id
-            FROM wms.outbound_order_lines ol
-            JOIN wms.outbound_orders o ON o.id = ol.outbound_order_id
-            WHERE o.tenant_id = {tenantId} AND o.status <> 'Cancelled' AND ol.line_status <> 'Cancelled' AND ol.variant_id = ANY({ids})
-            """).ToListAsync(cancellationToken);
+        var used = await catalog.Database.SqlQueryRaw<Guid>(
+            sql,
+            new NpgsqlParameter("tenant_id", NpgsqlDbType.Uuid) { Value = tenantId },
+            new NpgsqlParameter("variant_ids", NpgsqlDbType.Array | NpgsqlDbType.Uuid) { Value = ids })
+            .ToListAsync(cancellationToken);
 
         return used.ToHashSet();
     }
