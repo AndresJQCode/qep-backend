@@ -123,7 +123,8 @@ public static class QuotationsInfrastructureExtensions
                 // corta la compilación a los 15 (`COMPILE_TIMEOUT_MS`). Sin esto, un
                 // servicio caído deja colgado el request de la asesora un minuto y medio.
                 new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
-                sp.GetRequiredService<IOptions<QuotationsOptions>>()));
+                sp.GetRequiredService<IOptions<QuotationsOptions>>(),
+                sp.GetRequiredService<ILogger<QCodePdfRenderer>>()));
 
     /// <summary>
     /// Zenvia sin cuenta propia: el token, el número y las plantillas llegan en cada envío

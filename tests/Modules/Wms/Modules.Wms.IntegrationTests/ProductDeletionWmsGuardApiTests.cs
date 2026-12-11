@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.AdjustmentTestSupport;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;

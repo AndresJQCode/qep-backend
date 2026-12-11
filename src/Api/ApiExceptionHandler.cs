@@ -17,6 +17,12 @@ internal sealed class ApiExceptionHandler(
     // sirve en el log, que lo sigue guardando, no en la respuesta. Lo que hay que corregir viaja en `errors`.
     private const string ValidationDetail = "Algunos datos no son válidos. Revisa cada campo e intenta de nuevo.";
 
+    // El Message de una excepción ajena (Npgsql, S3/R2, red, el compilador de otro servicio) lleva tablas, restricciones, hosts internos
+    // o cuerpos de error: sirve en el log y en `platform.request_failures`, que lo guardan entero, no en la respuesta. Sólo el 500
+    // (el brazo `_` de MapException, la excepción que no es nuestra) lo usa: el 502 y el 503 son excepciones nuestras con un mensaje
+    // escrito por nosotros, a veces para la persona, y se conservan. El frontend no decide por este texto sino por `code`.
+    private const string UnexpectedDetail = "Ocurrió un error inesperado en el servidor. Intenta de nuevo en unos minutos.";
+
     private static readonly Action<ILogger, Exception?> LogUnhandledException =
         LoggerMessage.Define(
             LogLevel.Error,
@@ -74,7 +80,7 @@ internal sealed class ApiExceptionHandler(
         {
             Status = status,
             Title = title,
-            Detail = exception is ValidationException ? ValidationDetail : exception.Message,
+            Detail = DetailFor(exception, status),
             Instance = httpContext.Request.Path
         };
         problem.Extensions["code"] = code;
@@ -172,6 +178,11 @@ internal sealed class ApiExceptionHandler(
             LogRecordingFailed(logger, recordingException);
         }
     }
+
+    private static string DetailFor(Exception exception, int status) =>
+        exception is ValidationException
+            ? ValidationDetail
+            : status == StatusCodes.Status500InternalServerError ? UnexpectedDetail : exception.Message;
 
     private static (int Status, string Title, string Code) MapException(
         Exception exception) =>

@@ -79,10 +79,10 @@ public sealed class ApiExceptionLoggingTests
         Assert.Empty(failureLog.Received);
     }
 
-    private static async Task<LogEntry> HandleMutationAsync(Exception exception, bool authenticated, CountingFailureLog failureLog)
+    private static async Task<HandlerLogEntry> HandleMutationAsync(Exception exception, bool authenticated, CountingFailureLog failureLog)
     {
-        var logger = new CapturingLogger();
-        var handler = new ApiExceptionHandler(new NoOpProblemDetailsService(), logger);
+        var logger = new CapturingHandlerLogger();
+        var handler = new ApiExceptionHandler(new CapturingProblemDetailsService(), logger);
         var services = new ServiceCollection()
             .AddSingleton<IRequestFailureLog>(failureLog)
             .AddSingleton<IClock>(new FixedClock())
@@ -101,26 +101,10 @@ public sealed class ApiExceptionLoggingTests
         return Assert.Single(logger.Entries);
     }
 
-    private sealed class CountingFailureLog : IRequestFailureLog
+    private static async Task<HandlerLogEntry> HandleAsync(Exception exception)
     {
-        public List<RequestFailure> Received { get; } = [];
-
-        public Task RecordAsync(RequestFailure failure, CancellationToken cancellationToken)
-        {
-            Received.Add(failure);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class FixedClock : IClock
-    {
-        public DateTimeOffset UtcNow { get; } = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
-    }
-
-    private static async Task<LogEntry> HandleAsync(Exception exception)
-    {
-        var logger = new CapturingLogger();
-        var handler = new ApiExceptionHandler(new NoOpProblemDetailsService(), logger);
+        var logger = new CapturingHandlerLogger();
+        var handler = new ApiExceptionHandler(new CapturingProblemDetailsService(), logger);
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
         context.Request.Path = "/api/v1/tenants/x/orders/y/siigo-invoice";
@@ -128,32 +112,5 @@ public sealed class ApiExceptionLoggingTests
         await handler.TryHandleAsync(context, exception, CancellationToken.None);
 
         return Assert.Single(logger.Entries);
-    }
-
-    private sealed record LogEntry(LogLevel Level, string Message, Exception? Exception);
-
-    private sealed class CapturingLogger : ILogger<ApiExceptionHandler>
-    {
-        public List<LogEntry> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            Entries.Add(new LogEntry(logLevel, formatter(state, exception), exception));
-    }
-
-    private sealed class NoOpProblemDetailsService : IProblemDetailsService
-    {
-        public ValueTask WriteAsync(ProblemDetailsContext context) => ValueTask.CompletedTask;
-
-        public ValueTask<bool> TryWriteAsync(ProblemDetailsContext context) => ValueTask.FromResult(true);
     }
 }

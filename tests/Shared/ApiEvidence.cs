@@ -1,11 +1,11 @@
 using System.Text.Json;
 
-namespace Modules.Wms.IntegrationTests;
+namespace Qep.Testing;
 
 /// <summary>
 /// Deja el intercambio petición/respuesta de una prueba de API como evidencia de la tarjeta, con el contrato del plugin
 /// <c>qcode-dev-ai</c> (<c>docs/evidencia.md</c>): <c>{ prueba, peticion, respuesta }</c> en
-/// <c>&lt;raíz del worktree&gt;/TestResults/evidencia/&lt;nombre&gt;.json</c>. Es el primer helper del repo que escribe evidencia.
+/// <c>&lt;raíz del worktree&gt;/TestResults/evidencia/&lt;nombre&gt;.json</c>. Se enlaza a todo proyecto <c>*.IntegrationTests</c> desde <c>tests/Directory.Build.props</c>.
 ///
 /// **Sólo datos de seed del harness, y sólo cabeceras de contrato.** De la petición se copian únicamente <c>If-Match</c> y
 /// <c>X-Qep-Client</c>, y de la respuesta <c>Content-Type</c>, <c>ETag</c> y <c>Location</c>: las cabeceras del stub de autenticación (<c>X-Subject-Id</c>, <c>X-Tenant-Id</c>, <c>X-Permissions</c>)

@@ -1,4 +1,6 @@
 using System.Net;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Infrastructure;
 using Modules.Wms.Domain;
@@ -19,10 +21,26 @@ public sealed class WmsPdfGatewayTests
             respond(request, cancellationToken);
     }
 
-    private static WmsPdfGateway GatewayFor(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond) =>
+    private sealed class CapturingLogger : ILogger<WmsPdfGateway>
+    {
+        public List<(LogLevel Level, string Message)> Entries { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Entries.Add((logLevel, formatter(state, exception)));
+    }
+
+    private static WmsPdfGateway GatewayFor(
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> respond, ILogger<WmsPdfGateway>? logger = null) =>
         new(
             new HttpClient(new FakeHandler(respond)),
-            Options.Create(new QuotationsOptions { Pdf = new PdfOptions { BaseUrl = "https://pdf.test", ApiKey = "key" } }));
+            Options.Create(new QuotationsOptions { Pdf = new PdfOptions { BaseUrl = "https://pdf.test", ApiKey = "key" } }),
+            logger ?? NullLogger<WmsPdfGateway>.Instance);
 
     private static Task<byte[]> RenderAsync(WmsPdfGateway gateway, CancellationToken ct) =>
         gateway.RenderAsync("#let x = 1", new { labels = Array.Empty<string>() }, "etiquetas.pdf", ct);
@@ -35,6 +53,19 @@ public sealed class WmsPdfGatewayTests
         var error = await Assert.ThrowsAsync<WmsDomainException>(() => RenderAsync(gateway, Ct));
 
         Assert.Equal(WmsErrorCodes.LabelRenderFailed, error.Code);
+    }
+
+    // El mensaje de transporte trae el host y el puerto internos de qcode-pdf: no viaja al cliente.
+    [Fact]
+    public async Task ANetworkFailureDoesNotCarryTheTransportMessage()
+    {
+        var gateway = GatewayFor((_, _) => throw new HttpRequestException(
+            "No connection could be made because the target machine actively refused it. (pdf.internal.svc:8080)"));
+
+        var error = await Assert.ThrowsAsync<WmsDomainException>(() => RenderAsync(gateway, Ct));
+
+        Assert.Equal(WmsErrorCodes.LabelRenderFailed, error.Code);
+        Assert.DoesNotContain("pdf.internal.svc", error.Message);
     }
 
     [Fact]
@@ -66,7 +97,25 @@ public sealed class WmsPdfGatewayTests
         var error = await Assert.ThrowsAsync<WmsDomainException>(() => RenderAsync(gateway, Ct));
 
         Assert.Equal(WmsErrorCodes.LabelRenderFailed, error.Code);
-        Assert.Contains("typst error", error.Message);
+        Assert.DoesNotContain("typst error", error.Message);
+        Assert.Contains("400", error.Message);
+    }
+
+    // El cuerpo del 400 puede repetir los datos de la etiqueta (cliente, proveedor, números de orden): no va a la excepción ni al log.
+    [Fact]
+    public async Task ARejectionLogsTheStatusButNotTheBody()
+    {
+        var logger = new CapturingLogger();
+        var gateway = GatewayFor(
+            (_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.BadRequest) { Content = new StringContent("typst error") }),
+            logger);
+
+        await Assert.ThrowsAsync<WmsDomainException>(() => RenderAsync(gateway, Ct));
+
+        var entry = Assert.Single(logger.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("400", entry.Message);
+        Assert.DoesNotContain("typst error", entry.Message);
     }
 
     [Fact]

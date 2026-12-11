@@ -929,7 +929,9 @@ public sealed partial class QuotationTemplateTests
         });
 
         var renderer = new QCodePdfRenderer(
-            new HttpClient(new CapturingHandler(capture)), options);
+            new HttpClient(new CapturingHandler(capture)),
+            options,
+            Microsoft.Extensions.Logging.Abstractions.NullLogger<QCodePdfRenderer>.Instance);
         await renderer.RenderAsync(document, TestContext.Current.CancellationToken);
 
         var body = JsonDocument.Parse(capture.Json).RootElement;
