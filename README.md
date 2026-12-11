@@ -3199,7 +3199,7 @@ UseForwardedHeaders → UseExceptionHandler → CORS (con orígenes) → Request
   → UseRateLimiter → CSRF (sin el stub) → UseAuthentication → UseAuthorization → endpoints
 ```
 
-El middleware guarda cada fallo en `platform.request_failures`. `RequestFailurePurgeWorker` borra a diario, en lotes y de todos los tenants, los de hace más de 15 días; la purga manual por tenant (`DELETE /request-log`) conserva 7 y sigue vigente.
+El middleware guarda cada fallo en `platform.request_failures`. `RequestFailurePurgeWorker` borra a diario, en lotes y de todos los tenants, los de hace más de 15 días; la purga manual por tenant (`DELETE /request-log`) conserva 7 y sigue vigente. Los 401, 403, 404 y 405 de un llamador sin autenticar no se guardan (son ruido que cualquiera provoca gratis, incluido el 403 de CSRF): `RequestFailureCapture.ShouldCapture`. Un request de la tienda que trae la clave del storefront no cuenta como anónimo (el filtro lo marca), y su 403/404 sí se guarda. Pérdidas aceptadas: además del 403 de CSRF, el 401 de una sesión de consola vencida o revocada, el login fallido del comprador (`LoginBuyer`) y el `POST /auth/session` con un Google inválido; el 429 se sigue guardando. Se mantiene la línea de log de `ApiExceptionHandler` (los 401/404/405 de la tubería nunca tuvieron línea propia).
 
 `UseForwardedHeaders` va primero para que todo lo que lee `RemoteIpAddress` —la
 partición del rate limiter, la IP de la sesión y la de la auditoría del
