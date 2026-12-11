@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using BuildingBlocks.Infrastructure.RichText;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -390,6 +391,45 @@ public sealed class SendQuotationHandlerTests
         Assert.Null(harness.FailureLog.HistoryEntry);
     }
 
+    // Spec 2026-12-11 CA1: otro «Enviar» de la misma cotización ya está en curso. Es un envío que nunca empezó: nada sale, no se genera
+    // el PDF y la línea de tiempo no anota una falla.
+    [Fact]
+    public async Task ASendAlreadyInProgressIs409AndSendsNothing()
+    {
+        var harness = NewHandler();
+        harness.Leases.Hold(SendLeaseDocument.Quotation, CurrentQuotationId);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.send.in_progress", error.Code);
+        Assert.Null(harness.Sender.Sent);
+        Assert.Equal(0, harness.Renderer.Calls);
+        Assert.Null(harness.FailureLog.HistoryEntry);
+        Assert.Equal(QuotationStatus.Draft, harness.Repository.Quotation.Status);
+    }
+
+    // CA3: un envío que termina, bien o mal, deja el lease libre para el siguiente.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFinishedSendReleasesTheLease(bool fails)
+    {
+        var harness = NewHandler(whatsAppFailure: fails ? new TaskCanceledException("A task was canceled.") : null);
+
+        if (fails)
+        {
+            await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            await harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
+    }
+
     // Plan 2026-10-21 (Zenvia por tenant): sale por la conexión del tenant, no por una cuenta global.
     [Fact]
     public async Task SendsThroughTheOnlyAvailableChannel()
@@ -675,7 +715,9 @@ public sealed class SendQuotationHandlerTests
         RecordingQuotationSendFailureLog FailureLog,
         RecordingQuotationLifecycleEventPublisher Lifecycle,
         CountingPdfRenderer Renderer,
-        StubQuotationCustomerLookup CustomerLookup);
+        StubQuotationCustomerLookup CustomerLookup,
+        InMemoryDocumentSendLeases Leases,
+        TokenAwareQuotationsUnitOfWork UnitOfWork);
 
     private static Harness NewHandler(
         bool withValidUntil = true,
@@ -686,7 +728,9 @@ public sealed class SendQuotationHandlerTests
         StubTenantDirectory? tenantDirectory = null,
         InMemoryWhatsAppChannelChoiceStore? choices = null,
         IEnumerable<QuotationClientContact>? contacts = null,
-        QuotationCustomerRef? customerOverride = null)
+        QuotationCustomerRef? customerOverride = null,
+        Exception? saveFailure = null,
+        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var quotation = Quotation.Create(
@@ -734,10 +778,12 @@ public sealed class SendQuotationHandlerTests
         var failureLog = new RecordingQuotationSendFailureLog();
         var lifecycle = new RecordingQuotationLifecycleEventPublisher();
         var renderer = new CountingPdfRenderer();
+        var leases = new InMemoryDocumentSendLeases();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(saveFailure);
 
         var handler = new SendQuotationHandler(
             repository,
-            new NoOpQuotationsUnitOfWork(),
+            unitOfWork,
             audit,
             lifecycle,
             new QuotationPdfProvider(
@@ -756,9 +802,11 @@ public sealed class SendQuotationHandlerTests
             {
                 [ProductId] = new(ProductId, ProductId, "Tornillo 1/4", "TOR-001", ImageUrl: null, Scales: []),
             }),
-            whatsAppFailure is null
-                ? sender
-                : new FailingWhatsAppSender(whatsAppFailure),
+            whatsAppFailure is not null
+                ? new FailingWhatsAppSender(whatsAppFailure)
+                : requestCancelledWhenTheMessageLeaves is not null
+                    ? new CancelWhenAcceptedWhatsAppSender(sender, requestCancelledWhenTheMessageLeaves)
+                    : sender,
             new StubWhatsAppChannelDirectory(channels ?? [WhatsAppChannels.Any()]),
             choices ?? new InMemoryWhatsAppChannelChoiceStore(),
             tenant,
@@ -766,8 +814,9 @@ public sealed class SendQuotationHandlerTests
             failureLog,
             new StubExecutionContext(SubjectId, TenantId),
             new FixedClock(Now),
-            FixedTenantModules.Simulated);
+            FixedTenantModules.Simulated,
+            leases);
 
-        return new Harness(handler, sender, storage, repository, audit, failureLog, lifecycle, renderer, customerLookup);
+        return new Harness(handler, sender, storage, repository, audit, failureLog, lifecycle, renderer, customerLookup, leases, unitOfWork);
     }
 }

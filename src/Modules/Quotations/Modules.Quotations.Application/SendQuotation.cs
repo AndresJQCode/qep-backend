@@ -50,9 +50,17 @@ public sealed class SendQuotationHandler(
     IQuotationSendFailureLog sendFailureLog,
     IExecutionContext executionContext,
     IClock clock,
-    ITenantModules tenantModules)
+    ITenantModules tenantModules,
+    IDocumentSendLeases sendLeases)
     : ICommandHandler<SendQuotationCommand, QuotationDto>
 {
+    /// <summary>
+    /// Cuánto dura el lease del envío (spec 2026-12-11 §2). Tiene que ser mayor que el peor envío completo: <c>qcode-pdf</c> (cliente
+    /// HTTP de 30 s, <c>AddPdfRenderer</c>) + la copia pública en R2 + el proveedor de WhatsApp (<c>new HttpClient()</c>, 100 s por
+    /// defecto) + el guardado. Con cinco minutos queda holgado; un envío que muere a mitad de camino deja el lease y vence solo.
+    /// </summary>
+    internal static readonly TimeSpan SendLeaseDuration = TimeSpan.FromMinutes(5);
+
     public async Task<QuotationDto> HandleAsync(
         SendQuotationCommand command,
         CancellationToken cancellationToken)
@@ -102,6 +110,14 @@ public sealed class SendQuotationHandler(
         // Se lee antes de mutar: `Send` deja la cotización en Sent venga de donde venga, así que
         // después de llamarlo ya no hay forma de saber si esto fue el primer envío o un reenvío.
         var isResend = quotation.Status == QuotationStatus.Sent;
+
+        // Spec 2026-12-11: un mensaje que ya salió no se deshace, y un doble clic mandaba dos. Sólo un envío por cotización a la vez, y
+        // el lease se toma antes de cualquier efecto externo. Fuera del try, como lo demás que significa «este envío nunca empezó»: no
+        // anota una falla en la línea de tiempo. No toca el agregado: no sube su versión.
+        var leaseUntil = await sendLeases.TryAcquireAsync(
+            command.TenantId, SendLeaseDocument.Quotation, command.QuotationId, SendLeaseDuration, cancellationToken)
+            ?? throw new ResourceConflictException(
+                "quotation.send.in_progress", "Another send of this quotation is already in progress.");
 
         // El paso en curso. Se va moviendo para que la falla diga **dónde** se cayó, que es lo
         // único que separa "hay que revisar el teléfono del cliente" de "está caído Zenvia".
@@ -253,6 +269,12 @@ public sealed class SendQuotationHandler(
                 "quotation.send.failed",
                 $"The quotation could not be sent ({stage}).",
                 exception);
+        }
+        finally
+        {
+            // `CancellationToken.None`: si el request se cortó, ese token ya está cancelado y el lease quedaría tomado hasta vencer.
+            await sendLeases.ReleaseAsync(
+                command.TenantId, SendLeaseDocument.Quotation, command.QuotationId, leaseUntil, CancellationToken.None);
         }
     }
 
