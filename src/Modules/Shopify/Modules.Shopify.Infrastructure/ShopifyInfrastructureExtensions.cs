@@ -28,6 +28,8 @@ public static class ShopifyInfrastructureExtensions
         services.AddScoped<IShopifyUnitOfWork, ShopifyUnitOfWork>();
         // Spec 2026-12-09 (mensajería) §2.3: lo que Shopify guarda de una empresa que se elimina, con sus entregas de webhook.
         services.AddScoped<ITenantDataPurger, ShopifyTenantDataPurger>();
+        // Purga diaria de las entregas de webhook procesadas hace más de 15 días (tarjeta fuV7Sk3V).
+        services.AddHostedService<ShopifyWebhookDeliveryPurgeWorker>();
         // §9: auditoría atómica propia sobre audit.entries (nunca el IAuditRecorder ligado a TenancyDbContext).
         services.AddScoped<IShopifyAuditRecorder, ShopifyAuditRecorder>();
 
