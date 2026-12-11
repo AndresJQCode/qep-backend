@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-11 — Mergeado a `develop`, sin push: **borrar un producto con uso en WMS responde 409 `catalog.product.in_use` en vez de dejar huérfanos el kárdex, los saldos y los lotes.**
   Rama `feature/product-delete-wms-guard`, tarjeta Trello `7BHQIfpl`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **HOTFIX: la política CORS de la consola ya permite `Idempotency-Key`; sin él el navegador bloqueaba toda ruta IK desde `qep.qcode.co` (lo destapó generar estanterías).**
+  Merge `14cd2328f`, rama `fix/cors-idempotency-key`, tarjeta Trello `1uFEXk6i`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **`platform.request_failures` y las entregas procesadas de `shopify.webhook_deliveries` se purgan a los 15 días (Ley 1581; antes crecían sin límite).**
   Rama `feature/log-retention`, tarjeta Trello `fuV7Sk3V`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **un `ResourceNotFoundException` (404) ya se registra en Debug y sin stack trace (EventId 4004); el `siigo.invoice.not_found` de cada pedido sin factura llenaba la consola de Warnings.** El resto de 4xx sigue en Warning
