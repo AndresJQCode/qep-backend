@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **un `ResourceNotFoundException` (404) ya se registra en Debug y sin stack trace (EventId 4004); el `siigo.invoice.not_found` de cada pedido sin factura llenaba la consola de Warnings.** El resto de 4xx sigue en Warning
+  (merge `195ac993a`, rama `fix/not-found-log-level`, sin tarjeta: pedido directo del owner).
 - 2026-12-10 — Mergeado a `develop`, sin push: **eliminar una empresa ya da de baja sus WABA e Instagram en Meta y desinstala la app en Shopify antes de borrar las credenciales; un fallo del proveedor queda anotado y no la detiene. Quinta y última rebanada**
   (rama `feature/tenant-deletion-provider-offboarding`, tarjeta `lsZ6CYqK`).
 - 2026-12-10 — Mergeado a `develop`, sin push: **los paquetes `Microsoft.*` 10.0.x pasan a 10.0.16, `Microsoft.Bcl.Cryptography` queda fijado y `Microsoft.OpenApi` sube a 2.13.0; NuGetAudit (GHSA-jhxf-6qff-p2jg y GHSA-47j5-f64q-w7xc) había roto el restore de toda la solución.** La imagen `aspnet` del `Dockerfile` sigue en 10.0.13
