@@ -10,12 +10,7 @@ sobre este perfil si se contradicen.
 | Tablero de Trello                                                | `https://trello.com/b/hhjA716M/lulo-crm`                                                                                                          |
 | Prefijo de este repo                                             | `[backend]` (etiqueta morada)                                                                                                                     |
 | Prefijos de los otros repos                                      | `[frontend]` (etiqueta azul) → `qep-frontend`; `[android]` (etiqueta verde) → `qep-android`; `[storefront]` (etiqueta naranja) → `qep-storefront` |
-| Columna para tomar                                               | `Por hacer`                                                                                                                                       |
-| Columna en curso                                                 | `En progreso`                                                                                                                                     |
-| Columna de revisión                                              | `Code Review`                                                                                                                                     |
-| Columna de decisiones del owner                                  | `Bloqueadas`                                                                                                                                      |
 | Owner que aprueba                                                | Andrés Jaramillo                                                                                                                                  |
-| Horas sin comentarios para que una tarjeta en curso sea huérfana | `4`                                                                                                                                               |
 
 ## Git
 
@@ -79,12 +74,7 @@ plugin `qcode-dev-ai` (`turno.ps1`). Por defecto los dos scripts usan Kiri en Wi
 
 | Clave                                                             | Valor    |
 | ----------------------------------------------------------------- | -------- |
-| Modelo de la sesión de la ronda (se elige en la tarea, en la app) | `sonnet` |
-| Modelo del spec                                                   | `opus`   |
 | Modelo para implementar una tarjeta simple                        | `sonnet` |
-| Modelo para implementar una tarjeta normal                        | `sonnet` |
-| Modelo para implementar una tarjeta compleja                      | `sonnet` |
-| Modelo de la revisión antes del merge                             | `opus`   |
 
 El código lo implementa siempre Sonnet 5.5, sea cual sea la clase de la tarjeta (decisión del owner, 2026-12-05:
 «implementación de código es con sonnet 5.5»). La clase sigue anotándose en la tarjeta.
