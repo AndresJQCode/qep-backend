@@ -248,8 +248,24 @@ public sealed class IssueSiigoInvoiceHandler(
     // no sale antes de saber qué pasó con la del pedido.
     private async Task SendAsync(Prepared prepared, CancellationToken cancellationToken)
     {
-        foreach (var row in prepared.ToSend.OrderBy(value => value.Kind))
+        var ordered = prepared.ToSend.OrderBy(value => value.Kind).ToList();
+        for (var index = 0; index < ordered.Count; index++)
         {
+            var row = ordered[index];
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // El llamador se detuvo antes de mandar las que faltan (por ejemplo, entre la del pedido y la de flete): no salen. Se
+                // sueltan sus reclamos sin dejarlas por confirmar y se relanza la cancelación (spec 2026-12-11 CA8).
+                var now = clock.UtcNow;
+                foreach (var unsent in ordered.Skip(index))
+                {
+                    unsent.MarkTransient(null, now);
+                }
+
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             if (row.Kind == SiigoInvoiceKind.Freight && !IsInvoiced(prepared.Rows))
             {
                 // La del pedido no salió (rechazada, sin saber o todavía en camino): la de flete espera. Se suelta su reclamo.
@@ -287,7 +303,8 @@ public sealed class IssueSiigoInvoiceHandler(
         }
 
         SiigoInvoiceSupport.Audit(auditRecorder, executionContext, row, SiigoAuditActions.InvoicePaymentsAdjusted, now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Registra una respuesta de Siigo ya recibida: no se cancela con el token del llamador (spec 2026-12-11 CA7).
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
         return await PostAsync();
 
         Task<SiigoInvoiceOutcome> PostAsync() => api.CreateInvoiceAsync(

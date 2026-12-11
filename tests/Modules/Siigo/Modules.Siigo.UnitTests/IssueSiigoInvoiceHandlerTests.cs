@@ -470,6 +470,40 @@ public sealed class IssueSiigoInvoiceHandlerTests
             saved);
     }
 
+    [Fact]
+    public async Task TheAdjustedRequestIsSavedEvenIfTheCallerIsStopping()
+    {
+        var row = PendingRow(requestJson: Payments(100.01m));
+        var harness = new Harness([row], Mismatch(100m), Created());
+        using var stopping = new CancellationTokenSource();
+        harness.Api.OnCall = stopping.Cancel;
+        var saved = new List<string>();
+        harness.UnitOfWork.OnSave = () => saved.Add(row.RequestJson);
+
+        await harness.IssueStoppable(stopping.Token);
+
+        Assert.Contains(saved, json => PaymentValues(json).SequenceEqual([100m]));
+    }
+
+    // CA8: la cancelación llega entre la factura del pedido y la de flete.
+    [Fact]
+    public async Task AStopAfterTheOrderInvoiceLeavesTheFreightUnsentAndUnclaimed()
+    {
+        var order = PendingRow();
+        var freight = PendingRow(SiigoInvoiceKind.Freight);
+        var harness = new Harness([order, freight], Created(), Created());
+        using var stopping = new CancellationTokenSource();
+        harness.Api.OnCall = stopping.Cancel;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.IssueStoppable(stopping.Token));
+
+        Assert.Single(harness.Api.Keys);
+        Assert.Equal(SiigoInvoiceStatus.Created, order.Status);
+        Assert.Equal(SiigoInvoiceStatus.Pending, freight.Status);
+        Assert.Null(freight.SendingSince);
+        Assert.Null(freight.UnansweredAt);
+    }
+
     [Theory]
     [InlineData("38519157.60")]
     [InlineData("38519159.62")]
