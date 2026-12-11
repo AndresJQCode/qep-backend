@@ -5669,6 +5669,21 @@ public static class QepServiceCollectionExtensions
                 "See docs/decisions/0001-development-auth-stub.md.");
         }
 
+        // Guarda gemela de la del stub: con Authentication:TestSigningKey puesta, el bearer de Google valida con esa clave
+        // simétrica en vez del discovery de Google, y quien la tenga se emite un id token válido. Sólo las fábricas de las
+        // pruebas la fijan, en Development o en IntegrationTests; en cualquier otro entorno el host no arranca. Va antes de
+        // bifurcar por stub/real: falla también si alguien la pone con el stub encendido. Se permite por lista y no se niega
+        // sólo Production, para que un Staging real no quede abierto.
+        if (!string.IsNullOrEmpty(configuration["Authentication:TestSigningKey"])
+            && !environment.IsDevelopment()
+            && !environment.IsEnvironment(QepAuthenticationMode.IntegrationTestsEnvironment))
+        {
+            throw new InvalidOperationException(
+                $"Authentication:TestSigningKey cannot be set outside the Development and " +
+                $"{QepAuthenticationMode.IntegrationTestsEnvironment} environments " +
+                $"(current environment: '{environment.EnvironmentName}').");
+        }
+
         if (useDevelopmentStub)
         {
             services
@@ -5726,7 +5741,9 @@ public static class QepServiceCollectionExtensions
                 // clave de firma simétrica deja que las pruebas se auto-emitan un JWT con forma
                 // de Google sin pegarle al endpoint de discovery OIDC real de Google. Los
                 // despliegues reales nunca setean Authentication:TestSigningKey, así que Authority
-                // queda cableada al documento de discovery de Google como antes.
+                // queda cableada al documento de discovery de Google como antes. La guarda del
+                // inicio de este método hace que el host no arranque con la clave fuera de
+                // Development e IntegrationTests.
                 var testSigningKey = configuration["Authentication:TestSigningKey"];
                 if (string.IsNullOrEmpty(testSigningKey))
                 {
