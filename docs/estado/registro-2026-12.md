@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **HOTFIX: la política CORS de la consola ya permite `Idempotency-Key`; sin él el navegador bloqueaba toda ruta IK desde `qep.qcode.co` (lo destapó generar estanterías).**
+  Merge `14cd2328f`, rama `fix/cors-idempotency-key`, tarjeta Trello `1uFEXk6i`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **`platform.request_failures` y las entregas procesadas de `shopify.webhook_deliveries` se purgan a los 15 días (Ley 1581; antes crecían sin límite).**
   Rama `feature/log-retention`, tarjeta Trello `fuV7Sk3V`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **un `ResourceNotFoundException` (404) ya se registra en Debug y sin stack trace (EventId 4004); el `siigo.invoice.not_found` de cada pedido sin factura llenaba la consola de Warnings.** El resto de 4xx sigue en Warning
