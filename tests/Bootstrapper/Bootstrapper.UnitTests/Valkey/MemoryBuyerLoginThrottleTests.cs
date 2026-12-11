@@ -3,31 +3,32 @@ using Bootstrapper.Valkey.RateLimiting;
 namespace Bootstrapper.UnitTests.Valkey;
 
 /// <summary>
-/// El contador de fallos del login del comprador en memoria del pod: ventana fija de 15 minutos desde el primer fallo, bloqueo con
-/// 5 fallos y un tope de correos.
+/// El contador de intentos del login del comprador en memoria del pod: ventana fija de 15 minutos desde el primer intento, los
+/// primeros 5 pasan y el resto queda bloqueado hasta que la ventana vence; tabla acotada que falla cerrada.
 /// </summary>
 public sealed class MemoryBuyerLoginThrottleTests
 {
     private const string Email = "ana@correo.com";
 
-    private static async Task FailAsync(MemoryBuyerLoginThrottle throttle, string email, int times)
+    private static async Task<TimeSpan?> ReserveAsync(MemoryBuyerLoginThrottle throttle, string email, int times = 1)
     {
+        TimeSpan? last = null;
         for (var attempt = 0; attempt < times; attempt++)
         {
-            await throttle.RecordFailureAsync(email, CancellationToken.None);
+            last = await throttle.TryReserveAttemptAsync(email, CancellationToken.None);
         }
+
+        return last;
     }
 
     [Fact]
-    public async Task FourFailuresDoNotLockAndTheFifthDoes()
+    public async Task TheFirstFiveAttemptsPassAndTheSixthIsLocked()
     {
         var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider());
 
-        await FailAsync(throttle, Email, 4);
-        Assert.Null(await throttle.GetLockRemainingAsync(Email, CancellationToken.None));
+        Assert.Null(await ReserveAsync(throttle, Email, 5));
 
-        await FailAsync(throttle, Email, 1);
-        Assert.Equal(TimeSpan.FromMinutes(15), await throttle.GetLockRemainingAsync(Email, CancellationToken.None));
+        Assert.Equal(TimeSpan.FromMinutes(15), await ReserveAsync(throttle, Email));
     }
 
     [Fact]
@@ -35,27 +36,24 @@ public sealed class MemoryBuyerLoginThrottleTests
     {
         var time = new ManualTimeProvider();
         var throttle = new MemoryBuyerLoginThrottle(time);
-        await FailAsync(throttle, Email, 5);
+        await ReserveAsync(throttle, Email, 6);
 
         time.Advance(TimeSpan.FromMinutes(14));
-        Assert.Equal(TimeSpan.FromMinutes(1), await throttle.GetLockRemainingAsync(Email, CancellationToken.None));
+        Assert.Equal(TimeSpan.FromMinutes(1), await ReserveAsync(throttle, Email));
 
         time.Advance(TimeSpan.FromMinutes(1));
-        Assert.Null(await throttle.GetLockRemainingAsync(Email, CancellationToken.None));
-        // La ventana nueva empieza de cero: un fallo suelto no vuelve a bloquear.
-        await FailAsync(throttle, Email, 1);
-        Assert.Null(await throttle.GetLockRemainingAsync(Email, CancellationToken.None));
+        Assert.Null(await ReserveAsync(throttle, Email));
     }
 
     [Fact]
-    public async Task ClearingForgetsTheFailures()
+    public async Task ClearingForgetsTheAttempts()
     {
         var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider());
-        await FailAsync(throttle, Email, 5);
+        await ReserveAsync(throttle, Email, 6);
 
         await throttle.ClearAsync(Email, CancellationToken.None);
 
-        Assert.Null(await throttle.GetLockRemainingAsync(Email, CancellationToken.None));
+        Assert.Null(await ReserveAsync(throttle, Email));
     }
 
     [Fact]
@@ -63,27 +61,55 @@ public sealed class MemoryBuyerLoginThrottleTests
     {
         var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider());
 
-        await FailAsync(throttle, Email, 5);
+        await ReserveAsync(throttle, Email, 6);
 
-        Assert.Null(await throttle.GetLockRemainingAsync("otra@correo.com", CancellationToken.None));
+        Assert.Null(await ReserveAsync(throttle, "otra@correo.com"));
+    }
+
+    // De N peticiones concurrentes sólo el tope llega a verificar la contraseña: contar y decidir van bajo el mismo candado.
+    [Fact]
+    public async Task ConcurrentAttemptsNeverExceedTheLimit()
+    {
+        var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider());
+
+        var results = await Task.WhenAll(
+            Enumerable.Range(0, 200).Select(_ => Task.Run(() => throttle.TryReserveAttemptAsync(Email, CancellationToken.None))));
+
+        Assert.Equal(5, results.Count(result => result is null));
     }
 
     [Fact]
-    public async Task ItKeepsABoundedNumberOfEmails()
+    public async Task AFullTableNeverEvictsALiveWindowAndRejectsNewEmails()
     {
         var time = new ManualTimeProvider();
         var throttle = new MemoryBuyerLoginThrottle(time, maxEntries: 3);
+        await ReserveAsync(throttle, Email, 6);
+        await ReserveAsync(throttle, "b@correo.com");
+        await ReserveAsync(throttle, "c@correo.com");
 
-        for (var index = 0; index < 10; index++)
+        // Un atacante con muchos correos nuevos no vacía el bloqueo: los nuevos quedan limitados y la cuenta bloqueada, bloqueada.
+        for (var index = 0; index < 20; index++)
         {
-            await FailAsync(throttle, $"persona{index}@correo.com", 1);
-            time.Advance(TimeSpan.FromSeconds(1));
+            Assert.Equal(
+                MemoryBuyerLoginThrottle.FullTableRetryAfter, await ReserveAsync(throttle, $"nuevo{index}@correo.com"));
         }
 
         Assert.Equal(3, throttle.Count);
-        // Las ventanas vencidas se barren primero.
+        Assert.NotNull(await ReserveAsync(throttle, Email));
+    }
+
+    [Fact]
+    public async Task AFullTableSweepsExpiredWindowsBeforeRejecting()
+    {
+        var time = new ManualTimeProvider();
+        var throttle = new MemoryBuyerLoginThrottle(time, maxEntries: 3);
+        await ReserveAsync(throttle, "a@correo.com");
+        await ReserveAsync(throttle, "b@correo.com");
+        await ReserveAsync(throttle, "c@correo.com");
+
         time.Advance(TimeSpan.FromMinutes(16));
-        await FailAsync(throttle, "nueva@correo.com", 1);
+
+        Assert.Null(await ReserveAsync(throttle, "nuevo@correo.com"));
         Assert.Equal(1, throttle.Count);
     }
 }

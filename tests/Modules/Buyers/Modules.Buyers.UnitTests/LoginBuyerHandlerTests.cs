@@ -112,21 +112,20 @@ public sealed class LoginBuyerHandlerTests
     {
         var world = new BuyersWorld();
         world.AddVerifiedAccount("ana@correo.com", "hash::una-contrasena-larga");
-        var hasher = new CountingHasher();
         var throttle = new FakeLoginThrottle { LockedFor = TimeSpan.FromMinutes(9) };
 
-        var exception = await Assert.ThrowsAsync<RequestRateLimitedException>(() => Handler(world, hasher, new RecordingOrderLinker(), throttle)
+        var exception = await Assert.ThrowsAsync<RequestRateLimitedException>(() => Handler(world, new ForbiddenHasher(), new RecordingOrderLinker(), throttle)
             .HandleAsync(Login(" ANA@correo.com ", "una-contrasena-larga"), TestContext.Current.CancellationToken));
 
         Assert.Equal("store.buyer.login_locked", exception.Code);
         Assert.Equal(TimeSpan.FromMinutes(9), exception.RetryAfter);
         Assert.Empty(world.SavedSessions);
-        Assert.Equal("ana@correo.com", Assert.Single(throttle.Asked));
-        Assert.Empty(throttle.Failures);
+        Assert.Equal("ana@correo.com", Assert.Single(throttle.Reserved));
+        Assert.Empty(throttle.Cleared);
     }
 
     [Fact]
-    public async Task AFailedLoginCountsAgainstTheEmailEvenWhenThereIsNoAccount()
+    public async Task EveryAttemptIsReservedAndAFailureDoesNotClearEvenWhenThereIsNoAccount()
     {
         var world = new BuyersWorld();
         var throttle = new FakeLoginThrottle();
@@ -134,11 +133,12 @@ public sealed class LoginBuyerHandlerTests
         await Assert.ThrowsAsync<RequestUnauthorizedException>(() => Handler(world, new CountingHasher(), new RecordingOrderLinker(), throttle)
             .HandleAsync(Login("Nadie@correo.com", "cualquiera"), TestContext.Current.CancellationToken));
 
-        Assert.Equal("nadie@correo.com", Assert.Single(throttle.Failures));
+        Assert.Equal("nadie@correo.com", Assert.Single(throttle.Reserved));
+        Assert.Empty(throttle.Cleared);
     }
 
     [Fact]
-    public async Task ACorrectPasswordClearsTheFailuresEvenWhenTheEmailIsNotVerified()
+    public async Task ACorrectPasswordClearsTheAttemptsEvenWhenTheEmailIsNotVerified()
     {
         var world = new BuyersWorld();
         world.AddUnverifiedAccount("ana@correo.com", "hash::una-contrasena-larga");

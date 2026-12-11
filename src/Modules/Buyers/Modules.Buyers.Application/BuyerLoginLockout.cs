@@ -4,8 +4,9 @@ namespace Modules.Buyers.Application;
 
 /// <summary>
 /// Las constantes del bloqueo del login por cuenta, como <c>BuyerAccount.UnverifiedRetention</c> y los cupos de <c>Program.cs</c>: no
-/// salen de configuración. Valores recomendados (ajustables por el owner): 5 contraseñas malas en una ventana fija de 15 minutos
-/// bloquean el correo hasta que la ventana vence.
+/// salen de configuración. Valores recomendados (ajustables por el owner): 5 intentos de contraseña por correo en una ventana fija de
+/// 15 minutos; el sexto queda bloqueado, aunque traiga la contraseña correcta, hasta que la ventana vence. Una contraseña correcta o
+/// un restablecimiento devuelven el contador a cero.
 /// </summary>
 public static class BuyerLoginLockout
 {

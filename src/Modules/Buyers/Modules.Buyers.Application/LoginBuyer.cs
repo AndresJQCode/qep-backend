@@ -52,8 +52,10 @@ public sealed partial class LoginBuyerHandler(
         var storefront = await storefronts.ResolveAsync(command.Host, cancellationToken);
         await validator.ValidateAndThrowAsync(command.Body, cancellationToken);
 
-        // El bloqueo por cuenta va antes de hashear y sin mirar si la cuenta existe: un correo inexistente se bloquea igual.
-        if (await throttle.GetLockRemainingAsync(BuyerLoginLockout.KeyOf(command.Body.Email), cancellationToken) is { } remaining)
+        // El intento se reserva antes de hashear, en una sola operación atómica (leer el bloqueo y contar el fallo después dejaba
+        // pasar a las peticiones concurrentes), y sin mirar si la cuenta existe: un correo inexistente se bloquea igual. Una
+        // contraseña correcta devuelve el contador a cero (AttemptAsync).
+        if (await throttle.TryReserveAttemptAsync(BuyerLoginLockout.KeyOf(command.Body.Email), cancellationToken) is { } remaining)
         {
             throw new RequestRateLimitedException(
                 BuyerErrorCodes.LoginLocked, "Too many failed login attempts for this email. Try again later.", remaining);
@@ -96,11 +98,10 @@ public sealed partial class LoginBuyerHandler(
         var lockoutKey = BuyerLoginLockout.KeyOf(command.Body.Email);
         if (account is null || check == BuyerPasswordCheck.Failed)
         {
-            await throttle.RecordFailureAsync(lockoutKey, cancellationToken);
             throw new RequestUnauthorizedException(BuyerErrorCodes.CredentialsInvalid, "The email or password is not correct.");
         }
 
-        // La contraseña es la correcta: los fallos anteriores ya no cuentan, también si la cuenta sigue sin verificar (403).
+        // La contraseña es la correcta: los intentos anteriores ya no cuentan, también si la cuenta sigue sin verificar (403).
         await throttle.ClearAsync(lockoutKey, cancellationToken);
         if (!account.IsVerified)
         {

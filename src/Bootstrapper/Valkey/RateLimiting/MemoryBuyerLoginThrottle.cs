@@ -3,18 +3,24 @@ using Modules.Buyers.Application;
 namespace Bootstrapper.Valkey.RateLimiting;
 
 /// <summary>
-/// El contador de fallos del login del comprador en memoria del pod: el de hoy con <c>Valkey:Areas:RateLimiting</c> apagado y el
-/// respaldo de <see cref="ValkeyBuyerLoginThrottle"/> cuando Valkey no responde. Ventana fija que empieza en el primer fallo
-/// (<see cref="BuyerLoginLockout.Window"/>); con <see cref="BuyerLoginLockout.MaxFailures"/> fallos el correo queda bloqueado hasta
-/// que la ventana vence. Acotado: al llegar al tope barre lo vencido y, si sigue lleno, saca la ventana que vence primero.
+/// El contador de intentos del login del comprador en memoria del pod: el de hoy con <c>Valkey:Areas:RateLimiting</c> apagado y el
+/// respaldo de <see cref="ValkeyBuyerLoginThrottle"/> cuando Valkey no responde. Ventana fija que empieza en el primer intento
+/// (<see cref="BuyerLoginLockout.Window"/>); el intento número <see cref="BuyerLoginLockout.MaxFailures"/> + 1 de la ventana queda
+/// bloqueado hasta que ésta vence. Contar y decidir ocurren bajo un mismo <c>lock</c>, así que las peticiones concurrentes no
+/// superan el tope.
 /// </summary>
 /// <remarks>
-/// Con más de una réplica cada pod cuenta aparte: el interruptor de RateLimiting es prerrequisito de <c>replicas &gt; 1</c>
-/// (<c>MultiReplicaInventory.SharedStateSwitches</c>).
+/// Acotado y **cerrado**: con la tabla llena sólo se barren las ventanas vencidas; nunca se expulsa una entrada dentro de su
+/// ventana (un atacante vaciaría un bloqueo con muchos correos). Si no cabe una clave nueva, se trata como limitada con un
+/// <see cref="FullTableRetryAfter"/> corto. Con más de una réplica cada pod cuenta aparte: el interruptor de RateLimiting es
+/// prerrequisito de <c>replicas &gt; 1</c> (<c>MultiReplicaInventory.SharedStateSwitches</c>).
 /// </remarks>
 internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
 {
     private const int DefaultMaxEntries = 10_000;
+
+    /// <summary>El <c>Retry-After</c> de una clave nueva que no cabe porque todas las ventanas de la tabla siguen vivas.</summary>
+    internal static readonly TimeSpan FullTableRetryAfter = TimeSpan.FromSeconds(30);
 
     private readonly TimeProvider _time;
     private readonly int _maxEntries;
@@ -26,14 +32,14 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
     {
     }
 
-    /// <param name="maxEntries">Tope de correos con fallos. Las pruebas lo bajan para forzar el barrido.</param>
+    /// <param name="maxEntries">Tope de correos con intentos. Las pruebas lo bajan para llenar la tabla.</param>
     internal MemoryBuyerLoginThrottle(TimeProvider time, int maxEntries)
     {
         _time = time;
         _maxEntries = maxEntries;
     }
 
-    /// <summary>Cuántos correos tienen fallos guardados. Sólo para las pruebas.</summary>
+    /// <summary>Cuántos correos tienen intentos guardados. Sólo para las pruebas.</summary>
     internal int Count
     {
         get
@@ -45,14 +51,8 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
         }
     }
 
-    public Task<TimeSpan?> GetLockRemainingAsync(string emailKey, CancellationToken cancellationToken) =>
-        Task.FromResult(LockRemaining(emailKey));
-
-    public Task RecordFailureAsync(string emailKey, CancellationToken cancellationToken)
-    {
-        RecordFailure(emailKey);
-        return Task.CompletedTask;
-    }
+    public Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, CancellationToken cancellationToken) =>
+        Task.FromResult(TryReserve(emailKey));
 
     public Task ClearAsync(string emailKey, CancellationToken cancellationToken)
     {
@@ -60,43 +60,29 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
         return Task.CompletedTask;
     }
 
-    internal TimeSpan? LockRemaining(string emailKey)
-    {
-        var now = _time.GetUtcNow();
-        lock (_gate)
-        {
-            if (!_entries.TryGetValue(emailKey, out var entry))
-            {
-                return null;
-            }
-
-            if (now >= entry.WindowEnd)
-            {
-                _entries.Remove(emailKey);
-                return null;
-            }
-
-            return entry.Failures >= BuyerLoginLockout.MaxFailures ? entry.WindowEnd - now : null;
-        }
-    }
-
-    internal void RecordFailure(string emailKey)
+    internal TimeSpan? TryReserve(string emailKey)
     {
         var now = _time.GetUtcNow();
         lock (_gate)
         {
             if (_entries.TryGetValue(emailKey, out var entry) && now < entry.WindowEnd)
             {
-                _entries[emailKey] = entry with { Failures = entry.Failures + 1 };
-                return;
+                var attempts = entry.Attempts + 1;
+                _entries[emailKey] = entry with { Attempts = attempts };
+                return attempts > BuyerLoginLockout.MaxFailures ? entry.WindowEnd - now : null;
             }
 
             if (_entries.Count >= _maxEntries && !_entries.ContainsKey(emailKey))
             {
-                MakeRoom(now);
+                SweepExpired(now);
+                if (_entries.Count >= _maxEntries)
+                {
+                    return FullTableRetryAfter;
+                }
             }
 
             _entries[emailKey] = new Entry(1, now + BuyerLoginLockout.Window);
+            return null;
         }
     }
 
@@ -108,18 +94,13 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
         }
     }
 
-    private void MakeRoom(DateTimeOffset now)
+    private void SweepExpired(DateTimeOffset now)
     {
         foreach (var expired in _entries.Where(pair => now >= pair.Value.WindowEnd).Select(pair => pair.Key).ToList())
         {
             _entries.Remove(expired);
         }
-
-        if (_entries.Count >= _maxEntries)
-        {
-            _entries.Remove(_entries.MinBy(pair => pair.Value.WindowEnd).Key);
-        }
     }
 
-    private sealed record Entry(int Failures, DateTimeOffset WindowEnd);
+    private sealed record Entry(int Attempts, DateTimeOffset WindowEnd);
 }
