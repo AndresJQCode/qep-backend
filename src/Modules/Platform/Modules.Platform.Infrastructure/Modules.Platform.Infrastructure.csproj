@@ -2,6 +2,7 @@
 
   <ItemGroup>
     <InternalsVisibleTo Include="Modules.Platform.UnitTests" />
+    <InternalsVisibleTo Include="Modules.Platform.IntegrationTests" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Modules.Platform.Application\Modules.Platform.Application.csproj" />
