@@ -129,7 +129,7 @@ Evidencia: API
   - `ResetBuyerPasswordHandler` borra el contador tras restablecer: es la salida del dueño si alguien le bloqueó la cuenta
     a propósito.
   - Bootstrapper (`src/Bootstrapper/Valkey/RateLimiting/`): `ValkeyBuyerLoginThrottle` (clave
-    `qep:buyer:loginfail:{ShortHash(correo)}` en `ValkeyKeys`, nunca el correo en claro; `MULTI` + `INCR` +
+    `qep:buyer:loginattempts:{ShortHash(correo)}` en `ValkeyKeys`, nunca el correo en claro; `MULTI` + `INCR` +
     `EXPIRE … NX` + `EXEC`, `PTTL` y `DEL`, sin Lua) y `MemoryBuyerLoginThrottle` (por pod, acotado, con `TimeProvider`).
     Se registra en `ValkeyServiceCollectionExtensions` con el interruptor **existente** `Valkey:Areas:RateLimiting`:
     apagado, el de memoria; prendido, el de Valkey, que vuelve al de memoria si Valkey falla (igual que
@@ -246,7 +246,7 @@ Producción:
   sin cambio de status (ya declara 422 y 429); nada más.
 - `src/Bootstrapper/Valkey/RateLimiting/ValkeyBuyerLoginThrottle.cs` (nuevo) — contador compartido con respaldo en memoria.
 - `src/Bootstrapper/Valkey/RateLimiting/MemoryBuyerLoginThrottle.cs` (nuevo) — contador por pod, acotado.
-- `src/Bootstrapper/Valkey/ValkeyKeys.cs` — `BuyerLoginFailures(string emailHash)`.
+- `src/Bootstrapper/Valkey/ValkeyKeys.cs` — `BuyerLoginAttempts(string emailHash)`.
 - `src/Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs` — registro según `Valkey:Areas:RateLimiting`.
 
 Pruebas:
@@ -344,13 +344,13 @@ Cada paso: primero la prueba (RED con su salida literal), después el cambio (GR
    - `MemoryBuyerLoginThrottleTests.TheLockEndsWhenTheWindowExpires` (con `FakeTimeProvider`: bloqueado a los 14 min,
      libre a los 15) y `MemoryBuyerLoginThrottleTests.ItKeepsABoundedNumberOfEmails`.
    - `ValkeyAclTests.TheBuyerLoginThrottlePrimitivesPassTheProductionAcl` — `INCR`, `EXPIRE NX`, `PTTL` y `DEL` sobre
-     `qep:buyer:loginfail:*` con el usuario de la ACL, sin respaldo.
+     `qep:buyer:loginattempts:*` con el usuario de la ACL, sin respaldo.
    - `ValkeyRegistrationTests` — área `RateLimiting` apagada: `MemoryBuyerLoginThrottle`; prendida:
      `ValkeyBuyerLoginThrottle`.
    - `MultiReplicaInventory` (ArchitectureTests): al aparecer `MemoryBuyerLoginThrottle` el inventario pide clasificarlo;
      se agrega como `SharedWithLocalFallback` con `Valkey__Areas__RateLimiting` en `SharedStateSwitches`.
 
-   RED: no compila (y luego el inventario en rojo). Cambio: los dos adaptadores, `ValkeyKeys.BuyerLoginFailures`, el
+   RED: no compila (y luego el inventario en rojo). Cambio: los dos adaptadores, `ValkeyKeys.BuyerLoginAttempts`, el
    registro y la entrada del inventario.
 7. **Documentación y cierre de bloque.** README (filas de verify y session), viñeta en `.claude/rules/buyers-store.md`,
    nota en el spec 2026-11-07. Corren una vez completas `BuyerVerificationApiTests`, `BuyerSessionApiTests`,

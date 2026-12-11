@@ -26,7 +26,7 @@ public sealed class LoginBuyerBodyValidator : AbstractValidator<LoginBuyerBody>
 public sealed record LoginBuyerCommand(string Host, string? VisitorIp, LoginBuyerBody Body) : ICommand<BuyerSessionDto>;
 
 /// <summary>
-/// Ingreso. Antes de hashear mira el bloqueo por correo (5 contraseñas malas en 15 minutos = 429 <c>login_locked</c> aunque venga la
+/// Ingreso. Antes de hashear reserva el intento del correo (el sexto intento de contraseña en 15 minutos = 429 <c>login_locked</c> aunque venga la
 /// correcta). Email inexistente (o mal formado) y contraseña mala son el mismo 401, y en ambos corre el hash (contra uno ficticio si
 /// no hay cuenta). Contraseña correcta sin email verificado es 403 y no reenvía nada (D9). Ya con la sesión guardada, enlaza a la
 /// cuenta los pedidos de la tienda de ese tenant hechos con su correo (spec 2026-11-15 §3.2).
@@ -52,9 +52,10 @@ public sealed partial class LoginBuyerHandler(
         var storefront = await storefronts.ResolveAsync(command.Host, cancellationToken);
         await validator.ValidateAndThrowAsync(command.Body, cancellationToken);
 
-        // El intento se reserva antes de hashear, en una sola operación atómica (leer el bloqueo y contar el fallo después dejaba
-        // pasar a las peticiones concurrentes), y sin mirar si la cuenta existe: un correo inexistente se bloquea igual. Una
-        // contraseña correcta devuelve el contador a cero (AttemptAsync).
+        // Se cuentan INTENTOS, no fallos: cada petición reserva su intento antes de hashear, en una sola operación atómica (leer el
+        // bloqueo y contar el fallo después dejaba pasar a las peticiones concurrentes), y sin mirar si la cuenta existe: un correo
+        // inexistente se bloquea igual. Pasados MaxFailures intentos en la ventana, el siguiente es 429 aunque traiga la contraseña
+        // correcta; una contraseña correcta (AttemptAsync) o un restablecimiento devuelven el contador a cero.
         if (await throttle.TryReserveAttemptAsync(BuyerLoginLockout.KeyOf(command.Body.Email), cancellationToken) is { } remaining)
         {
             throw new RequestRateLimitedException(

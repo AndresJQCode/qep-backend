@@ -46,14 +46,14 @@ public sealed class ValkeyAclTests(ValkeyAclServer server) : IClassFixture<Valke
     }
 
     // El contador de intentos del login del comprador: INCR + EXPIRE NX + PTTL en un MULTI para reservar el intento y DEL para
-    // borrarlo, todo sobre qep:buyer:loginfail:*, sin Lua.
+    // borrarlo, todo sobre qep:buyer:loginattempts:*, sin Lua.
     [Fact]
     public async Task TheBuyerLoginThrottlePrimitivesPassTheProductionAcl()
     {
         await using var mux = await ConnectionMultiplexer.ConnectAsync(
             ValkeyConnection.BuildOptions(ValkeyTestServer.ConnectionString(server.Container, asQep: true)));
         var db = mux.GetDatabase();
-        var key = ValkeyKeys.BuyerLoginFailures("0123456789abcdef");
+        var key = ValkeyKeys.BuyerLoginAttempts("0123456789abcdef");
 
         var transaction = db.CreateTransaction();
         var counter = transaction.StringIncrementAsync(key);

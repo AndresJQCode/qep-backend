@@ -11,7 +11,7 @@ public static class BuyerErrorCodes
     public const string ConsentRequired = "store.buyer.consent_required";
 
     /// <summary>
-    /// 429 del login: demasiadas contraseñas malas para ese correo (<c>BuyerLoginLockout</c>). Sale igual exista o no la cuenta, así
+    /// 429 del login: demasiados intentos de contraseña para ese correo en la ventana (<c>BuyerLoginLockout</c>). Sale igual exista o no la cuenta, así
     /// que no revela qué correos están registrados.
     /// </summary>
     public const string LoginLocked = "store.buyer.login_locked";
