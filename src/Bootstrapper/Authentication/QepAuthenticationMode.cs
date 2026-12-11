@@ -9,6 +9,13 @@ namespace Bootstrapper.Authentication;
 
 public static class QepAuthenticationMode
 {
+    /// <summary>
+    /// El entorno de las fábricas de auth real de las pruebas de integración (<c>RealAuthenticationApiTests</c> y las que
+    /// derivan de ella con <c>WithRealAuthentication</c>): con Development, los únicos donde se permite
+    /// <c>Authentication:TestSigningKey</c>.
+    /// </summary>
+    public const string IntegrationTestsEnvironment = "IntegrationTests";
+
     // El modo de auth está desacoplado del entorno de hosting: el proveedor real es el
     // default. El stub por headers es opt-in vía Authentication:UseDevelopmentStub, cuyo
     // default está encendido sólo en el entorno Development para que las pruebas de
