@@ -2,8 +2,10 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Modules.Platform.Application;
 using Modules.Platform.Infrastructure.Persistence;
+using Modules.Platform.Infrastructure.Retention;
 
 namespace Modules.Platform.Infrastructure;
 
@@ -29,6 +31,8 @@ public static class PlatformInfrastructureExtensions
         // DbContextOptions que registro AddDbContext. Ver IRequestFailureLog.
         services.AddScoped<IRequestFailureLog, RequestFailureLog>();
         services.AddScoped<ITenantDataPurger, PlatformTenantDataPurger>();
+        // Purga diaria de los fallos con más de 15 días, de todos los tenants (tarjeta fuV7Sk3V).
+        services.AddHostedService<RequestFailurePurgeWorker>();
 
         return services;
     }
