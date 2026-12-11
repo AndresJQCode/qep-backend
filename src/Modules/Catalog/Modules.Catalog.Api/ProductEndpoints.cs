@@ -68,8 +68,10 @@ public static class ProductEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
-        // Borrar es permanente aunque el producto esté en uso (modelo Shopify, spec 2026-11-08 D-5): las líneas que lo
-        // vendieron se quedan con su código y su nombre congelados. En cambio, deletedVariantIds del PUT sigue
+        // Borrar es permanente aunque lo usen cotizaciones, pedidos o POS (modelo Shopify, spec 2026-11-08 D-5): las líneas
+        // que lo vendieron se quedan con su código y su nombre congelados. El uso en WMS sí lo bloquea (spec 2026-12-11):
+        // 409 catalog.product.in_use si alguna variante, activa o no, tiene kárdex, saldos, lotes, ajustes abiertos, tareas,
+        // novedades o salidas vivas; la salida que la pantalla ofrece es desactivar el producto. En cambio, deletedVariantIds del PUT sigue
         // desactivando la variante usada en vez de borrarla; la diferencia es deliberada (decisión del owner 6). La
         // versión va en If-Match, como en las categorías: un DELETE no lleva cuerpo.
         group.MapDelete("/products/{productId:guid}", DeleteProductAsync)
@@ -77,6 +79,7 @@ public static class ProductEndpoints
             .Produces(StatusCodes.Status204NoContent)
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
