@@ -79,6 +79,17 @@ public sealed class BuyerAccountTests
     }
 
     [Fact]
+    public void DiscardingThePendingConsentLeavesNothingToRelease()
+    {
+        var account = BuyerAccount.Register(
+            Guid.NewGuid(), "ana@correo.com", "hash-1", Now, new PendingBuyerConsent("203.0.113.10", "acme.lulocrm.com"));
+
+        account.DiscardPendingConsent();
+
+        Assert.Null(account.ReleasePendingConsent(Guid.NewGuid()));
+    }
+
+    [Fact]
     public void AnAccountRegisteredWithoutAConsentReleasesNothing()
     {
         Assert.Null(NewAccount().ReleasePendingConsent(Guid.NewGuid()));

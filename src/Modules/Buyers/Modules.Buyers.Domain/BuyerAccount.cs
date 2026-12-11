@@ -77,6 +77,17 @@ public sealed class BuyerAccount
         return consent;
     }
 
+    /// <summary>
+    /// Descarta el consentimiento pendiente sin escribir nada en <c>buyers.consents</c>: quien restablece la contraseña prueba el
+    /// correo pero no que sea quien aceptó la política al registrarse, así que esa aceptación no sirve de prueba legal.
+    /// </summary>
+    public void DiscardPendingConsent()
+    {
+        PendingConsentVisitorIp = null;
+        PendingConsentStoreHost = null;
+        PendingConsentAcceptedAt = null;
+    }
+
     private void KeepConsentPending(PendingBuyerConsent? consent, DateTimeOffset now)
     {
         PendingConsentVisitorIp = consent?.VisitorIp;
