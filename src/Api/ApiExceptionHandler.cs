@@ -35,6 +35,15 @@ internal sealed class ApiExceptionHandler(
             new EventId(4000, nameof(LogRequestFailure)),
             "API request failed with code {ErrorCode}");
 
+    // Un 404 casi siempre es una respuesta esperada, no una falla: «el pedido no tiene factura en Siigo» lo pide la pantalla del
+    // pedido cada vez que abre uno sin facturar. Como Warning con stack trace llenaba el log de producción. Sin la excepción a
+    // propósito: el código basta para buscarlo, y la respuesta lleva el traceId.
+    private static readonly Action<ILogger, string, Exception?> LogNotFound =
+        LoggerMessage.Define<string>(
+            LogLevel.Debug,
+            new EventId(4004, nameof(LogNotFound)),
+            "API request returned not found with code {ErrorCode}");
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
@@ -51,6 +60,10 @@ internal sealed class ApiExceptionHandler(
             && status != StatusCodes.Status502BadGateway)
         {
             LogUnhandledException(logger, exception);
+        }
+        else if (exception is ResourceNotFoundException)
+        {
+            LogNotFound(logger, code, null);
         }
         else
         {
