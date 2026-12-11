@@ -131,6 +131,24 @@ public sealed class BuyerPasswordRecoveryApiTests
     }
 
     [Fact]
+    public async Task ResettingAnUnverifiedAccountRecordsItsPendingConsent()
+    {
+        await using var api = await OpenAsync();
+        (await api.PostAsync(
+            "/register",
+            new { email = Email, password = OldPassword, acceptsDataPolicy = true, turnstileToken = "token-ok", profile = (object?)null },
+            visitorIp: "203.0.113.55")).EnsureSuccessStatusCode();
+        await ForgotAsync(api);
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(api, await LatestResetTokenAsync(api))).StatusCode);
+
+        Assert.Equal(1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+        Assert.Equal("203.0.113.55", await api.ScalarAsync<string>("SELECT visitor_ip FROM buyers.consents"));
+        Assert.Equal("acme.lulocrm.com", await api.ScalarAsync<string>("SELECT store_host FROM buyers.consents"));
+    }
+
+    [Fact]
     public async Task ResetVerifiesAnUnverifiedAccount()
     {
         await using var api = await OpenAsync();

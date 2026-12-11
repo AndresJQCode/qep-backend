@@ -80,12 +80,13 @@ public sealed record ResetBuyerPasswordCommand(string Host, ResetBuyerPasswordBo
 /// Restablece la contraseña con un token Reset. El cuerpo se valida antes de consumir, así una contraseña inválida no quema el
 /// token. Consumir es atómico (<c>TryConsumeAsync</c>); un token inexistente, vencido, usado o de otro propósito es el mismo
 /// <c>token_invalid</c>. Cambia el hash, marca el email verificado (restablecer prueba el control del correo) y revoca todas las
-/// sesiones, en una sola transacción. No abre sesión.
+/// sesiones, en una sola transacción. Si la cuenta estaba sin verificar, libera el consentimiento pendiente de su registro. No abre sesión.
 /// </summary>
 public sealed class ResetBuyerPasswordHandler(
     IBuyerStorefronts storefronts,
     IBuyerEmailTokenRepository tokens,
     IBuyerAccountRepository accounts,
+    IBuyerConsentRepository consents,
     IBuyerPasswordHasher hasher,
     BuyerSessions sessions,
     IBuyersUnitOfWork unitOfWork,
@@ -114,6 +115,12 @@ public sealed class ResetBuyerPasswordHandler(
                 ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The password reset link is not valid.");
             account.ChangePasswordHash(hash, now);
             account.MarkEmailVerified(now);
+            // Restablecer una cuenta sin verificar la verifica: libera el consentimiento pendiente de su registro, como verificar.
+            if (account.ReleasePendingConsent(Guid.CreateVersion7()) is { } consent)
+            {
+                consents.Add(consent);
+            }
+
             // RevokeAllAsync guarda: el hash nuevo, la verificación y las revocaciones salen en la misma transacción.
             await sessions.RevokeAllAsync(account.Id, BuyerSession.RevokedReasons.PasswordReset, cancellationToken);
             return true;
