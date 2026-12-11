@@ -42,12 +42,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `wms.incidents` (`tenant_id`, `variant_id` y `status IN ('Open', 'InReview')`: una novedad abierta puede escribir al ledger al
   resolverse, DA-51), `wms.outbound_order_lines` (unida a `wms.outbound_orders` por el tenant: `outbound_orders.status <> 'Cancelled'`
   y `line_status <> 'Cancelled'`; una variante con una línea de pedido de salida viva no se borra, T5 DA-37), y
-  corre en la conexión del `PUT` de producto para quedar dentro de su transacción. Renombrar
-  `variant_id` o una de esas tablas compila, y el `GET` y el `PUT` de producto responden 500 (`42703`). Sólo
+  corre en la conexión del `PUT` de producto para quedar dentro de su transacción. Las tablas de `wms.*` de esa lista son un solo
+  SQL (`WmsUsageSql`) que también sirve a `IVariantWmsUsageChecker`, la consulta del `DELETE` de producto (409
+  `catalog.product.in_use`; spec 2026-12-11). Renombrar
+  `variant_id` o una de esas tablas compila, y el `GET`, el `PUT` y el `DELETE` de producto responden 500 (`42703`). Sólo
   `ProductVariantDeletionApiTests` usa un doble del puerto; el resto de las pruebas de Catalog que leen o guardan un
   producto corre el checker real contra el esquema migrado y se cae con ese 500, que no se parece a la causa. Se cambia
   junto con el checker y sus pruebas: `CatalogVariantUsageCheckerTests` (que arma réplicas mínimas de las tablas, a
-  mano: no siguen solas a la migración), `StockProbeTests.TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema` (y sus
+  mano: no siguen solas a la migración), `StockProbeTests.TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema` (y su gemela del `DELETE`,
+  `TheRealWmsCheckerSeesWmsUseButNotQuotationLinesAgainstTheMigratedSchema`, y sus
   hermanas `…AnOpenAdjustmentLineAndALot…`, `…AnOpenTaskLine…`, `…AnOpenCountLine…`, `…AnOpenIncident…` y `…ALiveOutboundLine…`, más
   `CatalogRefusesToDeleteAVariantInANeedsRecoveryTask`) y las
   dos `TheCatalogUsageQueryFindsTheBackfilledVariant` (`VariantLinesMigrationTests`, `SaleLinesVariantMigrationTests`),

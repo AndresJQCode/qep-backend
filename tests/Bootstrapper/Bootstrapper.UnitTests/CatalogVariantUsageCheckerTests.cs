@@ -212,6 +212,90 @@ public sealed class CatalogVariantUsageCheckerTests
         Assert.Equal(new HashSet<Guid> { live }, used.ToHashSet());
     }
 
+    // El borrado de un producto (spec 2026-12-11) sólo se frena por WMS: cotizaciones, pedidos y ventas se congelan (D-5 del spec 2026-11-08).
+    [Fact]
+    public async Task WmsCheckIgnoresQuotationOrderAndSaleLines()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateLineTablesAsync(database);
+
+        var quoted = Guid.CreateVersion7();
+        var ordered = Guid.CreateVersion7();
+        var sold = Guid.CreateVersion7();
+        var moved = Guid.CreateVersion7();
+
+        await AddQuotationLineAsync(database, TenantId, quoted);
+        await AddOrderLineAsync(database, TenantId, ordered);
+        await AddSaleLineAsync(database, TenantId, sold);
+        await ExecuteAsync(database, $"INSERT INTO wms.stock_movements (tenant_id, variant_id) VALUES ('{TenantId}', '{moved}');");
+
+        await using var catalog = CatalogFor(database);
+        var used = await new CatalogVariantUsageChecker(catalog).FindUsedByWmsAsync(
+            TenantId, [quoted, ordered, sold, moved], TestContext.Current.CancellationToken);
+
+        Assert.Equal(new HashSet<Guid> { moved }, used.ToHashSet());
+    }
+
+    // Una variante por tabla de WMS, cada una con una sola fila que la ate; los controles de abajo no cuentan.
+    [Fact]
+    public async Task WmsCheckFindsEveryWmsTable()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateLineTablesAsync(database);
+
+        var movement = Guid.CreateVersion7();
+        var balance = Guid.CreateVersion7();
+        var lot = Guid.CreateVersion7();
+        var proposed = Guid.CreateVersion7();
+        var approved = Guid.CreateVersion7();
+        var taskLine = Guid.CreateVersion7();
+        var incident = Guid.CreateVersion7();
+        var outboundLine = Guid.CreateVersion7();
+        var rejected = Guid.CreateVersion7();
+        var cancelledTask = Guid.CreateVersion7();
+        var resolved = Guid.CreateVersion7();
+        var cancelledOutbound = Guid.CreateVersion7();
+        var otherTenant = Guid.CreateVersion7();
+
+        await ExecuteAsync(database, $"""
+            INSERT INTO wms.stock_movements (tenant_id, variant_id) VALUES ('{TenantId}', '{movement}'), ('{OtherTenantId}', '{otherTenant}');
+            INSERT INTO wms.stock_balances (tenant_id, variant_id) VALUES ('{TenantId}', '{balance}');
+            INSERT INTO wms.lots (tenant_id, variant_id) VALUES ('{TenantId}', '{lot}');
+            """);
+        await AddAdjustmentLineAsync(database, TenantId, "Proposed", proposed);
+        await AddAdjustmentLineAsync(database, TenantId, "Approved", approved);
+        await AddAdjustmentLineAsync(database, TenantId, "Rejected", rejected);
+        await AddTaskLineAsync(database, TenantId, "NeedsRecovery", "Open", taskLine);
+        await AddTaskLineAsync(database, TenantId, "Cancelled", "Open", cancelledTask);
+        await AddIncidentAsync(database, TenantId, "InReview", incident);
+        await AddIncidentAsync(database, TenantId, "Resolved", resolved);
+        await AddOutboundLineAsync(database, TenantId, "Pending", "Pending", outboundLine);
+        await AddOutboundLineAsync(database, TenantId, "Cancelled", "Cancelled", cancelledOutbound);
+
+        await using var catalog = CatalogFor(database);
+        var used = await new CatalogVariantUsageChecker(catalog).FindUsedByWmsAsync(
+            TenantId,
+            [movement, balance, lot, proposed, approved, taskLine, incident, outboundLine,
+             rejected, cancelledTask, resolved, cancelledOutbound, otherTenant],
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            new HashSet<Guid> { movement, balance, lot, proposed, approved, taskLine, incident, outboundLine },
+            used.ToHashSet());
+    }
+
+    [Fact]
+    public async Task WmsCheckWithNoVariantsGivesNothingWithoutQuerying()
+    {
+        await using var database = await StartDatabaseAsync();
+
+        await using var catalog = CatalogFor(database);
+        var used = await new CatalogVariantUsageChecker(catalog).FindUsedByWmsAsync(
+            TenantId, [], TestContext.Current.CancellationToken);
+
+        Assert.Empty(used);
+    }
+
     // Sin ids no consulta: ni siquiera hacen falta las tablas.
     [Fact]
     public async Task NoVariantsGiveNothingWithoutQuerying()
