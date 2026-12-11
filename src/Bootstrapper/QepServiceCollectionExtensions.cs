@@ -3616,8 +3616,8 @@ public static class QepServiceCollectionExtensions
             environment);
         services.AddSingleton(deployment);
         services.AddQepObservability(configuration, environment, deployment.BuildNumber);
-        AddAuthentication(services, configuration, environment);
-        AddAuthorization(services);
+        var defaultAuthenticationScheme = AddAuthentication(services, configuration, environment);
+        AddAuthorization(services, defaultAuthenticationScheme);
         // Último a propósito (spec 2026-11-13, D-7): agrega el interceptor de timbres a cada DbContext ya registrado.
         Valkey.QueueDoorbellRegistration.AddQueueDoorbellInterceptor(services);
         return services;
@@ -5649,7 +5649,8 @@ public static class QepServiceCollectionExtensions
         });
     }
 
-    private static void AddAuthentication(
+    // Devuelve el nombre del esquema por defecto que registró, para que la política de respaldo de AddAuthorization lo reutilice.
+    private static string AddAuthentication(
         IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment environment)
@@ -5692,7 +5693,7 @@ public static class QepServiceCollectionExtensions
                     DevelopmentAuthenticationHandler.AuthenticationSchemeName,
                     _ => { })
                 .AddApiKeyScheme();
-            return;
+            return DevelopmentAuthenticationHandler.AuthenticationSchemeName;
         }
 
         // Validación como resource server del JWT del proveedor externo (ADR 0014/0015,
@@ -5756,6 +5757,7 @@ public static class QepServiceCollectionExtensions
                 }
             })
             .AddApiKeyScheme();
+        return SessionCookieAuthenticationHandler.AuthenticationSchemeName;
     }
 
     // El esquema de la API externa (spec 2026-10-30 §4.3) se registra en las dos ramas de AddAuthentication, con stub y sin él: si
@@ -5771,15 +5773,20 @@ public static class QepServiceCollectionExtensions
     private static string? Coalesce(params string?[] values) =>
         values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
-    private static void AddAuthorization(IServiceCollection services)
+    private static void AddAuthorization(IServiceCollection services, string defaultAuthenticationScheme)
     {
         services.AddAuthorizationBuilder()
             // Un endpoint sin metadatos de autorización exige al menos un usuario autenticado en vez de quedar abierto (los
             // anónimos llevan AllowAnonymous a propósito; EndpointAuthorizationTests los enumera). No reemplaza el permiso por
             // ruta ni la revalidación del handler: sólo cierra el olvido. También aplica a un request que no casa con ningún
             // endpoint, así que una ruta inexistente o un método no permitido responden 401 al anónimo, no 404 ni 405: es
-            // consecuencia buscada, y no revela qué rutas existen.
-            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
+            // consecuencia buscada, y no revela qué rutas existen. Acepta los dos esquemas que autentican algo (el por defecto de
+            // esta rama, cookie de sesión o stub, y la clave de API): el cliente externo con clave válida que pide una ruta
+            // /api/v1/external inexistente o con método no permitido recibe 404/405 y no 401. La clave sigue sin ser el esquema por
+            // defecto, así que no entra a las rutas internas, que piden el suyo.
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder(defaultAuthenticationScheme, ApiKeyDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .Build())
             .AddPolicy(
                 TenancyPermissions.SettingsRead,
                 policy => AddPermissionRequirement(

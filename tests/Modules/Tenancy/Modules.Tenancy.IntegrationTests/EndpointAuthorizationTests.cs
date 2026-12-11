@@ -47,7 +47,7 @@ public sealed class EndpointAuthorizationTests(SharedTenancyHost host) : IClassF
 
         // src/Modules/Integrations/Modules.Integrations.Api/IntegrationsEndpoints.cs: la instalación de Shopify llega desde Shopify.
         ["POST /api/v1/integrations/shopify/install/start"] = "Shopify app install, started from Shopify without a session",
-        ["POST /api/v1/integrations/shopify/install/complete"] = "Shopify app install callback, without a session",
+        ["POST /api/v1/integrations/shopify/install/complete"] = "Shopify app install callback: the SPA calls it after the Shopify redirect, before there is a session",
 
         // Webhooks: los firma el proveedor, no tienen sesión; cada handler valida la firma.
         ["GET /api/webhooks/whatsapp"] = "Meta webhook verification challenge",
