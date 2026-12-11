@@ -11,7 +11,8 @@ namespace Modules.Messaging.Infrastructure.Realtime;
 /// llega a todos los <see cref="IMessagingEventSink"/> registrados (el del hub en producción; uno de prueba en la suite).
 /// Postgres también le entrega al pod que publicó, así que el que procesa el webhook y el que tiene al asesor
 /// conectado pueden ser el mismo o distintos sin que nadie lo coordine. Si la conexión se cae, reabre con backoff y
-/// lo registra sin el payload; mientras tanto el polling relajado del frontend cubre el hueco. Nunca tumba el host
+/// lo registra sin el payload; mientras tanto el polling relajado del frontend cubre el hueco. El backoff (1, 2, 5, 10, 30 s) sólo
+/// escala con los fallos que no llegan a <c>LISTEN</c>: al entrar en <c>LISTEN</c> vuelve al primer escalón (spec 2026-12-11). Nunca tumba el host
 /// (mismo criterio que <c>ExportLoadSeedWorker</c>).
 /// </summary>
 internal sealed partial class MessagingEventsListener(
@@ -47,8 +48,9 @@ internal sealed partial class MessagingEventsListener(
             try
             {
                 await Task.Yield();
-                await ListenAsync(connectionString, keyName, stoppingToken);
-                attempt = 0;
+                // ListenAsync only returns on cancellation, so the backoff resets as soon as LISTEN succeeds (spec 2026-12-11): a
+                // connection that dropped after hours listening starts again from the shortest delay, not from where the last outage left it.
+                await ListenAsync(connectionString, keyName, () => attempt = 0, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -71,7 +73,7 @@ internal sealed partial class MessagingEventsListener(
         }
     }
 
-    private async Task ListenAsync(string connectionString, string keyName, CancellationToken stoppingToken)
+    private async Task ListenAsync(string connectionString, string keyName, Action onListening, CancellationToken stoppingToken)
     {
         // Conexión propia y sin pool: una conexión en LISTEN no puede volver al pool, y Npgsql exige que nadie más
         // la use mientras WaitAsync espera.
@@ -85,6 +87,7 @@ internal sealed partial class MessagingEventsListener(
             await listen.ExecuteNonQueryAsync(stoppingToken);
         }
 
+        onListening();
         LogListening(logger, MessagingEventJson.Channel, keyName);
         while (!stoppingToken.IsCancellationRequested)
         {
