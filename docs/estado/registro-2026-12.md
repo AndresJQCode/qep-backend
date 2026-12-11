@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **los cuatro limitadores del formulario público de Soporte cuentan en Valkey entre pods (antes, por pod: N réplicas admitían N veces la cuota).**
+  Rama `fix/support-public-limiters-shared`, tarjeta Trello `r3tzJuI4`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **`GET /hr/files/{fileId}` clasifica el PDF por tipo y exige su permiso (certificado médico: `hr.employee.read` + `hr.medical.read`, 403 sin ellos); un archivo que ningún registro nombra responde 404 `hr.file.not_found` en vez de firmarse.**
   Rama `fix/hr-file-permission-by-type`, tarjeta Trello `fjSOQIbR`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **el 500 inesperado responde un `detail` fijo en vez de `exception.Message` (filtraba texto de Npgsql, S3/R2 y qcode-pdf al cliente).**
