@@ -7337,7 +7337,8 @@ una conversación bloqueada rechaza cualquier categoría.
 
 **Errores.** Todo es `ProblemDetails` con `code`, y los `code` son contrato público: cambiarlos rompe integraciones. `title` y `detail` son
 texto para personas y pueden cambiar: decide por `code`. En un `422 validation.failed`, `detail` es un texto fijo y lo que hay que corregir
-viene por campo en `errors`.
+viene por campo en `errors`. En un `500 server.unexpected`, `detail` también es un texto fijo (nunca el mensaje de la falla): el error se
+busca por `traceId`.
 
 | Status | `code`                                   | Cuándo                                                                                     |
 | ------ | ---------------------------------------- | ------------------------------------------------------------------------------------------ |

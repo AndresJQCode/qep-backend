@@ -135,10 +135,12 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `Vari
   (`X-Api-Key`; `400 {error, details}` si no compila). La fuente que sirve es `Liberation Sans`; pedir una inexistente **no falla**,
   Typst avisa por `warning` y cae a la serif por defecto, y el documento sale feo sin que nada se ponga rojo. La versión de Typst
   la fija el `ARG TYPST_VERSION` del `Dockerfile` de `qcode-pdf`, y una plantilla puede compilar en tu `typst` local y no en el
-  servicio: un WebP rompía `POST /quotations/{id}/pdf` con 422 `quotation.pdf.render_failed` (el 400 del renderer envuelto) con
-  Typst 0.13.1 y compila desde 0.15.1 (desplegado 2026-09-20). No hay endpoint de versión (`/health` sólo da `{"status":"ok"}`): se
-  le pregunta al compilador haciéndolo fallar, con `#panic("V=" + repr(sys.version))` como `source` (la versión vuelve en
-  `details`). Para probar un formato o una plantilla sin desplegar, el MCP del servicio (`validate_typst`) o `QuotationTemplateTests`
+  servicio: un WebP rompía `POST /quotations/{id}/pdf` con 422 `quotation.pdf.render_failed` con
+  Typst 0.13.1 y compila desde 0.15.1 (desplegado 2026-09-20). Desde el 2026-12-11 ese 422 lleva **sólo el status** (`qcode-pdf responded 400.`):
+  el cuerpo `{error, details}` ya no viaja al cliente ni se loguea, porque el error del compilador puede repetir el nombre, el NIT o la
+  dirección del cliente; red caída y timeout también son ese 422, no un 500. No hay endpoint de versión (`/health` sólo da
+  `{"status":"ok"}`): se le pregunta al compilador haciéndolo fallar, con `#panic("V=" + repr(sys.version))` como `source` (la versión
+  vuelve en `details`, que ya no llega por la API: se ve con el MCP o con `QuotationTemplateTests`). Para probar un formato o una plantilla sin desplegar, el MCP del servicio (`validate_typst`) o `QuotationTemplateTests`
   con `TYPST_BIN` apuntando a un `typst` real. Renderiza a PNG y **míralo**: que compile no es que esté bien (una versión salió
   sin tildes y con la fecha en ISO, y compilaba perfecto). Quien consume el servicio hoy son `qep` y `envios-venezuela`; el
   segundo no tiene ninguna prueba que compile sus plantillas.
