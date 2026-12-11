@@ -8,14 +8,15 @@ namespace Modules.Buyers.Application;
 public sealed record LoginBuyerBody(string Email, string Password);
 
 /// <summary>
-/// Sólo "no vacío", a propósito: una regla de largo o de formato le diría a un atacante cómo luce una credencial válida. El email mal
-/// formado se trata como cuenta inexistente en el manejador.
+/// Sólo "no vacío" y el tope de largo del correo, a propósito: una regla de formato le diría a un atacante cómo luce una credencial
+/// válida. El tope (<see cref="BuyerEmail.MaxLength"/>, el de cualquier correo real) no revela nada y evita que un texto enorme sea la
+/// clave del contador de intentos. El email mal formado se trata como cuenta inexistente en el manejador.
 /// </summary>
 public sealed class LoginBuyerBodyValidator : AbstractValidator<LoginBuyerBody>
 {
     public LoginBuyerBodyValidator()
     {
-        RuleFor(body => body.Email).NotEmpty();
+        RuleFor(body => body.Email).NotEmpty().MaximumLength(BuyerEmail.MaxLength);
         // No NotEmpty(): también rechaza el espacio en blanco, y el registro acepta una contraseña así.
         RuleFor(body => body.Password).Must(password => !string.IsNullOrEmpty(password))
             .WithErrorCode("NotEmptyValidator")

@@ -150,6 +150,22 @@ public sealed class LoginBuyerHandlerTests
         Assert.Equal("ana@correo.com", Assert.Single(throttle.Cleared));
     }
 
+    // El correo es la clave del contador (en memoria en el respaldo): sin tope de largo, un atacante la llenaría de basura.
+    [Fact]
+    public async Task AnEmailLongerThanTheMaximumIs422AndNeverTouchesTheCounter()
+    {
+        var world = new BuyersWorld();
+        var throttle = new FakeLoginThrottle();
+        var tooLong = new string('a', Modules.Buyers.Domain.BuyerEmail.MaxLength) + "@correo.com";
+
+        var exception = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Handler(world, new ForbiddenHasher(), new RecordingOrderLinker(), throttle)
+                .HandleAsync(Login(tooLong, "una-contrasena-larga"), TestContext.Current.CancellationToken));
+
+        Assert.Contains(exception.Errors, error => error.PropertyName == nameof(LoginBuyerBody.Email));
+        Assert.Empty(throttle.Reserved);
+    }
+
     [Fact]
     public async Task FailedLoginDoesNotLink()
     {
