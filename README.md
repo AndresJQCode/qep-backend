@@ -3197,6 +3197,8 @@ UseForwardedHeaders → UseExceptionHandler → CORS (con orígenes) → Request
   → UseRateLimiter → CSRF (sin el stub) → UseAuthentication → UseAuthorization → endpoints
 ```
 
+El middleware guarda cada fallo en `platform.request_failures`. `RequestFailurePurgeWorker` borra a diario, en lotes y de todos los tenants, los de hace más de 15 días; la purga manual por tenant (`DELETE /request-log`) conserva 7 y sigue vigente.
+
 `UseForwardedHeaders` va primero para que todo lo que lee `RemoteIpAddress` —la
 partición del rate limiter, la IP de la sesión y la de la auditoría del
 registro— vea la IP del cliente y no la del nodo del ingress. Ver
@@ -5705,7 +5707,7 @@ procesar; un descarte determinista (cabeceras faltantes, JSON ilegible, `shop_do
 cabecera) también responde 200, con un aviso en el log sin el cuerpo, y un fallo al encolar responde 500 para que Shopify
 reintente. `ShopifyWebhookDeliveryWorker` procesa cada `DeliveryPollSeconds` y lleva el pedido al espejo
 `shopify.orders` (un snapshot más viejo que el guardado no pisa nada) y, si la conexión está operativa y el módulo
-prendido, al importador:
+prendido, al importador (`ShopifyWebhookDeliveryPurgeWorker` borra cada día, en lotes, las entregas ya procesadas hace más de 15 días; una pendiente nunca se borra):
 
 - Las precondiciones van en orden y la primera que falla deja la fila `Waiting` con su `wait_reason`
   (`store_not_configured`, `advisor_inactive`, `billing_account_missing`, `currency_mismatch`, `customer_inactive`,
