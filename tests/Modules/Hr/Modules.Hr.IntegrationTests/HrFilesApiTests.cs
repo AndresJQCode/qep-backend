@@ -109,15 +109,15 @@ public sealed class HrFilesApiTests : IClassFixture<HrFilesApiTests.World>
     }
 
     [Fact]
-    public async Task TheDownloadAnswersTheSignedUrl()
+    public async Task AnAvailableFileNamedByNoRecordIs404FileNotFound()
     {
         var fileId = _world.Store.Seed(HrDocumentState.Available);
         using var client = Client(HrPermissions.ContractRead);
 
         var response = await client.GetAsync(FilesUrl(fileId.ToString()), Ct);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal($"https://files.test/{fileId}", (await JsonOfAsync(response)).GetProperty("url").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        Assert.Equal("hr.file.not_found", (await JsonOfAsync(response)).GetProperty("code").GetString());
     }
 
     [Fact]
