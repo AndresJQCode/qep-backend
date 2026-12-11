@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using System.Reflection;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -16,9 +17,12 @@ namespace Modules.Quotations.Infrastructure.Pdf;
 ///
 /// Mismo criterio de implementación que <c>ZenviaWhatsAppSender</c>: un <c>HttpClient</c>
 /// sencillo, sin <c>IHttpClientFactory</c>, que este módulo no usa en ningún otro lado.
+///
+/// Un fallo (respuesta no 2xx, red caída, tiempo agotado) es <c>quotation.pdf.render_failed</c> (422). Ni el log ni la excepción llevan el
+/// cuerpo de la respuesta: el error del compilador de Typst puede repetir el nombre, el NIT o la dirección del cliente. Sólo el status.
 /// </summary>
-internal sealed class QCodePdfRenderer(
-    HttpClient httpClient, IOptions<QuotationsOptions> options)
+internal sealed partial class QCodePdfRenderer(
+    HttpClient httpClient, IOptions<QuotationsOptions> options, ILogger<QCodePdfRenderer> logger)
     : IQuotationPdfRenderer
 {
     // camelCase a propósito: es el contrato con la plantilla, que lee `data.quotationNumber`.
@@ -28,6 +32,12 @@ internal sealed class QCodePdfRenderer(
     private static readonly string Template = ReadTemplate();
 
     private readonly PdfOptions settings = options.Value.Pdf;
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf rejected the quotation document with status {StatusCode}.")]
+    private static partial void LogRejected(ILogger logger, int statusCode);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf could not be reached to render the quotation.")]
+    private static partial void LogUnreachable(ILogger logger, Exception exception);
 
     public async Task<byte[]> RenderAsync(
         QuotationPdfDocument document, CancellationToken cancellationToken)
@@ -58,19 +68,36 @@ internal sealed class QCodePdfRenderer(
         };
         request.Headers.TryAddWithoutValidation("X-Api-Key", settings.ApiKey);
 
-        using var response = await httpClient.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
+        // Red caída o tiempo agotado: sin esto escapan HttpRequestException/TaskCanceledException y la API responde 500. Una
+        // cancelación del llamador (token cancelado) no se traga: sigue siendo cancelación.
+        HttpResponseMessage response;
+        try
         {
-            // El 400 trae `{ error, details }` con el mensaje del compilador de Typst. Sin
-            // esto el caso de uso seguiría con un cuerpo que no es un PDF y el cliente
-            // recibiría un adjunto roto, que es un fallo mucho más caro de diagnosticar.
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
+            response = await httpClient.SendAsync(request, cancellationToken);
+        }
+        catch (Exception exception) when (exception is HttpRequestException
+            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
+        {
+            LogUnreachable(logger, exception);
             throw new QuotationsDomainException(
-                "quotation.pdf.render_failed",
-                $"qcode-pdf responded {(int)response.StatusCode}: {body}");
+                "quotation.pdf.render_failed", "qcode-pdf could not be reached to render the quotation.");
         }
 
-        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        using (response)
+        {
+            if (!response.IsSuccessStatusCode)
+            {
+                // El 400 trae `{ error, details }` con el mensaje del compilador de Typst. Sin esto el caso de uso seguiría con un
+                // cuerpo que no es un PDF y el cliente recibiría un adjunto roto, que es un fallo mucho más caro de diagnosticar.
+                // El cuerpo no se lee: puede repetir datos del cliente (nombre, NIT, dirección) y no debe ir a la respuesta ni al
+                // log. La plantilla se diagnostica con QuotationTemplateTests (TYPST_BIN) o con `validate_typst`.
+                var status = (int)response.StatusCode;
+                LogRejected(logger, status);
+                throw new QuotationsDomainException("quotation.pdf.render_failed", $"qcode-pdf responded {status}.");
+            }
+
+            return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        }
     }
 
     // Una sola plantilla para los dos documentos (owner): el archivo dice cuál es, igual que el membrete.

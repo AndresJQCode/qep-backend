@@ -1,5 +1,6 @@
 using System.Net;
 using System.Text.Json;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -97,7 +98,46 @@ public sealed class QCodePdfRendererTests
             renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
 
         Assert.Equal("quotation.pdf.render_failed", error.Code);
-        Assert.Contains("unknown variable", error.Message);
+        Assert.DoesNotContain("unknown variable", error.Message);
+        Assert.Contains("400", error.Message);
+    }
+
+    // Red caída: el mensaje de transporte trae el host interno de qcode-pdf y no viaja al cliente; sigue siendo el 422 de
+    // render_failed y no un 500.
+    [Fact]
+    public async Task RenderTurnsANetworkFailureIntoARenderFailedDomainError()
+    {
+        var (renderer, _) = NewRenderer(failure: new HttpRequestException(
+            "No connection could be made because the target machine actively refused it. (pdf.internal.svc:8080)"));
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.pdf.render_failed", error.Code);
+        Assert.DoesNotContain("pdf.internal.svc", error.Message);
+    }
+
+    // HttpClient reporta su Timeout como TaskCanceledException aunque el token del llamador siga vivo.
+    [Fact]
+    public async Task RenderTurnsATimeoutIntoARenderFailedDomainError()
+    {
+        var (renderer, _) = NewRenderer(failure: new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.pdf.render_failed", error.Code);
+    }
+
+    // Una cancelación del llamador no se traga: sigue siendo cancelación.
+    [Fact]
+    public async Task RenderLetsACallerCancellationThrough()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        var (renderer, _) = NewRenderer(failure: new TaskCanceledException("canceled by the caller"));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renderer.RenderAsync(Document, cts.Token));
     }
 
     // El NIT de la parte viaja como campo propio del documento: la plantilla lo imprime con su
@@ -202,7 +242,8 @@ public sealed class QCodePdfRendererTests
     private static (IQuotationPdfRenderer Renderer, RequestCapture Capture) NewRenderer(
         byte[]? pdf = null,
         HttpStatusCode status = HttpStatusCode.OK,
-        string? responseBody = null)
+        string? responseBody = null,
+        Exception? failure = null)
     {
         var capture = new RequestCapture();
         var options = Options.Create(new QuotationsOptions
@@ -216,8 +257,9 @@ public sealed class QCodePdfRendererTests
 
         return (
             new QCodePdfRenderer(
-                new HttpClient(new CapturingHandler(capture, status, pdf ?? [0x25], responseBody)),
-                options),
+                new HttpClient(new CapturingHandler(capture, status, pdf ?? [0x25], responseBody, failure)),
+                options,
+                NullLogger<QCodePdfRenderer>.Instance),
             capture);
     }
 
@@ -231,12 +273,17 @@ public sealed class QCodePdfRendererTests
     }
 
     private sealed class CapturingHandler(
-        RequestCapture capture, HttpStatusCode status, byte[] pdf, string? responseBody)
+        RequestCapture capture, HttpStatusCode status, byte[] pdf, string? responseBody, Exception? failure)
         : HttpMessageHandler
     {
         protected override async Task<HttpResponseMessage> SendAsync(
             HttpRequestMessage request, CancellationToken cancellationToken)
         {
+            if (failure is not null)
+            {
+                throw failure;
+            }
+
             capture.Json = request.Content is null
                 ? "{}"
                 : await request.Content.ReadAsStringAsync(cancellationToken);
