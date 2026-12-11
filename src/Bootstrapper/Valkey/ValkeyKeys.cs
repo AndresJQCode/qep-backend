@@ -29,6 +29,12 @@ internal static class ValkeyKeys
     public static RedisKey RateLimit(string policy, string partition, long windowStartUnixSeconds) =>
         $"{Prefix}rl:{policy}:{partition}:{windowStartUnixSeconds}".ToLowerInvariant();
 
+    /// <summary>
+    /// Las contraseñas malas de un correo en el login del comprador (bloqueo por cuenta). Lleva el hash corto del correo
+    /// (<see cref="ShortHash"/>), nunca el correo en claro: la clave se ve en logs y en <c>MONITOR</c>.
+    /// </summary>
+    public static RedisKey BuyerLoginFailures(string emailHash) => $"{Prefix}buyer:loginfail:{emailHash}";
+
     /// <summary>El contador de versión de la caché de valores legales (spec 2026-11-22, «Caché»): quien escribe lo sube después del commit.</summary>
     public static RedisKey LegalParametersVersion => $"{Prefix}legalparams:ver";
 

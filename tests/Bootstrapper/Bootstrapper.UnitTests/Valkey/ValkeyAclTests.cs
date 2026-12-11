@@ -45,6 +45,29 @@ public sealed class ValkeyAclTests(ValkeyAclServer server) : IClassFixture<Valke
         await mux.GetSubscriber().PublishAsync(RedisChannel.Literal("qep:wake:probe"), "");
     }
 
+    // El contador de fallos del login del comprador: INCR + EXPIRE NX en un MULTI, GET + PTTL para leer el bloqueo y DEL para
+    // borrarlo, todo sobre qep:buyer:loginfail:*, sin Lua.
+    [Fact]
+    public async Task TheBuyerLoginThrottlePrimitivesPassTheProductionAcl()
+    {
+        await using var mux = await ConnectionMultiplexer.ConnectAsync(
+            ValkeyConnection.BuildOptions(ValkeyTestServer.ConnectionString(server.Container, asQep: true)));
+        var db = mux.GetDatabase();
+        var key = ValkeyKeys.BuyerLoginFailures("0123456789abcdef");
+
+        var transaction = db.CreateTransaction();
+        var counter = transaction.StringIncrementAsync(key);
+        _ = transaction.KeyExpireAsync(key, TimeSpan.FromMinutes(15), ExpireWhen.HasNoExpiry);
+        Assert.True(await transaction.ExecuteAsync());
+        Assert.Equal(1L, await counter);
+
+        Assert.Equal(1L, (long)await db.StringGetAsync(key));
+        var ttl = await db.KeyTimeToLiveAsync(key);
+        Assert.NotNull(ttl);
+        Assert.InRange(ttl.Value, TimeSpan.FromMinutes(14), TimeSpan.FromMinutes(15));
+        Assert.True(await db.KeyDeleteAsync(key));
+    }
+
     // Spec 2026-12-07 §2.3: the commands of the active presence key (qep:rt:active:...), ZCOUNT the only new one for the repo.
     [Fact]
     public async Task TheActivePresencePrimitivesPassTheProductionAcl()
