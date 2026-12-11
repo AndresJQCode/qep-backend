@@ -89,7 +89,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El webhook de Meta (`/api/webhooks/whatsapp`) no se prueba con el stub de auth.** En modo stub el
   middleware de CSRF ni se registra, así que la exención por ruta sólo se ve con
   `Authentication__UseDevelopmentStub=false`. Y su limitador `webhook` no es el `Public`: es concurrencia
-  global con cola, porque un 429 hace que Meta reintente hasta 7 días. El resto está en
+  con cola, una partición por proveedor (patrón de ruta, spec 2026-12-11), porque un 429 hace que Meta reintente hasta 7 días. El resto está en
   [README § Mensajería](../../README.md#mensajería-whatsapp-cloud).
 - **Todo camino que inserte o reclame destinatarios de campaña respeta el candado de `MarkFrozenAsync`** (spec 2026-10-24 §4.4). El
   desduplicado `duplicate_contact` corre una sola vez, al terminar de congelar la audiencia, con la campaña `FOR UPDATE`;
