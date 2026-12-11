@@ -79,23 +79,51 @@ public sealed class MemoryBuyerLoginThrottleTests
     }
 
     [Fact]
-    public async Task AFullTableNeverEvictsALiveWindowAndRejectsNewEmails()
+    public async Task AFullTableOfUnlockedEntriesAdmitsANewEmailAndEvictsTheOldestUnlockedOne()
     {
         var time = new ManualTimeProvider();
         var throttle = new MemoryBuyerLoginThrottle(time, maxEntries: 3);
-        await ReserveAsync(throttle, Email, 6);
-        await ReserveAsync(throttle, "b@correo.com");
-        await ReserveAsync(throttle, "c@correo.com");
-
-        // Un atacante con muchos correos nuevos no vacía el bloqueo: los nuevos quedan limitados y la cuenta bloqueada, bloqueada.
-        for (var index = 0; index < 20; index++)
+        foreach (var email in new[] { "a@correo.com", "b@correo.com", "c@correo.com" })
         {
-            Assert.Equal(
-                MemoryBuyerLoginThrottle.FullTableRetryAfter, await ReserveAsync(throttle, $"nuevo{index}@correo.com"));
+            await ReserveAsync(throttle, email, 2);
+            time.Advance(TimeSpan.FromSeconds(1));
         }
 
+        Assert.Null(await ReserveAsync(throttle, "nuevo@correo.com"));
+
         Assert.Equal(3, throttle.Count);
+        // "a" tenía la ventana más antigua: salió y empieza de cero (5 intentos más sin bloqueo); "c" sigue contando.
+        Assert.Null(await ReserveAsync(throttle, "a@correo.com", 5));
+        Assert.Equal(3, throttle.Count);
+    }
+
+    [Fact]
+    public async Task ALockedEntryStaysLockedAfterNewEmailsFillTheTable()
+    {
+        var time = new ManualTimeProvider();
+        var throttle = new MemoryBuyerLoginThrottle(time, maxEntries: 3);
+        await ReserveAsync(throttle, Email, 5);
+        time.Advance(TimeSpan.FromSeconds(1));
+
+        // Un atacante con muchos correos nuevos expulsa entradas sin bloquear, nunca la bloqueada.
+        for (var index = 0; index < 20; index++)
+        {
+            Assert.Null(await ReserveAsync(throttle, $"nuevo{index}@correo.com"));
+        }
+
         Assert.NotNull(await ReserveAsync(throttle, Email));
+        Assert.Equal(3, throttle.Count);
+    }
+
+    [Fact]
+    public async Task ATableFullOfLockedEntriesRejectsANewEmailWithAShortRetryAfter()
+    {
+        var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider(), maxEntries: 2);
+        await ReserveAsync(throttle, "a@correo.com", 5);
+        await ReserveAsync(throttle, "b@correo.com", 5);
+
+        Assert.Equal(MemoryBuyerLoginThrottle.FullTableRetryAfter, await ReserveAsync(throttle, "nuevo@correo.com"));
+        Assert.Equal(2, throttle.Count);
     }
 
     [Fact]

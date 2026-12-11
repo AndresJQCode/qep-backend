@@ -10,10 +10,13 @@ namespace Bootstrapper.Valkey.RateLimiting;
 /// superan el tope.
 /// </summary>
 /// <remarks>
-/// Acotado y **cerrado**: con la tabla llena sólo se barren las ventanas vencidas; nunca se expulsa una entrada dentro de su
-/// ventana (un atacante vaciaría un bloqueo con muchos correos). Si no cabe una clave nueva, se trata como limitada con un
-/// <see cref="FullTableRetryAfter"/> corto. Con más de una réplica cada pod cuenta aparte: el interruptor de RateLimiting es
-/// prerrequisito de <c>replicas &gt; 1</c> (<c>MultiReplicaInventory.SharedStateSwitches</c>).
+/// Este adaptador es el respaldo sin Valkey (área apagada, o Valkey caído): con más de una réplica rige el de Valkey, y cada pod
+/// cuenta aparte con éste; el interruptor de RateLimiting es prerrequisito de <c>replicas &gt; 1</c>
+/// (<c>MultiReplicaInventory.SharedStateSwitches</c>). Acotado: con la tabla llena primero barre las ventanas vencidas y, si sigue
+/// llena, expulsa la entrada <b>no bloqueada</b> (por debajo de <see cref="BuyerLoginLockout.MaxFailures"/>) de ventana más antigua;
+/// nunca expulsa una bloqueada (un atacante vaciaría un bloqueo con muchos correos). Llenarla de correos basura tampoco deja sin
+/// login a los correos nuevos: sólo si TODAS las entradas están bloqueadas la clave nueva falla cerrada, con un
+/// <see cref="FullTableRetryAfter"/> corto.
 /// </remarks>
 internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
 {
@@ -75,7 +78,7 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
             if (_entries.Count >= _maxEntries && !_entries.ContainsKey(emailKey))
             {
                 SweepExpired(now);
-                if (_entries.Count >= _maxEntries)
+                if (_entries.Count >= _maxEntries && !EvictOldestUnlocked())
                 {
                     return FullTableRetryAfter;
                 }
@@ -100,6 +103,18 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
         {
             _entries.Remove(expired);
         }
+    }
+
+    private bool EvictOldestUnlocked()
+    {
+        var candidates = _entries.Where(pair => pair.Value.Attempts < BuyerLoginLockout.MaxFailures).ToList();
+        if (candidates.Count == 0)
+        {
+            return false;
+        }
+
+        _entries.Remove(candidates.MinBy(pair => pair.Value.WindowEnd).Key);
+        return true;
     }
 
     private sealed record Entry(int Attempts, DateTimeOffset WindowEnd);
