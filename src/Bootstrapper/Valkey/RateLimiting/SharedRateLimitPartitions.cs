@@ -3,7 +3,7 @@ using System.Threading.RateLimiting;
 namespace Bootstrapper.Valkey.RateLimiting;
 
 /// <summary>
-/// La fábrica de particiones de las ventanas fijas (spec 2026-11-13, D-3): las siete políticas de <c>Program.cs</c> y el
+/// La fábrica de particiones de las ventanas fijas (spec 2026-11-13, D-3): las once políticas de <c>Program.cs</c> y el
 /// límite por clave de la API externa. Los números siguen donde estaban; acá sólo se decide dónde se cuentan. Con
 /// <c>Valkey:Areas:RateLimiting</c> apagado devuelve exactamente la partición de memoria de antes (V3 del plan); prendido,
 /// un <see cref="ValkeyFixedWindowRateLimiter"/> que cuenta en Valkey entre todos los pods y vuelve al de memoria si Valkey

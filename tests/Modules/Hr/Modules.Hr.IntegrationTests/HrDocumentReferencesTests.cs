@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Hr.Application;
 using Modules.Storage.Application;
 using Npgsql;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
@@ -82,6 +83,47 @@ public sealed class HrDocumentReferencesTests : IClassFixture<HrApiFixture>
         Assert.Equal(used.OrderBy(id => id), found.OrderBy(id => id));
         Assert.Empty(foreign);
         Assert.Empty(none);
+    }
+
+    [Fact]
+    public async Task EachOfTheFiveTablesHasItsKind()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var contractFile = _fixture.Documents.Seed();
+        var salaryFile = _fixture.Documents.Seed();
+        var assignmentFile = _fixture.Documents.Seed();
+        var renewalFile = _fixture.Documents.Seed();
+        var examFile = _fixture.Documents.Seed();
+
+        var detail = await HireAsync(tenant, HireBody(setup, documentFileId: contractFile));
+        var contract = detail.GetProperty("contract");
+        var salaryId = contract.GetProperty("salaries")[0].GetProperty("id").GetGuid();
+        var assignmentId = contract.GetProperty("assignments")[0].GetProperty("id").GetGuid();
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{ContractUrl(tenant, detail)}/salaries/{salaryId}/document", new { fileId = salaryFile }, Ct));
+        await OkAsync(await tenant.Hr.PutAsJsonAsync(
+            $"{ContractUrl(tenant, detail)}/assignments/{assignmentId}/document", new { fileId = assignmentFile }, Ct));
+        await OkAsync(await tenant.Hr.PostAsJsonAsync(
+            $"{ContractUrl(tenant, detail)}/renewals", new { newEndDate = "2027-12-14", documentFileId = renewalFile }, Ct));
+        var exams = await OkAsync(await tenant.Hr.PostAsJsonAsync(
+            $"{EmployeeUrl(tenant, detail)}/medical-exams",
+            new { type = "Periodic", examDate = "2026-11-10", provider = (string?)null, restrictions = (string?)null, recommendations = (string?)null, restrictionsUntil = (string?)null },
+            Ct));
+        var examId = exams.GetProperty("exams")[0].GetProperty("id").GetGuid();
+        await OkAsync(await tenant.Hr.PutAsJsonAsync($"{EmployeeUrl(tenant, detail)}/medical-exams/{examId}/document", new { fileId = examFile }, Ct));
+
+        using var scope = _fixture.Factory.Services.CreateScope();
+        var usage = scope.ServiceProvider.GetRequiredService<IHrDocumentUsage>();
+
+        foreach (var contractKindFile in new[] { contractFile, salaryFile, assignmentFile, renewalFile })
+        {
+            Assert.Equal([HrDocumentKind.Contract], await usage.FindKindsAsync(tenant.Id, contractKindFile, Ct));
+        }
+
+        Assert.Equal([HrDocumentKind.MedicalExam], await usage.FindKindsAsync(tenant.Id, examFile, Ct));
+        Assert.Empty(await usage.FindKindsAsync(tenant.Id, Guid.NewGuid(), Ct));
+        Assert.Empty(await usage.FindKindsAsync(Guid.NewGuid(), examFile, Ct));
+        Assert.Empty(await usage.FindKindsAsync(Guid.NewGuid(), contractFile, Ct));
     }
 
     [Fact]
