@@ -24,8 +24,11 @@ internal sealed partial class WmsPdfGateway(
     [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf could not be reached to render the labels.")]
     private static partial void LogUnreachable(ILogger logger, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf rejected the labels with status {StatusCode}: {Body}")]
-    private static partial void LogRejected(ILogger logger, int statusCode, string body);
+    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf did not answer before the timeout to render the labels.")]
+    private static partial void LogTimeout(ILogger logger, Exception exception);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf rejected the labels with status {StatusCode}.")]
+    private static partial void LogRejected(ILogger logger, int statusCode);
 
     public async Task<byte[]> RenderAsync(string source, object data, string fileName, CancellationToken ct)
     {
@@ -57,19 +60,19 @@ internal sealed partial class WmsPdfGateway(
         }
         catch (TaskCanceledException exception) when (!ct.IsCancellationRequested)
         {
-            LogUnreachable(logger, exception);
+            LogTimeout(logger, exception);
             throw new WmsDomainException(WmsErrorCodes.LabelRenderFailed, "qcode-pdf did not answer before the timeout.");
         }
 
         using var _ = response;
         if (!response.IsSuccessStatusCode)
         {
-            // El 400 trae `{ error, details }` con el mensaje del compilador de Typst: si `@preview/tiaoma` no resuelve en el
-            // servicio, el síntoma es éste y no una etiqueta en blanco. Ese cuerpo va al log (la etiqueta sólo lleva códigos de
-            // bodega y ubicación), nunca a la excepción: el cliente recibe sólo el status. La clave nunca viaja en el mensaje.
+            // El 400 trae `{ error, details }` con el mensaje del compilador de Typst, que puede repetir los datos de la etiqueta
+            // (`HandlingUnitLabelRenderer` manda cliente, proveedor y números de orden): el cuerpo no se lee ni va al log ni a la
+            // excepción, sólo el status (mismo criterio que `QCodePdfRenderer`). El diagnóstico de plantilla va por el MCP
+            // `validate_typst`. La clave nunca viaja en el mensaje.
             var status = (int)response.StatusCode;
-            var body = await response.Content.ReadAsStringAsync(ct);
-            LogRejected(logger, status, body);
+            LogRejected(logger, status);
             throw new WmsDomainException(WmsErrorCodes.LabelRenderFailed, $"qcode-pdf responded {status}.");
         }
 

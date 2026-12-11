@@ -7415,7 +7415,7 @@ su bodega, no contra `identifiers`. El spec §25 queda por corregir.
 **Etiquetas (RF-004).** `POST …/locations/labels` con `{ locationIds }` (1 a 500; uno ajeno a la bodega es 422 `wms.location.not_found`)
 devuelve un PDF con una etiqueta de 60×30 mm por ubicación, en Code 128 (paquete `@preview/tiaoma` de Typst). Sale por `qcode-pdf` con la
 **misma clave de cotizaciones** (`Quotations:Pdf`), desde `WmsPdfGateway` en Bootstrapper: el módulo no ve esa clave. Si el servicio no
-resuelve el paquete o cae, la respuesta es 422 `wms.label.render_failed` con el mensaje del compilador. La prueba contra el servicio real
+resuelve el paquete o cae, la respuesta es 422 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
 es manual (se necesita la clave del developer, nunca en un log); las automáticas sustituyen el renderer.
 
 **Migraciones:** `Tenancy` `AddWmsModuleKey` (el CHECK de `tenant_modules` admite `wms`) y `Wms` `InitialWms` (esquema `wms`).

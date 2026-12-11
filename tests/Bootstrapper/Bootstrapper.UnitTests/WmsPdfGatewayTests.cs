@@ -101,9 +101,9 @@ public sealed class WmsPdfGatewayTests
         Assert.Contains("400", error.Message);
     }
 
-    // El cuerpo del 400 sigue siendo el diagnóstico de una plantilla que no compila: va al log, nunca a la excepción.
+    // El cuerpo del 400 puede repetir los datos de la etiqueta (cliente, proveedor, números de orden): no va a la excepción ni al log.
     [Fact]
-    public async Task ARejectionLeavesTheCompilerOutputInTheLog()
+    public async Task ARejectionLogsTheStatusButNotTheBody()
     {
         var logger = new CapturingLogger();
         var gateway = GatewayFor(
@@ -114,7 +114,8 @@ public sealed class WmsPdfGatewayTests
 
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Warning, entry.Level);
-        Assert.Contains("typst error", entry.Message);
+        Assert.Contains("400", entry.Message);
+        Assert.DoesNotContain("typst error", entry.Message);
     }
 
     [Fact]

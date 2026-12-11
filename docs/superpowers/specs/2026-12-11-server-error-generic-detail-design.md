@@ -63,7 +63,7 @@ Tarjeta: <https://trello.com/c/xu5Te1k7> · Rama: `fix/server-error-generic-deta
    `422 validation.failed` conserva su texto fijo.
 5. `WmsPdfGateway` no lleva al cliente el mensaje de transporte (host, puerto) ni el cuerpo de error de Typst: el
    `WmsDomainException` (`wms.label.render_failed`, 422) lleva sólo un texto fijo y, si hubo respuesta, el status. El
-   detalle (excepción de red; cuerpo del 400) queda en el log.
+   detalle de red (la excepción) queda en el log; el cuerpo del 400 no se lee ni se loguea.
 6. `QCodePdfRenderer` no lleva al cliente el cuerpo de error de Typst: el `QuotationsDomainException`
    (`quotation.pdf.render_failed`, 422) lleva sólo el status. Una caída de red o un timeout del servicio también son
    `quotation.pdf.render_failed`, no un 500; una cancelación del llamador sigue siendo cancelación.
@@ -115,11 +115,10 @@ el de los gateways de PDF de D-3.
 `HttpRequestException` y el `TaskCanceledException` con el token del llamador vivo, y la excepción de dominio lleva sólo un
 texto fijo con el status. La clase pasa a `sealed partial` por los `[LoggerMessage]`.
 
-- **Wms loguea también el cuerpo del 400** (`LogRejected` con `{StatusCode}` y `{Body}`): la etiqueta sólo lleva códigos de
-  bodega y ubicación (sin datos personales), y el comentario del gateway documenta que un `@preview/tiaoma` que no resuelve
-  se diagnostica justo por ese cuerpo. El cuerpo va al log, nunca a la excepción.
-- **Quotations no loguea el cuerpo**, como Support y Purchases: la cotización lleva nombre, NIT y dirección del cliente, y
-  el error del compilador puede repetirlos. El diagnóstico de plantilla sigue por `QuotationTemplateTests` con `TYPST_BIN` o
+- **Ni Wms ni Quotations leen ni loguean el cuerpo del 400** (`LogRejected(ILogger, int statusCode)`, sólo el status), como
+  Support y Purchases. Corrección de la revisión: una versión anterior de este spec lo logueaba en Wms «porque la etiqueta
+  sólo lleva códigos», y era falso: `HandlingUnitLabelRenderer` también manda `customerName`, `supplierName`, `orderNumber`
+  y `purchaseOrderNumber`, y el error del compilador puede repetirlos; la cotización lleva nombre, NIT y dirección. El diagnóstico de plantilla sigue por `QuotationTemplateTests` con `TYPST_BIN` o
   el MCP `validate_typst` (`.claude/rules/quotations-pos-catalog.md`).
 - **Quotations captura red y timeout** → `QuotationsDomainException("quotation.pdf.render_failed", …)`, como Support
   (`support.reply.document_render_failed`, 422) y Wms (`wms.label.render_failed`, 422). Mismo código que el 400, mismo
@@ -188,7 +187,7 @@ graba los `GET`, y la prueba necesita la fila para el criterio 3.
 | Archivo | Responsabilidad |
 | --- | --- |
 | `src/Api/ApiExceptionHandler.cs` | `UnexpectedDetail` + `DetailFor(exception, status)`; el 500 no expone el `Message` |
-| `src/Bootstrapper/WmsPdfGateway.cs` | `ILogger`, `[LoggerMessage]`; excepción sin mensaje de red ni cuerpo Typst; cuerpo al log |
+| `src/Bootstrapper/WmsPdfGateway.cs` | `ILogger`, `[LoggerMessage]`; excepción sin mensaje de red ni cuerpo Typst; el cuerpo ni se lee |
 | `src/Bootstrapper/QepServiceCollectionExtensions.cs` | Pasar `ILogger<WmsPdfGateway>` al `new WmsPdfGateway` |
 | `src/Modules/Quotations/Modules.Quotations.Infrastructure/Pdf/QCodePdfRenderer.cs` | `ILogger`, captura red/timeout, excepción sólo con status |
 | `src/Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs` | Pasar `ILogger<QCodePdfRenderer>` en `AddPdfRenderer` |
@@ -258,16 +257,16 @@ roja; se revierte antes del commit. Si el implementador prefiere, basta con que 
   → `WmsDomainException` con `Code == wms.label.render_failed` y `Assert.DoesNotContain("pdf.internal.svc", error.Message)`.
 - `ANonSuccessStatusIsARenderFailedDomainError` (cambia su caso): con cuerpo `"typst error"` →
   `Assert.DoesNotContain("typst error", error.Message)` y `Assert.Contains("400", error.Message)`.
-- `ARejectionLeavesTheCompilerOutputInTheLog`: con un logger que captura, el 400 deja una entrada `Warning` cuyo texto
-  contiene `typst error` (es el borde de diagnóstico que D-3 conserva).
+- `ARejectionLogsTheStatusButNotTheBody`: con un logger que captura, el 400 deja una entrada `Warning` que contiene `400`
+  y no contiene `typst error` (el cuerpo puede repetir datos de la etiqueta).
 - `ATimeoutIsARenderFailedDomainError` y `ACancellationRequestedByTheCallerIsNotSwallowed` siguen verdes.
 
 **GREEN** — `WmsPdfGateway`: `internal sealed partial class`, constructor con `ILogger<WmsPdfGateway> logger`,
 `[LoggerMessage(Level = Warning, Message = "qcode-pdf could not be reached to render the labels.")] LogUnreachable(ILogger, Exception)`,
-`[LoggerMessage(Level = Warning, Message = "qcode-pdf rejected the labels with status {StatusCode}: {Body}")] LogRejected(ILogger, int, string)`.
-Mensajes de la excepción: `"qcode-pdf could not be reached to render the labels."`, `"qcode-pdf did not answer before the timeout."`
-(se loguea con `LogUnreachable` también), `$"qcode-pdf responded {status}."`. Actualizar el comentario del 400 (el cuerpo
-va al log, no a la excepción). Registro en `QepServiceCollectionExtensions`: tercer argumento
+`[LoggerMessage(Level = Warning, Message = "qcode-pdf rejected the labels with status {StatusCode}.")] LogRejected(ILogger, int)`
+y `LogTimeout(ILogger, Exception)`. Mensajes de la excepción: `"qcode-pdf could not be reached to render the labels."`,
+`"qcode-pdf did not answer before the timeout."`, `$"qcode-pdf responded {status}."`. El comentario del 400 dice que el
+cuerpo no se lee ni se loguea. Registro en `QepServiceCollectionExtensions`: tercer argumento
 `sp.GetRequiredService<ILogger<WmsPdfGateway>>()`.
 
 Corre con `--filter "FullyQualifiedName~WmsPdfGatewayTests"` en `tests/Bootstrapper/Bootstrapper.UnitTests`.
