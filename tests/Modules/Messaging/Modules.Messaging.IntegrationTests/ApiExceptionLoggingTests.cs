@@ -72,10 +72,10 @@ public sealed class ApiExceptionLoggingTests
         var failureLog = new CountingFailureLog();
 
         var entry = await HandleMutationAsync(
-            new ResourceNotFoundException("store.product.not_found", "Not found."), authenticated: false, failureLog);
+            new ResourceNotFoundException("siigo.invoice.not_found", "The order has no Siigo invoice."), authenticated: false, failureLog);
 
         Assert.Equal(LogLevel.Debug, entry.Level);
-        Assert.Contains("store.product.not_found", entry.Message, StringComparison.Ordinal);
+        Assert.Contains("siigo.invoice.not_found", entry.Message, StringComparison.Ordinal);
         Assert.Empty(failureLog.Received);
     }
 

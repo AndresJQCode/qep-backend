@@ -545,6 +545,33 @@ public sealed class PublicBuyerOrdersApiTests
         Assert.Equal("Open", (string)(await rig.OrderAsync(orderId))["order"]!["status"]!);
     }
 
+    // Revisión de la rama «ruido anónimo»: el BFF trae la clave del storefront, que no puebla User; el 404 legítimo de detrás de
+    // esa clave no es ruido anónimo y su fila se guarda.
+    [Fact]
+    public async Task A404BehindTheStorefrontKeyStillWritesItsFailureRow()
+    {
+        await using var rig = await BuyerOrdersRig.OpenAsync();
+        var (_, session) = await SignInAsync(rig, "ana@test.co");
+        var (other, _) = await SignInAsync(rig, "otro@test.co");
+        var orderId = await SeedBuyerOrderAsync(rig, other);
+
+        var cancel = await CancelAsync(rig, orderId, session);
+
+        await BuyerOrdersRig.AssertCodeAsync(cancel, HttpStatusCode.NotFound, "order.order.not_found");
+        var rows = "0";
+        for (var attempt = 0; attempt < 100 && rows == "0"; attempt++)
+        {
+            rows = (await rig.TextAsync(
+                "SELECT count(*)::text FROM platform.request_failures WHERE status_code = 404 AND error_code = 'order.order.not_found'"))!;
+            if (rows == "0")
+            {
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.Equal("1", rows);
+    }
+
     [Fact]
     public async Task AnOrderOfTheSameBuyerInAnotherTenantIs404()
     {

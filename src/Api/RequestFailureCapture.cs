@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Claims;
 using Bootstrapper;
 using Bootstrapper.Authentication;
+using Modules.Store.Api;
 using Modules.Platform.Application;
 using Modules.Platform.Domain;
 
@@ -63,12 +64,24 @@ internal static class RequestFailureCapture
     ///
     /// «Anónimo» es la identidad autenticada, no el claim <c>qep_sub</c> ni una cookie o un header: una clave de API válida
     /// sí es autenticada, y quien manda ruido puede adjuntar cualquier cookie. El 403 entra porque la defensa CSRF responde
-    /// antes de autenticar; un usuario con sesión cuyo frontend no manda <c>X-Qep-Client</c> pierde esa fila (pérdida
-    /// aceptada). Los 400/413/415/422 anónimos (login, registro, invitaciones) y el 429 (el limitador corre antes de
+    /// antes de autenticar; un usuario con sesión cuyo frontend no manda <c>X-Qep-Client</c> pierde esa fila.
+    ///
+    /// **Pérdidas aceptadas** (revisión de la rama): además del 403 de CSRF, el 401 de una sesión de consola vencida o
+    /// revocada, el login fallido del comprador (<c>LoginBuyer</c>) y el <c>POST /auth/session</c> con un Google inválido,
+    /// que son 401 anónimos; el 429 y la línea de log de <see cref="ApiExceptionHandler"/> siguen.
+    ///
+    /// **La tienda no es anónima cuando trae la clave:** el BFF de la tienda y del comprador se autentica con la clave
+    /// compartida de <c>StorefrontKeyFilter</c>, que no puebla <c>User</c>; el filtro deja una marca
+    /// (<see cref="StorefrontClient.IsAuthenticatedClient"/>) y su 403/404 legítimo sigue guardándose. Sin la clave (el 401 del
+    /// filtro, o una ruta inexistente) sigue siendo ruido. El formulario público de Soporte no tiene clave (sólo Turnstile),
+    /// así que sigue anónimo.
+    ///
+    /// Los 400/413/415/422 anónimos (login, registro, invitaciones) y el 429 (el limitador corre antes de
     /// autenticar) se siguen guardando.
     /// </summary>
     private static bool IsAnonymousNoise(HttpContext httpContext, int statusCode) =>
         httpContext.User.Identity?.IsAuthenticated != true
+        && !StorefrontClient.IsAuthenticatedClient(httpContext)
         && statusCode is StatusCodes.Status401Unauthorized
             or StatusCodes.Status403Forbidden
             or StatusCodes.Status404NotFound

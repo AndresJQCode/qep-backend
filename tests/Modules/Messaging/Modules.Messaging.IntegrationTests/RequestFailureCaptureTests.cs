@@ -13,11 +13,17 @@ public sealed class RequestFailureCaptureTests
         string method,
         string path,
         int statusCode = StatusCodes.Status422UnprocessableEntity,
-        bool authenticated = true)
+        bool authenticated = true,
+        bool storefrontKey = false)
     {
         var context = new DefaultHttpContext();
         context.Request.Method = method;
         context.Request.Path = path;
+        if (storefrontKey)
+        {
+            Modules.Store.Api.StorefrontClient.MarkAuthenticated(context);
+        }
+
         if (authenticated)
         {
             context.User = new ClaimsPrincipal(new ClaimsIdentity(
@@ -107,6 +113,22 @@ public sealed class RequestFailureCaptureTests
     [InlineData(500)]
     public void AnAnonymousCallerIsStillCapturedForFormAndServerFailures(int status) =>
         Assert.True(ShouldCapture("POST", "/api/v1/auth/register", status, authenticated: false));
+
+    // Revisión de la rama: el BFF de la tienda se autentica con la clave compartida (StorefrontKeyFilter), que no puebla User. Con
+    // la clave válida su 403/404 legítimo se guarda; sin ella (ruta inexistente) sigue siendo ruido anónimo.
+    [Theory]
+    [InlineData(403)]
+    [InlineData(404)]
+    public void AStorefrontCallThatPassedTheKeyIsNotAnonymous(int status) =>
+        Assert.True(ShouldCapture(
+            "POST", "/api/v1/public/stores/mitienda/orders", status, authenticated: false, storefrontKey: true));
+
+    [Theory]
+    [InlineData(403)]
+    [InlineData(404)]
+    public void AStorefrontPathWithoutTheKeyIsStillAnonymousNoise(int status) =>
+        Assert.False(ShouldCapture(
+            "POST", "/api/v1/public/stores/mitienda/no-existe", status, authenticated: false));
 
     // Spec 2026-12-11 D-2: el limitador corre antes de autenticar; su 429 de un usuario con sesión también llega «anónimo».
     [Fact]
