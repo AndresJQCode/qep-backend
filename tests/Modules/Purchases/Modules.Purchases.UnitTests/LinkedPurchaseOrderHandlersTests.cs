@@ -232,6 +232,49 @@ public sealed class LinkedPurchaseOrderHandlersTests
         Assert.Equal(0, _unitOfWork.Saves);
     }
 
+    // Spec 2026-12-11 CA9: el mayorista ya cumplió; que el request se cancele después no impide guardar lo que ya pasó afuera.
+    [Fact]
+    public async Task SendingALinkedOrderSavesEvenIfTheRequestIsCancelledAfterTheWholesalerAccepted()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.LinkedOrder());
+        using var cancelled = new CancellationTokenSource();
+        _intake.OnAnswered = cancelled.Cancel;
+
+        await TransitionHandler().HandleAsync(
+            new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, PurchaseOrderAction.Send), cancelled.Token);
+
+        Assert.Equal(PurchaseOrderStatus.Sent, order.Status);
+        Assert.Equal(_intake.OrderId, order.LinkedOrderId!.Value);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task CancellingASentLinkedOrderSavesEvenIfTheRequestIsCancelledAfterTheWholesalerCancelled()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        using var cancelled = new CancellationTokenSource();
+        _intake.OnAnswered = cancelled.Cancel;
+
+        await TransitionHandler().HandleAsync(
+            new TransitionPurchaseOrderCommand(TenantId, order.Id.Value, order.Version, PurchaseOrderAction.Cancel), cancelled.Token);
+
+        Assert.Equal(PurchaseOrderStatus.Cancelled, order.Status);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task DeletingALinkedDraftSavesEvenIfTheRequestIsCancelledAfterTheWholesalerCancelled()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.LinkedOrder());
+        using var cancelled = new CancellationTokenSource();
+        _intake.OnAnswered = cancelled.Cancel;
+
+        await DeleteHandler().HandleAsync(new DeletePurchaseOrderCommand(TenantId, order.Id.Value, order.Version), cancelled.Token);
+
+        Assert.Empty(_orders.Orders);
+        Assert.Equal(1, _unitOfWork.Saves);
+    }
+
     [Fact]
     public async Task DeleteOfAnExternalDraftDoesNotTouchTheWholesaler()
     {
