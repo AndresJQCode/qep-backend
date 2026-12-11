@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **el 500 inesperado responde un `detail` fijo en vez de `exception.Message` (filtraba texto de Npgsql, S3/R2 y qcode-pdf al cliente).**
+  Rama `fix/server-error-generic-detail`, tarjeta Trello `xu5Te1k7`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **un 401/403/404/405 anónimo ya no escribe fila en `platform.request_failures` (cualquiera podía llenar la tabla gratis).**
   Rama `fix/request-failures-anonymous-noise`, tarjeta Trello `kvG5tIz6`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **borrar un producto con uso en WMS responde 409 `catalog.product.in_use` en vez de dejar huérfanos el kárdex, los saldos y los lotes.**
