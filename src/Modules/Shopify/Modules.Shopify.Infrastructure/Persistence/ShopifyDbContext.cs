@@ -602,5 +602,7 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         delivery.HasIndex(value => value.Id).HasDatabaseName("IX_webhook_deliveries_pending").HasFilter("processed_at IS NULL");
         // shop/redact borra las entregas de una tienda (§5.5).
         delivery.HasIndex(value => value.ShopDomain).HasDatabaseName("IX_webhook_deliveries_shop_domain");
+        // Para que la purga diaria (ShopifyWebhookDeliveryPurgeWorker), que corta por fecha de procesado, no recorra toda la tabla.
+        delivery.HasIndex(value => value.ProcessedAt).HasDatabaseName("IX_webhook_deliveries_processed_at");
     }
 }
