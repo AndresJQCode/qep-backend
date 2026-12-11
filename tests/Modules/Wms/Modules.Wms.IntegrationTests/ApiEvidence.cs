@@ -8,12 +8,15 @@ namespace Modules.Wms.IntegrationTests;
 /// <c>&lt;raíz del worktree&gt;/TestResults/evidencia/&lt;nombre&gt;.json</c>. Es el primer helper del repo que escribe evidencia.
 ///
 /// **Sólo datos de seed del harness, y sólo cabeceras de contrato.** De la petición se copian únicamente <c>If-Match</c> y
-/// <c>X-Qep-Client</c>: las cabeceras del stub de autenticación (<c>X-Subject-Id</c>, <c>X-Tenant-Id</c>, <c>X-Permissions</c>)
+/// <c>X-Qep-Client</c>, y de la respuesta <c>Content-Type</c>, <c>ETag</c> y <c>Location</c>: las cabeceras del stub de autenticación (<c>X-Subject-Id</c>, <c>X-Tenant-Id</c>, <c>X-Permissions</c>)
 /// nunca van al archivo.
 /// </summary>
 internal static class ApiEvidence
 {
     private static readonly string[] RequestHeaders = ["If-Match", "X-Qep-Client"];
+
+    // Lista permitida también en la respuesta: nunca Set-Cookie ni cabeceras de auth o CSRF.
+    private static readonly string[] ResponseHeaders = ["Content-Type", "ETag", "Location"];
 
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
@@ -31,6 +34,7 @@ internal static class ApiEvidence
 
         var responseHeaders = response.Headers
             .Concat(response.Content.Headers)
+            .Where(header => ResponseHeaders.Contains(header.Key, StringComparer.OrdinalIgnoreCase))
             .ToDictionary(header => header.Key, header => string.Join(", ", header.Value));
 
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);

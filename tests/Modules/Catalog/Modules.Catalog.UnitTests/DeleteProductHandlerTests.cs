@@ -17,7 +17,7 @@ public sealed class DeleteProductHandlerTests
     private static readonly Guid ActorId = Guid.CreateVersion7();
     private static readonly DateTimeOffset Now = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
 
-    private readonly DeleteProductRepository _products = new();
+    private readonly FakeProductRepository _products = new();
     private readonly RecordingCleanup _cleanup = new();
     private readonly RecordingImages _images = new();
     private readonly RecordingUnitOfWork _unitOfWork = new();
@@ -265,113 +265,4 @@ public sealed class DeleteProductHandlerTests
             return Task.FromResult<IReadOnlySet<Guid>>(variantIds.Where(Used.Contains).ToHashSet());
         }
     }
-}
-
-// Doble a mano del repositorio, sin librería de mocking, como el resto del repositorio. Lo que el borrado no usa lanza.
-internal sealed class DeleteProductRepository : IProductRepository
-{
-    private readonly List<Product> _seeded = [];
-
-    public List<Product> Added { get; } = [];
-
-    public List<Product> Removed { get; } = [];
-
-    public void Seed(Product product) => _seeded.Add(product);
-
-    public Task<Product?> FindVariantByCodeAsync(Guid tenantId, string code, CancellationToken cancellationToken) =>
-        Task.FromResult(_seeded.Concat(Added).FirstOrDefault(product => product.TenantId == tenantId
-            && product.Variants.Any(variant => string.Equals(variant.Code, code, StringComparison.Ordinal))));
-
-    public Task<IReadOnlySet<string>> FindExistingCodesAsync(
-        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlySet<string>>(_seeded.Concat(Added)
-            .Where(product => product.TenantId == tenantId)
-            .SelectMany(product => product.Variants)
-            .Select(variant => variant.Code)
-            .Where(codes.Contains)
-            .ToHashSet(StringComparer.Ordinal));
-
-    public Task<IReadOnlySet<string>> FindExistingBarcodesAsync(
-        Guid tenantId, IReadOnlyCollection<string> barcodes, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(StringComparer.Ordinal));
-
-    public Task<Product?> FindAsync(Guid tenantId, ProductId productId, CancellationToken cancellationToken) =>
-        Task.FromResult(_seeded.Concat(Added).FirstOrDefault(product => product.TenantId == tenantId && product.Id == productId));
-
-    public void Add(Product product) => Added.Add(product);
-
-    public Task<Product?> FindVariantByBarcodeAsync(Guid tenantId, string barcode, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<IReadOnlyList<Product>> FindVariantsByIdsAsync(
-        Guid tenantId, IReadOnlyCollection<VariantId> variantIds, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<(IReadOnlyList<Product> Items, int Total)> SearchAsync(
-        Guid tenantId, string? search, string? name, string? code, bool? isActive, IReadOnlyCollection<Guid>? categoryIds, int page, int pageSize,
-        CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<(IReadOnlyList<Product> Items, int Total)> SearchActiveFilteredAsync(
-        Guid tenantId, string? search, string? pricedInCurrency, IReadOnlyCollection<Guid>? categoryIds,
-        IReadOnlyCollection<Guid>? excludedCategoryIds, IReadOnlyCollection<Guid>? excludedProductIds, bool orderByName, int page,
-        int pageSize, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<IReadOnlyList<ProductBasics>> FindBasicsByIdsAsync(
-        Guid tenantId, IReadOnlyCollection<ProductId> productIds, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<IReadOnlyList<Product>> ListForExportAsync(
-        Guid tenantId, string? search, string? name, string? code, bool? isActive, ProductKind? kind, int skip, int take,
-        CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<IReadOnlyList<Product>> FindVariantsByIdsForUpdateAsync(
-        Guid tenantId, IReadOnlyCollection<VariantId> variantIds, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<IReadOnlyList<SellableVariantSummary>> ListActiveVariantsAsync(
-        Guid tenantId, IReadOnlyCollection<ProductId> productIds, bool includeCosts, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<(IReadOnlyList<ProductSummary> Items, int Total)> SearchSummariesAsync(
-        Guid tenantId,
-        string? search,
-        string? name,
-        string? code,
-        bool? isActive,
-        bool? visibleInStore,
-        BuildingBlocks.Domain.Catalog.ProductKind? kind,
-        IReadOnlyCollection<Guid>? categoryIds,
-        int page,
-        int pageSize,
-        CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<IReadOnlyList<Product>> FindManyForUpdateAsync(
-        Guid tenantId, IReadOnlyCollection<ProductId> productIds, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<(IReadOnlyList<Product> Items, int Total)> SearchStoreVisibleAsync(
-        Guid tenantId, string currency, string? search, IReadOnlyCollection<Guid>? categoryIds, int page, int pageSize,
-        CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<IReadOnlyDictionary<ProductCategoryId, int>> CountStoreVisibleByCategoryAsync(
-        Guid tenantId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-    public Task<Product?> FindStoreVisibleAsync(
-        Guid tenantId, ProductId id, string currency, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<IReadOnlyList<Product>> FindStoreVisibleVariantsAsync(
-        Guid tenantId, string currency, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public void Remove(Product product) => Removed.Add(product);
-
-    public void AddPriceChanges(IReadOnlyList<ProductPriceChange> changes) => throw new NotSupportedException();
-
-    public Task<bool> AnyWithTaxRateAsync(Guid tenantId, TaxRateId taxRateId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
-
-    public Task<int> CountActiveAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
 }

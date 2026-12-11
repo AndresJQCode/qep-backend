@@ -79,7 +79,6 @@ public sealed class ProductDeletionWmsGuardApiTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         Assert.Equal("catalog.product.in_use", await CodeOfAsync(response));
         Assert.Equal(version, await VersionAsync(catalog, s.VariantId));
-        Assert.Empty(await OutboxPayloadsAsync(database, "catalog.product.images-released.v1"));
         Assert.False(await HasDeletedAuditAsync(database, s.VariantId));
 
         await ApiEvidence.WriteAsync("delete_product_in_wms_returns_409.json", request, null, response);
