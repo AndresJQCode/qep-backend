@@ -125,6 +125,8 @@ public static class MultiReplicaInventory
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyCityCorrectionRepositories.cs:135 — FOR UPDATE SKIP LOCKED con lease por intento"),
         new("Modules.Tenancy.Infrastructure.TenantDeletionWorker", WorkerClassification.Claimed,
             "Modules/Tenancy/Modules.Tenancy.Infrastructure/Persistence/TenantDeletionQueue.cs (TryClaimAsync) — UPDATE … RETURNING con FOR UPDATE SKIP LOCKED y lease_until por intento; los purgadores son idempotentes y el cierre choca por el token de concurrencia si dos pods coinciden"),
+        new("Modules.Shopify.Infrastructure.Workers.ShopifyWebhookDeliveryPurgeWorker", WorkerClassification.Idempotent,
+            "Modules/Shopify/Modules.Shopify.Infrastructure/Workers/ShopifyWebhookDeliveryPurgeWorker.cs:65 — DELETE por corte en lotes, sólo processed_at IS NOT NULL; con dos pods el segundo encuentra las filas ya borradas y su bucle termina antes"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyReconcileWorker", WorkerClassification.Claimed,
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyRepositories.cs:199-202 — lease por tienda (reconcile_lease_until)"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyOrderPushWorker", WorkerClassification.Claimed,

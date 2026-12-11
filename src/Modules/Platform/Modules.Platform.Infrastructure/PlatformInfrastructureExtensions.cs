@@ -2,7 +2,6 @@ using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Modules.Platform.Application;
 using Modules.Platform.Infrastructure.Persistence;
 using Modules.Platform.Infrastructure.Retention;
