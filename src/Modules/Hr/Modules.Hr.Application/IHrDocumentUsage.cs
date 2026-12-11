@@ -20,4 +20,11 @@ public enum HrDocumentKind
 public interface IHrDocumentUsage
 {
     Task<IReadOnlySet<Guid>> FindUsedAsync(Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// De qué tipo son los registros de <paramref name="tenantId"/> que nombran <paramref name="fileId"/> (las mismas cinco tablas de
+    /// <see cref="FindUsedAsync"/>): vacío si ninguno lo nombra. Decide qué permisos exige firmar su descarga; una tabla nueva con
+    /// <c>document_file_id</c> declara su tipo acá.
+    /// </summary>
+    Task<IReadOnlySet<HrDocumentKind>> FindKindsAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken);
 }

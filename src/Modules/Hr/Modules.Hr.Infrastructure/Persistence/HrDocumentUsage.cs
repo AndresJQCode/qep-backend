@@ -11,6 +11,9 @@ namespace Modules.Hr.Infrastructure.Persistence;
 /// </summary>
 internal sealed class HrDocumentUsage(HrDbContext dbContext) : IHrDocumentUsage
 {
+    public Task<IReadOnlySet<HrDocumentKind>> FindKindsAsync(Guid tenantId, Guid fileId, CancellationToken cancellationToken) =>
+        throw new NotImplementedException("Provisional: step 3 of the spec.");
+
     public async Task<IReadOnlySet<Guid>> FindUsedAsync(
         Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken)
     {
