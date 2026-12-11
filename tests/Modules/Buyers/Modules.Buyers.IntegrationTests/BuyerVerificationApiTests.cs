@@ -127,6 +127,45 @@ public sealed class BuyerVerificationApiTests
         }
     }
 
+    [Fact]
+    public async Task VerifyWithoutAPasswordIs422ValidationFailed()
+    {
+        await using var api = await OpenAsync();
+        await RegisterAsync(api);
+        var token = await LatestTokenAsync(api);
+
+        foreach (var body in new object[] { new { token }, new { token, password = "" } })
+        {
+            var response = await api.PostAsync("/email/verify", body);
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var json = await JsonAsync(response);
+            Assert.Equal("validation.failed", (string?)json["code"]);
+            Assert.NotNull(json["errors"]!["Password"]);
+        }
+
+        Assert.False(await IsVerifiedAsync(api));
+    }
+
+    [Fact]
+    public async Task AWrongPasswordDoesNotBurnTheToken()
+    {
+        await using var api = await OpenAsync();
+        await RegisterAsync(api);
+        var token = await LatestTokenAsync(api);
+
+        var wrong = await VerifyAsync(api, token, "otra-contrasena-larga");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        var json = await JsonAsync(wrong);
+        Assert.Equal("store.buyer.password_incorrect", (string?)json["code"]);
+        Assert.NotNull(json["errors"]!["Password"]);
+        Assert.False(await IsVerifiedAsync(api));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await VerifyAsync(api, token)).StatusCode);
+        Assert.True(await IsVerifiedAsync(api));
+    }
+
     // Dos altas concurrentes del mismo email sin verificar pueden dejar dos tokens Verify sin usar: cualquiera de los dos verifica
     // la cuenta y un mismo token no sirve dos veces.
     [Fact]
