@@ -117,7 +117,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     // Spec 2026-10-30 §6.1: solo la API externa lleva cuerpo y Retry-After en su 429 por IP; el resto queda como hoy.
     options.OnRejected = ExternalRateLimitRejection.WriteAsync;
-    // Spec 2026-11-13, D-3: las siete ventanas fijas salen de SharedRateLimitPartitions, que las cuenta en memoria como
+    // Spec 2026-11-13, D-3: las once ventanas fijas salen de SharedRateLimitPartitions, que las cuenta en memoria como
     // siempre o, con Valkey:Areas:RateLimiting, en Valkey para todos los pods. Los números siguen acá. El webhook no pasa
     // por ahí: es concurrencia y protege al pod.
     static SharedRateLimitPartitions Shared(HttpContext httpContext) =>
