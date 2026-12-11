@@ -5675,7 +5675,8 @@ public static class QepServiceCollectionExtensions
         // pruebas la fijan, en Development o en IntegrationTests; en cualquier otro entorno el host no arranca. Va antes de
         // bifurcar por stub/real: falla también si alguien la pone con el stub encendido. Se permite por lista y no se niega
         // sólo Production, para que un Staging real no quede abierto.
-        if (!string.IsNullOrEmpty(configuration["Authentication:TestSigningKey"])
+        var testSigningKey = configuration["Authentication:TestSigningKey"];
+        if (!string.IsNullOrEmpty(testSigningKey)
             && !environment.IsDevelopment()
             && !environment.IsEnvironment(QepAuthenticationMode.IntegrationTestsEnvironment))
         {
@@ -5745,7 +5746,6 @@ public static class QepServiceCollectionExtensions
                 // queda cableada al documento de discovery de Google como antes. La guarda del
                 // inicio de este método hace que el host no arranque con la clave fuera de
                 // Development e IntegrationTests.
-                var testSigningKey = configuration["Authentication:TestSigningKey"];
                 if (string.IsNullOrEmpty(testSigningKey))
                 {
                     options.Authority = authority;
