@@ -1,3 +1,4 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,9 +47,10 @@ public sealed class OutboxDeliveryWorkerTests
     }
 
     // A4: un timeout del proveedor es una falla de envío, no un apagado. Corre el loop de verdad
-    // (StartAsync), porque lo que se rompía era el loop.
+    // (StartAsync), porque lo que se rompía era el loop. Spec 2026-12-11: es transitorio, así que el mensaje queda
+    // reclamado para un reintento (sin notificación ni processed_at) y el bucle sigue con los demás.
     [Fact]
-    public async Task AProviderTimeoutFailsTheMessageAndTheLoopKeepsGoing()
+    public async Task AProviderTimeoutKeepsTheMessageForARetryAndTheLoopKeepsGoing()
     {
         await using var database = await StartDatabaseAsync();
         var channel = new RecordingEmailChannel
@@ -73,22 +75,118 @@ public sealed class OutboxDeliveryWorkerTests
         await worker.StartAsync(TestContext.Current.CancellationToken);
         try
         {
-            var failed = await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, TemplateRef);
-            Assert.Equal("Failed", failed?.Status);
-            Assert.StartsWith("The request was canceled", failed?.FailureReason, StringComparison.Ordinal);
-            var inbox = await FindInboxAsync(database.GetConnectionString(), Consumer, timedOut);
-            Assert.NotNull(inbox?.ProcessedAt);
-
-            // Un mensaje nuevo después del timeout: el mismo worker lo manda en un tick siguiente.
+            // El segundo mensaje llega después del timeout: el mismo worker lo manda en un tick siguiente.
             await InsertOutboxAsync(
                 database.GetConnectionString(), EventName, FailedPayload(secondTenantId, secondUserId));
             var sent = await WaitForNotificationAsync(database.GetConnectionString(), secondUserId, TemplateRef);
             Assert.Equal("Sent", sent?.Status);
+
+            // El del timeout no dejó notificación ni se cerró: queda reclamado con el primer lease (2 min).
+            Assert.Empty(await NotificationsForAsync(database.GetConnectionString(), ownerUserId, TemplateRef));
+            var inbox = await FindInboxAsync(database.GetConnectionString(), Consumer, timedOut);
+            Assert.Null(inbox?.ProcessedAt);
+            Assert.Equal(1, inbox?.Attempts);
+            var remaining = inbox!.ClaimedUntil!.Value - DateTimeOffset.UtcNow;
+            Assert.InRange(remaining, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2).Add(TimeSpan.FromSeconds(5)));
         }
         finally
         {
             await worker.StopAsync(TestContext.Current.CancellationToken);
         }
+    }
+
+    // Un 5xx del proveedor no pierde el correo: el reclamo queda vivo, el mensaje vuelve cuando vence su lease y sale.
+    [Fact]
+    public async Task AServerErrorIsRetriedWhenItsLeaseExpiresAndThenSent()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel
+        {
+            OnSend = call => call == 1
+                ? Task.FromException(new HttpRequestException("infobip down", null, HttpStatusCode.ServiceUnavailable))
+                : Task.CompletedTask,
+        };
+        using var factory = new NotificationsApiFactory(database.GetConnectionString(), channel);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var messageId = await InsertOutboxAsync(
+            database.GetConnectionString(), EventName, FailedPayload(tenantId, ownerUserId));
+
+        await NewWorker(factory).DrainAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(channel.Sent);
+        Assert.Empty(await NotificationsForAsync(database.GetConnectionString(), ownerUserId, TemplateRef));
+        var afterFailure = await FindInboxAsync(database.GetConnectionString(), Consumer, messageId);
+        Assert.Null(afterFailure?.ProcessedAt);
+        Assert.Equal(1, afterFailure?.Attempts);
+
+        // Vence el lease: el reintento sale bien.
+        await PutInboxAsync(
+            database.GetConnectionString(), Consumer, messageId,
+            processedAt: null, claimedUntil: DateTimeOffset.UtcNow.AddMinutes(-1), attempts: 1);
+        await NewWorker(factory).DrainAsync(TestContext.Current.CancellationToken);
+
+        Assert.Single(channel.Sent);
+        var notification = Assert.Single(
+            await NotificationsForAsync(database.GetConnectionString(), ownerUserId, TemplateRef));
+        Assert.Equal("Sent", notification.Status);
+        var inbox = await FindInboxAsync(database.GetConnectionString(), Consumer, messageId);
+        Assert.Equal(2, inbox?.Attempts);
+        Assert.NotNull(inbox?.ProcessedAt);
+    }
+
+    // En el último intento ya no hay reintento: el transitorio cierra el mensaje como fallido, con su destinatario real.
+    [Fact]
+    public async Task ATransientFailureOnTheLastAttemptFailsTheMessageWithItsRecipient()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel
+        {
+            OnSend = _ => Task.FromException(
+                new HttpRequestException("infobip down", null, HttpStatusCode.ServiceUnavailable)),
+        };
+        using var factory = new NotificationsApiFactory(database.GetConnectionString(), channel);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var messageId = await InsertOutboxAsync(
+            database.GetConnectionString(), EventName, FailedPayload(tenantId, ownerUserId));
+        await PutInboxAsync(
+            database.GetConnectionString(), Consumer, messageId,
+            processedAt: null, claimedUntil: DateTimeOffset.UtcNow.AddMinutes(-1), attempts: 3);
+
+        await NewWorker(factory).DrainAsync(TestContext.Current.CancellationToken);
+
+        var notification = Assert.Single(
+            await NotificationsForAsync(database.GetConnectionString(), ownerUserId, TemplateRef));
+        Assert.Equal("Failed", notification.Status);
+        Assert.False(string.IsNullOrWhiteSpace(notification.RecipientAddress));
+        Assert.Equal("infobip down", notification.FailureReason);
+        var inbox = await FindInboxAsync(database.GetConnectionString(), Consumer, messageId);
+        Assert.Equal(4, inbox?.Attempts);
+        Assert.NotNull(inbox?.ProcessedAt);
+    }
+
+    // Un rechazo permanente (dirección inválida, 4xx) no se reintenta: falla en el primer intento.
+    [Fact]
+    public async Task APermanentProviderRejectionFailsAtOnce()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel
+        {
+            OnSend = _ => Task.FromException(
+                new HttpRequestException("invalid address", null, HttpStatusCode.BadRequest)),
+        };
+        using var factory = new NotificationsApiFactory(database.GetConnectionString(), channel);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var messageId = await InsertOutboxAsync(
+            database.GetConnectionString(), EventName, FailedPayload(tenantId, ownerUserId));
+
+        await NewWorker(factory).DrainAsync(TestContext.Current.CancellationToken);
+
+        var notification = Assert.Single(
+            await NotificationsForAsync(database.GetConnectionString(), ownerUserId, TemplateRef));
+        Assert.Equal(("Failed", "invalid address"), (notification.Status, notification.FailureReason));
+        var inbox = await FindInboxAsync(database.GetConnectionString(), Consumer, messageId);
+        Assert.Equal(1, inbox?.Attempts);
+        Assert.NotNull(inbox?.ProcessedAt);
     }
 
     // Un deploy detiene el pod justo después de que el correo salió. El cierre (notificación y
@@ -127,11 +225,12 @@ public sealed class OutboxDeliveryWorkerTests
     }
 
     // El reclamo que retoma el mensaje suma un intento, así que el sembrado más uno es lo que ve el
-    // worker. El corte está en attempts > 3 (spec 2026-09-13, Sección 1): con 2 sembrado el reclamo
-    // llega a 3, justo en el borde, y todavía envía.
+    // worker. El corte está en attempts > 4 (spec 2026-12-11): con 3 sembrado el reclamo
+    // llega a 4, justo en el borde, y todavía envía.
     [Theory]
     [InlineData(1)]
     [InlineData(2)]
+    [InlineData(3)]
     public async Task AClaimWhoseLeaseExpiredIsRetakenAndCountsTheAttempt(int seededAttempts)
     {
         await using var database = await StartDatabaseAsync();
@@ -153,12 +252,12 @@ public sealed class OutboxDeliveryWorkerTests
         Assert.NotNull(inbox?.ProcessedAt);
     }
 
-    // Tres reclamos sin terminar, o más: el siguiente no envía, registra el fallo y cierra el mensaje.
-    // Con 3 sembrado el reclamo llega a 4, el primer valor que se corta.
+    // Cuatro reclamos sin terminar, o más: el siguiente no envía, registra el fallo y cierra el mensaje.
+    // Con 4 sembrado el reclamo llega a 5, el primer valor que se corta.
     [Theory]
-    [InlineData(3)]
     [InlineData(4)]
-    public async Task AMessageClaimedThreeTimesOrMoreWithoutFinishingIsFailedWithoutSending(int seededAttempts)
+    [InlineData(5)]
+    public async Task AMessageClaimedFourTimesOrMoreWithoutFinishingIsFailedWithoutSending(int seededAttempts)
     {
         await using var database = await StartDatabaseAsync();
         var channel = new RecordingEmailChannel();
