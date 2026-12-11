@@ -259,7 +259,7 @@ public sealed class IssueSiigoInvoiceHandler(
             }
 
             var outcome = await CreateAsync(prepared, row, cancellationToken);
-            var proceed = await ApplyAsync(prepared, row, outcome, cancellationToken);
+            var proceed = await ApplyAsync(prepared, row, outcome);
             if (!proceed)
             {
                 break;
@@ -297,10 +297,12 @@ public sealed class IssueSiigoInvoiceHandler(
     private static bool IsInvoiced(IEnumerable<SiigoInvoice> rows) =>
         rows.Any(row => row is { Kind: SiigoInvoiceKind.Order, Status: SiigoInvoiceStatus.Created or SiigoInvoiceStatus.Stamped or SiigoInvoiceStatus.StampRejected });
 
-    // Devuelve si se puede seguir con la siguiente factura.
-    private async Task<bool> ApplyAsync(
-        Prepared prepared, SiigoInvoice row, SiigoInvoiceOutcome outcome, CancellationToken cancellationToken)
+    // Devuelve si se puede seguir con la siguiente factura. Siigo ya contestó: registrar esa respuesta (la fila, el pedido) no se cancela
+    // con el token del llamador. Con la factura creada, un guardado cortado dejaría la fila Pending y alguien tendría que confirmarla a
+    // mano (spec 2026-12-11 CA7).
+    private async Task<bool> ApplyAsync(Prepared prepared, SiigoInvoice row, SiigoInvoiceOutcome outcome)
     {
+        var cancellationToken = CancellationToken.None;
         var now = clock.UtcNow;
         switch (outcome)
         {
