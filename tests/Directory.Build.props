@@ -14,6 +14,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/RateLimiterRelease.cs" Link="Shared/RateLimiterRelease.cs" />
     <!-- Ningún host vigila sus archivos de configuración: su FileSystemWatcher dejaba cada host vivo hasta el fin del proceso. -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/NoConfigReload.cs" Link="Shared/NoConfigReload.cs" />
+    <!-- Deja el intercambio petición/respuesta de una prueba de API como evidencia de la tarjeta (TestResults/evidencia). -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/ApiEvidence.cs" Link="Shared/ApiEvidence.cs" />
   </ItemGroup>
 
   <!-- El pool de pares base + host (spec 2026-11-29, tests/Shared/TestHostPool): sólo para el proyecto que lo pide con
