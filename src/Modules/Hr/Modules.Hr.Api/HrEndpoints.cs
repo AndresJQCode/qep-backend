@@ -197,6 +197,8 @@ public static class HrEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // La política es la de los PDF de contrato, pero el handler exige además el permiso del tipo de documento: el certificado de
+        // un examen médico pide también hr.employee.read y hr.medical.read (403), y un archivo que ningún registro nombra es 404.
         group.MapGet("/files/{fileId:guid}", GetFileAsync)
             .RequireAuthorization(HrPermissions.ContractRead)
             .Produces<HrDownloadUrlDto>()
