@@ -21,6 +21,7 @@ public sealed class DeactivateEmployeeHandler(
     IHrUnitOfWork unitOfWork,
     IHrAuditPublisher auditPublisher,
     EmployeeDetailComposer composer,
+    IFrozenPayrollPeriods frozenPayroll,
     IValidator<DeactivateRequest> validator)
     : ICommandHandler<DeactivateEmployeeCommand, EmployeeDetailDto>
 {
@@ -39,6 +40,11 @@ public sealed class DeactivateEmployeeHandler(
         {
             HrFieldErrors.Throw("date", "La fecha no puede ser anterior al inicio del contrato.");
         }
+
+        // Deactivating closes the contract the same way terminating does: days after `date` that a frozen payroll already paid
+        // block it (spec 2026-12-11).
+        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
+        AssignmentPayrollGuard.EnsureClosingFree(frozen, contract.CompanyId, date.AddDays(1));
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         HrConflicts.Run(() => employee.Deactivate(date, calendar.UtcNow));
