@@ -430,6 +430,82 @@ public sealed class SendQuotationHandlerTests
         Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
     }
 
+    // Spec 2026-12-11 CA4: el mensaje ya salió y guardar falla (el 412 de concurrencia o la base caída). Decir «no se pudo enviar» haría
+    // que la persona reenviara y el cliente recibiera dos: el código nuevo dice que salió y no quedó registrado, y la excepción original
+    // viaja adentro.
+    [Theory]
+    [InlineData("concurrency")]
+    [InlineData("database")]
+    public async Task AFailureToSaveAfterTheMessageLeftIsUnrecorded(string failure)
+    {
+        Exception saveFailure = failure == "concurrency"
+            ? new RequestConcurrencyException("quotation.concurrency", "The quotation changed.")
+            : new InvalidOperationException("The database is down.");
+        var harness = NewHandler(saveFailure: saveFailure);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.send.unrecorded", error.Code);
+        Assert.Same(saveFailure, error.InnerException);
+        Assert.NotNull(harness.Sender.Sent);
+        // La anotación de la línea de tiempo dice lo que importa: el mensaje salió.
+        var entry = harness.FailureLog.HistoryEntry;
+        Assert.NotNull(entry);
+        Assert.Equal(QuotationHistoryEventType.SendFailed, entry.EventType);
+        Assert.Contains("el mensaje salió", entry.Details, StringComparison.Ordinal);
+    }
+
+    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre, aunque guardar también fallaría.
+    [Fact]
+    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed()
+    {
+        var harness = NewHandler(
+            whatsAppFailure: new TaskCanceledException("A task was canceled."),
+            saveFailure: new InvalidOperationException("The database is down."));
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.send.failed", error.Code);
+        Assert.IsType<TaskCanceledException>(error.InnerException);
+        Assert.Null(harness.Sender.Sent);
+    }
+
+    // CA6: el proveedor aceptó el mensaje y justo después el request se cancela. Guardar no puede quedar cortado: la cotización pasa a
+    // Sent con su historial, su auditoría y su evento.
+    [Fact]
+    public async Task TheSaveAfterTheMessageLeftIgnoresTheRequestCancellation()
+    {
+        using var request = new CancellationTokenSource();
+        var harness = NewHandler(requestCancelledWhenTheMessageLeaves: request);
+
+        var sent = await harness.Handler.HandleAsync(NewCommand(), request.Token);
+
+        Assert.Equal("Sent", sent.Status);
+        Assert.Equal(QuotationStatus.Sent, harness.Repository.Quotation.Status);
+        Assert.Equal(QuotationHistoryEventType.Sent, Assert.Single(harness.Repository.HistoryEntries).EventType);
+        Assert.Equal("quotation.quotation.sent", Assert.Single(harness.Audit.Actions));
+        Assert.Equal("sent", Assert.Single(harness.Lifecycle.Published).Event);
+        Assert.Equal(1, harness.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task TheRememberedChannelIsSavedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
+    {
+        using var request = new CancellationTokenSource();
+        var first = WhatsAppChannels.Any();
+        var second = WhatsAppChannels.Meta();
+        var choices = new InMemoryWhatsAppChannelChoiceStore();
+        var harness = NewHandler(
+            channels: [first, second], choices: choices, requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(connectionId: second.ConnectionId), request.Token);
+
+        Assert.Equal(second.ConnectionId, choices.Saved);
+        Assert.Equal(QuotationStatus.Sent, harness.Repository.Quotation.Status);
+    }
+
     // Plan 2026-10-21 (Zenvia por tenant): sale por la conexión del tenant, no por una cuenta global.
     [Fact]
     public async Task SendsThroughTheOnlyAvailableChannel()

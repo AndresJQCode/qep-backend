@@ -123,6 +123,8 @@ public sealed class SendQuotationHandler(
         // único que separa "hay que revisar el teléfono del cliente" de "está caído Zenvia".
         var stage = QuotationSendStage.Advisor;
         MemberId? sentBy = null;
+        // El proveedor ya aceptó el mensaje: desde ahí nada se puede deshacer, y lo que falle ya no es «no se pudo enviar».
+        var delivered = false;
 
         try
         {
@@ -198,7 +200,11 @@ public sealed class SendQuotationHandler(
                     CustomerId: recipientCustomerId,
                     TenantId: command.TenantId),
                 cancellationToken);
+            delivered = true;
 
+            // Todo lo que sigue registra un mensaje que ya salió, así que corre con `CancellationToken.None`: si el request se cancela
+            // justo ahora (el navegador cerró, venció un timeout) un guardado cortado dejaría la cotización en borrador con el cliente
+            // ya notificado. Es la regla de `RecordFailureAsync`, y el token del request sólo vale hasta aquí (spec 2026-12-11 CA6).
             stage = QuotationSendStage.Persistence;
             var now = clock.UtcNow;
             quotation.Send(sentBy.Value, now, products);
@@ -224,10 +230,10 @@ public sealed class SendQuotationHandler(
             {
                 // La elección viaja con el `Sent` (spec D9): un envío que no llegó a guardarse no la deja. Sin
                 // transacción, el INSERT ... ON CONFLICT quedaría confirmado aparte de la cotización.
-                await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+                await using var transaction = await unitOfWork.BeginTransactionAsync(CancellationToken.None);
                 var remembered = await channelChoices.RememberAsync(
                     command.TenantId, channel.ConnectionId, resolved.PreviousChoice, sentBy.Value.Value, now,
-                    cancellationToken);
+                    CancellationToken.None);
                 if (remembered)
                 {
                     auditPublisher.Publish(
@@ -239,12 +245,12 @@ public sealed class SendQuotationHandler(
                         now);
                 }
 
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                await transaction.CommitAsync(CancellationToken.None);
             }
             else
             {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
             }
 
             return quotation.ToDto();
@@ -259,6 +265,18 @@ public sealed class SendQuotationHandler(
             if (exception is QuotationsDomainException)
             {
                 throw;
+            }
+
+            // Spec 2026-12-11 CA4: el mensaje ya le llegó al cliente y lo que falló fue guardarlo (la base caída, o el 412 de
+            // concurrencia de una cotización que alguien editó en medio). Decir «no se pudo enviar» haría que la persona reenviara y el
+            // cliente recibiera dos; este código dice que salió y no quedó registrado, igual que la línea de tiempo. La original
+            // viaja como `InnerException`, con el 412 incluido: no se esconde.
+            if (delivered)
+            {
+                throw new QuotationsDomainException(
+                    "quotation.send.unrecorded",
+                    "The quotation message was sent, but the send could not be recorded.",
+                    exception);
             }
 
             // Todo lo demás salía como `500 server.unexpected`: la pantalla decía que algo falló
