@@ -62,6 +62,29 @@ public sealed class InfobipEmailChannelTests
         Assert.All(handler.Parts, part => Assert.Null(part.FileName));
     }
 
+    // Guarda de D-1: el clasificador lee lo que el canal real lanza de verdad, no lo que se supone que lanza.
+    [Fact]
+    public async Task AServiceUnavailableAnswerIsATransientFailure()
+    {
+        var handler = new CapturingHandler { Status = HttpStatusCode.ServiceUnavailable };
+
+        var failure = await Record.ExceptionAsync(() => SendAsync(handler, Message()));
+
+        Assert.NotNull(failure);
+        Assert.True(EmailSendFailures.IsTransient(failure));
+    }
+
+    [Fact]
+    public async Task ABadRequestAnswerIsAPermanentFailure()
+    {
+        var handler = new CapturingHandler { Status = HttpStatusCode.BadRequest };
+
+        var failure = await Record.ExceptionAsync(() => SendAsync(handler, Message()));
+
+        Assert.NotNull(failure);
+        Assert.False(EmailSendFailures.IsTransient(failure));
+    }
+
     private static EmailMessage Message() => new("ana@example.com", "Asunto", "<p>Hola</p>", "Hola");
 
     private static async Task SendAsync(CapturingHandler handler, EmailMessage message)
@@ -82,6 +105,8 @@ public sealed class InfobipEmailChannelTests
     {
         public List<Part> Parts { get; } = [];
 
+        public HttpStatusCode Status { get; init; } = HttpStatusCode.OK;
+
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var multipart = Assert.IsType<MultipartFormDataContent>(request.Content);
@@ -93,7 +118,7 @@ public sealed class InfobipEmailChannelTests
                     await part.ReadAsByteArrayAsync(cancellationToken)));
             }
 
-            return new HttpResponseMessage(HttpStatusCode.OK);
+            return new HttpResponseMessage(Status);
         }
     }
 }
