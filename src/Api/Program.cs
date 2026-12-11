@@ -117,7 +117,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     // Spec 2026-10-30 §6.1: solo la API externa lleva cuerpo y Retry-After en su 429 por IP; el resto queda como hoy.
     options.OnRejected = ExternalRateLimitRejection.WriteAsync;
-    // Spec 2026-11-13, D-3: las siete ventanas fijas salen de SharedRateLimitPartitions, que las cuenta en memoria como
+    // Spec 2026-11-13, D-3: las once ventanas fijas salen de SharedRateLimitPartitions, que las cuenta en memoria como
     // siempre o, con Valkey:Areas:RateLimiting, en Valkey para todos los pods. Los números siguen acá. El webhook no pasa
     // por ahí: es concurrencia y protege al pod.
     static SharedRateLimitPartitions Shared(HttpContext httpContext) =>
@@ -246,9 +246,10 @@ builder.Services.AddRateLimiter(options =>
     // abuso (spam de tickets y fuerza bruta del PIN, que además frena el bloqueo por radicado de SupportTicketAccess).
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicRead,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicRead,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 60,
                 Window = TimeSpan.FromMinutes(1),
@@ -256,9 +257,10 @@ builder.Services.AddRateLimiter(options =>
             }));
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicSubmit,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicSubmit,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 5,
                 Window = TimeSpan.FromMinutes(10),
@@ -266,9 +268,10 @@ builder.Services.AddRateLimiter(options =>
             }));
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicLookup,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicLookup,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
@@ -277,9 +280,10 @@ builder.Services.AddRateLimiter(options =>
     // Plan F33: los adjuntos no piden Turnstile, así que el limitador es lo único que frena a quien abre sesiones de subida en serie.
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicUpload,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicUpload,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 20,
                 Window = TimeSpan.FromMinutes(10),

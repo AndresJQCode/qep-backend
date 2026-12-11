@@ -430,6 +430,13 @@ Si la bandera no se define, su valor por defecto es **`true` solo en el ambiente
 las pruebas de integración (que corren en `Development` y no fijan la bandera),
 mientras que la aplicación en ejecución usa el proveedor real.
 
+Otras dos reglas de autenticación y autorización que no dependen de esa bandera:
+
+| Configuración                    | Qué hace                                                                                                                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Authentication:TestSigningKey`  | Sólo pruebas: el bearer de Google valida con esta clave simétrica (base64) en vez del discovery de Google. Con valor fuera de `Development` e `IntegrationTests`, el arranque aborta con `InvalidOperationException`. |
+| Política de respaldo (siempre)   | Un endpoint sin metadatos de autorización exige un usuario autenticado. Un anónimo que llama a una ruta inexistente o con un método no permitido recibe `401`, no `404` ni `405`; quien trae una clave de API válida a `/api/v1/external` sí ve `404`/`405` (sin cambio).   |
+
 ### Ejecutar contra el proveedor real (comportamiento por defecto al iniciar)
 
 Los perfiles `http` y `https` de
@@ -3518,7 +3525,7 @@ El cliente de Valkey (spec 2026-11-13) publica cuatro métricas en el meter `Qep
 
 La alerta sobre las dos primeras no vive en este repo: está en `migracion-k8s`, con las demás reglas de la plataforma.
 
-**Limitadores compartidos (D-3, `Valkey:Areas:RateLimiting`).** Las siete políticas de ventana fija de `Program.cs` y el
+**Limitadores compartidos (D-3, `Valkey:Areas:RateLimiting`).** Las once políticas de ventana fija de `Program.cs` (incluidas las cuatro `SupportPublic*` del formulario público de Soporte; `RateLimiterPolicyTests` exige que ninguna cuente por pod) y el
 límite por clave de la API externa pasan por `SharedRateLimitPartitions`. Con el área prendida cuentan en Valkey, en la
 clave `qep:rl:{política}:{partición}:{inicioDeVentana}`. La ventana está alineada a la época Unix, así que todos los pods
 cortan en el mismo segundo. Si Valkey no responde, cada partición vuelve al limitador de memoria de su pod: nunca deja
@@ -6714,7 +6721,8 @@ consulta que sirve. Publicar sólo abre el formulario: `GET /form`, la geografí
 la versión vigente no esté publicada (`ResolveAsync`).
 
 **Rutas públicas** (relativas al grupo). Los limitadores son por IP del visitante (`RemoteIpAddress`, ya corregida por `X-Real-IP` detrás
-del ingress) y cada uno tiene su propia cubeta.
+del ingress) y cada uno tiene su propia cubeta. Los cuatro se cuentan en Valkey, para todos los pods, con `Valkey:Areas:RateLimiting`
+prendido (la ventana queda alineada a la época Unix); con el área apagada, o si Valkey no responde, cuentan en la memoria de cada pod.
 
 | Método y ruta                                             | Cuerpo                                                                                 | Éxito                                                                                                                                                                                                      | Turnstile                      | Límite por IP |
 | --------------------------------------------------------- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ | ------------- |
