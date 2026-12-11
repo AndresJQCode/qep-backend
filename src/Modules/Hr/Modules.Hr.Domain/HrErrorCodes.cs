@@ -57,6 +57,9 @@ public static class HrErrorCodes
     // Salario ya usado por una nómina congelada (spec 2026-11-28). 422, gemelo del anterior.
     public const string SalaryUsedByPayroll = "hr.salary.used_by_payroll";
 
+    // Cerrar un contrato (terminar, convertir, desactivar) quita días que una nómina congelada ya pagó. 422, gemelo de los anteriores.
+    public const string ContractUsedByPayroll = "hr.contract.used_by_payroll";
+
     public const string SetupIncomplete = "hr.settings.setup_incomplete";
     public const string SiteArchived = "hr.settings.site_archived";
     public const string SiteHasActiveWorkplaces = "hr.settings.site_has_active_workplaces";
