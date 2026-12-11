@@ -37,8 +37,9 @@ internal abstract partial class OutboxDeliveryWorker(
     internal const int BatchSize = 20;
 
     /// <summary>Reclamos sin terminar que se toleran. El siguiente registra la notificación como
-    /// fallida y no envía.</summary>
-    internal const int MaxAttempts = 3;
+    /// fallida y no envía. Con <see cref="Leases"/> el cuarto intento llega unos 22 min después del primero (spec
+    /// 2026-12-11): la curva y los cuatro intentos de <c>ExportJob</c>; un correo con más atraso ya no sirve.</summary>
+    internal const int MaxAttempts = 4;
 
     internal const string AttemptsExhaustedReason = "delivery_attempts_exhausted";
 
@@ -49,6 +50,11 @@ internal abstract partial class OutboxDeliveryWorker(
     /// <summary>Por encima del timeout del HttpClient de Infobip (30 s), con margen para el render y
     /// el guardado. Si venciera durante un envío, otra réplica retomaría el mensaje.</summary>
     internal static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
+    /// <summary>El lease del reclamo número n es <c>Leases[n - 1]</c>, y del último en adelante, el último. Además de
+    /// proteger al que envía es la espera antes del reintento de un fallo transitorio (spec 2026-12-11, D-3). Todo lease
+    /// supera el timeout del HttpClient de Infobip.</summary>
+    internal static readonly IReadOnlyList<TimeSpan> Leases = [Lease, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
 
     protected abstract string Consumer { get; }
 

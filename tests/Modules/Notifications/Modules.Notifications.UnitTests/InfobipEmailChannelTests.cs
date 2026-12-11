@@ -22,11 +22,13 @@ public sealed class InfobipEmailChannelTests
     // Si el lease venciera antes que el timeout, otra réplica retomaría un mensaje que todavía se está
     // enviando, y saldrían dos correos.
     [Fact]
-    public void TheClaimLeaseOutlastsTheProviderTimeout()
+    public void EveryClaimLeaseOutlastsTheProviderTimeout()
     {
-        Assert.True(
-            OutboxDeliveryWorker.Lease > InfobipEmailChannel.RequestTimeout,
-            $"Lease {OutboxDeliveryWorker.Lease} must be longer than the Infobip timeout {InfobipEmailChannel.RequestTimeout}.");
+        Assert.All(
+            OutboxDeliveryWorker.Leases,
+            lease => Assert.True(
+                lease > InfobipEmailChannel.RequestTimeout,
+                $"Lease {lease} must be longer than the Infobip timeout {InfobipEmailChannel.RequestTimeout}."));
     }
 
     /// <summary>Soporte fase 4b (H10): el PDF de la respuesta formal viaja como una parte <c>attachment</c> del multipart, con su nombre
