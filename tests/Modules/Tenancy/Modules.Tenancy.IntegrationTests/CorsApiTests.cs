@@ -253,9 +253,10 @@ public sealed class CorsApiTests
         using var preflight = await SendPreflightAsync(client, SpaOrigin, "/api/v1/auth/session", "POST", RequestedHeaders);
         using var actual = await GetAsync(client, SpaOrigin, "/api/v1/auth/registration-policy");
 
-        // El 405 de siempre, no el 204 que daría el middleware de CORS registrado con la lista
-        // vacía: sin orígenes no se registra nada.
-        Assert.Equal(HttpStatusCode.MethodNotAllowed, preflight.StatusCode);
+        // Ni el 204 que daría el middleware de CORS registrado con la lista vacía (sin orígenes no
+        // se registra nada) ni el 405 de antes: el OPTIONS anónimo no casa con ningún endpoint y la
+        // política de respaldo (FallbackPolicy) responde 401.
+        Assert.Equal(HttpStatusCode.Unauthorized, preflight.StatusCode);
         Assert.False(preflight.Headers.Contains("Access-Control-Allow-Origin"));
         Assert.False(preflight.Headers.Contains("Access-Control-Allow-Credentials"));
         Assert.False(actual.Headers.Contains("Access-Control-Allow-Origin"));

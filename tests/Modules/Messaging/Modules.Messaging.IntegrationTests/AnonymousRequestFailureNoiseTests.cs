@@ -30,9 +30,11 @@ public sealed class AnonymousRequestFailureNoiseTests
             $"/api/v1/tenants/{tenant.TenantId}/messaging/business-hours", new { }, Ct);
         var wrongMethod = await anonymous.DeleteAsync("/health/live", Ct);
 
-        Assert.Equal(HttpStatusCode.NotFound, invented.StatusCode);
+        // La política de respaldo (FallbackPolicy) pide un usuario autenticado también cuando el request no casa con ningún
+        // endpoint: una ruta inexistente y un método no permitido responden 401 al anónimo, no 404 ni 405.
+        Assert.Equal(HttpStatusCode.Unauthorized, invented.StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, protectedRoute.StatusCode);
-        Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, wrongMethod.StatusCode);
 
         // Control positivo: el mismo POST inexistente de un llamador autenticado sí deja su fila.
         using var authenticated = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId);
@@ -43,7 +45,7 @@ public sealed class AnonymousRequestFailureNoiseTests
             connectionString,
             "SELECT count(*) FROM platform.request_failures WHERE path = @path AND status_code = 404",
             ("path", missingUrl)), count => count >= 1));
-        // La única fila es la del control: las tres anónimas (404, 401 y 405; la primera, con la misma ruta del control) no dejaron nada.
+        // La única fila es la del control: las tres anónimas (401, 401 y 401; la primera, con la misma ruta del control) no dejaron nada.
         Assert.Equal(
             1L,
             await CountAsync(connectionString, "SELECT count(*) FROM platform.request_failures"));
@@ -70,7 +72,8 @@ public sealed class AnonymousRequestFailureNoiseTests
         var withHeader = await anonymous.PostAsJsonAsync(missingUrl, new { }, Ct);
 
         Assert.Equal(HttpStatusCode.Forbidden, withoutHeader.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, withHeader.StatusCode);
+        // Con el header cliente el CSRF deja pasar y la ruta no existe: la política de respaldo responde 401 al anónimo, no 404.
+        Assert.Equal(HttpStatusCode.Unauthorized, withHeader.StatusCode);
 
         // Control positivo: una clave de API válida es autenticada; su 403 (le falta el alcance) sí deja fila.
         using var keyed = CreateExternalClient(factory, plaintext);

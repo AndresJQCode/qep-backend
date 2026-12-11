@@ -1,3 +1,5 @@
+using System.Net;
+using System.Net.Http.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.DependencyInjection;
@@ -122,6 +124,27 @@ public sealed class EndpointAuthorizationTests(SharedTenancyHost host) : IClassF
 
         // Un anónimo sin fila falla, y una fila sin endpoint también.
         Assert.Equal(AllowList.Keys.Order(StringComparer.Ordinal), anonymous);
+    }
+
+    // Lo que ve quien llama: la política de respaldo también cubre un request que no casa con ningún endpoint. Sin ella, el
+    // anónimo recibiría 404 y sabría qué rutas no existen; con ella, 401. Un llamador autenticado sigue viendo el 404.
+    [Fact]
+    public async Task AnAnonymousRequestToAnUnknownRouteIsUnauthorized()
+    {
+        var factory = host.Factory();
+        var tenantId = Guid.CreateVersion7();
+        var missingUrl = new Uri($"/api/v1/tenants/{tenantId}/no-existe", UriKind.Relative);
+        using var anonymous = factory.CreateClient();
+        using var authenticated = factory.CreateClient();
+        // El stub de desarrollo exige las dos cabeceras de identidad.
+        authenticated.DefaultRequestHeaders.Add("X-Subject-Id", "01900000-0000-7000-8000-000000000002");
+        authenticated.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
+
+        using var anonymousResponse = await anonymous.PostAsJsonAsync(missingUrl, new { }, TestContext.Current.CancellationToken);
+        using var authenticatedResponse = await authenticated.PostAsJsonAsync(missingUrl, new { }, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymousResponse.StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, authenticatedResponse.StatusCode);
     }
 
     private IEnumerable<RouteEndpoint> Endpoints() =>

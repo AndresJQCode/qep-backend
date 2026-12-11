@@ -5757,6 +5757,12 @@ public static class QepServiceCollectionExtensions
     private static void AddAuthorization(IServiceCollection services)
     {
         services.AddAuthorizationBuilder()
+            // Un endpoint sin metadatos de autorización exige al menos un usuario autenticado en vez de quedar abierto (los
+            // anónimos llevan AllowAnonymous a propósito; EndpointAuthorizationTests los enumera). No reemplaza el permiso por
+            // ruta ni la revalidación del handler: sólo cierra el olvido. También aplica a un request que no casa con ningún
+            // endpoint, así que una ruta inexistente o un método no permitido responden 401 al anónimo, no 404 ni 405: es
+            // consecuencia buscada, y no revela qué rutas existen.
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build())
             .AddPolicy(
                 TenancyPermissions.SettingsRead,
                 policy => AddPermissionRequirement(
