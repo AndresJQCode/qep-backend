@@ -166,6 +166,52 @@ public sealed class BuyerVerificationApiTests
         Assert.True(await IsVerifiedAsync(api));
     }
 
+    [Fact]
+    public async Task TheConsentIsTheOneOfTheRegistrationThatGetsVerified()
+    {
+        await using var api = await OpenAsync();
+        await api.PostAsync(
+            "/register",
+            new { email = "ana@correo.com", password = Password, acceptsDataPolicy = true, turnstileToken = "token-ok", profile = (object?)null },
+            visitorIp: "198.51.100.7");
+        await api.PostAsync(
+            "/register",
+            new { email = "ana@correo.com", password = "segunda-contrasena-larga", acceptsDataPolicy = true, turnstileToken = "token-ok", profile = (object?)null },
+            visitorIp: "203.0.113.55");
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+
+        var response = await VerifyAsync(api, await LatestTokenAsync(api), "segunda-contrasena-larga");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+        Assert.Equal("203.0.113.55", await api.ScalarAsync<string>("SELECT visitor_ip FROM buyers.consents"));
+        Assert.Equal(
+            1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents WHERE account_id = (SELECT id FROM buyers.accounts)"));
+    }
+
+    // Las cuentas sin verificar de antes del despliegue ya tienen su fila en consents y nada pendiente: verificar no escribe otra.
+    [Fact]
+    public async Task VerifyingAnAccountWithNoPendingConsentWritesNone()
+    {
+        await using var api = await OpenAsync();
+        await RegisterAsync(api);
+        await api.ScalarAsync<long>(
+            """
+            WITH changed AS (
+              UPDATE buyers.accounts
+              SET pending_consent_visitor_ip = NULL, pending_consent_store_host = NULL, pending_consent_accepted_at = NULL
+              WHERE email = 'ana@correo.com'
+              RETURNING 1)
+            SELECT count(*) FROM changed
+            """);
+
+        var response = await VerifyAsync(api, await LatestTokenAsync(api));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.True(await IsVerifiedAsync(api));
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+    }
+
     // Dos altas concurrentes del mismo email sin verificar pueden dejar dos tokens Verify sin usar: cualquiera de los dos verifica
     // la cuenta y un mismo token no sirve dos veces.
     [Fact]

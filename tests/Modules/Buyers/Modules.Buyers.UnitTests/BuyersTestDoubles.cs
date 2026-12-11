@@ -42,7 +42,7 @@ internal sealed class BuyersWorld
         UnitOfWork = new FakeUnitOfWork(this);
         ProfileWriter = new BuyerProfileWriter(Profiles);
         TokenIssuer = new BuyerEmailTokenIssuer(Tokens, Outbox);
-        Signup = new BuyerSignup(Accounts, Consents, ProfileWriter, TokenIssuer, Outbox, UnitOfWork, Clock, NullLogger<BuyerSignup>.Instance);
+        Signup = new BuyerSignup(Accounts, ProfileWriter, TokenIssuer, Outbox, UnitOfWork, Clock, NullLogger<BuyerSignup>.Instance);
     }
 
     public FakeClock Clock { get; }

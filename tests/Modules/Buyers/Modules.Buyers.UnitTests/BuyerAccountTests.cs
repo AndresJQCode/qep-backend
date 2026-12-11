@@ -58,6 +58,49 @@ public sealed class BuyerAccountTests
     }
 
     [Fact]
+    public void RegisteringKeepsTheConsentPendingUntilItIsReleased()
+    {
+        var id = Guid.NewGuid();
+        var account = BuyerAccount.Register(
+            Guid.NewGuid(), "ana@correo.com", "hash-1", Now, new PendingBuyerConsent("203.0.113.10", "acme.lulocrm.com"));
+
+        var consent = account.ReleasePendingConsent(id);
+
+        Assert.NotNull(consent);
+        Assert.Equal(id, consent.Id);
+        Assert.Equal(account.Id, consent.AccountId);
+        Assert.Equal("ana@correo.com", consent.Email);
+        Assert.Equal("203.0.113.10", consent.VisitorIp);
+        Assert.Equal("acme.lulocrm.com", consent.StoreHost);
+        Assert.Equal("https://acme.lulocrm.com/cuenta/politica", consent.PolicyUrl);
+        Assert.Equal(Now, consent.AcceptedAt);
+        // Una sola vez por cuenta: lo pendiente ya salió.
+        Assert.Null(account.ReleasePendingConsent(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void AnAccountRegisteredWithoutAConsentReleasesNothing()
+    {
+        Assert.Null(NewAccount().ReleasePendingConsent(Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void ReplacingAPendingRegistrationReplacesItsPendingConsent()
+    {
+        var account = BuyerAccount.Register(
+            Guid.NewGuid(), "ana@correo.com", "hash-1", Now, new PendingBuyerConsent("198.51.100.7", "otra.lulocrm.com"));
+        var later = Now.AddHours(2);
+
+        account.ReplacePendingRegistration("hash-2", later, new PendingBuyerConsent("203.0.113.10", "acme.lulocrm.com"));
+
+        var consent = account.ReleasePendingConsent(Guid.NewGuid());
+        Assert.NotNull(consent);
+        Assert.Equal("203.0.113.10", consent.VisitorIp);
+        Assert.Equal("acme.lulocrm.com", consent.StoreHost);
+        Assert.Equal(later, consent.AcceptedAt);
+    }
+
+    [Fact]
     public void MarkEmailVerifiedKeepsTheFirstTimestamp()
     {
         var account = NewAccount();

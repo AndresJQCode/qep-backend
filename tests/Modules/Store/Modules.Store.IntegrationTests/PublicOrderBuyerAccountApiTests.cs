@@ -326,10 +326,15 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal(rig.City, (Guid)profile["billing"]!["cityId"]!);
         Assert.Null(profile["shipping"]);
         Assert.True((bool)profile["shippingSameAsBilling"]!);
-        Assert.Equal(PublicStoreFixture.Host, await rig.ScalarTextAsync("SELECT store_host FROM buyers.consents"));
-        Assert.Equal("203.0.113.41", await rig.ScalarTextAsync("SELECT visitor_ip FROM buyers.consents"));
+        // El consentimiento del alta queda pendiente en la cuenta: buyers.consents no recibe nada hasta verificar el correo.
+        Assert.Equal(0, await rig.CountAsync("SELECT count(*) FROM buyers.consents"));
         var verify = JsonNode.Parse(Assert.Single(await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested)))!;
         Assert.Equal(StoreName, (string)verify["storeName"]!);
+
+        var verified = await rig.PostBuyerAsync("/email/verify", new { token = (string)verify["token"]!, password = Password });
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+        Assert.Equal(PublicStoreFixture.Host, await rig.ScalarTextAsync("SELECT store_host FROM buyers.consents"));
+        Assert.Equal("203.0.113.41", await rig.ScalarTextAsync("SELECT visitor_ip FROM buyers.consents"));
     }
 
     [Fact]

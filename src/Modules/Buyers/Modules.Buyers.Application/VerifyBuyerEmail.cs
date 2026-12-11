@@ -28,12 +28,14 @@ public sealed record VerifyBuyerEmailCommand(string Host, VerifyBuyerEmailBody B
 /// registró la cuenta: verificar prueba que se controla el correo, y sin esa comparación la contraseña de quien registró primero el
 /// correo ajeno quedaba en una cuenta que la víctima verifica (pre-secuestro). La contraseña mala es 422 <c>password_incorrect</c> y no
 /// consume el token (un error de tipeo no quema el enlace). Cualquier token Verify sin usar de la cuenta sirve (una carrera de altas
-/// puede dejar dos), y un token inexistente, vencido, usado o de otro propósito es el mismo <c>token_invalid</c>. No abre sesión.
+/// puede dejar dos), y un token inexistente, vencido, usado o de otro propósito es el mismo <c>token_invalid</c>. Al verificar, libera el consentimiento
+/// legal pendiente del registro (<c>buyers.consents</c>). No abre sesión.
 /// </summary>
 public sealed class VerifyBuyerEmailHandler(
     IBuyerStorefronts storefronts,
     IBuyerEmailTokenRepository tokens,
     IBuyerAccountRepository accounts,
+    IBuyerConsentRepository consents,
     IBuyerPasswordHasher hasher,
     IBuyersUnitOfWork unitOfWork,
     IValidator<VerifyBuyerEmailBody> validator,
@@ -69,6 +71,12 @@ public sealed class VerifyBuyerEmailHandler(
                 ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The verification link is not valid.");
             EnsurePasswordMatches(account, command.Body.Password);
             account.MarkEmailVerified(now);
+            // La prueba legal del registro que se acaba de verificar, una sola vez por cuenta, en el mismo guardado.
+            if (account.ReleasePendingConsent(Guid.CreateVersion7()) is { } consent)
+            {
+                consents.Add(consent);
+            }
+
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return true;
         });
