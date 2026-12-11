@@ -78,7 +78,7 @@ public sealed class ApiExceptionDetailTests
     public async Task TheFailureRowAndTheLogKeepTheFullMessage()
     {
         var exception = new InvalidOperationException(NpgsqlLikeMessage);
-        var logger = new CapturingLogger();
+        var logger = new CapturingHandlerLogger();
         var failureLog = new CountingFailureLog();
         var handler = new ApiExceptionHandler(new CapturingProblemDetailsService(), logger);
         var services = new ServiceCollection()
@@ -100,12 +100,13 @@ public sealed class ApiExceptionDetailTests
         var entry = Assert.Single(logger.Entries);
         Assert.Equal(LogLevel.Error, entry.Level);
         Assert.Same(exception, entry.Exception);
+        Assert.Equal(5000, entry.EventId.Id);
     }
 
     private static async Task<ProblemDetails> HandleAsync(Exception exception)
     {
         var problems = new CapturingProblemDetailsService();
-        var handler = new ApiExceptionHandler(problems, new CapturingLogger());
+        var handler = new ApiExceptionHandler(problems, new CapturingHandlerLogger());
         var context = new DefaultHttpContext();
         context.Request.Method = HttpMethods.Get;
         context.Request.Path = "/api/v1/tenants/x/things";
@@ -113,58 +114,5 @@ public sealed class ApiExceptionDetailTests
         await handler.TryHandleAsync(context, exception, CancellationToken.None);
 
         return Assert.IsType<ProblemDetails>(problems.Written);
-    }
-
-    private sealed record LogEntry(LogLevel Level, Exception? Exception);
-
-    private sealed class CapturingLogger : ILogger<ApiExceptionHandler>
-    {
-        public List<LogEntry> Entries { get; } = [];
-
-        public IDisposable? BeginScope<TState>(TState state)
-            where TState : notnull => null;
-
-        public bool IsEnabled(LogLevel logLevel) => true;
-
-        public void Log<TState>(
-            LogLevel logLevel,
-            EventId eventId,
-            TState state,
-            Exception? exception,
-            Func<TState, Exception?, string> formatter) =>
-            Entries.Add(new LogEntry(logLevel, exception));
-    }
-
-    private sealed class CapturingProblemDetailsService : IProblemDetailsService
-    {
-        public ProblemDetails? Written { get; private set; }
-
-        public ValueTask WriteAsync(ProblemDetailsContext context)
-        {
-            Written = context.ProblemDetails;
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask<bool> TryWriteAsync(ProblemDetailsContext context)
-        {
-            Written = context.ProblemDetails;
-            return ValueTask.FromResult(true);
-        }
-    }
-
-    private sealed class CountingFailureLog : IRequestFailureLog
-    {
-        public List<RequestFailure> Received { get; } = [];
-
-        public Task RecordAsync(RequestFailure failure, CancellationToken cancellationToken)
-        {
-            Received.Add(failure);
-            return Task.CompletedTask;
-        }
-    }
-
-    private sealed class FixedClock : IClock
-    {
-        public DateTimeOffset UtcNow { get; } = new(2026, 12, 11, 12, 0, 0, TimeSpan.Zero);
     }
 }
