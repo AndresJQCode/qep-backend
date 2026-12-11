@@ -147,6 +147,10 @@ internal sealed class BuyersWorld
             return Task.CompletedTask;
         }
 
+        public Task<Guid?> FindUsableAccountIdAsync(
+            string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<Guid?> TryConsumeAsync(
             string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

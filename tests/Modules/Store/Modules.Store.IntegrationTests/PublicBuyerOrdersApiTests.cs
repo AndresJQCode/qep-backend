@@ -64,7 +64,7 @@ public sealed class PublicBuyerOrdersApiTests
                 ("name", BuyerIntegrationEvents.EmailVerificationRequested)))
             .Select(payload => JsonNode.Parse(payload)!)
             .Last(payload => (string?)payload["email"] == email)["token"]!.GetValue<string>();
-        var verified = await PostBuyerJsonAsync(rig, "/email/verify", new { token });
+        var verified = await PostBuyerJsonAsync(rig, "/email/verify", new { token, password = Password });
         Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
 
         var login = await PostBuyerJsonAsync(rig, "/session", new { email, password = Password });

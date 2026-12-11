@@ -102,7 +102,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         public async Task RegisterVerifiedAsync(string email, string password = "una-contrasena-larga")
         {
             var token = await RegisterAsync(email, password);
-            var verified = await PostBuyerAsync("/email/verify", new { token });
+            var verified = await PostBuyerAsync("/email/verify", new { token, password });
             Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         }
 
@@ -374,7 +374,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal(messageHash, await rig.ScalarTextAsync("SELECT password_hash FROM buyers.accounts WHERE email = 'ana@test.co'"));
         Assert.Equal("Ana Pérez", await rig.ScalarTextAsync("SELECT data->'billing'->>'name' FROM buyers.profiles"));
         Assert.Equal(2, (await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested)).Count);
-        var stale = await rig.PostBuyerAsync("/email/verify", new { token = oldToken });
+        var stale = await rig.PostBuyerAsync("/email/verify", new { token = oldToken, password = Password });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
         Assert.Equal("store.buyer.token_invalid", (string)(await JsonAsync(stale))["code"]!);
     }
@@ -652,7 +652,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         var token = (await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested))
             .Select(payload => JsonNode.Parse(payload)!)
             .Last(payload => (string?)payload["email"] == "ana@test.co")["token"]!.GetValue<string>();
-        Assert.Equal(HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token, password = Password })).StatusCode);
         var session = await LoginAsync(rig, password: Password);
         var listed = await BuyerOrdersAsync(rig, session);
         Assert.Equal([orderId], listed["items"]!.AsArray().Select(item => (Guid)item!["id"]!));

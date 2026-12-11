@@ -103,6 +103,14 @@ public interface IBuyerEmailTokenRepository
         Guid accountId, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lee, sin consumir, la cuenta de un token sin usar y sin vencer (las mismas condiciones de <see cref="TryConsumeAsync"/>).
+    /// Devuelve <c>null</c> si no existe, ya se usó o venció. Quien verifica la contraseña antes de consumir lo necesita: un error de
+    /// tipeo no debe quemar el enlace.
+    /// </summary>
+    Task<Guid?> FindUsableAccountIdAsync(
+        string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Consumo atómico, de un solo uso: una sola sentencia que se confirma sola (precedente D6 de Identity).
     /// Devuelve la cuenta del token, o <c>null</c> si no existe, ya se usó o venció.
     /// </summary>

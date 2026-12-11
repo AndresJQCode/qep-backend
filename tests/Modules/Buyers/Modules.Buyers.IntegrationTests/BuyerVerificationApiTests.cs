@@ -23,8 +23,8 @@ public sealed class BuyerVerificationApiTests
     private static async Task<string> LatestTokenAsync(BuyersApi api, string email = "ana@correo.com") =>
         (await api.OutboxPayloadsAsync(Verify)).Last(payload => (string?)payload["email"] == email)["token"]!.GetValue<string>();
 
-    private static Task<HttpResponseMessage> VerifyAsync(BuyersApi api, string token) =>
-        api.PostAsync("/email/verify", new { token });
+    private static Task<HttpResponseMessage> VerifyAsync(BuyersApi api, string token, string password = Password) =>
+        api.PostAsync("/email/verify", new { token, password });
 
     private static Task<HttpResponseMessage> ResendAsync(
         BuyersApi api, string email = "ana@correo.com", string turnstile = "token-ok", string? visitorIp = BuyersApi.AutoIp) =>
