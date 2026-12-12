@@ -20,6 +20,12 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
   </ItemGroup>
 
+  <!-- El borde de qcode-pdf para las pruebas (handler falso + fábrica): los *.IntegrationTests y los proyectos que lo piden con
+       <UsesQCodePdfStub>true</UsesQCodePdfStub>. Ninguna prueba le pega al servicio real. -->
+  <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests')) Or '$(UsesQCodePdfStub)' == 'true'">
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/QCodePdfStub.cs" Link="Shared/QCodePdfStub.cs" />
+  </ItemGroup>
+
   <!-- El pool de pares base + host (spec 2026-11-29, tests/Shared/TestHostPool): sólo para el proyecto que lo pide con
        <UsesTestHostPool>true</UsesTestHostPool> en su csproj. La condición se evalúa con las propiedades del csproj ya leídas
        (MSBuild evalúa todas las propiedades antes que los ítems). Respawn va acá y no en cada csproj: es parte del pool. -->

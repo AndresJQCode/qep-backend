@@ -116,7 +116,9 @@ internal static class InboundEndpoints
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            // `qcode-pdf` caído, rechazado o sin respuesta: `wms.label.render_failed` (UpstreamServiceException).
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         // close es SK (inbound:{id}:close:{version}) y lo hace quien resuelve novedades: cerrar con faltantes es decisión del supervisor.
         group.MapPost("/inbound-documents/{id:guid}/close", CloseAsync)

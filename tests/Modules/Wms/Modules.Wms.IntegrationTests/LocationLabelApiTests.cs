@@ -2,10 +2,12 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Pdf;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Warehousing;
+using Qep.Testing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 
 namespace Modules.Wms.IntegrationTests;
@@ -80,6 +82,36 @@ public sealed class LocationLabelApiTests
             [$"BOG/{LocationCodes.ReceivingZone}", $"BOG/{LocationCodes.ReceivingZone}/{LocationCodes.ReceivingDock}"],
             renderer.Received.Select(label => label.Path).Order(StringComparer.Ordinal).ToArray());
         Assert.All(renderer.Received, label => Assert.Equal("BOG", label.WarehouseCode));
+    }
+
+    // Spec 2026-12-11 criterios 2 y 4: el renderer y el gateway reales, sobre el cliente compartido real, y sólo el borde de `qcode-pdf`
+    // falso. Un rechazo del servicio es un 502 con el status como único detalle (el texto del compilador repite el código de la
+    // ubicación y no llega a la respuesta).
+    [Fact]
+    public async Task AQCodePdfRejectionIs502LabelRenderFailed()
+    {
+        var handler = QCodePdfStubHandler.Responding(
+            HttpStatusCode.BadRequest, """{"error":"Error compilando documento Typst","details":"BOG/REC-01"}""");
+        var (database, factory) = await OpenAsync(configureServices: services =>
+            services.AddHttpClient(QCodePdfClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler));
+        await using var _ = database;
+        using var __ = factory;
+        using var client = CreateManager(factory);
+        var warehouseId = await CreateWarehouseAsync(client, "BOG");
+        var ids = await LocationIdsAsync(client, warehouseId);
+        var body = new { locationIds = new[] { ids["REC-01"] } };
+        using var request = Write(LabelsUrl(warehouseId), body);
+
+        using var response = await client.SendAsync(request, Ct);
+
+        await ApiEvidence.WriteAsync("Wms_etiquetas_qcode_rechaza_502.json", request, body, response);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var text = await BodyAsync(response);
+        using var problem = JsonDocument.Parse(text);
+        Assert.Equal("wms.label.render_failed", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("qcode-pdf responded 400.", problem.RootElement.GetProperty("detail").GetString());
+        Assert.DoesNotContain("Typst", text, StringComparison.Ordinal);
+        Assert.Equal(1, handler.Calls);
     }
 
     [Fact]

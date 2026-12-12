@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -147,6 +148,40 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
         Assert.NotNull(document);
         Assert.Equal((",", "."), (document.ThousandsSeparator, document.DecimalSeparator));
         Assert.Equal("1,234.56", factory.WhatsAppSender.LastNumberFormat);
+    }
+
+    // Spec 2026-12-11 criterios 2, 4 y 5: con `qcode-pdf` inalcanzable (adaptador y cliente reales, sólo el borde falso) el envío
+    // es un 502 con el código del PDF —no `order.send.failed`—, sin el host interno, y no sale nada por WhatsApp.
+    [Fact]
+    public async Task AnUnreachableQCodePdfIs502RenderFailedNotSendFailed()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var handler = QCodePdfStubHandler.Throwing(new HttpRequestException(
+            "No connection could be made because the target machine actively refused it. (pdf.internal.svc:8080)"));
+        using var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
+        var (tenantId, ownerUserId, seedClient) = await RegisterTenantAsync(seeding, ManagerPermissions);
+        using var _ = seedClient;
+        var order = await CreateOrderAsync(seedClient, seeding, tenantId);
+        var messagesBefore = seeding.WhatsAppSender.Messages.Count;
+        using var client = QuotationPdfExportApiTests.ClientFor(host, ownerUserId, tenantId, ManagerPermissions);
+        var body = new SendOrderRequest("Customer");
+        using var request = new HttpRequestMessage(HttpMethod.Post, SendUrl(tenantId, order.Id))
+        {
+            Content = JsonContent.Create(body),
+        };
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Pedidos_envio_qcode_caido_502.json", request, body, response);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var problem = JsonSerializer.Deserialize<JsonElement>(text);
+        Assert.Equal("quotation.pdf.render_failed", problem.GetProperty("code").GetString());
+        Assert.Equal("qcode-pdf could not be reached.", problem.GetProperty("detail").GetString());
+        Assert.DoesNotContain("pdf.internal.svc", text, StringComparison.Ordinal);
+        Assert.Equal(messagesBefore, seeding.WhatsAppSender.Messages.Count);
     }
 
     // La lección de `SendWorksWithoutABody` en la cotización: un cuerpo inferido como requerido mata el

@@ -1157,12 +1157,25 @@ internal static class QuotationsApiHarness
     /// <summary>
     /// Una empresa con una cuenta bancaria, que es de donde la cotización copia su cuenta de
     /// cobro: <c>QuotationBillingAccountRequest</c> la valida contra las cuentas de la empresa
-    /// antes de copiarla, así que no alcanza con inventar un nombre de banco.
+    /// antes de copiarla, así que no alcanza con inventar un nombre de banco. Colombiana (<c>CO</c>/<c>NIT</c>, con ciudad del
+    /// catálogo) salvo que se pida otro <paramref name="country"/> y <paramref name="documentType"/> (spec 2026-12-12: una
+    /// empresa <c>ES</c>/<c>NIF</c> con ciudad por nombre, como en <c>CreateSpanishCompanyAsync</c> de las vecinas).
     /// </summary>
     public static async Task<(Guid CompanyId, string BankName, string AccountNumber, string Currency)>
-        CreateCompanyWithBankAccountAsync(HttpClient client, Guid tenantId, string currency = "COP", Guid? cityId = null)
+        CreateCompanyWithBankAccountAsync(
+            HttpClient client,
+            Guid tenantId,
+            string currency = "COP",
+            Guid? cityId = null,
+            string country = "CO",
+            string documentType = "NIT")
     {
-        cityId ??= await EnsureCityIdAsync(client);
+        var isColombian = country == "CO";
+        if (isColombian)
+        {
+            cityId ??= await EnsureCityIdAsync(client);
+        }
+
         const string bankName = "Bancolombia";
         var accountNumber = $"{Random.Shared.Next(100000000, 999999999)}";
 
@@ -1175,10 +1188,13 @@ internal static class QuotationsApiHarness
                 {
                     new { bankName, accountNumber, currency },
                 },
-                taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2",
-                country = "CO",
-                documentType = "NIT",
-                cityId,
+                taxId = isColombian
+                    ? $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2"
+                    : $"B{Random.Shared.Next(10000000, 99999999)}",
+                country,
+                documentType,
+                cityId = isColombian ? cityId : null,
+                cityName = isColombian ? null : "Madrid",
                 phone = "6015550000",
                 email = "facturacion@qep.example.co",
                 address = "Carrera 7 # 71-21",

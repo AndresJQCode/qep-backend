@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
 
 namespace Modules.Pos.Domain;
@@ -8,6 +9,9 @@ namespace Modules.Pos.Domain;
 /// </summary>
 public sealed class PosSale
 {
+    /// <summary>422 de una venta sin cliente que pasa el tope de la factura simplificada (spec 2026-12-12).</summary>
+    public const string FinalConsumerOverLimitCode = "pos.sale.final_consumer_over_limit";
+
     private readonly List<PosSaleLine> _lines = [];
     private readonly List<PosPayment> _payments = [];
 
@@ -118,6 +122,14 @@ public sealed class PosSale
 
         EnsureAmountsFit(builtLines.Select(line => line.UnitPrice), subtotal, discount, tax, total);
 
+        // Spec 2026-12-12: sin cliente la venta es al consumidor final de la empresa de la caja (su país, congelado al abrir).
+        // El límite sólo corre acá: con un cliente identificado no hay factura simplificada.
+        var finalConsumer = FinalConsumers.For(session.CompanyCountry);
+        if (customer is null)
+        {
+            finalConsumer.EnsureWithinLimit(total, session.Currency, FinalConsumerOverLimitCode);
+        }
+
         var (builtPayments, change) = BuildPayments(id, total, payments);
 
         var sale = new PosSale
@@ -129,9 +141,9 @@ public sealed class PosSale
             CashierId = session.CashierId,
             Currency = session.Currency,
             CustomerId = customer?.Id,
-            CustomerName = customer?.Name ?? PosFinalConsumer.Name,
+            CustomerName = customer?.Name ?? finalConsumer.Name,
             CustomerIdentificationType = customer?.IdentificationType,
-            CustomerIdentificationNumber = customer is null ? PosFinalConsumer.IdentificationNumber : customer.IdentificationNumber,
+            CustomerIdentificationNumber = customer is null ? finalConsumer.IdentificationNumber : customer.IdentificationNumber,
             Subtotal = subtotal,
             DiscountAmount = discount,
             TaxAmount = tax,
