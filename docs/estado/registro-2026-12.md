@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **verificar el correo del comprador exige la contraseña del registro (`POST /buyer/email/verify` con `{ token, password }`; 422 `store.buyer.password_incorrect`), el consentimiento legal se graba al verificar y no al registrar, y el login se bloquea por cuenta tras 5 intentos en 15 min (429 `store.buyer.login_locked`, Valkey con respaldo en memoria).** Desplegar primero el storefront; migración aditiva `AddBuyerAccountPendingConsent`. Rama `fix/buyer-signup-hardening`, tarjeta Trello `vUEqJyLS`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **política de respaldo `RequireAuthenticatedUser` (cookie o clave de API) más prueba que enumera `EndpointDataSource` contra una lista blanca de anónimos, y guarda que impide arrancar con `Authentication:TestSigningKey` fuera de Development e IntegrationTests; un anónimo a una ruta inexistente pasa de 404/405 a 401.**
   Rama `fix/authz-fallback-policy`, tarjeta Trello `OuubTzqa`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **los cuatro limitadores del formulario público de Soporte cuentan en Valkey entre pods (antes, por pod: N réplicas admitían N veces la cuota).**
