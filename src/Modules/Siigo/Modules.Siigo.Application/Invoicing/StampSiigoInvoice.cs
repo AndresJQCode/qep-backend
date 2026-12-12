@@ -21,6 +21,9 @@ public sealed class StampSiigoInvoiceValidator : AbstractValidator<StampSiigoInv
 /// mandar. Sólo una <c>Created</c> o <c>StampRejected</c> con id de Siigo; con el candado del pedido, para no estampar dos veces a la
 /// vez. Aceptada → <c>Stamped</c> con el CUFE; rechazada → <c>StampRejected</c> con los errores (los del envío o, si no vienen, los de
 /// <c>GET …/stamp/errors</c>); sin respuesta → 503 <c>siigo.unavailable</c> y la fila no cambia. El pedido no se toca: ya está marcado.
+/// <para>El HTTP a la DIAN corre dentro del candado, a propósito: no hay un reclamo persistido del sellado, así que lo único que evita
+/// mandar dos veces es que el segundo sellado, al tomar el candado, ve la fila ya <c>Stamped</c> y responde 422
+/// <c>siigo.invoice.state_invalid</c>. Costo aceptado y motivo: <see cref="ISiigoUnitOfWork.LockOrderAsync"/>.</para>
 /// </summary>
 public sealed class StampSiigoInvoiceHandler(
     IExecutionContext executionContext,
