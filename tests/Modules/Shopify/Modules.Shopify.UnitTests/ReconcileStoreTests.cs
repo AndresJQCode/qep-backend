@@ -549,6 +549,76 @@ public sealed class ReconcileStoreTests
         Assert.Equal(2, result.Failed);
     }
 
+    // Tarjeta gXTzsqKn, caso 4: un pedido cuyo fallo «transitorio» es determinista deja de frenar la ventana tras N corridas seguidas con el
+    // mismo updated_at: se aparta (se cuenta como saltado, su fila queda con last_error y el log lo dice) y la ventana llega a startedAt.
+    [Fact]
+    public async Task AnOrderFailingFiveRunsInARowIsParkedAndStopsHoldingTheWindow()
+    {
+        var world = new World().WithStore(LastReconciled).WithImported(1);
+        world.Reaction.FailuresLeft = int.MaxValue;
+
+        for (var run = 1; run < 5; run++)
+        {
+            var held = await ReconcileOrderOneAsync(world);
+            Assert.Equal((1, 0), (held.Failed, held.Skipped));
+            Assert.Equal(Now.AddMinutes(-2), world.Leases.Reconciled[^1]);
+        }
+
+        var parked = await ReconcileOrderOneAsync(world);
+
+        Assert.Equal((0, 1), (parked.Failed, parked.Skipped));
+        Assert.Equal(Now, world.Leases.Reconciled[^1]);
+        Assert.StartsWith("reconcile_parked: InvalidOperationException", world.Database.Orders[(ConnectionId, 1L)].LastError, StringComparison.Ordinal);
+        Assert.Contains("order 1 ", Assert.Single(world.Logs.Warnings), StringComparison.Ordinal);
+
+        // Apartado: las corridas siguientes ni lo aplican (la reacción sigue caída y aun así no falla) ni frenan la ventana.
+        var later = await ReconcileOrderOneAsync(world);
+        Assert.Equal((0, 1), (later.Failed, later.Skipped));
+        Assert.Equal(Now, world.Leases.Reconciled[^1]);
+    }
+
+    // Si Shopify lo actualiza (otro updated_at), el pedido apartado se vuelve a intentar.
+    [Fact]
+    public async Task AParkedOrderWithANewUpdatedAtIsRetried()
+    {
+        var world = new World().WithStore(LastReconciled).WithImported(1);
+        world.Reaction.FailuresLeft = int.MaxValue;
+        for (var run = 1; run <= 5; run++)
+        {
+            await ReconcileOrderOneAsync(world);
+        }
+
+        world.Reaction.FailuresLeft = 0;
+        world.Source.Pages.Enqueue(new ShopifyOrdersPage([Order(1, updatedAt: Now.AddMinutes(-1), financialStatus: "refunded")], null));
+        var result = await world.Reconcile.RunAsync(world.Connection, ShopifyReconcileMode.Scheduled, Ct);
+
+        Assert.Equal((1, 0, 0), (result.Fetched, result.Failed, result.Skipped));
+        Assert.Equal(Now, world.Leases.Reconciled[^1]);
+    }
+
+    // Aplicar bien reinicia la cuenta: cuatro fallas, un éxito y cuatro fallas más no apartan el pedido.
+    [Fact]
+    public async Task AnOrderThatAppliesClearsItsFailures()
+    {
+        var world = new World().WithStore(LastReconciled).WithImported(1);
+        world.Reaction.FailuresLeft = int.MaxValue;
+        for (var run = 1; run <= 4; run++)
+        {
+            await ReconcileOrderOneAsync(world);
+        }
+
+        world.Reaction.FailuresLeft = 0;
+        var applied = await ReconcileOrderOneAsync(world);
+        Assert.Equal((0, 0), (applied.Failed, applied.Skipped));
+
+        world.Reaction.FailuresLeft = int.MaxValue;
+        for (var run = 1; run <= 4; run++)
+        {
+            var failed = await ReconcileOrderOneAsync(world);
+            Assert.Equal((1, 0), (failed.Failed, failed.Skipped));
+        }
+    }
+
     // Reintentar un Waiting que falla no tiene que ver con la ventana: se cuenta en Failed, pero la ventana avanza.
     [Fact]
     public async Task AFailedWaitingRetryDoesNotHoldTheWindow()
@@ -632,6 +702,13 @@ public sealed class ReconcileStoreTests
         long id, DateTimeOffset? updatedAt = null, string financialStatus = "pending", string currency = "COP") =>
         ImporterWorld.Order(orderId: id, financialStatus: financialStatus, currency: currency) with { UpdatedAt = updatedAt ?? Now.AddMinutes(-2) };
 
+    /// <summary>Una corrida de la ventana con el pedido 1 (reembolsado, con el mismo updated_at de siempre).</summary>
+    private static async Task<ShopifySyncResult> ReconcileOrderOneAsync(World world)
+    {
+        world.Source.Pages.Enqueue(new ShopifyOrdersPage([Order(1, financialStatus: "refunded")], null));
+        return await world.Reconcile.RunAsync(world.Connection, ShopifyReconcileMode.Scheduled, Ct);
+    }
+
     private sealed class World
     {
         /// <param name="realReaction">Con <c>true</c>, la ingesta usa la reacción de §6.3 de verdad, sobre <see cref="Writer"/>,
@@ -646,7 +723,9 @@ public sealed class ReconcileStoreTests
             IShopifyOrderChangeReaction reaction = realReaction ? new ShopifyOrderChanges(Writer, new FakeCustomerDirectory(), Clock) : Reaction;
             Ingestion = new ShopifyOrderIngestion(stores, mirrors, Importer, reaction, new NoShopifyOrderEditDetector(), UnitOfWork, Clock);
             Leases = new FakeReconcileLeases(Database);
-            Reconcile = new ReconcileStore(Source, Ingestion, stores, mirrors, Leases, Health, Directory, UnitOfWork, Clock, Time, Logs);
+            Reconcile = new ReconcileStore(
+                Source, Ingestion, stores, mirrors, Leases, new FakeReconcileFailures(), new ShopifyReconcileLimits(5), Health, Directory, UnitOfWork, Clock,
+                Time, Logs);
             Directory.Connections[Connection.ShopDomain] = Connection;
         }
 
@@ -749,6 +828,35 @@ internal sealed class FakeOrdersSource : IShopifyOrdersSource
         OnFetch?.Invoke();
         return Task.FromResult(page);
     }
+}
+
+/// <summary>El contador de pedidos que siguen fallando, en memoria, con la misma regla que el SQL de <c>ShopifyReconcileFailuresTests</c>:
+/// la cuenta se reinicia en 1 cuando cambia el <c>updated_at</c>.</summary>
+internal sealed class FakeReconcileFailures : IShopifyReconcileFailures
+{
+    private readonly Dictionary<(Guid TenantId, Guid ConnectionId, long OrderId), (DateTimeOffset UpdatedAt, int Failures, string ErrorType)> _rows = [];
+
+    public Task<int> RecordAsync(
+        Guid tenantId, Guid connectionId, long shopifyOrderId, DateTimeOffset updatedAt, string errorType, CancellationToken cancellationToken)
+    {
+        var key = (tenantId, connectionId, shopifyOrderId);
+        var failures = _rows.TryGetValue(key, out var row) && row.UpdatedAt == updatedAt ? row.Failures + 1 : 1;
+        _rows[key] = (updatedAt, failures, errorType);
+        return Task.FromResult(failures);
+    }
+
+    public Task ClearAsync(Guid tenantId, Guid connectionId, long shopifyOrderId, CancellationToken cancellationToken)
+    {
+        _rows.Remove((tenantId, connectionId, shopifyOrderId));
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<ShopifyParkedOrder>> ListParkedAsync(
+        Guid tenantId, Guid connectionId, int threshold, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ShopifyParkedOrder>>(
+            [.. _rows
+                .Where(pair => pair.Key.TenantId == tenantId && pair.Key.ConnectionId == connectionId && pair.Value.Failures >= threshold)
+                .Select(pair => new ShopifyParkedOrder(pair.Key.OrderId, pair.Value.UpdatedAt, pair.Value.ErrorType))]);
 }
 
 /// <summary>Los leases y la ventana en la «base»: como el <c>UPDATE</c> real, <see cref="RecordReconciledAsync"/> mueve

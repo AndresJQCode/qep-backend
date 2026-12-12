@@ -41,6 +41,8 @@ public sealed partial class ReconcileStore(
     IShopifyStoreRepository stores,
     IShopifyOrderMirrorRepository mirrors,
     IShopifyReconcileLeases leases,
+    IShopifyReconcileFailures failures,
+    ShopifyReconcileLimits limits,
     IShopifyConnectionHealth health,
     IShopifyConnectionDirectory connections,
     IShopifyUnitOfWork unitOfWork,
@@ -64,6 +66,9 @@ public sealed partial class ReconcileStore(
     public const int MaxConsecutiveThrottles = 3;
 
     private const string ConcurrencyConflict = "concurrency.conflict";
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The reconcile failure counter of Shopify order {OrderId} of store {ConnectionId} (tenant {TenantId}) is unavailable; the order failure is counted in the run anyway.")]
+    private static partial void LogFailureCounterUnavailable(ILogger logger, Exception exception, long orderId, Guid connectionId, Guid tenantId);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Shopify order {OrderId} of store {ConnectionId} (tenant {TenantId}) skipped by the reconciliation: {Reason}")]
     private static partial void LogSkipped(ILogger logger, string orderId, Guid connectionId, Guid tenantId, string reason);
@@ -112,6 +117,12 @@ public sealed partial class ReconcileStore(
         try
         {
             var run = new Run();
+            foreach (var parked in await failures.ListParkedAsync(
+                connection.TenantId, connection.ConnectionId, limits.MaxTransientFailuresPerOrder, cancellationToken))
+            {
+                run.Parked[parked.ShopifyOrderId] = parked;
+            }
+
             var since = ComputeSince(store.LastReconciledAt, startedAt, connection.LinkedAt, store.HistoryDays, mode);
             string? cursor = null;
             var reread = false;
@@ -252,6 +263,15 @@ public sealed partial class ReconcileStore(
     private async Task ApplyAsync(
         ShopifyConnectionRef connection, ShopifyOrderSnapshot snapshot, Run run, bool fromWindow, CancellationToken cancellationToken)
     {
+        // Apartado: un pedido que ya falló en las últimas corridas con este mismo updated_at no se vuelve a aplicar; se trata como un fallo
+        // permanente (queda con last_error, se cuenta como saltado y no frena la ventana). Si Shopify lo actualiza, se reintenta.
+        if (run.Parked.TryGetValue(snapshot.OrderId, out var parked) && parked.UpdatedAt == snapshot.UpdatedAt)
+        {
+            await RecordPermanentFailureAsync(
+                connection, snapshot.OrderId, ParkedReason(parked.ErrorType), run, blocksWindow: fromWindow, cancellationToken);
+            return;
+        }
+
         try
         {
             var row = await ingestion.ApplyAsync(connection, snapshot, cancellationToken);
@@ -269,19 +289,76 @@ public sealed partial class ReconcileStore(
             unitOfWork.DiscardPendingChanges();
             run.States.Remove(snapshot.OrderId);
             await RecordPermanentFailureAsync(connection, snapshot.OrderId, Describe(exception), run, blocksWindow: fromWindow, cancellationToken);
+            return;
         }
         catch (Exception exception)
         {
             // Transitorio (base, Quotations, concurrencia agotada): la ventana no pasa de su updated_at y la próxima corrida lo vuelve a
-            // traer. Uno que viene del reintento de los Waiting no tiene que ver con la ventana: sólo se cuenta.
+            // traer. Uno que viene del reintento de los Waiting no tiene que ver con la ventana: sólo se cuenta. Si ya van N corridas
+            // seguidas con este updated_at, el fallo es determinista: se aparta.
             unitOfWork.DiscardPendingChanges();
-            run.Touched.Add(snapshot.OrderId);
             run.States.Remove(snapshot.OrderId);
+            var errorType = exception.GetType().Name;
+            if (await CountFailureAsync(connection, snapshot, errorType, cancellationToken) >= limits.MaxTransientFailuresPerOrder)
+            {
+                await RecordPermanentFailureAsync(
+                    connection, snapshot.OrderId, ParkedReason(errorType), run, blocksWindow: fromWindow, cancellationToken);
+                return;
+            }
+
+            run.Touched.Add(snapshot.OrderId);
             run.Fail(exception);
             if (fromWindow)
             {
                 run.HoldWindowAt(snapshot.UpdatedAt);
             }
+
+            return;
+        }
+
+        await ClearFailuresAsync(connection, snapshot.OrderId, cancellationToken);
+    }
+
+    /// <summary>El texto libre de <c>last_error</c> de un pedido apartado; <see cref="ShopifyLastErrorCodes"/> lo normaliza a
+    /// <c>shopify.order.sync_failed</c>.</summary>
+    private static string ParkedReason(string errorType) => $"reconcile_parked: {errorType}";
+
+    // Las fallas seguidas con este updated_at, contando la de ahora. Que el contador no responda no esconde la falla del pedido (ya se
+    // cuenta en la corrida): se anota y el pedido sigue como transitorio.
+    private async Task<int> CountFailureAsync(
+        ShopifyConnectionRef connection, ShopifyOrderSnapshot snapshot, string errorType, CancellationToken cancellationToken)
+    {
+        try
+        {
+            return await failures.RecordAsync(
+                connection.TenantId, connection.ConnectionId, snapshot.OrderId, snapshot.UpdatedAt, errorType, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LogFailureCounterUnavailable(logger, exception, snapshot.OrderId, connection.ConnectionId, connection.TenantId);
+            return 0;
+        }
+    }
+
+    // El pedido se aplicó bien: su cuenta se reinicia. Una cuenta que no se pudo borrar sólo adelantaría el apartado de un pedido que
+    // vuelva a fallar, así que no tumba la corrida.
+    private async Task ClearFailuresAsync(ShopifyConnectionRef connection, long orderId, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await failures.ClearAsync(connection.TenantId, connection.ConnectionId, orderId, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception exception)
+        {
+            LogFailureCounterUnavailable(logger, exception, orderId, connection.ConnectionId, connection.TenantId);
         }
     }
 
@@ -364,6 +441,9 @@ public sealed partial class ReconcileStore(
 
         /// <summary>Los pedidos que la corrida ya intentó: el reintento de los <c>Waiting</c> no los repite.</summary>
         public HashSet<long> Touched { get; } = [];
+
+        /// <summary>Los pedidos apartados al empezar la corrida (tarjeta gXTzsqKn), por id de Shopify.</summary>
+        public Dictionary<long, ShopifyParkedOrder> Parked { get; } = [];
 
         public string? FirstError { get; private set; }
 
