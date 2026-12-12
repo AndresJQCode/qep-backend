@@ -5,6 +5,12 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-11 — Mergeado a `develop`, sin push: **borrar una compañía que otros módulos nombran sin FK (quotations, store, wholesale, shopify, siigo, payroll, ai) o un empleado con registros de nómina responde 422 `companies.company.in_use` / `hr.employee.not_deletable`; terminar, convertir o desactivar un contrato dentro de un período aprobado o cerrado responde 422 `hr.contract.used_by_payroll`.**
   Rama `fix/orphan-references-on-delete`, tarjeta Trello `UGbMXQWz`. Sin migración; la carrera entre la consulta previa y el commit queda abierta en las tablas sin FK.
+- 2026-12-11 — Mergeado a `develop`, sin push: **los workers de Quotations (exportaciones, vencimiento y eventos WMS) saltan al tenant en borrado, y `OrderRepository.WithAggregate` carga el pedido con `AsSplitQuery` (5 comandos en vez del producto cartesiano).**
+  Rama `fix/quotations-worker-robustness`, tarjeta Trello `mMMCm4MN`; el resto de la tarjeta original vive en `gXTzsqKn`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **Messaging: la FK del horario de atención se traduce (borrar un horario asignado responde 422 `messaging.business_hours.in_use`, asignar a uno borrado en paralelo 412), un fallo de `pg_notify` tras el commit ya no devuelve 500 con el cambio guardado, el listener reinicia el backoff al lograr `LISTEN`, y el limitador de webhooks se parte por ruta (techo por pod de 64 a hasta 3×64).**
+  Rama `fix/messaging-fk-notify-listener`, tarjeta Trello `uRx3IXEd`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **un fallo transitorio del proveedor de correo (timeout, red, 408, 429, 5xx) ya no pierde el correo del outbox: se reintenta con lease creciente 2/5/15 min y hasta 4 intentos; un código de verificación ya vencido no se envía.**
+  Rama `fix/outbox-transient-email-retry`, tarjeta Trello `UvD0PiUW`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **política de respaldo `RequireAuthenticatedUser` (cookie o clave de API) más prueba que enumera `EndpointDataSource` contra una lista blanca de anónimos, y guarda que impide arrancar con `Authentication:TestSigningKey` fuera de Development e IntegrationTests; un anónimo a una ruta inexistente pasa de 404/405 a 401.**
   Rama `fix/authz-fallback-policy`, tarjeta Trello `OuubTzqa`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **los cuatro limitadores del formulario público de Soporte cuentan en Valkey entre pods (antes, por pod: N réplicas admitían N veces la cuota).**

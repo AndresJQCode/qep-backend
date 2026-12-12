@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
 
@@ -254,21 +255,33 @@ internal sealed class OpenCustomerConversationFixture(MessagingTestBed bed)
 
     public Guid? AssignedOf(Guid conversationId) => Repository.Materialize(conversationId).AssignedMemberId;
 
-    public OpenCustomerConversationHandler Handler()
+    public FakeExecutionContext Context =>
+        _context ??= new FakeExecutionContext(bed.TenantId, bed.SubjectId, MessagingPermissions.ConversationRead, MessagingPermissions.ConversationManage);
+
+    private FakeExecutionContext? _context;
+
+    public CallerMembership Caller
     {
-        var membership = new FakeMembershipDirectory();
-        membership.Active[(bed.SubjectId, bed.TenantId)] = bed.MemberId;
-        var memberNames = new FakeMemberNames(bed.MemberId);
-        var context = new FakeExecutionContext(bed.TenantId, bed.SubjectId, MessagingPermissions.ConversationRead, MessagingPermissions.ConversationManage);
-        var caller = new CallerMembership(membership, context);
-        var summaries = new ConversationSummaryBuilder(
-            bed.Connections, bed.Customers, memberNames, new FakeResolutionReasonNames(), caller, new FakeChatbotNames(), new FakeAutomationManualStart());
-        var steps = new ConversationAssignmentSteps(
-            Repository, bed.Conversations, UnitOfWork, Audit, Events, summaries, caller, bed.TenantModules, context, new FakeClock(bed.Now), bed.Notifier);
-        return new OpenCustomerConversationHandler(
-            bed.Connections, bed.Customers, bed.Opener, Repository, steps, caller, bed.TenantModules, context, Inbox, new NoBotDelegations(),
-            new OpenCustomerConversationValidator());
+        get
+        {
+            var membership = new FakeMembershipDirectory();
+            membership.Active[(bed.SubjectId, bed.TenantId)] = bed.MemberId;
+            return new CallerMembership(membership, Context);
+        }
     }
+
+    public ConversationSummaryBuilder Summaries =>
+        new(bed.Connections, bed.Customers, new FakeMemberNames(bed.MemberId), new FakeResolutionReasonNames(), Caller, new FakeChatbotNames(), new FakeAutomationManualStart());
+
+    public ConversationAssignmentSteps Steps(ConversationChangeNotice? notice = null) =>
+        new(
+            Repository, bed.Conversations, UnitOfWork, Audit, Events, Summaries, Caller, bed.TenantModules, Context, new FakeClock(bed.Now),
+            notice ?? new ConversationChangeNotice(bed.Notifier, NullLogger<ConversationChangeNotice>.Instance));
+
+    public OpenCustomerConversationHandler Handler() =>
+        new(
+            bed.Connections, bed.Customers, bed.Opener, Repository, Steps(), Caller, bed.TenantModules, Context, Inbox, new NoBotDelegations(),
+            new OpenCustomerConversationValidator());
 }
 
 /// <summary>El agregado de cada fila del banco, armado con las transiciones del dominio (asignar, arrancar el bot, resolver) y una

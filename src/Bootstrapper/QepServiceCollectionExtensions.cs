@@ -2507,6 +2507,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<ReplaceTemplateHeaderImageCommand, ManagedTemplateDto>, ReplaceTemplateHeaderImageHandler>();
         // Messaging (spec 2026-10-09 §8.4–§8.5): marcar leído, resolver y reabrir.
         services.AddScoped<ReadReceipts>();
+        services.AddScoped<ConversationChangeNotice>();
         services.AddScoped<ICommandHandler<MarkConversationReadCommand, bool>, MarkConversationReadHandler>();
         // El indicador «escribiendo» del asesor hacia WhatsApp e Instagram.
         services.AddScoped<ICommandHandler<SendTypingIndicatorCommand, bool>, SendTypingIndicatorHandler>();
