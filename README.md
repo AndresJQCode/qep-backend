@@ -430,6 +430,13 @@ Si la bandera no se define, su valor por defecto es **`true` solo en el ambiente
 las pruebas de integración (que corren en `Development` y no fijan la bandera),
 mientras que la aplicación en ejecución usa el proveedor real.
 
+Otras dos reglas de autenticación y autorización que no dependen de esa bandera:
+
+| Configuración                    | Qué hace                                                                                                                                                                                      |
+| -------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `Authentication:TestSigningKey`  | Sólo pruebas: el bearer de Google valida con esta clave simétrica (base64) en vez del discovery de Google. Con valor fuera de `Development` e `IntegrationTests`, el arranque aborta con `InvalidOperationException`. |
+| Política de respaldo (siempre)   | Un endpoint sin metadatos de autorización exige un usuario autenticado. Un anónimo que llama a una ruta inexistente o con un método no permitido recibe `401`, no `404` ni `405`; quien trae una clave de API válida a `/api/v1/external` sí ve `404`/`405` (sin cambio).   |
+
 ### Ejecutar contra el proveedor real (comportamiento por defecto al iniciar)
 
 Los perfiles `http` y `https` de
