@@ -305,7 +305,8 @@ public sealed class CustomerMergeApiTests
         Assert.Equal(JsonValueKind.Object, body.GetProperty("marketingConsent").ValueKind);
         Assert.Equal(JsonValueKind.Array, body.GetProperty("droppedTags").ValueKind);
         Assert.Empty(body.GetProperty("droppedTags").EnumerateArray());
-        Assert.False(body.TryGetProperty("version", out _));
+        // Tarjeta gXTzsqKn: el mismo contrato que CustomerResponse (la prueba de paridad lo exige), así que la fusión también trae la versión.
+        Assert.True(body.GetProperty("version").GetInt64() > 0);
         Assert.False(body.TryGetProperty("survivor", out _));
         var typed = body.Deserialize<CustomerMergeResponse>(WebJson)!;
         Assert.Equal(arranged.Survivor, typed.Id);

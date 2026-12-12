@@ -679,10 +679,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{Guid.CreateVersion7()}",
-            NewCustomerBody(city.CityId, classification.Id),
-            TestContext.Current.CancellationToken);
+        // El If-Match se exige en el endpoint, antes del handler (spec 2026-12-12, C3): sin él sería 428. PutCustomerAsync manda "1" cuando
+        // la ficha no existe, y la existencia se resuelve antes de comparar versiones: 404.
+        var response = await PutCustomerAsync(client, Guid.CreateVersion7(), NewCustomerBody(city.CityId, classification.Id));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }

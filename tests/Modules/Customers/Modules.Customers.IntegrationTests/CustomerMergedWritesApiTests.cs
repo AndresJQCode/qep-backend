@@ -49,8 +49,8 @@ public sealed class CustomerMergedWritesApiTests
         var ct = TestContext.Current.CancellationToken;
 
         // Cuerpo válido (ruling B2): el 422 tiene que ser `merged` y no `validation.failed`.
-        await AssertMergedAsync(await client.PutAsJsonAsync(
-            url, NewCustomerBody(setup.CityId, setup.ClassificationId, name: "El Fusionado", identificationNumber: MergedNit), ct), "PUT");
+        await AssertMergedAsync(await PutCustomerAsync(
+            client, mergedId, NewCustomerBody(setup.CityId, setup.ClassificationId, name: "El Fusionado", identificationNumber: MergedNit)), "PUT");
         await AssertMergedAsync(await client.PostAsync($"{url}/activate", null, ct), "activate");
         await AssertMergedAsync(await client.PostAsync($"{url}/deactivate", null, ct), "deactivate");
         await AssertMergedAsync(await client.PostAsJsonAsync(
@@ -99,9 +99,8 @@ public sealed class CustomerMergedWritesApiTests
         var (survivorId, _, client, setup) = await ArrangeAsync(factory, database.GetConnectionString());
         using var _client = client;
         var ct = TestContext.Current.CancellationToken;
-        var put = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{survivorId}",
-            NewCustomerBody(setup.CityId, setup.ClassificationId, name: "Quien Queda", identificationNumber: MergedNit), ct);
+        var put = await PutCustomerAsync(
+            client, survivorId, NewCustomerBody(setup.CityId, setup.ClassificationId, name: "Quien Queda", identificationNumber: MergedNit));
         put.EnsureSuccessStatusCode();
 
         // Los dos tienen ahora el mismo documento; el lookup (una sola consulta, ToDictionary) no puede lanzar.
