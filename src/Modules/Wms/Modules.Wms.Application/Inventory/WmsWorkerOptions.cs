@@ -40,6 +40,11 @@ public sealed class WmsWorkerOptions
     [Range(30, 3650)]
     public int ReceiptRetentionDays { get; init; } = 45;
 
+    /// <summary>Tarjeta gXTzsqKn, caso 2: cuántos saldos en cero borra la limpieza por sentencia. Cada lote toma sus filas con
+    /// <c>FOR UPDATE SKIP LOCKED</c>, así que ni retiene miles de candados ni espera al ledger.</summary>
+    [Range(1, 50_000)]
+    public int HousekeepingBalanceBatchSize { get; init; } = 1_000;
+
     [Range(1, 1440)]
     public int PreviewRetentionMinutes { get; init; } = 30;
 
