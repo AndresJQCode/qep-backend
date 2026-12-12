@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- IanaTimeZone: la prueba simula FindSystemTimeZoneById (datos de zona dañados) por la sobrecarga internal. -->
+    <InternalsVisibleTo Include="Bootstrapper.UnitTests" />
+  </ItemGroup>
+
 </Project>
