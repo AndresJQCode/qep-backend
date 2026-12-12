@@ -33,7 +33,8 @@ public static class QuotationsExportReadyEmailTemplate
             : $"{format.Count(rowCount)} {names.Plural}";
 
         // HTML con la URL escapada y texto plano con la URL cruda: mismo motivo que en
-        // CustomerExportEmailTemplate (la firma de R2 se rompe con un `&` mal normalizado).
+        // CustomerExportEmailTemplate: el enlace de hoy es el de la SPA (con `?tenantId=`) y el de un mensaje viejo, una URL
+        // prefirmada que se rompe con un `&` mal normalizado.
         var htmlUrl = WebUtility.HtmlEncode(downloadUrl);
         var htmlFileName = WebUtility.HtmlEncode(fileName);
 
