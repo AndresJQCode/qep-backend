@@ -451,8 +451,8 @@ public interface IWmsLabelRenderer
 }
 
 /// <summary>La salida hacia <c>qcode-pdf</c>. Vive aparte del renderer porque la URL y la clave son de <c>Quotations:Pdf</c> y el
-/// módulo no puede ver Quotations (WmsLayerTests): el adaptador está en Bootstrapper. Un fallo se lanza como
-/// <c>wms.label.render_failed</c>.</summary>
+/// módulo no puede ver Quotations (WmsLayerTests): el adaptador está en Bootstrapper. Un fallo es una
+/// <c>UpstreamServiceException</c> con el código <c>wms.label.render_failed</c> (502), no una excepción de dominio.</summary>
 public interface IWmsPdfGateway
 {
     Task<byte[]> RenderAsync(string source, object data, string fileName, CancellationToken ct);

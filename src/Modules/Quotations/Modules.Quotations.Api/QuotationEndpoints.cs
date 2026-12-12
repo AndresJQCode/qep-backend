@@ -149,7 +149,9 @@ public static class QuotationEndpoints
             .Produces<QuotationResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            // `qcode-pdf` caído, rechazado o sin respuesta: `quotation.pdf.render_failed` (UpstreamServiceException).
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         // Marcar como enviada sin que QEP la entregue: el asesor ya se la hizo llegar al cliente
         // por fuera (su propio WhatsApp, un correo) y sólo quiere que el estado lo refleje. No es
@@ -161,7 +163,8 @@ public static class QuotationEndpoints
             .Produces<QuotationResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         // Exportar el PDF. POST y no GET porque puede generar el documento: el mismo criterio
         // que el export de clientes. `QuotationRead` y no `QuotationManage` --tambien igual que
@@ -175,7 +178,8 @@ public static class QuotationEndpoints
             .Produces<QuotationPdfExportDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         // US-11. Sin cuerpo: no hay motivo obligatorio en las historias de usuario.
         group.MapPost("/{quotationId:guid}/void", VoidQuotationAsync)

@@ -64,8 +64,9 @@ internal sealed record SupportPreparedFormalReply(
 /// Fase 4b, Tarea 8: arma el PDF de una respuesta formal (spec §8.3). En orden: quien firma es el responsable del ticket (H3; sin él,
 /// <c>support.reply.formal_signer_required</c>), el membrete es la empresa del formulario (H5; sin ella,
 /// <c>support.reply.formal_organization_required</c>), el pie de WhatsApp cabe (H2), el «siguiente paso» es el del tipo o el del tenant (H6),
-/// el PDF se genera (H12; si falla, <c>support.reply.document_render_failed</c>) y se guarda en el bucket privado (H8; si falla, el mismo
-/// código: para el asesor es el mismo «no se pudo generar el documento», y no queda nada que limpiar). Nada de esto escribe
+/// el PDF se genera (H12; si `qcode-pdf` falla, <c>support.reply.document_render_failed</c> con 502, una <c>UpstreamServiceException</c>) y
+/// se guarda en el bucket privado (H8; si falla, el mismo código pero con 422: para el asesor es el mismo «no se pudo generar el
+/// documento», y no queda nada que limpiar; el status distinto es una decisión aparte, spec 2026-12-11 D-6). Nada de esto escribe
 /// en la base: la fila del documento la crea quien envía, en el mismo guardado que la respuesta.
 /// </summary>
 public sealed partial class SupportFormalReplies(

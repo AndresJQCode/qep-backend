@@ -50,17 +50,14 @@ public static class PurchasesInfrastructureExtensions
         services.AddHostedService<WmsInboundEventsWorker>();
 
         // El PDF de la orden, con sección y clave propias de qcode-pdf. Sin la clave en Production el pod no arranca
-        // (ValidateOnStart). Singleton por fábrica con un HttpClient propio y su timeout, como SupportPdfRenderer: sin estado.
+        // (ValidateOnStart). Singleton por fábrica, sin estado: arma la petición y delega en IQCodePdfClient (BuildingBlocks), que trae
+        // el transporte y la política de error; el tope de cada llamada sale de TimeoutSeconds.
         services.AddOptions<PurchasesPdfOptions>().Bind(configuration.GetSection(PurchasesPdfOptions.SectionName)).ValidateOnStart();
         services.AddSingleton<IValidateOptions<PurchasesPdfOptions>, PurchasesPdfOptionsValidator>();
         services.AddSingleton<IPurchaseOrderPdfRenderer>(provider =>
-        {
-            var options = provider.GetRequiredService<IOptions<PurchasesPdfOptions>>();
-            return new PurchaseOrderPdfRenderer(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(options.Value.TimeoutSeconds) },
-                options,
-                provider.GetRequiredService<ILogger<PurchaseOrderPdfRenderer>>());
-        });
+            new PurchaseOrderPdfRenderer(
+                provider.GetRequiredService<BuildingBlocks.Application.Pdf.IQCodePdfClient>(),
+                provider.GetRequiredService<IOptions<PurchasesPdfOptions>>()));
 
         return services;
     }

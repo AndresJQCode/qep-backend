@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **un solo cliente de qcode-pdf en BuildingBlocks; toda falla de qcode-pdf responde 502 (cotización, soporte y etiquetas de WMS pasan de 422 a 502; sin reintentos ni cuerpo de Typst en la respuesta).**
+  Rama `fix/shared-qcode-pdf-client`, tarjeta Trello `FTLRQiWL`. Sin migración; pendiente tarjeta `[frontend]` por el cambio 422→502.
 - 2026-12-12 — Mergeado a `develop`, sin push: **base genérica de inbox y consumidor reclamado del outbox en `BuildingBlocks.Infrastructure.Messaging`; Storage es el primer módulo migrado, sin cambio de comportamiento ni de esquema, y una prueba de arquitectura impide nuevas copias.**
   Rama `feature/generic-inbox-outbox`, tarjeta Trello `CmzpFA0e`. Sin `SKIP LOCKED` (el ganador lo da la clave primaria); faltan las demás rebanadas, una tarjeta por módulo.
 - 2026-12-12 — Mergeado a `develop`, sin push: **festivos de Colombia (`HolidayCalendar`), lectura de celdas de Excel (`ExcelCell.ReadText`, con tope de 20 en el relleno de ceros) y normalización de zona IANA (`IanaTimeZone.TryNormalize`) pasan a BuildingBlocks; el importador de ServiceContracts conserva los ceros a la izquierda de una cédula y Quotations responde 422 `order.time_zone_invalid` (antes 500) con datos de zona corruptos.**
