@@ -180,7 +180,7 @@ public sealed partial class RelocationProposalApiTests
         var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
 
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.Equal(["MaxMoves", "Objective", "Scope"], OperatingProfileTestSupport.ErrorKeysOf(problem));
+        Assert.Equal(["maxMoves", "objective", "scope"], OperatingProfileTestSupport.ErrorKeysOf(problem));
     }
 
     [Fact]

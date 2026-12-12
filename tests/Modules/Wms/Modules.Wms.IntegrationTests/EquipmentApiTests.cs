@@ -259,7 +259,7 @@ public sealed class EquipmentApiTests
 
             var body = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
             Assert.Equal("validation.failed", body.GetProperty("code").GetString());
-            Assert.True(body.GetProperty("errors").TryGetProperty("TypeId", out var typeErrors));
+            Assert.True(body.GetProperty("errors").TryGetProperty("typeId", out var typeErrors));
             Assert.NotEmpty(typeErrors.EnumerateArray());
         }
 
@@ -378,7 +378,7 @@ public sealed class EquipmentApiTests
         var body = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("validation.failed", body.GetProperty("code").GetString());
         var keys = body.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToArray();
-        foreach (var expected in new[] { "Code", "Name", "TypeId", "Quantity", "MaxWeightKg", "LengthCm", "Restrictions[0]", "Status" })
+        foreach (var expected in new[] { "code", "name", "typeId", "quantity", "maxWeightKg", "lengthCm", "restrictions[0]", "status" })
         {
             Assert.Contains(expected, keys);
         }

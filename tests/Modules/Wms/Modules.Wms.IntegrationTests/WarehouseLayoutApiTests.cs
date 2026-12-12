@@ -390,7 +390,7 @@ public sealed class WarehouseLayoutApiTests
         Assert.True(over.StatusCode == HttpStatusCode.UnprocessableEntity, body);
         using var document = JsonDocument.Parse(body);
         Assert.Equal("validation.failed", document.RootElement.GetProperty("code").GetString());
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("VariantId", out var _errors), body);
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("variantId", out var _errors), body);
     }
 
     [Fact]
