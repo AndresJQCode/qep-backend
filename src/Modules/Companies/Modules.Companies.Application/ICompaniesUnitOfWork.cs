@@ -15,6 +15,13 @@ public interface ICompaniesUnitOfWork
     /// <see cref="BeginTransactionAsync"/>: el candado se suelta con ella. Serializa dos altas del sistema sobre el mismo tenant.
     /// </summary>
     Task LockProvisioningAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// El candado exclusivo de las referencias a la compañía (<c>CompanyReferenceLock</c>): espera a quien escribe una referencia
+    /// a ella (el compartido) y hace que quien llegue después vea el borrado confirmado. Exige una transacción abierta con
+    /// <see cref="BeginTransactionAsync"/>: el candado se suelta con ella.
+    /// </summary>
+    Task LockCompanyReferencesAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>

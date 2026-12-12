@@ -229,6 +229,9 @@ public sealed class IssueSiigoInvoiceHandler(
 
     // Spec §6.2: el cliente se resuelve antes de la factura, en una llamada aparte, y sólo después de la validación completa y de armar la
     // petición (crear un cliente no se deshace). Existente y activo: la factura va sólo con su identificación y los datos de Siigo mandan.
+    // Corre con el candado del pedido, a propósito: POST /v1/customers no lleva Idempotency-Key, y el candado es lo único que evita que
+    // dos emisiones del mismo pedido creen dos clientes (la segunda ve la fila Pending en envío y va por ResumeAsync). Spec
+    // 2026-12-11-siigo-stamp-token-and-lock; lo fija TwoConcurrentIssuesCreateTheCustomerOnce.
     private async Task EnsureCustomerAsync(
         SiigoCredentials credentials, SiigoInvoiceInput input, SiigoInvoiceDraft draft, CancellationToken cancellationToken)
     {
@@ -248,8 +251,24 @@ public sealed class IssueSiigoInvoiceHandler(
     // no sale antes de saber qué pasó con la del pedido.
     private async Task SendAsync(Prepared prepared, CancellationToken cancellationToken)
     {
-        foreach (var row in prepared.ToSend.OrderBy(value => value.Kind))
+        var ordered = prepared.ToSend.OrderBy(value => value.Kind).ToList();
+        for (var index = 0; index < ordered.Count; index++)
         {
+            var row = ordered[index];
+            if (cancellationToken.IsCancellationRequested)
+            {
+                // El llamador se detuvo antes de mandar las que faltan (por ejemplo, entre la del pedido y la de flete): no salen. Se
+                // sueltan sus reclamos sin dejarlas por confirmar y se relanza la cancelación (spec 2026-12-11 CA8).
+                var now = clock.UtcNow;
+                foreach (var unsent in ordered.Skip(index))
+                {
+                    unsent.MarkTransient(null, now);
+                }
+
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+
             if (row.Kind == SiigoInvoiceKind.Freight && !IsInvoiced(prepared.Rows))
             {
                 // La del pedido no salió (rechazada, sin saber o todavía en camino): la de flete espera. Se suelta su reclamo.
@@ -259,7 +278,7 @@ public sealed class IssueSiigoInvoiceHandler(
             }
 
             var outcome = await CreateAsync(prepared, row, cancellationToken);
-            var proceed = await ApplyAsync(prepared, row, outcome, cancellationToken);
+            var proceed = await ApplyAsync(prepared, row, outcome);
             if (!proceed)
             {
                 break;
@@ -287,7 +306,8 @@ public sealed class IssueSiigoInvoiceHandler(
         }
 
         SiigoInvoiceSupport.Audit(auditRecorder, executionContext, row, SiigoAuditActions.InvoicePaymentsAdjusted, now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        // Registra una respuesta de Siigo ya recibida: no se cancela con el token del llamador (spec 2026-12-11 CA7).
+        await unitOfWork.SaveChangesAsync(CancellationToken.None);
         return await PostAsync();
 
         Task<SiigoInvoiceOutcome> PostAsync() => api.CreateInvoiceAsync(
@@ -297,10 +317,12 @@ public sealed class IssueSiigoInvoiceHandler(
     private static bool IsInvoiced(IEnumerable<SiigoInvoice> rows) =>
         rows.Any(row => row is { Kind: SiigoInvoiceKind.Order, Status: SiigoInvoiceStatus.Created or SiigoInvoiceStatus.Stamped or SiigoInvoiceStatus.StampRejected });
 
-    // Devuelve si se puede seguir con la siguiente factura.
-    private async Task<bool> ApplyAsync(
-        Prepared prepared, SiigoInvoice row, SiigoInvoiceOutcome outcome, CancellationToken cancellationToken)
+    // Devuelve si se puede seguir con la siguiente factura. Siigo ya contestó: registrar esa respuesta (la fila, el pedido) no se cancela
+    // con el token del llamador. Con la factura creada, un guardado cortado dejaría la fila Pending y alguien tendría que confirmarla a
+    // mano (spec 2026-12-11 CA7).
+    private async Task<bool> ApplyAsync(Prepared prepared, SiigoInvoice row, SiigoInvoiceOutcome outcome)
     {
+        var cancellationToken = CancellationToken.None;
         var now = clock.UtcNow;
         switch (outcome)
         {

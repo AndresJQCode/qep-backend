@@ -132,6 +132,38 @@ public sealed class PosVariantApiTests
         Assert.Equal((shirt.L, false, "Inactive"), (scanned!.VariantId, scanned.Sellable, scanned.UnsellableReason));
     }
 
+    // Tarjeta gXTzsqKn, caso 5: la búsqueda lee los productos con una consulta que no trae las escalas de precio ni las variantes
+    // apagadas, y la respuesta no cambia: una camiseta con escalas de precio y una talla apagada sale igual que sin ellas (la talla M
+    // con su precio, la L fuera de la cuadrícula) y el total cuenta el producto una vez.
+    [Fact]
+    public async Task SearchResponseIsUnchangedForAProductWithScalesAndInactiveVariants()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var world = await PosWorld.ArrangeAsync(factory, database);
+        var shirt = await CreateShirtInTwoSizesAsync(world);
+        await ExecuteSqlAsync(
+            database,
+            """
+            INSERT INTO catalog.product_price_scales (id, variant_id, tenant_id, from_unit, to_unit, discount, allow_grouping)
+            VALUES (@id, @variant, @tenant, 6, 48, 10, false)
+            """,
+            ("id", Guid.CreateVersion7()),
+            ("variant", shirt.M),
+            ("tenant", world.Tenant.TenantId));
+        await ExecuteSqlAsync(
+            database, "UPDATE catalog.product_variants SET is_active = false WHERE id = @id", ("id", shirt.L));
+
+        var page = await SearchAsync(world, "camis");
+
+        Assert.Equal(1, page.Total);
+        var card = Assert.Single(page.Items);
+        Assert.Equal((shirt.ProductId, "Camiseta", true), (card.ProductId, card.Name, card.HasOptions));
+        Assert.Equal(
+            [(shirt.M, "CAM-M", "Camiseta – M", (decimal?)30_000m, true)],
+            card.Variants.Select(variant => (variant.VariantId, variant.Code, variant.Name, variant.UnitPrice, variant.Sellable)));
+    }
+
     // El carrito junta por variante: M y L del mismo producto son dos líneas, en el preview y en la
     // venta, cada una con su variante, su precio y su código, y las dos con el mismo producto.
     [Fact]

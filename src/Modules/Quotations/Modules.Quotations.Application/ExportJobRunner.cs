@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks.Application;
 using Modules.Quotations.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Quotations.Application;
 
@@ -11,6 +12,9 @@ public enum ExportJobRunOutcome
     RetryScheduled,
     Failed,
     LeaseLost,
+
+    /// <summary>La empresa del job tiene una eliminación solicitada: se suelta sin escribir nada y vence su lease.</summary>
+    TenantBeingDeleted,
 }
 
 /// <summary>
@@ -24,7 +28,8 @@ public sealed class ExportJobRunner(
     IExportEventPublisher eventPublisher,
     IQuotationAuditPublisher auditPublisher,
     IQuotationsUnitOfWork unitOfWork,
-    IClock clock)
+    IClock clock,
+    ITenantDeletionState deletionState)
 {
     // Un diccionario armado al construir: dos procesadores del mismo kind son un error de
     // cableado, y así explota el tick (que lo loguea) en vez de elegir uno en silencio.
@@ -37,6 +42,14 @@ public sealed class ExportJobRunner(
         if (job is null)
         {
             return ExportJobRunOutcome.NoJob;
+        }
+
+        // Empresa en borrado: saltar es no escribir (ni Fail, ni evento, ni auditoría). El job queda
+        // reclamado y su lease vence hasta que el purgador borre la cola del tenant. Va antes de
+        // HasExceededAttempts: si no, el quinto reclamo cerraría Failed y mandaría el correo de falla.
+        if (await deletionState.IsDeletionRequestedAsync(job.TenantId, cancellationToken))
+        {
+            return ExportJobRunOutcome.TenantBeingDeleted;
         }
 
         if (job.HasExceededAttempts)

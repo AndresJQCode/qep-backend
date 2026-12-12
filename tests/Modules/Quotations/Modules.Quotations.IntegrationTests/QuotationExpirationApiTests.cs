@@ -5,6 +5,8 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Expiration;
 using Modules.Quotations.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -164,6 +166,52 @@ public sealed class QuotationExpirationApiTests
         Assert.Equal(1, expiredCount);
         Assert.Equal(QuotationStatus.Sent, await StatusOfAsync(factory, orphan));
         Assert.Equal(QuotationStatus.Expired, await StatusOfAsync(factory, dueYesterdayInBogota));
+    }
+
+    // Regla de eliminación de empresa: el barrido salta al tenant con su eliminación pedida (ni estado, ni historia, ni
+    // auditoría) y sigue con los demás. La eliminación se pide por el agregado, como la pide la API.
+    [Fact]
+    public async Task SweepSkipsTheQuotationsOfATenantBeingDeleted()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), utcNow: NewYearsEveInBogota);
+        var beingDeleted = await SentQuotationValidUntilAsync(
+            factory, "America/Bogota", new DateOnly(2026, 12, 30));
+        var other = await SentQuotationValidUntilAsync(
+            factory, "America/Bogota", new DateOnly(2026, 12, 30));
+        await RequestDeletionOfTenantOfAsync(factory, beingDeleted);
+
+        var expiredCount = await RunExpirationSweepAsync(factory);
+
+        Assert.Equal(1, expiredCount);
+        Assert.Equal(QuotationStatus.Sent, await StatusOfAsync(factory, beingDeleted));
+        Assert.Equal(QuotationStatus.Expired, await StatusOfAsync(factory, other));
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var expiredEntries = await dbContext.QuotationHistoryEntries
+            .AsNoTracking()
+            .Where(entry => entry.EventType == QuotationHistoryEventType.Expired)
+            .Select(entry => entry.QuotationId)
+            .ToListAsync(TestContext.Current.CancellationToken);
+        Assert.Equal([other], expiredEntries);
+    }
+
+    private static async Task RequestDeletionOfTenantOfAsync(QepApiFactory factory, QuotationId quotationId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenantId = await scope.ServiceProvider.GetRequiredService<QuotationsDbContext>().Quotations
+            .AsNoTracking()
+            .Where(quotation => quotation.Id == quotationId)
+            .Select(quotation => quotation.TenantId)
+            .SingleAsync(TestContext.Current.CancellationToken);
+        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
+            new Modules.Tenancy.Domain.TenantId(tenantId),
+            "quotations-api-tests",
+            "Quotations API Tests",
+            null,
+            Guid.CreateVersion7(),
+            DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     // Sin fila en tenancy.tenants: el mismo estado que deja un tenant borrado a mano.

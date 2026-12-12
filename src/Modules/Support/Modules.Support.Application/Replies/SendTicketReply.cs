@@ -208,7 +208,7 @@ public sealed class SendTicketReplyHandler(
             route = await RouteAsync(ticket, channel, command, command.Text!.Trim(), context.Now, cancellationToken);
         }
 
-        // H7: el PDF se genera y se guarda antes de la fila; si falla, no queda nada (el generador responde 422).
+        // H7: el PDF se genera y se guarda antes de la fila; si falla, no queda nada (si falla qcode-pdf responde 502; si falla el bucket, 422).
         var prepared = existing is null && command.Formal is { } formal
             ? await formalReplies.PrepareAsync(ticket, route.Delivery, command.Text!.Trim(), formal, context, cancellationToken)
             : null;

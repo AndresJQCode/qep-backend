@@ -20,6 +20,8 @@ public sealed record UpdateCustomerCommand(
     string? CityName,
     Guid? ClassificationId,
     bool VatSurplus,
+    // Tarjeta gXTzsqKn, caso 3: la versión que la pantalla cargó (el If-Match del PUT). Si ya no es la vigente, 412 y no se escribe nada.
+    long ExpectedVersion,
     string? PersonType = null,
     // Spec impuestos por tipo §9.2: null no toca las tasas guardadas; una lista vacía las quita.
     IReadOnlyList<Guid>? WithholdingTaxRateIds = null,
@@ -84,6 +86,14 @@ public sealed class UpdateCustomerHandler(
 
         // Antes de pedir el CUC: Customer.Complete también rechaza, pero para entonces el consecutivo ya se quemó.
         customer.EnsureNotMerged();
+
+        // Antes de pedir el CUC o escribir nada: quien guarda con una ficha vieja se entera, no pisa lo del otro. La carrera entre esta
+        // lectura y el guardado la cierra el token de concurrencia de Customer.Version.
+        if (customer.Version != command.ExpectedVersion)
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "The customer changed since it was loaded.");
+        }
 
         // Despues de leer al cliente: la opcion B compara contra lo guardado (G14). Tambien antes del CUC.
         await CustomerFieldPolicyRequirement.EnsureSatisfiedAsync(

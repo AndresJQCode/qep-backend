@@ -31,6 +31,21 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
 
     private const int LedgerBatchSize = 5_000;
 
+    /// <summary>Filas por sentencia en el resto de las tablas (tarjeta gXTzsqKn, caso 2). Interno del purgador, como el del ledger: el repo
+    /// no saca estos topes de configuración; las pruebas los achican por el constructor interno.</summary>
+    private const int TableBatchSize = 5_000;
+
+    private readonly int _tableBatchSize = TableBatchSize;
+    private readonly int _ledgerBatchSize = LedgerBatchSize;
+
+    /// <summary>Sólo para las pruebas: lotes chicos para que unas pocas filas den varios lotes. El contenedor usa el constructor primario.</summary>
+    internal WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletionState deletionState, int tableBatchSize, int ledgerBatchSize)
+        : this(dbContext, deletionState)
+    {
+        _tableBatchSize = tableBatchSize;
+        _ledgerBatchSize = ledgerBatchSize;
+    }
+
     public string Source => "wms";
 
     public int Stage => TenantDataPurgeStage.Default;
@@ -102,120 +117,127 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
         // 1. El ledger primero: tiene FK RESTRICT a locations, owners, lots y serial_units.
         var rows = await PurgeLedgerAsync(tenantId, cancellationToken);
 
+        // Tarjeta gXTzsqKn, caso 2: cada tabla se borra por lotes de _tableBatchSize filas, cada lote en su propia sentencia (autocommit, como
+        // antes cada tabla), así que ninguna sentencia retiene ni arrastra más que un lote, ninguna choca con el timeout por defecto de
+        // Npgsql (30 s) en una empresa grande, y una purga cortada a mitad se retoma en la siguiente llamada sin dejar filas. El orden de
+        // las tablas es el de siempre, el de las FK.
+
         // 2. Las colas de saldos.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.balance_change_queue WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.balance_checks WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await DeleteInBatchesAsync("balance_change_queue", tenantId, ["tenant_id", "owner_id", "warehouse_id", "variant_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("balance_checks", tenantId, ["id"], cancellationToken);
 
-        // 3. task_events → tasks es RESTRICT; task_lines y task_dependencies caen en cascada con la tarea.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.task_events WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.tasks WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.task_dependencies WHERE tenant_id = {tenantId}", cancellationToken);
+        // 3. task_events → tasks es RESTRICT; task_lines y task_dependencies caen en cascada con la tarea (el lote de tareas acota lo que
+        // arrastra la cascada).
+        rows += await DeleteInBatchesAsync("task_events", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("tasks", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("task_dependencies", tenantId, ["task_id", "depends_on_task_id"], cancellationToken);
 
-        // 4. Novedades en una sentencia: la FK a su padre se revisa al final. incident_events e incident_evidence caen en cascada.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.incidents WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.incident_events WHERE tenant_id = {tenantId}", cancellationToken);
+        // 4. Novedades hojas primero (parent_incident_id): cada lote respeta la FK a su padre. incident_events e incident_evidence caen en
+        // cascada.
+        rows += await DeleteLeavesFirstAsync("incidents", "parent_incident_id", tenantId, cancellationToken);
+        rows += await DeleteInBatchesAsync("incident_events", tenantId, ["id"], cancellationToken);
 
         // 5. Entrada: conteos → recepciones → documentos (cascada a sus líneas).
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.receipt_counts WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.receipts WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.inbound_documents WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await DeleteInBatchesAsync("receipt_counts", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("receipts", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("inbound_documents", tenantId, ["id"], cancellationToken);
 
         // 6. Salida: pedidos (cascada a sus líneas) → reglas.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.outbound_orders WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.outbound_rules WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await DeleteInBatchesAsync("outbound_orders", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("outbound_rules", tenantId, ["tenant_id", "source"], cancellationToken);
 
         // 7. Reservas → saldos → ajustes (cascada a sus líneas) → series → placas.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.reservations WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.stock_balances WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.adjustments WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.serial_units WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.handling_units WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await DeleteInBatchesAsync("reservations", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("stock_balances", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("adjustments", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("serial_units", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("handling_units", tenantId, ["id"], cancellationToken);
 
         // 8. Lo que no cuelga de otra tabla de la empresa, o sólo en cascada.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.document_stock_states WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.import_previews WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.member_scopes WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.assignment_wakeups WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.operation_receipts WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.operator_availability_events WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.operator_availability WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.operator_shifts WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.operator_shift_extensions WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.warehouse_shift_schedules WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.warehouse_shifts WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.relocation_proposals WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.warehouse_layouts WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.layout_elements WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.equipment WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.equipment_types WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.equipment_type_seeds WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.intelligence_ai_requests WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.operating_profile_versions WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await DeleteInBatchesAsync("document_stock_states", tenantId, ["tenant_id", "document_type", "document_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("import_previews", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("member_scopes", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("assignment_wakeups", tenantId, ["tenant_id", "warehouse_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("operation_receipts", tenantId, ["tenant_id", "idempotency_key"], cancellationToken);
+        rows += await DeleteInBatchesAsync("operator_availability_events", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("operator_availability", tenantId, ["tenant_id", "member_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("operator_shifts", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("operator_shift_extensions", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("warehouse_shift_schedules", tenantId, ["tenant_id", "warehouse_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("warehouse_shifts", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("relocation_proposals", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("warehouse_layouts", tenantId, ["warehouse_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("layout_elements", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("equipment", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("equipment_types", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("equipment_type_seeds", tenantId, ["tenant_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("intelligence_ai_requests", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("operating_profile_versions", tenantId, ["id"], cancellationToken);
 
-        // 9. Ubicaciones en una sentencia (la FK a su padre se revisa al final) → bodegas.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.locations WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.warehouses WHERE tenant_id = {tenantId}", cancellationToken);
+        // 9. Ubicaciones hojas primero (parent_id) → bodegas.
+        rows += await DeleteLeavesFirstAsync("locations", "parent_id", tenantId, cancellationToken);
+        rows += await DeleteInBatchesAsync("warehouses", tenantId, ["id"], cancellationToken);
 
         // 10. Catálogo logístico, ajustes (cascada a task_assignment_modes) y los dueños al final: lots, serial_units, reservations,
         // adjustments, tasks, incidents, handling_units, inbound_documents y outbound_orders los referencian con RESTRICT.
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.lots WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.uom_conversions WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.variant_profiles WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.units_of_measure WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.identifiers WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.settings WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.task_assignment_modes WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.inventory_event_stops WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.owners WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await DeleteInBatchesAsync("lots", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("uom_conversions", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("variant_profiles", tenantId, ["tenant_id", "variant_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("units_of_measure", tenantId, ["tenant_id", "code"], cancellationToken);
+        rows += await DeleteInBatchesAsync("identifiers", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("settings", tenantId, ["tenant_id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("task_assignment_modes", tenantId, ["tenant_id", "task_type"], cancellationToken);
+        rows += await DeleteInBatchesAsync("inventory_event_stops", tenantId, ["id"], cancellationToken);
+        rows += await DeleteInBatchesAsync("owners", tenantId, ["id"], cancellationToken);
 
         return rows;
+    }
+
+    /// <summary>
+    /// Borra de <c>wms.&lt;table&gt;</c> las filas de la empresa de a <see cref="_tableBatchSize"/>, una sentencia por lote, hasta que un
+    /// lote sale incompleto. <paramref name="keyColumns"/> es la clave primaria de la tabla (compuesta donde la hay). Los nombres de tabla
+    /// y de columna son constantes de este archivo; sólo la empresa y el tamaño del lote viajan como parámetros.
+    /// </summary>
+    private async Task<int> DeleteInBatchesAsync(string table, Guid tenantId, string[] keyColumns, CancellationToken cancellationToken)
+    {
+        var key = string.Join(", ", keyColumns);
+        var sql = $"DELETE FROM wms.{table} WHERE ({key}) IN (SELECT {key} FROM wms.{table} WHERE tenant_id = {{0}} LIMIT {{1}})";
+        var total = 0;
+        int deleted;
+        do
+        {
+            deleted = await dbContext.Database.ExecuteSqlRawAsync(sql, [tenantId, _tableBatchSize], cancellationToken);
+            total += deleted;
+        }
+        while (deleted == _tableBatchSize);
+
+        return total;
+    }
+
+    /// <summary>
+    /// Una tabla autorreferenciada (<c>locations.parent_id</c>, <c>incidents.parent_incident_id</c>): cada lote toma sólo hojas, filas a
+    /// las que ya nadie de la tabla apunta, así que la FK <c>RESTRICT</c> del padre nunca se viola; al borrarlas, sus padres pasan a ser
+    /// hojas y entran en el lote siguiente. Se repite hasta que no queda ninguna hoja (una jerarquía de cualquier profundidad).
+    /// </summary>
+    private async Task<int> DeleteLeavesFirstAsync(string table, string parentColumn, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var sql = $$"""
+            DELETE FROM wms.{{table}} WHERE id IN (
+                SELECT r.id FROM wms.{{table}} r
+                WHERE r.tenant_id = {0}
+                  AND NOT EXISTS (SELECT 1 FROM wms.{{table}} child WHERE child.{{parentColumn}} = r.id)
+                LIMIT {1})
+            """;
+        var total = 0;
+        int deleted;
+        do
+        {
+            deleted = await dbContext.Database.ExecuteSqlRawAsync(sql, [tenantId, _tableBatchSize], cancellationToken);
+            total += deleted;
+        }
+        while (deleted > 0);
+
+        return total;
     }
 
     /// <summary>
@@ -235,7 +257,7 @@ internal sealed class WmsTenantDataPurger(WmsDbContext dbContext, ITenantDeletio
                 $"""
                 DELETE FROM wms.stock_movements
                 WHERE (id, occurred_at) IN (
-                    SELECT id, occurred_at FROM wms.stock_movements WHERE tenant_id = {tenantId} LIMIT {LedgerBatchSize})
+                    SELECT id, occurred_at FROM wms.stock_movements WHERE tenant_id = {tenantId} LIMIT {_ledgerBatchSize})
                 """,
                 cancellationToken);
             await transaction.CommitAsync(cancellationToken);

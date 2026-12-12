@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
@@ -16,11 +17,29 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
     private const string AbsenceExtensionIndex = "UX_absences_extension_of";
     private const string AbsenceExtensionForeignKey = "FK_absences_absences_extension_of";
 
+    // Spec 2026-12-12: payroll.concepts.company_id y payroll.recurring_concepts.company_id nombran una compañía sin llave foránea
+    // (las demás tablas de nómina sí la tienen y las frena PostgreSQL). Crear uno toma el candado compartido de esa compañía y
+    // comprueba que siga existiendo (ReferenceLock.SaveHoldingAsync): si el borrado ganó la carrera, aquí no se guarda nada y
+    // responde el 404 que ya devuelve la validación previa (PayrollCompanies.RequireAsync).
+    private static readonly ReferenceSource[] CompanyReferenceSources =
+    [
+        new(typeof(PayrollConcept), nameof(PayrollConcept.CompanyId), PayrollErrorCodes.CompanyNotFound),
+        new(typeof(RecurringConcept), nameof(RecurringConcept.CompanyId), PayrollErrorCodes.CompanyNotFound),
+    ];
+
+    private Task<int> SaveHoldingCompanyReferencesAsync(CancellationToken cancellationToken) =>
+        CompanyReferenceLock.Protocol.SaveHoldingAsync(
+            dbContext,
+            ReferenceLock.Collect(dbContext.ChangeTracker, CompanyReferenceSources),
+            reference => new ResourceNotFoundException(
+                PayrollErrorCodes.CompanyNotFound, $"Company '{reference.Id}' was not found."),
+            cancellationToken);
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveHoldingCompanyReferencesAsync(cancellationToken);
         }
         // Traducido acá y no en Application, que no referencia EF Core. La versión del período (y la de la configuración) es el
         // token de concurrencia de toda escritura (412).

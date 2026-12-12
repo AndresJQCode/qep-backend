@@ -439,7 +439,7 @@ public sealed class CustomerExportApiTests
         return names;
     }
 
-    private sealed record ExportResponse(string FileName, int CustomerCount, DateTimeOffset ExpiresAt);
+    private sealed record ExportResponse(Guid FileId, string FileName, int CustomerCount, DateTimeOffset ExpiresAt);
 
     private sealed class FixedClock(DateTimeOffset utcNow) : IClock
     {
@@ -453,13 +453,13 @@ public sealed class CustomerExportApiTests
 
         public Task<CustomerExportUpload> UploadAsync(
             Guid tenantId,
+            Guid fileId,
             string fileName,
             byte[] content,
             CancellationToken cancellationToken)
         {
             Content = content;
-            return Task.FromResult(new CustomerExportUpload(
-                $"https://r2.invalid/exports/{fileName}", DateTimeOffset.UtcNow.AddHours(24)));
+            return Task.FromResult(new CustomerExportUpload(DateTimeOffset.UtcNow.AddHours(24)));
         }
     }
 }

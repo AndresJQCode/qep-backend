@@ -120,6 +120,15 @@ public static class QepServiceCollectionExtensions
             ?? BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer.DefaultTimeout;
         services.AddSingleton<BuildingBlocks.Application.Imaging.IImageOptimizer>(
             _ => new BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer(imageOptimizationTimeout));
+        // Spec 2026-12-11: el único cliente de qcode-pdf (Cotizaciones, Soporte, Compras y Bodegas). Cliente nombrado por IHttpClientFactory,
+        // sin redirecciones (la clave viaja en X-Api-Key) y sin los loggers de HttpClient (escriben cabeceras); el tope de tiempo lo
+        // pone cada llamada, con el de cada módulo.
+        services.AddHttpClient(
+                BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.HttpClientName,
+                BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.ConfigureClient)
+            .ConfigurePrimaryHttpMessageHandler(() => BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.CreatePrimaryHandler())
+            .RemoveAllLoggers();
+        services.AddSingleton<BuildingBlocks.Application.Pdf.IQCodePdfClient, BuildingBlocks.Infrastructure.Pdf.QCodePdfClient>();
         // Plan fase 2, C2.4: el de los claims del request, salvo en un scope del ejecutor del copiloto, que trae el del miembro.
         services.AddQepExecutionContext();
         // API externa (spec 2026-10-30 §4.3): los handlers externos leen a quien llama de este puerto, no de IExecutionContext.
@@ -723,6 +732,7 @@ public static class QepServiceCollectionExtensions
             Modules.Hr.Application.ListEmployeeActivityHandler>();
         // El contrato del empleado (spec 2026-11-20): lo que comparten las escrituras y un handler por ruta.
         services.AddScoped<Modules.Hr.Application.ContractWrites>();
+        services.AddScoped<Modules.Hr.Application.ContractPayrollGuard>();
         services.AddScoped<
             ICommandHandler<Modules.Hr.Application.AddSalaryCommand, Modules.Hr.Application.EmployeeDetailDto>,
             Modules.Hr.Application.AddSalaryHandler>();
@@ -2507,6 +2517,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ICommandHandler<ReplaceTemplateHeaderImageCommand, ManagedTemplateDto>, ReplaceTemplateHeaderImageHandler>();
         // Messaging (spec 2026-10-09 §8.4–§8.5): marcar leído, resolver y reabrir.
         services.AddScoped<ReadReceipts>();
+        services.AddScoped<ConversationChangeNotice>();
         services.AddScoped<ICommandHandler<MarkConversationReadCommand, bool>, MarkConversationReadHandler>();
         // El indicador «escribiendo» del asesor hacia WhatsApp e Instagram.
         services.AddScoped<ICommandHandler<SendTypingIndicatorCommand, bool>, SendTypingIndicatorHandler>();
@@ -2970,8 +2981,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Hr.Application.ILegalParameterUsage, LegalParameterUsage>();
         // Editar y eliminar registros de cargo y lugar mira las nóminas congeladas del empleado por este puerto (spec 2026-11-26).
         services.AddScoped<Modules.Hr.Application.IFrozenPayrollPeriods, FrozenPayrollPeriods>();
-        // Borrar un empleado mira si tiene ausencias de nómina por este puerto (A-5, spec 2026-12-03 de ausencias, «R3»).
-        services.AddScoped<Modules.Hr.Application.IEmployeeAbsences, EmployeeAbsences>();
+        // Borrar un empleado mira si Payroll guarda algo de él por este puerto (ausencias, vacaciones, conceptos recurrentes,
+        // novedades, notas y resultados; A-5, spec 2026-12-03 de ausencias, y spec 2026-12-11).
+        services.AddScoped<Modules.Hr.Application.IEmployeePayrollRecords, EmployeePayrollRecords>();
         // Empresas, empleados y contratos de Hr, y el nombre de quien actúa, también por puertos propios de Payroll.
         services.AddScoped<Modules.Payroll.Application.IPayrollHrDirectory, PayrollHrDirectory>();
         services.AddScoped<Modules.Payroll.Application.IPayrollHolidayCalendar, PayrollHolidayCalendar>();
@@ -3126,8 +3138,9 @@ public static class QepServiceCollectionExtensions
         // contra los repositorios que ya registró AddGeographyInfrastructure.
         services.AddScoped<ICustomerGeographyLookup, CustomerGeographyLookup>();
 
-        // Y el mismo patrón entre `customers` y `storage`, para dejar el Excel exportado en el
-        // bucket y firmar su enlace de descarga.
+        // El almacenamiento compartido de las cuatro exportaciones a Excel (clientes, productos, proveedores y saldos de WMS): sube el
+        // archivo y registra su FileResource; cada adaptador de abajo delega en él.
+        services.AddScoped<ServerExportFileStore>();
         services.AddScoped<ICustomerExportStorage, CustomerExportStorage>();
 
         // Y entre `suppliers` y `storage`, con el mismo adaptador para su exportación.
@@ -3235,6 +3248,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ISupplierRelationshipLookup, SuppliersWholesaleRelationshipLookup>();
         // Spec 2026-12-08: si el proveedor tiene órdenes de compra, para eliminarlo y para el canDelete de su detalle.
         services.AddScoped<ISupplierPurchaseOrders, SupplierPurchaseOrders>();
+        // Spec 2026-12-11: si alguna fila sin llave foránea de otro módulo nombra la compañía, para no borrarla.
+        services.AddScoped<Modules.Companies.Application.ICompanyUsage, CompanyUsageChecker>();
 
         // Wholesale, spec 2026-11-17: Catalog, Companies, Tenancy, Suppliers y Customers entran por puertos del módulo.
         services.AddScoped<Modules.Wholesale.Application.IWholesaleCatalogReader, WholesaleCatalogReader>();
@@ -3259,7 +3274,7 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<WholesaleInvitationGoogleSession>();
 
         // `support` (spec 2026-11-14): clientes, responsables y el calendario son de otros módulos y Soporte sólo declara puertos. El
-        // calendario es lunes a viernes, con los festivos de Colombia (que viven en Mensajería) si el tenant es de allá [owner 2026-11-15].
+        // calendario es lunes a viernes, con los festivos de Colombia (que viven en BuildingBlocks.Domain) si el tenant es de allá [owner 2026-11-15].
         services.AddScoped<Modules.Support.Application.ISupportCustomerLookup, SupportCustomerLookup>();
         services.AddScoped<Modules.Support.Application.ISupportMemberDirectory, SupportMemberDirectory>();
         // Task-notices spec 2026-11-22 §5.4: the WhatsApp connections (Integrations) and the state of the TaskNotice template (Messaging).
@@ -3496,14 +3511,9 @@ public static class QepServiceCollectionExtensions
         // Evidencia de novedades (spec 2026-11-26 §8.4, DA-49): archivos WmsEvidence del tenant, en cualquier estado.
         services.AddScoped<Modules.Wms.Application.IWmsEvidenceLookup, WmsEvidenceLookup>();
 
-        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Singleton con timeout propio,
-        // como AddPdfRenderer: el default de HttpClient son 100 s y qcode-pdf corta la compilación a los 15. La fábrica va tipada con
-        // el concreto para que MultiReplicaInventoryTests lo vea y lo escanee (spec 2026-10-29, D-6).
-        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>(sp =>
-            new WmsPdfGateway(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
-                sp.GetRequiredService<IOptions<QuotationsOptions>>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WmsPdfGateway>>()));
+        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Sin estado: delega en
+        // IQCodePdfClient, que trae el transporte y el tope de cada llamada (30 s para Wms).
+        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>();
 
         // Mismo patron (CAT-05) entre `quotations` y `customers`/`catalog`: ninguno referencia al
         // otro directo — QuotationsLayerTests.ApplicationOnlyReferencesTenancyAmongTheBusinessModules

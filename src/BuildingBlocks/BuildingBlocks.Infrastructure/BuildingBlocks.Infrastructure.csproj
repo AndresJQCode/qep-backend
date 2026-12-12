@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- IHttpClientFactory (QCodePdfClient) sale del shared framework, como en Modules.Store.Infrastructure. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- CustomerReferenceWrites: el protocolo del candado de referencias a un cliente sobre DatabaseFacade/ChangeTracker. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <!-- RichTextHtmlSanitizer y RichTextHtmlReader: el texto enriquecido que comparten los documentos legales de Soporte y el
@@ -10,6 +14,9 @@
     <!-- ImageSharpImageOptimizer: el motor de optimización de imágenes que comparten Storage y Mensajería (spec 2026-12-03, R0).
          Es el único proyecto que referencia ImageSharp; ArchitectureTests lo verifica. -->
     <PackageReference Include="SixLabors.ImageSharp" />
+    <!-- ExcelCell: la lectura de una celda como texto que comparten los importadores de Excel de Hr, Payroll y ServiceContracts
+         (spec 2026-12-12). BuildingBlocks.Domain no puede llevar ClosedXML; los importadores ya referencian este proyecto. -->
+    <PackageReference Include="ClosedXML" />
   </ItemGroup>
 
   <ItemGroup>

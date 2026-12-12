@@ -1,11 +1,14 @@
 using System.Net;
 using System.Text.Json;
+using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Pdf;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure;
 using Modules.Quotations.Infrastructure.Pdf;
+using Qep.Testing;
 
 namespace Modules.Quotations.UnitTests;
 
@@ -52,7 +55,7 @@ public sealed class QCodePdfRendererTests
     [Fact]
     public async Task RenderReturnsThePdfBytesTheServiceProduces()
     {
-        var (renderer, _) = NewRenderer(pdf: [0x25, 0x50, 0x44, 0x46]);
+        var (renderer, _) = NewRenderer(QCodePdfStubHandler.Returning([0x25, 0x50, 0x44, 0x46]));
 
         var pdf = await renderer.RenderAsync(Document, TestContext.Current.CancellationToken);
 
@@ -88,45 +91,59 @@ public sealed class QCodePdfRendererTests
     // El servicio responde 400 con { error, details } cuando el markup no compila. Sin esto el
     // caso de uso seguiria adelante con un PDF vacio y el cliente recibiria un adjunto roto.
     [Fact]
-    public async Task RenderSurfacesACompileErrorAsADomainError()
+    public async Task RenderSurfacesACompileErrorAsAnUpstreamFailure()
     {
-        var (renderer, _) = NewRenderer(
-            status: HttpStatusCode.BadRequest,
-            responseBody: """{"error":"Error compilando documento Typst","details":"unknown variable"}""");
+        var (renderer, _) = NewRenderer(QCodePdfStubHandler.Responding(
+            HttpStatusCode.BadRequest,
+            """{"error":"Error compilando documento Typst","details":"unknown variable"}"""));
 
-        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+        var error = await Assert.ThrowsAsync<UpstreamServiceException>(() =>
             renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
 
         Assert.Equal("quotation.pdf.render_failed", error.Code);
         Assert.DoesNotContain("unknown variable", error.Message);
-        Assert.Contains("400", error.Message);
+        Assert.Equal("qcode-pdf responded 400.", error.Message);
     }
 
-    // Red caída: el mensaje de transporte trae el host interno de qcode-pdf y no viaja al cliente; sigue siendo el 422 de
-    // render_failed y no un 500.
+    // Red caída: el mensaje de transporte trae el host interno de qcode-pdf y no viaja al cliente; es el 502 de render_failed
+    // y no un 500.
     [Fact]
-    public async Task RenderTurnsANetworkFailureIntoARenderFailedDomainError()
+    public async Task RenderTurnsANetworkFailureIntoAnUpstreamFailure()
     {
-        var (renderer, _) = NewRenderer(failure: new HttpRequestException(
-            "No connection could be made because the target machine actively refused it. (pdf.internal.svc:8080)"));
+        var (renderer, _) = NewRenderer(QCodePdfStubHandler.Throwing(new HttpRequestException(
+            "No connection could be made because the target machine actively refused it. (pdf.internal.svc:8080)")));
 
-        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+        var error = await Assert.ThrowsAsync<UpstreamServiceException>(() =>
             renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
 
         Assert.Equal("quotation.pdf.render_failed", error.Code);
         Assert.DoesNotContain("pdf.internal.svc", error.Message);
     }
 
-    // HttpClient reporta su Timeout como TaskCanceledException aunque el token del llamador siga vivo.
+    // HttpClient reporta el tiempo agotado como TaskCanceledException aunque el token del llamador siga vivo.
     [Fact]
-    public async Task RenderTurnsATimeoutIntoARenderFailedDomainError()
+    public async Task RenderTurnsATimeoutIntoAnUpstreamFailure()
     {
-        var (renderer, _) = NewRenderer(failure: new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout"));
+        var (renderer, _) = NewRenderer(QCodePdfStubHandler.Throwing(
+            new TaskCanceledException("The request was canceled due to the configured HttpClient.Timeout")));
 
-        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+        var error = await Assert.ThrowsAsync<UpstreamServiceException>(() =>
             renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
 
         Assert.Equal("quotation.pdf.render_failed", error.Code);
+    }
+
+    // Un PDF vacío no es un documento: antes se devolvía como éxito y el cliente recibía un adjunto de 0 bytes.
+    [Fact]
+    public async Task AnEmptyPdfIsAnUpstreamFailure()
+    {
+        var (renderer, _) = NewRenderer(QCodePdfStubHandler.Responding(HttpStatusCode.OK, []));
+
+        var error = await Assert.ThrowsAsync<UpstreamServiceException>(() =>
+            renderer.RenderAsync(Document, TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.pdf.render_failed", error.Code);
+        Assert.Equal("qcode-pdf returned an empty document.", error.Message);
     }
 
     // Una cancelación del llamador no se traga: sigue siendo cancelación.
@@ -135,7 +152,7 @@ public sealed class QCodePdfRendererTests
     {
         using var cts = new CancellationTokenSource();
         await cts.CancelAsync();
-        var (renderer, _) = NewRenderer(failure: new TaskCanceledException("canceled by the caller"));
+        var (renderer, _) = NewRenderer(QCodePdfStubHandler.Throwing(new TaskCanceledException("canceled by the caller")));
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => renderer.RenderAsync(Document, cts.Token));
     }
@@ -239,13 +256,10 @@ public sealed class QCodePdfRendererTests
         Assert.Equal("Quotation", body.GetProperty("data").GetProperty("kind").GetString());
     }
 
-    private static (IQuotationPdfRenderer Renderer, RequestCapture Capture) NewRenderer(
-        byte[]? pdf = null,
-        HttpStatusCode status = HttpStatusCode.OK,
-        string? responseBody = null,
-        Exception? failure = null)
+    // El adaptador de verdad sobre el cliente compartido de verdad: sólo el handler HTTP (el borde de qcode-pdf) es falso.
+    private static (IQuotationPdfRenderer Renderer, RequestCapture Capture) NewRenderer(QCodePdfStubHandler? handler = null)
     {
-        var capture = new RequestCapture();
+        handler ??= QCodePdfStubHandler.Returning();
         var options = Options.Create(new QuotationsOptions
         {
             Pdf = new PdfOptions
@@ -257,46 +271,15 @@ public sealed class QCodePdfRendererTests
 
         return (
             new QCodePdfRenderer(
-                new HttpClient(new CapturingHandler(capture, status, pdf ?? [0x25], responseBody, failure)),
-                options,
-                NullLogger<QCodePdfRenderer>.Instance),
-            capture);
+                new QCodePdfClient(new SingleClientFactory(handler), NullLogger<QCodePdfClient>.Instance),
+                options),
+            new RequestCapture(handler));
     }
 
-    private sealed class RequestCapture
+    private sealed class RequestCapture(QCodePdfStubHandler handler)
     {
-        public string Json { get; set; } = "{}";
+        public string? ApiKey => handler.Last.ApiKey;
 
-        public string? ApiKey { get; set; }
-
-        public JsonElement Body() => JsonDocument.Parse(Json).RootElement;
-    }
-
-    private sealed class CapturingHandler(
-        RequestCapture capture, HttpStatusCode status, byte[] pdf, string? responseBody, Exception? failure)
-        : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            if (failure is not null)
-            {
-                throw failure;
-            }
-
-            capture.Json = request.Content is null
-                ? "{}"
-                : await request.Content.ReadAsStringAsync(cancellationToken);
-            capture.ApiKey = request.Headers.TryGetValues("X-Api-Key", out var values)
-                ? values.FirstOrDefault()
-                : null;
-
-            return new HttpResponseMessage(status)
-            {
-                Content = responseBody is null
-                    ? new ByteArrayContent(pdf)
-                    : new StringContent(responseBody),
-            };
-        }
+        public JsonElement Body() => handler.Last.Json();
     }
 }

@@ -268,6 +268,62 @@ public sealed class OrderTests
         Assert.True(order.Total > 0);
     }
 
+    private static QuotationBillingAccount SpanishAccount => Account with { Currency = "EUR", Country = "ES" };
+
+    private static Order FinalConsumerManualOrder(QuotationBillingAccount account, decimal unitPrice) =>
+        Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0001", Header() with { Currency = "EUR" },
+            QuotationParties.Empty with { BillsToFinalConsumer = true }, account, ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, unitPrice, 0m, 0, new QuotationProductSnapshot("ABC", "Aceite"))],
+            null, ConvertedBy, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+    [Fact]
+    public void CreatingAManualSpanishFinalConsumerOrderOverTheLimitIs422()
+    {
+        var error = Assert.Throws<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => FinalConsumerManualOrder(SpanishAccount, unitPrice: 400.01m));
+
+        Assert.Equal("order.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+    }
+
+    [Fact]
+    public void CreatingAManualSpanishFinalConsumerOrderAtTheLimitIsAllowed()
+    {
+        var order = FinalConsumerManualOrder(SpanishAccount, unitPrice: 400m);
+
+        Assert.True(order.FinalConsumer?.SimplifiedInvoice);
+        Assert.Null(order.FinalConsumer?.IdentificationNumber);
+    }
+
+    [Fact]
+    public void TheManualOrderPreviewDoesNotEnforceTheLimit()
+    {
+        var order = Order.Preview(
+            OrderId.New(), TenantId, "PREVIEW", Header() with { Currency = "EUR" },
+            QuotationParties.Empty with { BillsToFinalConsumer = true }, SpanishAccount, ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 900m, 0m, 0, new QuotationProductSnapshot("ABC", "Aceite"))],
+            null, ConvertedBy, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        Assert.True(order.FinalConsumer?.SimplifiedInvoice);
+    }
+
+    [Fact]
+    public void AColombianFinalConsumerOrderKeepsTheGenericNit()
+    {
+        var order = Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(),
+            QuotationParties.Empty with { BillsToFinalConsumer = true }, Account, ShippingDetails.None, [Line()],
+            null, ConvertedBy, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        Assert.Equal("222222222222", order.FinalConsumer?.IdentificationNumber);
+        Assert.False(order.FinalConsumer?.SimplifiedInvoice);
+    }
+
+    [Fact]
+    public void AnOrderNotBilledToTheFinalConsumerHasNone() => Assert.Null(NewOrder().FinalConsumer);
+
     // Con cuenta, el cálculo previo es el de siempre: la moneda la fija la cuenta, no el encabezado.
     [Fact]
     public void APreviewWithAnAccountTakesTheAccountCurrency()

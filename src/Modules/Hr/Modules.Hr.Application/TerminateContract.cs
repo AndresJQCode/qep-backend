@@ -19,7 +19,8 @@ public sealed class TerminateContractHandler(
     IMedicalExamRepository medicalExams,
     IHrBusinessCalendar businessCalendar,
     IHrMemberDirectory members,
-    IMedicalExamEventPublisher events)
+    IMedicalExamEventPublisher events,
+    ContractPayrollGuard payrollGuard)
     : ICommandHandler<TerminateContractCommand, EmployeeDetailDto>
 {
     public async Task<EmployeeDetailDto> HandleAsync(TerminateContractCommand command, CancellationToken cancellationToken)
@@ -33,6 +34,11 @@ public sealed class TerminateContractHandler(
         ContractRules.EnsureActive(contract);
         var date = request.Date!.Value;
         ContractRules.EnsureDateNotBeforeStart(contract, date);
+
+        // The termination takes away every day after `date`: if a frozen payroll already paid any of them, it is rejected before
+        // anything is mutated or the exit exam is born (spec 2026-12-11).
+        await payrollGuard.EnsureClosingFreeAsync(
+            command.TenantId, employee.Id.Value, contract.CompanyId, date.AddDays(1), cancellationToken);
 
         var reason = Enum.Parse<TerminationReason>(request.Reason!);
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);

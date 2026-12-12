@@ -283,7 +283,8 @@ public interface IShopifyReconcileLeases
     /// otra corrida pudo tomarlo, y soltárselo la dejaría solaparse con una tercera.</summary>
     Task ReleaseAsync(Guid tenantId, Guid connectionId, DateTimeOffset leaseUntil, CancellationToken cancellationToken);
 
-    /// <summary>Mueve <c>last_reconciled_at</c>: la próxima corrida trae desde ahí menos el solape.</summary>
+    /// <summary>Mueve <c>last_reconciled_at</c>: la próxima corrida trae desde ahí menos el solape. Nunca lo retrocede: una marca más
+    /// vieja que la guardada (una corrida manual con historial, o la de un pedido fallido) no la pisa.</summary>
     Task RecordReconciledAsync(Guid tenantId, Guid connectionId, DateTimeOffset reconciledAt, CancellationToken cancellationToken);
 }
 

@@ -63,7 +63,8 @@ public sealed class OpenCashSessionHandler(
             cashier,
             name,
             new PosCompanySnapshot(
-                company.Id, company.Name, company.TaxId, company.DocumentType, company.Address, company.Phone, company.ChargesVat),
+                company.Id, company.Name, company.TaxId, company.DocumentType, company.Address, company.Phone, company.ChargesVat,
+                company.Country),
             currency,
             command.OpeningFloat!.Value,
             now);

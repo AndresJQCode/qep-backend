@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
+using BuildingBlocks.Infrastructure.Excel;
 using ClosedXML.Excel;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
@@ -11,7 +10,7 @@ namespace Modules.Payroll.Infrastructure.Excel;
 /// <c>Novedades</c> (o la primera si el libro no la tiene) y ubica las columnas por su encabezado, no por posición; devuelve el texto
 /// crudo de cada celda. Las reglas viven en Application.
 /// </summary>
-internal sealed partial class ClosedXmlInputsImporter : IExcelInputsImporter
+internal sealed class ClosedXmlInputsImporter : IExcelInputsImporter
 {
     public Task<IReadOnlyList<ExcelInputsRow>> ReadAsync(Stream content, CancellationToken cancellationToken)
     {
@@ -34,18 +33,6 @@ internal sealed partial class ClosedXmlInputsImporter : IExcelInputsImporter
                 ?? throw new PayrollDomainException(PayrollErrorCodes.ImportUnreadable, "El libro de Excel no tiene hojas.");
             return Task.FromResult<IReadOnlyList<ExcelInputsRow>>(Read(sheet, cancellationToken));
         }
-    }
-
-    [GeneratedRegex("^0+$")]
-    private static partial Regex DigitsOnlyFormat();
-
-    // ClosedXML formats to 15 significant digits; an exact integer is padded by hand so a document is not altered.
-    private static string PaddedDigits(IXLCell cell)
-    {
-        var value = cell.GetDouble();
-        return value is >= 0 and < 9_007_199_254_740_992 && value == Math.Floor(value)
-            ? ((long)value).ToString(CultureInfo.InvariantCulture).PadLeft(cell.Style.NumberFormat.Format.Length, '0')
-            : cell.GetFormattedString();
     }
 
     private static List<ExcelInputsRow> Read(IXLWorksheet worksheet, CancellationToken cancellationToken)
@@ -79,7 +66,7 @@ internal sealed partial class ClosedXmlInputsImporter : IExcelInputsImporter
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = worksheet.Row(rowNumber);
-            var cells = indexes.ToDictionary(column => column.Key, column => Cell(row, column.Value), StringComparer.Ordinal);
+            var cells = indexes.ToDictionary(column => column.Key, column => ExcelCell.ReadText(row.Cell(column.Value)), StringComparer.Ordinal);
 
             // A blank row between the data is formatting noise, not a row to report.
             if (cells.Values.All(cell => cell is null))
@@ -114,18 +101,5 @@ internal sealed partial class ClosedXmlInputsImporter : IExcelInputsImporter
         }
 
         return columnByName;
-    }
-
-    private static string? Cell(IXLRow row, int column)
-    {
-        var cell = row.Cell(column);
-        var raw = cell.DataType switch
-        {
-            XLDataType.Number when DigitsOnlyFormat().IsMatch(cell.Style.NumberFormat.Format) => PaddedDigits(cell),
-            XLDataType.Number => cell.GetDouble().ToString("0.##########", CultureInfo.InvariantCulture),
-            _ => cell.GetString(),
-        };
-        var trimmed = raw.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 }

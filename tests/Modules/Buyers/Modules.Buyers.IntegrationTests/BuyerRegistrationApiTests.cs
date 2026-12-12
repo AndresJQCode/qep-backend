@@ -74,14 +74,21 @@ public sealed class BuyerRegistrationApiTests
     }
 
     [Fact]
-    public async Task RegisterRecordsTheConsentWithTheVisitorIpAndThePolicyUrl()
+    public async Task RegisteringRecordsNoConsentUntilTheEmailIsVerified()
     {
         await using var api = await OpenAsync();
 
         var response = await api.PostAsync("/register", Body(profile: ValidProfile()), visitorIp: "203.0.113.55");
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.Equal(0, await CountAsync(api, "consents"));
+        var token = (await api.OutboxPayloadsAsync(Verify)).Single()["token"]!.GetValue<string>();
+        // Quien verifica es otra petición, con otra IP: la prueba legal conserva la del registro.
+        (await api.PostAsync("/email/verify", new { token, password = Password })).EnsureSuccessStatusCode();
+
+        Assert.Equal(1, await CountAsync(api, "consents"));
         Assert.Equal("203.0.113.55", await api.ScalarAsync<string>("SELECT visitor_ip FROM buyers.consents"));
+        Assert.Equal("acme.lulocrm.com", await api.ScalarAsync<string>("SELECT store_host FROM buyers.consents"));
         Assert.Equal(
             "https://acme.lulocrm.com/cuenta/politica", await api.ScalarAsync<string>("SELECT policy_url FROM buyers.consents"));
         Assert.Equal(1, await CountAsync(api, "profiles"));

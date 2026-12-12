@@ -557,6 +557,57 @@ public sealed class SiigoInvoiceApiTests
         Assert.Equal(("Stamped", "cufe-1"), (row.GetProperty("status").GetString(), row.GetProperty("cufe").GetString()));
     }
 
+    // Fija el candado del pedido alrededor del HTTP del sellado (spec 2026-12-11-siigo-stamp-token-and-lock, CA4): no hay reclamo
+    // persistido del sellado, así que lo único que evita mandar dos veces a la DIAN es que el segundo vea la fila ya Stamped.
+    [Fact]
+    public async Task TwoConcurrentStampsSendToTheDianOnce()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var world = await ArrangeAsync(database);
+        await IssueRowsThroughBatchAsync(world);
+        var stampPath = $"/v1/invoices/{SiigoInvoiceGuid}/stamp";
+        world.Siigo.OnRequest(stampPath, _ =>
+        {
+            Thread.Sleep(1500);
+            return FakeSiigoApi.Respond(HttpStatusCode.OK, """{"stamp":{"status":"Accepted","cufe":"cufe-1"}}""");
+        });
+        world.Siigo.OnRequest("/v1/invoices", _ => Created("FV-1-123", "id-1", 0m));
+
+        var responses = await Task.WhenAll(PostAsync(world, "/stamp?kind=Order"), PostAsync(world, "/stamp?kind=Order"));
+
+        var stamped = Assert.Single(responses, response => response.StatusCode == HttpStatusCode.OK);
+        var rejected = Assert.Single(responses, response => response.StatusCode != HttpStatusCode.OK);
+        Assert.Equal("Stamped", (await ReadAsync(stamped)).GetProperty("status").GetString());
+        AssertRejectedCode(rejected, HttpStatusCode.UnprocessableEntity, "siigo.invoice.state_invalid", await rejected.Content.ReadAsStringAsync(Ct));
+        Assert.Equal(1, world.Siigo.CallsTo(stampPath));
+    }
+
+    // Fija el candado del pedido alrededor de EnsureCustomerAsync (CA4): POST /v1/customers no lleva Idempotency-Key.
+    [Fact]
+    public async Task TwoConcurrentIssuesCreateTheCustomerOnce()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var world = await ArrangeAsync(database);
+        world.Siigo.OnRequest("/v1/customers", call =>
+        {
+            if (call.Method == HttpMethod.Get)
+            {
+                return FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""");
+            }
+
+            Thread.Sleep(1500);
+            return FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900123456","active":true}""");
+        });
+
+        await Task.WhenAll(IssueWithoutBatchAsync(world), IssueWithoutBatchAsync(world));
+
+        Assert.Equal(1, world.Siigo.Calls.Count(call => call.Path == "/v1/customers" && call.Method == HttpMethod.Post));
+        Assert.Single(InvoiceCalls(world.Siigo));
+        Assert.Equal(1, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoices"));
+    }
+
     private const string SiigoInvoiceGuid = "d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f";
 
     private static async Task<Guid> InvoiceIdAsync(InvoicingWorld world) =>

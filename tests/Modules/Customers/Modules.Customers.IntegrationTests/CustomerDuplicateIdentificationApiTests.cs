@@ -59,10 +59,7 @@ public sealed class CustomerDuplicateIdentificationApiTests
         var owner = await CreateCustomerAsync(client, city.CityId, classification.Id, OwnerName, OwnerNit);
         var other = await CreateCustomerAsync(client, city.CityId, classification.Id, "Naturaleza Viva", "830.222.222-2");
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{other.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Naturaleza Viva", identificationNumber: OwnerNit),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, other.Id, NewCustomerBody(city.CityId, classification.Id, name: "Naturaleza Viva", identificationNumber: OwnerNit));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);

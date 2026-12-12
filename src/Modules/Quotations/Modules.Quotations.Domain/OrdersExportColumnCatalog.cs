@@ -129,7 +129,8 @@ public static class OrdersExportColumnCatalog
         //    resto nace oculto.
         //  - billing_* = a quién se factura, con la precedencia de OrderBilledParty.SourceFor: consumidor
         //    final, la parte de facturación —lo que no trae queda vacío, nunca con lo del cliente— o la ficha.
-        //    El consumidor final sólo lleva su número genérico (222222222222) y su nombre; el resto vacío.
+        //    El consumidor final lleva su nombre y, según el país de la empresa (FinalConsumers.For), el número
+        //    genérico (222222222222 en Colombia) o ninguno; el resto vacío.
         //    Todas nacen ocultas.
         // OJO: cambió el significado de «customer_identification» (antes el documento de quien se factura; hoy
         // el de la ficha) y de «customer_person_type» (idem, hoy la ficha); lo de antes es «billing_identification_number»

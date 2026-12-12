@@ -90,6 +90,11 @@ public sealed record QuotationDto(
     /// <summary>Si la factura sale a nombre de consumidor final. Cuando es true <c>Parties</c>
     /// nunca trae la parte de facturación y <c>BillingUsesBusinessName</c> es false.</summary>
     bool BillsToFinalConsumer,
+    /// <summary>El consumidor final con su nombre y documento ya resueltos. Viaja resuelto porque el nombre y el
+    /// documento dependen del país de la empresa facturadora, que la pantalla no tiene en la cuenta de cobro; <c>null</c> sin
+    /// consumidor final para que la pantalla no adivine. <c>SimplifiedInvoice</c> dice si el documento se rotula «Factura
+    /// simplificada». No lleva el tope: lo dice el 422 <c>*.billing.final_consumer_over_limit</c>.</summary>
+    FinalConsumerDto? FinalConsumer,
     /// <summary>Con qué empresa y a qué cuenta se cobra. Null mientras nadie la eligió.</summary>
     QuotationBillingAccountDto? BillingAccount,
     Guid CreatedBy,
@@ -341,6 +346,16 @@ public sealed record QuotationPartyDto(
     Guid? RegionId = null,
     /// <summary>Only on the shipping party; always null on billing.</summary>
     string? PostalCode = null);
+
+/// <summary>El consumidor final de un documento, resuelto por el país de su empresa facturadora
+/// (<c>FinalConsumers.For</c>). Viaja resuelto porque el nombre y el documento dependen de ese país, que la
+/// pantalla no tiene en la cuenta de cobro; <c>SimplifiedInvoice</c> dice si el documento se rotula «Factura
+/// simplificada». No lleva el tope: el frontend no lo calcula, lo dice el 422.</summary>
+public sealed record FinalConsumerDto(string Name, string? IdentificationNumber, bool SimplifiedInvoice);
+
+/// <summary>Par de <see cref="FinalConsumerDto"/> en las respuestas: ningún <c>*Response</c> referencia un <c>*Dto</c>
+/// (el seam del composer). Mismos campos y mismo motivo.</summary>
+public sealed record FinalConsumerResponse(string Name, string? IdentificationNumber, bool SimplifiedInvoice);
 
 /// <summary>La cuenta con la que se factura, tal como sale hacia el cliente HTTP. Es la copia
 /// guardada, no lo que la empresa tenga hoy.</summary>
@@ -899,9 +914,13 @@ public sealed record QuotationResponse(
     // entrega o "Recoger en tienda", y un campo ausente la obligaria a adivinar el default.
     bool IsStorePickup,
     // Viaja siempre por el mismo motivo: con esto la pantalla elige entre el bloque de
-    // facturacion y la tarjeta fija de consumidor final. Nombre y NIT no viajan: son constantes
-    // (FinalConsumer) que el frontend ya muestra antes de guardar.
+    // facturacion y la tarjeta de consumidor final.
     bool BillsToFinalConsumer,
+    // Viaja resuelto porque el nombre y el documento dependen del pais de la empresa facturadora
+    // (FinalConsumers.For), que la pantalla no tiene en la cuenta de cobro; null sin consumidor
+    // final para que la pantalla no adivine. SimplifiedInvoice dice si el documento se rotula
+    // "Factura simplificada". No lleva el tope: lo dice el 422 quotation.billing.final_consumer_over_limit.
+    FinalConsumerResponse? FinalConsumer,
     QuotationBillingResponse? BillingAccount,
     Guid CreatedBy,
     Guid? UpdatedBy,
@@ -1238,6 +1257,9 @@ public sealed record QuotationItemResponse(
 /// El 202 de las exportaciones por correo (spec 2026-09-12, D5), de cotizaciones y de pedidos. No
 /// lleva nombre de archivo ni cantidad de filas porque todavía no existen, ni enlace porque el
 /// canal de entrega es el correo: con el enlace acá, la pantalla tomaría el atajo y el correo
-/// quedaría sin ejercitar. El jobId es para soporte y para una futura "mis exportaciones" (D15).
+/// quedaría sin ejercitar. Tampoco lleva <c>fileId</c> (a diferencia del 202 de clientes, productos, proveedores y saldos de WMS, que
+/// arman el Excel dentro del request): el archivo lo arma el worker después, y un id anticipado respondería 404 en
+/// <c>download-url</c> hasta que el job termine. El correo y la campana traen el <c>fileId</c>. El jobId es para soporte y para una
+/// futura "mis exportaciones" (D15).
 /// </summary>
 public sealed record ExportJobAcceptedResponse(Guid JobId, DateTimeOffset RequestedAt);

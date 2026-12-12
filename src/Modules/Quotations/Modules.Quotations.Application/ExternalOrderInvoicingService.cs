@@ -35,6 +35,8 @@ public sealed class ExternalOrderInvoicingService(
 
         var settings = await settingsStore.GetOrderSettingsAsync(tenantId, cancellationToken);
         order.EnsureCanInvoice(settings.RequireFullPaymentToInvoice);
+        // Un pedido guardado antes del tope no se factura como factura simplificada.
+        order.EnsureFinalConsumerWithinLimit();
         await BilledPersonTypeRequired.EnsureSatisfiedAsync(tenantDirectory, customerLookup, tenantId, order, cancellationToken);
         await BilledCustomerFieldsRequired.EnsureSatisfiedAsync(tenantDirectory, customerLookup, tenantId, order, cancellationToken);
 

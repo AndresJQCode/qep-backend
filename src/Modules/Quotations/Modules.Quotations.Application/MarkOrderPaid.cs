@@ -39,6 +39,8 @@ public sealed class MarkOrderPaidHandler(
 
         var settings = await settingsStore.GetOrderSettingsAsync(command.TenantId, cancellationToken);
         order.EnsureCanMarkPaid(settings.RequirePaymentProofToMarkPaid);
+        // Un pedido guardado antes del tope no se marca pagado como factura simplificada.
+        order.EnsureFinalConsumerWithinLimit();
         await BilledPersonTypeRequired.EnsureSatisfiedAsync(
             tenantDirectory, customerLookup, command.TenantId, order, cancellationToken);
         await BilledCustomerFieldsRequired.EnsureSatisfiedAsync(

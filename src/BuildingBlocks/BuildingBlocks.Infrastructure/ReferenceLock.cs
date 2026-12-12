@@ -19,14 +19,36 @@ public sealed record ReferenceSource(
     int Priority = 0,
     string TenantProperty = "TenantId");
 
+/// <summary>
+/// Como <see cref="ReferenceSource"/>, pero la referencia vive en una entidad dependiente (<c>OwnsOne</c> / <c>OwnsMany</c>), que no
+/// tiene <c>TenantId</c> propio. <paramref name="Owner"/> es la entidad raíz y <paramref name="Path"/> los nombres de navegación
+/// que bajan de ella hasta la dependiente (una colección o una referencia en cada paso, por ejemplo
+/// <c>["Currencies", "BillingAccount"]</c>); <paramref name="TenantProperty"/> es la propiedad del tenant en la raíz. Como en
+/// <see cref="ReferenceSource"/>, sólo cuenta una dependiente nueva o con la referencia modificada.
+/// </summary>
+public sealed record OwnedReferenceSource(
+    Type Owner,
+    IReadOnlyList<string> Path,
+    string ReferenceProperty,
+    string NotFoundCode,
+    int Priority = 0,
+    string TenantProperty = "TenantId");
+
 /// <summary>Una fila a la que el guardado pendiente escribe una referencia, con el código de error si ya no existe.</summary>
 public sealed record ReferenceToHold(Guid TenantId, Guid Id, string NotFoundCode);
+
+/// <summary>
+/// Las referencias de un protocolo en un mismo guardado, con lo que lanza si una fila ya no existe. Varios grupos se sostienen
+/// juntos en <see cref="ReferenceLock.SaveHoldingAsync(DbContext, IReadOnlyList{ReferenceGroup}, CancellationToken)"/>.
+/// </summary>
+public sealed record ReferenceGroup(
+    ReferenceLock Protocol, IReadOnlyList<ReferenceToHold> References, Func<ReferenceToHold, Exception> NotFound);
 
 /// <summary>
 /// Candado de Postgres (advisory, de transacción) que serializa el borrado de una fila contra quien le escribe una referencia.
 /// Quien escribe la referencia lo toma <see cref="Shared"/>; quien borra la fila, <see cref="Exclusive"/>. Cada fila protegida
 /// declara el suyo con su clave y su consulta de existencia (<see cref="CustomerReferenceLock"/>,
-/// <see cref="SupplierReferenceLock"/>).
+/// <see cref="SupplierReferenceLock"/>, <see cref="CompanyReferenceLock"/>).
 ///
 /// Las consultas son <see cref="FormattableString"/> (BCL): cada módulo las ejecuta con su propio contexto
 /// (<c>ExecuteSql</c> / <c>SqlQuery</c>), que las convierte en parámetros.
@@ -45,6 +67,9 @@ public sealed record ReferenceToHold(Guid TenantId, Guid Id, string NotFoundCode
 /// <param name="exists">La consulta de existencia, con el nombre de tabla fijo y los ids como parámetros; columna <c>"Value"</c>.</param>
 public sealed class ReferenceLock(string subject, string keyPrefix, Func<Guid, Guid, FormattableString> exists)
 {
+    /// <summary>El prefijo de la clave: ordena los protocolos cuando un guardado sostiene varios.</summary>
+    public string KeyPrefix => keyPrefix;
+
     public string KeyFor(Guid tenantId, Guid id) => $"{keyPrefix}:{tenantId:N}:{id:N}";
 
     public FormattableString Exclusive(Guid tenantId, Guid id)
@@ -86,39 +111,46 @@ public sealed class ReferenceLock(string subject, string keyPrefix, Func<Guid, G
     /// Las referencias distintas y no vacías de toda entidad de <paramref name="sources"/> nueva o con la referencia modificada,
     /// ordenadas por tenant e id para tomar los candados siempre en el mismo orden.
     /// </summary>
-    public static IReadOnlyList<ReferenceToHold> Collect(ChangeTracker changeTracker, params ReferenceSource[] sources)
+    public static IReadOnlyList<ReferenceToHold> Collect(ChangeTracker changeTracker, params ReferenceSource[] sources) =>
+        Collect(changeTracker, sources, []);
+
+    /// <summary>
+    /// Como <see cref="Collect(ChangeTracker, ReferenceSource[])"/>, y además la referencia de cada entidad dependiente de
+    /// <paramref name="ownedSources"/>: se baja desde la entrada de la raíz por el camino de navegaciones, y cuenta si la dependiente
+    /// es nueva o tiene la referencia modificada. El tenant sale de la raíz, porque la dependiente no lo guarda.
+    /// </summary>
+    public static IReadOnlyList<ReferenceToHold> Collect(
+        ChangeTracker changeTracker, IReadOnlyList<ReferenceSource> sources, IReadOnlyList<OwnedReferenceSource> ownedSources)
     {
-        var found = new Dictionary<(Guid TenantId, Guid Id), ReferenceSource>();
+        var found = new Dictionary<(Guid TenantId, Guid Id), (string NotFoundCode, int Priority)>();
+
+        void Add(Guid tenantId, Guid id, string notFoundCode, int priority)
+        {
+            var key = (tenantId, id);
+            if (!found.TryGetValue(key, out var existing) || priority > existing.Priority)
+            {
+                found[key] = (notFoundCode, priority);
+            }
+        }
 
         foreach (var entry in changeTracker.Entries())
         {
-            if (entry.State is not (EntityState.Added or EntityState.Modified))
+            var source = sources.FirstOrDefault(candidate => candidate.Entity.IsInstanceOfType(entry.Entity));
+            if (source is not null && ReferenceValue(entry, source.ReferenceProperty) is { } id)
             {
-                continue;
+                Add((Guid)entry.Property(source.TenantProperty).CurrentValue!, id, source.NotFoundCode, source.Priority);
             }
 
-            var source = Array.Find(sources, candidate => candidate.Entity.IsInstanceOfType(entry.Entity));
-            if (source is null)
+            foreach (var owned in ownedSources.Where(candidate => candidate.Owner.IsInstanceOfType(entry.Entity)))
             {
-                continue;
-            }
-
-            var reference = entry.Property(source.ReferenceProperty);
-            if (entry.State == EntityState.Modified && !reference.IsModified)
-            {
-                continue;
-            }
-
-            // Guid? o Guid: sin referencia (null o Guid.Empty, como el pedido manual) no se apunta a nadie.
-            if (reference.CurrentValue is not Guid id || id == Guid.Empty)
-            {
-                continue;
-            }
-
-            var key = ((Guid)entry.Property(source.TenantProperty).CurrentValue!, id);
-            if (!found.TryGetValue(key, out var existing) || source.Priority > existing.Priority)
-            {
-                found[key] = source;
+                var tenantId = (Guid)entry.Property(owned.TenantProperty).CurrentValue!;
+                foreach (var dependent in Walk(entry, owned.Path, 0))
+                {
+                    if (ReferenceValue(dependent, owned.ReferenceProperty) is { } ownedId)
+                    {
+                        Add(tenantId, ownedId, owned.NotFoundCode, owned.Priority);
+                    }
+                }
             }
         }
 
@@ -129,46 +161,111 @@ public sealed class ReferenceLock(string subject, string keyPrefix, Func<Guid, G
             .ToList();
     }
 
+    // La referencia a sostener de una entrada: sólo si es nueva o la referencia cambió; Guid? o Guid, y sin referencia (null o
+    // Guid.Empty, como el pedido manual) no se apunta a nadie.
+    private static Guid? ReferenceValue(EntityEntry entry, string referenceProperty)
+    {
+        if (entry.State is not (EntityState.Added or EntityState.Modified))
+        {
+            return null;
+        }
+
+        var reference = entry.Property(referenceProperty);
+        if (entry.State == EntityState.Modified && !reference.IsModified)
+        {
+            return null;
+        }
+
+        return reference.CurrentValue is Guid id && id != Guid.Empty ? id : null;
+    }
+
+    // Baja desde la raíz por las navegaciones del camino: una colección recorre cada elemento, una referencia su destino (si hay).
+    private static IEnumerable<EntityEntry> Walk(EntityEntry from, IReadOnlyList<string> path, int index)
+    {
+        if (index == path.Count)
+        {
+            yield return from;
+            yield break;
+        }
+
+        var navigation = from.Navigation(path[index]);
+        if (navigation is CollectionEntry collection)
+        {
+            foreach (var item in collection.CurrentValue ?? Array.Empty<object>())
+            {
+                if (collection.FindEntry(item) is not { } itemEntry)
+                {
+                    continue;
+                }
+
+                foreach (var dependent in Walk(itemEntry, path, index + 1))
+                {
+                    yield return dependent;
+                }
+            }
+        }
+        else if (navigation is ReferenceEntry { TargetEntry: { } target })
+        {
+            foreach (var dependent in Walk(target, path, index + 1))
+            {
+                yield return dependent;
+            }
+        }
+    }
+
     /// <summary>
     /// Guarda <paramref name="dbContext"/> sosteniendo el candado de cada referencia hasta el commit. Con transacción abierta los
     /// candados quedan en ella; sin ella se abre una aquí, porque la que abriría <c>SaveChanges</c> por su cuenta empieza después
     /// de los candados. Si una fila ya no existe, lanza lo que devuelva <paramref name="notFound"/> y no guarda nada.
     /// </summary>
-    public async Task<int> SaveHoldingAsync(
+    public Task<int> SaveHoldingAsync(
         DbContext dbContext,
         IReadOnlyList<ReferenceToHold> references,
         Func<ReferenceToHold, Exception> notFound,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken) =>
+        SaveHoldingAsync(dbContext, [new ReferenceGroup(this, references, notFound)], cancellationToken);
+
+    /// <summary>
+    /// Lo mismo con las referencias de varios protocolos en un mismo guardado (por ejemplo, el cliente y la compañía de una
+    /// cotización): todos los candados se sostienen en una sola transacción, en orden fijo por prefijo de clave, y se guarda una vez.
+    /// Un grupo sin referencias no toma nada.
+    /// </summary>
+    public static async Task<int> SaveHoldingAsync(
+        DbContext dbContext, IReadOnlyList<ReferenceGroup> groups, CancellationToken cancellationToken)
     {
-        if (references.Count == 0)
+        var held = groups
+            .Where(group => group.References.Count > 0)
+            .OrderBy(group => group.Protocol.KeyPrefix, StringComparer.Ordinal)
+            .ToList();
+        if (held.Count == 0)
         {
             return await dbContext.SaveChangesAsync(cancellationToken);
         }
 
         if (dbContext.Database.CurrentTransaction is not null)
         {
-            await HoldAllAsync(dbContext.Database, references, notFound, cancellationToken);
+            await HoldGroupsAsync(dbContext.Database, held, cancellationToken);
             return await dbContext.SaveChangesAsync(cancellationToken);
         }
 
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        await HoldAllAsync(dbContext.Database, references, notFound, cancellationToken);
+        await HoldGroupsAsync(dbContext.Database, held, cancellationToken);
         var saved = await dbContext.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         return saved;
     }
 
-    private async Task HoldAllAsync(
-        DatabaseFacade database,
-        IReadOnlyList<ReferenceToHold> references,
-        Func<ReferenceToHold, Exception> notFound,
-        CancellationToken cancellationToken)
+    private static async Task HoldGroupsAsync(
+        DatabaseFacade database, IReadOnlyList<ReferenceGroup> groups, CancellationToken cancellationToken)
     {
-        foreach (var reference in references)
+        foreach (var group in groups)
         {
-            if (!await HoldAsync(database, reference.TenantId, reference.Id, cancellationToken))
+            foreach (var reference in group.References)
             {
-                throw notFound(reference);
+                if (!await group.Protocol.HoldAsync(database, reference.TenantId, reference.Id, cancellationToken))
+                {
+                    throw group.NotFound(reference);
+                }
             }
         }
     }

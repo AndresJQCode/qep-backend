@@ -1,4 +1,4 @@
-using Modules.Messaging.Domain;
+using BuildingBlocks.Domain.Calendar;
 using Modules.Scheduling.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -6,26 +6,15 @@ using Modules.Tenancy.Domain;
 namespace Bootstrapper;
 
 /// <summary>
-/// Los festivos de la Agenda (spec 2026-11-21, D-10). En un tenant de Colombia son los nacionales de <see cref="ColombianHolidays"/>, que
-/// vive en Mensajería y por eso este adaptador está en Bootstrapper; en cualquier otro país no se cierra nada. Calco de
-/// <c>SupportBusinessCalendar</c>.
+/// Los festivos de la Agenda (spec 2026-11-21, D-10). En un tenant de Colombia son los nacionales de <see cref="ColombianHolidays"/> (vía
+/// <see cref="HolidayCalendar"/>, en BuildingBlocks.Domain); el adaptador está en Bootstrapper porque lee el país de Tenancy. En cualquier
+/// otro país no se cierra nada. Mismo criterio que <c>SupportBusinessCalendar</c>.
 /// </summary>
 internal static class SchedulingHolidays
 {
     public static IReadOnlySet<DateOnly> Between(string? country, DateOnly from, DateOnly to)
     {
-        if (!string.Equals(country?.Trim(), "CO", StringComparison.OrdinalIgnoreCase) || from > to)
-        {
-            return new HashSet<DateOnly>();
-        }
-
-        var holidays = new HashSet<DateOnly>();
-        for (var year = from.Year; year <= to.Year; year++)
-        {
-            holidays.UnionWith(ColombianHolidays.For(year).Where(day => day >= from && day <= to));
-        }
-
-        return holidays;
+        return HolidayCalendar.IsColombia(country) ? HolidayCalendar.Between(from, to) : new HashSet<DateOnly>();
     }
 }
 

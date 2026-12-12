@@ -83,11 +83,67 @@ public sealed class QuotationFinalConsumerContractTests
         Assert.False(json.GetProperty("isStorePickup").GetBoolean());
     }
 
-    private static Quotation FinalConsumerQuotation(bool customerVatSurplus) =>
+    // Spec 2026-12-12 B1: el consumidor final viaja resuelto por el país de la empresa facturadora.
+    [Fact]
+    public async Task TheResponseCarriesTheResolvedFinalConsumer()
+    {
+        var dto = FinalConsumerQuotation(customerVatSurplus: false, country: "ES").ToDto();
+
+        var response = await new StubQuotationResponseComposer()
+            .ComposeAsync(Guid.CreateVersion7(), dto, TestContext.Current.CancellationToken);
+        var json = JsonSerializer.SerializeToElement(response, Web);
+
+        Assert.Equal(
+            """{"name":"Consumidor final","identificationNumber":null,"simplifiedInvoice":true}""",
+            json.GetProperty("finalConsumer").GetRawText());
+    }
+
+    [Fact]
+    public async Task TheFinalConsumerIsNullWhenNotBilledToIt()
+    {
+        var quotation = Quotation.Create(
+            QuotationId.New(), Guid.CreateVersion7(), "QUO-2026-0002", Guid.CreateVersion7(),
+            new MemberId(Guid.CreateVersion7()), null, null, null,
+            QuotationParties.Empty, null, "COP", false, [], MunicipalContext.None, new MemberId(Guid.CreateVersion7()),
+            DateTimeOffset.UtcNow);
+
+        var response = await new StubQuotationResponseComposer()
+            .ComposeAsync(Guid.CreateVersion7(), quotation.ToDto(), TestContext.Current.CancellationToken);
+        var json = JsonSerializer.SerializeToElement(response, Web);
+
+        Assert.True(json.TryGetProperty("finalConsumer", out var finalConsumer));
+        Assert.Equal(JsonValueKind.Null, finalConsumer.ValueKind);
+    }
+
+    [Fact]
+    public async Task AColombianResponseCarriesTheGenericNit()
+    {
+        var dto = FinalConsumerQuotation(customerVatSurplus: false, country: "CO").ToDto();
+
+        var response = await new StubQuotationResponseComposer()
+            .ComposeAsync(Guid.CreateVersion7(), dto, TestContext.Current.CancellationToken);
+        var json = JsonSerializer.SerializeToElement(response, Web);
+
+        Assert.Equal(
+            """{"name":"Consumidor final","identificationNumber":"222222222222","simplifiedInvoice":false}""",
+            json.GetProperty("finalConsumer").GetRawText());
+    }
+
+    private static Quotation FinalConsumerQuotation(bool customerVatSurplus, string? country = null) =>
         Quotation.Create(
             QuotationId.New(), Guid.CreateVersion7(), "QUO-2026-0001", Guid.CreateVersion7(),
             new MemberId(Guid.CreateVersion7()), null, null, null,
             QuotationParties.Empty with { BillsToFinalConsumer = true },
-            null, "COP", customerVatSurplus, [], MunicipalContext.None, new MemberId(Guid.CreateVersion7()),
+            country is null
+                ? null
+                : new QuotationBillingAccount
+                {
+                    CompanyId = Guid.CreateVersion7(),
+                    BankName = "Banco",
+                    AccountNumber = "7542",
+                    Currency = country == "ES" ? "EUR" : "COP",
+                    Country = country,
+                },
+            "COP", customerVatSurplus, [], MunicipalContext.None, new MemberId(Guid.CreateVersion7()),
             DateTimeOffset.UtcNow);
 }

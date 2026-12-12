@@ -167,13 +167,14 @@ builder.Services.AddRateLimiter(options =>
             }));
 
     // Spec 2026-10-09 §6.7 y §8.2: Meta manda desde pocas IPs compartidas y en ráfagas; con Public un
-    // 429 la haría reintentar hasta 7 días. Una sola partición: lo que se protege es el pod. Los valores
-    // salen de MessagingWebhookOptions ya bindeadas y validadas al arrancar (> 0); la fábrica de la
-    // partición corre una sola vez, con el primer request.
+    // 429 la haría reintentar hasta 7 días. Una partición por proveedor (patrón de ruta, como Credentials: el path admite
+    // variantes de mayúsculas que abrirían particiones nuevas; spec 2026-12-11): lo que se protege es el pod, y una ráfaga en
+    // una ruta no deja en 429 a las otras. Los valores salen de MessagingWebhookOptions ya bindeadas y validadas al arrancar
+    // (> 0) y valen por proveedor; la fábrica de la partición corre una sola vez por proveedor, con su primer request.
     options.AddPolicy(
         RateLimiterPolicies.Webhook,
         httpContext => RateLimitPartition.GetConcurrencyLimiter(
-            partitionKey: "webhook",
+            partitionKey: (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "webhook",
             factory: _ =>
             {
                 var webhook = httpContext.RequestServices.GetRequiredService<IOptions<MessagingWebhookOptions>>().Value;
@@ -401,9 +402,9 @@ app.MapIntegrationsEndpoints();
 // Spec 2026-10-15 §4.3: el inicio anónimo de la instalación de Shopify, con el limitador por IP de las superficies públicas.
 app.MapShopifyInstallEndpoints(RateLimiterPolicies.Public);
 app.MapWhatsAppWebhook(RateLimiterPolicies.Webhook);
-// Spec 2026-10-14 §6.2: el webhook de Instagram, con el mismo limitador y la misma exención de CSRF (prefijo /api/webhooks/).
+// Spec 2026-10-14 §6.2: el webhook de Instagram, con la misma política de limitador (su propia partición) y la misma exención de CSRF (prefijo /api/webhooks/).
 app.MapInstagramWebhook(RateLimiterPolicies.Webhook);
-// Spec 2026-10-15 §5.1: el webhook de Shopify, con el mismo limitador y la misma exención de CSRF (prefijo /api/webhooks/).
+// Spec 2026-10-15 §5.1: el webhook de Shopify, con la misma política de limitador (su propia partición) y la misma exención de CSRF (prefijo /api/webhooks/).
 app.MapShopifyWebhook(RateLimiterPolicies.Webhook);
 // Spec 2026-10-15 §7: las rutas por tenant de Shopify: la configuración de la tienda, la bandeja y «Sincronizar ahora».
 app.MapShopifyEndpoints();

@@ -24,6 +24,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   da 403 aunque el rol tenga los permisos: se prende con la fila de `tenancy.tenant_modules` (spec de entitlements,
   «Operación»). En pruebas, `PosApiHarness.EnablePosAsync`. Y `cashier` ya no es una clave reservada: es un rol
   sembrado en cada tenant, que el tenant puede editar o borrar (spec 2026-11-25, roles por tenant).
+- **El envío por WhatsApp de una cotización o un pedido toma un lease de `quotations.document_send_leases`** (spec
+  2026-12-11): `IDocumentSendLeases` en una tabla aparte, no en el agregado, porque tomarlo no puede subir
+  `Quotation.Version` ni `Order.Version` (enviar un pedido no cambia su versión) y las dos tablas tienen lectores con SQL
+  crudo que listan columnas. Un segundo «Enviar» a la vez es 409 `quotation.send.in_progress` / `order.send.in_progress`, fuera
+  del `try` y sin anotar falla. El `finally` lo suelta con `CancellationToken.None`. **Lo que sigue a que el proveedor aceptó el
+  mensaje** (`delivered`) guarda con `CancellationToken.None`, y si falla (la base o el 412) responde 422
+  `quotation.send.unrecorded` / `order.send.unrecorded` con la original como `InnerException`, nunca `*.send.failed`. Una
+  prueba de integración que retiene el envío usa el freno de `RecordingWhatsAppSender` (`HoldSends` / `ReleaseSends`) con su
+  propio préstamo (`RentAsync`): el pool lo suelta al devolver el par.
 - **El payload de los eventos de Quotations es contrato con Pipeline** (spec 2026-10-13 §4.5).
   `QuotationLifecycleEventPublisher` escribe `quotations.quotation.sent.v1`, `…converted.v1` y
   `quotations.order.cancelled.v1` con campos camelCase, y `QuotationEventPayloads` los lee por nombre: renombrar
@@ -135,10 +144,13 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   (`X-Api-Key`; `400 {error, details}` si no compila). La fuente que sirve es `Liberation Sans`; pedir una inexistente **no falla**,
   Typst avisa por `warning` y cae a la serif por defecto, y el documento sale feo sin que nada se ponga rojo. La versión de Typst
   la fija el `ARG TYPST_VERSION` del `Dockerfile` de `qcode-pdf`, y una plantilla puede compilar en tu `typst` local y no en el
-  servicio: un WebP rompía `POST /quotations/{id}/pdf` con 422 `quotation.pdf.render_failed` con
-  Typst 0.13.1 y compila desde 0.15.1 (desplegado 2026-09-20). Desde el 2026-12-11 ese 422 lleva **sólo el status** (`qcode-pdf responded 400.`):
+  servicio: un WebP rompía `POST /quotations/{id}/pdf` con `quotation.pdf.render_failed` con
+  Typst 0.13.1 y compila desde 0.15.1 (desplegado 2026-09-20). Desde el 2026-12-11 toda falla de `qcode-pdf` (rechazo, red caída, tiempo
+  agotado, PDF vacío) es una `UpstreamServiceException` que sale como **502** y lleva **sólo el status** (`qcode-pdf responded 400.`):
   el cuerpo `{error, details}` ya no viaja al cliente ni se loguea, porque el error del compilador puede repetir el nombre, el NIT o la
-  dirección del cliente; red caída y timeout también son ese 422, no un 500. No hay endpoint de versión (`/health` sólo da
+  dirección del cliente. Los cuatro módulos (Cotizaciones, Soporte, Compras y Bodegas) salen por **un solo cliente**,
+  `IQCodePdfClient` en BuildingBlocks: ningún adaptador arma su propio `HttpClient` ni captura errores de transporte, y cada uno
+  conserva su código de falla. No hay endpoint de versión (`/health` sólo da
   `{"status":"ok"}`): se le pregunta al compilador haciéndolo fallar, con `#panic("V=" + repr(sys.version))` como `source` (la versión
   vuelve en `details`, que ya no llega por la API: se ve con el MCP o con `QuotationTemplateTests`). Para probar un formato o una plantilla sin desplegar, el MCP del servicio (`validate_typst`) o `QuotationTemplateTests`
   con `TYPST_BIN` apuntando a un `typst` real. Renderiza a PNG y **míralo**: que compile no es que esté bien (una versión salió

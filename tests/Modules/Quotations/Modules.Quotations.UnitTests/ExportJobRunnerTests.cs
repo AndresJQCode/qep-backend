@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Quotations.UnitTests;
 
@@ -41,7 +42,7 @@ public sealed class ExportJobRunnerTests
         Assert.Equal("cotizaciones-2026-09-12-1530.xlsx", job.FileName);
         var (readyJob, result) = Assert.Single(harness.Events.Ready);
         Assert.Same(job, readyJob);
-        Assert.Equal("https://r2.test/exports/x.xlsx", result.DownloadUrl);
+        Assert.Equal(StubExportJobProcessor.StoredFileId, result.FileId);
         Assert.Empty(harness.Events.Failed);
         Assert.Equal(
             new RecordedAuditEntry(
@@ -217,6 +218,48 @@ public sealed class ExportJobRunnerTests
         Assert.Equal(0, harness.UnitOfWork.Saves);
     }
 
+    // La regla de eliminación de empresa: saltar es no escribir nada. El job queda reclamado y su
+    // lease vence hasta que el purgador borre la cola del tenant.
+    [Fact]
+    public async Task AJobOfATenantBeingDeletedIsLeftClaimedWithoutSavingAnything()
+    {
+        var harness = new Harness { DeletedTenantId = TenantId };
+        var job = harness.Enqueue();
+        var processor = StubExportJobProcessor.Succeeding(ExportJobKind.Quotations);
+
+        var outcome = await harness.Runner(processor).RunNextAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExportJobRunOutcome.TenantBeingDeleted, outcome);
+        Assert.Equal(ExportJobStatus.Processing, job.Status);
+        Assert.Equal(0, processor.Calls);
+        Assert.Empty(harness.Events.Ready);
+        Assert.Empty(harness.Events.Failed);
+        Assert.Empty(harness.Audit.Entries);
+        Assert.Equal(0, harness.UnitOfWork.Saves);
+    }
+
+    // Antes de HasExceededAttempts: si no, el quinto reclamo cerraría Failed y publicaría el correo
+    // de falla en una empresa en borrado.
+    [Fact]
+    public async Task AnExhaustedJobOfATenantBeingDeletedIsNotFailed()
+    {
+        var harness = new Harness { DeletedTenantId = TenantId };
+        var job = harness.Enqueue();
+        job.Claim(Now);
+        job.Claim(Now.AddMinutes(11));
+        job.Claim(Now.AddMinutes(22));
+        job.Claim(Now.AddMinutes(33));
+        harness.Clock.UtcNow = Now.AddMinutes(44);
+
+        var outcome = await harness.Runner(StubExportJobProcessor.Succeeding(ExportJobKind.Quotations))
+            .RunNextAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(ExportJobRunOutcome.TenantBeingDeleted, outcome);
+        Assert.NotEqual(ExportJobStatus.Failed, job.Status);
+        Assert.Empty(harness.Events.Failed);
+        Assert.Equal(0, harness.UnitOfWork.Saves);
+    }
+
     [Fact]
     public async Task PurgeRemovesWhatFinishedMoreThanThirtyDaysAgo()
     {
@@ -247,6 +290,15 @@ public sealed class ExportJobRunnerTests
         }
 
         public ExportJobRunner Runner(params IExportJobProcessor[] processors) =>
-            new(Queue, processors, Events, Audit, UnitOfWork, Clock);
+            new(Queue, processors, Events, Audit, UnitOfWork, Clock, new TenantDeletions(DeletedTenantId));
+
+        // Por defecto ningún tenant está en borrado.
+        public Guid? DeletedTenantId { get; init; }
+    }
+
+    private sealed class TenantDeletions(Guid? deleted) : ITenantDeletionState
+    {
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(tenantId == deleted);
     }
 }

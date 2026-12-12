@@ -132,18 +132,24 @@ public sealed class DistributorBillingCompanyEmailApiTests(SharedWholesaleHost h
         var (tenant, manager, list) = await WholesalerAsync();
         var company = await CompanyAsync(manager, tenant, email: "ventas@mayorista.co");
         var distributor = await InvitedAsync(manager, tenant, list, company);
-        var cleared = await manager.PutAsJsonAsync(
-            $"/api/v1/tenants/{tenant.TenantId}/companies/{company}",
-            new
-            {
-                name = "Mayorista Central SAS",
-                bankAccounts = Array.Empty<object>(),
-                taxId = "900111222",
-                country = "CO",
-                documentType = "NIT",
-                cityId = await WholesaleApiHarness.MedellinAsync(manager),
-            },
-            Ct);
+        // El PUT de la empresa exige el If-Match de su versión vigente (tarjeta gXTzsqKn): se lee la ficha justo antes.
+        var companyUrl = $"/api/v1/tenants/{tenant.TenantId}/companies/{company}";
+        var current = await manager.GetFromJsonAsync<JsonElement>(companyUrl, Ct);
+        using var clearRequest = new HttpRequestMessage(HttpMethod.Put, companyUrl)
+        {
+            Content = JsonContent.Create(
+                new
+                {
+                    name = "Mayorista Central SAS",
+                    bankAccounts = Array.Empty<object>(),
+                    taxId = "900111222",
+                    country = "CO",
+                    documentType = "NIT",
+                    cityId = await WholesaleApiHarness.MedellinAsync(manager),
+                }),
+        };
+        clearRequest.Headers.TryAddWithoutValidation("If-Match", $"\"{current.GetProperty("version").GetInt64()}\"");
+        var cleared = await manager.SendAsync(clearRequest, Ct);
         Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
         Assert.Null(await CompanyEmailAsync(manager, tenant, company));
 

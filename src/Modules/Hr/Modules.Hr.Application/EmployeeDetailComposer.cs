@@ -14,7 +14,7 @@ public sealed class EmployeeDetailComposer(
     IHrGeographyLookup geography,
     IHrMemberDirectory members,
     IFrozenPayrollPeriods frozenPayroll,
-    IEmployeeAbsences absences)
+    IEmployeePayrollRecords payrollRecords)
 {
     /// <summary>Lo que el directorio no devuelve (la membresía se quitó del todo) se pinta así, nunca se omite.</summary>
     internal const string UnknownMemberName = "Sin nombre";
@@ -60,9 +60,10 @@ public sealed class EmployeeDetailComposer(
                 .ToList();
         }
 
-        // Las ausencias de nómina también impiden borrarlo (A-5); sólo se consulta si el alta todavía se podría borrar.
+        // Lo que Payroll guarda del empleado también impide borrarlo (A-5, spec 2026-12-11); sólo se consulta si el alta todavía se
+        // podría borrar.
         var canDelete = employee.CanDelete
-            && !await absences.AnyAsync(tenantId, employee.Id.Value, cancellationToken);
+            && !await payrollRecords.AnyAsync(tenantId, employee.Id.Value, cancellationToken);
 
         return new EmployeeDetailDto(
             ToEmployeeDto(employee, city, member, canReadContract),

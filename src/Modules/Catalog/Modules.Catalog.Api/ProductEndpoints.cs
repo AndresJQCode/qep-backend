@@ -152,7 +152,7 @@ public static class ProductEndpoints
         // request pero el correo lo manda el worker despues, asi que la respuesta no trae el
         // resultado final.
         return Results.Accepted(value: new ProductExportResponse(
-            result.FileName, result.ProductCount, result.ExpiresAt));
+            result.FileId, result.FileName, result.ProductCount, result.ExpiresAt));
     }
 
     private static async Task<IResult> ListProductsAsync(

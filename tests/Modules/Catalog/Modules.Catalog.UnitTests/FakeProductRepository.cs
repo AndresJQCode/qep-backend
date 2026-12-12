@@ -49,6 +49,10 @@ internal sealed class FakeProductRepository : IProductRepository
         Guid tenantId, string? search, string? name, string? code, bool? isActive, IReadOnlyCollection<Guid>? categoryIds, int page, int pageSize,
         CancellationToken cancellationToken) => throw new NotSupportedException();
 
+    public Task<(IReadOnlyList<Product> Items, int Total)> SearchForSaleAsync(
+        Guid tenantId, string? search, IReadOnlyCollection<Guid>? categoryIds, int page, int pageSize, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<(IReadOnlyList<Product> Items, int Total)> SearchActiveFilteredAsync(
         Guid tenantId, string? search, string? pricedInCurrency, IReadOnlyCollection<Guid>? categoryIds,
         IReadOnlyCollection<Guid>? excludedCategoryIds, IReadOnlyCollection<Guid>? excludedProductIds, bool orderByName, int page,

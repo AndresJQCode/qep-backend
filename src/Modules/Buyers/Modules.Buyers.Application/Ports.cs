@@ -103,6 +103,14 @@ public interface IBuyerEmailTokenRepository
         Guid accountId, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>
+    /// Lee, sin consumir, la cuenta de un token sin usar y sin vencer (las mismas condiciones de <see cref="TryConsumeAsync"/>).
+    /// Devuelve <c>null</c> si no existe, ya se usó o venció. Quien verifica la contraseña antes de consumir lo necesita: un error de
+    /// tipeo no debe quemar el enlace.
+    /// </summary>
+    Task<Guid?> FindUsableAccountIdAsync(
+        string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Consumo atómico, de un solo uso: una sola sentencia que se confirma sola (precedente D6 de Identity).
     /// Devuelve la cuenta del token, o <c>null</c> si no existe, ya se usó o venció.
     /// </summary>
@@ -151,6 +159,25 @@ public interface IBuyersUnitOfWork
         Func<CancellationToken, Task> beforeSave, Func<CancellationToken, Task> afterSave, CancellationToken cancellationToken);
 
     void DiscardPendingChanges();
+}
+
+/// <summary>
+/// Bloqueo del login por cuenta (correo), además del cupo por IP: cuenta los intentos de un correo —exista o no la cuenta— desde
+/// cualquier IP. La clave es <see cref="BuyerLoginLockout.KeyOf"/>. El intento se <b>reserva antes</b> de verificar la contraseña, en
+/// una sola operación atómica: leer el bloqueo y contar después dejaba pasar a las peticiones concurrentes por encima del tope.
+/// Ninguna operación lanza por un fallo del almacén compartido (Valkey): el adaptador vuelve a su contador en memoria del pod.
+/// </summary>
+public interface IBuyerLoginThrottle
+{
+    /// <summary>
+    /// Cuenta un intento de ese correo en la ventana y dice si puede verificarse la contraseña. Atómico: de N peticiones
+    /// concurrentes, sólo <see cref="BuyerLoginLockout.MaxFailures"/> reciben <c>null</c> por ventana.
+    /// </summary>
+    /// <returns><c>null</c> si el intento está permitido; si no, cuánto falta para que el bloqueo termine (<c>Retry-After</c>).</returns>
+    Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, CancellationToken cancellationToken);
+
+    /// <summary>Borra el contador: una contraseña correcta o un restablecimiento.</summary>
+    Task ClearAsync(string emailKey, CancellationToken cancellationToken);
 }
 
 public enum BuyerPasswordCheck

@@ -122,7 +122,7 @@ public sealed class BuyerAccountApiTests
         await AssertStoredCodesAsync(api, "CC", "CO", "ES");
 
         var verifyToken = (await api.OutboxPayloadsAsync("buyers.email-verification-requested.v1"))[^1]["token"]!.GetValue<string>();
-        (await api.PostAsync("/email/verify", new { token = verifyToken })).EnsureSuccessStatusCode();
+        (await api.PostAsync("/email/verify", new { token = verifyToken, password = OldPassword })).EnsureSuccessStatusCode();
         var token = await LoginTokenAsync(api);
         (await api.PutAsync("/profile", Profile(), token)).EnsureSuccessStatusCode();
         await AssertStoredCodesAsync(api, "CC", "CO", null);

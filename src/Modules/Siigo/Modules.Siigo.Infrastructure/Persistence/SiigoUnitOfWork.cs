@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Siigo.Application;
@@ -14,11 +15,26 @@ namespace Modules.Siigo.Infrastructure.Persistence;
 /// </summary>
 internal sealed class SiigoUnitOfWork(SiigoDbContext dbContext) : ISiigoUnitOfWork
 {
+    // Spec 2026-12-12: la compañía de la configuración (siigo.settings.company_id) es una referencia sin llave foránea. Asignarla, o
+    // cambiarla, toma el candado compartido de esa compañía y comprueba que siga existiendo (ReferenceLock.SaveHoldingAsync): si
+    // el borrado ganó la carrera, aquí no se guarda nada y responde el código que ya devuelve la validación previa. El nombre de la
+    // propiedad es el de la entidad (CompanyId: Guid?, nulo es «sin compañía»).
+    private static readonly ReferenceSource SettingsCompany =
+        new(typeof(SiigoSettings), nameof(SiigoSettings.CompanyId), SiigoErrorCodes.SettingsCompanyInvalid);
+
+    private Task<int> SaveHoldingCompanyReferencesAsync(CancellationToken cancellationToken) =>
+        CompanyReferenceLock.Protocol.SaveHoldingAsync(
+            dbContext,
+            ReferenceLock.Collect(dbContext.ChangeTracker, SettingsCompany),
+            reference => new SiigoDomainException(
+                reference.NotFoundCode, $"Company '{reference.Id}' was not found in this tenant."),
+            cancellationToken);
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await dbContext.SaveChangesAsync(cancellationToken);
+            return await SaveHoldingCompanyReferencesAsync(cancellationToken);
         }
         catch (Exception exception) when (Translate(exception) is { } translated)
         {
