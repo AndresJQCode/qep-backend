@@ -1,9 +1,16 @@
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
-using Modules.Storage.Infrastructure.Messaging;
 using Modules.Storage.Infrastructure.Persistence;
+using StorageClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Storage.Infrastructure.Persistence.StorageDbContext,
+    Modules.Storage.Infrastructure.Persistence.StorageOutboxMessage>;
+using StorageClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Storage.Infrastructure.Persistence.StorageDbContext,
+    Modules.Storage.Infrastructure.Persistence.StorageInboxMessage,
+    Modules.Storage.Infrastructure.Persistence.StorageOutboxMessage>;
 
 namespace Modules.Storage.Infrastructure.HrDocuments;
 
@@ -15,7 +22,7 @@ internal interface IHrDocumentReleaseProcessor
 
 /// <summary>
 /// Spec 2026-11-26 («PDF del registro eliminado», «Consumidor»): consume <c>hr.employee.documents-released.v1</c> del outbox de plataforma,
-/// calco de <c>CustomerMediaPurgeProcessor</c> de Messaging. Cada mensaje se reclama (<see cref="ClaimedOutboxConsumer"/>) y se procesa en
+/// calco de <c>CustomerMediaPurgeProcessor</c> de Messaging. Cada mensaje se reclama (<see cref="StorageClaimedOutboxConsumer"/>, en modo <see cref="ClaimMode.CurveLease"/>) y se procesa en
 /// su propio scope con <see cref="HrDocumentPurge"/>. Una falla deja el mensaje sin marcar y vuelve cuando vence su reclamo: 5 s, 30 s y
 /// 5 min, y desde ahí 5 min; nunca se abandona. Storage no referencia Hr: el nombre del evento y el payload (camelCase) son contrato y se
 /// leen por nombre. Singleton: el estado es del proceso.
@@ -31,7 +38,9 @@ internal sealed partial class HrDocumentReleaseProcessor(IServiceScopeFactory sc
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    private readonly ClaimedOutboxConsumer claims = new(scopeFactory, Consumer, [StorageSubscribedEvents.HrDocumentsReleased], RetryDelays);
+    private readonly StorageClaimedOutboxConsumer claims = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [StorageSubscribedEvents.HrDocumentsReleased], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -59,7 +68,7 @@ internal sealed partial class HrDocumentReleaseProcessor(IServiceScopeFactory sc
         return processed;
     }
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task ProcessAsync(StorageClaimedMessage message, CancellationToken cancellationToken)
     {
         var record = message.Record;
         if (!TryReadPayload(record.PayloadJson, out var tenantId, out var fileIds))

@@ -1,9 +1,12 @@
+using BuildingBlocks.Infrastructure.Messaging;
+
 namespace Modules.Storage.Infrastructure.Persistence;
 
 // Proyección de escritura del Outbox de plataforma (propiedad de Tenancy). Storage inserta
 // acá los eventos de auditoría operativa en la misma transacción que la operación de archivo;
 // los consume el worker de proyección del módulo Audit. Mapeado como ExcludeFromMigrations.
-internal sealed class StorageOutboxMessage
+// También la lee el ClaimedOutboxConsumer de BuildingBlocks (IOutboxEntry) para armar el lote del consumidor de Storage.
+internal sealed class StorageOutboxMessage : IOutboxEntry
 {
     public Guid Id { get; init; }
 
