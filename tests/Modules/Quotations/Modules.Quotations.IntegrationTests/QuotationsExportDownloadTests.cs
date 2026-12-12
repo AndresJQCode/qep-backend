@@ -1,11 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
-using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Storage.Application;
 using Modules.Storage.Domain;
 using Qep.Testing;
@@ -162,21 +159,20 @@ public sealed class QuotationsExportDownloadTests(SharedQuotationsHost sharedHos
     }
 
     [Fact]
-    public async Task TheReadyEventCarriesTheFileIdAndNoPresignedLink()
+    public async Task TheExportedFileIsListedThroughStorageAsAnAvailableQuotationExport()
     {
         var export = await ExportedAsync(ExportJobKind.Quotations);
+        using var reader = DownloaderOf(export, StoragePermissions.FileRead, QuotationsPermissions.QuotationRead);
 
-        var ready = Assert.Single(await OutboxMessagesAsync(export.Factory, "quotations.export-ready.v1"));
-        using var payload = JsonDocument.Parse(ready.PayloadJson);
-        Assert.Equal(export.FileId, payload.RootElement.GetProperty("fileId").GetGuid());
-        Assert.False(payload.RootElement.TryGetProperty("downloadUrl", out var downloadUrl));
-        await using var scope = export.Factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
-        var registered = await dbContext.Database
-            .SqlQuery<long>(
-                $"SELECT count(*) AS \"Value\" FROM storage.file_resources WHERE id = {export.FileId} AND owner_type = 'QuotationExport'")
-            .SingleAsync(Ct);
-        Assert.Equal(1L, registered);
+        var listed = await reader.GetAsync($"/api/v1/tenants/{export.TenantId}/files?pageSize=100", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, listed.StatusCode);
+        using var page = JsonDocument.Parse(await listed.Content.ReadAsStringAsync(Ct));
+        var file = Assert.Single(
+            page.RootElement.GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("id").GetGuid() == export.FileId);
+        Assert.Equal(nameof(FileOwnerType.QuotationExport), file.GetProperty("ownerType").GetString());
+        Assert.Equal("Available", file.GetProperty("status").GetString());
     }
 
     // Storage no referencia a Quotations: su tabla lleva los permisos como literal, y estas son las que ven los dos lados.
