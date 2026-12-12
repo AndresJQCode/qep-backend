@@ -1,6 +1,6 @@
 using System.Globalization;
+using BuildingBlocks.Domain.Identification;
 using Modules.Pos.Domain;
-using Modules.Quotations.Domain;
 
 namespace Modules.Pos.UnitTests;
 
@@ -35,7 +35,7 @@ public sealed class PosTypesTests
     {
         Assert.Equal("Consumidor final", PosFinalConsumer.Name);
         Assert.Equal("222222222222", PosFinalConsumer.IdentificationNumber);
-        Assert.Equal(FinalConsumer.Name, PosFinalConsumer.Name);
-        Assert.Equal(FinalConsumer.IdentificationNumber, PosFinalConsumer.IdentificationNumber);
+        Assert.Equal(FinalConsumers.Name, PosFinalConsumer.Name);
+        Assert.Equal(FinalConsumers.ColombianIdentificationNumber, PosFinalConsumer.IdentificationNumber);
     }
 }

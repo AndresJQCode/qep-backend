@@ -1,5 +1,6 @@
 using System.Globalization;
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Localization;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
@@ -247,16 +248,16 @@ public static class QuotationPdfDocumentMapper
     /// <summary>Consumidor final no tiene fila de facturación —el dominio la prohíbe— pero
     /// tampoco es "los del cliente": la factura sale a otro nombre, con el NIT genérico. Sin
     /// contacto ni dirección, que serían los del cliente real. Nombre y NIT salen de
-    /// <see cref="FinalConsumer"/>, el único lugar del backend donde viven.</summary>
+    /// <see cref="FinalConsumers"/>, el único lugar del backend donde viven.</summary>
     private static QuotationPdfParty BillingFor(
         IReadOnlyCollection<QuotationPartyResponse> parties, bool billsToFinalConsumer) =>
         billsToFinalConsumer
             ? new QuotationPdfParty(
                 false,
-                FinalConsumer.Name,
+                FinalConsumers.Name,
                 string.Empty,
                 string.Empty,
-                FinalConsumer.IdentificationNumber)
+                FinalConsumers.ColombianIdentificationNumber)
             : PartyFor(parties, QuotationPartyRole.Billing);
 
     /// <summary>Recoger en tienda no tiene a dónde entregar: ni fila propia —el dominio la

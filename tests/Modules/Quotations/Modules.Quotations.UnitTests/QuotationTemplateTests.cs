@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BuildingBlocks.Application.RichText;
+using BuildingBlocks.Domain.Identification;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -293,7 +294,7 @@ public sealed partial class QuotationTemplateTests
         });
 
         Assert.Equal(
-            FinalConsumer.IdentificationNumber,
+            FinalConsumers.ColombianIdentificationNumber,
             data.GetProperty("billing").GetProperty("taxId").GetString());
         Assert.Contains("valor.taxId", source, StringComparison.Ordinal);
     }
@@ -623,10 +624,10 @@ public sealed partial class QuotationTemplateTests
 
     private static QuotationPdfParty FinalConsumerBilling() => new(
         false,
-        FinalConsumer.Name,
+        FinalConsumers.Name,
         string.Empty,
         string.Empty,
-        FinalConsumer.IdentificationNumber);
+        FinalConsumers.ColombianIdentificationNumber);
 
     // Spec 2026-11-26 §6.5: los textos del alcance los escribe el asesor. Lo que en Typst sería código o matemática sale
     // literal.

@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Taxes;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -263,7 +264,7 @@ public sealed class OrdersExportProcessorTests
     {
         var name = await BillingNameAsync(QuotationParties.Empty with { BillsToFinalConsumer = true }, DefaultCustomer);
 
-        Assert.Equal(FinalConsumer.Name, name);
+        Assert.Equal(FinalConsumers.Name, name);
     }
 
     [Fact]
@@ -1045,9 +1046,9 @@ public sealed class OrdersExportProcessorTests
         var cells = await CustomerAndBillingCellsAsync(parties, CustomerWithFullData);
 
         Assert.Equal(
-            Texts([.. FullCustomerTexts, string.Empty, FinalConsumer.IdentificationNumber, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty]),
+            Texts([.. FullCustomerTexts, string.Empty, FinalConsumers.ColombianIdentificationNumber, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty]),
             cells);
-        Assert.Equal("222222222222", FinalConsumer.IdentificationNumber);
+        Assert.Equal("222222222222", FinalConsumers.ColombianIdentificationNumber);
     }
 
     // Con el nombre incluido: para el consumidor final todo «billing_*» queda vacío salvo el número y el nombre.
@@ -1077,8 +1078,8 @@ public sealed class OrdersExportProcessorTests
         {
             var expected = keys[index] switch
             {
-                "billing_name" => FinalConsumer.Name,
-                "billing_identification_number" => FinalConsumer.IdentificationNumber,
+                "billing_name" => FinalConsumers.Name,
+                "billing_identification_number" => FinalConsumers.ColombianIdentificationNumber,
                 _ => string.Empty,
             };
             Assert.Equal(ExportCell.OfText(expected), cells[index]);

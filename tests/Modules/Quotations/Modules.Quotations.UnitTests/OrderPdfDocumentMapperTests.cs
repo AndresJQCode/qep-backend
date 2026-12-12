@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Identification;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
@@ -197,7 +198,7 @@ public sealed class OrderPdfDocumentMapperTests
         var document = Map(detail with { Order = detail.Order with { BillsToFinalConsumer = true } });
 
         Assert.Equal(
-            (FinalConsumer.Name, FinalConsumer.IdentificationNumber),
+            (FinalConsumers.Name, FinalConsumers.ColombianIdentificationNumber),
             (document.Billing.Name, document.Billing.TaxId));
     }
 

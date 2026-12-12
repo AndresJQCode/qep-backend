@@ -900,7 +900,7 @@ public sealed record QuotationResponse(
     bool IsStorePickup,
     // Viaja siempre por el mismo motivo: con esto la pantalla elige entre el bloque de
     // facturacion y la tarjeta fija de consumidor final. Nombre y NIT no viajan: son constantes
-    // (FinalConsumer) que el frontend ya muestra antes de guardar.
+    // (FinalConsumers.For) que el frontend ya muestra antes de guardar.
     bool BillsToFinalConsumer,
     QuotationBillingResponse? BillingAccount,
     Guid CreatedBy,
