@@ -108,6 +108,8 @@ internal sealed class StubExportJobProcessor(
 {
     public static readonly DateTimeOffset LinkExpiresAt = new(2026, 9, 13, 15, 30, 0, TimeSpan.Zero);
 
+    public static readonly Guid StoredFileId = new("0193f2a0-7c11-7d2e-9b3a-5e4f6a7b8c9d");
+
     public int Calls { get; private set; }
 
     public ExportJobKind Kind { get; } = kind;
@@ -120,7 +122,7 @@ internal sealed class StubExportJobProcessor(
 
     public static StubExportJobProcessor Succeeding(ExportJobKind kind, int rowCount = 3) =>
         new(kind, _ => new ExportJobResult(
-            "cotizaciones-2026-09-12-1530.xlsx", rowCount, "https://r2.test/exports/x.xlsx", LinkExpiresAt));
+            "cotizaciones-2026-09-12-1530.xlsx", rowCount, StoredFileId, LinkExpiresAt));
 
     public static StubExportJobProcessor Throwing(ExportJobKind kind, Exception failure) =>
         new(kind, _ => throw failure);
@@ -164,26 +166,27 @@ internal sealed class RecordingExportWorkbookWriter : IExportWorkbookWriter
     }
 }
 
-internal sealed record RecordedUpload(Guid TenantId, Guid JobId, string FileName, string FilePath);
+internal sealed record RecordedUpload(Guid TenantId, Guid FileId, ExportJobKind Kind, string FileName, string FilePath);
 
 internal sealed class RecordingExportFileStorage : IExportFileStorage
 {
-    public RecordedUpload? Upload { get; private set; }
+    // Cada subida queda anotada: un reintento sube otro archivo y la prueba lo ve.
+    public List<RecordedUpload> Uploads { get; } = [];
+
+    public RecordedUpload? Upload => Uploads.Count == 0 ? null : Uploads[^1];
 
     public Exception? Failure { get; set; }
 
     public Task<ExportFileUpload> UploadAsync(
-        Guid tenantId, Guid jobId, string fileName, string filePath, CancellationToken cancellationToken)
+        Guid tenantId, Guid fileId, ExportJobKind kind, string fileName, string filePath, CancellationToken cancellationToken)
     {
         if (Failure is not null)
         {
             return Task.FromException<ExportFileUpload>(Failure);
         }
 
-        Upload = new RecordedUpload(tenantId, jobId, fileName, filePath);
-        return Task.FromResult(new ExportFileUpload(
-            $"https://r2.test/exports/tenants/{tenantId:N}/jobs/{jobId:N}.xlsx",
-            StubExportJobProcessor.LinkExpiresAt));
+        Uploads.Add(new RecordedUpload(tenantId, fileId, kind, fileName, filePath));
+        return Task.FromResult(new ExportFileUpload(StubExportJobProcessor.LinkExpiresAt));
     }
 }
 

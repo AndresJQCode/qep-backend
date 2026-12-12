@@ -17,6 +17,8 @@ public sealed class ServerGeneratedExportExpiryTests
     [InlineData(FileOwnerType.CustomerExport)]
     [InlineData(FileOwnerType.ProductExport)]
     [InlineData(FileOwnerType.SupplierExport)]
+    [InlineData(FileOwnerType.QuotationExport)]
+    [InlineData(FileOwnerType.OrderExport)]
     public void AServerGeneratedExportExpiresAfterTwentyFourHours(FileOwnerType ownerType)
     {
         var file = FileOf(ownerType);

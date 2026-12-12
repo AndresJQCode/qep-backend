@@ -1257,6 +1257,9 @@ public sealed record QuotationItemResponse(
 /// El 202 de las exportaciones por correo (spec 2026-09-12, D5), de cotizaciones y de pedidos. No
 /// lleva nombre de archivo ni cantidad de filas porque todavía no existen, ni enlace porque el
 /// canal de entrega es el correo: con el enlace acá, la pantalla tomaría el atajo y el correo
-/// quedaría sin ejercitar. El jobId es para soporte y para una futura "mis exportaciones" (D15).
+/// quedaría sin ejercitar. Tampoco lleva <c>fileId</c> (a diferencia del 202 de clientes, productos, proveedores y saldos de WMS, que
+/// arman el Excel dentro del request): el archivo lo arma el worker después, y un id anticipado respondería 404 en
+/// <c>download-url</c> hasta que el job termine. El correo y la campana traen el <c>fileId</c>. El jobId es para soporte y para una
+/// futura "mis exportaciones" (D15).
 /// </summary>
 public sealed record ExportJobAcceptedResponse(Guid JobId, DateTimeOffset RequestedAt);

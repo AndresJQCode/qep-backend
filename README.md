@@ -136,7 +136,6 @@ local y por variable de entorno en k8s
 | `Audit:SecurityRetentionDays`                          | `2555` (~7 años)                                                                                                                                      | Ventana de retención de auditoría de seguridad. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Audit:OperationalRetentionDays`                       | `730` (2 años)                                                                                                                                        | Ventana de retención de auditoría operativa. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Storage:PresignedUrlMinutes`                          | `5`                                                                                                                                                   | Vigencia de la URL firmada. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Storage:ExportUrlHours`                               | `24`                                                                                                                                                  | Vigencia del enlace de descarga de un reporte exportado de cotizaciones o pedidos (las exportaciones de clientes, productos, proveedores y saldos usan `download-url`, 5 min). Entre 1 y 168 (SigV4 no firma mas de 7 dias)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Storage:StagingRetentionHours`                        | `24`                                                                                                                                                  | Retención de los objetos en staging. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Storage:StagingCleanupMinutes`                        | `60`                                                                                                                                                  | Período del barrido de staging. Debe ser positivo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Storage:PaymentProofOrphanCleanup:MinimumAgeHours`    | `24`                                                                                                                                                  | Edad mínima de un objeto de `payment-proofs/` para que la reconciliación lo considere. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -3790,8 +3789,10 @@ completar, cancelar, borrar) responde `403 authorization.denied`. Hoy son los Ex
 | `CustomerExport` | Excel del padrón de clientes    | `customers`                                        | `customers.customer.read` |
 | `ProductExport`  | Excel del catálogo de productos | `catalog`                                          | `catalog.product.read`    |
 | `SupplierExport` | Excel del directorio            | `suppliers`                                        | `suppliers.supplier.read` |
+| `QuotationExport` | Excel del listado de cotizaciones | `quotations`                                     | `quotations.quotation.read` |
+| `OrderExport`    | Excel del listado de pedidos    | `orders`                                           | `quotations.order.read`   |
 
-Tampoco los ven Catalog ni Quotations: para ellos el id no existe. Los cuatro los genera el servidor (`ServerGeneratedFiles`), así que
+Tampoco los ven Catalog ni Quotations: para ellos el id no existe. Los seis los genera el servidor (`ServerGeneratedFiles`), así que
 `POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`, y pasadas 24 h (`FileResource.ExportDownloadWindow`) la
 descarga responde `422 storage.file.expired`.
 
@@ -3808,16 +3809,16 @@ el evento de outbox lleva el `fileId` y Notifications arma el enlace a la SPA
 Los mensajes que ya estaban en el outbox con `downloadUrl` se entregan como antes (`ExportReadyLink`).
 
 Las de los listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
-`POST /tenants/{tenantId}/orders/export`) siguen otro camino: contestan `202` y encolan el trabajo en
-`quotations.export_jobs`, `ExportJobWorker` lo arma en segundo plano con la clave
-`exports/tenants/{tenantId}/jobs/{jobId}.xlsx` —un reintento pisa el mismo objeto— y le mandan a quien la pidió un correo con una URL
-prefirmada. La vigencia de **ese** enlace es `Storage:ExportUrlHours` (24 h por defecto), propia y no
-`Storage:PresignedUrlMinutes`: aquellas URLs las consume un navegador que ya está en pantalla, y
-ésta espera en una bandeja de entrada. (Pendiente: pasarlas al camino de `FileResource`, ver la tarjeta de Quotations.)
+`POST /tenants/{tenantId}/orders/export`) registran el mismo `FileResource`, pero por el camino de la cola: contestan `202` sin `fileId`
+(el archivo todavía no existe) y encolan el trabajo en `quotations.export_jobs`; `ExportJobWorker` lo arma en segundo plano, lo sube
+con `ExportFileStorage` (adaptador de Bootstrapper sobre `ServerExportFileStore`) bajo
+`exports/tenants/{tenantId:N}/{quotations|orders}/{fileId:N}.xlsx` y lo registra como `QuotationExport` u `OrderExport`. Cada intento del
+job genera su propio `fileId` (la fila de Storage no admite repetirlo), y el evento `quotations.export-ready.v1` lleva ese `fileId` y
+ninguna URL: el correo y la campana traen el mismo enlace a la SPA que las demás exportaciones.
 
 **Estos objetos no los purga la aplicación.** `StagingCleanupWorker` se guía por filas de
-`storage.file_resources`, y una exportación de cotizaciones o pedidos no crea ninguna; las otras cuatro sí tienen fila, pero el
-objeto lo sigue borrando la regla del bucket y la fila vence a las 24 h. La limpieza es una **regla de
+`storage.file_resources`: las seis exportaciones tienen fila y ésta vence a las 24 h, pero el
+objeto lo sigue borrando la regla del bucket. La limpieza es una **regla de
 lifecycle del bucket**, configurada a mano en Cloudflare porque el repositorio no tiene
 infraestructura como código para R2:
 
@@ -3827,8 +3828,8 @@ npx wrangler r2 bucket lifecycle list <bucket-privado>   # para verificarla
 ```
 
 El prefijo **no es opcional**: una regla sin él aplica a todo el bucket y se lleva puestos
-`files/` y `staging/`. Y `--expire-days` tiene que cubrir con margen a `ExportUrlHours`, o un
-enlace todavía vigente puede apuntar a un objeto ya borrado. Cloudflare ejecuta las reglas dentro
+`files/` y `staging/`. Y `--expire-days` tiene que cubrir con margen a `FileResource.ExportDownloadWindow` (24 h), o una
+descarga todavía vigente puede apuntar a un objeto ya borrado. Cloudflare ejecuta las reglas dentro
 de las 24 h posteriores al vencimiento, así que el objeto vive **entre 2 y 3 días** con el valor
 de arriba; el error siempre va para el lado seguro.
 

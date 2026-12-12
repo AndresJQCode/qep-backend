@@ -129,6 +129,46 @@ public sealed class InAppExportsTests
         Assert.Equal(fileId, entry.Data.GetProperty("fileId").GetGuid());
     }
 
+    // Spec 2026-12-12 (export-file-storage-permissions): cotizaciones y pedidos también traen el fileId, así que la campana guarda el
+    // enlace a la SPA y el fileId, igual que las demás. Esta ya pasa antes del cambio del worker (la campana resuelve el enlace por
+    // ExportReadyLink para cualquier evento): es la red que la amarra.
+    [Fact]
+    public async Task AQuotationsExportReadyStoresTheAppLinkAndTheFileId()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(),
+            settings: new Dictionary<string, string> { ["Notifications:AppBaseUrl"] = "https://qep.example" },
+            configureServices: services =>
+            {
+                services.RemoveAll<IRealtimeMemberPublisher>();
+                services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
+                RemoveTenantDeletionWorker(services);
+            });
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var fileId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "quotations.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                kind = "Orders",
+                fileId,
+                fileName = "pedidos.xlsx",
+                rowCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        await DrainAsync(factory, Consumer);
+
+        var entry = Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Equal("Orders", entry.Data.GetProperty("exportKind").GetString());
+        Assert.Equal($"https://qep.example/exports/{fileId:D}?tenantId={tenantId:D}", entry.Data.GetProperty("downloadUrl").GetString());
+        Assert.Equal(fileId, entry.Data.GetProperty("fileId").GetGuid());
+    }
+
     [Fact]
     public async Task AnExportOfAUserWithoutMembershipLeavesNoEntry()
     {

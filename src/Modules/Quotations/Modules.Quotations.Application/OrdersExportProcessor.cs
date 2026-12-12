@@ -107,9 +107,12 @@ public sealed class OrdersExportProcessor(
         }
 
         var fileName = ExportFileNames.For(FilePrefix, calendar.ToLocal(generatedAt));
+        // Un id por intento: la fila de Storage no admite repetirlo, así que un reintento sube su propio archivo
+        // y no pisa el del intento anterior (el que no llegó a cerrar el job vence solo a las 24 h).
+        var fileId = Guid.CreateVersion7();
         var upload = await storage.UploadAsync(
-            job.TenantId, job.Id, fileName, workbook.Complete(), cancellationToken);
-        return new ExportJobResult(fileName, exportedRows, upload.DownloadUrl, upload.ExpiresAt);
+            job.TenantId, fileId, job.Kind, fileName, workbook.Complete(), cancellationToken);
+        return new ExportJobResult(fileName, exportedRows, fileId, upload.ExpiresAt);
     }
 
     // Spec 2026-11-25 indicativo: sólo se parte lo que empieza por «+»; sin él, o si no se puede partir,

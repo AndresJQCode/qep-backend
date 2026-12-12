@@ -909,7 +909,7 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(setup.Factory));
         var sheet = ExportWorkbookReader.Read(await setup.Factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{setup.TenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(setup.Factory, accepted.JobId), TestContext.Current.CancellationToken));
         return [.. sheet.Rows.Skip(1).Select(row => row[0]).Order(StringComparer.Ordinal).Select(number => number!)];
     }
 
