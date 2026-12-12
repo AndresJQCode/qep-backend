@@ -58,7 +58,7 @@ public sealed class CustomerWriteHandlersTests
 
     private static UpdateCustomerCommand UpdateCommand(Customer target) =>
         new(CustomerWriteDoubles.Tenant, target.Id.Value, "Laura Pérez", null, "CC", "1020304050", "310 935 2187", "laura@verde.co", "Calle 10 # 45-12", "CO",
-            CityId, null, Classification.Id.Value, false);
+            CityId, null, Classification.Id.Value, false, target.Version);
 
     private static UnitOfWork Taken() => new(new CustomersDomainException(TakenCode, "taken"));
 
