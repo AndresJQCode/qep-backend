@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using ClosedXML.Excel;
+using Modules.Customers.Application;
 using Modules.Customers.Domain;
 using Modules.Customers.Infrastructure.Excel;
 
@@ -10,7 +12,66 @@ namespace Modules.Customers.UnitTests.Excel;
 /// </summary>
 public sealed class ClosedXmlCustomerImporterLimitsTests
 {
+    private const int MaxRows = 10_000;
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>Un libro con las trece cabeceras y, por cada <c>true</c>, una fila con datos (<c>false</c> es una fila en blanco).</summary>
+    private static MemoryStream Workbook(params bool[] dataRows)
+    {
+        using var workbook = new XLWorkbook();
+        var sheet = workbook.Worksheets.Add("Clientes");
+        for (var column = 0; column < CustomerImportColumns.Ordered.Count; column++)
+        {
+            sheet.Cell(1, column + 1).Value = CustomerImportColumns.Ordered[column];
+        }
+
+        var nameColumn = CustomerImportColumns.Ordered.ToList().IndexOf(CustomerImportColumns.Name) + 1;
+        for (var index = 0; index < dataRows.Length; index++)
+        {
+            if (dataRows[index])
+            {
+                sheet.Cell(index + 2, nameColumn).Value = $"Cliente {index}";
+            }
+        }
+
+        var stream = new MemoryStream();
+        workbook.SaveAs(stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    // Tarjeta gXTzsqKn, caso 3: un archivo con más filas con datos que el tope se marca y no entrega ninguna fila (el handler lo rechaza
+    // antes de validar nada); las filas en blanco entre los datos no cuentan.
+    [Fact]
+    public void ReadingStopsAfterMaxRowsAndFlagsTheFile()
+    {
+        var file = new ClosedXmlCustomerImporter().Parse(
+            Workbook(true, true, false, true, true, true, true, true, true, true, true, true, false), maxRows: 3, Ct);
+
+        Assert.True(file.ExceedsRowLimit);
+        Assert.True(file.HasExpectedColumns);
+        Assert.Empty(file.Rows);
+    }
+
+    [Fact]
+    public void BlankRowsDoNotCountTowardsTheLimit()
+    {
+        var file = new ClosedXmlCustomerImporter().Parse(
+            Workbook(true, false, false, true, false, false, true, false), maxRows: 3, Ct);
+
+        Assert.False(file.ExceedsRowLimit);
+        Assert.Equal([2, 5, 8], file.Rows.Select(row => row.RowNumber));
+    }
+
+    [Fact]
+    public void AFileWithExactlyMaxRowsIsNotFlagged()
+    {
+        var file = new ClosedXmlCustomerImporter().Parse(Workbook(true, true, true), maxRows: 3, Ct);
+
+        Assert.False(file.ExceedsRowLimit);
+        Assert.Equal(3, file.Rows.Count);
+    }
 
     private static byte[] ZipWithOneEntry(int entryBytes)
     {
@@ -32,7 +93,7 @@ public sealed class ClosedXmlCustomerImporterLimitsTests
         var file = ZipWithOneEntry(41 * 1024 * 1024);
         Assert.True(file.Length < 1024 * 1024, "the fixture must be small compressed");
 
-        var error = Assert.Throws<CustomersDomainException>(() => new ClosedXmlCustomerImporter().Parse(new MemoryStream(file), Ct));
+        var error = Assert.Throws<CustomersDomainException>(() => new ClosedXmlCustomerImporter().Parse(new MemoryStream(file), MaxRows, Ct));
 
         Assert.Equal("customers.import.file_too_large", error.Code);
     }
@@ -41,7 +102,7 @@ public sealed class ClosedXmlCustomerImporterLimitsTests
     public void AnUploadOverTheCompressedLimitIsRejectedAsTooLarge()
     {
         var error = Assert.Throws<CustomersDomainException>(
-            () => new ClosedXmlCustomerImporter().Parse(new MemoryStream(new byte[(10 * 1024 * 1024) + 1]), Ct));
+            () => new ClosedXmlCustomerImporter().Parse(new MemoryStream(new byte[(10 * 1024 * 1024) + 1]), MaxRows, Ct));
 
         Assert.Equal("customers.import.file_too_large", error.Code);
     }
@@ -59,7 +120,7 @@ public sealed class ClosedXmlCustomerImporterLimitsTests
             }
         }
 
-        var file = new ClosedXmlCustomerImporter().Parse(new MemoryStream(stream.ToArray()), Ct);
+        var file = new ClosedXmlCustomerImporter().Parse(new MemoryStream(stream.ToArray()), MaxRows, Ct);
 
         Assert.False(file.HasExpectedColumns);
     }

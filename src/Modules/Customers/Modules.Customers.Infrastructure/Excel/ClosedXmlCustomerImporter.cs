@@ -25,7 +25,7 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
     /// <summary>Un .xlsx real trae una docena de partes; este tope frena los zips con miles de entradas vacías.</summary>
     public const int MaxEntries = 100;
 
-    public ExcelCustomerImportFile Parse(Stream content, CancellationToken cancellationToken)
+    public ExcelCustomerImportFile Parse(Stream content, int maxRows, CancellationToken cancellationToken)
     {
         // Antes de ClosedXML y fuera del try: el rechazo por tamaño es un 422 con su código, no un «archivo sin columnas».
         using var buffered = BufferWithinLimits(content, cancellationToken);
@@ -39,7 +39,7 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
         {
             using var workbook = new XLWorkbook(buffered);
             var worksheet = workbook.Worksheets.First();
-            return ParseWorksheet(worksheet, cancellationToken);
+            return ParseWorksheet(worksheet, maxRows, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
@@ -78,7 +78,7 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
     private static CustomersDomainException TooLarge(string message) => new("customers.import.file_too_large", message);
 
     private static ExcelCustomerImportFile ParseWorksheet(
-        IXLWorksheet worksheet, CancellationToken cancellationToken)
+        IXLWorksheet worksheet, int maxRows, CancellationToken cancellationToken)
     {
         var columnByName = MapHeaderColumns(worksheet);
 
@@ -144,6 +144,12 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
                 classification is null && retefuente is null && vatSurplus is null && company is null && tags is null)
             {
                 continue;
+            }
+
+            // Tarjeta gXTzsqKn, caso 3: al pasar el tope se deja de leer; no se sigue una hoja de cientos de miles de filas para contarla.
+            if (rows.Count == maxRows)
+            {
+                return new ExcelCustomerImportFile(true, [], ExceedsRowLimit: true);
             }
 
             rows.Add(new ExcelCustomerRow(
