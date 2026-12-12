@@ -435,7 +435,8 @@ public sealed class Quotation
 
     /// <summary>
     /// Exige que el total no pase el tope de la factura simplificada del país (España: 400 EUR). Lo llaman quienes
-    /// escriben o avanzan —crear, guardar, <see cref="EnsureSendable"/>, <see cref="EnsureConvertibleToOrder"/>—, no
+    /// escriben o avanzan —crear, guardar, las rutas de ítems (agregar, cambiar cantidad, quitar y la tanda),
+    /// <see cref="EnsureSendable"/>, <see cref="EnsureConvertibleToOrder"/>—, no
     /// el armado ni la vista previa: un 422 mientras la persona arma el documento le quitaría a la pantalla el
     /// <c>finalConsumer</c> que necesita mostrar (mismo criterio que <see cref="EnsureBillingIdentified"/>).
     /// </summary>
