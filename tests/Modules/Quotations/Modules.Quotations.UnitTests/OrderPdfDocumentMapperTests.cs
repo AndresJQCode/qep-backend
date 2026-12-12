@@ -195,11 +195,38 @@ public sealed class OrderPdfDocumentMapperTests
     {
         var detail = Detail();
 
-        var document = Map(detail with { Order = detail.Order with { BillsToFinalConsumer = true } });
+        var document = Map(detail with
+        {
+            Order = detail.Order with
+            {
+                BillsToFinalConsumer = true,
+                FinalConsumer = new FinalConsumerResponse("Consumidor final", "222222222222", false),
+            },
+        });
 
         Assert.Equal(
-            (FinalConsumers.Name, FinalConsumers.ColombianIdentificationNumber),
-            (document.Billing.Name, document.Billing.TaxId));
+            ("Consumidor final", "222222222222", string.Empty),
+            (document.Billing.Name, document.Billing.TaxId, document.Billing.DocumentNote));
+    }
+
+    // Spec 2026-12-12 B2: el pedido de una empresa española sale como factura simplificada, sin documento.
+    [Fact]
+    public void ASpanishFinalConsumerOrderPrintsSimplifiedInvoice()
+    {
+        var detail = Detail();
+
+        var document = Map(detail with
+        {
+            Order = detail.Order with
+            {
+                BillsToFinalConsumer = true,
+                FinalConsumer = new FinalConsumerResponse("Consumidor final", null, true),
+            },
+        });
+
+        Assert.Equal(
+            ("Consumidor final", string.Empty, "Factura simplificada"),
+            (document.Billing.Name, document.Billing.TaxId, document.Billing.DocumentNote));
     }
 
     [Fact]

@@ -293,10 +293,21 @@ public sealed partial class QuotationTemplateTests
             Billing = FinalConsumerBilling(),
         });
 
-        Assert.Equal(
-            FinalConsumers.ColombianIdentificationNumber,
-            data.GetProperty("billing").GetProperty("taxId").GetString());
+        Assert.Equal("222222222222", data.GetProperty("billing").GetProperty("taxId").GetString());
         Assert.Contains("valor.taxId", source, StringComparison.Ordinal);
+    }
+
+    // Spec 2026-12-12 B2: la factura simplificada se rotula bajo el nombre, desde su propio campo, y sin documento no hay NIT.
+    [Fact]
+    public async Task TheTemplatePrintsThePartyDocumentNote()
+    {
+        var document = Minimal() with { Billing = SimplifiedInvoiceBilling() };
+        var (source, data, _) = await CapturedRequestAsync(document);
+
+        Assert.Equal("Factura simplificada", data.GetProperty("billing").GetProperty("documentNote").GetString());
+        Assert.Equal(string.Empty, data.GetProperty("billing").GetProperty("taxId").GetString());
+        Assert.Contains("valor.documentNote", source, StringComparison.Ordinal);
+        await AssertCompilesAsync(document);
     }
 
     // La rama de consumidor final dibuja la banda de partes con una facturacion que no es la del
@@ -624,10 +635,18 @@ public sealed partial class QuotationTemplateTests
 
     private static QuotationPdfParty FinalConsumerBilling() => new(
         false,
-        FinalConsumers.Name,
+        "Consumidor final",
         string.Empty,
         string.Empty,
-        FinalConsumers.ColombianIdentificationNumber);
+        "222222222222");
+
+    private static QuotationPdfParty SimplifiedInvoiceBilling() => new(
+        false,
+        "Consumidor final",
+        string.Empty,
+        string.Empty,
+        string.Empty,
+        "Factura simplificada");
 
     // Spec 2026-11-26 §6.5: los textos del alcance los escribe el asesor. Lo que en Typst sería código o matemática sale
     // literal.

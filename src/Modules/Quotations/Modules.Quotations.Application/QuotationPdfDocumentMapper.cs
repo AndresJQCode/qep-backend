@@ -45,7 +45,7 @@ public static class QuotationPdfDocumentMapper
             quotation.Client?.Cuc ?? string.Empty,
             Join(ContactSeparator, quotation.Client?.Phone, quotation.Client?.Email),
             Join(LocationSeparator, quotation.Client?.Address, quotation.Client?.CityName),
-            BillingFor(quotation.Parties, quotation.BillsToFinalConsumer),
+            BillingFor(quotation.Parties, quotation.FinalConsumer),
             ShippingFor(quotation.Parties, quotation.IsStorePickup),
             quotation.IsStorePickup,
             AdvisorLabelFor(quotation.AdvisorName, quotation.AdvisorEmail),
@@ -108,7 +108,7 @@ public static class QuotationPdfDocumentMapper
             order.Client?.Cuc ?? string.Empty,
             Join(ContactSeparator, order.Client?.Phone, order.Client?.Email),
             Join(LocationSeparator, order.Client?.Address, order.Client?.CityName),
-            BillingFor(header.Parties, header.BillsToFinalConsumer),
+            BillingFor(header.Parties, header.FinalConsumer),
             ShippingFor(header.Parties, header.IsStorePickup),
             header.IsStorePickup,
             AdvisorLabelFor(order.AdvisorName, order.AdvisorEmail),
@@ -246,19 +246,23 @@ public static class QuotationPdfDocumentMapper
         && !string.Equals(party.Country, QuotationPartyDetails.ColombiaCountryCode, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Consumidor final no tiene fila de facturación —el dominio la prohíbe— pero
-    /// tampoco es "los del cliente": la factura sale a otro nombre, con el NIT genérico. Sin
-    /// contacto ni dirección, que serían los del cliente real. Nombre y NIT salen de
-    /// <see cref="FinalConsumers"/>, el único lugar del backend donde viven.</summary>
+    /// tampoco es "los del cliente": la factura sale a otro nombre, con el documento del país de la empresa (el NIT
+    /// genérico en Colombia, ninguno en España, donde se rotula «Factura simplificada»). Sin contacto ni dirección,
+    /// que serían los del cliente real. Todo sale del <see cref="FinalConsumerResponse"/> de la respuesta, que ya
+    /// resolvió <see cref="FinalConsumers.For"/>, el único lugar del backend donde vive la regla por país.</summary>
     private static QuotationPdfParty BillingFor(
-        IReadOnlyCollection<QuotationPartyResponse> parties, bool billsToFinalConsumer) =>
-        billsToFinalConsumer
+        IReadOnlyCollection<QuotationPartyResponse> parties, FinalConsumerResponse? finalConsumer) =>
+        finalConsumer is not null
             ? new QuotationPdfParty(
                 false,
-                FinalConsumers.Name,
+                finalConsumer.Name,
                 string.Empty,
                 string.Empty,
-                FinalConsumers.ColombianIdentificationNumber)
+                finalConsumer.IdentificationNumber ?? string.Empty,
+                finalConsumer.SimplifiedInvoice ? SimplifiedInvoiceNote : string.Empty)
             : PartyFor(parties, QuotationPartyRole.Billing);
+
+    private const string SimplifiedInvoiceNote = "Factura simplificada";
 
     /// <summary>Recoger en tienda no tiene a dónde entregar: ni fila propia —el dominio la
     /// borra— ni "los del cliente", que se leería como "se entrega en la dirección del

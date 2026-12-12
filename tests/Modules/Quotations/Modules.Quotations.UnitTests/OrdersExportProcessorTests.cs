@@ -1086,6 +1086,53 @@ public sealed class OrdersExportProcessorTests
         }
     }
 
+    // Spec 2026-12-12 B2: el documento del consumidor final sale del país de la empresa facturadora; sin NIF genérico
+    // en España ni en otro país, la celda queda vacía.
+    [Fact]
+    public async Task ASpanishFinalConsumerLeavesTheBillingIdentificationEmpty()
+    {
+        var (name, identification) = await FinalConsumerBillingCellsAsync("ES");
+
+        Assert.Equal("Consumidor final", name.Text);
+        Assert.Equal(string.Empty, identification.Text);
+    }
+
+    [Fact]
+    public async Task AnotherCountryFinalConsumerLeavesTheBillingIdentificationEmpty()
+    {
+        var (name, identification) = await FinalConsumerBillingCellsAsync("CR");
+
+        Assert.Equal("Consumidor final", name.Text);
+        Assert.Equal(string.Empty, identification.Text);
+    }
+
+    private static async Task<(ExportCell Name, ExportCell Identification)> FinalConsumerBillingCellsAsync(string country)
+    {
+        var writer = new RecordingExportWorkbookWriter();
+        string[] keys = ["billing_name", "billing_identification_number"];
+        var layouts = StoredLayout(
+            keys
+                .Select(key => OrdersExportColumnSetting.Catalog(
+                    key,
+                    OrdersExportColumnCatalog.Columns[OrdersExportColumnCatalog.IndexOf(key)].DefaultHeader,
+                    visible: true))
+                .ToArray());
+
+        await NewProcessor(
+                new StubOrderListRepository(NewRow(
+                    "PED-2026-0001",
+                    parties: QuotationParties.Empty with { BillsToFinalConsumer = true },
+                    billingAccount: DefaultBillingAccount with { Country = country })),
+                writer,
+                customers: new StubQuotationCustomerLookup(CustomerWithFullData),
+                geography: BillingGeography(),
+                layouts: layouts)
+            .ProcessAsync(NewJob(), TestContext.Current.CancellationToken);
+
+        var cells = Assert.Single(writer.Rows).Take(2).ToArray();
+        return (cells[0], cells[1]);
+    }
+
     [Fact]
     public async Task CustomerColumnsAreEmptyWhenTheCustomerDoesNotResolve()
     {

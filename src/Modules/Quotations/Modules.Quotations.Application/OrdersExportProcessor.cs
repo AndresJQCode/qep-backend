@@ -466,9 +466,9 @@ public sealed class OrdersExportProcessor(
     private static string BilledNameFor(
         Order order, OrderParty? billing, QuotationCustomerRef? customer)
     {
-        if (order.BillsToFinalConsumer)
+        if (order.FinalConsumer is { } finalConsumer)
         {
-            return FinalConsumers.Name;
+            return finalConsumer.Name;
         }
 
         if (billing?.Name is { Length: > 0 } billingName)
@@ -488,7 +488,7 @@ public sealed class OrdersExportProcessor(
         Order order, OrderParty? billing, QuotationCustomerRef? customer) =>
         OrderBilledParty.SourceFor(order.BillsToFinalConsumer, billing) switch
         {
-            BilledPartySource.FinalConsumer => FinalConsumers.ColombianIdentificationNumber,
+            BilledPartySource.FinalConsumer => order.FinalConsumer!.IdentificationNumber ?? string.Empty,
             // Una parte guardada antes del número lo deja vacío, nunca con el del cliente, que es
             // otra persona.
             BilledPartySource.BillingParty => billing!.IdentificationNumber ?? string.Empty,

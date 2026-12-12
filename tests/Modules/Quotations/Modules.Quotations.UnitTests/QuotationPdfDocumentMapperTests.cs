@@ -399,7 +399,11 @@ public sealed class QuotationPdfDocumentMapperTests
     [Fact]
     public void AFinalConsumerQuotationBillsToTheFixedNameAndTaxId()
     {
-        var document = Map(Response() with { BillsToFinalConsumer = true });
+        var document = Map(Response() with
+        {
+            BillsToFinalConsumer = true,
+            FinalConsumer = new FinalConsumerResponse("Consumidor final", "222222222222", false),
+        });
 
         Assert.False(document.Billing.SameAsCustomer);
         Assert.Equal("Consumidor final", document.Billing.Name);
@@ -407,6 +411,34 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Equal(string.Empty, document.Billing.Contact);
         Assert.Equal(string.Empty, document.Billing.Location);
         Assert.True(document.Shipping.SameAsCustomer);
+    }
+
+    // Spec 2026-12-12 B2: en España el consumidor final no tiene documento y el PDF se rotula «Factura simplificada».
+    [Fact]
+    public void ASpanishFinalConsumerPrintsSimplifiedInvoiceWithoutTaxId()
+    {
+        var document = Map(Response() with
+        {
+            BillsToFinalConsumer = true,
+            FinalConsumer = new FinalConsumerResponse("Consumidor final", null, true),
+        });
+
+        Assert.Equal("Consumidor final", document.Billing.Name);
+        Assert.Equal(string.Empty, document.Billing.TaxId);
+        Assert.Equal("Factura simplificada", document.Billing.DocumentNote);
+    }
+
+    [Fact]
+    public void AColombianFinalConsumerKeepsTheGenericNit()
+    {
+        var document = Map(Response() with
+        {
+            BillsToFinalConsumer = true,
+            FinalConsumer = new FinalConsumerResponse("Consumidor final", "222222222222", false),
+        });
+
+        Assert.Equal("222222222222", document.Billing.TaxId);
+        Assert.Equal(string.Empty, document.Billing.DocumentNote);
     }
 
     // Facturar a otra persona imprime su documento debajo del nombre, igual que el NIT de
