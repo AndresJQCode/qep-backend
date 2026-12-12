@@ -1,5 +1,7 @@
+using BuildingBlocks.Infrastructure.Excel;
 using ClosedXML.Excel;
 using Modules.Customers.Application;
+using Modules.Customers.Domain;
 
 namespace Modules.Customers.Infrastructure.Excel;
 
@@ -12,11 +14,30 @@ namespace Modules.Customers.Infrastructure.Excel;
 /// </summary>
 internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
 {
+    /// <summary>Lo que se admite subir, ya comprimido: el tope del handler (10 MB), repetido porque su <c>Length</c> lo declara el
+    /// cliente y acá se mide lo que de verdad llega.</summary>
+    public const int MaxCompressedBytes = 10 * 1024 * 1024;
+
+    /// <summary>Lo que puede ocupar el archivo descomprimido. Un .xlsx de 1 MB comprimido llegó a 1,5 GB al abrirse con ClosedXML; 40 MB
+    /// deja un margen amplio sobre un archivo legítimo del tope de filas.</summary>
+    public const int MaxUncompressedBytes = 40 * 1024 * 1024;
+
+    /// <summary>Un .xlsx real trae una docena de partes; este tope frena los zips con miles de entradas vacías.</summary>
+    public const int MaxEntries = 100;
+
     public ExcelCustomerImportFile Parse(Stream content, CancellationToken cancellationToken)
     {
+        // Antes de ClosedXML y fuera del try: el rechazo por tamaño es un 422 con su código, no un «archivo sin columnas».
+        using var buffered = BufferWithinLimits(content, cancellationToken);
+        if (buffered is null)
+        {
+            // No es un zip legible, o trae más entradas que un .xlsx: lo mismo que un archivo que ClosedXML no puede abrir.
+            return new ExcelCustomerImportFile(false, []);
+        }
+
         try
         {
-            using var workbook = new XLWorkbook(content);
+            using var workbook = new XLWorkbook(buffered);
             var worksheet = workbook.Worksheets.First();
             return ParseWorksheet(worksheet, cancellationToken);
         }
@@ -30,6 +51,31 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
             return new ExcelCustomerImportFile(false, []);
         }
     }
+
+    // La guardia es la compartida con WMS (tarjeta gXTzsqKn): acá sólo se traduce su veredicto al código de Customers.
+    private static MemoryStream? BufferWithinLimits(Stream content, CancellationToken cancellationToken)
+    {
+        var buffered = SpreadsheetUploadGuard.Buffer(content, MaxCompressedBytes, cancellationToken);
+        if (buffered.Verdict != SpreadsheetUploadVerdict.Ok)
+        {
+            throw TooLarge("The uploaded file cannot exceed 10 MB.");
+        }
+
+        var file = buffered.Content!;
+        switch (SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(file, MaxUncompressedBytes, MaxEntries, cancellationToken))
+        {
+            case SpreadsheetUploadVerdict.Ok:
+                return file;
+            case SpreadsheetUploadVerdict.TooLargeUncompressed:
+                file.Dispose();
+                throw TooLarge("The uploaded file is too large once decompressed.");
+            default:
+                file.Dispose();
+                return null;
+        }
+    }
+
+    private static CustomersDomainException TooLarge(string message) => new("customers.import.file_too_large", message);
 
     private static ExcelCustomerImportFile ParseWorksheet(
         IXLWorksheet worksheet, CancellationToken cancellationToken)
