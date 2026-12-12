@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -11,6 +12,20 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class PlatformRegistration
 {
+    /// <summary>Casos de uso y validadores de Platform, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddPlatformModule(this IServiceCollection services)
+    {
+        // El log de la aplicacion. Registrados a mano igual que el resto: un caso de uso que se
+        // olvide compila, mapea su endpoint y falla recien en runtime con 500.
+        services.AddScoped<
+            IQueryHandler<ListRequestFailuresQuery, RequestFailurePage>,
+            ListRequestFailuresHandler>();
+        services.AddScoped<
+            ICommandHandler<PurgeRequestFailuresCommand, PurgeRequestFailuresResult>,
+            PurgeRequestFailuresHandler>();
+        return services;
+    }
+
     /// <summary>Los permisos de Platform, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddPlatformModulePermissions(this IServiceCollection services)
     {

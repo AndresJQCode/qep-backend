@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -11,6 +12,42 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class StorageRegistration
 {
+    /// <summary>Casos de uso y validadores de Storage, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddStorageModule(this IServiceCollection services)
+    {
+        services.AddScoped<
+            ICommandHandler<CreateUploadSessionCommand, UploadSessionDto>,
+            CreateUploadSessionHandler>();
+        services.AddScoped<
+            ICommandHandler<CompleteUploadCommand, FileResourceDto>,
+            CompleteUploadHandler>();
+        // Soporte fase 3 (plan F31): la subida sin miembro. No es un handler ni tiene endpoint en Storage: la usa sólo el adaptador de
+        // Soporte en Bootstrapper (SupportAttachmentStorage).
+        services.AddScoped<IStorageSystemUploads, StorageSystemUploads>();
+        services.AddScoped<
+            ICommandHandler<CancelUploadCommand, CancelUploadResult>,
+            CancelUploadHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateFileMetadataCommand, FileResourceDto>,
+            UpdateFileMetadataHandler>();
+        services.AddScoped<
+            ICommandHandler<IssueDownloadUrlCommand, DownloadUrlDto>,
+            IssueDownloadUrlHandler>();
+        services.AddScoped<
+            ICommandHandler<SoftDeleteFileCommand, Modules.Storage.Application.SoftDeleteResult>,
+            SoftDeleteFileHandler>();
+        services.AddScoped<
+            ICommandHandler<PublishFileCommand, FileResourceDto>,
+            PublishFileHandler>();
+        services.AddScoped<
+            ICommandHandler<UnpublishFileCommand, FileResourceDto>,
+            UnpublishFileHandler>();
+        services.AddScoped<
+            IQueryHandler<ListFilesQuery, PagedFilesDto>,
+            ListFilesHandler>();
+        return services;
+    }
+
     /// <summary>Los permisos de Storage, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddStorageModulePermissions(this IServiceCollection services)
     {

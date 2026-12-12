@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -12,6 +14,37 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class CompaniesRegistration
 {
+    /// <summary>Casos de uso y validadores de Companies, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddCompaniesModule(this IServiceCollection services)
+    {
+        // EMP. Los siete van aca por la misma razon que los de tasas: el dispatcher resuelve por
+        // registro explicito, y un caso de uso que se olvide compila, mapea su endpoint y falla
+        // recien en runtime con 500 al no encontrar handler.
+        services.AddScoped<
+            IQueryHandler<ListCompaniesQuery, IReadOnlyList<CompanyDto>>,
+            ListCompaniesHandler>();
+        services.AddScoped<
+            IQueryHandler<GetCompanyQuery, CompanyDto>,
+            GetCompanyHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateCompanyCommand, CompanyDto>,
+            CreateCompanyHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateCompanyCommand, CompanyDto>,
+            UpdateCompanyHandler>();
+        services.AddScoped<
+            ICommandHandler<DeactivateCompanyCommand, CompanyDto>,
+            DeactivateCompanyHandler>();
+        services.AddScoped<
+            ICommandHandler<ActivateCompanyCommand, CompanyDto>,
+            ActivateCompanyHandler>();
+        services.AddScoped<
+            ICommandHandler<DeleteCompanyCommand, CompanyDeletedResult>,
+            DeleteCompanyHandler>();
+        services.AddValidatorsFromAssemblyContaining<CreateCompanyValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Companies, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCompaniesModulePermissions(this IServiceCollection services)
     {

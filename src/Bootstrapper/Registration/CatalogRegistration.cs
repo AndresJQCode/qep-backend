@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -12,6 +14,111 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class CatalogRegistration
 {
+    /// <summary>Casos de uso y validadores de Catalog, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddCatalogModule(this IServiceCollection services)
+    {
+        services.AddScoped<
+            IQueryHandler<ListProductsQuery, ProductPage>,
+            ListProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProductQuery, ProductDto>,
+            GetProductHandler>();
+        services.AddScoped<
+            ICommandHandler<ExportProductsCommand, ExportProductsResult>,
+            ExportProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetCurrenciesInUseQuery, IReadOnlyList<string>>,
+            GetCurrenciesInUseHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProductIdentifierAvailabilityQuery, ProductIdentifierAvailabilityDto>,
+            GetProductIdentifierAvailabilityHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateProductCommand, ProductDto>,
+            CreateProductHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateProductCommand, ProductDto>,
+            UpdateProductHandler>();
+        services.AddScoped<
+            ICommandHandler<DeleteProductCommand, ProductDeletedResult>,
+            DeleteProductHandler>();
+        services.AddScoped<
+            ICommandHandler<CopyPriceScalesCommand, IReadOnlyList<ProductDto>>,
+            CopyPriceScalesHandler>();
+        services.AddScoped<
+            ICommandHandler<SetProductsStoreVisibilityCommand, ProductStoreVisibilityResult>,
+            SetProductsStoreVisibilityHandler>();
+        services.AddScoped<
+            ICommandHandler<DeactivateProductCommand, ProductDto>,
+            DeactivateProductHandler>();
+        services.AddScoped<
+            ICommandHandler<ActivateProductCommand, ProductDto>,
+            ActivateProductHandler>();
+        // Los handlers se registran uno por uno, no por escaneo de ensamblado. Un caso de uso
+        // nuevo que se olvide acá compila, mapea su endpoint y falla recién en runtime con 500
+        // al no poder resolverlo el dispatcher — el mismo modo de falla que un permiso sin su
+        // AddPolicy. Los cinco de tasas costaron una corrida entera de las pruebas de
+        // integración: 18 de 18 en rojo con InternalServerError.
+        services.AddScoped<
+            IQueryHandler<ListTaxRatesQuery, IReadOnlyList<TaxRateDto>>,
+            ListTaxRatesHandler>();
+        services.AddScoped<
+            IQueryHandler<GetTaxRateQuery, TaxRateDto>,
+            GetTaxRateHandler>();
+        services.AddScoped<
+            IQueryHandler<GetTaxRateOptionsQuery, TaxRateOptionsDto>,
+            GetTaxRateOptionsHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateTaxRateCommand, TaxRateDto>,
+            CreateTaxRateHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTaxRateCommand, TaxRateDto>,
+            UpdateTaxRateHandler>();
+        services.AddScoped<
+            ICommandHandler<DeactivateTaxRateCommand, TaxRateDto>,
+            DeactivateTaxRateHandler>();
+        services.AddScoped<
+            ICommandHandler<ActivateTaxRateCommand, TaxRateDto>,
+            ActivateTaxRateHandler>();
+        // CAT-06. Los handlers se registran a mano, uno por uno: olvidarse de esta línea deja el
+        // endpoint mapeado y el dispatcher sin a quién llamar, y el síntoma es **500, no 404** —
+        // no se parece en nada a la causa. Es el mismo defecto que el README documenta para las
+        // políticas de permiso.
+        services.AddScoped<
+            ICommandHandler<DeleteTaxRateCommand, TaxRateDeletedResult>,
+            DeleteTaxRateHandler>();
+        // La consola de la unidad tributaria del operador: también a mano, y sin el registro el síntoma es 500.
+        services.AddScoped<IQueryHandler<ListTaxUnitsQuery, TaxUnitsDto>, ListTaxUnitsHandler>();
+        services.AddScoped<ICommandHandler<SetTaxUnitValueCommand, TaxUnitValueDto>, SetTaxUnitValueHandler>();
+        // La biblioteca de opciones de Catalog. Mismo registro a mano que las tasas.
+        services.AddScoped<IQueryHandler<ListOptionsQuery, OptionsResponse>, ListOptionsHandler>();
+        services.AddScoped<ICommandHandler<CreateOptionCommand, OptionResponse>, CreateOptionHandler>();
+        services.AddScoped<ICommandHandler<UpdateOptionCommand, OptionResponse>, UpdateOptionHandler>();
+        services.AddScoped<ICommandHandler<DeleteOptionCommand, OptionDeletedResult>, DeleteOptionHandler>();
+        services.AddScoped<IQueryHandler<ListCategoriesQuery, IReadOnlyList<CategoryDto>>, ListCategoriesHandler>();
+        services.AddScoped<ICommandHandler<CreateCategoryCommand, CategoryDto>, CreateCategoryHandler>();
+        services.AddScoped<ICommandHandler<UpdateCategoryCommand, CategoryDto>, UpdateCategoryHandler>();
+        services.AddScoped<ICommandHandler<DeleteCategoryCommand, CategoryDeletedResult>, DeleteCategoryHandler>();
+        services.AddScoped<
+            ICommandHandler<ReplacePosQuickAccessCommand, IReadOnlyList<CategoryDto>>,
+            ReplacePosQuickAccessHandler>();
+        // Spec 2026-11-22 (listas de precios por canal). Los validadores entran con AddValidatorsFromAssemblyContaining del módulo.
+        services.AddScoped<IQueryHandler<ListPriceListsQuery, PriceListsResponse>, ListPriceListsHandler>();
+        services.AddScoped<IQueryHandler<GetPriceListQuery, PriceListDetailDto>, GetPriceListHandler>();
+        services.AddScoped<ICommandHandler<CreatePriceListCommand, PriceListDetailDto>, CreatePriceListHandler>();
+        services.AddScoped<ICommandHandler<UpdatePriceListCommand, PriceListDetailDto>, UpdatePriceListHandler>();
+        services.AddScoped<ICommandHandler<DeletePriceListCommand, bool>, DeletePriceListHandler>();
+        services.AddScoped<
+            IQueryHandler<ListPriceListOverridesQuery, PriceListOverridesPageDto>, ListPriceListOverridesHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdatePriceListOverridesCommand, PriceListOverridesWriteDto>, UpdatePriceListOverridesHandler>();
+        services.AddScoped<IQueryHandler<GetChannelPricesQuery, ChannelPricesDto>, GetChannelPricesHandler>();
+        services.AddScoped<ICommandHandler<UpdateChannelPricesCommand, ChannelPricesDto>, UpdateChannelPricesHandler>();
+        services.AddScoped<IPriceListUsage, CatalogPriceListUsage>();
+        services.AddScoped<IPriceListPricing, PriceListPricing>();
+        services.AddValidatorsFromAssemblyContaining<CreateProductValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Catalog, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCatalogModulePermissions(this IServiceCollection services)
     {

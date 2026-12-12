@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -12,6 +14,58 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class PosRegistration
 {
+    /// <summary>Casos de uso y validadores de Pos, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddPosModule(this IServiceCollection services)
+    {
+        // Pos (spec 2026-10-07). Registro a mano, uno por uno, como los demás: un handler olvidado
+        // responde 500 y CompositionRootTests lo detecta.
+        services.AddScoped<
+            IQueryHandler<GetRegisterContextQuery, RegisterContextResponse>,
+            GetRegisterContextHandler>();
+        services.AddScoped<
+            ICommandHandler<OpenCashSessionCommand, PosOpenSessionResponse>,
+            OpenCashSessionHandler>();
+        services.AddScoped<
+            ICommandHandler<CloseCashSessionCommand, PosSessionSummaryResponse>,
+            CloseCashSessionHandler>();
+        services.AddScoped<
+            IQueryHandler<SearchPosProductsQuery, PosPage<PosCatalogProductResponse>>,
+            SearchPosProductsHandler>();
+        services.AddScoped<IQueryHandler<ListPosCategoriesQuery, PosCategoriesResponse>, ListPosCategoriesHandler>();
+        services.AddScoped<
+            IQueryHandler<FindPosProductByCodeQuery, PosProductResponse>,
+            FindPosProductByCodeHandler>();
+        services.AddScoped<
+            ICommandHandler<PreviewPosSaleCommand, PosPreviewResponse>,
+            PreviewPosSaleHandler>();
+        services.AddScoped<
+            ICommandHandler<CreatePosSaleCommand, PosSaleCreation>,
+            CreatePosSaleHandler>();
+        services.AddScoped<
+            IQueryHandler<GetPosSaleQuery, PosSaleResponse>,
+            GetPosSaleHandler>();
+        services.AddScoped<
+            IQueryHandler<ListPosSalesQuery, PosPage<PosSaleListItemResponse>>,
+            ListPosSalesHandler>();
+        services.AddScoped<
+            ICommandHandler<VoidPosSaleCommand, PosSaleResponse>,
+            VoidPosSaleHandler>();
+        services.AddScoped<
+            IQueryHandler<ListCashSessionsQuery, PosPage<PosSessionSummaryResponse>>,
+            ListCashSessionsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetCashSessionQuery, PosSessionSummaryResponse>,
+            GetCashSessionHandler>();
+        services.AddScoped<
+            IQueryHandler<SearchPosCustomersQuery, PosCustomerOptionsResponse>,
+            SearchPosCustomersHandler>();
+        services.AddScoped<
+            ICommandHandler<CreatePosCustomerCommand, PosCustomerOptionResponse>,
+            CreatePosCustomerHandler>();
+        services.AddValidatorsFromAssemblyContaining<OpenCashSessionValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Pos, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddPosModulePermissions(this IServiceCollection services)
     {

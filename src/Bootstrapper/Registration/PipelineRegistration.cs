@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -12,6 +14,37 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class PipelineRegistration
 {
+    /// <summary>Casos de uso y validadores de Pipeline, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddPipelineModule(this IServiceCollection services)
+    {
+        // Pipeline (spec 2026-10-13 §6): ajustes. Cada handler a mano: sin registro, 500 (CompositionRootTests).
+        services.AddValidatorsFromAssemblyContaining<ReplacePipelineStagesValidator>();
+        services.AddScoped<IQueryHandler<GetPipelineStagesQuery, PipelineStagesDto>, GetPipelineStagesHandler>();
+        services.AddScoped<ICommandHandler<ReplacePipelineStagesCommand, PipelineStagesDto>, ReplacePipelineStagesHandler>();
+        services.AddScoped<IQueryHandler<GetPipelineReasonsQuery, ReasonListDto>, GetPipelineReasonsHandler>();
+        services.AddScoped<ICommandHandler<ReplacePipelineReasonsCommand, ReasonListDto>, ReplacePipelineReasonsHandler>();
+        // Pipeline (spec 2026-10-13 §6): negocios.
+        services.AddScoped<IQueryHandler<GetDealQuery, DealDetailDto>, GetDealHandler>();
+        services.AddScoped<ICommandHandler<CreateDealCommand, DealDetailDto>, CreateDealHandler>();
+        services.AddScoped<ICommandHandler<UpdateDealCommand, DealDetailDto>, UpdateDealHandler>();
+        services.AddScoped<ICommandHandler<MoveDealCommand, DealDetailDto>, MoveDealHandler>();
+        services.AddScoped<ICommandHandler<WinDealCommand, DealDetailDto>, WinDealHandler>();
+        services.AddScoped<ICommandHandler<LoseDealCommand, DealDetailDto>, LoseDealHandler>();
+        services.AddScoped<ICommandHandler<ReopenDealCommand, DealDetailDto>, ReopenDealHandler>();
+        services.AddScoped<ICommandHandler<LinkDealQuotationCommand, DealDetailDto>, LinkDealQuotationHandler>();
+        services.AddScoped<ICommandHandler<LinkDealOrderCommand, DealDetailDto>, LinkDealOrderHandler>();
+        services.AddScoped<ICommandHandler<SetPrimaryQuotationCommand, DealDetailDto>, SetPrimaryQuotationHandler>();
+        // Pipeline (D21 del spec del frontend): los posibles dueños de un negocio, para el selector del formulario.
+        services.AddScoped<IQueryHandler<GetDealOwnersQuery, IReadOnlyList<DealOwnerDto>>, GetDealOwnersHandler>();
+        // Pipeline (spec 2026-10-13 §6): el tablero.
+        services.AddScoped<IQueryHandler<GetBoardQuery, PipelineBoardDto>, GetBoardHandler>();
+        // Pipeline (spec 2026-10-13 §5.1): la decisión de triage.
+        services.AddScoped<ICommandHandler<DecideTriageCommand, TriageResultDto>, DecideTriageHandler>();
+        // Pipeline (spec 2026-10-13 D36): el resumen de negocios de la ficha del cliente.
+        services.AddScoped<IQueryHandler<GetCustomerDealsSummaryQuery, CustomerDealsSummaryDto>, GetCustomerDealsSummaryHandler>();
+        return services;
+    }
+
     /// <summary>Los permisos de Pipeline, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddPipelineModulePermissions(this IServiceCollection services)
     {

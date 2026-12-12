@@ -1,4 +1,6 @@
 using Bootstrapper.Authentication;
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -13,6 +15,165 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class CustomersRegistration
 {
+    /// <summary>Casos de uso y validadores de Customers, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddCustomersModule(this IServiceCollection services)
+    {
+        // CLI. Los siete van aca por la misma razon que los de empresas: el dispatcher resuelve
+        // por registro explicito, y un caso de uso que se olvide compila, mapea su endpoint y
+        // falla recien en runtime con 500 al no encontrar handler.
+        services.AddScoped<
+            IQueryHandler<ListCustomersQuery, CustomerPage>,
+            ListCustomersHandler>();
+        services.AddScoped<
+            IQueryHandler<GetCustomerQuery, CustomerDto>,
+            GetCustomerHandler>();
+        services.AddScoped<
+            IQueryHandler<GetCustomerMergePreviewQuery, CustomerMergePreviewResponse>,
+            GetCustomerMergePreviewHandler>();
+        // Spec 2026-10-26 D-8: el estado y el historial de la autorización de datos.
+        services.AddScoped<
+            IQueryHandler<GetCustomerDataConsentQuery, CustomerDataConsentDto>,
+            GetCustomerDataConsentHandler>();
+        // Spec 2026-10-26 D-5 (medium) y D-9: la revocación de un miembro. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<RevokeDataConsentCommand, CustomerDataConsentDto>,
+            RevokeDataConsentHandler>();
+        services.AddScoped<
+            ICommandHandler<MergeCustomersCommand, CustomerMergeResult>,
+            MergeCustomersHandler>();
+        // Spec 2026-11-10 (borrar clientes) §4.1: el borrado en lote.
+        services.AddScoped<
+            ICommandHandler<BulkDeleteCustomersCommand, BulkDeleteCustomersResult>,
+            BulkDeleteCustomersHandler>();
+        services.AddScoped<
+            IQueryHandler<FindCustomerIdentificationMatchesQuery, CustomerIdentificationMatchesResponse>,
+            FindCustomerIdentificationMatchesHandler>();
+        services.AddScoped<
+            IQueryHandler<ListCustomerAnomaliesQuery, CustomerAnomaliesResponse>,
+            ListCustomerAnomaliesHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateCustomerCommand, CustomerDto>,
+            CreateCustomerHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateCustomerCommand, CustomerDto>,
+            UpdateCustomerHandler>();
+        // La libreta de direcciones (CLI-DIR-01): cuatro comandos, uno por operacion.
+        services.AddScoped<
+            ICommandHandler<AddCustomerAddressCommand, CustomerDto>,
+            AddCustomerAddressHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateCustomerAddressCommand, CustomerDto>,
+            UpdateCustomerAddressHandler>();
+        services.AddScoped<
+            ICommandHandler<RemoveCustomerAddressCommand, CustomerDto>,
+            RemoveCustomerAddressHandler>();
+        services.AddScoped<
+            ICommandHandler<MakeCustomerAddressPrincipalCommand, CustomerDto>,
+            MakeCustomerAddressPrincipalHandler>();
+        // La libreta de perfiles de facturación (spec 2026-11-24 §3), gemela de la de direcciones.
+        services.AddScoped<
+            ICommandHandler<AddCustomerBillingProfileCommand, CustomerDto>,
+            AddCustomerBillingProfileHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateCustomerBillingProfileCommand, CustomerDto>,
+            UpdateCustomerBillingProfileHandler>();
+        services.AddScoped<
+            ICommandHandler<RemoveCustomerBillingProfileCommand, CustomerDto>,
+            RemoveCustomerBillingProfileHandler>();
+        services.AddScoped<
+            ICommandHandler<MakeCustomerBillingProfilePrincipalCommand, CustomerDto>,
+            MakeCustomerBillingProfilePrincipalHandler>();
+        services.AddScoped<
+            ICommandHandler<DeactivateCustomerCommand, CustomerDto>,
+            DeactivateCustomerHandler>();
+        services.AddScoped<
+            ICommandHandler<ActivateCustomerCommand, CustomerDto>,
+            ActivateCustomerHandler>();
+        services.AddScoped<
+            ICommandHandler<SetCustomerCompanyCommand, CustomerDto>,
+            SetCustomerCompanyHandler>();
+        services.AddScoped<
+            ICommandHandler<ImportCustomersCommand, ImportCustomersResponse>,
+            ImportCustomersHandler>();
+        // Fase 6: la plantilla es una lectura (IQuery), no un comando — no muta nada.
+        services.AddScoped<
+            IQueryHandler<GetCustomerImportTemplateQuery, CustomerImportTemplateFile>,
+            GetCustomerImportTemplateHandler>();
+        // El Excel de "filas a corregir" del modal de errores — misma naturaleza de lectura que
+        // la plantilla de arriba, sólo que con datos ya cargados.
+        services.AddScoped<
+            IQueryHandler<ExportFailedCustomerRowsQuery, CustomerImportTemplateFile>,
+            ExportFailedCustomerRowsHandler>();
+        // La exportacion del padron sí es un comando aunque no mute clientes: sube un archivo al
+        // almacenamiento de objetos, encola un correo y deja auditoría — tiene efecto commiteado en
+        // una unidad de trabajo, igual que IssueDownloadUrlCommand en Storage.
+        services.AddScoped<
+            ICommandHandler<ExportCustomersCommand, ExportCustomersResult>,
+            ExportCustomersHandler>();
+        // El catalogo de clasificaciones de cliente vive en el mismo modulo que Customer pero es
+        // un recurso distinto, con sus propios siete handlers — mismo criterio que los cinco de
+        // TaxRate frente a Product en Catalog. Registrados a mano, uno por uno: un caso de uso
+        // que se olvide compila, mapea su endpoint y falla recien en runtime con 500 al no
+        // encontrar handler.
+        // Spec 2026-10-11 §4: notas, etiquetas y consentimiento de marketing. Registro explícito, como todo el módulo.
+        services.AddScoped<
+            IQueryHandler<ListCustomerNotesQuery, IReadOnlyList<CustomerNoteDto>>,
+            ListCustomerNotesHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateCustomerNoteCommand, CustomerNoteDto>,
+            CreateCustomerNoteHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateCustomerNoteCommand, CustomerNoteDto>,
+            UpdateCustomerNoteHandler>();
+        services.AddScoped<
+            ICommandHandler<DeleteCustomerNoteCommand, CustomerNoteDeletedResult>,
+            DeleteCustomerNoteHandler>();
+        services.AddScoped<
+            IQueryHandler<ListTagsQuery, IReadOnlyList<TagDto>>,
+            ListTagsHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateTagCommand, TagDto>,
+            CreateTagHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTagCommand, TagDto>,
+            UpdateTagHandler>();
+        services.AddScoped<
+            ICommandHandler<DeleteTagCommand, TagDeletedResult>,
+            DeleteTagHandler>();
+        services.AddScoped<
+            IQueryHandler<ListCustomerTagsQuery, IReadOnlyList<TagDto>>,
+            ListCustomerTagsHandler>();
+        services.AddScoped<
+            ICommandHandler<SetCustomerTagsCommand, IReadOnlyList<TagDto>>,
+            SetCustomerTagsHandler>();
+        services.AddScoped<
+            ICommandHandler<SetMarketingConsentCommand, MarketingConsentDto>,
+            SetMarketingConsentHandler>();
+        services.AddScoped<
+            IQueryHandler<ListClientClassificationsQuery, IReadOnlyList<ClientClassificationDto>>,
+            ListClientClassificationsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetClientClassificationQuery, ClientClassificationDto>,
+            GetClientClassificationHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateClientClassificationCommand, ClientClassificationDto>,
+            CreateClientClassificationHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateClientClassificationCommand, ClientClassificationDto>,
+            UpdateClientClassificationHandler>();
+        services.AddScoped<
+            ICommandHandler<DeactivateClientClassificationCommand, ClientClassificationDto>,
+            DeactivateClientClassificationHandler>();
+        services.AddScoped<
+            ICommandHandler<ActivateClientClassificationCommand, ClientClassificationDto>,
+            ActivateClientClassificationHandler>();
+        services.AddScoped<
+            ICommandHandler<DeleteClientClassificationCommand, ClientClassificationDeletedResult>,
+            DeleteClientClassificationHandler>();
+        services.AddValidatorsFromAssemblyContaining<CreateCustomerValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Customers, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCustomersModulePermissions(this IServiceCollection services)
     {

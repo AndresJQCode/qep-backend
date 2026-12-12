@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Ai.Application;
 using Modules.ApiAccess.Application;
 using Modules.Authorization.Application;
+using Modules.Authorization.Domain;
 using Modules.Authorization.Infrastructure;
 using Modules.Automations.Application;
 using Modules.Catalog.Application;
@@ -44,6 +45,22 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class AuthorizationRegistration
 {
+    /// <summary>Casos de uso y validadores de Authorization, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddAuthorizationModule(this IServiceCollection services)
+    {
+        services.AddScoped<
+            ICommandHandler<CreateRoleCommand, Modules.Authorization.Domain.Role>,
+            CreateRoleHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateRoleCommand, Modules.Authorization.Domain.Role>,
+            UpdateRoleHandler>();
+        services.AddScoped<ICommandHandler<DeleteRoleCommand, bool>, DeleteRoleHandler>();
+        services.AddScoped<
+            IQueryHandler<ListTenantRolesQuery, IReadOnlyCollection<TenantRoleDefinition>>,
+            ListTenantRolesHandler>();
+        return services;
+    }
+
     // Registra la capacidad Authorization, el catálogo de sistema (sólo admin) y las plantillas de los roles que se siembran en
     // cada tenant. Las referencias de rol de la membresía (ADR 0016) mapean a la definición de admin o a una fila de
     // authorization.roles del tenant.

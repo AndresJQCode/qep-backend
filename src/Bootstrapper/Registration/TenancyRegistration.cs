@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -11,6 +13,134 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class TenancyRegistration
 {
+    /// <summary>Casos de uso y validadores de Tenancy, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddTenancyModule(this IServiceCollection services)
+    {
+        services.AddScoped<
+            IQueryHandler<GetTenantSettingsQuery, TenantSettingsDto>,
+            GetTenantSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantSettingsCommand, TenantSettingsDto>,
+            UpdateTenantSettingsHandler>();
+        // Spec 2026-12-02: un miembro crea un workspace desde su sesión.
+        services.AddScoped<
+            ICommandHandler<CreateMemberWorkspaceCommand, MemberWorkspaceDto>,
+            CreateMemberWorkspaceHandler>();
+        // Spec 2026-11-30: una ruta y un etag por card de /settings.
+        services.AddScoped<
+            ICommandHandler<UpdateTenantIdentityCommand, TenantSettingsDto>,
+            UpdateTenantIdentityHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantRegionalSettingsCommand, TenantSettingsDto>,
+            UpdateTenantRegionalSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateTenantCustomerRequirementsCommand, TenantSettingsDto>,
+            UpdateTenantCustomerRequirementsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetPriceRoundingQuery, PriceRoundingSettingsDto>,
+            GetPriceRoundingHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdatePriceRoundingCommand, PriceRoundingSettingsDto>,
+            UpdatePriceRoundingHandler>();
+        services.AddScoped<
+            ICommandHandler<SetTenantLogoCommand, TenantSettingsDto>,
+            SetTenantLogoHandler>();
+        services.AddScoped<
+            ICommandHandler<RemoveTenantLogoCommand, TenantSettingsDto>,
+            RemoveTenantLogoHandler>();
+        // Spec 2026-10-08 §5: la consola de operador.
+        services.AddScoped<
+            IQueryHandler<ListOperatorTenantsQuery, OperatorTenantPageDto>,
+            ListOperatorTenantsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetOperatorTenantQuery, OperatorTenantDetailDto>,
+            GetOperatorTenantHandler>();
+        services.AddScoped<
+            IQueryHandler<GetPlatformUsageQuery, PlatformUsageDto>,
+            GetPlatformUsageHandler>();
+        services.AddScoped<IPlatformUsageSource, PlatformUsageSource>();
+        services.AddScoped<
+            IQueryHandler<GetOperatorQueuesQuery, OperatorQueuesDto>,
+            GetOperatorQueuesHandler>();
+        services.AddScoped<IOperatorQueueSource, OperatorQueueSource>();
+        services.AddScoped<
+            ICommandHandler<ChangeTenantModulesCommand, OperatorTenantDetailDto>,
+            ChangeTenantModulesHandler>();
+        // Spec 2026-12-07: copiar módulos entre tenants. Los validadores entran con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            ICommandHandler<CopyTenantModulesCommand, OperatorTenantDetailDto>,
+            CopyTenantModulesHandler>();
+        services.AddScoped<
+            IQueryHandler<GetModuleCopyPreviewQuery, OperatorModuleCopyPreviewDto>,
+            GetModuleCopyPreviewHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeTenantProviderCommand, OperatorTenantDetailDto>,
+            ChangeTenantProviderHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeWorkspaceCreationCommand, OperatorTenantDetailDto>,
+            ChangeWorkspaceCreationHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeModuleMenuVisibilityCommand, OperatorTenantDetailDto>,
+            ChangeModuleMenuVisibilityHandler>();
+        services.AddScoped<
+            ICommandHandler<ChangeTenantStatusCommand, OperatorTenantDetailDto>,
+            ChangeTenantStatusHandler>();
+        // Spec 2026-12-08: eliminar una empresa. ITenantDataPurger lo registra cada módulo.
+        services.AddScoped<
+            IQueryHandler<GetTenantDeletionPreviewQuery, OperatorTenantDeletionPreviewDto>,
+            GetTenantDeletionPreviewHandler>();
+        services.AddScoped<
+            ICommandHandler<RequestTenantDeletionCommand, OperatorTenantDetailDto>,
+            RequestTenantDeletionHandler>();
+        services.AddScoped<
+            ICommandHandler<RetryTenantDeletionCommand, OperatorTenantDetailDto>,
+            RetryTenantDeletionHandler>();
+        services.AddScoped<ITenantPendingData, TenantDeletionPendingData>();
+        services.AddScoped<
+            IQueryHandler<ListTenantHistoryQuery, OperatorHistoryPageDto>,
+            ListTenantHistoryHandler>();
+        services.AddScoped<
+            ICommandHandler<InviteMemberCommand, MembershipDto>,
+            InviteMemberHandler>();
+        services.AddScoped<
+            IQueryHandler<ListMembershipsQuery, MembershipListDto>,
+            ListMembershipsHandler>();
+        services.AddScoped<
+            ICommandHandler<SuspendMemberCommand, MembershipListItemDto>,
+            SuspendMemberHandler>();
+        services.AddScoped<
+            ICommandHandler<RemoveMemberCommand, MembershipListItemDto>,
+            RemoveMemberHandler>();
+        services.AddScoped<
+            ICommandHandler<ReactivateMemberCommand, MembershipListItemDto>,
+            ReactivateMemberHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateMemberRolesCommand, MembershipListItemDto>,
+            UpdateMemberRolesHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateMemberProfileCommand, MembershipListItemDto>,
+            UpdateMemberProfileHandler>();
+        // Notice phone (spec 2026-11-22 section 5.5): the caller's own membership. The validator enters with
+        // AddValidatorsFromAssemblyContaining.
+        services.AddScoped<
+            IQueryHandler<GetMyMembershipQuery, MyMembershipDto>,
+            GetMyMembershipHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateMyPhoneCommand, MyMembershipDto>,
+            UpdateMyPhoneHandler>();
+        services.AddScoped<Modules.Tenancy.Application.IMemberPhoneDirectory, MemberPhoneDirectory>();
+        services.AddScoped<Modules.Tenancy.Application.MembershipPhoneReader>();
+        // El alta los corre en el orden en que se registran. El de roles va primero (spec 2026-11-25): un fallo de Quotations sube,
+        // y no puede dejar al tenant sin sus roles.
+        services.AddScoped<Modules.Tenancy.Application.INewTenantProvisioning, TenantRolesProvisioning>();
+        services.AddScoped<Modules.Tenancy.Application.INewTenantProvisioning, QuotationsNewTenantProvisioning>();
+        // Spec 2026-11-28 (plantillas de rol de bodega): prender un módulo en un tenant ya creado siembra las plantillas de ese
+        // módulo. Lo llaman la consola del operador y el vínculo de distribuidor, después del commit.
+        services.AddScoped<Modules.Tenancy.Application.ITenantModulesActivated, TenantRolesModuleActivation>();
+        services.AddValidatorsFromAssemblyContaining<UpdateTenantSettingsValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Tenancy, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddTenancyModulePermissions(this IServiceCollection services)
     {

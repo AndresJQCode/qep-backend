@@ -1,7 +1,10 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Integrations.Application;
+using Modules.Integrations.Application.Shopify;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
 namespace Bootstrapper.Registration;
@@ -11,6 +14,69 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class IntegrationsRegistration
 {
+    /// <summary>Casos de uso y validadores de Integrations, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddIntegrationsModule(this IServiceCollection services)
+    {
+        // Integrations (spec 2026-10-08). A mano, como el resto: un handler que falte compila, mapea
+        // su endpoint y falla recién en runtime con 500.
+        services.AddScoped<
+            IQueryHandler<GetIntegrationsCatalogQuery, IntegrationsCatalogResponse>,
+            GetIntegrationsCatalogHandler>();
+        services.AddScoped<
+            IQueryHandler<ListConnectionsQuery, ConnectionsResponse>,
+            ListConnectionsHandler>();
+        services.AddScoped<
+            IQueryHandler<GetConnectionQuery, ConnectionResponse>,
+            GetConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateConnectionCommand, ConnectionResponse>,
+            CreateConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateConnectionCommand, ConnectionResponse>,
+            UpdateConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<TestConnectionCommand, ConnectionResponse>,
+            TestConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<PauseConnectionCommand, ConnectionResponse>,
+            PauseConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<ResumeConnectionCommand, ConnectionResponse>,
+            ResumeConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<DeleteConnectionCommand, bool>,
+            DeleteConnectionHandler>();
+        services.AddScoped<
+            ICommandHandler<CompleteWhatsAppSignupCommand, ConnectionResponse>,
+            CompleteWhatsAppSignupHandler>();
+        // Integrations (spec 2026-10-14 §8.1): conectar Instagram con el code de Business Login. El validador entra con
+        // AddValidatorsFromAssemblyContaining del módulo, más abajo.
+        services.AddScoped<
+            ICommandHandler<ConnectInstagramCommand, ConnectionResponse>,
+            ConnectInstagramHandler>();
+        // Integrations (spec 2026-10-15 §4.3): los dos inicios de la instalación de Shopify. Los validadores entran con
+        // AddValidatorsFromAssemblyContaining del módulo, más abajo.
+        services.AddScoped<
+            ICommandHandler<StartShopifyInstallForTenantCommand, ShopifyAuthorizeResponse>,
+            StartShopifyInstallForTenantHandler>();
+        services.AddScoped<
+            ICommandHandler<StartShopifyInstallCommand, ShopifyAuthorizeResponse>,
+            StartShopifyInstallHandler>();
+        // El canje del code y la lectura de la instalación (§4.3 pasos 4 y 5).
+        services.AddScoped<
+            ICommandHandler<CompleteShopifyInstallCommand, ShopifyInstallCompletedResponse>,
+            CompleteShopifyInstallHandler>();
+        services.AddScoped<
+            IQueryHandler<GetShopifyInstallQuery, ShopifyInstallResponse>,
+            GetShopifyInstallHandler>();
+        // El enlace de la tienda al tenant elegido (§4.3 paso 6).
+        services.AddScoped<
+            ICommandHandler<LinkShopifyStoreCommand, ConnectionResponse>,
+            LinkShopifyStoreHandler>();
+        services.AddValidatorsFromAssemblyContaining<CreateConnectionValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Integrations, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddIntegrationsModulePermissions(this IServiceCollection services)
     {

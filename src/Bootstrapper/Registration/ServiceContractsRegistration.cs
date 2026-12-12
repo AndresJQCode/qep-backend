@@ -1,6 +1,10 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Messaging.Application;
+using Modules.Scheduling.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using ServiceContractsPermissions = Modules.ServiceContracts.Application.ServiceContractsPermissions;
 using static Bootstrapper.Registration.AuthorizationRegistration;
@@ -12,6 +16,102 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class ServiceContractsRegistration
 {
+    /// <summary>Casos de uso y validadores de ServiceContracts, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddServiceContractsModule(this IServiceCollection services)
+    {
+        // ServiceContracts, spec cobros-recurrentes 2026-10-29. A mano y con ruta completa: importar el namespace
+        // choca con Messaging (AssigneesDto, entre otros). Un handler olvidado compila y responde 500.
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.GetCustomerProfileQuery, Modules.ServiceContracts.Application.ProfileDto>,
+            Modules.ServiceContracts.Application.GetCustomerProfileHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.UpsertCustomerProfileCommand, Modules.ServiceContracts.Application.ProfileDto>,
+            Modules.ServiceContracts.Application.UpsertCustomerProfileHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.ListAssigneesQuery, Modules.ServiceContracts.Application.AssigneesDto>,
+            Modules.ServiceContracts.Application.ListAssigneesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.ListServicesQuery, Modules.ServiceContracts.Application.ServicePageDto>,
+            Modules.ServiceContracts.Application.ListServicesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.GetServiceQuery, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.GetServiceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.PreviewServiceChargesQuery, Modules.ServiceContracts.Application.ChargesPreviewDto>,
+            Modules.ServiceContracts.Application.PreviewServiceChargesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.CreateServiceCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.CreateServiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.UpdateServiceCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.UpdateServiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.ChangeServiceStatusCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.ChangeServiceStatusHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.DeleteServiceCommand, bool>,
+            Modules.ServiceContracts.Application.DeleteServiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.UpdatePriceReviewCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.UpdatePriceReviewHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.SchedulePriceChangeCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.SchedulePriceChangeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.CancelPriceScheduleCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.CancelPriceScheduleHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.KeepPriceCommand, Modules.ServiceContracts.Application.ServiceDetailDto>,
+            Modules.ServiceContracts.Application.KeepPriceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.ListPriceReviewsQuery, Modules.ServiceContracts.Application.PriceReviewPageDto>,
+            Modules.ServiceContracts.Application.ListPriceReviewsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.ConfirmIpcReviewsCommand, Modules.ServiceContracts.Application.ConfirmIpcResponseDto>,
+            Modules.ServiceContracts.Application.ConfirmIpcReviewsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.ListIpcRatesQuery, Modules.ServiceContracts.Application.IpcRateListDto>,
+            Modules.ServiceContracts.Application.ListIpcRatesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.SaveIpcRateCommand, Modules.ServiceContracts.Application.IpcRateDto>,
+            Modules.ServiceContracts.Application.SaveIpcRateHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.ListChargesQuery, Modules.ServiceContracts.Application.ChargePageDto>,
+            Modules.ServiceContracts.Application.ListChargesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.GetChargeQuery, Modules.ServiceContracts.Application.ChargeDto>,
+            Modules.ServiceContracts.Application.GetChargeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.PayChargeCommand, Modules.ServiceContracts.Application.ChargeDto>,
+            Modules.ServiceContracts.Application.PayChargeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.UpdateChargePaymentCommand, Modules.ServiceContracts.Application.ChargeDto>,
+            Modules.ServiceContracts.Application.UpdateChargePaymentHandler>();
+        // Los armadores de DTO que comparten los handlers de servicios y (Tarea 8) los de cobros.
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.GetServiceContractsSettingsQuery, Modules.ServiceContracts.Application.ServiceContractsSettingsDto>,
+            Modules.ServiceContracts.Application.GetServiceContractsSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.UpdateServiceContractsSettingsCommand, Modules.ServiceContracts.Application.ServiceContractsSettingsDto>,
+            Modules.ServiceContracts.Application.UpdateServiceContractsSettingsHandler>();
+        services.AddScoped<Modules.ServiceContracts.Application.ChargeDtoComposer>();
+        services.AddScoped<Modules.ServiceContracts.Application.ServiceDetailComposer>();
+        services.AddScoped<Modules.ServiceContracts.Application.PriceReviewReader>();
+        // Importación desde Excel (§3.2b): la vista previa y la importación comparten el analizador.
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.PreviewServiceContractsImportCommand, Modules.ServiceContracts.Application.ImportPreviewDto>,
+            Modules.ServiceContracts.Application.PreviewServiceContractsImportHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.ServiceContracts.Application.ImportServiceContractsCommand, Modules.ServiceContracts.Application.ImportResultDto>,
+            Modules.ServiceContracts.Application.ImportServiceContractsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.ServiceContracts.Application.GetServiceContractsImportTemplateQuery, Modules.ServiceContracts.Application.ServiceContractsImportTemplateFile>,
+            Modules.ServiceContracts.Application.GetServiceContractsImportTemplateHandler>();
+        services.AddScoped<Modules.ServiceContracts.Application.ServiceContractsImportAnalyzer>();
+        services.AddValidatorsFromAssemblyContaining<Modules.ServiceContracts.Application.UpsertCustomerProfileValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de ServiceContracts, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddServiceContractsModulePermissions(this IServiceCollection services)
     {

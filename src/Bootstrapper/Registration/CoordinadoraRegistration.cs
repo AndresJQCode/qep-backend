@@ -1,7 +1,11 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Coordinadora.Application;
+using Modules.Coordinadora.Application.Settings;
+using Modules.Coordinadora.Application.Shipments;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
@@ -12,6 +16,23 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class CoordinadoraRegistration
 {
+    /// <summary>Casos de uso y validadores de Coordinadora, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddCoordinadoraModule(this IServiceCollection services)
+    {
+        services.AddValidatorsFromAssemblyContaining<UpdateCoordinadoraSettingsValidator>();
+        services.AddScoped<IQueryHandler<GetCoordinadoraSettingsQuery, CoordinadoraSettingsDto>, GetCoordinadoraSettingsHandler>();
+        services.AddScoped<ICommandHandler<UpdateCoordinadoraSettingsCommand, CoordinadoraSettingsDto>, UpdateCoordinadoraSettingsHandler>();
+        services.AddScoped<IQueryHandler<GetCoordinadoraShipmentQuery, CoordinadoraShipmentDto>, GetCoordinadoraShipmentHandler>();
+        services.AddScoped<IQueryHandler<PreviewCoordinadoraShipmentQuery, CoordinadoraShipmentPreviewDto>, PreviewCoordinadoraShipmentHandler>();
+        services.AddScoped<IQueryHandler<GetCoordinadoraLabelQuery, CoordinadoraLabelDto>, GetCoordinadoraLabelHandler>();
+        services.AddScoped<ICommandHandler<QuoteCoordinadoraShipmentCommand, CoordinadoraQuoteDto>, QuoteCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<CreateCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, CreateCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<TrackCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, TrackCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<CancelCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, CancelCoordinadoraShipmentHandler>();
+        services.AddScoped<ICommandHandler<ResolveCoordinadoraShipmentCommand, CoordinadoraShipmentDto>, ResolveCoordinadoraShipmentHandler>();
+        return services;
+    }
+
     /// <summary>Los permisos de Coordinadora, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCoordinadoraModulePermissions(this IServiceCollection services)
     {

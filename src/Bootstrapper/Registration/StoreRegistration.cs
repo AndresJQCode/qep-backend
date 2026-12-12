@@ -1,6 +1,10 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Coordinadora.Application;
+using Modules.Siigo.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using StorePermissions = Modules.Store.Application.StorePermissions;
 using static Bootstrapper.Registration.AuthorizationRegistration;
@@ -12,6 +16,52 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class StoreRegistration
 {
+    /// <summary>Casos de uso y validadores de Store, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddStoreModule(this IServiceCollection services)
+    {
+        services.AddValidatorsFromAssemblyContaining<Modules.Store.Application.UpdateStoreSettingsValidator>();
+        services.AddScoped<
+            ICommandHandler<Modules.Store.Application.SubmitOrderRequestCommand, (Modules.Store.Application.PublicOrderRequestReceiptDto Receipt, bool Created)>,
+            Modules.Store.Application.SubmitOrderRequestHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.GetPublicStoreQuery, Modules.Store.Application.PublicStoreDto>,
+            Modules.Store.Application.GetPublicStoreHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.ListPublicCategoriesQuery, Modules.Store.Application.PublicCategoriesDto>,
+            Modules.Store.Application.ListPublicCategoriesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.ListPublicProductsQuery, Modules.Store.Application.PublicProductsPageDto>,
+            Modules.Store.Application.ListPublicProductsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.GetPublicProductQuery, Modules.Store.Application.PublicProductDto>,
+            Modules.Store.Application.GetPublicProductHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.QuotePublicCartQuery, Modules.Store.Application.PublicCartQuoteDto>,
+            Modules.Store.Application.QuotePublicCartHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.ListPublicDepartmentsQuery, Modules.Store.Application.PublicGeoListDto>,
+            Modules.Store.Application.ListPublicDepartmentsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.ListPublicCitiesQuery, Modules.Store.Application.PublicGeoListDto>,
+            Modules.Store.Application.ListPublicCitiesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.GetStoreSettingsQuery, Modules.Store.Application.StoreSettingsDto>,
+            Modules.Store.Application.GetStoreSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Store.Application.UpdateStoreSettingsCommand, Modules.Store.Application.StoreSettingsDto>,
+            Modules.Store.Application.UpdateStoreSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Store.Application.PublishStoreCommand, Modules.Store.Application.StoreSettingsDto>,
+            Modules.Store.Application.PublishStoreHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.PreviewStoreColorsQuery, Modules.Store.Application.StoreColorPreviewDto>,
+            Modules.Store.Application.PreviewStoreColorsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Store.Application.ListStoreBillingAccountsQuery, Modules.Store.Application.StoreBillingAccountListDto>,
+            Modules.Store.Application.ListStoreBillingAccountsHandler>();
+        return services;
+    }
+
     /// <summary>Los permisos de Store, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddStoreModulePermissions(this IServiceCollection services)
     {

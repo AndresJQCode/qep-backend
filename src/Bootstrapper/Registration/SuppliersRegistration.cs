@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -12,6 +14,40 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class SuppliersRegistration
 {
+    /// <summary>Casos de uso y validadores de Suppliers, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddSuppliersModule(this IServiceCollection services)
+    {
+        // Suppliers, spec 2026-10-23. Los ocho a mano, como los demás: un handler olvidado compila y
+        // responde 500 en runtime.
+        services.AddScoped<
+            IQueryHandler<ListSuppliersQuery, SupplierPage>,
+            ListSuppliersHandler>();
+        services.AddScoped<
+            IQueryHandler<ListSupplierCategoriesQuery, IReadOnlyList<string>>,
+            ListSupplierCategoriesHandler>();
+        services.AddScoped<
+            IQueryHandler<GetSupplierQuery, SupplierResponse>,
+            GetSupplierHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateSupplierCommand, SupplierResponse>,
+            CreateSupplierHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateSupplierCommand, SupplierResponse>,
+            UpdateSupplierHandler>();
+        services.AddScoped<
+            ICommandHandler<ActivateSupplierCommand, SupplierResponse>,
+            ActivateSupplierHandler>();
+        services.AddScoped<
+            ICommandHandler<DeactivateSupplierCommand, SupplierResponse>,
+            DeactivateSupplierHandler>();
+        services.AddScoped<ICommandHandler<DeleteSupplierCommand, bool>, DeleteSupplierHandler>();
+        services.AddScoped<
+            ICommandHandler<ExportSuppliersCommand, ExportSuppliersResult>,
+            ExportSuppliersHandler>();
+        services.AddValidatorsFromAssemblyContaining<CreateSupplierValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Suppliers, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddSuppliersModulePermissions(this IServiceCollection services)
     {

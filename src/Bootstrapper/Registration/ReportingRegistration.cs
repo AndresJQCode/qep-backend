@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -12,6 +14,46 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class ReportingRegistration
 {
+    /// <summary>Casos de uso y validadores de Reporting, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddReportingModule(this IServiceCollection services)
+    {
+        // Reporting. Los diez van aca por la misma razon que el resto: el dispatcher resuelve por
+        // registro explicito, y un caso de uso que se olvide compila, mapea su endpoint y falla
+        // recien en runtime con 500 al no encontrar handler.
+        services.AddScoped<
+            IQueryHandler<ListOrdersReportQuery, ReportPage<OrdersReportItemDto>>,
+            ListOrdersReportHandler>();
+        services.AddScoped<
+            IQueryHandler<GetOrdersReportSummaryQuery, OrdersReportSummaryDto>,
+            GetOrdersReportSummaryHandler>();
+        services.AddScoped<
+            IQueryHandler<GetQuotationsReportSummaryQuery, QuotationsReportSummaryDto>,
+            GetQuotationsReportSummaryHandler>();
+        services.AddScoped<
+            IQueryHandler<ListQuotationsReportQuery, ReportPage<QuotationsReportItemDto>>,
+            ListQuotationsReportHandler>();
+        services.AddScoped<
+            IQueryHandler<ListPriceChangeReportQuery, ReportPage<PriceChangeReportItemDto>>,
+            ListPriceChangeReportHandler>();
+        services.AddScoped<
+            IQueryHandler<GetPriceChangeReportSummaryQuery, PriceChangeReportSummaryDto>,
+            GetPriceChangeReportSummaryHandler>();
+        services.AddScoped<
+            IQueryHandler<ListCustomerReportQuery, ReportPage<CustomerReportItemDto>>,
+            ListCustomerReportHandler>();
+        services.AddScoped<
+            IQueryHandler<GetCustomerReportSummaryQuery, CustomerReportSummaryDto>,
+            GetCustomerReportSummaryHandler>();
+        services.AddScoped<
+            IQueryHandler<ListMarginReportQuery, ReportPage<MarginReportProductDto>>,
+            ListMarginReportHandler>();
+        services.AddScoped<
+            IQueryHandler<GetMarginReportSummaryQuery, MarginReportSummaryDto>,
+            GetMarginReportSummaryHandler>();
+        services.AddValidatorsFromAssemblyContaining<OrdersReportFilterValidator>();
+        return services;
+    }
+
     /// <summary>Los permisos de Reporting, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddReportingModulePermissions(this IServiceCollection services)
     {

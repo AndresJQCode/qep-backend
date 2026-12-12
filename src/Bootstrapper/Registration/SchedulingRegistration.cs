@@ -1,6 +1,9 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Messaging.Application;
 using Modules.Scheduling.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
@@ -12,6 +15,137 @@ namespace Bootstrapper.Registration;
 /// </summary>
 internal static class SchedulingRegistration
 {
+    /// <summary>Casos de uso y validadores de Scheduling, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddSchedulingModule(this IServiceCollection services)
+    {
+        // Scheduling, spec 2026-11-21. A mano y con ruta completa, como Hr: un handler olvidado responde 500.
+        services.AddScoped<Modules.Scheduling.Application.SchedulingFirstAccess>();
+        services.AddScoped<Modules.Scheduling.Application.ResourceScopeResolver>();
+        services.AddScoped<Modules.Scheduling.Application.SchedulingComposer>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.GetSetupQuery, Modules.Scheduling.Application.SetupDto>,
+            Modules.Scheduling.Application.GetSetupHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListLocationsQuery, IReadOnlyList<Modules.Scheduling.Application.LocationDto>>,
+            Modules.Scheduling.Application.ListLocationsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListResourcesQuery, IReadOnlyList<Modules.Scheduling.Application.ResourceDto>>,
+            Modules.Scheduling.Application.ListResourcesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListServicesQuery, IReadOnlyList<Modules.Scheduling.Application.ServiceDto>>,
+            Modules.Scheduling.Application.ListServicesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.GetSettingsQuery, Modules.Scheduling.Application.SettingsDto>,
+            Modules.Scheduling.Application.GetSettingsHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CreateLocationCommand, Modules.Scheduling.Application.LocationDto>,
+            Modules.Scheduling.Application.CreateLocationHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.UpdateLocationCommand, Modules.Scheduling.Application.LocationDto>,
+            Modules.Scheduling.Application.UpdateLocationHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.ArchiveLocationCommand, Modules.Scheduling.Application.LocationDto>,
+            Modules.Scheduling.Application.ArchiveLocationHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CreateResourceCommand, Modules.Scheduling.Application.ResourceDto>,
+            Modules.Scheduling.Application.CreateResourceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.UpdateResourceCommand, Modules.Scheduling.Application.ResourceDto>,
+            Modules.Scheduling.Application.UpdateResourceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.ArchiveResourceCommand, Modules.Scheduling.Application.ResourceDto>,
+            Modules.Scheduling.Application.ArchiveResourceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CreateServiceCommand, Modules.Scheduling.Application.ServiceDto>,
+            Modules.Scheduling.Application.CreateServiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.UpdateServiceCommand, Modules.Scheduling.Application.ServiceDto>,
+            Modules.Scheduling.Application.UpdateServiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.ArchiveServiceCommand, Modules.Scheduling.Application.ServiceDto>,
+            Modules.Scheduling.Application.ArchiveServiceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.UpdateSettingsCommand, Modules.Scheduling.Application.SettingsDto>,
+            Modules.Scheduling.Application.UpdateSettingsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListSessionsQuery, IReadOnlyList<Modules.Scheduling.Application.PublishedSessionDto>>,
+            Modules.Scheduling.Application.ListSessionsHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListBlocksQuery, IReadOnlyList<Modules.Scheduling.Application.BlockDto>>,
+            Modules.Scheduling.Application.ListBlocksHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CreateBlockCommand, Modules.Scheduling.Application.BlockDto>,
+            Modules.Scheduling.Application.CreateBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.UpdateBlockCommand, Modules.Scheduling.Application.BlockDto>,
+            Modules.Scheduling.Application.UpdateBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.ArchiveBlockCommand, Modules.Scheduling.Application.BlockDto>,
+            Modules.Scheduling.Application.ArchiveBlockHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.PublishSessionCommand, Modules.Scheduling.Application.PublishedSessionDto>,
+            Modules.Scheduling.Application.PublishSessionHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.RemovePublishedSessionCommand, Modules.Scheduling.Application.PublishedSessionRemovedResult>,
+            Modules.Scheduling.Application.RemovePublishedSessionHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListClosuresQuery, IReadOnlyList<Modules.Scheduling.Application.ClosureDto>>,
+            Modules.Scheduling.Application.ListClosuresHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CreateClosureCommand, Modules.Scheduling.Application.ClosureDto>,
+            Modules.Scheduling.Application.CreateClosureHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.DeleteClosureCommand, Modules.Scheduling.Application.ClosureDeletedResult>,
+            Modules.Scheduling.Application.DeleteClosureHandler>();
+        services.AddScoped<Modules.Scheduling.Application.AvailabilityLoader>();
+        services.AddScoped<Modules.Scheduling.Application.AvailabilitySearch>();
+        services.AddScoped<Modules.Scheduling.Application.AppointmentBooking>();
+        services.AddScoped<Modules.Scheduling.Application.AppointmentCancellation>();
+        services.AddScoped<Modules.Scheduling.Application.AppointmentRescheduling>();
+        services.AddScoped<Modules.Scheduling.Application.IChannelScheduling, Modules.Scheduling.Application.ChannelScheduling>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListAvailabilityQuery, Modules.Scheduling.Application.AvailabilityDto>,
+            Modules.Scheduling.Application.ListAvailabilityHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.SearchAppointmentCustomersQuery, IReadOnlyList<Modules.Scheduling.Application.AppointmentCustomerDto>>,
+            Modules.Scheduling.Application.SearchAppointmentCustomersHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CreateAppointmentCustomerCommand, Modules.Scheduling.Application.AppointmentCustomerDto>,
+            Modules.Scheduling.Application.CreateAppointmentCustomerHandler>();
+        services.AddScoped<Modules.Scheduling.Application.AppointmentComposer>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.BookAppointmentCommand, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.BookAppointmentHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.GetAppointmentQuery, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.GetAppointmentHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.ListCalendarQuery, Modules.Scheduling.Application.CalendarDto>,
+            Modules.Scheduling.Application.ListCalendarHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Scheduling.Application.GetDeskQuery, Modules.Scheduling.Application.DeskDto>,
+            Modules.Scheduling.Application.GetDeskHandler>();
+        services.AddScoped<Modules.Scheduling.Application.AppointmentTransitions>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.ConfirmAppointmentCommand, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.ConfirmAppointmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.CancelAppointmentCommand, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.CancelAppointmentHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.MarkAttendedCommand, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.MarkAttendedHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.MarkNoShowCommand, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.MarkNoShowHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Scheduling.Application.RescheduleAppointmentCommand, Modules.Scheduling.Application.AppointmentDto>,
+            Modules.Scheduling.Application.RescheduleAppointmentHandler>();
+        // Scheduling: igual que Hr, por ensamblado (SchedulingPermissions es estática y no sirve de argumento de tipo).
+        services.AddValidatorsFromAssembly(typeof(SchedulingPermissions).Assembly);
+        return services;
+    }
+
     /// <summary>Los permisos de Scheduling, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddSchedulingModulePermissions(this IServiceCollection services)
     {
