@@ -483,20 +483,26 @@ public sealed class SendQuotationHandlerTests
         Assert.Contains("el mensaje salió", entry.Details, StringComparison.Ordinal);
     }
 
-    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre, aunque guardar también fallaría.
-    [Fact]
-    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed()
+    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre, aunque guardar también fallaría. El spec pide
+    // que sea el PDF el que lanza; el proveedor de WhatsApp cubre el último paso antes de salir.
+    [Theory]
+    [InlineData("pdf")]
+    [InlineData("provider")]
+    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed(string failingStep)
     {
+        var failure = new InvalidOperationException("qcode-pdf is down.");
         var harness = NewHandler(
-            whatsAppFailure: new TaskCanceledException("A task was canceled."),
+            whatsAppFailure: failingStep == "provider" ? new TaskCanceledException("A task was canceled.") : null,
+            pdfFailure: failingStep == "pdf" ? failure : null,
             saveFailure: new InvalidOperationException("The database is down."));
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
             harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
 
         Assert.Equal("quotation.send.failed", error.Code);
-        Assert.IsType<TaskCanceledException>(error.InnerException);
+        Assert.IsType(failingStep == "pdf" ? typeof(InvalidOperationException) : typeof(TaskCanceledException), error.InnerException);
         Assert.Null(harness.Sender.Sent);
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
     }
 
     // CA6: el proveedor aceptó el mensaje y justo después el request se cancela. Guardar no puede quedar cortado: la cotización pasa a
@@ -846,7 +852,8 @@ public sealed class SendQuotationHandlerTests
         QuotationCustomerRef? customerOverride = null,
         Exception? saveFailure = null,
         CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null,
-        Exception? releaseFailure = null)
+        Exception? releaseFailure = null,
+        Exception? pdfFailure = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var quotation = Quotation.Create(
@@ -893,7 +900,7 @@ public sealed class SendQuotationHandlerTests
 
         var failureLog = new RecordingQuotationSendFailureLog();
         var lifecycle = new RecordingQuotationLifecycleEventPublisher();
-        var renderer = new CountingPdfRenderer();
+        var renderer = new CountingPdfRenderer(pdfFailure);
         var leases = new InMemoryDocumentSendLeases(releaseFailure);
         var unitOfWork = new TokenAwareQuotationsUnitOfWork(saveFailure);
 

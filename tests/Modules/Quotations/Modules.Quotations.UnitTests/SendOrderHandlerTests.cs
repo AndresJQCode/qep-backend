@@ -333,20 +333,25 @@ public sealed class SendOrderHandlerTests
         Assert.NotNull(harness.Sender.SentOrder);
     }
 
-    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre.
-    [Fact]
-    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed()
+    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre. El spec pide que sea el PDF el que lanza; el
+    // proveedor de WhatsApp cubre el último paso antes de salir.
+    [Theory]
+    [InlineData("pdf")]
+    [InlineData("provider")]
+    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed(string failingStep)
     {
         var harness = NewHarness(
-            whatsAppFailure: new TaskCanceledException("A task was canceled."),
+            whatsAppFailure: failingStep == "provider" ? new TaskCanceledException("A task was canceled.") : null,
+            pdfFailure: failingStep == "pdf" ? new InvalidOperationException("qcode-pdf is down.") : null,
             saveFailure: new InvalidOperationException("The database is down."));
 
         var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
             harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
 
         Assert.Equal("order.send.failed", error.Code);
-        Assert.IsType<TaskCanceledException>(error.InnerException);
+        Assert.IsType(failingStep == "pdf" ? typeof(InvalidOperationException) : typeof(TaskCanceledException), error.InnerException);
         Assert.Null(harness.Sender.SentOrder);
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Order, harness.Order.Id.Value));
     }
 
     // CA6: el proveedor aceptó el mensaje y justo después el request se cancela. El historial y la auditoría se guardan igual.
@@ -761,7 +766,8 @@ public sealed class SendOrderHandlerTests
         IEnumerable<QuotationClientContact>? contacts = null,
         Exception? saveFailure = null,
         CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null,
-        Exception? releaseFailure = null)
+        Exception? releaseFailure = null,
+        Exception? pdfFailure = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var directory = new StubWhatsAppChannelDirectory(channels ?? [WhatsAppChannels.Any()]);
@@ -789,7 +795,7 @@ public sealed class SendOrderHandlerTests
 
         var orders = new StubOrderListRepository(order);
         var sender = new RecordingWhatsAppSender();
-        var renderer = new CountingPdfRenderer();
+        var renderer = new CountingPdfRenderer(pdfFailure);
         var storage = new RecordingPdfStorage("https://r2.example.com/ped.pdf?X-Amz-Signature=abc");
         var audit = new RecordingQuotationAuditPublisher();
         var customers = new StubQuotationCustomerLookup(customer ?? Customer);

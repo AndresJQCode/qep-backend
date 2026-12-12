@@ -922,7 +922,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Task.FromResult<IReadOnlyList<QuotationHistoryEntry>>([]);
 }
 
-internal sealed class CountingPdfRenderer : IQuotationPdfRenderer
+internal sealed class CountingPdfRenderer(Exception? failure = null) : IQuotationPdfRenderer
 {
     public int Calls { get; private set; }
 
@@ -933,6 +933,12 @@ internal sealed class CountingPdfRenderer : IQuotationPdfRenderer
     {
         Calls++;
         Last = document;
+        // `qcode-pdf` caído: con `failure`, renderizar lanza.
+        if (failure is not null)
+        {
+            return Task.FromException<byte[]>(failure);
+        }
+
         return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
     }
 }
