@@ -3107,6 +3107,11 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   distribuidores del mayorista, tiendas de Shopify, la configuración de Siigo, conceptos y conceptos recurrentes de nómina y la
   cuenta de cobro de un agente (borrador o versión). También la frenan las FK de siempre (POS, RRHH, nómina, formulario de soporte).
   La salida es desactivarla. Lo lee `CompanyUsageChecker` (ver `.claude/rules/sql-entre-modulos.md`); una fila de otro tenant no cuenta.
+  El borrado toma el candado exclusivo `CompanyReferenceLock` dentro de su transacción y vuelve a consultar con él (spec
+  `2026-12-12-orphan-references-followups-design.md`): quien guarda una referencia nueva a la compañía (cotización, pedido, monedas de la
+  tienda, distribuidor, tienda de Shopify, configuración de Siigo, concepto y concepto recurrente de nómina) toma el compartido, así
+  que la fila en vuelo se ve y el borrado responde `422`, o el guardado espera al borrado y responde el «la compañía no existe» de su
+  módulo sin guardar nada. La cuenta de cobro de los agentes (`ai`) no toma el candado.
 - **`DELETE …/hr/employees/{employeeId}`** responde `422 hr.employee.not_deletable` si, además de no ser un alta recién hecha, Payroll
   guarda algo de él: ausencias, vacaciones, conceptos recurrentes, novedades, notas o resultados de un período, **en cualquier estado
   del período**. `canDelete` del detalle del empleado es `false` en los mismos casos. La salida es desactivarlo.
@@ -3115,12 +3120,19 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   contrato nuevo). Si alcanzan un período `Approved` o `Closed` de la compañía del contrato con resultado guardado del empleado,
   responden `422 hr.contract.used_by_payroll` y no cambian nada (ni el contrato ni el examen de egreso): reabre el período primero.
   Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una fecha posterior al fin del período congelado.
+- **Extender un contrato frente a la nómina** (spec 2026-12-12): `POST …/contracts/{contractId}/renewals`,
+  `POST …/contracts/{contractId}/convert-to-indefinite` y `POST …/hr/employees/{employeeId}/reincorporate` **agregan** días (los
+  posteriores al fin vigente hasta el nuevo fin, o abiertos; en la reincorporación, los del contrato nuevo en su compañía). Si
+  alcanzan un período `Approved` o `Closed` de esa compañía con resultado guardado del empleado, responden
+  `422 hr.contract.used_by_payroll` y no cambian nada: es el mismo código y la misma regla (reabre el período primero), porque la
+  quincena congelada ya calculó al empleado como retirado esos días. Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni
+  un fin posterior al período congelado ni un inicio posterior a su fin.
 
 | Código                         | Estado | Cuándo                                                                                    |
 | ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
 | `companies.company.in_use`     | 422    | borrar una compañía que otra fila nombra (con o sin FK)                                   |
 | `hr.employee.not_deletable`    | 422    | borrar un empleado que no es un alta nueva, o que Payroll guarda algo de él               |
-| `hr.contract.used_by_payroll`  | 422    | terminar, convertir o desactivar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
+| `hr.contract.used_by_payroll`  | 422    | terminar, convertir de tipo, desactivar, renovar, convertir a indefinido o reincorporar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
 
 ### RRHH: avisos de cumpleaños
 

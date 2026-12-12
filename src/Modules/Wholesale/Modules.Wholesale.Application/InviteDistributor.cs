@@ -89,6 +89,8 @@ public sealed class InviteDistributorHandler(
 
         // Todo lo que rechaza ya pasó: la empresa sólo se toca cuando no queda validación, y sin commit se revierte con lo demás.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        // Antes de escribir el correo de la compañía: el candado compartido primero, o el borrado y esta invitación se esperan en cruz.
+        await unitOfWork.HoldCompanyReferenceAsync(command.TenantId, command.BillingCompanyId, cancellationToken);
         if (emailToFill is not null)
         {
             await billingCompanyEmail.FillMissingAsync(

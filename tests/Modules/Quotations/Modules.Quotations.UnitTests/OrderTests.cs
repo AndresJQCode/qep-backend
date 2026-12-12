@@ -268,7 +268,6 @@ public sealed class OrderTests
         Assert.True(order.Total > 0);
     }
 
-    // Con cuenta, el cálculo previo es el de siempre: la moneda la fija la cuenta, no el encabezado.
     private static QuotationBillingAccount SpanishAccount => Account with { Currency = "EUR", Country = "ES" };
 
     private static Order FinalConsumerManualOrder(QuotationBillingAccount account, decimal unitPrice) =>
@@ -325,6 +324,7 @@ public sealed class OrderTests
     [Fact]
     public void AnOrderNotBilledToTheFinalConsumerHasNone() => Assert.Null(NewOrder().FinalConsumer);
 
+    // Con cuenta, el cálculo previo es el de siempre: la moneda la fija la cuenta, no el encabezado.
     [Fact]
     public void APreviewWithAnAccountTakesTheAccountCurrency()
     {

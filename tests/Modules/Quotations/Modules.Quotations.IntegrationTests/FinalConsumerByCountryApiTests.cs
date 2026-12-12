@@ -198,4 +198,94 @@ public sealed class FinalConsumerByCountryApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         AssertOverTheLimit(await JsonOfAsync(response), "order.billing.final_consumer_over_limit");
     }
+
+    private static async Task<QuotationResponse> GetQuotationAsync(Setup setup, Guid quotationId)
+    {
+        var quotation = await setup.Client.GetFromJsonAsync<QuotationResponse>(
+            $"{QuotationsUrl(setup.TenantId)}/{quotationId}", TestContext.Current.CancellationToken);
+        Assert.NotNull(quotation);
+        return quotation;
+    }
+
+    // Un 422 de ítems no persiste nada: la cotización conserva sus líneas, su total y su versión.
+    private static void AssertUnchanged(QuotationResponse before, QuotationResponse after)
+    {
+        Assert.Equal(before.Items.Select(item => (item.Id, item.Quantity)), after.Items.Select(item => (item.Id, item.Quantity)));
+        Assert.Equal(before.Total, after.Total);
+        Assert.Equal(before.Version, after.Version);
+    }
+
+    [Fact]
+    public async Task AddingAnItemOverTheLimitToASpanishFinalConsumerQuotationIs422()
+    {
+        await using var lease = await RentAsync();
+        var setup = await SetUpAsync(lease.Factory);
+        var quotation = await CreateQuotationAsync(
+            setup.Client, setup.TenantId, setup.CustomerId, billingAccount: setup.SpanishAccount, parties: FinalConsumerParties);
+        var before = await GetQuotationAsync(setup, quotation.Id);
+        var body = new AddQuotationItemRequest(setup.EurProductId, 2m);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{QuotationsUrl(setup.TenantId)}/{quotation.Id}/items")
+        {
+            Content = JsonContent.Create(body),
+        };
+
+        var response = await setup.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        AssertOverTheLimit(await JsonOfAsync(response), "quotation.billing.final_consumer_over_limit");
+        AssertUnchanged(before, await GetQuotationAsync(setup, quotation.Id));
+        await ApiEvidence.WriteAsync("Quotations_add_item_final_consumer_es_over_limit.json", request, body, response);
+    }
+
+    [Fact]
+    public async Task UpdatingAnItemOverTheLimitOnASpanishFinalConsumerQuotationIs422()
+    {
+        await using var lease = await RentAsync();
+        var setup = await SetUpAsync(lease.Factory);
+        var quotation = await CreateQuotationAsync(
+            setup.Client, setup.TenantId, setup.CustomerId, billingAccount: setup.SpanishAccount, parties: FinalConsumerParties);
+        var added = await setup.Client.PostAsJsonAsync(
+            $"{QuotationsUrl(setup.TenantId)}/{quotation.Id}/items",
+            new AddQuotationItemRequest(setup.EurProductId, 1m),
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, added.StatusCode);
+        var before = await GetQuotationAsync(setup, quotation.Id);
+        var itemId = Assert.Single(before.Items).Id;
+        var body = new UpdateQuotationItemRequest(2m);
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{QuotationsUrl(setup.TenantId)}/{quotation.Id}/items/{itemId}")
+        {
+            Content = JsonContent.Create(body),
+        };
+
+        var response = await setup.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        AssertOverTheLimit(await JsonOfAsync(response), "quotation.billing.final_consumer_over_limit");
+        AssertUnchanged(before, await GetQuotationAsync(setup, quotation.Id));
+        await ApiEvidence.WriteAsync("Quotations_update_item_final_consumer_es_over_limit.json", request, body, response);
+    }
+
+    [Fact]
+    public async Task ABatchOverTheLimitOnASpanishFinalConsumerQuotationIs422()
+    {
+        await using var lease = await RentAsync();
+        var setup = await SetUpAsync(lease.Factory);
+        var quotation = await CreateQuotationAsync(
+            setup.Client, setup.TenantId, setup.CustomerId, billingAccount: setup.SpanishAccount, parties: FinalConsumerParties);
+        var before = await GetQuotationAsync(setup, quotation.Id);
+        var body = new BatchUpdateQuotationItemsRequest(
+            [new BatchQuotationItemAdditionRequest(setup.EurProductId, 1m), new BatchQuotationItemAdditionRequest(setup.SecondEurProductId, 1m)],
+            []);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{QuotationsUrl(setup.TenantId)}/{quotation.Id}/items/batch")
+        {
+            Content = JsonContent.Create(body),
+        };
+
+        var response = await setup.Client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        AssertOverTheLimit(await JsonOfAsync(response), "quotation.billing.final_consumer_over_limit");
+        AssertUnchanged(before, await GetQuotationAsync(setup, quotation.Id));
+        await ApiEvidence.WriteAsync("Quotations_batch_items_final_consumer_es_over_limit.json", request, body, response);
+    }
 }

@@ -403,6 +403,22 @@ public sealed class OrderExternalInvoicingTests
         Assert.Equal("Cali", invoicing.ShippingCity);
     }
 
+    // Los dos caminos de facturación (manual y externo) exigen lo mismo: un pedido guardado antes del tope no sale como factura simplificada.
+    [Fact]
+    public async Task GetForInvoicingASpanishFinalConsumerOrderOverTheLimitIs422()
+    {
+        var order = OrderBuilders.SpanishFinalConsumerOverTheLimit(TenantId, Advisor, Now);
+        order.MarkPaid(Advisor, requirePaymentProof: false, order.WithoutCosts(), Now);
+        var service = NewService(order, CustomerRef("ES", "Madrid"), new Dictionary<Guid, string>());
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => service.GetForInvoicingAsync(TenantId, order.Id.Value, TestContext.Current.CancellationToken));
+
+        Assert.Equal("order.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+    }
+
     // Sin envío registrado no hay despacho: la dirección del cliente no se vuelve «dirección de despacho».
     [Fact]
     public async Task GetForInvoicingHasNoShippingAddressWhenTheOrderHasNoShippingRegistered()

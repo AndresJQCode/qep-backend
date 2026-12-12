@@ -9,13 +9,17 @@ namespace Bootstrapper;
 /// <summary>
 /// Quotations, Store, Wholesale, Shopify, Siigo, Payroll y Ai → Companies (puerto <see cref="ICompanyUsage"/>), sólo lectura
 /// (spec 2026-12-11). Companies no referencia a esos módulos (<c>CompaniesLayerTests</c>), así que el composition root lee sus tablas
-/// por nombre de columna sobre la conexión del <see cref="CompaniesDbContext"/> de la petición: la consulta corre en la transacción
-/// del borrado, como <see cref="SupplierPurchaseOrders"/>. Cuentan todos los estados (cotizaciones anuladas, pedidos entregados,
-/// versiones viejas de un agente): son el historial que no puede quedar colgando.
+/// por nombre de columna sobre la conexión del <see cref="CompaniesDbContext"/> de la petición: el borrado la corre dos veces, antes de
+/// abrir su transacción y otra vez dentro de ella, ya con el candado exclusivo <c>CompanyReferenceLock</c>, como
+/// <see cref="SupplierPurchaseOrders"/>. Cuentan todos los estados (cotizaciones anuladas, pedidos entregados, versiones viejas de
+/// un agente): son el historial que no puede quedar colgando.
 ///
 /// **Sólo las tablas sin llave foránea.** Las que la tienen (<c>pos.cash_sessions</c>, <c>hr.*</c>, <c>payroll.company_settings</c>,
 /// <c>payroll.periods</c>, <c>payroll.vacations</c>, <c>payroll.absences</c>, <c>support.form_versions</c>) ya las frena PostgreSQL y
-/// <c>CompaniesUnitOfWork</c> traduce la violación a <c>companies.company.in_use</c>; esa traducción queda como red para la carrera.
+/// <c>CompaniesUnitOfWork</c> traduce la violación a <c>companies.company.in_use</c>, también en la carrera. Las de esta consulta no
+/// tienen esa red: la carrera entre la consulta y el commit la cierra el candado, que toma el compartido cada escritor de esas
+/// tablas en su unidad de trabajo (<c>.claude/rules/companies.md</c>). La excepción es el jsonb de <c>ai</c>: su escritor no toma el
+/// candado y ahí la consulta es la única red.
 ///
 /// **Acoplamiento.** Tabla y columna por nombre (todas con <c>tenant_id</c> propio, sin join):
 /// <c>quotations.quotations.billing_company_id</c>, <c>quotations.orders.billing_company_id</c>,

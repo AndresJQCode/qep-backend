@@ -21,7 +21,7 @@ public sealed class DeactivateEmployeeHandler(
     IHrUnitOfWork unitOfWork,
     IHrAuditPublisher auditPublisher,
     EmployeeDetailComposer composer,
-    IFrozenPayrollPeriods frozenPayroll,
+    ContractPayrollGuard payrollGuard,
     IValidator<DeactivateRequest> validator)
     : ICommandHandler<DeactivateEmployeeCommand, EmployeeDetailDto>
 {
@@ -43,8 +43,8 @@ public sealed class DeactivateEmployeeHandler(
 
         // Deactivating closes the contract the same way terminating does: days after `date` that a frozen payroll already paid
         // block it (spec 2026-12-11).
-        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
-        AssignmentPayrollGuard.EnsureClosingFree(frozen, contract.CompanyId, date.AddDays(1));
+        await payrollGuard.EnsureClosingFreeAsync(
+            command.TenantId, employee.Id.Value, contract.CompanyId, date.AddDays(1), cancellationToken);
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         HrConflicts.Run(() => employee.Deactivate(date, calendar.UtcNow));
