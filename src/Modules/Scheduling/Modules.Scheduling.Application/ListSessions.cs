@@ -11,7 +11,7 @@ namespace Modules.Scheduling.Application;
 /// </summary>
 public sealed record ListSessionsRequest(DateOnly? From, DateOnly? To, Guid? ResourceId);
 
-public sealed class ListSessionsRequestValidator : SchedulingValidator<ListSessionsRequest>
+public sealed class ListSessionsRequestValidator : AbstractValidator<ListSessionsRequest>
 {
     public ListSessionsRequestValidator()
     {

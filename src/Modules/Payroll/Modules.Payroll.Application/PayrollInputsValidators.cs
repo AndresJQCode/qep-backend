@@ -34,7 +34,7 @@ public static class InputLimits
 /// repetido de las horas se señala en la <b>segunda</b> aparición. Que el concepto exista, esté vivo y sea de su tipo lo decide el
 /// caso de uso contra el catálogo.
 /// </summary>
-public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeInputsRequest>
+public sealed class EmployeeInputsRequestValidator : AbstractValidator<EmployeeInputsRequest>
 {
     public EmployeeInputsRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
@@ -163,7 +163,7 @@ public sealed class EmployeeInputsRequestValidator : PayrollValidator<EmployeeIn
     }
 }
 
-public sealed class RecurringConceptRequestValidator : PayrollValidator<RecurringConceptRequest>
+public sealed class RecurringConceptRequestValidator : AbstractValidator<RecurringConceptRequest>
 {
     public RecurringConceptRequestValidator()
     {

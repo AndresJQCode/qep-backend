@@ -7,7 +7,7 @@ namespace Modules.Payroll.Application;
 /// La forma del cuerpo de ausencias. Qué se puede hacer con las fechas (contrato, solapes, prórroga, quincenas aprobadas) lo decide
 /// <see cref="AbsenceRules"/>; acá sólo el campo que falla. Las claves de <c>errors</c> son <c>type</c>, <c>startDate</c>, etc.
 /// </summary>
-public sealed class AbsenceRequestValidator : PayrollValidator<AbsenceRequest>
+public sealed class AbsenceRequestValidator : AbstractValidator<AbsenceRequest>
 {
     public AbsenceRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
@@ -18,7 +18,7 @@ public sealed class AbsenceRequestValidator : PayrollValidator<AbsenceRequest>
 }
 
 /// <summary>El mismo cuerpo que el alta, sin <c>notes</c>: el preview no las lee.</summary>
-public sealed class AbsencePreviewRequestValidator : PayrollValidator<AbsencePreviewRequest>
+public sealed class AbsencePreviewRequestValidator : AbstractValidator<AbsencePreviewRequest>
 {
     public AbsencePreviewRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
