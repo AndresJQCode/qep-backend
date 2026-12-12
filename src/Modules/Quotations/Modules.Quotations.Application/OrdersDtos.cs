@@ -44,6 +44,8 @@ public sealed record OrderDto(
     bool BillingUsesBusinessName,
     bool IsStorePickup,
     bool BillsToFinalConsumer,
+    // Mismo motivo que QuotationDto.FinalConsumer: resuelto por el pais de la cuenta de cobro; null sin consumidor final.
+    FinalConsumerDto? FinalConsumer,
     bool? BillingWithRetention,
     bool? BillingVatSurplus,
     bool CustomerVatSurplus,
@@ -484,6 +486,8 @@ public sealed record OrderResponse(
     bool BillingUsesBusinessName,
     bool IsStorePickup,
     bool BillsToFinalConsumer,
+    // Mismo motivo que QuotationResponse.FinalConsumer: resuelto por el pais de la cuenta de cobro; null sin consumidor final.
+    FinalConsumerResponse? FinalConsumer,
     bool? BillingWithRetention,
     bool? BillingVatSurplus,
     bool CustomerVatSurplus,

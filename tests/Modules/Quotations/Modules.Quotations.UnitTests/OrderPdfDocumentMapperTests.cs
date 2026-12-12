@@ -269,7 +269,7 @@ public sealed class OrderPdfDocumentMapperTests
             15000m, 19, 12605.04m, 2394.96m, null);
         var order = new OrderResponse(
             Guid.CreateVersion7(), "PED-2026-0042", "Manual", null, null, Guid.CreateVersion7(), Guid.CreateVersion7(),
-            "Open", "PaymentPending", "NotPrepared", false, "Transferencia", "COP", false, null, false, false, false, null, null, false,
+            "Open", "PaymentPending", "NotPrepared", false, "Transferencia", "COP", false, null, false, false, false, null, null, null, false,
             307714.29m, 19m, 58465.71m, 64620m, 381180m, 0m, 381180m, "Notas internas",
             new QuotationBillingAccountDto(Guid.CreateVersion7(), "Bancolombia", "123-456789-01", "COP"),
             [], new DateTimeOffset(2026, 10, 20, 15, 0, 0, TimeSpan.Zero), Guid.CreateVersion7(), null, null, null,

@@ -755,6 +755,7 @@ public sealed class QuotationPdfDocumentMapperTests
         false,
         false,
         null,
+        null,
         Guid.CreateVersion7(),
         null,
         DateTimeOffset.UtcNow,
