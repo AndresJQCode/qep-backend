@@ -3617,8 +3617,8 @@ public static class QepServiceCollectionExtensions
             environment);
         services.AddSingleton(deployment);
         services.AddQepObservability(configuration, environment, deployment.BuildNumber);
-        AddAuthentication(services, configuration, environment);
-        AddAuthorization(services);
+        var defaultAuthenticationScheme = AddAuthentication(services, configuration, environment);
+        AddAuthorization(services, defaultAuthenticationScheme);
         // Último a propósito (spec 2026-11-13, D-7): agrega el interceptor de timbres a cada DbContext ya registrado.
         Valkey.QueueDoorbellRegistration.AddQueueDoorbellInterceptor(services);
         return services;
@@ -5650,7 +5650,8 @@ public static class QepServiceCollectionExtensions
         });
     }
 
-    private static void AddAuthentication(
+    // Devuelve el nombre del esquema por defecto que registró, para que la política de respaldo de AddAuthorization lo reutilice.
+    private static string AddAuthentication(
         IServiceCollection services,
         IConfiguration configuration,
         IHostEnvironment environment)
@@ -5670,6 +5671,22 @@ public static class QepServiceCollectionExtensions
                 "See docs/decisions/0001-development-auth-stub.md.");
         }
 
+        // Guarda gemela de la del stub: con Authentication:TestSigningKey puesta, el bearer de Google valida con esa clave
+        // simétrica en vez del discovery de Google, y quien la tenga se emite un id token válido. Sólo las fábricas de las
+        // pruebas la fijan, en Development o en IntegrationTests; en cualquier otro entorno el host no arranca. Va antes de
+        // bifurcar por stub/real: falla también si alguien la pone con el stub encendido. Se permite por lista y no se niega
+        // sólo Production, para que un Staging real no quede abierto.
+        var testSigningKey = configuration["Authentication:TestSigningKey"];
+        if (!string.IsNullOrEmpty(testSigningKey)
+            && !environment.IsDevelopment()
+            && !environment.IsEnvironment(QepAuthenticationMode.IntegrationTestsEnvironment))
+        {
+            throw new InvalidOperationException(
+                $"Authentication:TestSigningKey cannot be set outside the Development and " +
+                $"{QepAuthenticationMode.IntegrationTestsEnvironment} environments " +
+                $"(current environment: '{environment.EnvironmentName}').");
+        }
+
         if (useDevelopmentStub)
         {
             services
@@ -5678,7 +5695,7 @@ public static class QepServiceCollectionExtensions
                     DevelopmentAuthenticationHandler.AuthenticationSchemeName,
                     _ => { })
                 .AddApiKeyScheme();
-            return;
+            return DevelopmentAuthenticationHandler.AuthenticationSchemeName;
         }
 
         // Validación como resource server del JWT del proveedor externo (ADR 0014/0015,
@@ -5727,8 +5744,9 @@ public static class QepServiceCollectionExtensions
                 // clave de firma simétrica deja que las pruebas se auto-emitan un JWT con forma
                 // de Google sin pegarle al endpoint de discovery OIDC real de Google. Los
                 // despliegues reales nunca setean Authentication:TestSigningKey, así que Authority
-                // queda cableada al documento de discovery de Google como antes.
-                var testSigningKey = configuration["Authentication:TestSigningKey"];
+                // queda cableada al documento de discovery de Google como antes. La guarda del
+                // inicio de este método hace que el host no arranque con la clave fuera de
+                // Development e IntegrationTests.
                 if (string.IsNullOrEmpty(testSigningKey))
                 {
                     options.Authority = authority;
@@ -5740,6 +5758,7 @@ public static class QepServiceCollectionExtensions
                 }
             })
             .AddApiKeyScheme();
+        return SessionCookieAuthenticationHandler.AuthenticationSchemeName;
     }
 
     // El esquema de la API externa (spec 2026-10-30 §4.3) se registra en las dos ramas de AddAuthentication, con stub y sin él: si
@@ -5755,9 +5774,20 @@ public static class QepServiceCollectionExtensions
     private static string? Coalesce(params string?[] values) =>
         values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
-    private static void AddAuthorization(IServiceCollection services)
+    private static void AddAuthorization(IServiceCollection services, string defaultAuthenticationScheme)
     {
         services.AddAuthorizationBuilder()
+            // Un endpoint sin metadatos de autorización exige al menos un usuario autenticado en vez de quedar abierto (los
+            // anónimos llevan AllowAnonymous a propósito; EndpointAuthorizationTests los enumera). No reemplaza el permiso por
+            // ruta ni la revalidación del handler: sólo cierra el olvido. También aplica a un request que no casa con ningún
+            // endpoint, así que una ruta inexistente o un método no permitido responden 401 al anónimo, no 404 ni 405: es
+            // consecuencia buscada, y no revela qué rutas existen. Acepta los dos esquemas que autentican algo (el por defecto de
+            // esta rama, cookie de sesión o stub, y la clave de API): el cliente externo con clave válida que pide una ruta
+            // /api/v1/external inexistente o con método no permitido recibe 404/405 y no 401. La clave sigue sin ser el esquema por
+            // defecto, así que no entra a las rutas internas, que piden el suyo.
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder(defaultAuthenticationScheme, ApiKeyDefaults.AuthenticationScheme)
+                .RequireAuthenticatedUser()
+                .Build())
             .AddPolicy(
                 TenancyPermissions.SettingsRead,
                 policy => AddPermissionRequirement(
