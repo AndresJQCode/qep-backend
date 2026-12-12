@@ -155,6 +155,15 @@ public interface IWholesaleUnitOfWork
     /// pedidos en vuelo y no deja entrar otros hasta que termine la transacción. Exige una transacción abierta.
     /// </summary>
     Task LockCustomerReferencesAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma el candado compartido de las referencias a la compañía facturadora y comprueba que exista, antes de escribir nada
+    /// más en la transacción. El guardado del distribuidor lo vuelve a pedir; este adelanto existe porque invitar y editar escriben
+    /// el correo de la compañía antes de guardar y un <c>UPDATE</c> con el candado de fila contra el borrado de la compañía (que
+    /// tiene el exclusivo) es un abrazo mortal. Lanza <c>wholesale.distributor.company_invalid</c> si la compañía ya no existe.
+    /// Exige una transacción abierta.
+    /// </summary>
+    Task HoldCompanyReferenceAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 public interface IWholesaleTransaction : IAsyncDisposable

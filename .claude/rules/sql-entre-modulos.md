@@ -40,10 +40,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `quotationDraft.billingAccount.companyId` de `ai.agents.draft_config` y `ai.agent_versions.config` (la escribe
   `AgentConfig.ToJson`, camelCase; se compara como texto). Son las que **no** tienen FK a `companies.companies`; las que sí (`pos`,
   `hr`, `payroll.company_settings/periods/vacations/absences`, `support.form_versions`) las frena PostgreSQL y
-  `CompaniesUnitOfWork` traduce la violación (red para la carrera). Renombrar una columna compila y deja el `DELETE` de compañía en
-  500 (`42703`), y una tabla nueva que nombre una compañía sin FK hay que sumarla aquí o el borrado la deja colgando. Lo amarran
+  `CompaniesUnitOfWork` traduce la violación (también en la carrera). La consulta corre dos veces en el borrado, la segunda ya bajo
+  el candado exclusivo `CompanyReferenceLock`; **la carrera de las tablas sin FK la cierra ese candado** (que toma el compartido cada
+  escritor en su unidad de trabajo, `companies.md`), no la FK ni la transacción por sí solas, y el jsonb de `ai` queda sin candado.
+  Renombrar una columna compila y deja el `DELETE` de compañía en
+  500 (`42703`), y una tabla nueva que nombre una compañía sin FK hay que sumarla aquí **y** a la unidad de trabajo de su módulo, o el
+  borrado la deja colgando. Lo amarran
   `CompanyUsageCheckerTests` (réplicas mínimas a mano, tabla por tabla, con el jsonb de `AgentConfig.ToJson()`) y
   `CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema` (el checker real contra el esquema migrado).
+- **`CompanyReferenceLock.Protocol.Exists` lee `companies.companies (tenant_id, id)` por nombre** (spec 2026-12-12), como
+  `SupplierReferenceLock.Protocol.Exists`: corre en la conexión de cada escritor (Quotations, Store, Wholesale, Shopify, Siigo y
+  Payroll), dentro del guardado y ya con el candado compartido. Renombrar esas columnas compila y rompe en ejecución todos esos
+  guardados con `42703`; lo amarra `CompanyReferenceLockTests` (réplica mínima) y cada `CompanyReferenceLockApiTests` contra el
+  esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a
   `pos.sales`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`

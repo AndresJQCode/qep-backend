@@ -92,25 +92,53 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     // IExternalOrderWriter (Shopify y tienda pública), porque comparten esta unidad de trabajo. Un pedido manual sin
     // cliente (Guid.Empty) no referencia a nadie. Si el mismo cliente aparece en una cotización y en un pedido, gana el
     // código de la cotización (prioridad más alta).
-    private static readonly CustomerReferenceSource[] CustomerReferenceSources =
+    private static readonly ReferenceSource[] CustomerReferenceSources =
     [
         new(typeof(Quotation), nameof(Quotation.ClientId), "quotation.quotation.client_not_found", Priority: 1),
         new(typeof(Order), nameof(Order.ClientId), "order.order.client_not_found"),
     ];
 
-    private Task<int> SaveHoldingCustomerReferencesAsync(CancellationToken cancellationToken) =>
-        CustomerReferenceWrites.SaveHoldingAsync(
+    // Borrar compañías (spec 2026-12-12): lo mismo para la compañía de la cuenta de cobro, que es una dependiente (OwnsOne) de la
+    // cotización y del pedido: guardar una nueva, o cambiarla, es escribir una referencia a companies.companies, que no tiene FK.
+    // El mismo guardado sostiene los dos protocolos (cliente y compañía), en un orden fijo por prefijo de clave. El código es el
+    // que ya devuelve la validación previa (QuotationBillingAccountVerifier), para que la carrera responda igual que ella.
+    private static readonly OwnedReferenceSource[] CompanyReferenceSources =
+    [
+        new(
+            typeof(Quotation),
+            [nameof(Quotation.BillingAccount)],
+            nameof(QuotationBillingAccount.CompanyId),
+            QuotationBillingAccountVerifier.CompanyNotFoundCode,
+            Priority: 1),
+        new(
+            typeof(Order),
+            [nameof(Order.BillingAccount)],
+            nameof(QuotationBillingAccount.CompanyId),
+            QuotationBillingAccountVerifier.CompanyNotFoundCode),
+    ];
+
+    private Task<int> SaveHoldingReferencesAsync(CancellationToken cancellationToken) =>
+        ReferenceLock.SaveHoldingAsync(
             dbContext,
-            CustomerReferenceWrites.Collect(dbContext.ChangeTracker, CustomerReferenceSources),
-            reference => new QuotationsDomainException(
-                reference.NotFoundCode, $"Client '{reference.CustomerId}' was not found in this tenant."),
+            [
+                new ReferenceGroup(
+                    CustomerReferenceLock.Protocol,
+                    ReferenceLock.Collect(dbContext.ChangeTracker, CustomerReferenceSources),
+                    reference => new QuotationsDomainException(
+                        reference.NotFoundCode, $"Client '{reference.Id}' was not found in this tenant.")),
+                new ReferenceGroup(
+                    CompanyReferenceLock.Protocol,
+                    ReferenceLock.Collect(dbContext.ChangeTracker, Array.Empty<ReferenceSource>(), CompanyReferenceSources),
+                    reference => new QuotationsDomainException(
+                        reference.NotFoundCode, $"Company '{reference.Id}' was not found in this tenant.")),
+            ],
             cancellationToken);
 
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await SaveHoldingCustomerReferencesAsync(cancellationToken);
+            return await SaveHoldingReferencesAsync(cancellationToken);
         }
         // Antes que DbUpdateException porque DbUpdateConcurrencyException hereda de ella: al
         // reves, el filtro de indice unico la dejaria pasar sin traducir y saldria como 500.

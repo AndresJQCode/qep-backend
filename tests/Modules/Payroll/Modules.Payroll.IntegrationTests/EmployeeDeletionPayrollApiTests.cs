@@ -99,6 +99,18 @@ public sealed class EmployeeDeletionPayrollApiTests : IClassFixture<PayrollApiFi
     }
 
     [Fact]
+    public async Task AnEmployeeWithOnlyAPeriodNoteCannotBeDeleted()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        await OkAsync(await PutInputsAsync(
+            scene,
+            new { overtime = Array.Empty<object>(), incomes = Array.Empty<object>(), deductions = Array.Empty<object>(), notes = "Pendiente de confirmar" },
+            $"\"{await VersionOfAsync(scene)}\""));
+
+        await AssertNotDeletableAsync(scene);
+    }
+
+    [Fact]
     public async Task AnEmployeeIsDeletableAgainOnceItsVacationIsGone()
     {
         var scene = await NewSceneAsync(_fixture);

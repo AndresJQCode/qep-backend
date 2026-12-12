@@ -108,6 +108,39 @@ public sealed class ContractClosingPayrollGuardApiTests : IClassFixture<PayrollA
     }
 
     [Fact]
+    public async Task ADraftPeriodDoesNotBlockTerminating()
+    {
+        var scene = await NewSceneAsync(_fixture);
+
+        await AssertOkAsync(await TerminateAsync(scene, await ContractUrlAsync(scene), "2026-11-10"));
+    }
+
+    [Fact]
+    public async Task AReopenedPeriodDoesNotBlockTerminating()
+    {
+        var scene = await ApprovedSceneAsync();
+        await TransitionAsync(scene, "reopen", new { reason = "Corregir" });
+
+        await AssertOkAsync(await TerminateAsync(scene, await ContractUrlAsync(scene), "2026-11-10"));
+    }
+
+    [Fact]
+    public async Task ConvertingAfterTheApprovedPeriodWorks()
+    {
+        var scene = await ApprovedSceneAsync();
+
+        await AssertOkAsync(await ConvertAsync(scene, await ContractUrlAsync(scene), "2026-11-16"));
+    }
+
+    [Fact]
+    public async Task DeactivatingAfterTheApprovedPeriodWorks()
+    {
+        var scene = await ApprovedSceneAsync();
+
+        await AssertOkAsync(await DeactivateAsync(scene, "2026-11-15"));
+    }
+
+    [Fact]
     public async Task TerminatingAfterTheApprovedPeriodWorks()
     {
         var scene = await ApprovedSceneAsync();

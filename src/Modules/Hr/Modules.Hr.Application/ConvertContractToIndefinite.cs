@@ -9,7 +9,7 @@ public sealed record ConvertContractToIndefiniteCommand(Guid TenantId, Guid Empl
 /// Pasa un término fijo a indefinido: el contrato sigue, sin fin, y guarda el día del tenant en que ocurrió. La fecha de inicio no
 /// cambia (es la misma relación laboral): una conversión de <i>tipo</i> es otra cosa y crea un contrato nuevo.
 /// </summary>
-public sealed class ConvertContractToIndefiniteHandler(ContractWrites writes)
+public sealed class ConvertContractToIndefiniteHandler(ContractWrites writes, ContractPayrollGuard payrollGuard)
     : ICommandHandler<ConvertContractToIndefiniteCommand, EmployeeDetailDto>
 {
     public async Task<EmployeeDetailDto> HandleAsync(ConvertContractToIndefiniteCommand command, CancellationToken cancellationToken)
@@ -20,6 +20,16 @@ public sealed class ConvertContractToIndefiniteHandler(ContractWrites writes)
         var contract = ContractRules.FindContract(employee, command.ContractId);
         ContractRules.EnsureActive(contract);
         var previousEnd = contract.EndDate;
+
+        // Going indefinite adds every day after the current end: if a frozen payroll already calculated the employee as retired on
+        // any of them, it is rejected before the aggregate changes (spec 2026-12-12). Without an end there is nothing to add and the
+        // domain rejects it.
+        if (previousEnd is { } currentEnd)
+        {
+            await payrollGuard.EnsureExtendingFreeAsync(
+                command.TenantId, employee.Id.Value, contract.CompanyId, currentEnd.AddDays(1), null, cancellationToken);
+        }
+
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);
 
         ContractRules.Run(() => employee.ConvertToIndefinite(contract.Id, calendar.Today, calendar.UtcNow));

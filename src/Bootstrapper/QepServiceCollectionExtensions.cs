@@ -732,6 +732,7 @@ public static class QepServiceCollectionExtensions
             Modules.Hr.Application.ListEmployeeActivityHandler>();
         // El contrato del empleado (spec 2026-11-20): lo que comparten las escrituras y un handler por ruta.
         services.AddScoped<Modules.Hr.Application.ContractWrites>();
+        services.AddScoped<Modules.Hr.Application.ContractPayrollGuard>();
         services.AddScoped<
             ICommandHandler<Modules.Hr.Application.AddSalaryCommand, Modules.Hr.Application.EmployeeDetailDto>,
             Modules.Hr.Application.AddSalaryHandler>();
