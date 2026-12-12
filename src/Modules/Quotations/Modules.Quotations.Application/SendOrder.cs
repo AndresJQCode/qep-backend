@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -37,7 +38,7 @@ public sealed record SendOrderCommand(
 /// guarda el log de fallas de la API (<c>audit.request_failures</c>).</item>
 /// </list>
 /// </summary>
-public sealed class SendOrderHandler(
+public sealed partial class SendOrderHandler(
     IOrderRepository orders,
     IQuotationRepository quotations,
     IQuotationsUnitOfWork unitOfWork,
@@ -53,9 +54,16 @@ public sealed class SendOrderHandler(
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
-    IDocumentSendLeases sendLeases)
+    IDocumentSendLeases sendLeases,
+    ILogger<SendOrderHandler> logger)
     : ICommandHandler<SendOrderCommand, OrderDetailDto>
 {
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "No se pudo soltar el lease del envio del pedido {OrderId}. El envio ya tiene su resultado; " +
+                  "el lease vence solo.")]
+    private static partial void LogReleaseFailed(ILogger logger, Guid orderId, Exception exception);
+
     /// <summary>Cuánto dura el lease del envío (spec 2026-12-11 §2): lo mismo que el de la cotización, mayor que el peor envío completo
     /// (PDF, copia pública en R2, proveedor de WhatsApp y guardado). Un envío que muere a mitad de camino deja el lease y vence solo.</summary>
     internal static readonly TimeSpan SendLeaseDuration = SendQuotationHandler.SendLeaseDuration;
@@ -242,8 +250,19 @@ public sealed class SendOrderHandler(
         finally
         {
             // `CancellationToken.None`: si el request se cortó, ese token ya está cancelado y el lease quedaría tomado hasta vencer.
-            await sendLeases.ReleaseAsync(
-                command.TenantId, SendLeaseDocument.Order, command.OrderId, leaseUntil, CancellationToken.None);
+            try
+            {
+                await sendLeases.ReleaseAsync(
+                    command.TenantId, SendLeaseDocument.Order, command.OrderId, leaseUntil, CancellationToken.None);
+            }
+            // Deliberadamente ancho y sin relanzar, como `QuotationSendFailureLog`: soltar el lease es el último paso de un camino que ya
+            // tiene su resultado, y una excepción desde un `finally` lo reemplazaría (un 500 donde iba `unrecorded` o el éxito, y la
+            // persona reenvía y el cliente recibe dos). No se traga: queda en el log. El lease no se pierde, vence solo a los cinco
+            // minutos (`SendLeaseDuration`), que es el mecanismo previsto para un envío que muere a mitad de camino.
+            catch (Exception exception)
+            {
+                LogReleaseFailed(logger, command.OrderId, exception);
+            }
         }
 
         return await OrderDetails.LoadAsync(orders, quotations, command.TenantId, order, cancellationToken);

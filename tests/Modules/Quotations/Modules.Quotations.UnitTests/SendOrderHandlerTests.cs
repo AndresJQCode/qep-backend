@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Infrastructure.RichText;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
@@ -285,6 +286,32 @@ public sealed class SendOrderHandlerTests
         }
 
         Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Order, harness.Order.Id.Value));
+    }
+
+    // Soltar el lease también puede fallar (la base caída). Esa falla no puede reemplazar lo que el envío ya decidió: con el guardado
+    // fallido sigue saliendo `unrecorded` (no un 500, que haría reenviar), y con todo bien sigue saliendo el éxito. El lease vence solo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureToReleaseTheLeaseDoesNotReplaceTheOutcome(bool saveFails)
+    {
+        var harness = NewHarness(
+            saveFailure: saveFails ? new InvalidOperationException("The database is down.") : null,
+            releaseFailure: new InvalidOperationException("The database is down."));
+
+        if (saveFails)
+        {
+            var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+            Assert.Equal("order.send.unrecorded", error.Code);
+        }
+        else
+        {
+            await harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken);
+            Assert.Single(harness.Orders.History);
+        }
+
+        Assert.NotNull(harness.Sender.SentOrder);
     }
 
     // CA4: el mensaje ya salió y guardar falla. «No se pudo enviar» haría que la persona reenviara y el cliente recibiera dos.
@@ -721,7 +748,8 @@ public sealed class SendOrderHandlerTests
         Guid? saved = null,
         IEnumerable<QuotationClientContact>? contacts = null,
         Exception? saveFailure = null,
-        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null)
+        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null,
+        Exception? releaseFailure = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var directory = new StubWhatsAppChannelDirectory(channels ?? [WhatsAppChannels.Any()]);
@@ -754,7 +782,7 @@ public sealed class SendOrderHandlerTests
         var audit = new RecordingQuotationAuditPublisher();
         var customers = new StubQuotationCustomerLookup(customer ?? Customer);
         customers.Contacts.AddRange(contacts ?? []);
-        var leases = new InMemoryDocumentSendLeases();
+        var leases = new InMemoryDocumentSendLeases(releaseFailure);
         var unitOfWork = new TokenAwareQuotationsUnitOfWork(saveFailure);
 
         var handler = new SendOrderHandler(
@@ -788,7 +816,8 @@ public sealed class SendOrderHandlerTests
             membership ?? new StubMembershipDirectory(AdvisorId.Value),
             executionContext ?? new StubExecutionContext(SubjectId, TenantId),
             new FixedClock(Now),
-            leases);
+            leases,
+            NullLogger<SendOrderHandler>.Instance);
 
         return new Harness(handler, order, orders, sender, renderer, storage, audit, directory, choices, customers, leases, unitOfWork);
     }

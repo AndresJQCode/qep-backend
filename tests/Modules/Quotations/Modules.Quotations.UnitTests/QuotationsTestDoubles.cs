@@ -84,7 +84,7 @@ internal sealed class InMemoryWhatsAppChannelChoiceStore(Guid? saved = null) : I
 
 /// <summary>El lease del envío en memoria, con la misma regla de la tabla: uno vigente por documento. <see cref="Hold"/> deja uno tomado
 /// por «otro envío»; <see cref="IsHeld"/> dice si el lease sigue tomado, que es lo que un envío que terminó tiene que haber soltado.</summary>
-internal sealed class InMemoryDocumentSendLeases : IDocumentSendLeases
+internal sealed class InMemoryDocumentSendLeases(Exception? releaseFailure = null) : IDocumentSendLeases
 {
     private readonly HashSet<(SendLeaseDocument Kind, Guid DocumentId)> _held = [];
 
@@ -99,6 +99,12 @@ internal sealed class InMemoryDocumentSendLeases : IDocumentSendLeases
     public Task ReleaseAsync(
         Guid tenantId, SendLeaseDocument kind, Guid documentId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
     {
+        // La base caída: soltar falla y el lease queda tomado hasta que vence.
+        if (releaseFailure is not null)
+        {
+            return Task.FromException(releaseFailure);
+        }
+
         _held.Remove((kind, documentId));
         return Task.CompletedTask;
     }

@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Infrastructure.RichText;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Domain;
@@ -430,6 +431,32 @@ public sealed class SendQuotationHandlerTests
         Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
     }
 
+    // Soltar el lease también puede fallar (la base caída). Esa falla no puede reemplazar lo que el envío ya decidió: con el guardado
+    // fallido sigue saliendo `unrecorded` (no un 500, que haría reenviar), y con todo bien sigue saliendo el éxito. El lease vence solo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureToReleaseTheLeaseDoesNotReplaceTheOutcome(bool saveFails)
+    {
+        var harness = NewHandler(
+            saveFailure: saveFails ? new InvalidOperationException("The database is down.") : null,
+            releaseFailure: new InvalidOperationException("The database is down."));
+
+        if (saveFails)
+        {
+            var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+            Assert.Equal("quotation.send.unrecorded", error.Code);
+        }
+        else
+        {
+            var sent = await harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken);
+            Assert.Equal("Sent", sent.Status);
+        }
+
+        Assert.NotNull(harness.Sender.Sent);
+    }
+
     // Spec 2026-12-11 CA4: el mensaje ya salió y guardar falla (el 412 de concurrencia o la base caída). Decir «no se pudo enviar» haría
     // que la persona reenviara y el cliente recibiera dos: el código nuevo dice que salió y no quedó registrado, y la excepción original
     // viaja adentro.
@@ -806,7 +833,8 @@ public sealed class SendQuotationHandlerTests
         IEnumerable<QuotationClientContact>? contacts = null,
         QuotationCustomerRef? customerOverride = null,
         Exception? saveFailure = null,
-        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null)
+        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null,
+        Exception? releaseFailure = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var quotation = Quotation.Create(
@@ -854,7 +882,7 @@ public sealed class SendQuotationHandlerTests
         var failureLog = new RecordingQuotationSendFailureLog();
         var lifecycle = new RecordingQuotationLifecycleEventPublisher();
         var renderer = new CountingPdfRenderer();
-        var leases = new InMemoryDocumentSendLeases();
+        var leases = new InMemoryDocumentSendLeases(releaseFailure);
         var unitOfWork = new TokenAwareQuotationsUnitOfWork(saveFailure);
 
         var handler = new SendQuotationHandler(
@@ -891,7 +919,8 @@ public sealed class SendQuotationHandlerTests
             new StubExecutionContext(SubjectId, TenantId),
             new FixedClock(Now),
             FixedTenantModules.Simulated,
-            leases);
+            leases,
+            NullLogger<SendQuotationHandler>.Instance);
 
         return new Harness(handler, sender, storage, repository, audit, failureLog, lifecycle, renderer, customerLookup, leases, unitOfWork);
     }
