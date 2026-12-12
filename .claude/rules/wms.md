@@ -340,7 +340,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **La zona horaria de los turnos vive en el horario de la bodega, no en `wms.warehouses`** (spec 2026-12-01 §4.2, S1):
   `warehouse_shift_schedules.time_zone` nula = la del tenant (`ITenantClock`), y la efectiva sale calculada en el DTO. No la pases a
   `UpdateWarehouseRequest`: es posicional y obligatorio, y una consola vieja que no la mande la borraría en cada edición de la bodega. Se
-  valida como `Tenant.ValidateTimeZone` (IANA, `ShiftTimeZones`, repetido porque el dominio de Wms no ve el de Tenancy).
+  valida como `Tenant.ValidateTimeZone` (IANA: `ShiftTimeZones` suma el tope de 64 de la columna y delega en `IanaTimeZone`, de BuildingBlocks.Domain, igual que Tenancy).
 - **El país de la bodega se lee del tenant sólo al sembrar la principal** (spec 2026-12-05, D-4): `PrincipalWarehouseProvisioner`
   consulta `ITenantDirectory` en la rama que crea, y `CO` si no hay ajustes regionales; el alta y la edición nunca lo leen. A
   diferencia de la zona horaria, `Country` sí va en `UpdateWarehouseRequest`, y por la regla 1 aprobada **un `PUT` sin `country` se lee
