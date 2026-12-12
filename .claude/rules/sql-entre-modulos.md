@@ -32,6 +32,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   compila y deja en 500 el detalle y el `DELETE` del proveedor, o las altas y ediciones de órdenes. Los amarran
   `DeleteSupplierApiTests` (Purchases.IntegrationTests) y `SupplierDeleteApiTests`, que corren contra el esquema migrado.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
+- **`CompanyUsageChecker` lee ocho tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
+  sobre la conexión del `CompaniesDbContext` (un solo `SELECT EXISTS … UNION ALL`, `tenant_id` y compañía como parámetros tipados;
+  cuenta cualquier estado). Tabla y columna: `quotations.quotations.billing_company_id`, `quotations.orders.billing_company_id`,
+  `store.store_currencies.billing_company_id`, `wholesale.distributors.billing_company_id`, `shopify.stores.billing_company_id`,
+  `siigo.settings.company_id`, `payroll.concepts.company_id`, `payroll.recurring_concepts.company_id`, y la ruta
+  `quotationDraft.billingAccount.companyId` de `ai.agents.draft_config` y `ai.agent_versions.config` (la escribe
+  `AgentConfig.ToJson`, camelCase; se compara como texto). Son las que **no** tienen FK a `companies.companies`; las que sí (`pos`,
+  `hr`, `payroll.company_settings/periods/vacations/absences`, `support.form_versions`) las frena PostgreSQL y
+  `CompaniesUnitOfWork` traduce la violación (red para la carrera). Renombrar una columna compila y deja el `DELETE` de compañía en
+  500 (`42703`), y una tabla nueva que nombre una compañía sin FK hay que sumarla aquí o el borrado la deja colgando. Lo amarran
+  `CompanyUsageCheckerTests` (réplicas mínimas a mano, tabla por tabla, con el jsonb de `AgentConfig.ToJson()`) y
+  `CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema` (el checker real contra el esquema migrado).
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a
   `pos.sales`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`

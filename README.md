@@ -3092,6 +3092,30 @@ Cada cambio queda en el historial de actividad (`AssignmentRewritten`, `Assignme
 (`hr.contract.assignment_rewritten`, `hr.contract.assignment_deleted`). Eliminar un registro con PDF avisa a Storage para que lo
 purgue si ya nadie lo usa (ver [PDF de RRHH liberados](#biblioteca-de-archivos-cloudflare-r2)).
 
+### Qué bloquea un `DELETE` de compañía o de empleado, y un cierre de contrato
+
+Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. Ningún `Up` borra datos: todo es lectura.
+
+- **`DELETE /api/v1/tenants/{tenantId}/companies/{companyId}`** responde `422 companies.company.in_use` y no borra cuando alguna fila
+  del mismo tenant la nombra, en cualquier estado: cotizaciones y pedidos (`billing_company_id`), monedas de la tienda,
+  distribuidores del mayorista, tiendas de Shopify, la configuración de Siigo, conceptos y conceptos recurrentes de nómina y la
+  cuenta de cobro de un agente (borrador o versión). También la frenan las FK de siempre (POS, RRHH, nómina, formulario de soporte).
+  La salida es desactivarla. Lo lee `CompanyUsageChecker` (ver `.claude/rules/sql-entre-modulos.md`); una fila de otro tenant no cuenta.
+- **`DELETE …/hr/employees/{employeeId}`** responde `422 hr.employee.not_deletable` si, además de no ser un alta recién hecha, Payroll
+  guarda algo de él: ausencias, vacaciones, conceptos recurrentes, novedades, notas o resultados de un período, **en cualquier estado
+  del período**. `canDelete` del detalle del empleado es `false` en los mismos casos. La salida es desactivarlo.
+- **Cerrar un contrato frente a la nómina:** `POST …/contracts/{contractId}/terminate`, `POST …/contracts/{contractId}/conversion` y
+  `POST …/hr/employees/{employeeId}/deactivate` quitan los días posteriores a la fecha (en la conversión, desde el inicio del
+  contrato nuevo). Si alcanzan un período `Approved` o `Closed` de la compañía del contrato con resultado guardado del empleado,
+  responden `422 hr.contract.used_by_payroll` y no cambian nada (ni el contrato ni el examen de egreso): reabre el período primero.
+  Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una fecha posterior al fin del período congelado.
+
+| Código                         | Estado | Cuándo                                                                                    |
+| ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
+| `companies.company.in_use`     | 422    | borrar una compañía que otra fila nombra (con o sin FK)                                   |
+| `hr.employee.not_deletable`    | 422    | borrar un empleado que no es un alta nueva, o que Payroll guarda algo de él               |
+| `hr.contract.used_by_payroll`  | 422    | terminar, convertir o desactivar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
+
 ### RRHH: avisos de cumpleaños
 
 Spec `docs/superpowers/specs/2026-11-26-hr-birthday-notices-design.md`. Un resumen diario por persona designada, con los
