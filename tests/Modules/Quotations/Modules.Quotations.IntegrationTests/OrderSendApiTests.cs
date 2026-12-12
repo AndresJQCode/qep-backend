@@ -68,6 +68,65 @@ public sealed class OrderSendApiTests(SharedQuotationsHost sharedHost) : IClassF
         Assert.Contains("quotation.order.sent", actions);
     }
 
+    // Spec 2026-12-11 CA2: el segundo «Enviar» llega mientras el primero está en curso. Enviar no sube la versión del pedido, así que
+    // antes no chocaba al guardar: salían dos mensajes y quedaban dos entradas `Sent`.
+    [Fact]
+    public async Task TwoSendsAtOnceDeliverOneMessageAndTheSecondIs409()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var order = await CreateOrderAsync(client, factory, tenantId);
+        var reached = factory.WhatsAppSender.HoldSends();
+        Task<HttpResponseMessage>? first = null;
+
+        try
+        {
+            first = client.PostAsync(SendUrl(tenantId, order.Id), content: null, TestContext.Current.CancellationToken);
+            await reached.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+            var second = await client.PostAsync(SendUrl(tenantId, order.Id), content: null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+            Assert.Contains(
+                "order.send.in_progress", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        }
+        finally
+        {
+            factory.WhatsAppSender.ReleaseSends();
+        }
+
+        var firstResponse = await first;
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        // El pedido nació de una cotización enviada: ese primer mensaje es de la cotización, no del pedido.
+        Assert.Single(factory.WhatsAppSender.Messages, message => message.DocumentNumber == order.OrderNumber);
+        var detail = await client.GetFromJsonAsync<OrderDetailResponse>(
+            $"/api/v1/tenants/{tenantId}/orders/{order.Id}", TestContext.Current.CancellationToken);
+        Assert.NotNull(detail);
+        Assert.Single(detail.History, entry => entry.EventType == "Sent");
+    }
+
+    // CA3: un envío que falló no deja el lease: la persona reintenta y sale de inmediato.
+    [Fact]
+    public async Task AFailedSendDoesNotBlockTheNextOne()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var order = await CreateOrderAsync(client, factory, tenantId);
+        factory.WhatsAppSender.Failure = new InvalidOperationException("The provider is down.");
+
+        var failed = await client.PostAsync(SendUrl(tenantId, order.Id), content: null, TestContext.Current.CancellationToken);
+        factory.WhatsAppSender.Failure = null;
+        var retried = await client.PostAsync(SendUrl(tenantId, order.Id), content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
+        Assert.Single(factory.WhatsAppSender.Messages, message => message.DocumentNumber == order.OrderNumber);
+    }
+
     // Spec 2026-10-23 D-R3: el documento y el mensaje de WhatsApp salen con el formato numérico del tenant.
     [Fact]
     public async Task TheOrderDocumentAndMessageUseTheTenantSeparators()

@@ -434,6 +434,76 @@ public sealed class IssueSiigoInvoiceHandlerTests
         Assert.Contains(harness.Api.Keys[1], keysSavedAtEachCall[1]);
     }
 
+    // Spec 2026-12-11 CA7: Siigo ya contestó; que el llamador se detenga después no impide registrar lo que contestó.
+    [Fact]
+    public async Task AnInvoiceSiigoCreatedIsSavedEvenIfTheCallerIsStopping()
+    {
+        var row = PendingRow();
+        var harness = new Harness([row], Created());
+        using var stopping = new CancellationTokenSource();
+        harness.Api.OnCall = stopping.Cancel;
+        var saved = new List<SiigoInvoiceStatus>();
+        harness.UnitOfWork.OnSave = () => saved.Add(row.Status);
+
+        await harness.IssueStoppable(stopping.Token);
+
+        Assert.Contains(SiigoInvoiceStatus.Created, saved);
+        Assert.Equal(["FV-1-123"], harness.Orders.Marks);
+    }
+
+    [Theory]
+    [InlineData("rejected")]
+    [InlineData("transient")]
+    public async Task ARejectionOrATimeoutIsSavedEvenIfTheCallerIsStopping(string kind)
+    {
+        var row = PendingRow();
+        var harness = new Harness([row], kind == "rejected" ? Rejected("invalid_type") : Transient("timeout"));
+        using var stopping = new CancellationTokenSource();
+        harness.Api.OnCall = stopping.Cancel;
+        var saved = new List<(SiigoInvoiceStatus Status, DateTimeOffset? UnansweredAt)>();
+        harness.UnitOfWork.OnSave = () => saved.Add((row.Status, row.UnansweredAt));
+
+        await harness.IssueStoppable(stopping.Token);
+
+        Assert.Contains(
+            kind == "rejected" ? (SiigoInvoiceStatus.Rejected, null) : (SiigoInvoiceStatus.Pending, Now),
+            saved);
+    }
+
+    [Fact]
+    public async Task TheAdjustedRequestIsSavedEvenIfTheCallerIsStopping()
+    {
+        var row = PendingRow(requestJson: Payments(100.01m));
+        var harness = new Harness([row], Mismatch(100m), Created());
+        using var stopping = new CancellationTokenSource();
+        harness.Api.OnCall = stopping.Cancel;
+        var saved = new List<string>();
+        harness.UnitOfWork.OnSave = () => saved.Add(row.RequestJson);
+
+        await harness.IssueStoppable(stopping.Token);
+
+        Assert.Contains(saved, json => PaymentValues(json).SequenceEqual([100m]));
+    }
+
+    // CA8: la cancelación llega entre la factura del pedido y la de flete.
+    [Fact]
+    public async Task AStopAfterTheOrderInvoiceLeavesTheFreightUnsentAndUnclaimed()
+    {
+        var order = PendingRow();
+        var freight = PendingRow(SiigoInvoiceKind.Freight);
+        var harness = new Harness([order, freight], Created(), Created());
+        using var stopping = new CancellationTokenSource();
+        harness.Api.OnCall = stopping.Cancel;
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => harness.IssueStoppable(stopping.Token));
+
+        Assert.Single(harness.Api.Keys);
+        Assert.Equal(SiigoInvoiceStatus.Created, order.Status);
+        Assert.Equal(SiigoInvoiceStatus.Pending, freight.Status);
+        Assert.Null(freight.SendingSince);
+        Assert.Null(freight.UnansweredAt);
+    }
+
     [Theory]
     [InlineData("38519157.60")]
     [InlineData("38519159.62")]
@@ -648,6 +718,9 @@ public sealed class IssueSiigoInvoiceHandlerTests
         public Task<IReadOnlyList<SiigoInvoiceDto>> Issue() =>
             _handler.HandleAsync(new IssueSiigoInvoiceCommand(TenantId, OrderId, null), TestContext.Current.CancellationToken);
 
+        public Task<IReadOnlyList<SiigoInvoiceDto>> IssueStoppable(CancellationToken cancellationToken) =>
+            _handler.HandleAsync(new IssueSiigoInvoiceCommand(TenantId, OrderId, null), cancellationToken);
+
         /// <summary>Una persona resuelve una factura: la del pedido si no dice cuál.</summary>
         public Task<SiigoInvoiceDto> Resolve(string outcome, string? number = null, string? kind = null) =>
             _resolver.HandleAsync(
@@ -781,6 +854,8 @@ public sealed class IssueSiigoInvoiceHandlerTests
 
         public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
         {
+            // Como EF: con el token ya cancelado no guarda nada.
+            cancellationToken.ThrowIfCancellationRequested();
             OnSave?.Invoke();
             return Task.FromResult(1);
         }

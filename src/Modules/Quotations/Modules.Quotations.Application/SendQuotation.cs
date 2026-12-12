@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -33,7 +34,7 @@ public enum QuotationRecipient
     Contact
 }
 
-public sealed class SendQuotationHandler(
+public sealed partial class SendQuotationHandler(
     IQuotationRepository repository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
@@ -50,9 +51,24 @@ public sealed class SendQuotationHandler(
     IQuotationSendFailureLog sendFailureLog,
     IExecutionContext executionContext,
     IClock clock,
-    ITenantModules tenantModules)
+    ITenantModules tenantModules,
+    IDocumentSendLeases sendLeases,
+    ILogger<SendQuotationHandler> logger)
     : ICommandHandler<SendQuotationCommand, QuotationDto>
 {
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "No se pudo soltar el lease del envio de la cotizacion {QuotationId}. El envio ya tiene su resultado; " +
+                  "el lease vence solo.")]
+    private static partial void LogReleaseFailed(ILogger logger, Guid quotationId, Exception exception);
+
+    /// <summary>
+    /// Cuánto dura el lease del envío (spec 2026-12-11 §2). Tiene que ser mayor que el peor envío completo: <c>qcode-pdf</c> (cliente
+    /// HTTP de 30 s, <c>AddPdfRenderer</c>) + la copia pública en R2 + el proveedor de WhatsApp (<c>new HttpClient()</c>, 100 s por
+    /// defecto) + el guardado. Con cinco minutos queda holgado; un envío que muere a mitad de camino deja el lease y vence solo.
+    /// </summary>
+    internal static readonly TimeSpan SendLeaseDuration = TimeSpan.FromMinutes(5);
+
     public async Task<QuotationDto> HandleAsync(
         SendQuotationCommand command,
         CancellationToken cancellationToken)
@@ -103,10 +119,24 @@ public sealed class SendQuotationHandler(
         // después de llamarlo ya no hay forma de saber si esto fue el primer envío o un reenvío.
         var isResend = quotation.Status == QuotationStatus.Sent;
 
+        // Spec 2026-12-11: un mensaje que ya salió no se deshace, y un doble clic mandaba dos. Sólo un envío por cotización a la vez, y
+        // el lease se toma antes de cualquier efecto externo. Fuera del try, como lo demás que significa «este envío nunca empezó»: no
+        // anota una falla en la línea de tiempo. No toca el agregado: no sube su versión.
+        //
+        // `CancellationToken.None`: es una sola sentencia corta, y si el request se cancela con el INSERT ya confirmado, el lease
+        // quedaría tomado cinco minutos sin que ningún `finally` lo suelte (el `try` empieza después). Cancelado el request, el envío
+        // falla en su primer paso con el lease tomado y lo suelta en el `finally`.
+        var leaseUntil = await sendLeases.TryAcquireAsync(
+            command.TenantId, SendLeaseDocument.Quotation, command.QuotationId, SendLeaseDuration, CancellationToken.None)
+            ?? throw new ResourceConflictException(
+                "quotation.send.in_progress", "Another send of this quotation is already in progress.");
+
         // El paso en curso. Se va moviendo para que la falla diga **dónde** se cayó, que es lo
         // único que separa "hay que revisar el teléfono del cliente" de "está caído Zenvia".
         var stage = QuotationSendStage.Advisor;
         MemberId? sentBy = null;
+        // El proveedor ya aceptó el mensaje: desde ahí nada se puede deshacer, y lo que falle ya no es «no se pudo enviar».
+        var delivered = false;
 
         try
         {
@@ -182,7 +212,11 @@ public sealed class SendQuotationHandler(
                     CustomerId: recipientCustomerId,
                     TenantId: command.TenantId),
                 cancellationToken);
+            delivered = true;
 
+            // Todo lo que sigue registra un mensaje que ya salió, así que corre con `CancellationToken.None`: si el request se cancela
+            // justo ahora (el navegador cerró, venció un timeout) un guardado cortado dejaría la cotización en borrador con el cliente
+            // ya notificado. Es la regla de `RecordFailureAsync`, y el token del request sólo vale hasta aquí (spec 2026-12-11 CA6).
             stage = QuotationSendStage.Persistence;
             var now = clock.UtcNow;
             quotation.Send(sentBy.Value, now, products);
@@ -208,10 +242,10 @@ public sealed class SendQuotationHandler(
             {
                 // La elección viaja con el `Sent` (spec D9): un envío que no llegó a guardarse no la deja. Sin
                 // transacción, el INSERT ... ON CONFLICT quedaría confirmado aparte de la cotización.
-                await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+                await using var transaction = await unitOfWork.BeginTransactionAsync(CancellationToken.None);
                 var remembered = await channelChoices.RememberAsync(
                     command.TenantId, channel.ConnectionId, resolved.PreviousChoice, sentBy.Value.Value, now,
-                    cancellationToken);
+                    CancellationToken.None);
                 if (remembered)
                 {
                     auditPublisher.Publish(
@@ -223,12 +257,12 @@ public sealed class SendQuotationHandler(
                         now);
                 }
 
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                await transaction.CommitAsync(CancellationToken.None);
             }
             else
             {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
             }
 
             return quotation.ToDto();
@@ -245,6 +279,18 @@ public sealed class SendQuotationHandler(
                 throw;
             }
 
+            // Spec 2026-12-11 CA4: el mensaje ya le llegó al cliente y lo que falló fue guardarlo (la base caída, o el 412 de
+            // concurrencia de una cotización que alguien editó en medio). Decir «no se pudo enviar» haría que la persona reenviara y el
+            // cliente recibiera dos; este código dice que salió y no quedó registrado, igual que la línea de tiempo. La original
+            // viaja como `InnerException`, con el 412 incluido: no se esconde.
+            if (delivered)
+            {
+                throw new QuotationsDomainException(
+                    "quotation.send.unrecorded",
+                    "The quotation message was sent, but the send could not be recorded.",
+                    exception);
+            }
+
             // Todo lo demás salía como `500 server.unexpected`: la pantalla decía que algo falló
             // y no había forma de saber qué. Ahora sale con código propio y nombrando el paso.
             // La original viaja como `InnerException`, así que el log de fallas de la API la
@@ -253,6 +299,23 @@ public sealed class SendQuotationHandler(
                 "quotation.send.failed",
                 $"The quotation could not be sent ({stage}).",
                 exception);
+        }
+        finally
+        {
+            // `CancellationToken.None`: si el request se cortó, ese token ya está cancelado y el lease quedaría tomado hasta vencer.
+            try
+            {
+                await sendLeases.ReleaseAsync(
+                    command.TenantId, SendLeaseDocument.Quotation, command.QuotationId, leaseUntil, CancellationToken.None);
+            }
+            // Deliberadamente ancho y sin relanzar, como `QuotationSendFailureLog`: soltar el lease es el último paso de un camino que ya
+            // tiene su resultado, y una excepción desde un `finally` lo reemplazaría (un 500 donde iba `unrecorded` o el éxito, y la
+            // persona reenvía y el cliente recibe dos). No se traga: queda en el log. El lease no se pierde, vence solo a los cinco
+            // minutos (`SendLeaseDuration`), que es el mecanismo previsto para un envío que muere a mitad de camino.
+            catch (Exception exception)
+            {
+                LogReleaseFailed(logger, command.QuotationId, exception);
+            }
         }
     }
 
