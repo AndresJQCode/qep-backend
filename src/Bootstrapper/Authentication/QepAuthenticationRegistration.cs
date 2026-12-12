@@ -6,8 +6,6 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.IdentityModel.Tokens;
-using Modules.Quotations.Application;
-using Modules.Tenancy.Application;
 
 namespace Bootstrapper.Authentication;
 
