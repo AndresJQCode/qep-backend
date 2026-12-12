@@ -37,6 +37,15 @@ public sealed record UpdateTenantCustomerRequirementsCommand(
     string ExpectedETag,
     string CorrelationId) : ICommand<TenantSettingsDto>;
 
+/// <summary><c>PUT /settings/appearance</c>. Los dos colores <c>null</c> dejan a la Empresa sin colores: aquí
+/// <c>null</c> no conserva lo guardado (spec 2026-12-12).</summary>
+public sealed record UpdateTenantAppearanceCommand(
+    TenantId TenantId,
+    string? BrandColor,
+    string? ActionColor,
+    string ExpectedETag,
+    string CorrelationId) : ICommand<TenantSettingsDto>;
+
 public sealed class UpdateTenantIdentityValidator : AbstractValidator<UpdateTenantIdentityCommand>
 {
     public UpdateTenantIdentityValidator()
@@ -85,6 +94,16 @@ public sealed class UpdateTenantCustomerRequirementsValidator
             .When(command => command.CustomerFieldPolicy?.City is not null);
         RuleFor(command => command.CustomerFieldPolicy!.City!.OnBilling).NotNull()
             .When(command => command.CustomerFieldPolicy?.City is not null);
+    }
+}
+
+public sealed class UpdateTenantAppearanceValidator : AbstractValidator<UpdateTenantAppearanceCommand>
+{
+    public UpdateTenantAppearanceValidator()
+    {
+        // Only the etag: the shape of each color is a domain rule with its own tenancy.appearance.* code
+        // (CompanyColors). A length rule here would answer validation.failed instead.
+        RuleFor(command => command.ExpectedETag).NotEmpty();
     }
 }
 
@@ -195,8 +214,36 @@ public sealed class UpdateTenantCustomerRequirementsHandler(
     }
 }
 
+public sealed class UpdateTenantAppearanceHandler(
+    ITenantRepository tenantRepository,
+    ITenancyUnitOfWork unitOfWork,
+    IExecutionContext executionContext,
+    IAuditRecorder auditRecorder,
+    IOutboxWriter outboxWriter,
+    IClock clock,
+    IValidator<UpdateTenantAppearanceCommand> validator,
+    ITenantLogoStorage logoStorage)
+    : ICommandHandler<UpdateTenantAppearanceCommand, TenantSettingsDto>
+{
+    public async Task<TenantSettingsDto> HandleAsync(
+        UpdateTenantAppearanceCommand command,
+        CancellationToken cancellationToken)
+    {
+        await validator.ValidateAndThrowAsync(command, cancellationToken);
+        var writer = new TenantSettingsSectionWriter(
+            tenantRepository, unitOfWork, executionContext, auditRecorder, outboxWriter, clock, logoStorage);
+        return await writer.WriteAsync(
+            command.TenantId,
+            TenantSettingsSection.Appearance,
+            command.ExpectedETag,
+            tenant => tenant.UpdateAppearance(command.BrandColor, command.ActionColor, clock.UtcNow),
+            command.CorrelationId,
+            cancellationToken);
+    }
+}
+
 /// <summary>
-/// Lo común a las tres escrituras por sección: tenant y permiso revalidados en el handler (403, nunca 404), el
+/// Lo común a las escrituras por sección: tenant y permiso revalidados en el handler (403, nunca 404), el
 /// etag de la sección, y la auditoría y el outbox en la misma unidad de trabajo — los mismos que
 /// <see cref="UpdateTenantSettingsHandler"/>: <c>tenancy.settings.updated</c> con <c>changedFields</c>.
 /// </summary>

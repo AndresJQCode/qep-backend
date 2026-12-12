@@ -122,6 +122,15 @@ public sealed class Tenant
     public string? LogoPublicKey { get; private set; }
 
     /// <summary>
+    /// El Color de marca (sidebar del backoffice), <c>#RRGGBB</c>. Los dos colores van juntos: con <c>null</c> la
+    /// Empresa no configuró los suyos (<see cref="CompanyColors"/>, spec 2026-12-12).
+    /// </summary>
+    public string? BrandColor { get; private set; }
+
+    /// <summary>El Color de acción (botones principales, enlaces y elementos activos), <c>#RRGGBB</c> o <c>null</c>.</summary>
+    public string? ActionColor { get; private set; }
+
+    /// <summary>
     /// La membresía que manda en este tenant: la última autoridad (ADR 0017), la que no se puede
     /// suspender, quitar ni dejar sin el rol admin.
     /// </summary>
@@ -362,6 +371,39 @@ public sealed class Tenant
             personTypeRequirement ?? PersonTypeRequirement,
             occurredAt,
             customerFieldPolicy);
+
+    /// <summary>
+    /// La card «Apariencia» (spec 2026-12-12): los Colores de la empresa. A diferencia de las demás cards,
+    /// <c>null</c> no conserva lo guardado: los dos <c>null</c> dejan a la Empresa sin colores. `false` sin cambios.
+    /// </summary>
+    public bool UpdateAppearance(string? brandColor, string? actionColor, DateTimeOffset occurredAt)
+    {
+        EnsureActive();
+
+        var colors = CompanyColors.From(brandColor, actionColor);
+        List<string> changedFields = [];
+
+        TrackChange(nameof(BrandColor), BrandColor ?? string.Empty, colors?.BrandColor ?? string.Empty, changedFields);
+        TrackChange(nameof(ActionColor), ActionColor ?? string.Empty, colors?.ActionColor ?? string.Empty, changedFields);
+
+        if (changedFields.Count == 0)
+        {
+            return false;
+        }
+
+        BrandColor = colors?.BrandColor;
+        ActionColor = colors?.ActionColor;
+        Version++;
+        UpdatedAt = occurredAt;
+        _domainEvents.Add(new TenantSettingsUpdatedDomainEvent(
+            Guid.CreateVersion7(),
+            occurredAt,
+            Id,
+            Version,
+            changedFields));
+
+        return true;
+    }
 
     /// <summary>
     /// Asigna el logo. `false` sin cambios (mismo `fileId` ya vigente) — el caller no sube
