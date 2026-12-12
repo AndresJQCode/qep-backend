@@ -72,6 +72,7 @@ public sealed class OutboxDeliveryWorkerTests
         var worker = new NotificationsDeliveryWorker(
             factory.Services.GetRequiredService<BuildingBlocks.Application.IQueueDoorbell>(),
             [NewWorker(factory)], [], factory.Services.GetRequiredService<ILogger<NotificationsDeliveryWorker>>());
+        var beforeStart = DateTimeOffset.UtcNow;
         await worker.StartAsync(TestContext.Current.CancellationToken);
         try
         {
@@ -86,8 +87,9 @@ public sealed class OutboxDeliveryWorkerTests
             var inbox = await FindInboxAsync(database.GetConnectionString(), Consumer, timedOut);
             Assert.Null(inbox?.ProcessedAt);
             Assert.Equal(1, inbox?.Attempts);
-            var remaining = inbox!.ClaimedUntil!.Value - DateTimeOffset.UtcNow;
-            Assert.InRange(remaining, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(2).Add(TimeSpan.FromSeconds(5)));
+            // El lease se mide desde el reclamo, no desde ahora: el reloj de la prueba corre mientras espera al segundo mensaje.
+            var claimedAt = inbox!.ClaimedUntil!.Value - OutboxDeliveryWorker.Leases[0];
+            Assert.InRange(claimedAt, beforeStart, DateTimeOffset.UtcNow);
         }
         finally
         {
