@@ -131,6 +131,46 @@ public sealed class BuyerPasswordRecoveryApiTests
     }
 
     [Fact]
+    public async Task ResettingAnUnverifiedAccountDiscardsItsPendingConsentWithoutRecordingIt()
+    {
+        await using var api = await OpenAsync();
+        (await api.PostAsync(
+            "/register",
+            new { email = Email, password = OldPassword, acceptsDataPolicy = true, turnstileToken = "token-ok", profile = (object?)null },
+            visitorIp: "203.0.113.55")).EnsureSuccessStatusCode();
+        await ForgotAsync(api);
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(api, await LatestResetTokenAsync(api))).StatusCode);
+
+        // Quien restablece no prueba ser quien se registró: buyers.consents sigue vacía y lo pendiente se descartó.
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+        Assert.Equal(
+            0,
+            await api.ScalarAsync<long>(
+                "SELECT count(*) FROM buyers.accounts WHERE pending_consent_visitor_ip IS NOT NULL "
+                + "OR pending_consent_store_host IS NOT NULL OR pending_consent_accepted_at IS NOT NULL"));
+    }
+
+    [Fact]
+    public async Task ResettingThePasswordUnlocksTheLogin()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            await api.PostAsync("/session", new { email = Email, password = "mala-contrasena-larga" });
+        }
+
+        Assert.Equal(
+            HttpStatusCode.TooManyRequests, (await api.PostAsync("/session", new { email = Email, password = NewPassword })).StatusCode);
+        await ForgotAsync(api);
+        Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(api, await LatestResetTokenAsync(api))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await api.PostAsync("/session", new { email = Email, password = NewPassword })).StatusCode);
+    }
+
+    [Fact]
     public async Task ResetVerifiesAnUnverifiedAccount()
     {
         await using var api = await OpenAsync();

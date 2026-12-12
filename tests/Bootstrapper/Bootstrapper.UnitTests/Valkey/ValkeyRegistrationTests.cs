@@ -48,6 +48,17 @@ public sealed class ValkeyRegistrationTests
     }
 
     [Theory]
+    [InlineData("true", typeof(ValkeyBuyerLoginThrottle))]
+    [InlineData("false", typeof(MemoryBuyerLoginThrottle))]
+    public void TheBuyerLoginThrottleFollowsTheRateLimitingArea(string on, Type expected)
+    {
+        var services = Register(("Valkey:Areas:RateLimiting", on));
+        using var provider = services.BuildServiceProvider();
+
+        Assert.IsType(expected, provider.GetRequiredService<IBuyerLoginThrottle>());
+    }
+
+    [Theory]
     [InlineData("true", typeof(ValkeyApiKeyTouchGate))]
     [InlineData("false", typeof(NullApiKeyTouchGate))]
     public void TheApiKeyTouchGateFollowsItsArea(string on, Type expected)

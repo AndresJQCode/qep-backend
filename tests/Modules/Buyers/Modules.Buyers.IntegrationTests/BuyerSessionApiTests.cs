@@ -1,5 +1,9 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Buyers.Application;
+using Modules.Buyers.Infrastructure;
 using static Modules.Buyers.IntegrationTests.BuyersApiHarness;
 
 namespace Modules.Buyers.IntegrationTests;
@@ -94,6 +98,96 @@ public sealed class BuyerSessionApiTests
             var body = await JsonAsync(response);
             Assert.Equal((string?)expected["code"], (string?)body["code"]);
             Assert.Equal((string?)expected["title"], (string?)body["title"]);
+        }
+    }
+
+    private static async Task AssertLockedAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.TooManyRequests, response.StatusCode);
+        Assert.Equal("store.buyer.login_locked", (string?)(await JsonAsync(response))["code"]);
+        Assert.True(response.Headers.RetryAfter?.Delta > TimeSpan.Zero);
+    }
+
+    // Cada petición del harness lleva otra IP: el bloqueo es por cuenta y no lo esquiva repartir los intentos.
+    [Fact]
+    public async Task FiveFailedLoginsFromDifferentIpsLockTheAccount()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api, password: "mala-contrasena-larga")).StatusCode);
+        }
+
+        await AssertLockedAsync(await LoginAsync(api));
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.sessions"));
+    }
+
+    private sealed class CountingHasher(IBuyerPasswordHasher inner) : IBuyerPasswordHasher
+    {
+        private int _verifies;
+
+        public int Verifies => Volatile.Read(ref _verifies);
+
+        public string Hash(string password) => inner.Hash(password);
+
+        public BuyerPasswordCheck Verify(string? hash, string password)
+        {
+            Interlocked.Increment(ref _verifies);
+            return inner.Verify(hash, password);
+        }
+    }
+
+    // El intento se reserva antes de verificar, de forma atómica: leer el bloqueo y contar el fallo después dejaba pasar a las
+    // peticiones concurrentes por encima del tope.
+    [Fact]
+    public async Task ConcurrentBadPasswordsNeverVerifyMoreThanTheLimit()
+    {
+        var hasher = new CountingHasher(new AspNetCoreBuyerPasswordHasher());
+        await using var api = await OpenAsync(services =>
+        {
+            services.RemoveAll<IBuyerPasswordHasher>();
+            services.AddSingleton<IBuyerPasswordHasher>(hasher);
+        });
+        await api.RegisterVerifiedAsync();
+        var before = hasher.Verifies;
+
+        var responses = await Task.WhenAll(
+            Enumerable.Range(0, 20).Select(_ => LoginAsync(api, password: "mala-contrasena-larga")));
+
+        Assert.Equal(BuyerLoginLockout.MaxFailures, hasher.Verifies - before);
+        Assert.Equal(BuyerLoginLockout.MaxFailures, responses.Count(response => response.StatusCode == HttpStatusCode.Unauthorized));
+        Assert.Equal(20 - BuyerLoginLockout.MaxFailures, responses.Count(response => response.StatusCode == HttpStatusCode.TooManyRequests));
+    }
+
+    [Fact]
+    public async Task AnUnknownEmailLocksTheSameWay()
+    {
+        await using var api = await OpenAsync();
+
+        for (var attempt = 0; attempt < 5; attempt++)
+        {
+            Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api, email: "nadie@correo.com")).StatusCode);
+        }
+
+        await AssertLockedAsync(await LoginAsync(api, email: " Nadie@Correo.com "));
+    }
+
+    [Fact]
+    public async Task ACorrectPasswordClearsTheFailures()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+
+        for (var round = 0; round < 2; round++)
+        {
+            for (var attempt = 0; attempt < 4; attempt++)
+            {
+                Assert.Equal(HttpStatusCode.Unauthorized, (await LoginAsync(api, password: "mala-contrasena-larga")).StatusCode);
+            }
+
+            Assert.Equal(HttpStatusCode.OK, (await LoginAsync(api)).StatusCode);
         }
     }
 
