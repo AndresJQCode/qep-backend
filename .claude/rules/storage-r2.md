@@ -56,6 +56,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `AbsoluteUri`, **no** `.Query` (conserva el escapado siempre, así que no puede ver el defecto) ni
   `Uri.UnescapeDataString(...)` (borra la diferencia entre un espacio literal y un `%20`).
 - **Una URL prefirmada dentro de un `href` de un correo HTML se escapa con `WebUtility.HtmlEncode`**
-  (`CustomerExportEmailTemplate`); en el cuerpo de texto plano va **cruda**, porque escaparla la rompe. Sus parámetros
+  (`ExportReadyEmail`); en el cuerpo de texto plano va **cruda**, porque escaparla la rompe. Sus parámetros
   `X-Amz-*` se separan con `&`, y si llega cortada en el primer `&` o con `&amp;` literal R2 responde
   `400 InvalidArgument / Authorization`: es query string rota, **no** un problema de credenciales ni de permisos.

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-12 — Mergeado a `develop`, sin push: **las exportaciones a Excel de clientes, productos, proveedores y saldos de WMS dejan de entregar una URL prefirmada de 24 h: se registran como archivos de Storage con permiso (`fileId`), y el correo y la campana enlazan a `/exports/{fileId}` del SPA; almacenamiento, plantilla y worker de correo quedan compartidos.**
+  Rama `fix/export-storage-permissions`, tarjeta Trello `T8vJLaml`. Falta la ruta `/exports/:fileId` del frontend (desplegar juntos) y el mismo hueco en `ExportFileStorage` de cotizaciones y pedidos.
 - 2026-12-12 — Mergeado a `develop`, sin push: **el consumidor final se resuelve por país de la empresa facturadora (`FinalConsumers.For`): CO conserva el NIT genérico, ES sale sin documento con «Factura simplificada» y tope de 400 EUR (422 `quotation|order.billing.final_consumer_over_limit` y `pos.sale.final_consumer_over_limit`), y el campo `finalConsumer` viaja en cotización, pedido y vistas previas.**
   Rama `feature/final-consumer-by-country`, tarjeta Trello `OwHfWYpY`. Migración aditiva `AddCashSessionCompanyCountry` (Pos); pendientes la tarjeta `[frontend]` `y1clFWqs` y el seguimiento `AzqIwsbN`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **un solo cliente de qcode-pdf en BuildingBlocks; toda falla de qcode-pdf responde 502 (cotización, soporte y etiquetas de WMS pasan de 422 a 502; sin reintentos ni cuerpo de Typst en la respuesta).**

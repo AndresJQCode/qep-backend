@@ -35,5 +35,12 @@ public static class AccountLinks
     /// <summary>The profile of an HR employee in the SPA, for the links of the birthday digest email.</summary>
     public static string HrEmployee(string appBaseUrl, Guid employeeId) => $"{Trim(appBaseUrl)}/hr/employees/{employeeId:D}";
 
+    /// <summary>
+    /// La pantalla de la SPA que pide <c>download-url</c> con la sesión de quien abre el enlace, para el correo y la campana de una
+    /// exportación a Excel lista. El enlace no descarga nada por sí mismo: exige sesión y el permiso de Storage del módulo dueño.
+    /// </summary>
+    public static string ExportDownload(string appBaseUrl, Guid tenantId, Guid fileId) =>
+        $"{Trim(appBaseUrl)}/exports/{fileId:D}?tenantId={tenantId:D}";
+
     private static string Trim(string appBaseUrl) => appBaseUrl.TrimEnd('/');
 }

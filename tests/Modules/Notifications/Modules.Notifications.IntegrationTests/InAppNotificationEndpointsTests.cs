@@ -11,7 +11,7 @@ public sealed class InAppNotificationEndpointsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] ExportReadyKeys = ["downloadUrl", "expiresAt", "exportKind", "fileName", "rowCount"];
+    private static readonly string[] ExportReadyKeys = ["downloadUrl", "expiresAt", "exportKind", "fileId", "fileName", "rowCount"];
 
     [Fact]
     public async Task ListReturnsOnlyTheCallersEntriesNewestFirst()

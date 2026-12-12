@@ -8,16 +8,16 @@ namespace Modules.Catalog.Application;
 /// commitea en la misma transaccion que la auditoria —o se registran los dos o ninguno— y un fallo
 /// del proveedor de correo no puede tumbar el request que ya subio el archivo.
 ///
-/// El enlace ya prefirmado viaja en el evento. Asi Notifications no necesita conocer
-/// <c>Modules.Storage</c> y el worker que lo consume queda con las mismas dependencias que el de
-/// clientes.
+/// El evento lleva el <c>fileId</c> y no una URL prefirmada: Notifications arma el enlace a la
+/// pantalla de la SPA que pide <c>download-url</c> con la sesion de quien lo abre, asi no conoce
+/// <c>Modules.Storage</c> y nadie puede reenviar un enlace que descargue sin sesion.
 /// </summary>
 public interface IProductExportEventPublisher
 {
     void Publish(
         Guid tenantId,
         Guid subjectId,
-        string downloadUrl,
+        Guid fileId,
         string fileName,
         int productCount,
         DateTimeOffset expiresAt,

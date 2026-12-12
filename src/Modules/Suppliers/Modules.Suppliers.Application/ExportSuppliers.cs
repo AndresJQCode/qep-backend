@@ -16,10 +16,11 @@ public sealed record ExportSuppliersCommand(
     string? Category) : ICommand<ExportSuppliersResult>;
 
 /// <summary>
-/// Lo que el request devuelve. **No lleva el enlace**: el archivo llega por correo, y devolverlo
-/// también aquí duplicaría el canal de entrega.
+/// Lo que el request devuelve. **No lleva ningún enlace**: el archivo se descarga por <c>download-url</c>
+/// de Storage con el <c>FileId</c>, con la sesión de quien lo pide.
 /// </summary>
 public sealed record ExportSuppliersResult(
+    Guid FileId,
     string FileName,
     int SupplierCount,
     DateTimeOffset ExpiresAt);
@@ -71,13 +72,15 @@ public sealed class ExportSuppliersHandler(
 
         // Antes de commitear: si la subida falla, la excepción sube y no queda ni el evento ni la
         // auditoría. No hay exportación a medias ni correo con un enlace que no resuelve.
+        // El fileId se decide antes de subir: es el nombre del objeto, el id del FileResource y lo que viaja en el evento.
+        var fileId = Guid.CreateVersion7();
         var upload = await exportStorage.UploadAsync(
-            command.TenantId, file.FileName, file.Content, cancellationToken);
+            command.TenantId, fileId, file.FileName, file.Content, cancellationToken);
 
         exportEventPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,
-            upload.DownloadUrl,
+            fileId,
             file.FileName,
             items.Count,
             upload.ExpiresAt,
@@ -93,7 +96,7 @@ public sealed class ExportSuppliersHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new ExportSuppliersResult(file.FileName, items.Count, upload.ExpiresAt);
+        return new ExportSuppliersResult(fileId, file.FileName, items.Count, upload.ExpiresAt);
     }
 
     private async Task<IReadOnlyList<Supplier>> ReadAllAsync(
