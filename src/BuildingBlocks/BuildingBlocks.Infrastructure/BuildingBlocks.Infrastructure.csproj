@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <ItemGroup>
+    <!-- IHttpClientFactory (QCodePdfClient) sale del shared framework, como en Modules.Store.Infrastructure. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- CustomerReferenceWrites: el protocolo del candado de referencias a un cliente sobre DatabaseFacade/ChangeTracker. -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <!-- RichTextHtmlSanitizer y RichTextHtmlReader: el texto enriquecido que comparten los documentos legales de Soporte y el
