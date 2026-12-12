@@ -244,10 +244,10 @@ public sealed class ServiceContractsChargeApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(tooLong));
-        Assert.True(Has(await ErrorsOfAsync(tooLong), "Note"));
+        Assert.True(Has(await ErrorsOfAsync(tooLong), "note"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, noDate.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(noDate));
-        Assert.True(Has(await ErrorsOfAsync(noDate), "PaidOn"));
+        Assert.True(Has(await ErrorsOfAsync(noDate), "paidOn"));
         // 1000 exactos pasan.
         var limit = await PayAsync(manager, id, TenantToday, new string('x', 1000));
         Assert.Equal(HttpStatusCode.OK, limit.StatusCode);
@@ -304,7 +304,7 @@ public sealed class ServiceContractsChargeApiTests
         var tooLong = await CorrectAsync(manager, target.Id, TenantToday, new string('x', 1001));
         Assert.Equal("billing.payment.date_in_future", await CodeOfAsync(future));
         Assert.Equal("validation.failed", await CodeOfAsync(tooLong));
-        Assert.True(Has(await ErrorsOfAsync(tooLong), "Note"));
+        Assert.True(Has(await ErrorsOfAsync(tooLong), "note"));
     }
 
     [Fact]

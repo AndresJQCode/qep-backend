@@ -250,11 +250,11 @@ public sealed class ServiceContractApiTests
         Assert.Equal("validation.failed", await CodeOfAsync(badChannel));
         // Spec §4: los campos del perfil llevan el prefijo del cuerpo.
         var channelErrors = await ErrorsOfAsync(badChannel);
-        Assert.True(Has(channelErrors, "Profile.Channel"));
-        Assert.False(Has(channelErrors, "Channel"));
+        Assert.True(Has(channelErrors, "profile.channel"));
+        Assert.False(Has(channelErrors, "channel"));
         var noAssignee = await manager.PostAsJsonAsync(ServicesUrl(), ServiceBody(customerId, new { channel = "Email" }), Ct);
         Assert.Equal("validation.failed", await CodeOfAsync(noAssignee));
-        Assert.True(Has(await ErrorsOfAsync(noAssignee), "Profile.AssigneeMemberId"));
+        Assert.True(Has(await ErrorsOfAsync(noAssignee), "profile.assigneeMemberId"));
         // Nada de lo anterior dejó un servicio a medias.
         var list = await manager.GetFromJsonAsync<ServicePageDto>($"{ServicesUrl()}?status=all", Ct);
         Assert.Equal(0, list!.Total);
@@ -375,10 +375,10 @@ public sealed class ServiceContractApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         var errors = await ErrorsOfAsync(response);
-        Assert.True(Has(errors, "Name"));
-        Assert.True(Has(errors, "Price"));
-        Assert.True(Has(errors, "Cycle"));
-        Assert.True(Has(errors, "FirstDueDate"));
+        Assert.True(Has(errors, "name"));
+        Assert.True(Has(errors, "price"));
+        Assert.True(Has(errors, "cycle"));
+        Assert.True(Has(errors, "firstDueDate"));
     }
 
     [Fact]
@@ -394,7 +394,7 @@ public sealed class ServiceContractApiTests
             ServicesUrl(), ServiceBody(customerId, ProfileBody("Email", admin), firstDueDate: new DateOnly(2999, 1, 1)), Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.True(Has((await ErrorsOfAsync(response)), "FirstDueDate"));
+        Assert.True(Has((await ErrorsOfAsync(response)), "firstDueDate"));
     }
 
     [Fact]
@@ -694,7 +694,7 @@ public sealed class ServiceContractApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.True(Has(await ErrorsOfAsync(response), "PriceChangeReason"));
+        Assert.True(Has(await ErrorsOfAsync(response), "priceChangeReason"));
     }
 
     // Quien edita sin membresía activa en el tenant (el stub sólo trae permisos) deja el cambio sin autor, no un 403.
@@ -735,8 +735,8 @@ public sealed class ServiceContractApiTests
         Assert.Equal("billing.currency.unknown", await CodeOfAsync(currency));
         Assert.Equal("validation.failed", await CodeOfAsync(invalid));
         var errors = await ErrorsOfAsync(invalid);
-        Assert.True(Has(errors, "Name"));
-        Assert.True(Has(errors, "Price"));
+        Assert.True(Has(errors, "name"));
+        Assert.True(Has(errors, "price"));
     }
 
     [Fact]
@@ -1352,7 +1352,7 @@ public sealed class ServiceContractApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.True(Has(await ErrorsOfAsync(response), "PriceReview.NextReviewDate"));
+        Assert.True(Has(await ErrorsOfAsync(response), "priceReview.nextReviewDate"));
         var list = await manager.GetFromJsonAsync<ServicePageDto>($"{ServicesUrl()}?status=all", Ct);
         Assert.Equal(0, list!.Total);
     }
@@ -1374,8 +1374,8 @@ public sealed class ServiceContractApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         var errors = await ErrorsOfAsync(response);
-        Assert.True(Has(errors, "PriceReview.AdjustmentMode"));
-        Assert.True(Has(errors, "PriceReview.IpcExtraPoints"));
+        Assert.True(Has(errors, "priceReview.adjustmentMode"));
+        Assert.True(Has(errors, "priceReview.ipcExtraPoints"));
     }
 
     [Fact]

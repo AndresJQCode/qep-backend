@@ -28,7 +28,7 @@ public sealed class ServiceContractsPriceReviewApiTests
 
     private static readonly string[] ScheduledFields = ["newPrice", "effectiveFrom", "reason"];
 
-    private static readonly string[] ReviewFields = ["AdjustmentMode", "IpcExtraPoints", "NextReviewDate"];
+    private static readonly string[] ReviewFields = ["adjustmentMode", "ipcExtraPoints", "nextReviewDate"];
 
     private static readonly string[] ConfirmedFields = ["newPrice", "effectiveFrom", "reason", "ipcYear", "ipcRate", "extraPoints"];
 
@@ -312,7 +312,7 @@ public sealed class ServiceContractsPriceReviewApiTests
         Assert.Equal((stored, 2m), (same.Service.PriceReview.NextReviewDate, same.Service.PriceReview.IpcExtraPoints));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, moved.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(moved));
-        Assert.True((await ErrorsOfAsync(moved)).TryGetProperty("NextReviewDate", out _));
+        Assert.True((await ErrorsOfAsync(moved)).TryGetProperty("nextReviewDate", out _));
         Assert.Equal(same.Service.Version, await world.VersionAsync(service));
     }
 
@@ -605,7 +605,7 @@ public sealed class ServiceContractsPriceReviewApiTests
             service, version, new { adjustmentMode = "Ipc", ipcExtraPoints = 0m, nextReviewDate = Iso(anchor) });
 
         Assert.Equal("validation.failed", await CodeOfAsync(points));
-        Assert.True((await ErrorsOfAsync(points)).TryGetProperty("IpcExtraPoints", out _));
+        Assert.True((await ErrorsOfAsync(points)).TryGetProperty("ipcExtraPoints", out _));
         var errors = await ErrorsOfAsync(empty);
         Assert.All(ReviewFields, field => Assert.True(errors.TryGetProperty(field, out _), field));
         Assert.Equal("billing.service.review_date_invalid", await CodeOfAsync(generated));
@@ -714,8 +714,8 @@ public sealed class ServiceContractsPriceReviewApiTests
         Assert.Equal(HttpStatusCode.Forbidden, save.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, confirm.StatusCode);
         var errors = await ErrorsOfAsync(badState);
-        Assert.True(errors.TryGetProperty("State", out _));
-        Assert.True(errors.TryGetProperty("PageSize", out _));
+        Assert.True(errors.TryGetProperty("state", out _));
+        Assert.True(errors.TryGetProperty("pageSize", out _));
     }
 
     // Un esquema que JsonSchemaExporter no puede armar tumba el documento entero, y expectedRate es un JsonElement.
@@ -1044,10 +1044,10 @@ public sealed class ServiceContractsPriceReviewApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, absent.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(absent));
-        Assert.True((await ErrorsOfAsync(absent)).TryGetProperty("ExpectedRate", out _));
+        Assert.True((await ErrorsOfAsync(absent)).TryGetProperty("expectedRate", out _));
         var errors = await ErrorsOfAsync(outOfRange);
-        Assert.True(errors.TryGetProperty("Year", out _));
-        Assert.True(errors.TryGetProperty("Rate", out _));
+        Assert.True(errors.TryGetProperty("year", out _));
+        Assert.True(errors.TryGetProperty("rate", out _));
         Assert.Empty(await world.RatesAsync());
     }
 
