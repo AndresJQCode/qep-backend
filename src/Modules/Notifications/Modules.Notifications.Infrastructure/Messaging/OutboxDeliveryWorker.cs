@@ -30,6 +30,8 @@ namespace Modules.Notifications.Infrastructure.Messaging;
 /// Spec 2026-12-11: un fallo transitorio del envío (timeout, red, 408, 429, 5xx) no cierra el mensaje: deja el reclamo
 /// vivo y se reintenta al vencer su lease, que crece con el intento (<see cref="Leases"/>: 2, 5 y 15 min) y es la espera.
 /// Tras <see cref="MaxAttempts"/> reclamos queda Failed. Un fallo permanente (4xx, un render que lanza) falla de una vez.
+/// Reintentar tras un timeout, un 502 o un 504 puede duplicar el correo: el proveedor pudo haberlo aceptado antes de
+/// fallar y Infobip no recibe una clave de idempotencia. Se prefiere un correo duplicado a uno perdido.
 ///
 /// Spec 2026-12-09 §2.6 (Q8): un mensaje cuyo payload trae el <c>tenantId</c> de una empresa con la eliminación pedida se da
 /// por procesado sin correo ni notificación, antes de <see cref="DeliverAsync"/>. Se pregunta sin caché.
@@ -92,7 +94,8 @@ internal abstract partial class OutboxDeliveryWorker(
 
     // Lo llama el bucle de NotificationsDeliveryWorker, y las pruebas directo (OutboxDeliveryWorkerTests, vía
     // InternalsVisibleTo). Mismo precedente que ExportJobWorker.DrainAsync. Virtual sólo para que las pruebas del
-    // bucle cuenten drenados sin base. Devuelve true si el lote vino lleno: puede haber más (spec 2026-11-13, D-7).
+    // bucle cuenten drenados sin base. Un fallo transitorio del envio (TransientEmailSendException) deja el reclamo vivo y
+    // se reintenta al vencer su lease (spec 2026-12-11). Devuelve true si el lote vino lleno: puede haber más (spec 2026-11-13, D-7).
     internal virtual async Task<bool> DrainAsync(CancellationToken stoppingToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
