@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **borrar una compañía que otros módulos nombran sin FK (quotations, store, wholesale, shopify, siigo, payroll, ai) o un empleado con registros de nómina responde 422 `companies.company.in_use` / `hr.employee.not_deletable`; terminar, convertir o desactivar un contrato dentro de un período aprobado o cerrado responde 422 `hr.contract.used_by_payroll`.**
+  Rama `fix/orphan-references-on-delete`, tarjeta Trello `UGbMXQWz`. Sin migración; la carrera entre la consulta previa y el commit queda abierta en las tablas sin FK.
 - 2026-12-11 — Mergeado a `develop`, sin push: **los workers de Quotations (exportaciones, vencimiento y eventos WMS) saltan al tenant en borrado, y `OrderRepository.WithAggregate` carga el pedido con `AsSplitQuery` (5 comandos en vez del producto cartesiano).**
   Rama `fix/quotations-worker-robustness`, tarjeta Trello `mMMCm4MN`; el resto de la tarjeta original vive en `gXTzsqKn`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **Messaging: la FK del horario de atención se traduce (borrar un horario asignado responde 422 `messaging.business_hours.in_use`, asignar a uno borrado en paralelo 412), un fallo de `pg_notify` tras el commit ya no devuelve 500 con el cambio guardado, el listener reinicia el backoff al lograr `LISTEN`, y el limitador de webhooks se parte por ruta (techo por pod de 64 a hasta 3×64).**

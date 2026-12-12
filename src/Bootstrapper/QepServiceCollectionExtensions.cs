@@ -2971,8 +2971,9 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<Modules.Hr.Application.ILegalParameterUsage, LegalParameterUsage>();
         // Editar y eliminar registros de cargo y lugar mira las nóminas congeladas del empleado por este puerto (spec 2026-11-26).
         services.AddScoped<Modules.Hr.Application.IFrozenPayrollPeriods, FrozenPayrollPeriods>();
-        // Borrar un empleado mira si tiene ausencias de nómina por este puerto (A-5, spec 2026-12-03 de ausencias, «R3»).
-        services.AddScoped<Modules.Hr.Application.IEmployeeAbsences, EmployeeAbsences>();
+        // Borrar un empleado mira si Payroll guarda algo de él por este puerto (ausencias, vacaciones, conceptos recurrentes,
+        // novedades, notas y resultados; A-5, spec 2026-12-03 de ausencias, y spec 2026-12-11).
+        services.AddScoped<Modules.Hr.Application.IEmployeePayrollRecords, EmployeePayrollRecords>();
         // Empresas, empleados y contratos de Hr, y el nombre de quien actúa, también por puertos propios de Payroll.
         services.AddScoped<Modules.Payroll.Application.IPayrollHrDirectory, PayrollHrDirectory>();
         services.AddScoped<Modules.Payroll.Application.IPayrollHolidayCalendar, PayrollHolidayCalendar>();
@@ -3236,6 +3237,8 @@ public static class QepServiceCollectionExtensions
         services.AddScoped<ISupplierRelationshipLookup, SuppliersWholesaleRelationshipLookup>();
         // Spec 2026-12-08: si el proveedor tiene órdenes de compra, para eliminarlo y para el canDelete de su detalle.
         services.AddScoped<ISupplierPurchaseOrders, SupplierPurchaseOrders>();
+        // Spec 2026-12-11: si alguna fila sin llave foránea de otro módulo nombra la compañía, para no borrarla.
+        services.AddScoped<Modules.Companies.Application.ICompanyUsage, CompanyUsageChecker>();
 
         // Wholesale, spec 2026-11-17: Catalog, Companies, Tenancy, Suppliers y Customers entran por puertos del módulo.
         services.AddScoped<Modules.Wholesale.Application.IWholesaleCatalogReader, WholesaleCatalogReader>();
