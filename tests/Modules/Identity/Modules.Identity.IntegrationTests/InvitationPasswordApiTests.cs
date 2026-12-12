@@ -118,7 +118,7 @@ public sealed class InvitationPasswordApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await ProblemAsync(response);
         Assert.Equal("validation.failed", problem.Code);
-        Assert.True(problem.Errors!.ContainsKey("Password"));
+        Assert.True(problem.Errors!.ContainsKey("password"));
         Assert.Equal("Invited", await MembershipStateAsync(cs, owner.TenantId, invited.UserId));
         Assert.Equal(0, await CountRowsAsync(cs, "identity.password_credentials", invited.UserId));
     }
