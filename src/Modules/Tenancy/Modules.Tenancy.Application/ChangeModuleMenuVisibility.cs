@@ -18,7 +18,7 @@ public sealed class ChangeModuleMenuVisibilityValidator : AbstractValidator<Chan
 {
     public ChangeModuleMenuVisibilityValidator()
     {
-        // En Tenancy las claves de errors salen en PascalCase si no se fuerzan; el contrato dice errors.hidden.
+        // ApiExceptionHandler ya normaliza las claves de errors a camelCase, así que este override es redundante (sale con la tarjeta de los OverridePropertyName); el contrato dice errors.hidden.
         RuleFor(command => command.Hidden).NotNull().OverridePropertyName("hidden");
     }
 }

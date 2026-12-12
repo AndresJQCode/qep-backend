@@ -183,7 +183,7 @@ type CreateOrderRequest = {
   isRetail: boolean;
   globalScaleFloor: number | null;
   parties: QuotationPartiesRequest | null; // null: facturación y envío con los datos del cliente
-  // Obligatoria en POST /orders (422 validation.failed, errors.BillingAccount). En /orders/preview puede ir
+  // Obligatoria en POST /orders (422 validation.failed, errors.billingAccount). En /orders/preview puede ir
   // null: la pantalla pinta el precio antes de elegir la empresa que factura.
   billingAccount: { companyId: string; bankName: string; accountNumber: string; currency: string } | null;
   items: { variantId: string; quantity: number }[]; // al menos uno, sin variantes repetidas
@@ -298,7 +298,7 @@ URL pública deja de abrir y un `PaymentProof` quitado ya no se puede volver a a
 | `order.order.client_not_found` / `client_inactive` / `client_incomplete` / `client_cuc_missing` | 422 | `POST /orders` (y su `/preview`) con un cliente que no existe en el tenant, inactivo, incompleto o sin CUC |
 | `order.order.items_required` | 422 | `POST /orders` sin líneas |
 | `order.item.duplicate_product` | 422 | La variante ya está en el pedido (`POST /orders`, `PUT /orders/{orderId}`, `POST /orders/{orderId}/items`): se cambia la cantidad de su línea |
-| `order.billing.account_required` | 422 | Pedido de una integración (Shopify) sin cuenta de cobro (`POST /orders` sin ella responde `validation.failed` con `errors.BillingAccount`) |
+| `order.billing.account_required` | 422 | Pedido de una integración (Shopify) sin cuenta de cobro (`POST /orders` sin ella responde `validation.failed` con `errors.billingAccount`) |
 | `order.billing.party_incomplete` / `order.shipping.party_incomplete` | 422 | La parte de facturación o de envío del pedido quedó incompleta |
 | `order.billing.identification_required` | 422 | Una parte de facturación con nombre propio sin documento de identidad |
 | `order.billing.tax_profile_required` | 422 | Una parte de facturación propia sin decir si practica retención y si tiene excedente de IVA |
@@ -342,8 +342,8 @@ URL pública deja de abrir y un `PaymentProof` quitado ya no se puede volver a a
 | `quotation.quotation.freight_charge_mode_invalid` / `order.order.freight_charge_mode_invalid` | 422 | `freightChargeMode` no es `Charged`, `OnDelivery` ni `Free`: ni otra capitalización ni números |
 | `quotation.quotation.freight_charge_mode_disabled` / `order.order.freight_charge_mode_disabled` | 422 | Elegir o cambiar a un `freightChargeMode` que el tenant apagó en Configuración › Transportadoras (`freightChargeModes[].isEnabled: false` en `GET /shipping-options`). Elige uno activo, o quita el modo (`null`). Un modo que el documento ya tenía y se apagó después no da este error mientras no lo cambies, y la conversión lo copia igual |
 | `quotation.quotation.carrier_not_available` / `order.order.carrier_not_available` | 422 | La transportadora no existe en el tenant o está inactiva. Recarga `GET /shipping-options` y elige una de la lista. Una transportadora que el documento ya tenía y se apagó después no da este error mientras no la cambies |
-| `quotation.quotation.cash_on_delivery_not_supported` / `order.order.cash_on_delivery_not_supported` | 422 | Contraentrega (`paymentMode: "CashOnDelivery"`) con una transportadora que no recauda (`supportsCashOnDelivery: false`); el error trae `errors.PaymentMode`. Elige otra, o quita la contraentrega |
-| `order.order.cash_on_delivery_pending_only` | 422 | Prender la contraentrega (`paymentMode`) en un pedido que ya tiene comprobantes o cuyo pago no está en `PaymentPending`; el error trae `errors.PaymentMode`. Sólo se cobra contra entrega lo que todavía no se ha pagado |
+| `quotation.quotation.cash_on_delivery_not_supported` / `order.order.cash_on_delivery_not_supported` | 422 | Contraentrega (`paymentMode: "CashOnDelivery"`) con una transportadora que no recauda (`supportsCashOnDelivery: false`); el error trae `errors.paymentMode`. Elige otra, o quita la contraentrega |
+| `order.order.cash_on_delivery_pending_only` | 422 | Prender la contraentrega (`paymentMode`) en un pedido que ya tiene comprobantes o cuyo pago no está en `PaymentPending`; el error trae `errors.paymentMode`. Sólo se cobra contra entrega lo que todavía no se ha pagado |
 | `quotation.quotation.freight_tax_rate_missing` / `order.order.freight_tax_rate_missing` | 422 | Cobrar un envío en COP (`Charged` con valor) cuando el tenant no tiene tasa de IVA del envío, o la que tenía está desactivada. Un administrador la fija en Configuración › Transportadoras |
 | `validation.failed` | 422 | Errores de campo, viene con `errors` |
 

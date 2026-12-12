@@ -1322,8 +1322,8 @@ Todas las rutas cuelgan de `/api/v1/public/stores/{host}/buyer` y heredan lo de 
   Sin él, el límite cae a la IP del socket (`StorefrontClient.VisitorIp`), que detrás del BFF es la misma para todos los visitantes:
   uno solo agotaría el cupo de todos.
 - `{host}` que no es una tienda publicada y activa: `404 store.public.not_found`.
-- Errores como `application/problem+json` con `code` y `traceId`; los `422 validation.failed` llevan `errors` (claves PascalCase de FluentValidation,
-  p. ej. `Password`, `Profile.Billing.Email`).
+- Errores como `application/problem+json` con `code` y `traceId`; los `422 validation.failed` llevan `errors` (claves en camelCase por segmento, como el cuerpo JSON: `ApiExceptionHandler` normaliza las de FluentValidation y las de `IHasFieldErrors`;
+  un segmento sin minúsculas, como un código de moneda, va tal cual; p. ej. `password`, `profile.billing.email`, `variants[0].pricing.prices.COP`).
 - Toda ruta que lee cuerpo lo lee a mano con tope de **64 KB**: pasado el tope `413 store.public.body_too_large`; JSON ilegible o `null`,
   `400 store.public.body_invalid`.
 - `429` sin cuerpo al pasar el límite. «Credenciales» = 10 por minuto, por ruta y por IP del visitante (política `StorefrontCredentials`);
@@ -1833,7 +1833,7 @@ Spec: [2026-12-02](docs/superpowers/specs/2026-12-02-tenancy-crear-workspace-des
 | 403    | (ninguno)                                  | Sin `X-Qep-Client`                                                                             |
 | 403    | `authorization.denied`                     | Sin `X-Tenant-Id`, distinto del de la ruta, tenant ajeno, inexistente o inactivo, o membresía no activa |
 | 403    | `tenancy.workspace_creation.disabled`      | El interruptor está apagado                                                                    |
-| 422    | `validation.failed`                        | `errors.DisplayName` vacío; `TimeZone` de más de 100 o `Language` de más de 10                 |
+| 422    | `validation.failed`                        | `errors.displayName` vacío; `timeZone` de más de 100 o `language` de más de 10                 |
 | 422    | `tenancy.slug.invalid`, `.reserved`, `.taken` | Los de `register-tenant`                                                                    |
 | 422    | `tenancy.settings.display_name.invalid`, `.time_zone.invalid`, `.language.invalid` | Los de `register-tenant`                               |
 | 429    | `tenancy.workspace_creation.limit_reached` | Ya es dueño de 5 tenants creados en las últimas 24 horas (cuentan los de `/register`); trae `Retry-After` |
@@ -1898,12 +1898,12 @@ Repetir secuencialmente la invitación para el mismo email y tenant devuelve la
 Membership existente sin crear duplicados.
 
 `displayName` es obligatorio: se guarda sin espacios a los costados y admite entre 1 y 150
-caracteres. Sin él responde `422 validation.failed` con `errors.DisplayName`.
+caracteres. Sin él responde `422 validation.failed` con `errors.displayName`.
 
 `advisorCode` es opcional: el código entero positivo con el que el sistema externo del tenant
 (ERP, contabilidad) identifica a la persona. Se guarda como `integer`, así que `0012` y `12` son
 el mismo. Un valor que no sea un entero mayor que cero responde `422 validation.failed` con
-`errors.AdvisorCode`; uno que ya tenga otra membresía del tenant —incluida una quitada, que
+`errors.advisorCode`; uno que ya tenga otra membresía del tenant —incluida una quitada, que
 conserva el suyo—, `422 tenancy.membership.advisor_code_taken`. Una quitada deja de bloquear
 cuando su usuario se borra por no tener historia: `OrphanUserCleanupWorker` purga sus membresías
 quitadas o vencidas antes de borrarlo (spec 2026-10-02), y desde ahí el código queda libre, también
@@ -1957,8 +1957,8 @@ Invoke-RestMethod `
 
 `advisorCode` es opcional; `null` borra el código. Sin `If-Match` responde
 `428 precondition.if_match_required`; con una versión vieja, `412`; con un nombre vacío o de más
-de 150 caracteres, `422 validation.failed` con `errors.DisplayName`; con un código que no sea un
-entero mayor que cero, `422 validation.failed` con `errors.AdvisorCode`; con un código que ya
+de 150 caracteres, `422 validation.failed` con `errors.displayName`; con un código que no sea un
+entero mayor que cero, `422 validation.failed` con `errors.advisorCode`; con un código que ya
 tiene otra membresía del tenant —incluida una quitada que todavía no se purgó, que conserva el
 suyo—, `422 tenancy.membership.advisor_code_taken`. El mismo código en otro tenant es válido.
 
@@ -2034,8 +2034,8 @@ nuevo) y el mismo cuerpo, `CreateQuotationRequest`:
   creando un borrador vacío, en `version` 1 y con una sola fila `Created` en el historial. `items` lleva variante y
   cantidad, como el guardado (un producto sin opciones manda el id de su variante por defecto, que es el del
   producto); precio, escala, descuentos y tasa los resuelve el backend.
-- Las reglas y los códigos son los del guardado (`PUT /quotations/{id}`): variante repetida (`errors.Items`), cantidad
-  ≤ 0 o variante vacía (`errors["Items[i].VariantId"]`) dan `422 validation.failed`; detal con piso,
+- Las reglas y los códigos son los del guardado (`PUT /quotations/{id}`): variante repetida (`errors.items`), cantidad
+  ≤ 0 o variante vacía (`errors["items[i].variantId"]`) dan `422 validation.failed`; detal con piso,
   `quotation.retail.floor_not_allowed`; una variante que no existe en el tenant, `quotation.item.product_not_found`; un modo de flete apagado,
   `quotation.quotation.freight_charge_mode_disabled`. La elegibilidad del cliente (`client_not_found`,
   `client_incomplete`, `client_cuc_missing`, `client_inactive`, en ese orden) aplica en las dos rutas. No se exigen
@@ -2239,7 +2239,7 @@ pasos 4 y 5 de `AddOrderOwnData` acotado a `client_id IS NULL` y se restauran lo
 `DbContext` distintos; todo se filtra, pagina y agrega en la base.
 
 - **Filtro `source`**, en el listado y en el resumen: `Quotation`, `Manual`, `Shopify` o `Pos`. Sin él vienen
-  los cuatro. Un valor desconocido (también `pos` en minúscula) es `422 validation.failed` con `errors.Source`.
+  los cuatro. Un valor desconocido (también `pos` en minúscula) es `422 validation.failed` con `errors.source`.
 - **`bySource`** en el resumen: una entrada por origen, siempre las cuatro y en ese orden, con conteo y total por
   moneda, en cero si no hay (con `source` puesto, las otras tres vienen en cero).
 - **`withoutClient`** en el resumen: las ventas POS a consumidor final, que no tienen ficha de cliente. No entran
@@ -2530,13 +2530,13 @@ validation.failed` con `errors["EnabledModes[i]"]` (sin `enabledModes` también,
   transportadora, el envío y su IVA; los resúmenes de Reporting lo explican dentro del total.
 - **Contraentrega.** Es un medio de pago del documento, no un dato del envío (spec 2026-12-05, fases 1 y 2): el cuerpo de
   crear, guardar y previsualizar cotización y pedido trae `paymentMode` (`Prepaid` o `CashOnDelivery`, mayúsculas
-  exactas; otro valor es 422 `validation.failed` con `errors.PaymentMode`), y las respuestas (detalle, fila de la lista
+  exactas; otro valor es 422 `validation.failed` con `errors.paymentMode`), y las respuestas (detalle, fila de la lista
   y vistas previas) lo devuelven siempre, nunca null. Sin `paymentMode`, al crear nace `Prepaid` y al editar se conserva
   el guardado; con recogida en tienda queda `Prepaid`. Un `shipping.cashOnDelivery` que llegue en el cuerpo se ignora.
   Convertir copia el medio de la cotización. Crear o convertir un pedido con contraentrega, o prenderla en uno, exige
   que no tenga comprobantes y que el pago siga en `PaymentPending` (`order.order.cash_on_delivery_pending_only`), y si
   hay transportadora elegida, que recaude (`cash_on_delivery_not_supported`); los dos errores traen
-  `errors.PaymentMode`. Con contraentrega, el PDF imprime «Forma de pago: Contraentrega» en lugar de la forma de pago
+  `errors.paymentMode`. Con contraentrega, el PDF imprime «Forma de pago: Contraentrega» en lugar de la forma de pago
   escrita.
 - Cambiar el envío de un pedido pendiente se audita como `quotation.order.shipping_changed`.
 - Cambiar la facturación de un pedido pendiente se audita como `quotation.order.billing_changed`.
@@ -2688,7 +2688,7 @@ El `PUT` reemplaza la lista entera con `If-Match` obligatorio (428 sin él; 412 
 vieja, incluido el choque de dos primeros guardados). No exige el catálogo entero: lo que no
 aparezca ni una vez se completa.
 Con un encabezado vacío o de más de 64 caracteres, o un valor fijo de más de 128, responde
-`422 validation.failed` con `errors.Columns[i].Header` / `.Value` / `.Kind`. Reglas del dominio,
+`422 validation.failed` con `errors.columns[i].header` / `.value` / `.kind`. Reglas del dominio,
 con prefijo `quotations.orders_export_layout.`: `columns_invalid` (llave vacía o desconocida; una
 repetida es válida desde el 2026-09-25), `header_duplicated` (dos **visibles** con el mismo
 encabezado, sin distinguir mayúsculas), `all_hidden`, `too_many_fixed_columns` (más de 40). Audita
@@ -2977,8 +2977,8 @@ cityName?, address?, billingCompanyEmail? }`). Decisión del owner 2026-11-24: m
   no se pide y lo que llegue se ignora.
 - Los datos del distribuidor son opcionales: ausente o `null` **conserva** lo guardado. No se puede borrar el nombre ni la
   ciudad; la dirección se borra con `""`.
-- Invitado, rigen las reglas de invitar: `422 validation.failed` con `errors` por campo (`Email`, `BusinessName`, `Country`,
-  `IdentificationType`, `IdentificationNumber`, `ContactName`, `CityId`, `CityName`, `Address`),
+- Invitado, rigen las reglas de invitar: `422 validation.failed` con `errors` por campo (`email`, `businessName`, `country`,
+  `identificationType`, `identificationNumber`, `contactName`, `cityId`, `cityName`, `address`),
   `422 wholesale.distributor.city_not_found` y `409 wholesale.distributor.identification_taken` contra los demás
   distribuidores. Al cambiar de país hay que mandar el tipo de documento y la ciudad válidos para el nuevo. Una invitación
   vieja sin ciudad no la exige mientras no se mande la ciudad ni cambie el país.
@@ -4903,8 +4903,8 @@ distinguir mayúsculas y un solo predeterminado por tenant) y `messaging.connect
 | `POST /{id}/default`                     | sí (412 / 428) | 200; sube la versión de este y del predeterminado anterior                                                        | 404 `not_found`, 409 `default_conflict`                               |
 
 Todos los códigos propios llevan el prefijo `messaging.business_hours.`. Escribir pide `messaging.business_hours.manage` (de fábrica sólo
-en `admin`); leer, `messaging.conversation.read`. El 422 `validation.failed` trae el mapa `errors` con las claves `Name`, `Weekly`,
-`Exceptions`, `HolidayCountry` y `ConnectionIds`, y anidadas `Weekly[i].Ranges[j].To`: una franja que cruza la medianoche se rechaza
+en `admin`); leer, `messaging.conversation.read`. El 422 `validation.failed` trae el mapa `errors` con las claves `name`, `weekly`,
+`exceptions`, `holidayCountry` y `connectionIds`, y anidadas `weekly[i].ranges[j].to`: una franja que cruza la medianoche se rechaza
 («divídela en dos días»). Las excepciones pasadas se podan al guardar. Auditoría: `messaging.business_hours.created`, `updated`,
 `deleted`, `duplicated`, `default_set` y `connections_assigned`.
 
@@ -4931,7 +4931,7 @@ persona puede estar en varios equipos.
 El cuerpo de `POST` y `PUT` es `{ name, memberIds }` (nombre de 1 a 60 caracteres, recortado; `memberIds` obligatorio aunque vaya vacío y sin
 repetidos). Los códigos propios llevan el prefijo `messaging.team.` (`not_found`, `name_taken` y `name_invalid`, el último sólo como defensa
 del dominio). Sólo pueden ser miembros las personas que hoy salen en `GET /messaging/assignees` (membresía activa con
-`messaging.conversation.manage`): otra persona es `422 validation.failed` con la clave `MemberIds` en `errors` (`Name` para el nombre). Quien pierde
+`messaging.conversation.manage`): otra persona es `422 validation.failed` con la clave `memberIds` en `errors` (`name` para el nombre). Quien pierde
 el acceso no se muestra en `GET /` y su fila se limpia al siguiente guardado del equipo, sin contarla como cambio. Escribir pide
 `messaging.team.manage` (de fábrica sólo en `admin`); leer, `messaging.conversation.read`. Auditoría (`resource_type = "team"`, en la misma
 transacción): `messaging.team.created`, `updated`, `deleted` y `members_changed` (sólo si cambió la pertenencia viva).
@@ -6776,8 +6776,8 @@ solicitante `privacyNoticeVersion` y `termsVersion` (`anonymousNoticeVersion` en
 `anonymousNoticeVersion` y `termsVersion` (`privacyNoticeVersion` en `null`; `acceptsDataPolicy` se ignora). Los dos mandan
 `acceptsTerms: true`. Si `formVersion` o alguna versión que aplica ya no es la vigente, `422 support.public.form_outdated` o
 `support.public.legal_texts_outdated` y la página recarga. `acceptsDataPolicy` o `acceptsTerms` en falso, una versión que falta o una que
-no aplica salen como **`422 validation.failed`** con el campo en `errors` (`AcceptsDataPolicy`, `AcceptsTerms`, `PrivacyNoticeVersion`,
-`AnonymousNoticeVersion`, `TermsVersion`), no con un código propio: `ApiExceptionHandler` no publica el `ErrorCode` del validador. Todo lo
+no aplica salen como **`422 validation.failed`** con el campo en `errors` (`acceptsDataPolicy`, `acceptsTerms`, `privacyNoticeVersion`,
+`anonymousNoticeVersion`, `termsVersion`), no con un código propio: `ApiExceptionHandler` no publica el `ErrorCode` del validador. Todo lo
 que puede responder 422 va antes de la transacción, así un rechazo no gasta radicado. En la misma transacción que el ticket se guarda
 una fila de `support.legal_acceptances` por documento aceptado, con el HTML **tal como lo sirvió** `GET /form`: con solicitante, el aviso de
 privacidad (IP, pregunta mostrada, URL y caracterización) y los términos con la IP; anónimo, el aviso anónimo y los términos, **los dos sin
@@ -6808,7 +6808,7 @@ del contador serializa las altas del tenant), la clave se vuelve a buscar; si ot
 vuelve) y se responde el ganador. El índice único parcial `IX_tickets_tenant_client_request` es el respaldo. Sin clave, cada `POST` es
 un radicado nuevo; la clave no se audita ni va a la traza, y el reintento cuenta para el limitador. **`clientRequestId` es un UUID v4**
 (decisión del owner D-10, 2026-11-15; lo que da `crypto.randomUUID()`, como las claves de subida): vacío (`00000000-…`) u otra versión (un
-v7, por ejemplo) es `422 validation.failed` con `errors.ClientRequestId`. **El portal nunca tiene dos radicados en vuelo** y pinta sólo la
+v7, por ejemplo) es `422 validation.failed` con `errors.clientRequestId`. **El portal nunca tiene dos radicados en vuelo** y pinta sólo la
 última respuesta: un reintento de un anónimo rota el PIN, así que el PIN de una respuesta anterior ya no sirve.
 
 | El PIN del primer intento                                                                                                                                                        | `pin` del reintento                                                         | `pinEmailed` |
@@ -7008,7 +7008,7 @@ ticket: no sube `version` ni cambia el `ETag`, no escribe `ticket_events`, no sa
 
 El `clientId` es el id de la nota: el reintento del mismo autor en el mismo ticket recibe la nota guardada (aun con el ticket ya cerrado);
 el mismo `clientId` en otro ticket o de otro autor, o la carrera que pierde, es `409 concurrency.conflict`. Errores: `422 validation.failed`
-(`errors.ClientId`, `Text`, `Take`, `Before`, `Name`, `MimeType`, `SizeBytes`), `422 support.note.too_many_files` (más de 5 o repetidos),
+(`errors.clientId`, `text`, `take`, `before`, `name`, `mimeType`, `sizeBytes`), `422 support.note.too_many_files` (más de 5 o repetidos),
 `422 support.note.file_invalid` (no existe, es de otro ticket u otro miembro, no está `Available` o ya está en otra nota),
 `422 support.note.ticket_closed` (crear o abrir una subida en un ticket cerrado), `428 support.public.attachment_not_uploaded` (completar
 antes del `PUT`) y `404 support.attachment.not_found` (la nota no es del ticket o el archivo no es de la nota). Crear una nota audita
