@@ -841,11 +841,19 @@ internal sealed class CountingPdfRenderer : IQuotationPdfRenderer
 
     public QuotationPdfDocument? Last { get; private set; }
 
+    /// <summary>Si está, el render falla con ella (lo que haría un `qcode-pdf` caído: una <c>UpstreamServiceException</c>).</summary>
+    public Exception? Failure { get; set; }
+
     public Task<byte[]> RenderAsync(
         QuotationPdfDocument document, CancellationToken cancellationToken)
     {
         Calls++;
         Last = document;
+        if (Failure is not null)
+        {
+            throw Failure;
+        }
+
         return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
     }
 }

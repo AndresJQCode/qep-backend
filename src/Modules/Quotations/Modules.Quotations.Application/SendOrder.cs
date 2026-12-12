@@ -200,10 +200,11 @@ public sealed class SendOrderHandler(
                 await unitOfWork.SaveChangesAsync(cancellationToken);
             }
         }
-        catch (Exception exception) when (exception is not QuotationsDomainException)
+        catch (Exception exception) when (exception is not (QuotationsDomainException or UpstreamServiceException))
         {
             // Un error de dominio ya se explica solo y sale tal cual (`order.whatsapp.recipient_missing`
-            // no se esconde detrás de un genérico). Lo demás —timeout, R2, la base— sale con código propio
+            // no se esconde detrás de un genérico), y un servicio externo caído (`qcode-pdf`: 502
+            // `quotation.pdf.render_failed`) tampoco se envuelve: perdería su status y su código. Lo demás —timeout, R2, la base— sale con código propio
             // nombrando el paso, y la original viaja como InnerException para el log de fallas de la API.
             throw new QuotationsDomainException(
                 "order.send.failed",
