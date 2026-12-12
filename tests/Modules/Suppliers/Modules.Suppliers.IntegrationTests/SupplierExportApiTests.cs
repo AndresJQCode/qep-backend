@@ -266,7 +266,7 @@ public sealed class SupplierExportApiTests
         return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
-    private sealed record ExportResponse(string FileName, int SupplierCount, DateTimeOffset ExpiresAt);
+    private sealed record ExportResponse(Guid FileId, string FileName, int SupplierCount, DateTimeOffset ExpiresAt);
 
     // Doble a mano, como el resto del repositorio: no hay librería de mocking.
     private sealed class CapturingExportStorage : ISupplierExportStorage
@@ -277,14 +277,14 @@ public sealed class SupplierExportApiTests
 
         public Task<SupplierExportUpload> UploadAsync(
             Guid tenantId,
+            Guid fileId,
             string fileName,
             byte[] content,
             CancellationToken cancellationToken)
         {
             Content = content;
             FileName = fileName;
-            return Task.FromResult(new SupplierExportUpload(
-                $"https://r2.invalid/exports/{fileName}", DateTimeOffset.UtcNow.AddHours(24)));
+            return Task.FromResult(new SupplierExportUpload(DateTimeOffset.UtcNow.AddHours(24)));
         }
     }
 }

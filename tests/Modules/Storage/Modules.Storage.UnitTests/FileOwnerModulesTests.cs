@@ -125,14 +125,27 @@ public sealed class FileOwnerModulesTests
                 TenantModuleKeys.All.Except([TenantModuleKeys.Wms]))).Order());
     }
 
-    // I-2: sólo el export de WMS pide un permiso además de storage.file.read; el resto de tipos no pide nada más.
+    // Spec 2026-12-12: los Excel exportados de clientes, productos y proveedores son de su módulo, como el de saldos de WMS.
     [Fact]
-    public void OnlyTheWmsExportRequiresAnExtraPermission()
+    public void CustomerProductAndSupplierExportsBelongToTheirModules()
+    {
+        Assert.Same(TenantModuleKeys.Customers, FileOwnerModules.ModuleOf(FileOwnerType.CustomerExport));
+        Assert.Same(TenantModuleKeys.Catalog, FileOwnerModules.ModuleOf(FileOwnerType.ProductExport));
+        Assert.Same(TenantModuleKeys.Suppliers, FileOwnerModules.ModuleOf(FileOwnerType.SupplierExport));
+    }
+
+    // I-2: sólo los exports generados por el servidor piden un permiso además de storage.file.read; el resto de tipos no pide nada más.
+    [Fact]
+    public void OnlyTheServerGeneratedExportsRequireAnExtraPermission()
     {
         Assert.Equal("wms.stock.export", FileOwnerModules.RequiredPermissionOf(FileOwnerType.WmsExport));
-        Assert.Equal([FileOwnerType.WmsExport], FileOwnerModules.RequiredPermissionByOwnerType.Keys);
+        Assert.Equal("customers.customer.read", FileOwnerModules.RequiredPermissionOf(FileOwnerType.CustomerExport));
+        Assert.Equal("catalog.product.read", FileOwnerModules.RequiredPermissionOf(FileOwnerType.ProductExport));
+        Assert.Equal("suppliers.supplier.read", FileOwnerModules.RequiredPermissionOf(FileOwnerType.SupplierExport));
+        FileOwnerType[] exports = [FileOwnerType.WmsExport, FileOwnerType.CustomerExport, FileOwnerType.ProductExport, FileOwnerType.SupplierExport];
+        Assert.Equal(exports, FileOwnerModules.RequiredPermissionByOwnerType.Keys.Order());
         Assert.Null(FileOwnerModules.RequiredPermissionOf(FileOwnerType.WmsEvidence));
-        Assert.Equal([FileOwnerType.WmsExport], FileOwnerModules.OwnerTypesLackingPermission(_ => false));
+        Assert.Equal(exports, FileOwnerModules.OwnerTypesLackingPermission(_ => false).Order());
         Assert.Empty(FileOwnerModules.OwnerTypesLackingPermission(_ => true));
     }
 
@@ -141,7 +154,9 @@ public sealed class FileOwnerModulesTests
     [Fact]
     public void EveryOwnerTypeIsUploadableByMembersOrDeliberatelyNot()
     {
-        Assert.Equal([FileOwnerType.WmsExport], ServerGeneratedFiles.OwnerTypes);
+        Assert.Equal(
+            [FileOwnerType.WmsExport, FileOwnerType.CustomerExport, FileOwnerType.ProductExport, FileOwnerType.SupplierExport],
+            ServerGeneratedFiles.OwnerTypes.Order());
         Assert.Equal(
             [FileOwnerType.User, FileOwnerType.Entity, FileOwnerType.System, FileOwnerType.Product, FileOwnerType.PaymentProof,
                 FileOwnerType.Tenant, FileOwnerType.Store, FileOwnerType.WmsEvidence, FileOwnerType.StoreIcon,
@@ -171,7 +186,8 @@ public sealed class FileOwnerModulesTests
         Assert.Equal(
             [FileOwnerType.Product, FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.SupportTicket,
                 FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.WmsEvidence,
-                FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner],
+                FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner, FileOwnerType.CustomerExport,
+                FileOwnerType.ProductExport, FileOwnerType.SupplierExport],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.Empty).Order());
         Assert.Empty(FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(TenantModuleKeys.All)));
     }
@@ -183,7 +199,7 @@ public sealed class FileOwnerModulesTests
     {
         Assert.Equal(
             [FileOwnerType.Product, FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.WmsEvidence,
-                FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner],
+                FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner, FileOwnerType.ProductExport],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(
                 TenantModuleKeys.All.Except([TenantModuleKeys.Catalog]))).Order());
     }
@@ -195,6 +211,9 @@ public sealed class FileOwnerModulesTests
     [InlineData(FileOwnerType.StoreIcon, "store")]
     [InlineData(FileOwnerType.StoreMobileBanner, "store")]
     [InlineData(FileOwnerType.SupportTicket, "support")]
+    [InlineData(FileOwnerType.CustomerExport, "customers")]
+    [InlineData(FileOwnerType.ProductExport, "catalog")]
+    [InlineData(FileOwnerType.SupplierExport, "suppliers")]
     public async Task AFileWhoseModuleIsOffIsForbidden(FileOwnerType ownerType, string module)
     {
         var modules = FixedTenantModules.AllBut(TenantModuleKey.Parse(module));

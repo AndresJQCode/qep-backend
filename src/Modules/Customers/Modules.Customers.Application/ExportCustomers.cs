@@ -7,7 +7,7 @@ namespace Modules.Customers.Application;
 
 /// <summary>
 /// Exporta el padron de clientes del tenant a un Excel, lo deja en el almacenamiento de objetos y
-/// encola el correo con el enlace de descarga.
+/// encola el correo con el enlace a la pantalla de descarga.
 ///
 /// Los filtros son los mismos que <see cref="ListCustomersQuery"/> a proposito: se exporta lo que
 /// se esta viendo en la grilla. Sin ninguno, se exporta el tenant entero.
@@ -22,11 +22,11 @@ public sealed record ExportCustomersCommand(
     string? Contacts = null) : ICommand<ExportCustomersResult>;
 
 /// <summary>
-/// Lo que el request devuelve. **No lleva el enlace**: el contrato de esta operacion es que el
-/// archivo llega por correo, y devolverlo tambien aca duplicaria el canal de entrega — el frontend
-/// tomaria el atajo y el camino del correo quedaria sin ejercitar hasta que fallara en produccion.
+/// Lo que el request devuelve. **No lleva ningun enlace**: el archivo se descarga por
+/// <c>download-url</c> de Storage con el <c>FileId</c>, con la sesion de quien lo pide.
 /// </summary>
 public sealed record ExportCustomersResult(
+    Guid FileId,
     string FileName,
     int CustomerCount,
     DateTimeOffset ExpiresAt);
@@ -96,15 +96,18 @@ public sealed class ExportCustomersHandler(
         var tagNames = await TagNamesAsync(command.TenantId, customers, cancellationToken);
         var file = exportBuilder.Build(items, companyNumbers, tagNames, calendar, dateTimePattern, cancellationToken);
 
+        // El fileId se decide antes de subir: es el nombre del objeto, el id del FileResource y lo que viaja en el evento.
+        var fileId = Guid.CreateVersion7();
+
         // Antes de commitear: si la subida falla, la excepcion sube y no queda ni el evento ni la
         // entrada de auditoria. No hay exportacion a medias ni correo con un enlace que no resuelve.
         var upload = await exportStorage.UploadAsync(
-            command.TenantId, file.FileName, file.Content, cancellationToken);
+            command.TenantId, fileId, file.FileName, file.Content, cancellationToken);
 
         exportEventPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,
-            upload.DownloadUrl,
+            fileId,
             file.FileName,
             items.Count,
             upload.ExpiresAt,
@@ -120,7 +123,7 @@ public sealed class ExportCustomersHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new ExportCustomersResult(file.FileName, items.Count, upload.ExpiresAt);
+        return new ExportCustomersResult(fileId, file.FileName, items.Count, upload.ExpiresAt);
     }
 
     // Por lotes y no de una: SearchAsync pagina con un tope de 200 (CustomerPaging.MaxPageSize) que

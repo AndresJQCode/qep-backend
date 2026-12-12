@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
 
@@ -12,7 +14,8 @@ namespace Modules.Notifications.Infrastructure.InApp;
 /// without an active membership the message is processed with no entry. Products, customers, suppliers and warehouse stock only have
 /// «ready»: their failures are synchronous HTTP errors and leave no event.
 /// </summary>
-internal sealed partial class ExportsInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<ExportsInAppConsumer> logger)
+internal sealed partial class ExportsInAppConsumer(
+    IServiceScopeFactory scopeFactory, IOptions<NotificationsOptions> options, ILogger<ExportsInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
 {
     private const string QuotationsReady = "quotations.export-ready.v1";
@@ -54,7 +57,7 @@ internal sealed partial class ExportsInAppConsumer(IServiceScopeFactory scopeFac
         }
 
         var failed = string.Equals(record.EventName, QuotationsFailed, StringComparison.Ordinal);
-        var (kind, data) = failed ? FailedData(root) : ReadyData(record.EventName, root);
+        var (kind, data) = failed ? FailedData(root) : ReadyData(record.EventName, root, options.Value.AppBaseUrl);
         return
         [
             InAppNotification.Create(
@@ -72,8 +75,10 @@ internal sealed partial class ExportsInAppConsumer(IServiceScopeFactory scopeFac
     private static (InAppNotificationKind Kind, string Data) FailedData(JsonElement root) =>
         (InAppNotificationKind.ExportFailed, JsonSerializer.Serialize(new { exportKind = root.GetProperty("kind").GetString() ?? string.Empty }));
 
-    // The link is stored because it cannot be derived again (D-12); the retention scrubs it once it has expired.
-    private static (InAppNotificationKind Kind, string Data) ReadyData(string eventName, JsonElement root)
+    // The link is stored because it cannot be derived again (D-12); the retention scrubs it once it has expired. Spec 2026-12-12: for the
+    // exports that carry a fileId it is the SPA screen that asks Storage for the download with the session (never a presigned link), and
+    // the fileId is stored too; Quotations and the entries queued before that change keep their presigned link and have no fileId.
+    private static (InAppNotificationKind Kind, string Data) ReadyData(string eventName, JsonElement root, string appBaseUrl)
     {
         var (exportKind, countProperty) = FixedKinds.TryGetValue(eventName, out var fixedKind)
             ? fixedKind
@@ -84,7 +89,8 @@ internal sealed partial class ExportsInAppConsumer(IServiceScopeFactory scopeFac
             fileName = root.GetProperty("fileName").GetString() ?? string.Empty,
             rowCount = root.GetProperty(countProperty).GetInt32(),
             expiresAt = root.GetProperty("expiresAt").GetDateTimeOffset().ToString("O"),
-            downloadUrl = root.GetProperty("downloadUrl").GetString(),
+            downloadUrl = ExportReadyLink.Resolve(root, appBaseUrl) is { Length: > 0 } link ? link : null,
+            fileId = root.TryGetProperty("fileId", out var fileId) && fileId.ValueKind is JsonValueKind.String ? fileId.GetGuid() : (Guid?)null,
         });
         return (InAppNotificationKind.ExportReady, data);
     }

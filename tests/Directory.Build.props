@@ -16,6 +16,8 @@
     <Compile Include="$(MSBuildThisFileDirectory)Shared/NoConfigReload.cs" Link="Shared/NoConfigReload.cs" />
     <!-- Deja el intercambio petición/respuesta de una prueba de API como evidencia de la tarjeta (TestResults/evidencia). -->
     <Compile Include="$(MSBuildThisFileDirectory)Shared/ApiEvidence.cs" Link="Shared/ApiEvidence.cs" />
+    <!-- El bucket en memoria que sustituye a IObjectStorage en las pruebas que suben o descargan archivos. -->
+    <Compile Include="$(MSBuildThisFileDirectory)Shared/InMemoryObjectStorage.cs" Link="Shared/InMemoryObjectStorage.cs" />
   </ItemGroup>
 
   <!-- El borde de qcode-pdf para las pruebas (handler falso + fábrica): los *.IntegrationTests y los proyectos que lo piden con
