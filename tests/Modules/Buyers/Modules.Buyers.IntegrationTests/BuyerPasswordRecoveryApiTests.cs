@@ -168,7 +168,7 @@ public sealed class BuyerPasswordRecoveryApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
         var body = await JsonAsync(rejected);
         Assert.Equal("validation.failed", (string?)body["code"]);
-        Assert.NotNull(body["errors"]!["NewPassword"]);
+        Assert.NotNull(body["errors"]!["newPassword"]);
         Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(api, token)).StatusCode);
     }
 
@@ -180,7 +180,7 @@ public sealed class BuyerPasswordRecoveryApiTests
         var response = await ResetAsync(api, "");
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.NotNull((await JsonAsync(response))["errors"]!["Token"]);
+        Assert.NotNull((await JsonAsync(response))["errors"]!["token"]);
     }
 
     [Fact]
@@ -263,7 +263,7 @@ public sealed class BuyerPasswordRecoveryApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var errors = (await JsonAsync(response))["errors"]!;
-        Assert.NotNull(errors["Email"]);
-        Assert.NotNull(errors["TurnstileToken"]);
+        Assert.NotNull(errors["email"]);
+        Assert.NotNull(errors["turnstileToken"]);
     }
 }
