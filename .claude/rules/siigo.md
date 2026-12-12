@@ -240,7 +240,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   clientes si dos emisiones del mismo pedido corren a la vez. El sellado no tiene reclamo persistido: el segundo sellado, al tomar el
   candado, ve la fila ya `Stamped` y responde 422 `siigo.invoice.state_invalid`; sin el candado llamaría dos veces a la DIAN. La
   anulación sólo lee, pero lo que decide se guarda con el candado. **Costo aceptado:** una conexión del pool ocupada con la transacción
-  abierta mientras dura la llamada (plazo de cada una, 30 s o 120 s la factura) y otra operación del mismo pedido que espera el
+  abierta mientras dura la llamada (plazo de cada una, 30 s; el POST de la factura, de 120 s, corre después de confirmar y sin candado) y otra operación del mismo pedido que espera el
   candado con el plazo de comando de Npgsql (30 s, sin cambiarlo); pedidos distintos no compiten. Lo fijan
   `TwoConcurrentStampsSendToTheDianOnce` y `TwoConcurrentIssuesCreateTheCustomerOnce`. Sacar el HTTP del candado es cambio de
   arquitectura (reclamo persistido del sellado, filas de intención en la emisión) y pide su propio spec.
