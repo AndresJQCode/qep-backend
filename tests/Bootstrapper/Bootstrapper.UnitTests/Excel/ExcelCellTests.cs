@@ -26,6 +26,15 @@ public sealed class ExcelCellTests
     }
 
     [Fact]
+    public void ADigitsOnlyFormatLongerThanTheCapReadsUnpadded()
+    {
+        // Un libro hostil puede declarar un formato de miles de ceros: rellenar a esa longitud amplificaría la memoria.
+        var cell = NumberCell(12345, new string('0', 25));
+
+        Assert.Equal("12345", ExcelCell.ReadText(cell));
+    }
+
+    [Fact]
     public void ADateReadsAsIsoDate()
     {
         var cell = NewCell();

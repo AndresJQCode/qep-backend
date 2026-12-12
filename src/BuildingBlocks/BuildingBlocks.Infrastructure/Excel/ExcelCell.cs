@@ -11,6 +11,8 @@ namespace BuildingBlocks.Infrastructure.Excel;
 /// </summary>
 public static partial class ExcelCell
 {
+    private const int MaxPaddedFormatLength = 20;
+
     [GeneratedRegex("^0+$")]
     private static partial Regex DigitsOnlyFormat();
 
@@ -22,7 +24,8 @@ public static partial class ExcelCell
             XLDataType.DateTime => DateOnly.FromDateTime(cell.GetDateTime()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             // Un formato de sólo ceros («00001234», «0») es el texto que la persona ve: conserva los ceros a la izquierda. El resto se
             // lee como número invariante, porque un formato de moneda o fecha regional no lo entiende el parser.
-            XLDataType.Number when DigitsOnlyFormat().IsMatch(cell.Style.NumberFormat.Format) => PaddedDigits(cell),
+            // El tope: un long tiene a lo sumo 19 dígitos; un libro hostil con un formato de miles de ceros no amplifica la memoria del relleno.
+            XLDataType.Number when cell.Style.NumberFormat.Format.Length <= MaxPaddedFormatLength && DigitsOnlyFormat().IsMatch(cell.Style.NumberFormat.Format) => PaddedDigits(cell),
             XLDataType.Number => cell.GetDouble().ToString("0.##########", CultureInfo.InvariantCulture),
             _ => cell.GetString(),
         };
