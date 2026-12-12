@@ -66,7 +66,10 @@ public sealed record CompanyDto(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<CompanyWithholdingTaxRateDto> WithholdingTaxRates,
     bool ChargesVat,
-    CompanyRegionDto? Region = null);
+    CompanyRegionDto? Region = null,
+    /// <summary>La versión de la empresa (token de concurrencia). BFF: la pantalla la manda de vuelta en <c>If-Match</c> al guardar
+    /// (<c>PUT /companies/{id}</c>) sin pedir otra cosa; sin ella, quien guarda segundo pisa lo del primero.</summary>
+    long Version = 0);
 
 /// <summary>La región (provincia) de una empresa de afuera, ya resuelta.</summary>
 public sealed record CompanyRegionDto(Guid Id, string Name);
@@ -89,7 +92,10 @@ public sealed record CompanyResponse(
     DateTimeOffset UpdatedAt,
     IReadOnlyList<CompanyWithholdingTaxRateDto> WithholdingTaxRates,
     bool ChargesVat,
-    CompanyRegionDto? Region = null);
+    CompanyRegionDto? Region = null,
+    /// <summary>La versión de la empresa (token de concurrencia). BFF: la pantalla la manda de vuelta en <c>If-Match</c> al guardar
+    /// (<c>PUT /companies/{id}</c>) sin pedir otra cosa; sin ella, quien guarda segundo pisa lo del primero.</summary>
+    long Version = 0);
 
 /// <summary>
 /// La fila del listado. Es un subconjunto a proposito: <c>email</c> y <c>address</c> no se pintan
