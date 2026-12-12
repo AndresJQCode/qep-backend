@@ -326,11 +326,12 @@ public sealed class ShopifySyncApiTests
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
         using var factory = new FakeShopifyAdmin().Factory(connectionString);
+        var reconciledAt = new DateTimeOffset(2026, 10, 18, 15, 0, 0, TimeSpan.Zero);
         var tenantId = Guid.CreateVersion7();
         var connectionId = Guid.CreateVersion7();
         await using (var scope = factory.Services.CreateAsyncScope())
         {
-            scope.ServiceProvider.GetRequiredService<IShopifyStoreRepository>().Add(ShopifyStore.Create(connectionId, tenantId, DateTimeOffset.UtcNow));
+            scope.ServiceProvider.GetRequiredService<IShopifyStoreRepository>().Add(ShopifyStore.Create(connectionId, tenantId, reconciledAt.AddDays(-1)));
             await scope.ServiceProvider.GetRequiredService<IShopifyUnitOfWork>().SaveChangesAsync(Ct);
         }
 
@@ -338,7 +339,6 @@ public sealed class ShopifySyncApiTests
         await using var second = factory.Services.CreateAsyncScope();
         var leases = first.ServiceProvider.GetRequiredService<IShopifyReconcileLeases>();
         var other = second.ServiceProvider.GetRequiredService<IShopifyReconcileLeases>();
-        var reconciledAt = new DateTimeOffset(2026, 10, 18, 15, 0, 0, TimeSpan.Zero);
 
         var mine = await leases.TryAcquireAsync(tenantId, connectionId, TimeSpan.FromMinutes(30), Ct);
         Assert.NotNull(mine);

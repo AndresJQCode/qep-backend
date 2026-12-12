@@ -490,7 +490,7 @@ public sealed class ReconcileStoreTests
     // Un pedido que falla (la reacción de §6.3 cae) no frena a los demás, descarta lo que dejó pendiente para que el guardado del
     // siguiente no lo confirme, y la ventana no avanza: la próxima corrida lo vuelve a traer.
     [Fact]
-    public async Task ReconcileFailedOrderContinuesDiscardsAndKeepsTheWindow()
+    public async Task ReconcileFailedOrderContinuesDiscardsAndHoldsTheWindowAtItsUpdatedAt()
     {
         var world = new World().WithStore(LastReconciled).WithImported(1);
         world.Reaction.FailuresLeft = int.MaxValue;
@@ -500,9 +500,66 @@ public sealed class ReconcileStoreTests
 
         Assert.Contains((ConnectionId, 2L), world.Database.Orders.Keys);
         Assert.True(world.UnitOfWork.Discards >= 1);
-        Assert.Empty(world.Leases.Reconciled);
+        // Tarjeta gXTzsqKn, caso 4: la ventana avanza sólo hasta el pedido que falló (updated_at = Now − 2 min, el de Order por defecto).
+        Assert.Equal([Now.AddMinutes(-2)], world.Leases.Reconciled);
         Assert.Equal(1, world.Leases.Released);
         Assert.Equal((2, 1), (result.Fetched, result.Failed));
+    }
+
+    // Tarjeta gXTzsqKn, caso 4: la ventana avanza hasta el updated_at más viejo de los pedidos traídos que fallaron, no se queda
+    // clavada en el mismo punto ni salta los pedidos que fallaron.
+    [Fact]
+    public async Task AFailedOrderMovesTheWindowUpToItsUpdatedAt()
+    {
+        var world = new World().WithStore(LastReconciled).WithImported(1).WithImported(3);
+        world.Reaction.FailuresLeft = int.MaxValue;
+        world.Source.Pages.Enqueue(new ShopifyOrdersPage(
+            [
+                Order(3, updatedAt: Now.AddMinutes(-3), financialStatus: "refunded"),
+                Order(2, updatedAt: Now.AddMinutes(-1)),
+                Order(1, updatedAt: Now.AddMinutes(-8), financialStatus: "refunded"),
+            ],
+            null));
+
+        var result = await world.Reconcile.RunAsync(world.Connection, ShopifyReconcileMode.Scheduled, Ct);
+
+        Assert.Equal([Now.AddMinutes(-8)], world.Leases.Reconciled);
+        Assert.Contains((ConnectionId, 2L), world.Database.Orders.Keys);
+        Assert.Equal((3, 2), (result.Fetched, result.Failed));
+    }
+
+    // Una falla cuyo pedido no tiene updated_at conocido (guardar el last_error de uno ilegible) no deja avanzar, aunque otro pedido
+    // que falló sí lo tenga.
+    [Fact]
+    public async Task AFailureWithoutUpdatedAtKeepsTheWindow()
+    {
+        var world = new World().WithStore(LastReconciled).WithImported(1).WithWaiting(3, Now.AddDays(-1));
+        world.Reaction.FailuresLeft = int.MaxValue;
+        world.UnitOfWork.BeforeSave = _ => world.Database.Orders[(ConnectionId, 3L)].LastError is null
+            ? Task.CompletedTask
+            : throw new InvalidOperationException("The database is down.");
+        world.Source.Pages.Enqueue(new ShopifyOrdersPage([Order(1, financialStatus: "refunded")], null)
+        {
+            Skipped = [new ShopifySkippedOrder(3, "invalid_payload: updatedAt")],
+        });
+
+        var result = await world.Reconcile.RunAsync(world.Connection, ShopifyReconcileMode.Scheduled, Ct);
+
+        Assert.Empty(world.Leases.Reconciled);
+        Assert.Equal(2, result.Failed);
+    }
+
+    // Reintentar un Waiting que falla no tiene que ver con la ventana: se cuenta en Failed, pero la ventana avanza.
+    [Fact]
+    public async Task AFailedWaitingRetryDoesNotHoldTheWindow()
+    {
+        var world = new World().WithStore(LastReconciled).WithWaiting(5, Now.AddDays(-1));
+        world.Importer.Outcome = _ => throw new InvalidOperationException("Quotations is down.");
+
+        var result = await world.Reconcile.RunAsync(world.Connection, ShopifyReconcileMode.Scheduled, Ct);
+
+        Assert.Equal([Now], world.Leases.Reconciled);
+        Assert.Equal(1, result.Failed);
     }
 
     // La tienda de una conexión que se borró y se volvió a enlazar nace sin configurar, y el pedido viejo ya está en QEP. Si llega
