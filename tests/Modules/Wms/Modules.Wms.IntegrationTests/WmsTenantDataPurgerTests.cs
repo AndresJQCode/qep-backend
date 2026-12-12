@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
+using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Persistence;
 using Modules.Wms.IntegrationTests.Inbound;
 using Modules.Wms.IntegrationTests.Outbound;
@@ -83,6 +84,133 @@ public sealed class WmsTenantDataPurgerTests
         Assert.Equal(0, await purger.PurgeAsync(Tenant, Ct));
     }
 
+    // Tarjeta gXTzsqKn, caso 2: con lotes de 2 filas (las tablas y el ledger), cada tabla de la empresa se vacía en varias sentencias cortas
+    // y la otra empresa conserva todas las suyas.
+    [Fact]
+    public async Task EveryTableIsPurgedInBatchesSmallerThanItsRows()
+    {
+        await using var f = await CrossDockFixture.CreateAsync(enabled: false);
+        var database = f.Outbound.Database;
+        var factory = f.Outbound.Factory;
+        await SeedEverythingAsync(f);
+        await SeedWitnessAsync(factory, database);
+        await RequestDeletionAsync(factory, Tenant);
+        using var scope = factory.Services.CreateScope();
+        var purger = SmallBatchPurger(scope);
+        var connectionString = database.GetConnectionString();
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(connectionString, purger, Witness);
+        var before = await TenantDataPurgerRows.OfAsync(connectionString, purger, Tenant);
+        // Sin esto el lote de 2 no se ejercitaría: son tablas con más filas que el lote.
+        Assert.All(["locations", "stock_balances", "stock_movements"], table => Assert.True(before[table] > 2, $"{table} has {before[table]} rows"));
+
+        var purged = await purger.PurgeAsync(Tenant, Ct);
+
+        Assert.True(purged > 0);
+        Assert.All(await TenantDataPurgerRows.OfAsync(connectionString, purger, Tenant), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(connectionString, purger, Witness));
+    }
+
+    // Tarjeta gXTzsqKn, caso 2: las ubicaciones y las novedades se apuntan a sí mismas (RESTRICT): un lote sólo toma hojas, así que una
+    // jerarquía de cuatro niveles se borra sin violar la FK aunque el lote sea de 2.
+    [Fact]
+    public async Task NestedLocationsAndIncidentsAreDeletedLeavesFirst()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var setup = await WmsLedgerSeeding.ArrangeAsync(database, factory);
+        var parent = setup.BinA;
+        for (var level = 1; level <= 4; level++)
+        {
+            var child = Guid.CreateVersion7();
+            await ExecuteAsync(
+                database,
+                """
+                INSERT INTO wms.locations (id, tenant_id, warehouse_id, parent_id, code, path, kind, role, is_virtual, allows_storage,
+                    allows_picking, max_weight_kg, max_volume_m3, max_units, putaway_priority, storage_classes, status, version, created_at,
+                    updated_at)
+                SELECT @id, tenant_id, warehouse_id, @parent, code || '-N' || @level, path || '/N' || @level, kind, role, is_virtual,
+                    allows_storage, allows_picking, max_weight_kg, max_volume_m3, max_units, putaway_priority, storage_classes, status,
+                    version, created_at, updated_at
+                FROM wms.locations WHERE id = @template
+                """,
+                ("id", child),
+                ("parent", parent),
+                ("level", level),
+                ("template", setup.BinA));
+            parent = child;
+        }
+
+        Guid? previous = null;
+        for (var index = 0; index < 3; index++)
+        {
+            var incident = await Incidents.IncidentTestSupport.NumberAndSaveAsync(
+                factory, setup, number => Incidents.IncidentTestSupport.NewIncident(setup, number));
+            if (previous is { } father)
+            {
+                await ExecuteAsync(
+                    database, "UPDATE wms.incidents SET parent_incident_id = @parent WHERE id = @id", ("parent", father), ("id", incident.Id));
+            }
+
+            previous = incident.Id;
+        }
+
+        await RequestDeletionAsync(factory, Tenant);
+        using var scope = factory.Services.CreateScope();
+
+        await SmallBatchPurger(scope).PurgeAsync(Tenant, Ct);
+
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.locations WHERE tenant_id = @t", ("t", Tenant)));
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.incidents WHERE tenant_id = @t", ("t", Tenant)));
+    }
+
+    // Tarjeta gXTzsqKn, caso 2: cada lote es su propia sentencia confirmada, así que una purga cortada entre lotes (acá, un error de la
+    // base en el segundo lote de los saldos) deja lo ya borrado y la siguiente llamada termina sin dejar filas de la empresa.
+    [Fact]
+    public async Task APurgeCutBetweenBatchesFinishesOnTheNextCall()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var setup = await WmsLedgerSeeding.ArrangeAsync(database, factory);
+        foreach (var status in new[] { StockStatus.Available, StockStatus.Received, StockStatus.Quarantine, StockStatus.Blocked, StockStatus.Damaged })
+        {
+            await WmsLedgerSeeding.SeedBalanceAsync(database, setup, new StockKey(setup.OwnerId, setup.BinA, setup.VariantId, null, status), 1m);
+        }
+
+        await RequestDeletionAsync(factory, Tenant);
+        // Cuando quedan 3 saldos (el primer lote de 2 ya salió), la base falla el siguiente borrado.
+        await ExecuteAsync(
+            database,
+            """
+            CREATE FUNCTION wms.test_cut_balance_purge() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF (SELECT count(*) FROM wms.stock_balances WHERE tenant_id = OLD.tenant_id) <= 3 THEN
+                    RAISE EXCEPTION 'the purge was cut between batches';
+                END IF;
+                RETURN OLD;
+            END $$;
+            CREATE TRIGGER trg_test_cut_balance_purge BEFORE DELETE ON wms.stock_balances
+                FOR EACH ROW EXECUTE FUNCTION wms.test_cut_balance_purge();
+            """);
+        using (var scope = factory.Services.CreateScope())
+        {
+            await Assert.ThrowsAsync<PostgresException>(() => SmallBatchPurger(scope).PurgeAsync(Tenant, Ct));
+        }
+
+        Assert.Equal(3L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances WHERE tenant_id = @t", ("t", Tenant)));
+        await ExecuteAsync(database, "DROP TRIGGER trg_test_cut_balance_purge ON wms.stock_balances");
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            await SmallBatchPurger(scope).PurgeAsync(Tenant, Ct);
+        }
+
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances WHERE tenant_id = @t", ("t", Tenant)));
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.warehouses WHERE tenant_id = @t", ("t", Tenant)));
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.owners WHERE tenant_id = @t", ("t", Tenant)));
+    }
+
     // Criterio 2: el ledger mezcla empresas en cada partición; la de la testigo queda entera en las dos.
     [Fact]
     public async Task TheOtherTenantsMovementsStayInEveryPartition()
@@ -154,6 +282,14 @@ public sealed class WmsTenantDataPurgerTests
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE id = @id", ("id", again)));
         Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_movements WHERE id = @id", ("id", witness)));
     }
+
+    /// <summary>El purgador real con lotes de 2 filas, para que unas pocas filas den varios lotes (el contenedor usa los de producción).</summary>
+    private static WmsTenantDataPurger SmallBatchPurger(IServiceScope scope) =>
+        new(
+            scope.ServiceProvider.GetRequiredService<WmsDbContext>(),
+            scope.ServiceProvider.GetRequiredService<ITenantDeletionState>(),
+            tableBatchSize: 2,
+            ledgerBatchSize: 2);
 
     private static ITenantDataPurger Purger(IServiceScope scope) =>
         scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "wms");
