@@ -1082,6 +1082,7 @@ internal sealed class StubQuotationResponseComposer : IQuotationResponseComposer
             quotation.BillingVatSurplus,
             quotation.IsStorePickup,
             quotation.BillsToFinalConsumer,
+            QuotationResponseComposer.ToFinalConsumerResponse(quotation.FinalConsumer),
             null,
             quotation.CreatedBy,
             quotation.UpdatedBy,

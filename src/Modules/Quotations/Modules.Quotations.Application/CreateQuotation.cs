@@ -118,6 +118,9 @@ public sealed class CreateQuotationHandler(
         // El armado no lo exige para que el cálculo previo no falle mientras la persona escribe. Crear sí,
         // como el guardado: el validador ya lo frena antes con el campo en `errors`; esto es el respaldo.
         quotation.EnsureBillingIdentified();
+        // Con consumidor final de una empresa de España, el total no pasa del tope de la factura simplificada: el armado
+        // tampoco lo exige, para que la vista previa no falle mientras se arma.
+        quotation.EnsureFinalConsumerWithinLimit();
         BillingPartyFiscalRules.EnsureConsistent(quotation.Billing?.ToDetails());
         await BillingPersonTypeRequirement.EnsureForQuotationAsync(
             tenantDirectory, command.TenantId, quotation, cancellationToken);

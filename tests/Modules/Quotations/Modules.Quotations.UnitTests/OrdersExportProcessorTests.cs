@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Taxes;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -263,7 +264,7 @@ public sealed class OrdersExportProcessorTests
     {
         var name = await BillingNameAsync(QuotationParties.Empty with { BillsToFinalConsumer = true }, DefaultCustomer);
 
-        Assert.Equal(FinalConsumer.Name, name);
+        Assert.Equal(FinalConsumers.Name, name);
     }
 
     [Fact]
@@ -1045,9 +1046,9 @@ public sealed class OrdersExportProcessorTests
         var cells = await CustomerAndBillingCellsAsync(parties, CustomerWithFullData);
 
         Assert.Equal(
-            Texts([.. FullCustomerTexts, string.Empty, FinalConsumer.IdentificationNumber, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty]),
+            Texts([.. FullCustomerTexts, string.Empty, FinalConsumers.ColombianIdentificationNumber, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty, string.Empty]),
             cells);
-        Assert.Equal("222222222222", FinalConsumer.IdentificationNumber);
+        Assert.Equal("222222222222", FinalConsumers.ColombianIdentificationNumber);
     }
 
     // Con el nombre incluido: para el consumidor final todo «billing_*» queda vacío salvo el número y el nombre.
@@ -1077,12 +1078,59 @@ public sealed class OrdersExportProcessorTests
         {
             var expected = keys[index] switch
             {
-                "billing_name" => FinalConsumer.Name,
-                "billing_identification_number" => FinalConsumer.IdentificationNumber,
+                "billing_name" => FinalConsumers.Name,
+                "billing_identification_number" => FinalConsumers.ColombianIdentificationNumber,
                 _ => string.Empty,
             };
             Assert.Equal(ExportCell.OfText(expected), cells[index]);
         }
+    }
+
+    // Spec 2026-12-12 B2: el documento del consumidor final sale del país de la empresa facturadora; sin NIF genérico
+    // en España ni en otro país, la celda queda vacía.
+    [Fact]
+    public async Task ASpanishFinalConsumerLeavesTheBillingIdentificationEmpty()
+    {
+        var (name, identification) = await FinalConsumerBillingCellsAsync("ES");
+
+        Assert.Equal("Consumidor final", name.Text);
+        Assert.Equal(string.Empty, identification.Text);
+    }
+
+    [Fact]
+    public async Task AnotherCountryFinalConsumerLeavesTheBillingIdentificationEmpty()
+    {
+        var (name, identification) = await FinalConsumerBillingCellsAsync("CR");
+
+        Assert.Equal("Consumidor final", name.Text);
+        Assert.Equal(string.Empty, identification.Text);
+    }
+
+    private static async Task<(ExportCell Name, ExportCell Identification)> FinalConsumerBillingCellsAsync(string country)
+    {
+        var writer = new RecordingExportWorkbookWriter();
+        string[] keys = ["billing_name", "billing_identification_number"];
+        var layouts = StoredLayout(
+            keys
+                .Select(key => OrdersExportColumnSetting.Catalog(
+                    key,
+                    OrdersExportColumnCatalog.Columns[OrdersExportColumnCatalog.IndexOf(key)].DefaultHeader,
+                    visible: true))
+                .ToArray());
+
+        await NewProcessor(
+                new StubOrderListRepository(NewRow(
+                    "PED-2026-0001",
+                    parties: QuotationParties.Empty with { BillsToFinalConsumer = true },
+                    billingAccount: DefaultBillingAccount with { Country = country })),
+                writer,
+                customers: new StubQuotationCustomerLookup(CustomerWithFullData),
+                geography: BillingGeography(),
+                layouts: layouts)
+            .ProcessAsync(NewJob(), TestContext.Current.CancellationToken);
+
+        var cells = Assert.Single(writer.Rows).Take(2).ToArray();
+        return (cells[0], cells[1]);
     }
 
     [Fact]

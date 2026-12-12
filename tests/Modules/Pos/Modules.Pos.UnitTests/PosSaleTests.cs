@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
 using Modules.Pos.Domain;
 using static Modules.Pos.UnitTests.PosFixtures;
@@ -29,6 +30,87 @@ public sealed class PosSaleTests
         Assert.Null(uncosted.UnitCost);
         Assert.Equal(LineCostSource.Manual, uncosted.CostSource);
         Assert.Equal(Now, uncosted.CostCapturedAt);
+    }
+
+    private static PosSale SaleWithoutCustomer(CashSession session, decimal unitPrice = 10_000m, decimal payment = 10_000m)
+    {
+        var item = Guid.CreateVersion7();
+        return PosSale.Create(
+            PosSaleId.New(), Fingerprint, session,
+            [new PosSaleLineInput(item, item, "KIT-1", "Kit", 1m, unitPrice, 0m, 0)],
+            [Cash(payment)], Now);
+    }
+
+    // Spec 2026-12-12 C1: Colombia no cambia.
+    [Fact]
+    public void ASaleWithoutCustomerInAColombianRegisterKeepsTheGenericNit()
+    {
+        var sale = SaleWithoutCustomer(OpenSession(country: "CO"));
+
+        Assert.Equal("Consumidor final", sale.CustomerName);
+        Assert.Equal("222222222222", sale.CustomerIdentificationNumber);
+    }
+
+    // Spec 2026-12-12 C2: una caja abierta antes de la columna no tiene país y vende como siempre.
+    [Fact]
+    public void ASaleWithoutCustomerInARegisterWithoutCountryUsesTheColombianRule()
+    {
+        var sale = SaleWithoutCustomer(OpenSession(country: null));
+
+        Assert.Equal("222222222222", sale.CustomerIdentificationNumber);
+    }
+
+    [Fact]
+    public void ASaleWithoutCustomerInASpanishRegisterHasNoDocument()
+    {
+        var sale = SaleWithoutCustomer(OpenSession(currency: "EUR", country: "ES"), 100m, 100m);
+
+        Assert.Equal("Consumidor final", sale.CustomerName);
+        Assert.Null(sale.CustomerIdentificationNumber);
+    }
+
+    [Fact]
+    public void ASaleWithoutCustomerInAnotherCountryRegisterHasNoDocument()
+    {
+        var sale = SaleWithoutCustomer(OpenSession(currency: "USD", country: "US"), 5_000m, 5_000m);
+
+        Assert.Equal("Consumidor final", sale.CustomerName);
+        Assert.Null(sale.CustomerIdentificationNumber);
+    }
+
+    [Fact]
+    public void ASaleWithoutCustomerInASpanishEuroRegisterOverTheLimitIs422()
+    {
+        var session = OpenSession(currency: "EUR", country: "ES");
+
+        var error = Assert.Throws<FinalConsumerOverLimitException>(() => SaleWithoutCustomer(session, 400.01m, 401m));
+
+        Assert.Equal("pos.sale.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+    }
+
+    [Fact]
+    public void ASaleWithoutCustomerInASpanishEuroRegisterAtTheLimitPasses()
+    {
+        var sale = SaleWithoutCustomer(OpenSession(currency: "EUR", country: "ES"), 400m, 400m);
+
+        Assert.Equal(400m, sale.Total);
+    }
+
+    [Fact]
+    public void ASaleWithACustomerInASpanishRegisterHasNoLimit()
+    {
+        var item = Guid.CreateVersion7();
+        var customer = new PosSaleCustomer(Guid.CreateVersion7(), "Ana Pérez", "NIF", "12345678Z");
+
+        var sale = PosSale.Create(
+            PosSaleId.New(), Fingerprint, OpenSession(currency: "EUR", country: "ES"),
+            [new PosSaleLineInput(item, item, "KIT-1", "Kit", 1m, 5_000m, 0m, 0)],
+            [Cash(5_000m)], Now, customer);
+
+        Assert.Equal("12345678Z", sale.CustomerIdentificationNumber);
+        Assert.Equal(5_000m, sale.Total);
     }
 
     // La moneda es la de la caja, congelada al abrir: cambiar la del tenant con la caja abierta no

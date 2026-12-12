@@ -625,6 +625,96 @@ public sealed class QuotationTests
         Assert.Equal(3, quotation.Version);
     }
 
+    private static readonly QuotationBillingAccount SpanishAccount = BillingAccount with
+    {
+        Currency = "EUR",
+        Country = "ES",
+    };
+
+    private static Quotation FinalConsumerQuotation(QuotationBillingAccount? account, decimal unitPrice = 0m)
+    {
+        var quotation = NewQuotation(
+            parties: QuotationParties.Empty with { BillsToFinalConsumer = true },
+            billingAccount: account);
+        if (unitPrice > 0m)
+        {
+            quotation.AddItem(
+                QuotationItemId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), quantity: 1, unitPrice: unitPrice,
+                discountPercentage: 0m, taxPercentage: 0, AdvisorId, Now);
+        }
+
+        return quotation;
+    }
+
+    [Fact]
+    public void ASpanishFinalConsumerQuotationResolvesWithoutDocument()
+    {
+        var quotation = FinalConsumerQuotation(SpanishAccount);
+
+        var finalConsumer = Assert.IsType<BuildingBlocks.Domain.Identification.FinalConsumerIdentity>(quotation.FinalConsumer);
+        Assert.Equal("Consumidor final", finalConsumer.Name);
+        Assert.Null(finalConsumer.IdentificationNumber);
+        Assert.True(finalConsumer.SimplifiedInvoice);
+    }
+
+    [Fact]
+    public void AFinalConsumerQuotationWithoutBillingAccountUsesTheColombianRule()
+    {
+        var quotation = FinalConsumerQuotation(account: null);
+
+        Assert.Equal("222222222222", quotation.FinalConsumer?.IdentificationNumber);
+    }
+
+    [Fact]
+    public void AnAccountWithoutCountryUsesTheColombianRule()
+    {
+        var quotation = FinalConsumerQuotation(BillingAccount with { Country = null });
+
+        Assert.Equal("222222222222", quotation.FinalConsumer?.IdentificationNumber);
+        Assert.False(quotation.FinalConsumer?.SimplifiedInvoice);
+    }
+
+    [Fact]
+    public void AQuotationNotBilledToTheFinalConsumerHasNone()
+    {
+        var quotation = NewQuotation(billingAccount: SpanishAccount);
+
+        Assert.Null(quotation.FinalConsumer);
+    }
+
+    [Fact]
+    public void SendingASpanishFinalConsumerQuotationOverTheLimitIs422()
+    {
+        var quotation = FinalConsumerQuotation(SpanishAccount, unitPrice: 400.01m);
+
+        var error = Assert.Throws<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            quotation.EnsureSendable);
+
+        Assert.Equal("quotation.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+    }
+
+    [Fact]
+    public void ConvertingASpanishFinalConsumerQuotationOverTheLimitIs422()
+    {
+        var quotation = FinalConsumerQuotation(SpanishAccount, unitPrice: 400.01m);
+
+        var error = Assert.Throws<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            quotation.EnsureConvertibleToOrder);
+
+        Assert.Equal("quotation.billing.final_consumer_over_limit", error.Code);
+    }
+
+    [Fact]
+    public void ASpanishFinalConsumerQuotationAtTheLimitIsSendable()
+    {
+        var quotation = FinalConsumerQuotation(SpanishAccount, unitPrice: 400m);
+
+        quotation.EnsureSendable();
+        quotation.EnsureConvertibleToOrder();
+    }
+
     // Desmarcar no vuelve a consultar al cliente: los snapshots nunca se pisaron, asi que la
     // retencion y el excedente vuelven solos.
     [Fact]
