@@ -69,6 +69,9 @@ public sealed partial class ConfirmSiigoAnnulmentHandler(
         IReadOnlyList<SiigoInvoice> rows;
         await using (var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken))
         {
+            // Las lecturas a Siigo de más abajo van con el candado a propósito: lo que deciden (pasar a Annulled y soltar el pedido) se
+            // guarda con él, y entre leer y guardar no puede colarse una emisión, una resolución ni un sellado (spec
+            // 2026-12-11-siigo-stamp-token-and-lock).
             await unitOfWork.LockOrderAsync(command.OrderId, cancellationToken);
             rows = await invoices.ListByOrderAsync(command.TenantId, command.OrderId, cancellationToken);
             if (rows.Count == 0)
