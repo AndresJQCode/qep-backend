@@ -306,7 +306,7 @@ public sealed class SupportPublicFilingApiTests(SupportPublicLoggedHost host) : 
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Contains("AcceptsTerms", await ErrorKeysAsync(response));
+        Assert.Contains("acceptsTerms", await ErrorKeysAsync(response));
         Assert.Equal(0L, await CountAsync(rig, "SELECT count(*) FROM support.tickets WHERE tenant_id = @tenant"));
     }
 

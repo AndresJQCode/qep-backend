@@ -138,7 +138,7 @@ public sealed class SupportTasksApiTests(ClockedSupportHost host) : IClassFixtur
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["AssigneeMemberId"], await ErrorKeysAsync(response));
+        Assert.Equal(["assigneeMemberId"], await ErrorKeysAsync(response));
     }
 
     [Fact]
@@ -184,7 +184,7 @@ public sealed class SupportTasksApiTests(ClockedSupportHost host) : IClassFixtur
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["DueOn"], await ErrorKeysAsync(response));
+        Assert.Equal(["dueOn"], await ErrorKeysAsync(response));
     }
 
     [Fact]

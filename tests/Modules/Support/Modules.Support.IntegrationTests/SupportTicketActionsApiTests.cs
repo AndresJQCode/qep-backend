@@ -41,7 +41,7 @@ public sealed class SupportTicketActionsApiTests(ClockedSupportHost host) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["Status"], await ErrorKeysAsync(response));
+        Assert.Equal(["status"], await ErrorKeysAsync(response));
     }
 
     [Fact]
@@ -534,7 +534,7 @@ public sealed class SupportTicketActionsApiTests(ClockedSupportHost host) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["Priority"], await ErrorKeysAsync(response));
+        Assert.Equal(["priority"], await ErrorKeysAsync(response));
         Assert.Equal(1L, (await scenario.DetailAsync(Id(ticket))).GetProperty("version").GetInt64());
     }
 
@@ -737,7 +737,7 @@ public sealed class SupportTicketActionsApiTests(ClockedSupportHost host) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["BusinessDays", "Reason"], await ErrorKeysAsync(response));
+        Assert.Equal(["businessDays", "reason"], await ErrorKeysAsync(response));
     }
 
     [Fact]

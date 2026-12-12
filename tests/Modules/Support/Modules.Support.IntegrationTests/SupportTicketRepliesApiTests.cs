@@ -792,7 +792,7 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
             scenario, ticket, new { clientId = Guid.CreateVersion7(), channel = "Thread", text = new string('a', 1025), formal = FormalPart() });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Text", await ErrorKeysAsync(response));
+        Assert.Contains("text", await ErrorKeysAsync(response));
         Assert.Empty(_renderer.Rendered);
         Assert.Equal(0, await RepliesCountAsync(Id(ticket)));
     }

@@ -161,7 +161,7 @@ public sealed class SupportLegalDocumentsApiTests(SharedSupportHost sharedHost) 
         Assert.Equal("support.legal_documents.content_too_long", await CodeOfAsync(response));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, raw.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(raw));
-        Assert.Equal(["ContentHtml"], await ErrorKeysAsync(raw));
+        Assert.Equal(["contentHtml"], await ErrorKeysAsync(raw));
         Assert.Equal(0L, await CountVersionsAsync(tenant));
     }
 
