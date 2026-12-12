@@ -80,6 +80,7 @@ public sealed class DeliveryWorkersCharacterizationTests
     [Theory]
     [InlineData("customers.export-ready.v1", CustomerExportEmailTemplate.TemplateRef)]
     [InlineData("catalog.product-export-ready.v1", ProductExportEmailTemplate.TemplateRef)]
+    [InlineData("quotations.export-ready.v1", QuotationsExportReadyEmailTemplate.TemplateRef)]
     [InlineData("suppliers.export-ready.v1", SupplierExportEmailTemplate.TemplateRef)]
     [InlineData("wms.export-ready.v1", WmsExportEmailTemplate.TemplateRef)]
     public async Task EachExportEmailLinksToTheAppAndNotToTheBucket(string eventName, string templateRef)
@@ -104,6 +105,37 @@ public sealed class DeliveryWorkersCharacterizationTests
         Assert.Contains($"https://qep.example/exports/{fileId:D}?tenantId={tenantId:D}", message.TextBody, StringComparison.Ordinal);
         Assert.DoesNotContain("X-Amz-", message.TextBody, StringComparison.Ordinal);
         Assert.DoesNotContain("X-Amz-", message.HtmlBody, StringComparison.Ordinal);
+    }
+
+    // Los mensajes de cotizaciones y pedidos que ya estaban en el outbox al desplegar traen la URL prefirmada y ningún fileId: se entregan como antes.
+    [Fact]
+    public async Task ALegacyQuotationsExportMessageStillSendsItsPresignedLink()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(), channel, runDeliveryWorkers: true);
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "quotations.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                kind = "Quotations",
+                downloadUrl = "https://r2.test/exports/cotizaciones.xlsx?X-Amz-Signature=abc",
+                fileName = "cotizaciones.xlsx",
+                rowCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        Assert.Equal(
+            new NotificationRow("Sent", email, null),
+            await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, QuotationsExportReadyEmailTemplate.TemplateRef));
+
+        var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
+        Assert.Contains("https://r2.test/exports/cotizaciones.xlsx?X-Amz-Signature=abc", message.TextBody, StringComparison.Ordinal);
     }
 
     // Los mensajes que ya estaban en el outbox al desplegar traen la URL prefirmada y ningún fileId: se entregan como antes.
@@ -247,7 +279,7 @@ public sealed class DeliveryWorkersCharacterizationTests
                 tenantId,
                 subjectId,
                 kind = "Quotations",
-                downloadUrl = "https://r2.test/exports/cotizaciones.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "cotizaciones-2026-09-13-1530.xlsx",
                 rowCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),

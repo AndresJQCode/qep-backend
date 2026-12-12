@@ -326,7 +326,7 @@ public sealed class ProjectOrdersApiTests(SharedQuotationsHost sharedHost)
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(setup.Factory));
         var sheet = ExportWorkbookReader.Read(await setup.Factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{setup.TenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(setup.Factory, accepted.JobId), TestContext.Current.CancellationToken));
         var cells = sheet.Rows.Skip(1).SelectMany(cell => cell).ToHashSet(StringComparer.Ordinal);
         return [.. orders.Select(order => order.OrderNumber).Where(cells.Contains).Order(StringComparer.Ordinal)];
     }

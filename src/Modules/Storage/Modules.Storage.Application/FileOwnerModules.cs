@@ -39,6 +39,8 @@ public static class FileOwnerModules
             [FileOwnerType.CustomerExport] = TenantModuleKeys.Customers,
             [FileOwnerType.ProductExport] = TenantModuleKeys.Catalog,
             [FileOwnerType.SupplierExport] = TenantModuleKeys.Suppliers,
+            [FileOwnerType.QuotationExport] = TenantModuleKeys.Quotations,
+            [FileOwnerType.OrderExport] = TenantModuleKeys.Orders,
         }.ToFrozenDictionary();
 
     public static TenantModuleKey? ModuleOf(FileOwnerType ownerType) => ByOwnerType[ownerType];
@@ -46,9 +48,9 @@ public static class FileOwnerModules
     /// <summary>
     /// El permiso que, además del <c>storage.file.*</c> de cada ruta, exige tocar un archivo de ese dueño: listarlo y cualquier ruta por
     /// id. <c>storage.file.read</c> es núcleo y lo tiene cualquier miembro del tenant, así que un archivo cuyo contenido es de otro
-    /// módulo (los exports generados por el servidor: saldos de WMS, clientes, productos y proveedores) necesita el permiso de ese módulo. Es una tabla dispersa: un tipo ausente no pide nada más. Los permisos van como
+    /// módulo (los exports generados por el servidor: saldos de WMS, clientes, productos, proveedores, cotizaciones y pedidos) necesita el permiso de ese módulo. Es una tabla dispersa: un tipo ausente no pide nada más. Los permisos van como
     /// literal porque Storage no referencia a ningún módulo de negocio (misma razón por la que <see cref="ByOwnerType"/> habla de
-    /// <c>TenantModuleKeys</c> y no de los módulos); una prueba amarra el literal a <c>WmsPermissions.StockExport</c>.
+    /// <c>TenantModuleKeys</c> y no de los módulos); pruebas amarran cada literal a su constante: <c>WmsPermissions.StockExport</c>, <c>QuotationsPermissions.QuotationRead</c> (pruebas de Quotations) y <c>OrdersPermissions.OrderRead</c> (pruebas de Orders).
     /// </summary>
     public static readonly IReadOnlyDictionary<FileOwnerType, string> RequiredPermissionByOwnerType =
         new Dictionary<FileOwnerType, string>
@@ -57,6 +59,8 @@ public static class FileOwnerModules
             [FileOwnerType.CustomerExport] = "customers.customer.read",
             [FileOwnerType.ProductExport] = "catalog.product.read",
             [FileOwnerType.SupplierExport] = "suppliers.supplier.read",
+            [FileOwnerType.QuotationExport] = "quotations.quotation.read",
+            [FileOwnerType.OrderExport] = "quotations.order.read",
         }.ToFrozenDictionary();
 
     public static string? RequiredPermissionOf(FileOwnerType ownerType) =>

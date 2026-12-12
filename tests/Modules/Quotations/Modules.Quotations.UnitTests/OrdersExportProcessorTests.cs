@@ -1710,7 +1710,7 @@ public sealed class OrdersExportProcessorTests
     }
 
     [Fact]
-    public async Task UploadsAsPedidosUnderTheJob()
+    public async Task UploadsAsPedidosWithItsOwnFileId()
     {
         var storage = new RecordingExportFileStorage();
         var job = NewJob();
@@ -1719,7 +1719,11 @@ public sealed class OrdersExportProcessorTests
             .ProcessAsync(job, TestContext.Current.CancellationToken);
 
         Assert.Equal("pedidos-2026-09-12-1030.xlsx", result.FileName);
-        Assert.Equal(job.Id, storage.Upload!.JobId);
+        var upload = storage.Upload!;
+        Assert.Equal(ExportJobKind.Orders, upload.Kind);
+        Assert.NotEqual(Guid.Empty, upload.FileId);
+        Assert.NotEqual(job.Id, upload.FileId);
+        Assert.Equal(upload.FileId, result.FileId);
     }
 
     // Spec 2026-09-17, punto 8a: convertido y exportado el 31 de diciembre a las 23:00 en Bogotá, el

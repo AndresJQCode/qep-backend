@@ -157,7 +157,7 @@ public sealed class QuotationProductSnapshotApiTests(SharedQuotationsHost shared
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
         return ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
     }
 
     private static string Iso(DateOnly date) =>

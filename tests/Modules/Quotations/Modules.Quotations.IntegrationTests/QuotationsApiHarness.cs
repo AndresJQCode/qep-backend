@@ -211,6 +211,50 @@ internal static class QuotationsApiHarness
     public static DateOnly TodayInBogota() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, BogotaTimeZone).DateTime);
 
+    /// <summary>El rango de alta que pide el export de cotizaciones: la última semana y mañana, en la fecha del tenant.</summary>
+    public static string CurrentCreatedRange()
+    {
+        var today = TodayInBogota();
+        return $"createdFrom={Iso(today.AddDays(-7))}&createdTo={Iso(today.AddDays(1))}";
+    }
+
+    /// <summary>El rango de conversión que pide el export de pedidos: la última semana y mañana, en la fecha del tenant.</summary>
+    public static string CurrentConvertedRange()
+    {
+        var today = TodayInBogota();
+        return $"convertedFrom={Iso(today.AddDays(-7))}&convertedTo={Iso(today.AddDays(1))}";
+    }
+
+    public static string Iso(DateOnly date) =>
+        date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), mismo camino que
+    /// OrderListApiTests.ConvertToOrderAsync. Con <paramref name="isStorePickup"/> la cotización
+    /// nace de recogida en tienda (spec 2026-10-05). Con <paramref name="withRetention"/> el cliente tiene una
+    /// Retefuente del 2,5 % asignada (spec impuestos por tipo §7.4), que la cotización congela y el pedido hereda.</summary>
+    public static async Task<OrderResponse> CreateOrderAsync(
+        HttpClient client, QepApiFactory factory, Guid tenantId, string? identificationNumber = null,
+        Guid? taxRateId = null, bool isStorePickup = false, bool withRetention = false)
+    {
+        IReadOnlyList<Guid>? rates = withRetention
+            ? [await InsertWithholdingRateAsync(factory, tenantId, "Retefuente 2,5 %", "Retefuente", 2.5m)]
+            : null;
+        var customerId = await CreateActiveCustomerAsync(
+            client, tenantId, identificationNumber, withholdingTaxRateIds: rates);
+        var productId = await CreateProductWithScalesAsync(client, tenantId, taxRateId: taxRateId);
+        var quotation = await CreateSentQuotationAsync(
+            client, factory, tenantId, customerId, productId,
+            parties: isStorePickup ? new QuotationPartiesRequest(null, null, IsStorePickup: true) : null);
+        var response = await client.PostAsJsonAsync(
+            $"{QuotationsUrl(tenantId)}/{quotation.Id}/order",
+            new ConvertQuotationToOrderRequest(null, []),
+            TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var order = await response.Content.ReadConvertedOrderAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        return order;
+    }
+
     private const string TemplateDatabase = "qep_template_quotations";
 
     // Un solo contenedor por ensamblado, con una plantilla ya migrada: cada prueba clona la plantilla
@@ -1427,6 +1471,26 @@ internal static class QuotationsApiHarness
         return factory is QepApiFactory { OutboxBaseline: { } baseline }
             ? messages.Where(message => !baseline.Contains(message.Id)).ToList()
             : messages;
+    }
+
+    /// <summary>
+    /// La clave del objeto en el bucket del Excel que dejó el job: el <c>fileId</c> sale del evento
+    /// <c>quotations.export-ready.v1</c> de ese job (la correlación es su id) y la clave, de la fila que Storage registró. Ya no es una
+    /// función del id del job: cada intento sube su propio archivo.
+    /// </summary>
+    public static async Task<string> ExportedFileKeyAsync(WebApplicationFactory<Program> factory, Guid jobId)
+    {
+        var ready = Assert.Single(
+            await OutboxMessagesAsync(factory, "quotations.export-ready.v1"),
+            message => message.CorrelationId == jobId.ToString("D", CultureInfo.InvariantCulture));
+        using var payload = JsonDocument.Parse(ready.PayloadJson);
+        var fileId = payload.RootElement.GetProperty("fileId").GetGuid();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        return await dbContext.Database
+            .SqlQuery<string>($"SELECT storage_key AS \"Value\" FROM storage.file_resources WHERE id = {fileId}")
+            .SingleAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Los ids del outbox que ya existen: el punto de partida de una prueba en el host compartido.</summary>

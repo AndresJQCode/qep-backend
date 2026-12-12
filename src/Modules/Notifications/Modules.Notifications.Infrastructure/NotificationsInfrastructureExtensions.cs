@@ -53,7 +53,7 @@ public static class NotificationsInfrastructureExtensions
         // bucle, NotificationsDeliveryWorker (spec 2026-11-13, D-7). Ese hosted va por tipo y no por factoría, así el
         // descriptor lleva ImplementationType y el harness de pruebas puede sacarlo (spec 2026-09-13). El de
         // invitaciones recibe IOptions<NotificationsOptions> por constructor, porque arma el enlace con InvitationUrl;
-        // los de exportación no, porque su enlace ya viene prefirmado en el evento.
+        // el de exportación de Quotations también, porque arma el enlace a la SPA (el evento lleva el fileId, no una URL prefirmada).
         services.AddSingleton<OutboxDeliveryWorker, InvitationDeliveryWorker>();
         // Correos de cuenta con contraseña: reciben IOptions por constructor porque arman el enlace con
         // AppBaseUrl.

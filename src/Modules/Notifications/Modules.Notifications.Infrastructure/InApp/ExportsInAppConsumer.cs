@@ -76,8 +76,9 @@ internal sealed partial class ExportsInAppConsumer(
         (InAppNotificationKind.ExportFailed, JsonSerializer.Serialize(new { exportKind = root.GetProperty("kind").GetString() ?? string.Empty }));
 
     // The link is stored because it cannot be derived again (D-12); the retention scrubs it once it has expired. Spec 2026-12-12: for the
-    // exports that carry a fileId it is the SPA screen that asks Storage for the download with the session (never a presigned link), and
-    // the fileId is stored too; Quotations and the entries queued before that change keep their presigned link and have no fileId.
+    // exports that carry a fileId (all of them, Quotations and Orders included) it is the SPA screen that asks Storage for the download with
+    // the session (never a presigned link), and the fileId is stored too; the entries queued before that change keep their presigned link
+    // and have no fileId.
     private static (InAppNotificationKind Kind, string Data) ReadyData(string eventName, JsonElement root, string appBaseUrl)
     {
         var (exportKind, countProperty) = FixedKinds.TryGetValue(eventName, out var fixedKind)
