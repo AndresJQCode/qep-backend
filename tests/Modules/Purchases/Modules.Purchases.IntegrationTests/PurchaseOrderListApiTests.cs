@@ -51,7 +51,7 @@ public sealed class PurchaseOrderListApiTests(SharedPurchasesHost host) : IClass
         Assert.Equal(1, sent.Total);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(unknown));
-        Assert.Contains("Status", await ErrorKeysAsync(unknown));
+        Assert.Contains("status", await ErrorKeysAsync(unknown));
     }
 
     [Fact]
