@@ -346,6 +346,25 @@ public sealed class SendQuotationHandlerTests
         Assert.Equal("quotation.whatsapp.recipient_missing", error.Code);
     }
 
+    // `qcode-pdf` caído es un 502 con el código del PDF (UpstreamServiceException); envolverlo en `quotation.send.failed` lo
+    // volvía un 422 genérico que no decía qué servicio falló. La falla sí queda anotada, con la etapa del PDF.
+    [Fact]
+    public async Task APdfServiceFailureKeepsItsCodeAndIsRecorded()
+    {
+        var harness = NewHandler(
+            pdfFailure: new UpstreamServiceException("quotation.pdf.render_failed", "qcode-pdf responded 503."));
+
+        var error = await Assert.ThrowsAsync<UpstreamServiceException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.pdf.render_failed", error.Code);
+        Assert.Equal("qcode-pdf responded 503.", error.Message);
+        var entry = harness.FailureLog.HistoryEntry;
+        Assert.NotNull(entry);
+        Assert.Equal(QuotationHistoryEventType.SendFailed, entry.EventType);
+        Assert.Null(harness.Sender.Sent);
+    }
+
     // El caso que abrio esto: un timeout salia como 500 server.unexpected y la pantalla no tenia
     // nada que mostrar. Ahora sale con codigo propio, nombrando el paso, y con la original
     // adentro para que el log de la aplicacion la guarde entera.

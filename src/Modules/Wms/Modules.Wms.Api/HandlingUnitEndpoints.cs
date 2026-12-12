@@ -28,7 +28,9 @@ internal static class HandlingUnitEndpoints
             .Accepts<HandlingUnitLabelsRequest>("application/json")
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            // `qcode-pdf` caído, rechazado o sin respuesta: `wms.label.render_failed` (UpstreamServiceException).
+            .ProducesProblem(StatusCodes.Status502BadGateway);
     }
 
     private static async Task<IResult> GetAsync(Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

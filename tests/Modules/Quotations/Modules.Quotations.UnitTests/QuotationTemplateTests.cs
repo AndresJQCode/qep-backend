@@ -3,12 +3,13 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BuildingBlocks.Application.RichText;
-using BuildingBlocks.Domain.Identification;
+using BuildingBlocks.Infrastructure.Pdf;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure;
 using Modules.Quotations.Infrastructure.Pdf;
+using Qep.Testing;
 
 namespace Modules.Quotations.UnitTests;
 
@@ -942,42 +943,22 @@ public sealed partial class QuotationTemplateTests
     private static async Task<(string Source, JsonElement Data, JsonElement? Assets)>
         CapturedRequestAsync(QuotationPdfDocument document)
     {
-        var capture = new RequestCapture();
+        var handler = QCodePdfStubHandler.Returning();
         var options = Options.Create(new QuotationsOptions
         {
             Pdf = new PdfOptions { BaseUrl = "https://qcode-pdf.qcode.co", ApiKey = "clave-de-prueba" },
         });
 
         var renderer = new QCodePdfRenderer(
-            new HttpClient(new CapturingHandler(capture)),
-            options,
-            Microsoft.Extensions.Logging.Abstractions.NullLogger<QCodePdfRenderer>.Instance);
+            new QCodePdfClient(
+                new SingleClientFactory(handler),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<QCodePdfClient>.Instance),
+            options);
         await renderer.RenderAsync(document, TestContext.Current.CancellationToken);
 
-        var body = JsonDocument.Parse(capture.Json).RootElement;
+        var body = handler.Last.Json();
         var assets = body.TryGetProperty("assets", out var found) ? found : (JsonElement?)null;
         return (body.GetProperty("source").GetString()!, body.GetProperty("data"), assets);
-    }
-
-    private sealed class RequestCapture
-    {
-        public string Json { get; set; } = "{}";
-    }
-
-    private sealed class CapturingHandler(RequestCapture capture) : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            capture.Json = request.Content is null
-                ? "{}"
-                : await request.Content.ReadAsStringAsync(cancellationToken);
-
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent([0x25, 0x50, 0x44, 0x46]),
-            };
-        }
     }
 
     // ------------------------------------------------------------------ documentos

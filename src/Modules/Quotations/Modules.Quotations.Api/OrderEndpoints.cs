@@ -128,7 +128,9 @@ public static class OrderEndpoints
             .Produces<OrderDetailResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            // `qcode-pdf` caído, rechazado o sin respuesta: `quotation.pdf.render_failed` (UpstreamServiceException).
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         // «Descargar PDF» (spec 2026-11-16): el mismo documento del envío, como enlace firmado. POST y
         // no GET porque genera el documento, igual que POST /quotations/{id}/pdf; `OrderRead` porque
@@ -137,7 +139,8 @@ public static class OrderEndpoints
             .RequireAuthorization(OrdersPermissions.OrderRead)
             .Produces<OrderPdfExportDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         collection.MapPost("/{orderId:guid}/proofs", AddOrderPaymentProofsAsync)
             .RequireAuthorization(OrdersPermissions.OrderManage)

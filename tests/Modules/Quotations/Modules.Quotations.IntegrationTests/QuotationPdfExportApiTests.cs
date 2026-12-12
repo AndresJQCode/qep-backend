@@ -1,7 +1,15 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
+using BuildingBlocks.Infrastructure.Pdf;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Quotations.Application;
+using Modules.Quotations.Infrastructure.Pdf;
 using Modules.Tenancy.Application;
+using Qep.Testing;
 using SixLabors.ImageSharp;
 using SixLabors.ImageSharp.PixelFormats;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
@@ -17,6 +25,61 @@ namespace Modules.Quotations.IntegrationTests;
 /// </summary>
 public sealed class QuotationPdfExportApiTests
 {
+    // Spec 2026-12-11 criterios 2, 3 y 4: con el adaptador real y el cliente compartido real, y sólo el borde de `qcode-pdf` falso, el
+    // rechazo del servicio es un 502 con el código del PDF y sin el texto del compilador (que repite el nombre del cliente).
+    [Fact]
+    public async Task AQCodePdfRejectionIs502RenderFailedWithoutTheCompilerText()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host (WithWebHostBuilder) y la fábrica del pool guardaría ese host
+        // derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var handler = QCodePdfStubHandler.Responding(
+            HttpStatusCode.BadRequest,
+            """{"error":"Error compilando documento Typst","details":"Verde Esencial S.A.S."}""");
+        using var host = WithRealQCodePdf(seeding, handler);
+        var (tenantId, ownerUserId, seedClient) = await RegisterTenantAsync(seeding, ManagerPermissions);
+        using var _ = seedClient;
+        var customerId = await CreateActiveCustomerAsync(seedClient, tenantId);
+        var quotation = await CreateQuotationAsync(seedClient, tenantId, customerId);
+        using var client = ClientFor(host, ownerUserId, tenantId, ManagerPermissions);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{QuotationsUrl(tenantId)}/{quotation.Id}/pdf");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Quotations_pdf_qcode_rechaza_502.json", request, null, response);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        var problem = JsonSerializer.Deserialize<JsonElement>(text);
+        Assert.Equal("quotation.pdf.render_failed", problem.GetProperty("code").GetString());
+        Assert.Equal("qcode-pdf responded 400.", problem.GetProperty("detail").GetString());
+        Assert.DoesNotContain("Verde Esencial", text, StringComparison.Ordinal);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    /// <summary>
+    /// Un host derivado con el adaptador real de PDF y el cliente compartido real: sólo el handler primario del cliente nombrado de
+    /// `qcode-pdf` es falso, así que ninguna prueba sale a la red.
+    /// </summary>
+    internal static WebApplicationFactory<Program> WithRealQCodePdf(QepApiFactory seeding, QCodePdfStubHandler handler) =>
+        seeding.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IQuotationPdfRenderer>();
+            services.AddSingleton<IQuotationPdfRenderer, QCodePdfRenderer>();
+            services.AddHttpClient(QCodePdfClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler);
+        }));
+
+    /// <summary>Un cliente del host derivado con las mismas cabeceras del stub de autenticación que <c>CreateClient</c>.</summary>
+    internal static HttpClient ClientFor(
+        WebApplicationFactory<Program> host, Guid ownerUserId, Guid tenantId, params string[] permissions)
+    {
+        var client = host.CreateUntrackedClient();
+        client.DefaultRequestHeaders.Add("X-Subject-Id", ownerUserId.ToString());
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
+        return client;
+    }
+
     [Fact]
     public async Task ExportAfterAssigningALogoRegenerates()
     {

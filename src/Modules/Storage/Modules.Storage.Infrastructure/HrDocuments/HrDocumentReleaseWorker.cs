@@ -1,14 +1,17 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Modules.Storage.Infrastructure.Messaging;
+using StorageClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Storage.Infrastructure.Persistence.StorageDbContext,
+    Modules.Storage.Infrastructure.Persistence.StorageInboxMessage,
+    Modules.Storage.Infrastructure.Persistence.StorageOutboxMessage>;
 
 namespace Modules.Storage.Infrastructure.HrDocuments;
 
 // Spec 2026-11-26 («Worker»). Consumidor de platform.outbox_messages: espera el timbre de DoorbellQueues.Outbox hasta la red de seguridad, y
 // con el área apagada o Valkey caído, cada 15 s como los demás consumidores del outbox; sin PeriodicTimer, como ChatbotMediaReleaseWorker.
 // El procesador es singleton y abre un scope por mensaje. Sólo el apagado del host lo detiene; un tick fallido se registra y el siguiente
-// reintenta. Dos réplicas son seguras: cada mensaje se reclama (StorageInboxClaims) y cada archivo se bloquea con FOR UPDATE.
+// reintenta. Dos réplicas son seguras: cada mensaje se reclama (InboxClaims de BuildingBlocks) y cada archivo se bloquea con FOR UPDATE.
 internal sealed partial class HrDocumentReleaseWorker(
     IQueueDoorbell doorbell,
     IHrDocumentReleaseProcessor processor,
@@ -31,7 +34,7 @@ internal sealed partial class HrDocumentReleaseWorker(
                 try
                 {
                     // Un lote lleno puede dejar más: se repite sin esperar (sólo con el timbre vivo, lo decide DoorbellPolling).
-                    return await processor.ProcessPendingAsync(stoppingToken) >= ClaimedOutboxConsumer.BatchSize;
+                    return await processor.ProcessPendingAsync(stoppingToken) >= StorageClaimedOutboxConsumer.BatchSize;
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

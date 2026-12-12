@@ -274,7 +274,9 @@ public sealed partial class SendQuotationHandler(
             // Un error de dominio ya se explica solo: tiene código propio y un mensaje escrito
             // para el caso. Se relanza tal cual, para no esconder
             // `quotation.whatsapp.recipient_missing` detrás de un genérico.
-            if (exception is QuotationsDomainException)
+            // Un servicio externo que falló (`qcode-pdf` caído: 502 `quotation.pdf.render_failed`) tampoco se envuelve: perdería su
+            // status y su código (el frontend hoy lo trata con el mensaje genérico de servidor; el código se conserva por contrato).
+            if (exception is QuotationsDomainException or UpstreamServiceException)
             {
                 throw;
             }
