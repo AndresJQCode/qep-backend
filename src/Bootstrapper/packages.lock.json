@@ -1064,6 +1064,7 @@
         "dependencies": {
           "AWSSDK.S3": "[4.0.100.2, )",
           "BuildingBlocks.Application": "[1.0.0, )",
+          "BuildingBlocks.Infrastructure": "[1.0.0, )",
           "Microsoft.EntityFrameworkCore": "[10.0.16, )",
           "Modules.Storage.Application": "[1.0.0, )",
           "Modules.Storage.Domain": "[1.0.0, )",
