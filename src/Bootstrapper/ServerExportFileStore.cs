@@ -6,7 +6,7 @@ using Modules.Storage.Domain;
 namespace Bootstrapper;
 
 /// <summary>
-/// El almacenamiento compartido de las exportaciones a Excel que genera el servidor (clientes, productos, proveedores y saldos de WMS):
+/// El almacenamiento compartido de las exportaciones a Excel que genera el servidor (clientes, productos, proveedores, saldos de WMS, cotizaciones y pedidos):
 /// sube el archivo bajo <c>exports/</c> y lo registra como <see cref="FileResource"/> <c>Available</c> del dueño que le toca
 /// (<see cref="ServerGeneratedFiles"/>). No firma ninguna URL: la descarga va por <c>POST /files/{id}/download-url</c>, con la sesión de
 /// quien la pide, y <see cref="FileOwnerModules"/> exige el módulo encendido y el permiso de lectura del módulo dueño.
