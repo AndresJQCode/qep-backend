@@ -13,20 +13,18 @@ public sealed record DeleteCompanyCommand(Guid TenantId, Guid CompanyId)
 public sealed record CompanyDeletedResult(bool Deleted);
 
 /// <summary>
-/// Borra una empresa **si nadie la referencia**.
+/// Borra una compañía **si nadie la referencia**. Dos redes, las dos con el mismo 422
+/// `companies.company.in_use`:
 ///
-/// La condición no la comprueba este handler con una consulta, y no por descuido: hoy ningún
-/// módulo del backend referencia una empresa —`Quotes` no existe todavía—, así que no hay
-/// repositorio al que preguntarle. Quien impone la regla es PostgreSQL: cualquier clave foránea
-/// que llegue a apuntar a `companies.companies(id)` frena el DELETE, y `CompaniesUnitOfWork`
-/// traduce esa violación al código `companies.company.in_use` para que el llamador reciba un 422
-/// que se entiende en vez de un 500.
-///
-/// Es la diferencia con `DeleteTaxRateHandler` (CAT-06), que sí consulta antes: ahí el
-/// referenciante existe (`Product`) y la consulta previa da el mensaje sin gastar un round trip
-/// contra la constraint. Cuando aparezca el primer módulo que apunte a una empresa, la consulta
-/// previa se agrega acá y la traducción de abajo queda como red para la carrera — que es el rol
-/// que cumple en Catalog.
+/// - La consulta previa (<see cref="ICompanyUsage"/>, spec 2026-12-11) ve las filas de otros
+///   módulos que nombran la compañía **sin llave foránea** (cotizaciones, pedidos, monedas de la
+///   tienda, distribuidores, tiendas de Shopify, configuración de Siigo, conceptos de nómina y la
+///   cuenta de cobro de los agentes). Cuenta cualquier estado: son el historial que no puede
+///   quedar colgando. La salida es desactivarla.
+/// - Las que sí tienen llave foránea contra `companies.companies(id)` las frena PostgreSQL, y
+///   `CompaniesUnitOfWork` traduce esa violación al mismo código para que el llamador reciba un
+///   422 que se entiende en vez de un 500. Queda también como red para la carrera entre la
+///   consulta previa y el commit, como en `DeleteTaxRateHandler` (CAT-06).
 ///
 /// Sin validador: el comando no lleva texto libre. Y sin regla de dominio: «estar referenciada»
 /// no es un invariante de <see cref="Company"/> —el agregado no sabe quién lo apunta— sino una
@@ -39,6 +37,7 @@ public sealed class DeleteCompanyHandler(
     ICompanyRepository repository,
     ICompaniesUnitOfWork unitOfWork,
     ICompaniesAuditPublisher auditPublisher,
+    ICompanyUsage usage,
     IExecutionContext executionContext,
     IClock clock)
     : ICommandHandler<DeleteCompanyCommand, CompanyDeletedResult>
@@ -58,6 +57,12 @@ public sealed class DeleteCompanyHandler(
         var company = await repository.FindAsync(
             command.TenantId, new CompanyId(command.CompanyId), cancellationToken)
             ?? throw CompanyNotFound.For(command.CompanyId);
+
+        // Antes de `Remove` y de publicar la auditoría: un rechazo no deja registrado un borrado que no ocurrió.
+        if (await usage.IsUsedAsync(command.TenantId, command.CompanyId, cancellationToken))
+        {
+            throw CompanyInUse.Create();
+        }
 
         var now = clock.UtcNow;
         repository.Remove(company);

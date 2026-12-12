@@ -67,6 +67,14 @@ internal static class AssignmentPayrollGuard
     }
 
     /// <summary>
+    /// Cerrar el contrato (terminar, convertir, desactivar) quita los días desde <paramref name="firstDayNotCovered"/> en adelante. El
+    /// rango es abierto porque el contrato que se cierra es el último del empleado: ningún período posterior con resultado suyo en esa
+    /// compañía puede venir de otro contrato. Se llama antes de mutar el agregado.
+    /// </summary>
+    public static void EnsureClosingFree(IReadOnlyList<FrozenPayrollPeriod> frozen, Guid companyId, DateOnly firstDayNotCovered) =>
+        EnsureFree(frozen, companyId, (firstDayNotCovered, null), HrErrorCodes.ContractUsedByPayroll);
+
+    /// <summary>
     /// Un alta ya aplicada rige desde su fecha hasta el día anterior al siguiente registro, o hasta el fin del contrato: si ese rango
     /// alcanza una nómina congelada, cambia lo que ella calculó y se rechaza.
     /// </summary>
