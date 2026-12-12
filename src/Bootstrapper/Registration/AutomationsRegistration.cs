@@ -4,6 +4,9 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Automations.Application;
+using Modules.Automations.Application.Engine;
+using Modules.Automations.Infrastructure.Http;
+using Modules.Integrations.Infrastructure.ExternalApi;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
@@ -52,6 +55,63 @@ internal static class AutomationsRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Automations: conectan el módulo con otros módulos o con el host, que Automations no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddAutomationsModuleAdapters(this IServiceCollection services)
+    {
+        // Spec 2026-10-21 §5.3: lo que Automations necesita de Mensajería e Integrations, por adaptadores.
+        services.AddScoped<IAutomationConnections, AutomationConnections>();
+        services.AddScoped<IAutomationExternalApis, AutomationExternalApis>();
+        // Spec 2026-10-25 D-5: los miembros que pueden responder, los mismos que ofrece «Transferir».
+        services.AddScoped<IAutomationMembers, AutomationMembers>();
+        // Spec 2026-11-17 §5.2: los agentes de IA del tenant para el bloque «Agente IA», leídos de Ai.
+        services.AddScoped<IAutomationsAgentDirectory, AutomationsAgentDirectory>();
+        // Spec 2026-11-19 (chatbot CRM action): the tags and open stages for the «Acción de CRM» block, read from Customers and Pipeline.
+        services.AddScoped<IAutomationsCrmDirectory, AutomationsCrmDirectory>();
+        // Spec 2026-10-26 D-5, D-7 y D-10: la autorización de datos del cliente de la conversación, en Customers.
+        services.AddScoped<IAutomationDataConsents, AutomationDataConsents>();
+        // Spec 2026-11-19 (chatbot CRM action): the conversation's customer, shared with «Política de datos», and the «Acción de CRM»
+        // block over Customers and Pipeline as the system.
+        services.AddScoped<ConversationCustomerResolver>();
+        services.AddScoped<IAutomationCrm, AutomationCrm>();
+        services.AddScoped<IAutomationBusinessHours, AutomationBusinessHours>();
+        // Spec 2026-10-21 D-H2, D-H5 y fallo P2-R31: el cliente del bloque HTTP va acá y no en AddAutomationsInfrastructure porque su handler
+        // primario (anti-SSRF: sin redirecciones, sin proxy, ConnectCallback que rechaza rangos internos) es de Integrations.Infrastructure.
+        // Sin loggers: el de HttpClient registraría la URL con la query del cliente. CompositionRootTests lo amarra.
+        services.AddSingleton<IExternalApiUrlPolicy, AutomationExternalApiUrlPolicy>();
+        services.AddHttpClient(HttpBlockExecutor.HttpClientName, HttpBlockExecutor.ConfigureClient)
+            .ConfigurePrimaryHttpMessageHandler(() =>
+            {
+                // Spec 2026-11-03 D-8: el pool va acá y no en CreateHandler, que también usa el probador de la conexión, una llamada suelta.
+                var handler = ExternalApiUrlPolicy.CreateHandler();
+                handler.PooledConnectionIdleTimeout = HttpBlockExecutor.PooledConnectionIdleTimeout;
+                handler.PooledConnectionLifetime = HttpBlockExecutor.PooledConnectionLifetime;
+                return handler;
+            })
+            .RemoveAllLoggers();
+        // Spec 2026-10-21 §5.3, D-M5 y D-M14: los puertos del motor sobre la cola, la conversación, la salida del bot y los medios de
+        // Mensajería, y el nombre de la empresa por Tenancy.
+        services.AddScoped<IAutomationInboundQueue, AutomationInboundQueue>();
+        services.AddScoped<IAutomationConversations, AutomationConversations>();
+        services.AddScoped<IAutomationMessenger, AutomationMessenger>();
+        services.AddScoped<IAutomationMedia, AutomationMedia>();
+        services.AddScoped<IAutomationTenantNames, AutomationTenantNames>();
+        // Spec 2026-10-21 §5.2: una unidad del motor por fila del inbox, en el scope que abre AutomationInboxWorker.
+        services.AddScoped<RunEffects>();
+        // Spec 2026-10-25 D-E5: el parámetro es opcional en RunProcessor; sin este registro el contenedor lo arma sin registro de unidades
+        // y nada se pone rojo. CompositionRootTests lo amarra.
+        services.AddScoped<RunUnitWriter>();
+        services.AddScoped<RunProcessor>();
+        services.AddScoped<ManualRunStarter>();
+        // Spec 2026-10-21 §8: el simulador usa el mismo ejecutor HTTP y el mismo puerto de horario que el motor.
+        services.AddScoped<SimulationRunner>();
+        // Spec 2026-11-18: el archivo de un bloque «Mensaje» de chatbot. La política es la columna WhatsApp de Mensajería, el archivo vive en
+        // Storage (dueño ChatbotMedia, sin pasar por sus handlers ni sus permisos: lo autoriza automations.chatbot.manage) y Storage lo
+        // revisa y comprime con el sniffer y el compresor de Mensajería.
+        services.AddScoped<IChatbotMediaPolicy, ChatbotMediaPolicy>();
+        services.AddScoped<IChatbotMediaStore, ChatbotMediaStore>();
+        return services;
+    }
+
     /// <summary>Los permisos de Automations, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddAutomationsModulePermissions(this IServiceCollection services)
     {
@@ -92,4 +152,13 @@ internal static class AutomationsRegistration
             .AddPolicy(
                 AutomationsPermissions.ChatbotManage,
                 policy => AddPermissionRequirement(policy, AutomationsPermissions.ChatbotManage));
+
+    /// <summary>Adaptadores de Bootstrapper de Automations: conectan el módulo con otros módulos o con el host, que Automations no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddAutomationsModuleConnectionSlots(this IServiceCollection services)
+    {
+        // Spec 2026-10-29 §4.3: la ocupación neutral de las conexiones (messaging.connection_bots), sincronizada en la transacción del
+        // chatbot. SQL entre esquemas: va acá, no en Automations.
+        services.AddScoped<IChatbotConnectionSlots, ChatbotConnectionSlots>();
+        return services;
+    }
 }

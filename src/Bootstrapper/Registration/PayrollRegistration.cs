@@ -146,6 +146,18 @@ internal static class PayrollRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Payroll: conectan el módulo con otros módulos o con el host, que Payroll no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddPayrollModuleAdapters(this IServiceCollection services)
+    {
+        // Payroll lee los valores legales de Hr por su propio puerto (PayrollLayerTests.NoPayrollLayerReferencesHr).
+        services.AddScoped<Modules.Payroll.Application.IPayrollLegalValues, PayrollLegalValues>();
+        // Empresas, empleados y contratos de Hr, y el nombre de quien actúa, también por puertos propios de Payroll.
+        services.AddScoped<Modules.Payroll.Application.IPayrollHrDirectory, PayrollHrDirectory>();
+        services.AddScoped<Modules.Payroll.Application.IPayrollHolidayCalendar, PayrollHolidayCalendar>();
+        services.AddScoped<Modules.Payroll.Application.IPayrollMemberDirectory, PayrollMemberDirectory>();
+        return services;
+    }
+
     /// <summary>Los permisos de Payroll, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddPayrollModulePermissions(this IServiceCollection services)
     {

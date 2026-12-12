@@ -232,6 +232,34 @@ internal static class HrRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Hr: conectan el módulo con otros módulos o con el host, que Hr no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddHrModuleAdapters(this IServiceCollection services)
+    {
+        // Hr: la empresa empleadora y la sede entran por su propio puerto (HrLayerTests.NoHrLayerReferencesCompanies).
+        services.AddScoped<Modules.Hr.Application.IHrCompanyLookup, HrCompanyLookup>();
+        // La consola de valores legales de Hr sabe qué nóminas ya se calcularon por este puerto (PayrollLayerTests.NoPayrollLayerReferencesHr):
+        // Payroll expone sus períodos calculados y este adaptador los traduce al puerto de Hr.
+        services.AddScoped<Modules.Hr.Application.ILegalParameterUsage, LegalParameterUsage>();
+        // Editar y eliminar registros de cargo y lugar mira las nóminas congeladas del empleado por este puerto (spec 2026-11-26).
+        services.AddScoped<Modules.Hr.Application.IFrozenPayrollPeriods, FrozenPayrollPeriods>();
+        // Borrar un empleado mira si Payroll guarda algo de él por este puerto (ausencias, vacaciones, conceptos recurrentes,
+        // novedades, notas y resultados; A-5, spec 2026-12-03 de ausencias, y spec 2026-12-11).
+        services.AddScoped<Modules.Hr.Application.IEmployeePayrollRecords, EmployeePayrollRecords>();
+        // Spec 2026-11-20: el PDF de un contrato o de un registro de RRHH sobre Storage (dueño HrDocument, sin pasar por sus handlers ni
+        // sus permisos: lo autoriza hr.contract.manage). Hr no referencia Storage (HrLayerTests).
+        services.AddScoped<Modules.Hr.Application.IHrDocumentStore, HrDocumentStore>();
+
+        // Hr: ciudades y países de Geography por su puerto (HrLayerTests.NoHrLayerReferencesGeography).
+        services.AddScoped<Modules.Hr.Application.IHrGeographyLookup, HrGeographyLookup>();
+        // Hr: las membresías (la persona de un empleado y el actor del historial) por su propio puerto.
+        services.AddScoped<Modules.Hr.Application.IHrMemberDirectory, HrMemberDirectory>();
+        // Hr, birthday notices: the WhatsApp connections of the tenant and whether a manager has phone and email, by their own ports.
+        services.AddScoped<Modules.Hr.Application.BirthdayNotices.IHrWhatsAppConnections, HrWhatsAppConnections>();
+        services.AddScoped<Modules.Hr.Application.BirthdayNotices.IHrMemberContacts, HrMemberContacts>();
+        services.AddScoped<Modules.Hr.Application.MedicalExams.IHrBusinessCalendar, HrBusinessCalendarSource>();
+        return services;
+    }
+
     /// <summary>Los permisos de Hr, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddHrModulePermissions(this IServiceCollection services)
     {

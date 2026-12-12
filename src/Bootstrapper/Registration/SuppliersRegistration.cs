@@ -48,6 +48,22 @@ internal static class SuppliersRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Suppliers: conectan el módulo con otros módulos o con el host, que Suppliers no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddSuppliersModuleAdapters(this IServiceCollection services)
+    {
+        // Y entre `suppliers` y `storage`, con el mismo adaptador para su exportación.
+        services.AddScoped<ISupplierExportStorage, SupplierExportStorage>();
+
+        // Mismo patrón para `suppliers`: el puerto es suyo y el composition root lo cablea contra
+        // los repositorios de Geography.
+        services.AddScoped<ISupplierGeographyLookup, SupplierGeographyLookup>();
+        // Y la adenda del contrato: el estado de la relación con el mayorista en la lista y el detalle de proveedores.
+        services.AddScoped<ISupplierRelationshipLookup, SuppliersWholesaleRelationshipLookup>();
+        // Spec 2026-12-08: si el proveedor tiene órdenes de compra, para eliminarlo y para el canDelete de su detalle.
+        services.AddScoped<ISupplierPurchaseOrders, SupplierPurchaseOrders>();
+        return services;
+    }
+
     /// <summary>Los permisos de Suppliers, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddSuppliersModulePermissions(this IServiceCollection services)
     {

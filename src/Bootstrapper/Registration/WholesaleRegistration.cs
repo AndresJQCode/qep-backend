@@ -63,6 +63,35 @@ internal static class WholesaleRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Wholesale: conectan el módulo con otros módulos o con el host, que Wholesale no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddWholesaleModuleAdapters(this IServiceCollection services)
+    {
+        services.AddScoped<IWholesaleIntakeDirectory, WholesaleIntakeDirectory>();
+
+        // Wholesale, spec 2026-11-17: Catalog, Companies, Tenancy, Suppliers y Customers entran por puertos del módulo.
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleCatalogReader, WholesaleCatalogReader>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleCompanyLookup, WholesaleCompanyLookup>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleCityLookup, WholesaleCityLookup>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleMemberDirectory, WholesaleMemberDirectory>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleTenantDirectory, WholesaleTenantDirectory>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleSupplierLinker, WholesaleSupplierLinker>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleBillingCompanyEmail, WholesaleBillingCompanyEmail>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleDistributorOrders, WholesaleDistributorOrders>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleCustomerProvisioning, WholesaleCustomerProvisioning>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleCompanyProvisioning, WholesaleCompanyProvisioning>();
+        // Spec 2026-11-18: el aviso por WhatsApp de la invitación; Customers (teléfono), Integrations y Mensajería por puertos.
+        services.AddScoped<Modules.Wholesale.Application.IWholesalePhoneNormalizer, WholesalePhoneNormalizer>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleWhatsAppConnections, WholesaleWhatsAppConnections>();
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleInvitationNoticeSender, WholesaleInvitationNoticeSender>();
+        // Spec 2026-11-19: el link para «Copiar», el mismo del correo (Notifications:AppBaseUrl, ruling W1).
+        services.AddScoped<Modules.Wholesale.Application.IWholesaleInvitationLinks, WholesaleInvitationLinks>();
+        // Ruling W17: el paso de Identity de session-with-password, con la contraseña validada antes de crear al usuario.
+        services.AddScoped<WholesaleInvitationPasswordSession>();
+        // El paso de Identity de session con Google: aprovisiona sólo si la identidad no tiene usuario, y usa ese usuario.
+        services.AddScoped<WholesaleInvitationGoogleSession>();
+        return services;
+    }
+
     /// <summary>Los permisos de Wholesale, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddWholesaleModulePermissions(this IServiceCollection services)
     {

@@ -119,6 +119,36 @@ internal static class CatalogRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Catalog: conectan el módulo con otros módulos o con el host, que Catalog no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddCatalogModuleAdapters(this IServiceCollection services)
+    {
+        // CAT-05 — el único punto donde `catalog` y `storage` se tocan, y es acá a propósito:
+        // ningún módulo referencia al otro, el composition root los cablea. Va después de los
+        // dos AddXInfrastructure porque el adaptador depende de servicios que ellos registran.
+        services.AddScoped<IProductImageLookup, ProductImageLookup>();
+        // Variantes: «¿alguna línea vende esta variante?» mira Quotations y Pos, que
+        // Catalog no referencia. Scoped como el CatalogDbContext sobre el que corre, para que la
+        // consulta comparta la transacción del PUT.
+        services.AddScoped<IVariantUsageChecker, CatalogVariantUsageChecker>();
+        services.AddScoped<IVariantWmsUsageChecker, CatalogVariantUsageChecker>();
+        // Productos desde Shopify (spec 2026-11-17 §5.4): el camino de sistema de Catalog, sin miembro. Scoped como el
+        // CatalogDbContext sobre el que guarda, para que el adaptador de Shopify lo enrole en su transacción.
+        services.AddScoped<IExternalProductWriter, ExternalProductWriter>();
+        // Borrado de producto (spec 2026-11-08): congelar y quitar las líneas de Quotations y las de las solicitudes
+        // nuevas de la tienda, que Catalog no referencia. Scoped como el CatalogDbContext sobre el que corre, para que
+        // todo comparta la transacción del DELETE.
+        services.AddScoped<IProductDeletionCleanup, CatalogProductDeletionCleanup>();
+
+        services.AddScoped<IProductExportStorage, ProductExportStorage>();
+        // Impuestos por tipo (spec 2026-11-10 §7.2): Catalog verifica el país de una tasa contra las empresas del tenant.
+        services.AddScoped<ITaxRateCountrySource, TaxRateCountrySource>();
+        services.AddScoped<ITaxRateCustomerUsage, TaxRateCustomerUsage>();
+        // ReteICA por empresa (spec 2026-11-12 §7.2): Catalog valida y pinta el municipio de una tasa municipal.
+        services.AddScoped<ITaxRateGeographyLookup, TaxRateGeographyLookup>();
+        services.AddScoped<ITaxRateCompanyUsage, TaxRateCompanyUsage>();
+        return services;
+    }
+
     /// <summary>Los permisos de Catalog, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCatalogModulePermissions(this IServiceCollection services)
     {

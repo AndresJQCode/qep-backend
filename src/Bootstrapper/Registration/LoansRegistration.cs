@@ -65,6 +65,16 @@ internal static class LoansRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Loans: conectan el módulo con otros módulos o con el host, que Loans no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddLoansModuleAdapters(this IServiceCollection services)
+    {
+        // Mismo patrón para `loans` (spec de préstamos 2026-10-31): clientes y encargados son ids sueltos y el composition root cablea sus
+        // puertos contra Customers, Tenancy y Authorization. Con ruta completa por el mismo choque de nombres.
+        services.AddScoped<Modules.Loans.Application.ILoansCustomerLookup, LoansCustomerLookup>();
+        services.AddScoped<Modules.Loans.Application.ILoansMemberDirectory, LoansMemberDirectory>();
+        return services;
+    }
+
     /// <summary>Los permisos de Loans, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddLoansModulePermissions(this IServiceCollection services)
     {

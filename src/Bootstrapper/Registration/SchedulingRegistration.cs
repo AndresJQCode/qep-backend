@@ -146,6 +146,25 @@ internal static class SchedulingRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Scheduling: conectan el módulo con otros módulos o con el host, que Scheduling no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddSchedulingModuleAdapters(this IServiceCollection services)
+    {
+        // Scheduling: las membresías (el vínculo de un recurso y el alcance de quien no ve todas las agendas) y el nombre del tenant, por sus puertos.
+        services.AddScoped<ISchedulingMemberDirectory, SchedulingMemberDirectory>();
+        services.AddScoped<ISchedulingTenantDirectory, SchedulingTenantDirectory>();
+        // La Agenda busca y da de alta al cliente de la cita por su propio puerto (plan 2026-11-21, corrección 5), calco de IPosCustomerLookup.
+        services.AddScoped<ISchedulingCustomerLookup, SchedulingCustomerLookup>();
+        // Spec 2026-11-21 (Agenda), D-10: los festivos de las franjas, por puerto y con el adaptador de Bootstrapper (calco del de Soporte).
+        services.AddScoped<ISchedulingHolidayCalendar, SchedulingHolidayCalendar>();
+        // Plan 2026-11-21, Tarea 12: el recordatorio de cita sale por Mensajería (puerto IAppointmentReminderSender) y el cliente, su teléfono y su
+        // consentimiento llegan por ISchedulingReminderRecipients; la Agenda no referencia ni Mensajería ni Clientes.
+        services.AddScoped<IAppointmentReminderSender, SchedulingReminderSender>();
+        services.AddScoped<ISchedulingReminderRecipients, SchedulingReminderRecipients>();
+        // Spec 2026-11-23 §2: el estado de la plantilla de recordatorio de la conexión guardada, por puerto y con adaptador hacia Mensajería.
+        services.AddScoped<ISchedulingReminderTemplateStatus, SchedulingReminderTemplateStatus>();
+        return services;
+    }
+
     /// <summary>Los permisos de Scheduling, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddSchedulingModulePermissions(this IServiceCollection services)
     {

@@ -174,6 +174,36 @@ internal static class CustomersRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Customers: conectan el módulo con otros módulos o con el host, que Customers no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddCustomersModuleAdapters(this IServiceCollection services)
+    {
+        // Fusión de clientes (spec 2026-10-24 §4): mover las referencias de Quotations, Pos, Pipeline, Messaging y
+        // Shopify, que Customers no referencia. Scoped como el CustomersDbContext sobre el que corre, para que los UPDATE
+        // compartan la transacción de la fusión.
+        services.AddScoped<ICustomerMergeReferences, CustomerMergeReferences>();
+        // Borrado de clientes (spec 2026-11-10 §4.2 y §4.3): los bloqueos y la limpieza en los otros módulos. Scoped como el
+        // CustomersDbContext sobre el que corre, para que todo quede en la transacción del lote.
+        services.AddScoped<ICustomerDeletionReferences, CustomerDeletionReferences>();
+        // Spec 2026-10-11 §4.2: el autor de una nota de cliente (usuario, no membresía) con su nombre visible.
+        services.AddScoped<ICustomerAuthorNames, CustomersAuthorNames>();
+        // Spec 2026-10-26 D-5 (medium): la conversación por la que se revoca la autorización de datos, por Mensajería.
+        services.AddScoped<ICustomerConversations, CustomersConversations>();
+
+        // Mismo patrón (CAT-05) entre `customers` y `geography`: ninguno de los dos referencia al
+        // otro — CustomersLayerTests.ApplicationOnlyReferencesTenancyAmongTheBusinessModules lo
+        // impide a propósito — y el composition root cablea el puerto que declara `customers`
+        // contra los repositorios que ya registró AddGeographyInfrastructure.
+        services.AddScoped<ICustomerGeographyLookup, CustomerGeographyLookup>();
+
+        // Y el mismo patrón entre `customers` y `storage`, para dejar el Excel exportado en el
+        // bucket y firmar su enlace de descarga.
+        services.AddScoped<ICustomerExportStorage, CustomerExportStorage>();
+        // Impuestos por tipo (spec 2026-11-10 §7.4): Customers valida y pinta las retenciones de un cliente contra el
+        // catálogo, y Catalog sabe si una tasa está asignada a algún cliente. Dos puertos, un adaptador por lado.
+        services.AddScoped<ICustomerTaxRateLookup, CustomerTaxRateLookup>();
+        return services;
+    }
+
     /// <summary>Los permisos de Customers, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCustomersModulePermissions(this IServiceCollection services)
     {

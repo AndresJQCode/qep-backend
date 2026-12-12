@@ -57,4 +57,23 @@ internal static class BuyersRegistration
         services.AddValidatorsFromAssemblyContaining<Modules.Buyers.Application.RegisterBuyerBodyValidator>();
         return services;
     }
+
+    /// <summary>Adaptadores de Bootstrapper de Buyers: conectan el módulo con otros módulos o con el host, que Buyers no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddBuyersModuleAdapters(this IServiceCollection services)
+    {
+        // `buyers` (spec 2026-11-07): cuenta de comprador de plataforma. Buyers no referencia Store: el host de la ruta y Turnstile
+        // entran por puertos que el composition root cablea. Los manejadores, a mano y con ruta completa: uno olvidado compila,
+        // mapea su endpoint y responde 500. El validador entra con AddValidatorsFromAssemblyContaining.
+        services.AddScoped<Modules.Buyers.Application.IBuyerStorefronts, BuyerStorefronts>();
+        services.AddScoped<Modules.Buyers.Application.IBuyerOrders, BuyerOrdersAdapter>();
+        services.AddScoped<Modules.Buyers.Application.IBuyerOrderLinker, BuyerOrderLinker>();
+        services.AddScoped<Modules.Buyers.Application.IBuyerCaptcha, BuyerCaptcha>();
+        services.AddScoped<Modules.Buyers.Application.BuyerProfileWriter>();
+        services.AddScoped<Modules.Buyers.Application.BuyerEmailTokenIssuer>();
+        services.AddScoped<Modules.Buyers.Application.BuyerSignup>();
+        services.AddScoped<Modules.Buyers.Application.BuyerSessions>();
+        // Store → Buyers (D7): el pedido hashea la contraseña del alta y actualiza el perfil guardado sin ver Buyers.
+        services.AddScoped<Modules.Buyers.Application.ReplaceBuyerProfileFromOrder>();
+        return services;
+    }
 }

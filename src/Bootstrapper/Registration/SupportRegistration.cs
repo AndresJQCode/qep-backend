@@ -1,7 +1,9 @@
 using BuildingBlocks.Application;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Authorization.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using SupportPermissions = Modules.Support.Application.SupportPermissions;
@@ -223,6 +225,26 @@ internal static class SupportRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Support: conectan el módulo con otros módulos o con el host, que Support no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddSupportModuleAdapters(this IServiceCollection services)
+    {
+        // `support` (spec 2026-11-14): clientes, responsables y el calendario son de otros módulos y Soporte sólo declara puertos. El
+        // calendario es lunes a viernes, con los festivos de Colombia (que viven en Mensajería) si el tenant es de allá [owner 2026-11-15].
+        services.AddScoped<Modules.Support.Application.ISupportCustomerLookup, SupportCustomerLookup>();
+        services.AddScoped<Modules.Support.Application.ISupportMemberDirectory, SupportMemberDirectory>();
+        // Task-notices spec 2026-11-22 §5.4: the WhatsApp connections (Integrations) and the state of the TaskNotice template (Messaging).
+        services.AddScoped<Modules.Support.Application.ISupportTaskNoticeChannels, SupportTaskNoticeChannels>();
+        // Spec 2026-11-15 §9.3 (plan L30): the company that answers on the public portal is a Companies company, like IPosCompanyLookup.
+        services.AddScoped<Modules.Support.Application.ISupportOrganizationDirectory, SupportOrganizationDirectory>();
+        // Fase 4a (plan G8): el «quién soy» de IsMe; null fuera de una sesión.
+        services.AddScoped<Modules.Support.Application.ISupportViewer, SupportViewer>();
+        // App hub (spec 2026-11-15, plan N4 and N24): Support's topics are authorized against the member's current roles.
+        services.AddScoped<Modules.Support.Application.ISupportMemberPermissions, SupportMemberPermissions>();
+        Modules.Support.Api.SupportRealtimeExtensions.AddSupportRealtimeAuthorizer(services);
+        services.AddScoped<Modules.Support.Application.ISupportBusinessCalendarSource, SupportBusinessCalendarSource>();
+        return services;
+    }
+
     /// <summary>Los permisos de Support, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddSupportModulePermissions(this IServiceCollection services)
     {
@@ -304,4 +326,53 @@ internal static class SupportRegistration
                 SupportPolicies.TicketScopedView,
                 policy => AddAnyPermissionRequirement(
                     policy, SupportPermissions.Read, SupportPermissions.Manage, SupportPermissions.TaskUse));
+
+    /// <summary>Adaptadores de Bootstrapper de Support: conectan el módulo con otros módulos o con el host, que Support no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddSupportModuleRepliesAndPublicFormAdapters(this IServiceCollection services, IConfiguration configuration)
+    {
+        // Soporte fase 2: la conversación, sus mensajes, el feed del seguimiento, los eventos del hilo y las respuestas son de Mensajería y
+        // Notifications; Soporte sólo declara los puertos.
+        services.AddScoped<Modules.Support.Application.ISupportConversationDirectory, SupportConversationDirectory>();
+        services.AddScoped<Modules.Support.Application.ISupportThreadFeed, SupportThreadFeed>();
+        services.AddScoped<Modules.Support.Application.ISupportSurveyFeed, SupportSurveyFeed>();
+        services.AddScoped<Modules.Support.Application.ISupportAutoCloseFeed, SupportAutoCloseFeed>();
+        services.AddScoped<Modules.Support.Application.ISupportConversationEvents, SupportConversationEvents>();
+        services.AddScoped<Modules.Support.Application.ISupportReplyChannels, SupportReplyChannels>();
+        services.AddScoped<Modules.Support.Application.ISupportReplyEmail, SupportReplyEmailSender>();
+        // Soporte fase 4b (H5 y H8): el membrete de la respuesta formal (Companies, Tenancy y Storage) y el PDF en el bucket privado,
+        // bajo support/ y sin regla de ciclo de vida.
+        services.AddScoped<Modules.Support.Application.ISupportLetterhead, SupportLetterhead>();
+        services.AddScoped<Modules.Support.Application.ISupportDocumentStorage, SupportDocumentStorage>();
+        // Tarea 8: arma el PDF de la respuesta formal (firma, membrete, «siguiente paso», generación y bucket) antes de crear la fila.
+        services.AddScoped<Modules.Support.Application.SupportFormalReplies>();
+        // Tarea 11 (H16): el correo de la encuesta con el enlace de calificación (Notifications).
+        services.AddScoped<Modules.Support.Application.ISupportSurveyEmail, SupportSurveyEmailSender>();
+        // Soporte fase 3: el host del formulario público (plan F28 y F29).
+        // Los orígenes del grupo público se validan al arrancar, como Cors:AllowedOrigins (plan F4).
+        services.AddOptions<SupportPublicFormOptions>()
+            .Bind(configuration.GetSection(SupportPublicFormOptions.SectionName))
+            .ValidateOnStart();
+        services.AddSingleton<IValidateOptions<SupportPublicFormOptions>, SupportPublicFormOptionsValidator>();
+        services.AddSingleton<Modules.Support.Application.ISupportPublicOptions, SupportPublicOptions>();
+        // El grupo anónimo: Turnstile de la tienda (F28), países y celular (F19, F20) y la geografía de Colombia (F19).
+        services.AddScoped<Modules.Support.Application.ISupportCaptcha, SupportCaptcha>();
+        services.AddScoped<SupportPhoneNormalizer>();
+        services.AddScoped<Modules.Support.Application.ISupportCountries>(provider => provider.GetRequiredService<SupportPhoneNormalizer>());
+        services.AddScoped<Modules.Support.Application.ISupportPhoneNormalizer>(
+            provider => provider.GetRequiredService<SupportPhoneNormalizer>());
+        services.AddScoped<Modules.Support.Application.ISupportGeography, SupportGeography>();
+        services.AddScoped<Modules.Support.Application.SupportPublicResolver>();
+        services.AddScoped<Modules.Support.Application.ISupportTenantBranding, SupportTenantBranding>();
+        services.AddScoped<Modules.Support.Application.ISupportOpeningEmail, SupportOpeningEmailSender>();
+        services.AddScoped<Modules.Support.Application.SupportOpeningSender>();
+        services.AddScoped<Modules.Support.Application.SupportOpeningDelivery>();
+        // Fase 4b (H19, H20): la verificación de la consulta, extraída para calificar por la consulta, y la encuesta por el enlace.
+        services.AddScoped<Modules.Support.Application.SupportPublicAccess>();
+        services.AddScoped<Modules.Support.Application.SupportPublicTicketView>();
+        services.AddScoped<Modules.Support.Application.SupportPublicSurveys>();
+        services.AddScoped<Modules.Support.Application.SupportSurveyAnswering>();
+        // Los adjuntos del formulario (plan F30 a F37): el archivo va por la subida sin miembro de Storage.
+        services.AddScoped<Modules.Support.Application.ISupportAttachmentStorage, SupportAttachmentStorage>();
+        return services;
+    }
 }

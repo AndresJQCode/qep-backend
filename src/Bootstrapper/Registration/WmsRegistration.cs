@@ -2,8 +2,10 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Authorization.Application;
 using Modules.Messaging.Application;
+using Modules.Quotations.Infrastructure;
 using Modules.Scheduling.Application;
 using WmsPermissions = Modules.Wms.Application.WmsPermissions;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
@@ -506,6 +508,38 @@ internal static class WmsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Wms.Application.CancelOutboundOrderCommand, Modules.Wms.Application.OutboundOrderDto>,
             Modules.Wms.Application.CancelOutboundOrderHandler>();
+        return services;
+    }
+
+    /// <summary>Adaptadores de Bootstrapper de Wms: conectan el módulo con otros módulos o con el host, que Wms no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddWmsModuleAdapters(this IServiceCollection services)
+    {
+        services.AddScoped<Modules.Wms.Application.IWmsExportStorage, WmsExportStorage>();
+
+        // Wms (spec WMS 2026-10-31 §1.3): variantes y ciudades entran por puertos propios; Wms no referencia Catalog ni Geography.
+        services.AddScoped<Modules.Wms.Application.IWmsCatalogReader, WmsCatalogReader>();
+        services.AddScoped<Modules.Wms.Application.IWmsPurchaseOrderReader, WmsPurchaseOrderReader>();
+        // Pedidos de salida (spec T5 §5): Quotations visto desde el WMS, sólo lectura.
+        services.AddScoped<Modules.Wms.Application.IWmsOrderReader, WmsOrderReader>();
+        // Spec 2026-12-07 (reubicación asistida por IA): la IA del módulo Ai vista desde el WMS, sin referencia entre los dos módulos.
+        services.AddScoped<Modules.Wms.Application.IWarehouseAiAnalyst, WmsAiAnalyst>();
+        services.AddScoped<Modules.Wms.Application.ReceivingGate>();
+        services.AddScoped<Modules.Wms.Application.IWmsGeographyReader, WmsGeographyReader>();
+        // Tareas de bodega (spec 2026-11-26): nombres y permisos de las membresías.
+        services.AddScoped<Modules.Wms.Application.IWmsMemberDirectory, WmsMemberDirectory>();
+        // Spec WMS 2026-11-30 §5.2.4 (R3, D-11): si al operario se le llega ahora (hub o dispositivo push con fcm).
+        services.AddScoped<Modules.Wms.Application.IWmsOperatorReachability, WmsOperatorReachability>();
+        // Evidencia de novedades (spec 2026-11-26 §8.4, DA-49): archivos WmsEvidence del tenant, en cualquier estado.
+        services.AddScoped<Modules.Wms.Application.IWmsEvidenceLookup, WmsEvidenceLookup>();
+
+        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Singleton con timeout propio,
+        // como AddPdfRenderer: el default de HttpClient son 100 s y qcode-pdf corta la compilación a los 15. La fábrica va tipada con
+        // el concreto para que MultiReplicaInventoryTests lo vea y lo escanee (spec 2026-10-29, D-6).
+        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>(sp =>
+            new WmsPdfGateway(
+                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
+                sp.GetRequiredService<IOptions<QuotationsOptions>>(),
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WmsPdfGateway>>()));
         return services;
     }
 

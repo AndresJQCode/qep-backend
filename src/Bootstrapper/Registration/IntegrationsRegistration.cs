@@ -77,6 +77,18 @@ internal static class IntegrationsRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Integrations: conectan el módulo con otros módulos o con el host, que Integrations no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddIntegrationsModuleAdapters(this IServiceCollection services)
+    {
+        // Plan 2026-11-12 (correcciones de la revisión): no se borra una conexión que atiende un bot. Integrations no ve Mensajería.
+        services.AddScoped<IConnectionBotOccupancy, IntegrationsConnectionBotOccupancy>();
+        services.AddScoped<IConnectionCredentialChangeGuard, SiigoCredentialChangeGuard>();
+
+        // Integrations (P23): el nombre de quien creó la conexión sale de Tenancy e Identity.
+        services.AddScoped<IConnectionAuthorNames, IntegrationsConnectionAuthorNames>();
+        return services;
+    }
+
     /// <summary>Los permisos de Integrations, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddIntegrationsModulePermissions(this IServiceCollection services)
     {

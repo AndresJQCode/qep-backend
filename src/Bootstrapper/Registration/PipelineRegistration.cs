@@ -45,6 +45,20 @@ internal static class PipelineRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Pipeline: conectan el módulo con otros módulos o con el host, que Pipeline no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddPipelineModuleAdapters(this IServiceCollection services)
+    {
+        // Pipeline (spec 2026-10-13 D9): conversaciones por el DbContext de Messaging, clientes por Customers y nombres de
+        // miembros con el mismo adaptador que Messaging (una sola copia de «DisplayName ?? correo»). El único punto donde Pipeline
+        // toca esos módulos.
+        services.AddScoped<IPipelineConversationDirectory, PipelineConversationDirectory>();
+        services.AddScoped<IPipelineCustomerDirectory, PipelineCustomerDirectory>();
+        services.AddScoped<IPipelineMemberNames, MessagingMemberNames>();
+        // Quién puede ser dueño de un negocio: sólo membresías Active (los nombres de arriba son sólo para mostrar).
+        services.AddScoped<IPipelineActiveMembers, PipelineActiveMembers>();
+        return services;
+    }
+
     /// <summary>Los permisos de Pipeline, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddPipelineModulePermissions(this IServiceCollection services)
     {

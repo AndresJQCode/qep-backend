@@ -141,6 +141,15 @@ internal static class TenancyRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Tenancy: conectan el módulo con otros módulos o con el host, que Tenancy no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddTenancyModuleAdapters(this IServiceCollection services)
+    {
+        // Decisión 4 del spec 2026-09-19: publica/despublica el logo del tenant sobre Storage sin
+        // pasar por sus handlers ni sus permisos.
+        services.AddScoped<ITenantLogoStorage, TenantLogoStorage>();
+        return services;
+    }
+
     /// <summary>Los permisos de Tenancy, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddTenancyModulePermissions(this IServiceCollection services)
     {

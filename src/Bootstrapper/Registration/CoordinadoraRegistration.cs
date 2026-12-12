@@ -33,6 +33,15 @@ internal static class CoordinadoraRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Coordinadora: conectan el módulo con otros módulos o con el host, que Coordinadora no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddCoordinadoraModuleAdapters(this IServiceCollection services)
+    {
+        services.AddScoped<ICoordinadoraConnectionDirectory, CoordinadoraConnectionDirectory>();
+        services.AddScoped<ICoordinadoraGeographyLookup, CoordinadoraGeographyLookup>();
+        services.AddScoped<ICoordinadoraOrderSource, CoordinadoraOrderSource>();
+        return services;
+    }
+
     /// <summary>Los permisos de Coordinadora, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCoordinadoraModulePermissions(this IServiceCollection services)
     {

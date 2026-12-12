@@ -66,6 +66,20 @@ internal static class PosRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Pos: conectan el módulo con otros módulos o con el host, que Pos no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddPosModuleAdapters(this IServiceCollection services)
+    {
+        // Pos (spec 2026-10-07): Catalog, Companies y Tenancy/Identity entran por adaptadores
+        // (PosLayerTests.ApplicationOnlyReferencesTenancyAmongTheBusinessModules).
+        services.AddScoped<IPosProductLookup, PosProductLookup>();
+        services.AddScoped<IPosVariantCostLookup, CatalogVariantCostLookup>();
+        services.AddScoped<IPosCategoryLookup, PosCategoryLookup>();
+        services.AddScoped<IPosCompanyLookup, PosCompanyLookup>();
+        services.AddScoped<IPosCashierLookup, PosCashierLookup>();
+        services.AddScoped<IPosCustomerLookup, PosCustomerLookup>();
+        return services;
+    }
+
     /// <summary>Los permisos de Pos, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddPosModulePermissions(this IServiceCollection services)
     {

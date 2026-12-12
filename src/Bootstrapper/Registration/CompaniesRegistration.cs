@@ -45,6 +45,23 @@ internal static class CompaniesRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Companies: conectan el módulo con otros módulos o con el host, que Companies no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddCompaniesModuleAdapters(this IServiceCollection services)
+    {
+        // Mismo patrón (CAT-05) entre `companies` y `geography`: ninguno de los dos referencia al
+        // otro, y el composition root cablea el puerto que declara `companies` contra los
+        // repositorios que ya registró AddGeographyInfrastructure.
+        services.AddScoped<ICompanyGeographyLookup, CompanyGeographyLookup>();
+        // Spec 2026-12-11: si alguna fila sin llave foránea de otro módulo nombra la compañía, para no borrarla.
+        services.AddScoped<Modules.Companies.Application.ICompanyUsage, CompanyUsageChecker>();
+        // Spec 2026-11-17 §5.3: las tasas de IVA por defecto de Colombia que pide Companies, sobre Catalog y Quotations.
+        services.AddScoped<ICompanyDefaultTaxRates, CompanyDefaultTaxRates>();
+        // ReteICA por empresa (spec 2026-11-12 §7.3): Companies valida y pinta las tasas municipales de una empresa contra el
+        // catálogo, y Catalog sabe si una tasa está asignada a alguna empresa. Dos puertos, un adaptador por lado.
+        services.AddScoped<ICompanyTaxRateLookup, CompanyTaxRateLookup>();
+        return services;
+    }
+
     /// <summary>Los permisos de Companies, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddCompaniesModulePermissions(this IServiceCollection services)
     {

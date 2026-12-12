@@ -54,6 +54,25 @@ internal static class ReportingRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Reporting: conectan el módulo con otros módulos o con el host, que Reporting no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddReportingModuleAdapters(this IServiceCollection services)
+    {
+        // Reporting es el caso extremo del mismo patron (CAT-05): el modulo no tiene tablas
+        // propias, asi que **todos** sus origenes de datos cruzan una frontera de modulo. Van
+        // despues de AddQuotationsInfrastructure, AddCustomersInfrastructure,
+        // AddCatalogInfrastructure, AddIdentityInfrastructure y AddTenancyInfrastructure, porque
+        // los adaptadores dependen de los DbContext que esos registran — y despues del
+        // ICustomerGeographyLookup de arriba, que el de clientes reusa.
+        services.AddScoped<ReportingPeopleLookup>();
+        services.AddScoped<ReportingClientLookup>();
+        services.AddScoped<IOrdersReportSource, OrdersReportSource>();
+        services.AddScoped<IQuotationsReportSource, QuotationsReportSource>();
+        services.AddScoped<IPriceChangeReportSource, PriceChangeReportSource>();
+        services.AddScoped<ICustomerReportSource, CustomerReportSource>();
+        services.AddScoped<IMarginReportSource, MarginReportSource>();
+        return services;
+    }
+
     /// <summary>Los permisos de Reporting, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddReportingModulePermissions(this IServiceCollection services)
     {

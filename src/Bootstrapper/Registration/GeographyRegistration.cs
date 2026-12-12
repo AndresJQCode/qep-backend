@@ -73,6 +73,19 @@ internal static class GeographyRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Geography: conectan el módulo con otros módulos o con el host, que Geography no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddGeographyModuleAdapters(this IServiceCollection services)
+    {
+        // Spec 2026-10-26 D-C3b: lo que la consola de ciudades lee de pedidos, clientes, huellas, tenants y usuarios, que
+        // Geography no referencia. Scoped como el GeographyDbContext sobre el que corre.
+        services.AddScoped<ICityCorrectionInsights, CityCorrectionInsights>();
+        // Lo que la consola le hace a lo de Shopify: reintentar los trabajos fallidos de un sinónimo y recorrer la historia previa
+        // (D-C12, S6). Los dos puertos son de Geography y Geography no referencia Shopify.
+        services.AddScoped<ICityCorrectionJobs, CityCorrectionJobsAdapter>();
+        services.AddScoped<IHistoricalCityBackfill, HistoricalCityBackfillAdapter>();
+        return services;
+    }
+
     /// <summary>Los permisos de la consola de operador que son de Geography. Van en su tramo del catálogo, entre los de los otros módulos: el orden es el de hoy.</summary>
     internal static IServiceCollection AddGeographyModuleOperatorPermissions(this IServiceCollection services)
     {

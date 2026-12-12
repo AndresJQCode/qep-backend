@@ -176,6 +176,44 @@ internal static class MessagingRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Messaging: conectan el módulo con otros módulos o con el host, que Messaging no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddMessagingModuleAdapters(this IServiceCollection services)
+    {
+        // Messaging (spec 2026-10-09 §6.4): conexiones de WhatsApp por Integrations. El único punto donde
+        // los dos módulos se tocan.
+        services.AddScoped<IMessagingConnectionDirectory, MessagingConnectionDirectory>();
+        // Messaging (spec 2026-10-09 §6.4): clientes por teléfono y nombres de miembros, por adaptadores.
+        services.AddScoped<IMessagingCustomerDirectory, MessagingCustomerDirectory>();
+        services.AddSingleton<IDialablePhoneNumbers, DialablePhoneNumbers>();
+        services.AddScoped<IMessagingMemberNames, MessagingMemberNames>();
+        // Spec 2026-10-21 D-I3: el nombre de los chatbots que firman mensajes, leído de Automations.
+        services.AddScoped<IAutomationsChatbotNames, AutomationsChatbotNames>();
+        // Soporte fase 2: el número de los tickets que nombran los eventos del hilo, leído de Soporte.
+        services.AddScoped<IMessagingTicketNames, MessagingTicketNames>();
+        // Spec 2026-10-31: iniciar el asistente desde el hilo; la decisión es de Automations (ManualRunStarter).
+        services.AddScoped<IAutomationManualStart, AutomationManualStart>();
+        // Spec 2026-10-21 §5.5: «Datos capturados» del asesor, leído de la corrida más reciente de Automations.
+        services.AddScoped<IConversationAutomationDetails, AutomationConversationDetails>();
+        // Spec 2026-10-12 §3.3 (D-Q5): el nombre del tenant para las variables de las respuestas rápidas, por Tenancy.
+        services.AddScoped<IMessagingTenantNames, MessagingTenantNames>();
+        // Spec 2026-10-10 §6.1.3: quién puede responder, por Tenancy, Identity y Authorization.
+        services.AddScoped<IMessagingAssignees, MessagingAssignees>();
+        // Messaging (spec 2026-10-09 §6.4 y §8.6): la copia de los medios entrantes, en el bucket privado de Storage.
+        services.AddScoped<IMessagingMediaStore, MessagingMediaStore>();
+        // Messaging-media-reply: el staging de los adjuntos del asesor (R1, R13) en el mismo bucket privado y el compresor de
+        // imágenes (R12); el compresor no guarda estado y es singleton.
+        services.AddScoped<IMessagingUploadStaging, MessagingUploadStaging>();
+        services.AddSingleton<IMessagingImageCompressor, MessagingImageCompressor>();
+
+        // Spec 2026-11-17: la imagen del encabezado de plantilla sobre Storage, con el mismo criterio que el logo: sin pasar por los
+        // handlers de Storage ni por sus permisos (la autoriza messaging.template.manage).
+        services.AddScoped<IMessagingTemplateImageStore, MessagingTemplateImageStore>();
+        // Spec 2026-11-22 §9.2: the same for Messaging's topic; its authorizer is registered by AddMessagingRealtime (Bootstrapper does not
+        // reference Messaging.Api).
+        services.AddScoped<Modules.Messaging.Application.IMessagingMemberPermissions, MessagingMemberPermissions>();
+        return services;
+    }
+
     /// <summary>Los permisos de Messaging, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddMessagingModulePermissions(this IServiceCollection services)
     {

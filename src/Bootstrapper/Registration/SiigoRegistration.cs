@@ -60,6 +60,29 @@ internal static class SiigoRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Siigo: conectan el módulo con otros módulos o con el host, que Siigo no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddSiigoModuleAdapters(this IServiceCollection services)
+    {
+        services.AddScoped<ISiigoMemberDirectory, SiigoMemberDirectory>();
+        services.AddScoped<ISiigoVariantCatalog, SiigoVariantCatalog>();
+        services.AddScoped<ISiigoConnectionDirectory, SiigoConnectionDirectory>();
+        // Tarjeta 0pQhlDt5: editar la conexión con las credenciales de otra cuenta de Siigo. Siigo compara y borra su configuración;
+        // el adaptador de Bootstrapper une las dos bases en una transacción (Integrations no ve Siigo).
+        services.AddScoped<ISiigoAccountChange, SiigoAccountChange>();
+        services.AddScoped<ISiigoCompanyDirectory, SiigoCompanyDirectory>();
+        services.AddScoped<ISiigoTaxRateDirectory, SiigoTaxRateDirectory>();
+        // Spec 2026-11-18 §5.5: el pedido para el armador de la factura, con la ciudad en códigos DANE.
+        services.AddScoped<ISiigoGeographyLookup, SiigoGeographyLookup>();
+        services.AddScoped<ISiigoOrderSource, SiigoOrderSource>();
+        // Spec 2026-11-26: anotar en la bandeja del operador la ciudad del exterior sin vincular. Escribe; sólo la vista previa y la
+        // emisión lo reciben (la disponibilidad no).
+        services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();
+        // Spec 2026-11-21: enviar el PDF de la factura por WhatsApp. Siigo no ve Quotations: el puerto reenvía a su fachada.
+        services.AddScoped<ISiigoInvoiceWhatsApp, SiigoInvoiceWhatsApp>();
+        services.AddScoped<ISiigoBatchItemInvoker, SiigoBatchItemInvoker>();
+        return services;
+    }
+
     /// <summary>Los permisos de Siigo, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddSiigoModulePermissions(this IServiceCollection services)
     {

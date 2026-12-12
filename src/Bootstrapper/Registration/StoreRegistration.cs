@@ -62,6 +62,29 @@ internal static class StoreRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Store: conectan el módulo con otros módulos o con el host, que Store no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddStoreModuleAdapters(this IServiceCollection services)
+    {
+        // `store` (spec de la tienda en línea, 2026-11-03): clientes, catálogo, archivos, empresas y cotizaciones son de otros módulos y
+        // Store sólo declara puertos; el composition root los cablea. Los manejadores, a mano y con ruta completa, como Loans: uno
+        // olvidado compila, mapea su endpoint y responde 500.
+        services.AddScoped<Modules.Store.Application.IStoreTenantLookup, StoreTenantLookup>();
+        services.AddScoped<Modules.Store.Application.IStoreFileLookup, StoreFileLookup>();
+        services.AddScoped<Modules.Store.Application.IStoreCatalogReader, StoreCatalogReader>();
+        services.AddScoped<Modules.Store.Application.IStoreBillingAccounts, StoreBillingAccounts>();
+        services.AddScoped<Modules.Store.Application.IStoreCountries, StorePhoneNormalizer>();
+        services.AddScoped<Modules.Store.Application.IStorePhoneNormalizer, StorePhoneNormalizer>();
+        services.AddScoped<Modules.Store.Application.StoreSettingsComposer>();
+        services.AddScoped<Modules.Store.Application.IStoreOrders, StoreOrdersAdapter>();
+        services.AddScoped<Modules.Store.Application.IStoreCustomerDirectory, StoreCustomerDirectory>();
+        services.AddScoped<Modules.Store.Application.IStoreMemberDirectory, StoreMemberDirectory>();
+        services.AddScoped<Modules.Store.Application.IStoreGeography, StoreGeography>();
+        services.AddScoped<Modules.Store.Application.StorefrontResolver>();
+        services.AddScoped<Modules.Store.Application.PublicCartPricing>();
+        services.AddScoped<Modules.Store.Application.IStoreBuyerAccounts, StoreBuyerAccounts>();
+        return services;
+    }
+
     /// <summary>Los permisos de Store, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddStoreModulePermissions(this IServiceCollection services)
     {

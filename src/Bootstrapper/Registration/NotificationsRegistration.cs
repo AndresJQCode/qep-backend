@@ -38,4 +38,25 @@ internal static class NotificationsRegistration
         services.AddValidatorsFromAssemblyContaining<Modules.Notifications.Application.ListInAppNotificationsValidator>();
         return services;
     }
+
+    /// <summary>Adaptadores de Bootstrapper de Notifications: conectan el módulo con otros módulos o con el host, que Notifications no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddNotificationsModuleAdapters(this IServiceCollection services)
+    {
+        // Spec 2026-11-22: la campana de avisos. Los nombres se resuelven al leer, con la regla de Mensajería.
+        services.AddScoped<Modules.Notifications.Application.IInAppNotificationNames, InAppNotificationNames>();
+        // Spec 2026-11-22 D-1: the task notice worker asks whether the member has QEP open (the app hub's presence).
+        services.AddScoped<Modules.Notifications.Application.ITaskNoticePresence, TaskNoticePresence>();
+        // Spec WMS 2026-11-28 §4.6: the push re-checks the membership and the wms module right before sending.
+        services.AddScoped<Modules.Notifications.Application.IPushRecipientGate, PushRecipientGate>();
+        // Task-notices spec 2026-11-22 §5.4: the escalation reads the ticket (Support), the recipient (Tenancy, HR, Identity) and sends
+        // the WhatsApp template (Messaging) only through these narrow ports.
+        services.AddScoped<Modules.Notifications.Application.ITaskNoticeState, TaskNoticeState>();
+        services.AddScoped<Modules.Notifications.Application.ITaskNoticeRecipients, TaskNoticeRecipients>();
+        services.AddScoped<Modules.Notifications.Application.ITaskNoticeWhatsApp, TaskNoticeWhatsAppSender>();
+        // HR birthday notices spec 2026-11-26 §5.3: the WhatsApp digest, through the approved HrBirthdayNotice template of Messaging.
+        services.AddScoped<Modules.Notifications.Application.IHrBirthdayWhatsApp, HrBirthdayWhatsAppSender>();
+        // The digest names employees: the worker re-checks the manager still holds hr.employee.read right before sending.
+        services.AddScoped<Modules.Notifications.Application.IHrBirthdayAccess, HrBirthdayAccess>();
+        return services;
+    }
 }

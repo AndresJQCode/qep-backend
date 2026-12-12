@@ -3,8 +3,10 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Authorization.Application;
 using Modules.Quotations.Application;
+using Modules.Quotations.Infrastructure;
 using Modules.Tenancy.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
@@ -233,6 +235,87 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<SetFreightChargeModesCommand, CarrierSettingsDto>, SetFreightChargeModesHandler>();
         services.AddScoped<IQueryHandler<GetShippingOptionsQuery, ShippingOptionsDto>, GetShippingOptionsHandler>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
+        return services;
+    }
+
+    /// <summary>Adaptadores de Bootstrapper de Quotations: conectan el módulo con otros módulos o con el host, que Quotations no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddQuotationsModuleAdapters(this IServiceCollection services)
+    {
+        // Spec 2026-11-24 §11.1.4: la otra dirección, Quotations → Shopify: «Editar pedido» pregunta si Shopify puede recibir la
+        // dirección antes de guardarla.
+        services.AddScoped<IExternalOrderDeliveryCheck, ExternalOrderDeliveryCheck>();
+        // El pedido congela el mismo costo con su propio puerto (spec costo de producto §4.3); mismo adaptador.
+        services.AddScoped<IOrderVariantCostLookup, CatalogVariantCostLookup>();
+
+        // Y entre `quotations` y `storage`, para el Excel de las exportaciones asíncronas.
+        services.AddScoped<IExportFileStorage, ExportFileStorage>();
+        services.AddScoped<IQuotationPdfStorage, QuotationPdfStorage>();
+        services.AddScoped<IQuotationPdfProvider, QuotationPdfProvider>();
+        services.AddScoped<IOrderPdfProvider, OrderPdfProvider>();
+
+        // Decisión 9 del spec 2026-09-19: el PDF lee el logo del tenant por Tenancy (el
+        // LogoFileId vigente) y Storage (los bytes del original privado).
+        services.AddScoped<IQuotationLogoLookup, QuotationTenantLogoLookup>();
+
+        // Mismo patron (CAT-05) entre `quotations` y `customers`/`catalog`: ninguno referencia al
+        // otro directo — QuotationsLayerTests.ApplicationOnlyReferencesTenancyAmongTheBusinessModules
+        // lo impide a proposito — y el composition root cablea los puertos que declara
+        // `quotations` contra los repositorios que ya registraron AddCustomersInfrastructure y
+        // AddCatalogInfrastructure.
+        services.AddScoped<IQuotationCustomerLookup, QuotationCustomerLookup>();
+        services.AddScoped<IQuotationAdvisorLookup, QuotationAdvisorLookup>();
+        services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
+        services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
+        // Mismo patron (CAT-05) entre `quotations` y `geography`: resuelve la ciudad de una parte
+        // con datos propios para el Excel de pedidos.
+        services.AddScoped<IQuotationGeographyLookup, QuotationGeographyLookup>();
+        // Spec 2026-11-15 §4: el correo de la cuenta de comprador del pedido, sobre el repositorio de Buyers.
+        services.AddScoped<IQuotationBuyerAccountLookup, QuotationBuyerAccountLookup>();
+        // Spec 2026-12-05 §3.4: el nombre de la tienda de Shopify de la fila de pedidos, sobre las conexiones de Integrations.
+        // AddQuotationsInfrastructure ya corrió y dejó con TryAdd el respaldo que no resuelve nada: este registro va después y gana.
+        services.AddScoped<IOrderStoreNameLookup, OrderStoreNameLookup>();
+        // Plan 2026-10-21: la cotización y el pedido salen por la conexión de Zenvia del tenant, que vive en Integrations.
+        services.AddScoped<IWhatsAppChannelDirectory, QuotationsWhatsAppChannelDirectory>();
+        // Spec 2026-10-21 D16/D17: la cotización por la conexión de Meta cruza a Mensajería; scoped por su DbContext.
+        services.AddScoped<IMetaWhatsAppSender, QuotationsMetaWhatsAppSender>();
+        // Arma la respuesta de una cotizacion con todo lo que su pantalla muestra, para que el
+        // navegador no tenga que pedir cliente, miembros y catalogo por separado.
+        services.AddScoped<IQuotationResponseComposer, QuotationResponseComposer>();
+        services.AddScoped<IOrderResponseComposer, OrderResponseComposer>();
+        services.AddScoped<IQuotationProductPricingLookup, QuotationProductPricingLookup>();
+        // La tasa del IVA del envío (spec 2026-10-17 §4.2), sobre el repositorio de tasas de Catalog.
+        services.AddScoped<IQuotationTaxRateLookup, QuotationTaxRateLookup>();
+        // Impuestos por tipo (spec 2026-11-10 §7.5): las retenciones que congela un documento, con las tasas y la UVT de
+        // Catalog y las tasas asignadas al cliente de Customers.
+        services.AddScoped<IQuotationWithholdingLookup, QuotationWithholdingLookup>();
+        // Lo que el dominio no puede saber del envío (transportadora activa, recaudo, tasa del tenant):
+        // lo usan crear, guardar y previsualizar la cotización y el pedido.
+        services.AddScoped<ShippingResolver>();
+        services.AddScoped<IQuotationFileLookup, QuotationFileLookup>();
+        // Los comprobantes de pago públicos (spec 2026-09-15, P3): el publicador que copia al bucket
+        // público o el que no hace nada, según Quotations:PaymentProofs:PublicLinks. Se decide al
+        // resolver, con las opciones ya validadas por ValidateOnStart, mismo criterio que
+        // IFileScanner en AddStorageInfrastructure. Scoped porque IFileResourceRepository lo es.
+        services.AddScoped<PublicPaymentProofPublisher>();
+        services.AddScoped<IPaymentProofPublisher>(provider =>
+            provider.GetRequiredService<IOptions<QuotationsOptions>>().Value.PaymentProofs.PublicLinks
+                ? provider.GetRequiredService<PublicPaymentProofPublisher>()
+                : new DisabledPaymentProofPublisher());
+        // P2 (spec 2026-09-15): con Quotations:PaymentProofs:PublicLinks encendida, el bucket
+        // público es obligatorio. Vive acá porque es el único lugar que ve QuotationsOptions y
+        // StorageOptions a la vez. Se suma al QuotationsOptionsValidator de
+        // AddQuotationsInfrastructure, que ya declara ValidateOnStart: AddSingleton y no TryAdd,
+        // porque con TryAdd este segundo validador no se registraría.
+        services.AddSingleton<IValidateOptions<QuotationsOptions>, PaymentProofsOptionsValidator>();
+
+        // El tick del worker de exportaciones. Scoped: ExportJobWorker abre un scope por job para
+        // que cada uno tenga su DbContext limpio. Los procesadores por kind se registran con él
+        // cuando existen (cotizaciones y pedidos).
+        services.AddScoped<ExportJobRunner>();
+        services.AddScoped<IExportJobProcessor, QuotationsExportProcessor>();
+        // El Excel de pedidos sin indicativo (spec 2026-11-25): el partidor es de Customers.
+        services.AddScoped<IQuotationPhoneNumbers, QuotationPhoneNumbers>();
+        services.AddScoped<IExportJobProcessor, OrdersExportProcessor>();
         return services;
     }
 

@@ -1,3 +1,4 @@
+using Bootstrapper.Copilot;
 using BuildingBlocks.Application;
 using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
@@ -55,6 +56,45 @@ internal static class AiRegistration
         services.AddScoped<ICommandHandler<RenameCopilotThreadCommand, CopilotThreadDto>, RenameCopilotThreadHandler>();
         services.AddScoped<ICommandHandler<DeleteCopilotThreadCommand, bool>, DeleteCopilotThreadHandler>();
         services.AddValidatorsFromAssemblyContaining<CreateAgentValidator>();
+        return services;
+    }
+
+    /// <summary>Adaptadores de Bootstrapper de Ai: conectan el módulo con otros módulos o con el host, que Ai no ve. El orden en que `AddQepPlatform` los llama importa; lo explican los comentarios de allá.</summary>
+    internal static IServiceCollection AddAiModuleAdapters(this IServiceCollection services)
+    {
+        // Plan 2026-11-12, C-1: la clave de cada proveedor es su conexión en Integrations; Ai no la ve, así que el adaptador va acá.
+        services.AddScoped<IAiProviderCredentials, AiProviderCredentials>();
+        // Spec 2026-10-29 §8.3: las fuentes de las herramientas de lectura y las respuestas rápidas, por adaptadores sobre Catalog,
+        // Quotations y Mensajería (Ai no ve ninguno de los tres).
+        services.AddScoped<IAiCatalogSearch, AiCatalogSearch>();
+        // Spec 2026-11-17 (copiloto) D-C3: las herramientas del copiloto corren como el miembro, sobre las consultas de otros módulos.
+        services.AddCopilotTools();
+        services.AddScoped<IAiOrderStatusReader, AiOrderStatusReader>();
+        services.AddScoped<IAiQuickReplies, AiQuickReplies>();
+        // Spec 2026-10-29 §8.3 y P-4: create_quotation_draft escribe en Quotations y valida la asesora del agente, por adaptadores.
+        services.AddScoped<IAiQuotationDrafts, AiQuotationDrafts>();
+        // Spec 2026-11-23 §7.2: la Agenda del agente; Ai no referencia Scheduling, Mensajería ni Clientes.
+        services.AddScoped<IAiScheduling, AiScheduling>();
+        services.AddScoped<IAiQuotationAdvisors, AiQuotationAdvisors>();
+        // Plan 2026-11-17 A3: las cuentas de cobro del editor del agente, con la regla de la tienda (ActiveBillingAccountOptions).
+        services.AddScoped<IAiQuotationBillingAccounts, AiQuotationBillingAccounts>();
+        // Spec 2026-10-29 D-A3 y §4.3: conexiones, miembros y la ocupación neutral, por adaptadores (Ai no ve Mensajería).
+        services.AddScoped<IAiConnections, AiConnections>();
+        services.AddScoped<IAiMembers, AiMembers>();
+        // Spec 2026-11-17 (copiloto) D-C12, plan C3.4: nombres por id de usuario para el consumo por miembro y el contexto volátil.
+        services.AddScoped<ICopilotMemberNames, CopilotMemberNames>();
+        services.AddScoped<IAgentConnectionSlots, AgentConnectionSlots>();
+        // Spec 2026-11-17 D-B18: qué chatbots publicados usan cada agente (SQL sobre automations; Ai no ve Automations).
+        services.AddScoped<IAiChatbotUsage, AiChatbotUsage>();
+        services.AddScoped<IAiChatbotNames, AiChatbotNames>();
+        // Spec 2026-11-17 §6.5: el barrido de delegaciones huérfanas de Mensajería, que corre el worker de Ai.
+        services.AddScoped<IAiDelegationSweep, AiDelegationSweep>();
+        // Spec 2026-10-29 §6.1–§6.6 (plan 2026-11-12, Tarea 7): la cola, la conversación, el envío y el horario de los agentes en canales
+        // reales, por adaptadores sobre Mensajería.
+        services.AddScoped<IAiInbox, AiInbox>();
+        services.AddScoped<IAiConversations, AiConversations>();
+        services.AddScoped<IAiBotOutbound, AiBotOutbound>();
+        services.AddScoped<IAiBusinessHours, AiBusinessHours>();
         return services;
     }
 
