@@ -51,12 +51,12 @@ public interface ICompanyProvisioning
 }
 
 /// <summary>
-/// La clave de dos partes del candado del alta del sistema (20261131 ya es de <c>EmailChallengeIssuanceLock</c>: los candados de dos
-/// claves comparten espacio).
+/// La clave de dos partes del candado del alta del sistema (los candados de dos claves comparten espacio: ver
+/// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>).
 /// </summary>
 public static class CompanyProvisioningLock
 {
-    public const int Namespace = 20261132;
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.CompanyProvisioning;
 }
 
 public sealed class CompanyProvisioning(

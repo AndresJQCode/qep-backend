@@ -14,11 +14,9 @@ namespace Bootstrapper;
 /// </summary>
 public static class ConnectionSlotsLock
 {
-    /// <summary>Primera clave de la forma de dos. Cualquier constante sirve mientras ningún otro candado de dos claves la use (hoy están
-    /// <c>TenantChangeLock.Namespace</c> = 20261008, <c>ConversationBotLock.Namespace</c> = 20261022, <c>ShopifyTokenLock.Namespace</c> =
-    /// 20261112, <c>StartupLock.Namespace</c> = 20261113 e <c>InstagramTokenLock.Namespace</c> = 20261114; por eso no es la fecha del plan).
-    /// Público para las pruebas de integración que toman el candado desde otra conexión. Lo amarra <c>ConnectionSlotsLockTests</c>.</summary>
-    public const int Namespace = 20261115;
+    /// <summary>Primera clave de la forma de dos; el valor y los demás namespaces están en <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>.
+    /// Público para las pruebas de integración que toman el candado desde otra conexión.</summary>
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.ConnectionSlots;
 
     public static Task AcquireAsync(DbContext dbContext, Guid tenantId, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlAsync(

@@ -98,12 +98,10 @@ internal sealed class EmailChallengeRepository(IdentityDbContext dbContext) : IE
 /// <summary>
 /// Revisión final de la rama, hallazgo 1: el espacio del candado de emisión de desafíos de correo,
 /// <c>pg_advisory_xact_lock(Namespace, hashtext(email_hash))</c>. No es una fecha a propósito: los demás candados de dos claves
-/// toman la del día (<c>TenantChangeLock</c> 20261008, <c>ConversationBotLock</c> 20261022, <c>ShopifyTokenLock</c> 20261112,
-/// <c>StartupLock</c> 20261113, <c>InstagramTokenLock</c> 20261114, <c>ConnectionSlotsLock</c> 20261115,
-/// <c>CompanyDefaultTaxRates</c> y <c>CopilotAskLock</c> 20261117, Shopify 20261118, <c>SiigoInvoiceLock</c> 20261119), y una
-/// rama en paralelo podría tomar la siguiente.
+/// toman la del día, y una rama en paralelo podría tomar la siguiente. Los valores están en
+/// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>.
 /// </summary>
 internal static class EmailChallengeIssuanceLock
 {
-    public const int Namespace = 20261131;
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.EmailChallengeIssuance;
 }
