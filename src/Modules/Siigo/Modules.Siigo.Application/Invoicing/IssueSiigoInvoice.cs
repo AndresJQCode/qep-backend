@@ -229,6 +229,9 @@ public sealed class IssueSiigoInvoiceHandler(
 
     // Spec §6.2: el cliente se resuelve antes de la factura, en una llamada aparte, y sólo después de la validación completa y de armar la
     // petición (crear un cliente no se deshace). Existente y activo: la factura va sólo con su identificación y los datos de Siigo mandan.
+    // Corre con el candado del pedido, a propósito: POST /v1/customers no lleva Idempotency-Key, y el candado es lo único que evita que
+    // dos emisiones del mismo pedido creen dos clientes (la segunda ve la fila Pending en envío y va por ResumeAsync). Spec
+    // 2026-12-11-siigo-stamp-token-and-lock; lo fija TwoConcurrentIssuesCreateTheCustomerOnce.
     private async Task EnsureCustomerAsync(
         SiigoCredentials credentials, SiigoInvoiceInput input, SiigoInvoiceDraft draft, CancellationToken cancellationToken)
     {

@@ -175,6 +175,8 @@ public sealed class BatchUpdateQuotationItemsHandler(
         // aplicar.
         await QuotationPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, quotation, now, cancellationToken);
+        // Con el total de la tanda ya recalculado y antes de persistir: consumidor final de una empresa de España tiene tope.
+        quotation.EnsureFinalConsumerWithinLimit();
 
         // Una sola escritura para toda la tanda: es justo lo que esto reemplaza — antes,
         // guardar tres altas y una baja eran cuatro viajes a la base, cada uno con su propia

@@ -118,6 +118,8 @@ public sealed class AddOrderItemsHandler(
         // compra: el recálculo va antes de mirar el total.
         await OrderPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, order, now, cancellationToken);
+        // Con el total ya recalculado y antes de persistir: consumidor final de una empresa de España tiene tope.
+        order.EnsureFinalConsumerWithinLimit();
         // El total cambió: lo cargado en comprobantes no, pero el estado del pago sí puede.
         if (order.RecalculatePaymentStatus(previousNetTotal, now) is { } paymentChange)
         {

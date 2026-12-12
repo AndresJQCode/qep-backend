@@ -32,11 +32,11 @@ public sealed record ExportProductsCommand(
 
 /// <summary>
 /// Lo que el request devuelve. `ProductCount` cuenta **productos**, no filas: es lo que el correo
-/// dice ("N productos") y lo que el filtro dejo a la vista. **No lleva el enlace**: el contrato de esta operacion es que el
-/// archivo llega por correo, y devolverlo tambien aca duplicaria el canal de entrega — el frontend
-/// tomaria el atajo y el camino del correo quedaria sin ejercitar hasta que fallara en produccion.
+/// dice ("N productos") y lo que el filtro dejo a la vista. **No lleva ningun enlace**: el archivo se
+/// descarga por <c>download-url</c> de Storage con el <c>FileId</c>, con la sesion de quien lo pide.
 /// </summary>
 public sealed record ExportProductsResult(
+    Guid FileId,
     string FileName,
     int ProductCount,
     DateTimeOffset ExpiresAt);
@@ -109,15 +109,18 @@ public sealed class ExportProductsHandler(
             .ToArray();
         var content = exportBuilder.Build(rows, currencies);
 
+        // El fileId se decide antes de subir: es el nombre del objeto, el id del FileResource y lo que viaja en el evento.
+        var fileId = Guid.CreateVersion7();
+
         // Antes de commitear: si la subida falla, la excepcion sube y no queda ni el evento ni la
         // entrada de auditoria. No hay exportacion a medias ni correo con un enlace que no resuelve.
         var upload = await exportStorage.UploadAsync(
-            command.TenantId, fileName, content, cancellationToken);
+            command.TenantId, fileId, fileName, content, cancellationToken);
 
         exportEventPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,
-            upload.DownloadUrl,
+            fileId,
             fileName,
             products.Count,
             upload.ExpiresAt,
@@ -133,7 +136,7 @@ public sealed class ExportProductsHandler(
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
-        return new ExportProductsResult(fileName, products.Count, upload.ExpiresAt);
+        return new ExportProductsResult(fileId, fileName, products.Count, upload.ExpiresAt);
     }
 
     // Por lotes y no de una: SearchAsync pagina con un tope que existe para proteger la respuesta

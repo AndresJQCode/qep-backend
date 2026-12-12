@@ -82,12 +82,11 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         Guid tenantId,
         Guid subjectId,
         Guid fileId,
-        string downloadUrl,
         string fileName,
         int rowCount,
         DateTimeOffset expiresAt,
         DateTimeOffset occurredAt) =>
-        Add(ExportReadyEvent, new ExportReadyPayload(tenantId, subjectId, fileId, downloadUrl, fileName, rowCount, expiresAt), occurredAt);
+        Add(ExportReadyEvent, new ExportReadyPayload(tenantId, subjectId, fileId, fileName, rowCount, expiresAt), occurredAt);
 
     // Sólo ids y el tipo de documento: el error y el nombre del evento se leen en la consola, detrás del permiso.
     public void PublishInventoryEventStopped(Guid memberId, InventoryEventStop inventoryStop, DateTimeOffset occurredAt)
@@ -172,7 +171,6 @@ internal sealed class WmsEventPublisher(WmsDbContext dbContext) : IWmsEventPubli
         Guid tenantId,
         Guid subjectId,
         Guid fileId,
-        string downloadUrl,
         string fileName,
         int rowCount,
         DateTimeOffset expiresAt);

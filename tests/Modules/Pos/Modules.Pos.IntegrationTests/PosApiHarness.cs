@@ -225,10 +225,16 @@ internal static class PosApiHarness
     internal sealed record CompanyRef(Guid Id, string Name, string TaxId);
 
     /// <param name="chargesVat">Spec 2026-11-17 §5.1: si la empresa cobra IVA; la caja lo congela al abrir (R4).</param>
-    public static async Task<CompanyRef> CreateCompanyAsync(HttpClient client, Guid tenantId, bool chargesVat = true)
+    /// <param name="country">Spec 2026-12-12: colombiana (<c>CO</c>/<c>NIT</c>, con ciudad del catálogo) salvo que se pida otra, como
+    /// una española <c>ES</c>/<c>NIF</c> con cuenta en EUR y ciudad por nombre.</param>
+    public static async Task<CompanyRef> CreateCompanyAsync(
+        HttpClient client, Guid tenantId, bool chargesVat = true, string country = "CO", string documentType = "NIT")
     {
-        var cityId = await EnsureCityIdAsync(client);
-        var taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2";
+        var isColombian = country == "CO";
+        var cityId = isColombian ? await EnsureCityIdAsync(client) : (Guid?)null;
+        var taxId = isColombian
+            ? $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2"
+            : $"B{Random.Shared.Next(10000000, 99999999)}";
         var response = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/companies",
             new
@@ -236,13 +242,19 @@ internal static class PosApiHarness
                 name = "Origen Botánico SAS",
                 bankAccounts = new[]
                 {
-                    new { bankName = "Bancolombia", accountNumber = $"{Random.Shared.Next(100000000, 999999999)}", currency = "COP" },
+                    new
+                    {
+                        bankName = isColombian ? "Bancolombia" : "Santander",
+                        accountNumber = $"{Random.Shared.Next(100000000, 999999999)}",
+                        currency = isColombian ? "COP" : "EUR",
+                    },
                 },
                 chargesVat,
                 taxId,
-                country = "CO",
-                documentType = "NIT",
+                country,
+                documentType,
                 cityId,
+                cityName = isColombian ? null : "Madrid",
                 phone = "6045551234",
                 email = "caja@origen.example.co",
                 address = "Cra 50 # 10-20, Rionegro",

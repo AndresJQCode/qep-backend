@@ -120,6 +120,15 @@ public static class QepServiceCollectionExtensions
             ?? BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer.DefaultTimeout;
         services.AddSingleton<BuildingBlocks.Application.Imaging.IImageOptimizer>(
             _ => new BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer(imageOptimizationTimeout));
+        // Spec 2026-12-11: el único cliente de qcode-pdf (Cotizaciones, Soporte, Compras y Bodegas). Cliente nombrado por IHttpClientFactory,
+        // sin redirecciones (la clave viaja en X-Api-Key) y sin los loggers de HttpClient (escriben cabeceras); el tope de tiempo lo
+        // pone cada llamada, con el de cada módulo.
+        services.AddHttpClient(
+                BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.HttpClientName,
+                BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.ConfigureClient)
+            .ConfigurePrimaryHttpMessageHandler(() => BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.CreatePrimaryHandler())
+            .RemoveAllLoggers();
+        services.AddSingleton<BuildingBlocks.Application.Pdf.IQCodePdfClient, BuildingBlocks.Infrastructure.Pdf.QCodePdfClient>();
         // Plan fase 2, C2.4: el de los claims del request, salvo en un scope del ejecutor del copiloto, que trae el del miembro.
         services.AddQepExecutionContext();
         // API externa (spec 2026-10-30 §4.3): los handlers externos leen a quien llama de este puerto, no de IExecutionContext.
@@ -3129,8 +3138,9 @@ public static class QepServiceCollectionExtensions
         // contra los repositorios que ya registró AddGeographyInfrastructure.
         services.AddScoped<ICustomerGeographyLookup, CustomerGeographyLookup>();
 
-        // Y el mismo patrón entre `customers` y `storage`, para dejar el Excel exportado en el
-        // bucket y firmar su enlace de descarga.
+        // El almacenamiento compartido de las cuatro exportaciones a Excel (clientes, productos, proveedores y saldos de WMS): sube el
+        // archivo y registra su FileResource; cada adaptador de abajo delega en él.
+        services.AddScoped<ServerExportFileStore>();
         services.AddScoped<ICustomerExportStorage, CustomerExportStorage>();
 
         // Y entre `suppliers` y `storage`, con el mismo adaptador para su exportación.
@@ -3501,14 +3511,9 @@ public static class QepServiceCollectionExtensions
         // Evidencia de novedades (spec 2026-11-26 §8.4, DA-49): archivos WmsEvidence del tenant, en cualquier estado.
         services.AddScoped<Modules.Wms.Application.IWmsEvidenceLookup, WmsEvidenceLookup>();
 
-        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Singleton con timeout propio,
-        // como AddPdfRenderer: el default de HttpClient son 100 s y qcode-pdf corta la compilación a los 15. La fábrica va tipada con
-        // el concreto para que MultiReplicaInventoryTests lo vea y lo escanee (spec 2026-10-29, D-6).
-        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>(sp =>
-            new WmsPdfGateway(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
-                sp.GetRequiredService<IOptions<QuotationsOptions>>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WmsPdfGateway>>()));
+        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Sin estado: delega en
+        // IQCodePdfClient, que trae el transporte y el tope de cada llamada (30 s para Wms).
+        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>();
 
         // Mismo patron (CAT-05) entre `quotations` y `customers`/`catalog`: ninguno referencia al
         // otro directo — QuotationsLayerTests.ApplicationOnlyReferencesTenancyAmongTheBusinessModules

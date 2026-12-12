@@ -106,7 +106,7 @@ public sealed class ExportStockHandler(
         var upload = await storage.UploadAsync(command.TenantId, fileId, file.FileName, file.Content, cancellationToken);
 
         events.PublishExportReady(
-            command.TenantId, executionContext.SubjectId, fileId, upload.DownloadUrl, file.FileName, rows.Count, upload.ExpiresAt, occurredAt);
+            command.TenantId, executionContext.SubjectId, fileId, file.FileName, rows.Count, upload.ExpiresAt, occurredAt);
         auditRecorder.Record(
             command.TenantId,
             executionContext.SubjectId,

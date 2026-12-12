@@ -1,9 +1,9 @@
 namespace Modules.Wms.Application;
 
-/// <summary>El enlace prefirmado de un Excel exportado y cuándo vence.</summary>
-public sealed record WmsExportUpload(string DownloadUrl, DateTimeOffset ExpiresAt);
+/// <summary>Cuándo vence un Excel exportado. La descarga va por <c>download-url</c> de Storage con el <c>fileId</c>, no por una URL prefirmada.</summary>
+public sealed record WmsExportUpload(DateTimeOffset ExpiresAt);
 
-/// <summary>Deja el Excel de saldos en el almacenamiento de objetos. Wms no referencia Storage: el adaptador está en Bootstrapper,
+/// <summary>Deja el Excel de saldos en el almacenamiento y lo registra como archivo descargable con <c>wms.stock.export</c>. Wms no referencia Storage: el adaptador está en Bootstrapper,
 /// como el de Suppliers. <c>fileId</c> lo genera el handler para que el evento, la auditoría y la clave del objeto lo compartan.</summary>
 public interface IWmsExportStorage
 {

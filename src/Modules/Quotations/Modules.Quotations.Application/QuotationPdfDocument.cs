@@ -144,19 +144,24 @@ public sealed record QuotationPdfWithholding(string Name, decimal Amount, string
 /// el bloque "Cliente" ya muestra.
 /// </param>
 /// <param name="TaxId">
-/// El documento de la parte de facturación: el fijo de consumidor final
-/// (<c>FinalConsumer.IdentificationNumber</c>) o el que se cargó en una facturación con datos
+/// El documento de la parte de facturación: el del consumidor final del país de la empresa
+/// (<c>FinalConsumers.For</c>; vacío donde no hay uno genérico) o el que se cargó en una facturación con datos
 /// propios (<c>QuotationParty.IdentificationNumber</c>). Vacío en la entrega y en las filas
 /// guardadas antes de que existiera el número. Va aparte y no pegado a <see cref="Contact"/>: la plantilla parte el contacto
 /// por " · " y el NIT necesita su rótulo. Default vacío para que las partes que no lo tienen no
 /// tengan que decirlo.
+/// </param>
+/// <param name="DocumentNote">
+/// El rótulo del documento bajo el nombre: «Factura simplificada» en el consumidor final de una empresa que la emite
+/// (<c>FinalConsumerResponse.SimplifiedInvoice</c>). Vacío en el resto; la plantilla no imprime el renglón.
 /// </param>
 public sealed record QuotationPdfParty(
     bool SameAsCustomer,
     string Name,
     string Contact,
     string Location,
-    string TaxId = "");
+    string TaxId = "",
+    string DocumentNote = "");
 
 public sealed record QuotationPdfBillingAccount(
     string CompanyName,
