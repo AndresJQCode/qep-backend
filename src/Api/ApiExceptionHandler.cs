@@ -89,7 +89,7 @@ internal sealed class ApiExceptionHandler(
         if (exception is ValidationException validationException)
         {
             problem.Extensions["errors"] = validationException.Errors
-                .GroupBy(error => error.PropertyName)
+                .GroupBy(error => ErrorKeyCasing.ToCamelCasePath(error.PropertyName), StringComparer.Ordinal)
                 .ToDictionary(
                     group => group.Key,
                     group => group.Select(error => error.ErrorMessage).ToArray());
@@ -99,7 +99,14 @@ internal sealed class ApiExceptionHandler(
             // Spec 2026-10-08 (Integraciones): un error de dominio que marca un campo
             // (credentials_rejected → secrets.apiToken) viaja con el mismo mapa que el 422 de
             // FluentValidation, el único que el formulario sabe leer.
-            problem.Extensions["errors"] = withFieldErrors.FieldErrors;
+            // Las claves de un error de dominio también son nombres CLR a veces (`Variants[1].Code`): misma normalización, y dos que
+            // colapsan juntan sus mensajes en orden.
+            problem.Extensions["errors"] = withFieldErrors.FieldErrors
+                .GroupBy(pair => ErrorKeyCasing.ToCamelCasePath(pair.Key), StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.SelectMany(pair => pair.Value).ToArray(),
+                    StringComparer.Ordinal);
         }
 
         if (exception is IHasProblemExtensions withExtensions)
