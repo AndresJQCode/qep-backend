@@ -30,6 +30,10 @@ internal sealed partial class ExportJobWorker(
         Message = "Export job lease was lost before it could be completed; another worker owns it.")]
     private static partial void LogLeaseLost(ILogger logger);
 
+    [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Export job skipped: its tenant has a deletion requested. It stays claimed until the purge removes it.")]
+    private static partial void LogTenantBeingDeleted(ILogger logger);
+
     [LoggerMessage(Level = LogLevel.Information, Message = "Purged {Count} finished export jobs.")]
     private static partial void LogPurged(ILogger logger, int count);
 
@@ -95,6 +99,11 @@ internal sealed partial class ExportJobWorker(
             if (outcome == ExportJobRunOutcome.LeaseLost)
             {
                 LogLeaseLost(logger);
+            }
+
+            if (outcome == ExportJobRunOutcome.TenantBeingDeleted)
+            {
+                LogTenantBeingDeleted(logger);
             }
         }
     }
