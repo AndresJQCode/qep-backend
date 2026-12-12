@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
 using BuildingBlocks.Domain.Taxes;
 
@@ -406,7 +407,7 @@ public sealed class Quotation
     public bool IsStorePickup { get; private set; }
 
     /// <summary>
-    /// Si la factura sale a nombre de <see cref="FinalConsumer"/> en vez de a los datos del
+    /// Si la factura sale a nombre del consumidor final del país de la empresa (<see cref="FinalConsumers.For"/>) en vez de a los datos del
     /// cliente o a una parte propia. La cotización sigue teniendo su cliente real —a quien se le
     /// cotiza, se le envía y se le entrega—: esto sólo cambia a nombre de quién se factura.
     ///
@@ -420,6 +421,26 @@ public sealed class Quotation
     /// desmarcarlo los restituye sin volver a consultar al cliente.
     /// </summary>
     public bool BillsToFinalConsumer { get; private set; }
+
+    /// <summary>Código del 422 de <see cref="EnsureFinalConsumerWithinLimit"/>.</summary>
+    public const string FinalConsumerOverLimitCode = "quotation.billing.final_consumer_over_limit";
+
+    /// <summary>
+    /// Quién es el consumidor final de esta cotización según el país congelado en la cuenta de cobro
+    /// (<see cref="FinalConsumers.For"/>; sin cuenta o sin país rige la regla de Colombia). Null cuando no se
+    /// factura a consumidor final. No se guarda: se calcula del país, que ya viaja con la cuenta.
+    /// </summary>
+    public FinalConsumerIdentity? FinalConsumer =>
+        BillsToFinalConsumer ? FinalConsumers.For(BillingAccount?.Country) : null;
+
+    /// <summary>
+    /// Exige que el total no pase el tope de la factura simplificada del país (España: 400 EUR). Lo llaman quienes
+    /// escriben o avanzan —crear, guardar, <see cref="EnsureSendable"/>, <see cref="EnsureConvertibleToOrder"/>—, no
+    /// el armado ni la vista previa: un 422 mientras la persona arma el documento le quitaría a la pantalla el
+    /// <c>finalConsumer</c> que necesita mostrar (mismo criterio que <see cref="EnsureBillingIdentified"/>).
+    /// </summary>
+    public void EnsureFinalConsumerWithinLimit() =>
+        FinalConsumer?.EnsureWithinLimit(Total, Currency, FinalConsumerOverLimitCode);
 
     /// <summary>Si quien recibe la factura tiene excedente de IVA, cuando <see cref="Billing"/> trae datos
     /// propios — nadie más lo sabe con datos propios, así que se pregunta al armar la cotización
@@ -1358,6 +1379,7 @@ public sealed class Quotation
         // Una cotización que le llega al cliente facturada a otra persona sin su documento es una
         // que después no se puede facturar tal como se le mandó. Ver EnsureBillingIdentified.
         EnsureBillingIdentified();
+        EnsureFinalConsumerWithinLimit();
     }
 
     /// <summary>US-16: convierte la cotización en pedido. Comprueba lo mismo que
@@ -1461,6 +1483,7 @@ public sealed class Quotation
         // El pedido es el paso que lleva a facturar, y sin el documento de a quién se le factura
         // no se puede (owner, 2026-09-26). Ver EnsureBillingIdentified.
         EnsureBillingIdentified();
+        EnsureFinalConsumerWithinLimit();
 
         // Con datos propios de facturación nadie más dice si hay excedente de IVA: null es "todavía no se
         // contestó", y un pedido no puede nacer con esa pregunta abierta (con los datos del cliente,
@@ -1588,7 +1611,7 @@ public sealed class Quotation
         }
     }
 
-    // Consumidor final tiene nombre y NIT fijos (FinalConsumer): una parte de facturación propia
+    // Consumidor final tiene nombre y documento fijos por país (FinalConsumers.For): una parte de facturación propia
     // o la razón social del cliente al lado dirían otro nombre para la misma factura.
     private static void EnsureBillingIsConsistent(QuotationParties parties)
     {

@@ -24,6 +24,7 @@ internal static class OrderMapping
         order.BillingUsesBusinessName,
         order.IsStorePickup,
         order.BillsToFinalConsumer,
+        QuotationMapping.ToFinalConsumerDto(order.FinalConsumer),
         // Derivado para el frontend viejo (spec impuestos por tipo §9.3): con parte propia, billingWithholdingTaxRates no
         // vacía (las tasas vigentes, apliquen o no); sin ella, null. Nunca null con parte propia: el frontend viejo
         // bloquea con null (qep-frontend/src/features/quotes/utils/quote-actions.ts:104-106).
