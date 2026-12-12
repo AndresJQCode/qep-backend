@@ -23,8 +23,8 @@ public sealed class BuyerVerificationApiTests
     private static async Task<string> LatestTokenAsync(BuyersApi api, string email = "ana@correo.com") =>
         (await api.OutboxPayloadsAsync(Verify)).Last(payload => (string?)payload["email"] == email)["token"]!.GetValue<string>();
 
-    private static Task<HttpResponseMessage> VerifyAsync(BuyersApi api, string token) =>
-        api.PostAsync("/email/verify", new { token });
+    private static Task<HttpResponseMessage> VerifyAsync(BuyersApi api, string token, string password = Password) =>
+        api.PostAsync("/email/verify", new { token, password });
 
     private static Task<HttpResponseMessage> ResendAsync(
         BuyersApi api, string email = "ana@correo.com", string turnstile = "token-ok", string? visitorIp = BuyersApi.AutoIp) =>
@@ -125,6 +125,91 @@ public sealed class BuyerVerificationApiTests
             Assert.Equal("validation.failed", (string?)body["code"]);
             Assert.NotNull(body["errors"]!["Token"]);
         }
+    }
+
+    [Fact]
+    public async Task VerifyWithoutAPasswordIs422ValidationFailed()
+    {
+        await using var api = await OpenAsync();
+        await RegisterAsync(api);
+        var token = await LatestTokenAsync(api);
+
+        foreach (var body in new object[] { new { token }, new { token, password = "" } })
+        {
+            var response = await api.PostAsync("/email/verify", body);
+
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            var json = await JsonAsync(response);
+            Assert.Equal("validation.failed", (string?)json["code"]);
+            Assert.NotNull(json["errors"]!["Password"]);
+        }
+
+        Assert.False(await IsVerifiedAsync(api));
+    }
+
+    [Fact]
+    public async Task AWrongPasswordDoesNotBurnTheToken()
+    {
+        await using var api = await OpenAsync();
+        await RegisterAsync(api);
+        var token = await LatestTokenAsync(api);
+
+        var wrong = await VerifyAsync(api, token, "otra-contrasena-larga");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
+        var json = await JsonAsync(wrong);
+        Assert.Equal("store.buyer.password_incorrect", (string?)json["code"]);
+        Assert.NotNull(json["errors"]!["Password"]);
+        Assert.False(await IsVerifiedAsync(api));
+
+        Assert.Equal(HttpStatusCode.NoContent, (await VerifyAsync(api, token)).StatusCode);
+        Assert.True(await IsVerifiedAsync(api));
+    }
+
+    [Fact]
+    public async Task TheConsentIsTheOneOfTheRegistrationThatGetsVerified()
+    {
+        await using var api = await OpenAsync();
+        await api.PostAsync(
+            "/register",
+            new { email = "ana@correo.com", password = Password, acceptsDataPolicy = true, turnstileToken = "token-ok", profile = (object?)null },
+            visitorIp: "198.51.100.7");
+        await api.PostAsync(
+            "/register",
+            new { email = "ana@correo.com", password = "segunda-contrasena-larga", acceptsDataPolicy = true, turnstileToken = "token-ok", profile = (object?)null },
+            visitorIp: "203.0.113.55");
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+
+        var response = await VerifyAsync(api, await LatestTokenAsync(api), "segunda-contrasena-larga");
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+        Assert.Equal("203.0.113.55", await api.ScalarAsync<string>("SELECT visitor_ip FROM buyers.consents"));
+        Assert.Equal(
+            1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents WHERE account_id = (SELECT id FROM buyers.accounts)"));
+    }
+
+    // Las cuentas sin verificar de antes del despliegue ya tienen su fila en consents y nada pendiente: verificar no escribe otra.
+    [Fact]
+    public async Task VerifyingAnAccountWithNoPendingConsentWritesNone()
+    {
+        await using var api = await OpenAsync();
+        await RegisterAsync(api);
+        await api.ScalarAsync<long>(
+            """
+            WITH changed AS (
+              UPDATE buyers.accounts
+              SET pending_consent_visitor_ip = NULL, pending_consent_store_host = NULL, pending_consent_accepted_at = NULL
+              WHERE email = 'ana@correo.com'
+              RETURNING 1)
+            SELECT count(*) FROM changed
+            """);
+
+        var response = await VerifyAsync(api, await LatestTokenAsync(api));
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.True(await IsVerifiedAsync(api));
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
     }
 
     // Dos altas concurrentes del mismo email sin verificar pueden dejar dos tokens Verify sin usar: cualquiera de los dos verifica

@@ -26,7 +26,7 @@ internal sealed class InfobipEmailChannel(
 
     /// <summary>
     /// Timeout explícito (spec 2026-09-13, A5): el implícito de HttpClient es de 100 s, y el lease del
-    /// reclamo (OutboxDeliveryWorker.Lease) tiene que quedar por encima con margen.
+    /// reclamo (todo elemento de OutboxDeliveryWorker.Leases) tiene que quedar por encima con margen.
     /// </summary>
     internal static readonly TimeSpan RequestTimeout = TimeSpan.FromSeconds(30);
 

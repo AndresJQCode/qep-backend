@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Companies.Application;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -11,11 +12,12 @@ namespace Modules.Companies.IntegrationTests;
 /// Borrado de empresa.
 ///
 /// La operación que este archivo verifica no es «borrar»: es «borrar **si nadie la referencia**».
-/// Hoy ningún módulo apunta a una empresa —`Quotes` no existe todavía—, así que la mitad
-/// interesante del contrato no se puede provocar por HTTP. Se provoca por SQL: la prueba crea una
-/// tabla con una clave foránea contra `companies.companies(id)`, que es exactamente lo que va a
-/// traer el primer módulo que referencie una empresa, y verifica que la violación salga como 422
-/// con código de dominio y no como 500.
+/// Dos redes, las dos con el mismo 422 `companies.company.in_use`: la consulta previa de
+/// <c>ICompanyUsage</c> (spec 2026-12-11), que ve las filas de otros módulos que nombran la
+/// compañía sin llave foránea (aquí, <c>siigo.settings</c>), y la traducción de
+/// <c>CompaniesUnitOfWork</c>, que ve las llaves foráneas y es la red para la carrera. La segunda se
+/// provoca por SQL: la prueba crea una tabla con una clave foránea contra `companies.companies(id)`
+/// y verifica que la violación salga como 422 con código de dominio y no como 500.
 /// </summary>
 public sealed class CompanyDeletionApiTests
 {
@@ -78,6 +80,74 @@ public sealed class CompanyDeletionApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains("companies.company.in_use", body, StringComparison.Ordinal);
         Assert.Equal(1, await CountCompanyAsync(database, created.Id));
+    }
+
+    /// <summary>
+    /// Lo que no frena ninguna llave foránea: <c>siigo.settings.company_id</c> (como las demás columnas que nombran una compañía sin
+    /// FK) sólo lo ve la consulta previa de <c>ICompanyUsage</c>. Sin ella el borrado sale 204 y deja la configuración apuntando a nada.
+    /// </summary>
+    [Fact]
+    public async Task ACompanyNamedOnlyByARowWithoutForeignKeyIsRejectedAndSurvives()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        await NameCompanyInSiigoSettingsAsync(database, Guid.Parse(TenantId), created.Id);
+
+        var response = await DeleteAsync(client, created.Id);
+
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("companies.company.in_use", body, StringComparison.Ordinal);
+        Assert.Equal(1, await CountCompanyAsync(database, created.Id));
+    }
+
+    // Una fila de otro tenant con el mismo id no es de esta compañía: el borrado procede.
+    [Fact]
+    public async Task ARowOfAnotherTenantNamingTheSameCompanyDoesNotBlockTheDelete()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        await NameCompanyInSiigoSettingsAsync(database, Guid.Parse(OtherTenantId), created.Id);
+
+        var response = await DeleteAsync(client, created.Id);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
+        Assert.Equal(0, await CountCompanyAsync(database, created.Id));
+    }
+
+    // La consulta previa rechaza antes de `Remove` y de publicar la auditoría: no queda un «borrado» que no ocurrió.
+    [Fact]
+    public async Task APreCheckRejectionWritesNoAuditEvent()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        await NameCompanyInSiigoSettingsAsync(database, Guid.Parse(TenantId), created.Id);
+
+        var response = await DeleteAsync(client, created.Id);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(0, await CountAuditEventsAsync(database, "companies.company.deleted"));
+    }
+
+    // La gemela de `CompanyUsageCheckerTests`, que corre contra réplicas a mano: aquí el SQL real contra el esquema de las
+    // migraciones. Renombrar una columna de otro módulo compila y rompe con 42703; esta prueba lo ve.
+    [Fact]
+    public async Task TheRealUsageCheckerRunsAgainstTheMigratedSchema()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await using var scope = factory.Services.CreateAsyncScope();
+
+        var used = await scope.ServiceProvider.GetRequiredService<ICompanyUsage>().IsUsedAsync(
+            Guid.Parse(TenantId), Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+
+        Assert.False(used);
     }
 
     /// <summary>
@@ -242,7 +312,26 @@ public sealed class CompanyDeletionApiTests
     }
 
     /// <summary>
-    /// Crea la referencia que hoy ningún módulo crea todavía.
+    /// Una fila real de <c>siigo.settings</c> (sólo lleva <c>connection_id</c> y <c>tenant_id</c> como obligatorios) que nombra la
+    /// compañía sin llave foránea: la consulta previa de <c>ICompanyUsage</c> es lo único que la ve.
+    /// </summary>
+    private static async Task NameCompanyInSiigoSettingsAsync(
+        PostgreSqlContainer database,
+        Guid tenantId,
+        Guid companyId)
+    {
+        await using var connection = await OpenAsync(database);
+        await using var insert = new NpgsqlCommand(
+            "INSERT INTO siigo.settings (connection_id, tenant_id, company_id) VALUES (@connection, @tenant, @company)",
+            connection);
+        insert.Parameters.AddWithValue("connection", Guid.CreateVersion7());
+        insert.Parameters.AddWithValue("tenant", tenantId);
+        insert.Parameters.AddWithValue("company", companyId);
+        await insert.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>
+    /// Crea una referencia con llave foránea, la que frena PostgreSQL (la red para la carrera).
     ///
     /// La tabla es de la prueba, no del esquema: lo que se ejercita no es «una cotización apunta a
     /// la empresa» sino la clave foránea, que es lo único que ve <c>CompaniesUnitOfWork</c>. Sin

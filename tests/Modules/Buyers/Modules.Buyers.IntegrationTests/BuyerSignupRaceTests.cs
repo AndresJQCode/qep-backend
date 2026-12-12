@@ -36,7 +36,7 @@ public sealed class BuyerSignupRaceTests
         // La perdedora encuentra una cuenta sin verificar y sigue esa regla: reenvía la verificación (no hay aviso de "ya tienes cuenta").
         Assert.Equal(2, (await api.OutboxPayloadsAsync("buyers.email-verification-requested.v1")).Count);
         Assert.Empty(await api.OutboxPayloadsAsync("buyers.existing-account-notice.v1"));
-        Assert.Equal(2, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
         Assert.Equal(1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.email_tokens WHERE used_at IS NULL"));
     }
 

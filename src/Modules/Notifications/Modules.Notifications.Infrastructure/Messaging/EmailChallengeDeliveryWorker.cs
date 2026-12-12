@@ -21,6 +21,8 @@ internal sealed class EmailChallengeDeliveryWorker(
 
     internal const string CodeUnavailableReason = "email_code_unavailable";
 
+    internal const string CodeExpiredReason = "email_code_expired";
+
     protected override string Consumer => "notifications.email-challenge-email";
 
     protected override string EventName => IdentityIntegrationEvents.EmailChallengeRequested;
@@ -46,6 +48,14 @@ internal sealed class EmailChallengeDeliveryWorker(
         if (string.IsNullOrWhiteSpace(payload.Code))
         {
             notification.MarkFailed(CodeUnavailableReason, now);
+            return notification;
+        }
+
+        // Spec 2026-12-11: con los reintentos de un fallo transitorio el envío puede llegar tarde. El correo promete la
+        // vigencia del código, así que uno que ya venció no se manda: se cierra con una razón fija.
+        if (record.OccurredAt + EmailChallengeService.Lifetime <= now)
+        {
+            notification.MarkFailed(CodeExpiredReason, now);
             return notification;
         }
 

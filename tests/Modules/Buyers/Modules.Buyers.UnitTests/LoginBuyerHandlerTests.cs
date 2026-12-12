@@ -29,12 +29,14 @@ public sealed class LoginBuyerHandlerTests
         }
     }
 
-    private static LoginBuyerHandler Handler(BuyersWorld world, IBuyerPasswordHasher hasher, IBuyerOrderLinker linker) =>
+    private static LoginBuyerHandler Handler(
+        BuyersWorld world, IBuyerPasswordHasher hasher, IBuyerOrderLinker linker, IBuyerLoginThrottle? throttle = null) =>
         new(
             new FakeStorefronts(),
             world.Accounts,
             world.Profiles,
             hasher,
+            throttle ?? new FakeLoginThrottle(),
             new BuyerSessions(world.Sessions, world.UnitOfWork, world.Clock, world.SessionCache),
             world.UnitOfWork,
             new LoginBuyerBodyValidator(),
@@ -103,6 +105,65 @@ public sealed class LoginBuyerHandlerTests
 
         Assert.Equal("ana@correo.com", result.Buyer.Email);
         Assert.Equal(CancellationToken.None, Assert.Single(linker.Tokens));
+    }
+
+    [Fact]
+    public async Task ALockedEmailIsRejectedBeforeThePasswordIsChecked()
+    {
+        var world = new BuyersWorld();
+        world.AddVerifiedAccount("ana@correo.com", "hash::una-contrasena-larga");
+        var throttle = new FakeLoginThrottle { LockedFor = TimeSpan.FromMinutes(9) };
+
+        var exception = await Assert.ThrowsAsync<RequestRateLimitedException>(() => Handler(world, new ForbiddenHasher(), new RecordingOrderLinker(), throttle)
+            .HandleAsync(Login(" ANA@correo.com ", "una-contrasena-larga"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("store.buyer.login_locked", exception.Code);
+        Assert.Equal(TimeSpan.FromMinutes(9), exception.RetryAfter);
+        Assert.Empty(world.SavedSessions);
+        Assert.Equal("ana@correo.com", Assert.Single(throttle.Reserved));
+        Assert.Empty(throttle.Cleared);
+    }
+
+    [Fact]
+    public async Task EveryAttemptIsReservedAndAFailureDoesNotClearEvenWhenThereIsNoAccount()
+    {
+        var world = new BuyersWorld();
+        var throttle = new FakeLoginThrottle();
+
+        await Assert.ThrowsAsync<RequestUnauthorizedException>(() => Handler(world, new CountingHasher(), new RecordingOrderLinker(), throttle)
+            .HandleAsync(Login("Nadie@correo.com", "cualquiera"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("nadie@correo.com", Assert.Single(throttle.Reserved));
+        Assert.Empty(throttle.Cleared);
+    }
+
+    [Fact]
+    public async Task ACorrectPasswordClearsTheAttemptsEvenWhenTheEmailIsNotVerified()
+    {
+        var world = new BuyersWorld();
+        world.AddUnverifiedAccount("ana@correo.com", "hash::una-contrasena-larga");
+        var throttle = new FakeLoginThrottle();
+
+        await Assert.ThrowsAsync<RequestForbiddenException>(() => Handler(world, new CountingHasher(), new RecordingOrderLinker(), throttle)
+            .HandleAsync(Login("ana@correo.com", "una-contrasena-larga"), TestContext.Current.CancellationToken));
+
+        Assert.Equal("ana@correo.com", Assert.Single(throttle.Cleared));
+    }
+
+    // El correo es la clave del contador (en memoria en el respaldo): sin tope de largo, un atacante la llenaría de basura.
+    [Fact]
+    public async Task AnEmailLongerThanTheMaximumIs422AndNeverTouchesTheCounter()
+    {
+        var world = new BuyersWorld();
+        var throttle = new FakeLoginThrottle();
+        var tooLong = new string('a', Modules.Buyers.Domain.BuyerEmail.MaxLength) + "@correo.com";
+
+        var exception = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
+            () => Handler(world, new ForbiddenHasher(), new RecordingOrderLinker(), throttle)
+                .HandleAsync(Login(tooLong, "una-contrasena-larga"), TestContext.Current.CancellationToken));
+
+        Assert.Contains(exception.Errors, error => error.PropertyName == nameof(LoginBuyerBody.Email));
+        Assert.Empty(throttle.Reserved);
     }
 
     [Fact]
