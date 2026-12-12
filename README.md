@@ -4059,7 +4059,19 @@ Una conexión de Zenvia creada antes de este cambio (en un ambiente que ya tení
 
 El PDF de la cotización lo renderiza `qcode-pdf`, un servicio de Typst genérico y compartido
 con otras aplicaciones de QCode: no conoce la cotización, así que el markup viaja entero en el
-cuerpo de cada request. `QCodePdfRenderer` es su único cliente.
+cuerpo de cada request. Todo `POST {BaseUrl}/pdf` sale por **un solo cliente**, `IQCodePdfClient`
+(`BuildingBlocks.Application.Pdf`), que implementa `QCodePdfClient` (`BuildingBlocks.Infrastructure.Pdf`) sobre un cliente HTTP nombrado
+(`qcode-pdf`: sin redirecciones, sin los loggers de `HttpClient`, que escribirían la clave de `X-Api-Key`). Cada módulo conserva su
+puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer` y `WmsPdfGateway`), que sólo
+arma la plantilla, los datos, el nombre del archivo, el logo, el destino (su sección de configuración) y el código de falla.
+
+**Una sola política de error.** Respuesta no 2xx, red caída, tiempo agotado y PDF vacío son una `UpstreamServiceException` con el código
+del módulo (`quotation.pdf.render_failed`, `support.reply.document_render_failed`, `purchases.order.pdf_render_failed`,
+`wms.label.render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
+(`qcode-pdf responded <status>.`, `qcode-pdf could not be reached.`, `qcode-pdf did not answer before the timeout.`,
+`qcode-pdf returned an empty document.`): nunca el host ni el cuerpo `{error, details}` del compilador, que no se lee. Sin reintentos
+automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones y Bodegas, y `Support:Pdf:TimeoutSeconds` /
+`Purchases:Pdf:TimeoutSeconds` en los otros dos. Una cancelación del llamador sigue siendo cancelación.
 
 | Clave                      | Manifiesto                                           | Token del pipeline        |
 | -------------------------- | ---------------------------------------------------- | ------------------------- |
@@ -4086,7 +4098,7 @@ La respuesta formal de Soporte (fase 4b) usa `Support:Pdf` y `SupportPdfRenderer
 sin el cuerpo del servicio.
 
 **Sin la API key el pod no arranca en producción.** A diferencia de WhatsApp, acá no hay
-fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed`.
+fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed` (502).
 `QuotationsOptionsValidator` la exige con `ValidateOnStart` porque descubrirlo cuando una
 asesora aprieta _Enviar_ es más caro que un despliegue que no levanta. Fuera de producción la
 clave es opcional.
@@ -7154,7 +7166,7 @@ resueltos y el reporte de Soporte.
 
 | Método y ruta                                        | Permiso                                             | Cuerpo                                                       | Respuesta                                                                                                   |
 | ---------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `POST /tickets/{ticketId}/replies` (cambia)          | `support.ticket.manage`                             | + `formal: { decision, signerTitle, annexes[] }`             | `201`; 422 `support.reply.formal_organization_required`, `formal_signer_required`, `document_render_failed` |
+| `POST /tickets/{ticketId}/replies` (cambia)          | `support.ticket.manage`                             | + `formal: { decision, signerTitle, annexes[] }`             | `201`; 422 `support.reply.formal_organization_required`, `formal_signer_required`, `document_render_failed` (sólo si falla el bucket privado); 502 `document_render_failed` (falla `qcode-pdf`) |
 | `GET /tickets/{ticketId}/reply-options` (cambia)     | `support.ticket.view`                               | —                                                            | + `formal` (sugerida, motivo de bloqueo, motivo del hilo, conexiones con la plantilla)                      |
 | `GET /tickets/{ticketId}/replies/{replyId}/document` | `support.ticket.view`                               | —                                                            | URL firmada de 5 minutos; 404 `support.reply.document_not_found`                                            |
 | `GET` / `PUT /settings` (cambia)                     | `support.settings.view` / `support.settings.manage` | + `formalNextStep`, `surveyEnabled`, `autoCloseBusinessDays` | + los mismos y el rango del cierre                                                                          |
@@ -7447,7 +7459,7 @@ su bodega, no contra `identifiers`. El spec §25 queda por corregir.
 **Etiquetas (RF-004).** `POST …/locations/labels` con `{ locationIds }` (1 a 500; uno ajeno a la bodega es 422 `wms.location.not_found`)
 devuelve un PDF con una etiqueta de 60×30 mm por ubicación, en Code 128 (paquete `@preview/tiaoma` de Typst). Sale por `qcode-pdf` con la
 **misma clave de cotizaciones** (`Quotations:Pdf`), desde `WmsPdfGateway` en Bootstrapper: el módulo no ve esa clave. Si el servicio no
-resuelve el paquete o cae, la respuesta es 422 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
+resuelve el paquete o cae, la respuesta es 502 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
 es manual (se necesita la clave del developer, nunca en un log); las automáticas sustituyen el renderer.
 
 **Migraciones:** `Tenancy` `AddWmsModuleKey` (el CHECK de `tenant_modules` admite `wms`) y `Wms` `InitialWms` (esquema `wms`).
