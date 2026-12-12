@@ -271,6 +271,35 @@ public sealed class MarkOrderPaidHandlerTests
         Assert.Equal(Now, row.PaidAt);
     }
 
+    [Fact]
+    public async Task MarkingPaidASpanishFinalConsumerOrderOverTheLimitIs422()
+    {
+        var row = SpanishFinalConsumerRowOverTheLimit();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => MarkPaidAsync(NewHandler(row, audit), row));
+
+        Assert.Equal("order.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+        Assert.NotEqual(OrderPaymentStatus.FullPaymentReceived, row.PaymentStatus);
+        Assert.Empty(audit.Actions);
+    }
+
+    // Un pedido guardado antes del tope: Preview no lo exige, y es la única forma de armar el agregado sobre el
+    // límite sin pasar por CreateManual (que ya lo rechaza).
+    private static Order SpanishFinalConsumerRowOverTheLimit() =>
+        Order.Preview(
+            OrderId.New(), TenantId, "PED-2026-0001",
+            new OrderHeader(Guid.CreateVersion7(), AdvisorId, "EUR", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty with { BillsToFinalConsumer = true },
+            OrderBuilders.BillingAccount with { Currency = "EUR", Country = "ES" },
+            ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 500m, 0m, 0)],
+            null, AdvisorId, [new OrderPaymentProofInput(Guid.CreateVersion7(), 1_000m)], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
     private static Task<OrderDto> MarkPaidAsync(MarkOrderPaidHandler handler, Order row) =>
         handler.HandleAsync(
             new MarkOrderPaidCommand(TenantId, row.Id.Value),

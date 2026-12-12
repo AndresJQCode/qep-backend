@@ -113,6 +113,8 @@ public sealed class SaveQuotationHandler(
         // mientras la persona escribe. El guardado sí: nada se persiste si esto lanza. El
         // validador ya lo frena antes con el campo en `errors`; esto es el respaldo del dominio.
         quotation.EnsureBillingIdentified();
+        // El total ya es el nuevo: con consumidor final de una empresa de España no pasa del tope de la factura simplificada.
+        quotation.EnsureFinalConsumerWithinLimit();
         BillingPartyFiscalRules.EnsureConsistent(quotation.Billing?.ToDetails());
         await BillingPersonTypeRequirement.EnsureForQuotationAsync(
             tenantDirectory, command.TenantId, quotation, cancellationToken);
