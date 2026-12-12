@@ -192,7 +192,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             url, new { email, password = Password, termsVersion = "2025-01-01", emailProof }, Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
-        Assert.Contains("\"TermsVersion\"", await WholesaleApiHarness.BodyAsync(missing), StringComparison.Ordinal);
+        Assert.Contains("\"termsVersion\"", await WholesaleApiHarness.BodyAsync(missing), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
         Assert.Equal("identity.terms.version_mismatch", await WholesaleApiHarness.CodeOfAsync(stale));
         Assert.Equal(0, await CountUsersAsync(email));
@@ -842,7 +842,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(HttpStatusCode.Forbidden, link.StatusCode);
         Assert.Equal("wholesale.invitation.not_tenant_owner", await WholesaleApiHarness.CodeOfAsync(link));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutTerms.StatusCode);
-        Assert.Contains("\"TermsVersion\"", await WholesaleApiHarness.BodyAsync(withoutTerms), StringComparison.Ordinal);
+        Assert.Contains("\"termsVersion\"", await WholesaleApiHarness.BodyAsync(withoutTerms), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         Assert.True((await created.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!.Created);
         var terms = await WholesaleApiHarness.RowsAsync<int>(
@@ -925,9 +925,9 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             $"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "LinkTenant" }, Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, noMode.StatusCode);
-        Assert.Contains("\"Mode\"", await WholesaleApiHarness.BodyAsync(noMode), StringComparison.Ordinal);
+        Assert.Contains("\"mode\"", await WholesaleApiHarness.BodyAsync(noMode), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, noTenant.StatusCode);
-        Assert.Contains("\"TenantId\"", await WholesaleApiHarness.BodyAsync(noTenant), StringComparison.Ordinal);
+        Assert.Contains("\"tenantId\"", await WholesaleApiHarness.BodyAsync(noTenant), StringComparison.Ordinal);
     }
 
     // Review Focus 1: doble clic o dos pestañas. Un tenant, un proveedor, un cliente, y las dos respuestas sobre el mismo tenant.

@@ -105,7 +105,7 @@ public sealed class DistributorBillingCompanyEmailApiTests(SharedWholesaleHost h
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var problem = JsonDocument.Parse(await WholesaleApiHarness.BodyAsync(response));
         Assert.Equal("validation.failed", problem.RootElement.GetProperty("code").GetString());
-        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("BillingCompanyEmail", out _));
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("billingCompanyEmail", out _));
     }
 
     [Fact]
