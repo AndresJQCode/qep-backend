@@ -357,7 +357,7 @@ public static class MultiReplicaInventory
     public static readonly IReadOnlyList<FactoryEntry> InterfaceFactories =
     [
         new("BuildingBlocks.Application.Imaging.IImageOptimizer", "BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer",
-            "Bootstrapper/QepServiceCollectionExtensions.cs:121 — fábrica con el tope de tiempo de Imaging:OptimizationTimeout; el semáforo del concreto va en State"),
+            "Bootstrapper/Registration/PlatformCoreRegistration.cs:36 — fábrica con el tope de tiempo de Imaging:OptimizationTimeout; el semáforo del concreto va en State"),
         new("Modules.Messaging.Application.IMessagingPresence", "Modules.Messaging.Application.MessagingPresence",
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:65 — reenvía al singleton MessagingPresence (presencia apagada)"),
         new("Bootstrapper.Realtime.IRealtimePresence", "Bootstrapper.Realtime.LocalRealtimePresence",
