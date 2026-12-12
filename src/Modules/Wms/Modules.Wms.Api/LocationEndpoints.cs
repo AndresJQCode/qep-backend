@@ -42,7 +42,9 @@ internal static class LocationEndpoints
             .Produces(StatusCodes.Status200OK, contentType: "application/pdf")
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            // `qcode-pdf` caído, rechazado o sin respuesta: `wms.label.render_failed` (UpstreamServiceException).
+            .ProducesProblem(StatusCodes.Status502BadGateway);
 
         locations.MapPut("/{locationId:guid}", UpdateAsync)
             .RequireAuthorization(WmsPermissions.WarehouseManage)

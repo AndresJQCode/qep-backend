@@ -28,6 +28,16 @@ public sealed class CashSessionTests
         Assert.True(withVat.CompanyChargesVat);
     }
 
+    // Spec 2026-12-12 C1: el país de la empresa se congela al abrir, en mayúsculas.
+    [Fact]
+    public void OpeningFreezesTheCompanyCountry()
+    {
+        var session = CashSession.Open(
+            CashSessionId.New(), TenantId, Cashier, "Laura Gómez", Company with { Country = "es" }, "EUR", 100m, Now);
+
+        Assert.Equal("ES", session.CompanyCountry);
+    }
+
     [Fact]
     public void OpenStartsAtVersionOneWithTheCompanySnapshotAndNoSales()
     {

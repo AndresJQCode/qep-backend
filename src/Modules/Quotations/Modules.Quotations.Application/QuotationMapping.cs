@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
 using Modules.Quotations.Domain;
 
@@ -34,6 +35,7 @@ internal static class QuotationMapping
         quotation.PartyVatSurplus,
         quotation.IsStorePickup,
         quotation.BillsToFinalConsumer,
+        ToFinalConsumerDto(quotation.FinalConsumer),
         ToDto(quotation.BillingAccount),
         quotation.CreatedBy.Value,
         quotation.UpdatedBy?.Value,
@@ -123,6 +125,11 @@ internal static class QuotationMapping
         quotation.FreightTaxPercentage,
         quotation.FreightSubtotal,
         quotation.FreightTaxAmount);
+
+    internal static FinalConsumerDto? ToFinalConsumerDto(FinalConsumerIdentity? finalConsumer) =>
+        finalConsumer is null
+            ? null
+            : new FinalConsumerDto(finalConsumer.Name, finalConsumer.IdentificationNumber, finalConsumer.SimplifiedInvoice);
 
     private static QuotationBillingAccountDto? ToDto(QuotationBillingAccount? account) =>
         account is null

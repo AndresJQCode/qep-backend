@@ -76,7 +76,13 @@ public enum FileOwnerType
     // Store; ésta tiene dueño propio porque Storage elige el perfil de optimización por el dueño. Sube por el mismo pipeline que el banner
     // (POST /files, PUT prefirmado, complete) y se publica con PUT /files/{fileId}/publication. OwnerId es el tenantId. Se persiste por
     // nombre en character varying(20) (17 caracteres), así que no hay migración.
-    StoreMobileBanner = 15
+    StoreMobileBanner = 15,
+
+    // Spec 2026-12-12: el Excel exportado de clientes / productos / proveedores. Lo genera el servidor (ServerGeneratedFiles) y se descarga por
+    // download-url con el permiso de lectura del módulo. Se persiste por nombre en character varying(20), así que no hay migración.
+    CustomerExport = 16,
+    ProductExport = 17,
+    SupplierExport = 18
 }
 
 /// <summary>
@@ -95,14 +101,14 @@ public static class SystemOwnedFiles
 }
 
 /// <summary>
-/// Los archivos que genera el servidor (el export de saldos de WMS): <c>POST /files</c> no los crea, con el mismo 422 que un tipo que no
+/// Los archivos que genera el servidor (los exports a Excel de saldos de WMS, clientes, productos y proveedores): <c>POST /files</c> no los crea, con el mismo 422 que un tipo que no
 /// existe. A diferencia de <see cref="SystemOwnedFiles"/>, la consola de Storage sí los lista y los descarga, a quien tenga el permiso
 /// que pide su dueño.
 /// </summary>
 public static class ServerGeneratedFiles
 {
     public static IReadOnlySet<FileOwnerType> OwnerTypes { get; } =
-        System.Collections.Frozen.FrozenSet.ToFrozenSet(new[] { FileOwnerType.WmsExport });
+        System.Collections.Frozen.FrozenSet.ToFrozenSet(new[] { FileOwnerType.WmsExport, FileOwnerType.CustomerExport, FileOwnerType.ProductExport, FileOwnerType.SupplierExport });
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
 }

@@ -57,6 +57,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   no detecta. Todo esto exige `READ COMMITTED`; en `REPEATABLE READ` el chequeo de bloqueadores vería una foto vieja. El POS y los
   escritores del pipeline **no** lo toman: una venta creada en plena corrida puede conservar el id borrado (su foto sigue mostrándose).
   El protocolo (claves del candado, transacción READ COMMITTED, orden, recolección y guardado) vive una sola vez en `ReferenceLock`
-  (BuildingBlocks.Infrastructure); `CustomerReferenceLock` y `CustomerReferenceWrites` son fachadas y `SupplierReferenceLock` es
-  otra instancia. Otra referencia sin FK declara su `ReferenceLock`, no copia el protocolo; no cambies un prefijo de clave: en un
-  rollout las réplicas viejas dejarían de excluirse.
+  (BuildingBlocks.Infrastructure); `CustomerReferenceLock` y `CustomerReferenceWrites` son fachadas y `SupplierReferenceLock` y
+  `CompanyReferenceLock` (ver `companies.md`) son otras instancias. Otra referencia sin FK declara su `ReferenceLock`, no copia el
+  protocolo; no cambies un prefijo de clave: en un rollout las réplicas viejas dejarían de excluirse. `ReferenceLock` también recoge
+  referencias que viven en una dependiente (`OwnedReferenceSource`) y guarda con los candados de varios protocolos a la vez
+  (`ReferenceLock.SaveHoldingAsync` con `ReferenceGroup`): lo usa `QuotationsUnitOfWork`, que sostiene cliente y compañía.

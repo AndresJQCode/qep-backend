@@ -1,7 +1,10 @@
 using System.Globalization;
 using System.Net;
+using BuildingBlocks.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Companies.Application;
+using Modules.Companies.Infrastructure.Persistence;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Companies.IntegrationTests.CompaniesApiHarness;
@@ -101,6 +104,41 @@ public sealed class CompanyDeletionApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains("companies.company.in_use", body, StringComparison.Ordinal);
         Assert.Equal(1, await CountCompanyAsync(database, created.Id));
+    }
+
+    /// <summary>
+    /// La carrera que la consulta previa sola no cierra (spec 2026-12-12): un escritor de una tabla sin llave foránea tiene el
+    /// candado compartido de la compañía y su fila todavía sin confirmar. El borrado la consulta (no la ve), toma el candado
+    /// exclusivo y espera al escritor; al confirmar, vuelve a consultar ya con el candado, ve la fila y responde 422.
+    /// </summary>
+    [Fact]
+    public async Task ADeleteThatWaitsForAWriterInFlightSeesItsRowAndIs422()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        var tenantId = Guid.Parse(TenantId);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var writer = scope.ServiceProvider.GetRequiredService<CompaniesDbContext>().Database;
+        // El escritor en vuelo: candado compartido y la referencia ya escrita, sin confirmar.
+        await using var writing = await writer.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await writer.ExecuteSqlAsync(
+            CompanyReferenceLock.Protocol.Shared(tenantId, created.Id), TestContext.Current.CancellationToken);
+        await writer.ExecuteSqlAsync(
+            $"INSERT INTO siigo.settings (connection_id, tenant_id, company_id) VALUES ({Guid.CreateVersion7()}, {tenantId}, {created.Id})",
+            TestContext.Current.CancellationToken);
+
+        var delete = DeleteAsync(client, created.Id);
+        await WaitUntilBlockedAsync(database, tenantId, created.Id, delete);
+        await writing.CommitAsync(TestContext.Current.CancellationToken);
+        var response = await delete;
+
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Contains("companies.company.in_use", body, StringComparison.Ordinal);
+        Assert.Equal(1, await CountCompanyAsync(database, created.Id));
+        Assert.Equal(0, await CountAuditEventsAsync(database, "companies.company.deleted"));
     }
 
     // Una fila de otro tenant con el mismo id no es de esta compañía: el borrado procede.
@@ -259,6 +297,45 @@ public sealed class CompanyDeletionApiTests
         client.DeleteAsync(
             $"{CompaniesUrl()}/{companyId}",
             TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Espera a que la petición quede detenida en el candado consultivo de la compañía, mirando <c>pg_locks</c> (como
+    /// <c>DeleteSupplierApiTests</c>). Falla si la petición termina sin esperar.
+    /// </summary>
+    private static async Task WaitUntilBlockedAsync(
+        PostgreSqlContainer database, Guid tenantId, Guid companyId, Task<HttpResponseMessage> request)
+    {
+        var key = CompanyReferenceLock.Protocol.KeyFor(tenantId, companyId);
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(TestContext.Current.CancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        while (await CountBlockedAsync(database, key) == 0)
+        {
+            if (request.IsCompleted)
+            {
+                var finished = await request;
+                Assert.Fail($"The request did not wait for the company lock: {(int)finished.StatusCode}.");
+            }
+
+            Assert.False(timeout.IsCancellationRequested, "Timed out waiting for the request to block on the company lock.");
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TestContext.Current.CancellationToken);
+        }
+    }
+
+    private static async Task<int> CountBlockedAsync(PostgreSqlContainer database, string key)
+    {
+        await using var connection = await OpenAsync(database);
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT count(*) FROM pg_locks
+            WHERE locktype = 'advisory' AND objsubid = 1 AND NOT granted
+              AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(@key, 0)
+            """,
+            connection);
+        command.Parameters.AddWithValue("key", key);
+        return Convert.ToInt32(
+            await command.ExecuteScalarAsync(TestContext.Current.CancellationToken),
+            CultureInfo.InvariantCulture);
+    }
 
     private static async Task<NpgsqlConnection> OpenAsync(PostgreSqlContainer database)
     {

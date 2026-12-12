@@ -569,7 +569,7 @@ public static class CustomerEndpoints
             cancellationToken);
 
         return Results.Accepted(value: new ExportCustomersResponse(
-            result.FileName, result.CustomerCount, result.ExpiresAt));
+            result.FileId, result.FileName, result.CustomerCount, result.ExpiresAt));
     }
 
     private static async Task<IResult> AddCustomerAddressAsync(

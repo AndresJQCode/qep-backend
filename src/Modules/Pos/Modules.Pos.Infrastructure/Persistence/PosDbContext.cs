@@ -59,6 +59,8 @@ public sealed class PosDbContext(DbContextOptions<PosDbContext> options) : DbCon
             .HasColumnName("company_charges_vat")
             .HasDefaultValue(true)
             .HasSentinel(true);
+        // Spec 2026-12-12: nullable, sin default; una caja anterior queda sin país y vende con la regla de Colombia.
+        session.Property(value => value.CompanyCountry).HasColumnName("company_country").HasMaxLength(2);
         session.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3).IsRequired();
         session.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(10);
         session.Property(value => value.OpeningFloat).HasColumnName("opening_float").HasPrecision(14, 2);

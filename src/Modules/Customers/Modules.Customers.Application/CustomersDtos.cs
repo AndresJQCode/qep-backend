@@ -557,9 +557,12 @@ public sealed record ExportFailedCustomerRowsRequest(IReadOnlyList<CustomerImpor
 
 /// <summary>
 /// La respuesta de <c>POST .../customers/export</c>. Confirma que el archivo se genero y se subio,
-/// y hasta cuando va a servir el enlace — el enlace en si sale por correo, no por acá.
+/// y hasta cuando se puede descargar. Lleva el <c>FileId</c> (BFF, spec 2026-12-12): la pantalla puede ofrecer
+/// «Descargar» por <c>POST /files/{fileId}/download-url</c> desde el historial sin depender del correo; el enlace
+/// sigue sin viajar en la respuesta.
 /// </summary>
 public sealed record ExportCustomersResponse(
+    Guid FileId,
     string FileName,
     int CustomerCount,
     DateTimeOffset ExpiresAt);

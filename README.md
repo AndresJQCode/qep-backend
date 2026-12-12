@@ -136,7 +136,7 @@ local y por variable de entorno en k8s
 | `Audit:SecurityRetentionDays`                          | `2555` (~7 años)                                                                                                                                      | Ventana de retención de auditoría de seguridad. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Audit:OperationalRetentionDays`                       | `730` (2 años)                                                                                                                                        | Ventana de retención de auditoría operativa. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Storage:PresignedUrlMinutes`                          | `5`                                                                                                                                                   | Vigencia de la URL firmada. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Storage:ExportUrlHours`                               | `24`                                                                                                                                                  | Vigencia del enlace de descarga de un reporte exportado. Entre 1 y 168 (SigV4 no firma mas de 7 dias)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `Storage:ExportUrlHours`                               | `24`                                                                                                                                                  | Vigencia del enlace de descarga de un reporte exportado de cotizaciones o pedidos (las exportaciones de clientes, productos, proveedores y saldos usan `download-url`, 5 min). Entre 1 y 168 (SigV4 no firma mas de 7 dias)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Storage:StagingRetentionHours`                        | `24`                                                                                                                                                  | Retención de los objetos en staging. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Storage:StagingCleanupMinutes`                        | `60`                                                                                                                                                  | Período del barrido de staging. Debe ser positivo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Storage:PaymentProofOrphanCleanup:MinimumAgeHours`    | `24`                                                                                                                                                  | Edad mínima de un objeto de `payment-proofs/` para que la reconciliación lo considere. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -3108,6 +3108,11 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   distribuidores del mayorista, tiendas de Shopify, la configuración de Siigo, conceptos y conceptos recurrentes de nómina y la
   cuenta de cobro de un agente (borrador o versión). También la frenan las FK de siempre (POS, RRHH, nómina, formulario de soporte).
   La salida es desactivarla. Lo lee `CompanyUsageChecker` (ver `.claude/rules/sql-entre-modulos.md`); una fila de otro tenant no cuenta.
+  El borrado toma el candado exclusivo `CompanyReferenceLock` dentro de su transacción y vuelve a consultar con él (spec
+  `2026-12-12-orphan-references-followups-design.md`): quien guarda una referencia nueva a la compañía (cotización, pedido, monedas de la
+  tienda, distribuidor, tienda de Shopify, configuración de Siigo, concepto y concepto recurrente de nómina) toma el compartido, así
+  que la fila en vuelo se ve y el borrado responde `422`, o el guardado espera al borrado y responde el «la compañía no existe» de su
+  módulo sin guardar nada. La cuenta de cobro de los agentes (`ai`) no toma el candado.
 - **`DELETE …/hr/employees/{employeeId}`** responde `422 hr.employee.not_deletable` si, además de no ser un alta recién hecha, Payroll
   guarda algo de él: ausencias, vacaciones, conceptos recurrentes, novedades, notas o resultados de un período, **en cualquier estado
   del período**. `canDelete` del detalle del empleado es `false` en los mismos casos. La salida es desactivarlo.
@@ -3116,12 +3121,19 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   contrato nuevo). Si alcanzan un período `Approved` o `Closed` de la compañía del contrato con resultado guardado del empleado,
   responden `422 hr.contract.used_by_payroll` y no cambian nada (ni el contrato ni el examen de egreso): reabre el período primero.
   Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una fecha posterior al fin del período congelado.
+- **Extender un contrato frente a la nómina** (spec 2026-12-12): `POST …/contracts/{contractId}/renewals`,
+  `POST …/contracts/{contractId}/convert-to-indefinite` y `POST …/hr/employees/{employeeId}/reincorporate` **agregan** días (los
+  posteriores al fin vigente hasta el nuevo fin, o abiertos; en la reincorporación, los del contrato nuevo en su compañía). Si
+  alcanzan un período `Approved` o `Closed` de esa compañía con resultado guardado del empleado, responden
+  `422 hr.contract.used_by_payroll` y no cambian nada: es el mismo código y la misma regla (reabre el período primero), porque la
+  quincena congelada ya calculó al empleado como retirado esos días. Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni
+  un fin posterior al período congelado ni un inicio posterior a su fin.
 
 | Código                         | Estado | Cuándo                                                                                    |
 | ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
 | `companies.company.in_use`     | 422    | borrar una compañía que otra fila nombra (con o sin FK)                                   |
 | `hr.employee.not_deletable`    | 422    | borrar un empleado que no es un alta nueva, o que Payroll guarda algo de él               |
-| `hr.contract.used_by_payroll`  | 422    | terminar, convertir o desactivar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
+| `hr.contract.used_by_payroll`  | 422    | terminar, convertir de tipo, desactivar, renovar, convertir a indefinido o reincorporar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
 
 ### RRHH: avisos de cumpleaños
 
@@ -3768,27 +3780,44 @@ storage.file.not_found` (el mismo de otro tenant) y `POST /files` con ese `owner
 completan y bajan sólo por `IStorageSystemUploads`, desde el módulo dueño. Ver [Formulario público de
 Soporte](#formulario-público-de-soporte-fase-3).
 
-**Archivos que piden un permiso extra.** Los tipos de `FileOwnerModules.RequiredPermissionByOwnerType` (hoy `WmsExport`, el Excel de
-saldos de Bodegas, con `wms.stock.export`) exigen ese permiso además del `storage.file.*` de la ruta: sin él, `GET /files` no los lista y
-toda ruta por id (descarga, publicación, despublicación, metadatos, completar, cancelar, borrar) responde `403 authorization.denied`.
-Tampoco los ven Catalog ni Quotations: para ellos el id no existe. `WmsExport` además lo genera el servidor (`ServerGeneratedFiles`), así
-que `POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`.
+**Archivos que piden un permiso extra.** Los tipos de `FileOwnerModules.RequiredPermissionByOwnerType` exigen ese permiso además del
+`storage.file.*` de la ruta: sin él, `GET /files` no los lista y toda ruta por id (descarga, publicación, despublicación, metadatos,
+completar, cancelar, borrar) responde `403 authorization.denied`. Hoy son los Excel exportados por el servidor:
+
+| Tipo de dueño    | Qué es                          | Módulo (apagado: `403 tenancy.module_not_enabled`) | Permiso extra             |
+| ---------------- | ------------------------------- | -------------------------------------------------- | ------------------------- |
+| `WmsExport`      | Excel de saldos de Bodegas      | `wms`                                              | `wms.stock.export`        |
+| `CustomerExport` | Excel del padrón de clientes    | `customers`                                        | `customers.customer.read` |
+| `ProductExport`  | Excel del catálogo de productos | `catalog`                                          | `catalog.product.read`    |
+| `SupplierExport` | Excel del directorio            | `suppliers`                                        | `suppliers.supplier.read` |
+
+Tampoco los ven Catalog ni Quotations: para ellos el id no existe. Los cuatro los genera el servidor (`ServerGeneratedFiles`), así que
+`POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`, y pasadas 24 h (`FileResource.ExportDownloadWindow`) la
+descarga responde `422 storage.file.expired`.
 
 ### Reportes exportados (`exports/`)
 
-La exportación del padrón de clientes (`POST /tenants/{tenantId}/customers/export`) y las de los
-listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
-`POST /tenants/{tenantId}/orders/export`) no devuelven el archivo: lo suben bajo el prefijo
-`exports/` del **bucket privado** y le mandan a quien la pidió un correo con una URL prefirmada.
-Clientes arma el Excel dentro del request; cotizaciones y pedidos contestan `202` y lo encolan en
-`quotations.export_jobs`, y `ExportJobWorker` lo arma en segundo plano con la clave
-`exports/tenants/{tenantId}/jobs/{jobId}.xlsx` —un reintento pisa el mismo objeto—. La vigencia
-del enlace es `Storage:ExportUrlHours` (24 h por defecto), propia y no
+Las exportaciones a Excel de clientes (`POST /tenants/{tenantId}/customers/export`), productos
+(`.../catalog/products/export`), proveedores (`.../suppliers/export`) y saldos de Bodegas (`.../wms/stock/export`) arman el archivo
+dentro del request y lo suben bajo `exports/tenants/{tenantId:N}/{customers|catalog|suppliers|wms}/{fileId:N}.xlsx` del **bucket
+privado** (`ServerExportFileStore`, en Bootstrapper). Cada una registra un `FileResource` `Available` y contesta `202` con su `fileId`:
+la descarga va por `POST /tenants/{tenantId}/files/{fileId}/download-url`, con la sesión de quien la pide, `storage.file.read` y el
+permiso de lectura del módulo dueño (sección de arriba). **Ningún evento, correo ni aviso de la campana lleva una URL prefirmada**:
+el evento de outbox lleva el `fileId` y Notifications arma el enlace a la SPA
+(`{Notifications:AppBaseUrl}/exports/{fileId}?tenantId={tenantId}`, `AccountLinks.ExportDownload`), que pide `download-url` al abrirse.
+Los mensajes que ya estaban en el outbox con `downloadUrl` se entregan como antes (`ExportReadyLink`).
+
+Las de los listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
+`POST /tenants/{tenantId}/orders/export`) siguen otro camino: contestan `202` y encolan el trabajo en
+`quotations.export_jobs`, `ExportJobWorker` lo arma en segundo plano con la clave
+`exports/tenants/{tenantId}/jobs/{jobId}.xlsx` —un reintento pisa el mismo objeto— y le mandan a quien la pidió un correo con una URL
+prefirmada. La vigencia de **ese** enlace es `Storage:ExportUrlHours` (24 h por defecto), propia y no
 `Storage:PresignedUrlMinutes`: aquellas URLs las consume un navegador que ya está en pantalla, y
-ésta espera en una bandeja de entrada.
+ésta espera en una bandeja de entrada. (Pendiente: pasarlas al camino de `FileResource`, ver la tarjeta de Quotations.)
 
 **Estos objetos no los purga la aplicación.** `StagingCleanupWorker` se guía por filas de
-`storage.file_resources`, y una exportación no crea ninguna. La limpieza es una **regla de
+`storage.file_resources`, y una exportación de cotizaciones o pedidos no crea ninguna; las otras cuatro sí tienen fila, pero el
+objeto lo sigue borrando la regla del bucket y la fila vence a las 24 h. La limpieza es una **regla de
 lifecycle del bucket**, configurada a mano en Cloudflare porque el repositorio no tiene
 infraestructura como código para R2:
 
@@ -4081,7 +4110,19 @@ Una conexión de Zenvia creada antes de este cambio (en un ambiente que ya tení
 
 El PDF de la cotización lo renderiza `qcode-pdf`, un servicio de Typst genérico y compartido
 con otras aplicaciones de QCode: no conoce la cotización, así que el markup viaja entero en el
-cuerpo de cada request. `QCodePdfRenderer` es su único cliente.
+cuerpo de cada request. Todo `POST {BaseUrl}/pdf` sale por **un solo cliente**, `IQCodePdfClient`
+(`BuildingBlocks.Application.Pdf`), que implementa `QCodePdfClient` (`BuildingBlocks.Infrastructure.Pdf`) sobre un cliente HTTP nombrado
+(`qcode-pdf`: sin redirecciones, sin los loggers de `HttpClient`, que escribirían la clave de `X-Api-Key`). Cada módulo conserva su
+puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer` y `WmsPdfGateway`), que sólo
+arma la plantilla, los datos, el nombre del archivo, el logo, el destino (su sección de configuración) y el código de falla.
+
+**Una sola política de error.** Respuesta no 2xx, red caída, tiempo agotado y PDF vacío son una `UpstreamServiceException` con el código
+del módulo (`quotation.pdf.render_failed`, `support.reply.document_render_failed`, `purchases.order.pdf_render_failed`,
+`wms.label.render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
+(`qcode-pdf responded <status>.`, `qcode-pdf could not be reached.`, `qcode-pdf did not answer before the timeout.`,
+`qcode-pdf returned an empty document.`): nunca el host ni el cuerpo `{error, details}` del compilador, que no se lee. Sin reintentos
+automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones y Bodegas, y `Support:Pdf:TimeoutSeconds` /
+`Purchases:Pdf:TimeoutSeconds` en los otros dos. Una cancelación del llamador sigue siendo cancelación.
 
 | Clave                      | Manifiesto                                           | Token del pipeline        |
 | -------------------------- | ---------------------------------------------------- | ------------------------- |
@@ -4108,7 +4149,7 @@ La respuesta formal de Soporte (fase 4b) usa `Support:Pdf` y `SupportPdfRenderer
 sin el cuerpo del servicio.
 
 **Sin la API key el pod no arranca en producción.** A diferencia de WhatsApp, acá no hay
-fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed`.
+fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed` (502).
 `QuotationsOptionsValidator` la exige con `ValidateOnStart` porque descubrirlo cuando una
 asesora aprieta _Enviar_ es más caro que un despliegue que no levanta. Fuera de producción la
 clave es opcional.
@@ -7176,7 +7217,7 @@ resueltos y el reporte de Soporte.
 
 | Método y ruta                                        | Permiso                                             | Cuerpo                                                       | Respuesta                                                                                                   |
 | ---------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `POST /tickets/{ticketId}/replies` (cambia)          | `support.ticket.manage`                             | + `formal: { decision, signerTitle, annexes[] }`             | `201`; 422 `support.reply.formal_organization_required`, `formal_signer_required`, `document_render_failed` |
+| `POST /tickets/{ticketId}/replies` (cambia)          | `support.ticket.manage`                             | + `formal: { decision, signerTitle, annexes[] }`             | `201`; 422 `support.reply.formal_organization_required`, `formal_signer_required`, `document_render_failed` (sólo si falla el bucket privado); 502 `document_render_failed` (falla `qcode-pdf`) |
 | `GET /tickets/{ticketId}/reply-options` (cambia)     | `support.ticket.view`                               | —                                                            | + `formal` (sugerida, motivo de bloqueo, motivo del hilo, conexiones con la plantilla)                      |
 | `GET /tickets/{ticketId}/replies/{replyId}/document` | `support.ticket.view`                               | —                                                            | URL firmada de 5 minutos; 404 `support.reply.document_not_found`                                            |
 | `GET` / `PUT /settings` (cambia)                     | `support.settings.view` / `support.settings.manage` | + `formalNextStep`, `surveyEnabled`, `autoCloseBusinessDays` | + los mismos y el rango del cierre                                                                          |
@@ -7469,7 +7510,7 @@ su bodega, no contra `identifiers`. El spec §25 queda por corregir.
 **Etiquetas (RF-004).** `POST …/locations/labels` con `{ locationIds }` (1 a 500; uno ajeno a la bodega es 422 `wms.location.not_found`)
 devuelve un PDF con una etiqueta de 60×30 mm por ubicación, en Code 128 (paquete `@preview/tiaoma` de Typst). Sale por `qcode-pdf` con la
 **misma clave de cotizaciones** (`Quotations:Pdf`), desde `WmsPdfGateway` en Bootstrapper: el módulo no ve esa clave. Si el servicio no
-resuelve el paquete o cae, la respuesta es 422 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
+resuelve el paquete o cae, la respuesta es 502 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
 es manual (se necesita la clave del developer, nunca en un log); las automáticas sustituyen el renderer.
 
 **Migraciones:** `Tenancy` `AddWmsModuleKey` (el CHECK de `tenant_modules` admite `wms`) y `Wms` `InitialWms` (esquema `wms`).

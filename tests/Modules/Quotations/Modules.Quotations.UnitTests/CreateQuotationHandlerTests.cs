@@ -160,6 +160,38 @@ public sealed class CreateQuotationHandlerTests
         Assert.Equal(["quotation.quotation.created"], audit.Actions);
     }
 
+    // Spec 2026-12-12: una cotización a consumidor final de una empresa española en euros no pasa de 400 EUR.
+    [Fact]
+    public async Task CreatingASpanishFinalConsumerQuotationOverTheLimitIs422()
+    {
+        var companyId = Guid.CreateVersion7();
+        var productId = Guid.CreateVersion7();
+        var repository = EmptyRepository();
+        var handler = Handler(
+            pricing: new StubQuotationProductPricingLookup(EuroProduct(productId, 500m)),
+            repository: repository,
+            companies: new Dictionary<Guid, QuotationCompanyRef>
+            {
+                [companyId] = new(
+                    companyId, "Mi empresa", "B12345678", "NIF", "ES", true, null, null,
+                    [new QuotationCompanyAccountRef("Santander", "ES001", "EUR")]),
+            });
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => handler.HandleAsync(
+                CreateCommand(new QuotationBillingAccountRequest(companyId, "Santander", "ES001", "EUR")) with
+                {
+                    Parties = new QuotationPartiesRequest(null, null, BillsToFinalConsumer: true),
+                    Items = [new(productId, 1m)],
+                },
+                CancellationToken.None));
+
+        Assert.Equal("quotation.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+        Assert.Empty(repository.HistoryEntries);
+    }
+
     // Spec 2026-10-17 §4.4: una cotización nueva no tiene modo guardado, así que cualquier modo del cuerpo es
     // "elegido ahora" y uno apagado se rechaza, con líneas o sin ellas.
     [Theory]
@@ -208,6 +240,9 @@ public sealed class CreateQuotationHandlerTests
             entry => entry.EventType == QuotationHistoryEventType.Edited && entry.Details == "Agregó Vela de soja x1,500.");
     }
 
+    private static QuotationVariantPricingRef EuroProduct(Guid id, decimal price) =>
+        new(id, id, TenantId, "Vela de soja", "SKU", true, new Dictionary<string, decimal> { ["EUR"] = price }, [], null);
+
     internal static QuotationVariantPricingRef Product(Guid id, string name, decimal price) =>
         new(id, id, TenantId, name, "SKU", true, new Dictionary<string, decimal> { ["COP"] = price }, [], null);
 
@@ -228,14 +263,15 @@ public sealed class CreateQuotationHandlerTests
         IQuotationAuditPublisher? audit = null,
         SequentialQuotationNumberGenerator? numbers = null,
         FixedQuotationSettingsStore? settings = null,
-        StubTenantDirectory? tenantDirectory = null)
+        StubTenantDirectory? tenantDirectory = null,
+        IReadOnlyDictionary<Guid, QuotationCompanyRef>? companies = null)
     {
         settings ??= new FixedQuotationSettingsStore();
         var drafts = new QuotationDraftBuilder(
             new StubQuotationCustomerLookup(new QuotationCustomerRef(
                 ClientId, TenantId, "CUC-001", IsActive: true, "Ferretería El Tornillo",
                 "3001234567", "Calle 1 # 2-3", WithRetention: false, VatSurplus: false)),
-            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+            new StubQuotationCompanyLookup(companies ?? new Dictionary<Guid, QuotationCompanyRef>()),
             pricing ?? new StubQuotationProductPricingLookup(),
             settings,
             new FixedTenantPriceRounding(),

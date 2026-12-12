@@ -225,7 +225,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `siigo.invoice.interrupted`). Una creada que sale facturada lleva `orderMarkFailed` salvo que el pedido ya lleve la marca de ese número: la recuperación sólo lo lee (5 s de plazo; si la lectura falla,
   también avisa) y reenviar es lo que lo marca. El corte por apagado guarda ese resultado con `CancellationToken.None` y relanza la
   cancelación. **Todo guardado que registra una respuesta de Siigo ya recibida va con `CancellationToken.None`** (`IssueSiigoInvoiceHandler`:
-  `ApplyAsync` y la petición ajustada por redondeo); si el llamador se detiene entre la factura del pedido y la de flete, la de flete no
+  `ApplyAsync` y la petición ajustada por redondeo; `StampSiigoInvoiceHandler`: guardado y commit del sellado); si el llamador se detiene entre la factura del pedido y la de flete, la de flete no
   sale, se suelta su reclamo (`MarkTransient(null, …)`) y se relanza la cancelación. `ToConfirm` cierra el ítem: al leerlo, su estado sigue a la factura (`SiigoInvoiceBatchItem.Effective`), así que un reenvío
   desde otra tanda o una resolución desde el pedido se ven sin escribir en el ítem. Una tanda de **un** pedido puede llevar las formas de
   pago elegidas (`payments_json`). Un pedido que ya está en un ítem `Pending` o `Sending` es 409 `siigo.invoice_batch.order_in_progress` con
@@ -234,6 +234,16 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Finished` si está cerrada o si ningún pedido guardado le falta, con la hora del último resuelto
   (`SiigoInvoiceBatch.ReadFinishedAt`); quien filtre por `finished_at` en SQL no ve esas. El timbre sale solo del `INSERT` en `siigo.invoice_batch_items` (`QueueDoorbellInterceptor`): si renombras la tabla, el timbre
   calla y sólo queda la red de seguridad de 30 s. Tope de 50 pedidos por tanda.
+
+- **El HTTP a Siigo de la emisión (el cliente), del sellado y de la anulación corre dentro del candado del pedido, a propósito** (spec
+  2026-12-11-siigo-stamp-token-and-lock). `POST /v1/customers` no lleva `Idempotency-Key`: el candado es lo único que evita dos
+  clientes si dos emisiones del mismo pedido corren a la vez. El sellado no tiene reclamo persistido: el segundo sellado, al tomar el
+  candado, ve la fila ya `Stamped` y responde 422 `siigo.invoice.state_invalid`; sin el candado llamaría dos veces a la DIAN. La
+  anulación sólo lee, pero lo que decide se guarda con el candado. **Costo aceptado:** una conexión del pool ocupada con la transacción
+  abierta mientras dura la llamada (plazo de cada una, 30 s; el POST de la factura, de 120 s, corre después de confirmar y sin candado) y otra operación del mismo pedido que espera el
+  candado con el plazo de comando de Npgsql (30 s, sin cambiarlo); pedidos distintos no compiten. Lo fijan
+  `TwoConcurrentStampsSendToTheDianOnce` y `TwoConcurrentIssuesCreateTheCustomerOnce`. Sacar el HTTP del candado es cambio de
+  arquitectura (reclamo persistido del sellado, filas de intención en la emisión) y pide su propio spec.
 
 - **`qep_siigo_call_failures_total{operation,reason}` no lleva tenant, conexión ni ruta** (cardinalidad): el tenant se busca en `siigo.call_failures`
   o por `TraceId`. Lo suma `SiigoApiClient.RecordAsync` **antes** de la guarda de captura, así que cuentan también las fallas sin curl

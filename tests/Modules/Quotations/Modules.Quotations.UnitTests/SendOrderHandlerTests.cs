@@ -233,6 +233,21 @@ public sealed class SendOrderHandlerTests
         Assert.Equal("order.whatsapp.recipient_missing", error.Code);
     }
 
+    // `qcode-pdf` caído es un 502 con el código del PDF (UpstreamServiceException): no se esconde detrás de `order.send.failed`.
+    [Fact]
+    public async Task APdfServiceFailureKeepsItsCode()
+    {
+        var harness = NewHarness(
+            pdfFailure: new UpstreamServiceException("quotation.pdf.render_failed", "qcode-pdf responded 503."));
+
+        var error = await Assert.ThrowsAsync<UpstreamServiceException>(() =>
+            harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.pdf.render_failed", error.Code);
+        Assert.Null(harness.Sender.SentOrder);
+        Assert.Empty(harness.Audit.Actions);
+    }
+
     // Lo demás sale con código propio y nombrando el paso, con la original adentro para que el log
     // de fallas de la API la guarde entera. Y como el mensaje no salió, no queda historial ni auditoría.
     [Fact]

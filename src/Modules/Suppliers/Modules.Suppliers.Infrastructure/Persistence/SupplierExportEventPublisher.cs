@@ -13,14 +13,14 @@ internal sealed class SupplierExportEventPublisher(SuppliersDbContext dbContext)
     public void Publish(
         Guid tenantId,
         Guid subjectId,
-        string downloadUrl,
+        Guid fileId,
         string fileName,
         int supplierCount,
         DateTimeOffset expiresAt,
         DateTimeOffset occurredAt)
     {
         var payload = JsonSerializer.Serialize(new ExportReadyPayload(
-            tenantId, subjectId, downloadUrl, fileName, supplierCount, expiresAt));
+            tenantId, subjectId, fileId, fileName, supplierCount, expiresAt));
 
         dbContext.Outbox.Add(new SuppliersOutboxMessage
         {
@@ -37,7 +37,7 @@ internal sealed class SupplierExportEventPublisher(SuppliersDbContext dbContext)
     private sealed record ExportReadyPayload(
         Guid tenantId,
         Guid subjectId,
-        string downloadUrl,
+        Guid fileId,
         string fileName,
         int supplierCount,
         DateTimeOffset expiresAt);

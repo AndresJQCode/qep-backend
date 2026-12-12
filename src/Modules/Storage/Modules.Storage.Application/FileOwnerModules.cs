@@ -36,6 +36,9 @@ public static class FileOwnerModules
             [FileOwnerType.WmsExport] = TenantModuleKeys.Wms,
             [FileOwnerType.StoreIcon] = TenantModuleKeys.Store,
             [FileOwnerType.StoreMobileBanner] = TenantModuleKeys.Store,
+            [FileOwnerType.CustomerExport] = TenantModuleKeys.Customers,
+            [FileOwnerType.ProductExport] = TenantModuleKeys.Catalog,
+            [FileOwnerType.SupplierExport] = TenantModuleKeys.Suppliers,
         }.ToFrozenDictionary();
 
     public static TenantModuleKey? ModuleOf(FileOwnerType ownerType) => ByOwnerType[ownerType];
@@ -43,7 +46,7 @@ public static class FileOwnerModules
     /// <summary>
     /// El permiso que, además del <c>storage.file.*</c> de cada ruta, exige tocar un archivo de ese dueño: listarlo y cualquier ruta por
     /// id. <c>storage.file.read</c> es núcleo y lo tiene cualquier miembro del tenant, así que un archivo cuyo contenido es de otro
-    /// módulo (el export de saldos de WMS) necesita el permiso de ese módulo. Es una tabla dispersa: un tipo ausente no pide nada más. Los permisos van como
+    /// módulo (los exports generados por el servidor: saldos de WMS, clientes, productos y proveedores) necesita el permiso de ese módulo. Es una tabla dispersa: un tipo ausente no pide nada más. Los permisos van como
     /// literal porque Storage no referencia a ningún módulo de negocio (misma razón por la que <see cref="ByOwnerType"/> habla de
     /// <c>TenantModuleKeys</c> y no de los módulos); una prueba amarra el literal a <c>WmsPermissions.StockExport</c>.
     /// </summary>
@@ -51,6 +54,9 @@ public static class FileOwnerModules
         new Dictionary<FileOwnerType, string>
         {
             [FileOwnerType.WmsExport] = "wms.stock.export",
+            [FileOwnerType.CustomerExport] = "customers.customer.read",
+            [FileOwnerType.ProductExport] = "catalog.product.read",
+            [FileOwnerType.SupplierExport] = "suppliers.supplier.read",
         }.ToFrozenDictionary();
 
     public static string? RequiredPermissionOf(FileOwnerType ownerType) =>

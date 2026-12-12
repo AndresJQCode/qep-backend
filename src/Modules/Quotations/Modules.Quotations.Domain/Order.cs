@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
 using BuildingBlocks.Domain.Taxes;
 
@@ -329,6 +330,25 @@ public sealed class Order
 
     public bool BillsToFinalConsumer { get; private set; }
 
+    /// <summary>Código del 422 de <see cref="EnsureFinalConsumerWithinLimit"/>.</summary>
+    public const string FinalConsumerOverLimitCode = "order.billing.final_consumer_over_limit";
+
+    /// <summary>
+    /// Quién es el consumidor final de este pedido según el país congelado en la cuenta de cobro
+    /// (<see cref="FinalConsumers.For"/>; sin cuenta o sin país rige la regla de Colombia). Null cuando no se
+    /// factura a consumidor final. No se guarda: se calcula del país de la cuenta.
+    /// </summary>
+    public FinalConsumerIdentity? FinalConsumer =>
+        BillsToFinalConsumer ? FinalConsumers.For(BillingAccount?.Country) : null;
+
+    /// <summary>
+    /// Exige que el total no pase el tope de la factura simplificada del país (España: 400 EUR). Lo llaman
+    /// <see cref="CreateManual"/> y los casos de uso que escriben o avanzan el pedido; <see cref="Preview"/> y el
+    /// armado no, para que la pantalla pueda mostrar el <c>finalConsumer</c> mientras se arma el documento.
+    /// </summary>
+    public void EnsureFinalConsumerWithinLimit() =>
+        FinalConsumer?.EnsureWithinLimit(Total, Currency, FinalConsumerOverLimitCode);
+
     public bool? PartyVatSurplus { get; private set; }
 
     /// <summary>El excedente de IVA del cliente, congelado al crear (spec impuestos por tipo D24): editar la ficha
@@ -646,10 +666,14 @@ public sealed class Order
         string? paymentModeFieldKey = null)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
-        return Build(
+        var order = Build(
             id, tenantId, orderNumber, OrderSource.Manual, null, header, parties, billingAccount, shipping, lines,
             paymentStatus: null, notes, createdBy, proofs, occurredAt, orderDate, OrderLineCosts.None,
             paymentMode: paymentMode, paymentModeFieldKey: paymentModeFieldKey);
+
+        // Aquí y no en Build/EnsureCreatable: Preview también pasa por ellos y no debe lanzar.
+        order.EnsureFinalConsumerWithinLimit();
+        return order;
     }
 
     /// <summary>

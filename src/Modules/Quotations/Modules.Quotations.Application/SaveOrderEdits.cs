@@ -499,6 +499,8 @@ public sealed class SaveOrderEditsHandler(
             // con ellas, y el detal o el piso cambian todos los descuentos.
             await OrderPricingRecalculation.ApplyAsync(
                 pricingLookup, settingsStore, priceRounding, command.TenantId, order, now, cancellationToken);
+            // Con el total ya recalculado y antes de persistir: consumidor final de una empresa de España tiene tope.
+            order.EnsureFinalConsumerWithinLimit();
             if (order.RecalculatePaymentStatus(previousNetTotal, now) is { } paymentChange)
             {
                 orderRepository.AddHistoryEntry(OrderHistoryEntry.Create(

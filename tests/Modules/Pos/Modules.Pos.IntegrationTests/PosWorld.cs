@@ -19,11 +19,14 @@ internal sealed record PosWorld(
     public string Url => PosUrl(Tenant.TenantId);
 
     /// <param name="chargesVat">Spec 2026-11-17: la única empresa del tenant cobra IVA, o no.</param>
-    public static async Task<PosWorld> ArrangeAsync(QepApiFactory factory, PostgreSqlContainer database, bool chargesVat = true)
+    /// <param name="country">Spec 2026-12-12: país de la única empresa del tenant (<c>CO</c> o <c>ES</c>); la caja lo congela.</param>
+    public static async Task<PosWorld> ArrangeAsync(
+        QepApiFactory factory, PostgreSqlContainer database, bool chargesVat = true, string country = "CO")
     {
         var tenant = await RegisterTenantAsync(factory);
         await EnablePosAsync(database, tenant.TenantId);
-        var company = await CreateCompanyAsync(tenant.Seeder, tenant.TenantId, chargesVat);
+        var company = await CreateCompanyAsync(
+            tenant.Seeder, tenant.TenantId, chargesVat, country, country == "CO" ? "NIT" : "NIF");
         var tax19 = await CreateTaxRateAsync(tenant.Seeder, tenant.TenantId, "IVA 19", 19);
         var tax5 = await CreateTaxRateAsync(tenant.Seeder, tenant.TenantId, "IVA 5", 5);
         var shampoo = await CreateProductAsync(tenant.Seeder, tenant.TenantId, "SH-400", "Shampoo 400 ml", 11_900m, tax19);

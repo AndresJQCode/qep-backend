@@ -1082,6 +1082,7 @@ internal sealed class StubQuotationResponseComposer : IQuotationResponseComposer
             quotation.BillingVatSurplus,
             quotation.IsStorePickup,
             quotation.BillsToFinalConsumer,
+            QuotationResponseComposer.ToFinalConsumerResponse(quotation.FinalConsumer),
             null,
             quotation.CreatedBy,
             quotation.UpdatedBy,
@@ -1811,6 +1812,19 @@ internal static class OrderBuilders
             advisorId,
             proofs ?? [],
             now,
+            orderDate: DateOnly.FromDateTime(now.UtcDateTime));
+
+    // Un pedido guardado antes del tope: Preview no lo exige, y es la única forma de armar el agregado sobre el
+    // límite sin pasar por CreateManual (que ya lo rechaza).
+    public static Order SpanishFinalConsumerOverTheLimit(Guid tenantId, MemberId advisorId, DateTimeOffset now) =>
+        Order.Preview(
+            OrderId.New(), tenantId, "PED-2026-0001",
+            new OrderHeader(Guid.CreateVersion7(), advisorId, "EUR", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty with { BillsToFinalConsumer = true },
+            BillingAccount with { Currency = "EUR", Country = "ES" },
+            ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 500m, 0m, 0)],
+            null, advisorId, [new OrderPaymentProofInput(Guid.CreateVersion7(), 1_000m)], now,
             orderDate: DateOnly.FromDateTime(now.UtcDateTime));
 }
 
