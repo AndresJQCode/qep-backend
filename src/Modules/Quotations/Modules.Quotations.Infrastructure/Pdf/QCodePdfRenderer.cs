@@ -23,7 +23,7 @@ namespace Modules.Quotations.Infrastructure.Pdf;
 internal sealed class QCodePdfRenderer(IQCodePdfClient pdfClient, IOptions<QuotationsOptions> options)
     : IQuotationPdfRenderer
 {
-    /// <summary>El código que la pantalla ya traduce; el cliente compartido lo pone en la excepción.</summary>
+    /// <summary>El código que el cliente compartido pone en la excepción. El frontend no lo traduce hoy: lo trata con el mensaje genérico de servidor (5xx); el código se conserva por contrato.</summary>
     internal const string RenderFailedCode = "quotation.pdf.render_failed";
 
     // `qcode-pdf` corta la compilación a los 15 s y el default de HttpClient son 100: sin un tope propio, un servicio caído deja
