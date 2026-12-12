@@ -2492,7 +2492,7 @@ public sealed class CompositionRootTests
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-    private static ServiceCollection BuildPlatformServices()
+    internal static ServiceCollection BuildPlatformServices()
     {
         var services = new ServiceCollection();
         services.AddQepPlatform(MinimalConfiguration(), new TestHostEnvironment());
