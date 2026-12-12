@@ -1,4 +1,4 @@
-using Modules.Messaging.Domain;
+using BuildingBlocks.Domain.Calendar;
 using Modules.Scheduling.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;

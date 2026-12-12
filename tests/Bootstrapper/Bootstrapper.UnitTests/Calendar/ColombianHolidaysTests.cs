@@ -1,6 +1,6 @@
-using Modules.Messaging.Domain;
+using BuildingBlocks.Domain.Calendar;
 
-namespace Modules.Messaging.UnitTests;
+namespace Bootstrapper.UnitTests.Calendar;
 
 /// <summary>Spec 2026-10-21 §5.2: las dos tablas están escritas a mano del calendario oficial; el cálculo tiene que producirlas.</summary>
 public sealed class ColombianHolidaysTests
