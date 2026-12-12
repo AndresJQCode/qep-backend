@@ -949,6 +949,7 @@
         "dependencies": {
           "BuildingBlocks.Application": "[1.0.0, )",
           "BuildingBlocks.Domain": "[1.0.0, )",
+          "ClosedXML": "[0.105.1, )",
           "FluentValidation": "[12.1.1, )",
           "HtmlSanitizer": "[11.0.26, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.16, )",

@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
 
-namespace Modules.Messaging.Domain;
+namespace BuildingBlocks.Domain.Calendar;
 
 /// <summary>
 /// Festivos de Colombia (Ley 51 de 1983), calculados y no tabulados para que el constructor no los invente (spec 2026-10-21 §5.2).

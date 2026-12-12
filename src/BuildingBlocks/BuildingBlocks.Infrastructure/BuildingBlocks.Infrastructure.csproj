@@ -10,6 +10,9 @@
     <!-- ImageSharpImageOptimizer: el motor de optimización de imágenes que comparten Storage y Mensajería (spec 2026-12-03, R0).
          Es el único proyecto que referencia ImageSharp; ArchitectureTests lo verifica. -->
     <PackageReference Include="SixLabors.ImageSharp" />
+    <!-- ExcelCell: la lectura de una celda como texto que comparten los importadores de Excel de Hr, Payroll y ServiceContracts
+         (spec 2026-12-12). BuildingBlocks.Domain no puede llevar ClosedXML; los importadores ya referencian este proyecto. -->
+    <PackageReference Include="ClosedXML" />
   </ItemGroup>
 
   <ItemGroup>

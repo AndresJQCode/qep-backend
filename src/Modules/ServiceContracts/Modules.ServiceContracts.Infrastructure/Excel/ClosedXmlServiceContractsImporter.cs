@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using BuildingBlocks.Infrastructure.Excel;
 using ClosedXML.Excel;
 using Modules.ServiceContracts.Application;
 using Modules.ServiceContracts.Domain;
@@ -54,7 +55,7 @@ internal sealed class ClosedXmlServiceContractsImporter : IExcelServiceContracts
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = worksheet.Row(rowNumber);
-            var cells = ServiceContractsImportColumns.Ordered.Select(column => Cell(row, indexes[column])).ToArray();
+            var cells = ServiceContractsImportColumns.Ordered.Select(column => ExcelCell.ReadText(row.Cell(indexes[column]))).ToArray();
 
             // Una fila en blanco entre los datos es ruido de formato, no una fila que reportar.
             if (cells.All(cell => cell is null))
@@ -98,23 +99,6 @@ internal sealed class ClosedXmlServiceContractsImporter : IExcelServiceContracts
         }
 
         return columnByName;
-    }
-
-    /// <summary>
-    /// Una fecha o un número que Excel guarda como tales salen en texto invariante (<c>yyyy-MM-dd</c>, punto decimal): el texto
-    /// formateado depende de la configuración regional de quien hizo el archivo.
-    /// </summary>
-    private static string? Cell(IXLRow row, int column)
-    {
-        var cell = row.Cell(column);
-        var raw = cell.DataType switch
-        {
-            XLDataType.DateTime => DateOnly.FromDateTime(cell.GetDateTime()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            XLDataType.Number => cell.GetDouble().ToString("0.##########", CultureInfo.InvariantCulture),
-            _ => cell.GetString(),
-        };
-        var trimmed = raw.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 
     private static string Fold(string text)
