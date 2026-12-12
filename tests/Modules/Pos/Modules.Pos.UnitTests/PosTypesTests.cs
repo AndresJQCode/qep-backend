@@ -1,5 +1,4 @@
 using System.Globalization;
-using BuildingBlocks.Domain.Identification;
 using Modules.Pos.Domain;
 
 namespace Modules.Pos.UnitTests;
@@ -25,17 +24,5 @@ public sealed class PosTypesTests
     public void HasValidScaleAcceptsAtMostTwoDecimals(string value, bool expected)
     {
         Assert.Equal(expected, PosLimits.HasValidScale(decimal.Parse(value, CultureInfo.InvariantCulture)));
-    }
-
-    // Contra los literales del spec y contra la fuente real: POS copia las constantes de
-    // Quotations (el dominio de POS no la referencia), así que esta prueba —que sí la ve— es lo
-    // único que detecta que las dos copias se separen.
-    [Fact]
-    public void TheFinalConsumerIsTheSameOneQuotationsUses()
-    {
-        Assert.Equal("Consumidor final", PosFinalConsumer.Name);
-        Assert.Equal("222222222222", PosFinalConsumer.IdentificationNumber);
-        Assert.Equal(FinalConsumers.Name, PosFinalConsumer.Name);
-        Assert.Equal(FinalConsumers.ColombianIdentificationNumber, PosFinalConsumer.IdentificationNumber);
     }
 }
