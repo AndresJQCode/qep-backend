@@ -24,6 +24,9 @@
        <UsesQCodePdfStub>true</UsesQCodePdfStub>. Ninguna prueba le pega al servicio real. -->
   <ItemGroup Condition="$(MSBuildProjectName.EndsWith('.IntegrationTests')) Or '$(UsesQCodePdfStub)' == 'true'">
     <Compile Include="$(MSBuildThisFileDirectory)Shared/QCodePdfStub.cs" Link="Shared/QCodePdfStub.cs" />
+    <!-- IHttpClientFactory (SingleClientFactory) viene del framework compartido de ASP.NET: los proyectos de unidad que sólo referencian
+         la capa Application no lo traían y no compilaban el stub. -->
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
   </ItemGroup>
 
   <!-- El pool de pares base + host (spec 2026-11-29, tests/Shared/TestHostPool): sólo para el proyecto que lo pide con
