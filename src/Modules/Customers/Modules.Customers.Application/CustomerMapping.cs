@@ -102,7 +102,8 @@ internal static class CustomerMapping
                 .Select(profile => ToBillingProfileDto(profile, citiesById, taxRatesById, regionsById))
                 .ToArray(),
             // La región escrita no necesita Geography: sale del agregado, también en el listado.
-            RegionName: customer.RegionName);
+            RegionName: customer.RegionName,
+            Version: customer.Version);
     }
 
     private static CustomerBillingProfileDto ToBillingProfileDto(

@@ -130,7 +130,10 @@ public sealed record CustomerDto(
     IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
     /// <summary>La region (provincia) escrita a mano del domicilio de un pais sin catalogo de regiones; <c>null</c> si no hay.
     /// Excluyente con <c>Region</c> (BFF: la ficha pinta <c>Region?.Name ?? RegionName</c>). Sale del agregado, sin Geography.</summary>
-    string? RegionName = null)
+    string? RegionName = null,
+    /// <summary>La versión del cliente (token de concurrencia). BFF: la pantalla la manda de vuelta en <c>If-Match</c> al guardar
+    /// (<c>PUT /customers/{id}</c>) sin pedir otra cosa; sin ella, quien guarda segundo pisa lo del primero. Sube con cada cambio de la ficha.</summary>
+    long Version = 0)
 {
     /// <summary>Nunca <c>null</c>: un llamador que no conoce el campo recibe la lista vacía.</summary>
     public IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates { get; init; } = WithholdingTaxRates ?? [];
@@ -297,7 +300,10 @@ public sealed record CustomerResponse(
     IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
     /// <summary>La region (provincia) escrita a mano de un pais sin catalogo de regiones: viaja siempre, <c>null</c> incluido.
     /// Excluyente con <c>Region</c>: la ficha pinta <c>Region?.Name ?? RegionName</c>.</summary>
-    string? RegionName = null)
+    string? RegionName = null,
+    /// <summary>La versión del cliente (token de concurrencia). BFF: la pantalla la manda de vuelta en <c>If-Match</c> al guardar
+    /// (<c>PUT /customers/{id}</c>) sin pedir otra cosa; sin ella, quien guarda segundo pisa lo del primero. Sube con cada cambio de la ficha.</summary>
+    long Version = 0)
 {
     public IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates { get; init; } = WithholdingTaxRates ?? [];
 
@@ -711,9 +717,9 @@ public sealed record BulkDeleteCustomersRequest(IReadOnlyList<Guid>? CustomerIds
 /// <summary>
 /// La respuesta de la fusión (B3). BFF: los mismos campos que <see cref="CustomerResponse"/>, en el mismo objeto, para que
 /// la pantalla repinte la ficha del que quedó con el mismo código que dibuja un <c>GET</c>, más <c>DroppedTags</c>, que viaja
-/// siempre (<c>[]</c> si todo cupo) para que el aviso no tenga que distinguir «vacío» de «ausente». Sin versión: al terminar,
-/// el frontend navega a la ficha del que quedó, y una fusión nueva pide otra vista previa, que es de donde sale el
-/// <c>If-Match</c>.
+/// siempre (<c>[]</c> si todo cupo) para que el aviso no tenga que distinguir «vacío» de «ausente». Lleva <c>Version</c> como
+/// <see cref="CustomerResponse"/> (la prueba de paridad lo exige: un campo en uno y no en el otro se perdería en silencio); una fusión
+/// nueva igual pide otra vista previa, que es de donde sale su <c>If-Match</c>.
 /// </summary>
 public sealed record CustomerMergeResponse(
     Guid Id,
@@ -750,7 +756,8 @@ public sealed record CustomerMergeResponse(
     /// <summary>Viaja siempre, <c>null</c> incluido (sin <c>JsonIgnore</c>): sin region guardada la ficha no preselecciona nada.</summary>
     CustomerRegionDto? Region = null,
     IReadOnlyList<CustomerBillingProfileDto>? BillingProfiles = null,
-    string? RegionName = null)
+    string? RegionName = null,
+    long Version = 0)
 {
     public IReadOnlyList<CustomerWithholdingTaxRateDto> WithholdingTaxRates { get; init; } = WithholdingTaxRates ?? [];
 

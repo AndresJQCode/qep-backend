@@ -188,11 +188,8 @@ public sealed class CustomerMergePreviewApiTests
         var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{arranged.Merged}",
-            JsonSerializer.SerializeToNode(NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GISELY", "CE", SharedNumber))!
-                .AsObject().Also(body => body["businessName"] = "Gisely S.A.S."),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, arranged.Merged, JsonSerializer.SerializeToNode(NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GISELY", "CE", SharedNumber))!
+                .AsObject().Also(body => body["businessName"] = "Gisely S.A.S."));
         response.EnsureSuccessStatusCode();
 
         var preview = await PreviewAsync(client, arranged.Survivor, arranged.Merged);

@@ -75,7 +75,7 @@ public sealed class CustomerWithholdingTaxRatesApiTests
     private static async Task<JsonElement> UpdateAsync(
         HttpClient client, Guid customerId, Dictionary<string, object?> body, HttpStatusCode expected = HttpStatusCode.OK) =>
         await ReadAsync(
-            await client.PutAsJsonAsync($"{CustomersUrl()}/{customerId}", body, TestContext.Current.CancellationToken),
+            await PutCustomerAsync(client, customerId, body),
             expected);
 
     private static Guid[] RateIds(JsonElement customer) =>

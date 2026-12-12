@@ -96,7 +96,9 @@ public static class CustomerEndpoints
             .Produces<CustomerResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         // La libreta de direcciones como sub-recurso: cada operacion tiene su propia regla y
         // dos personas editando el mismo cliente no se pisan la lista entera.
@@ -377,7 +379,8 @@ public static class CustomerEndpoints
             survivor.WithholdingAgentCities,
             survivor.Region,
             survivor.BillingProfiles,
-            survivor.RegionName));
+            survivor.RegionName,
+            survivor.Version));
     }
 
     private static async Task<IResult> CreateCustomerAsync(
@@ -434,9 +437,12 @@ public static class CustomerEndpoints
         Guid tenantId,
         Guid customerId,
         UpdateCustomerRequest request,
+        HttpContext httpContext,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
+        // El If-Match es obligatorio: sin él, la última escritura gana (tarjeta gXTzsqKn). El 428 y el 412 los arma el manejador central.
+        var expectedVersion = RequireVersion(httpContext);
         var customer = await dispatcher.SendAsync(
             new UpdateCustomerCommand(
                 tenantId,
@@ -453,6 +459,7 @@ public static class CustomerEndpoints
                 request.CityName,
                 request.ClassificationId,
                 request.VatSurplus,
+                expectedVersion,
                 request.PersonType,
                 request.WithholdingTaxRateIds,
                 request.WithholdingAgentCities,
@@ -460,6 +467,7 @@ public static class CustomerEndpoints
                 request.RegionName),
             cancellationToken);
 
+        httpContext.Response.Headers.ETag = $"\"{customer.Version}\"";
         return Results.Ok(ToResponse(customer));
     }
 
@@ -797,7 +805,8 @@ public static class CustomerEndpoints
         customer.WithholdingAgentCities,
         customer.Region,
         customer.BillingProfiles,
-        customer.RegionName);
+        customer.RegionName,
+        customer.Version);
 
     private static CustomerListItemResponse ToListItem(CustomerDto customer) => new(
         customer.Id,

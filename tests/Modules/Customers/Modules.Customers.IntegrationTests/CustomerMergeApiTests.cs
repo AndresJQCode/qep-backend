@@ -330,7 +330,7 @@ public sealed class CustomerMergeApiTests
         var mergedBody = JsonSerializer.SerializeToNode(
             NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GISELY", "CE", SharedNumber, email: "gisely@otro.co"))!.AsObject();
         mergedBody["businessName"] = "Gisely S.A.S.";
-        (await client.PutAsJsonAsync($"{CustomersUrl()}/{arranged.Merged}", mergedBody, TestContext.Current.CancellationToken))
+        (await PutCustomerAsync(client, arranged.Merged, mergedBody))
             .EnsureSuccessStatusCode();
         var before = await VersionAsync(arranged.ConnectionString, arranged.Survivor);
 
@@ -525,7 +525,7 @@ public sealed class CustomerMergeApiTests
         var update = JsonSerializer.SerializeToNode(
             NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GYSELYS", "NIT", SharedNumber))!.AsObject();
         update["businessName"] = "Gyselys S.A.S.";
-        (await client.PutAsJsonAsync($"{CustomersUrl()}/{arranged.Survivor}", update, TestContext.Current.CancellationToken))
+        (await PutCustomerAsync(client, arranged.Survivor, update))
             .EnsureSuccessStatusCode();
         var before = await TextAsync(arranged.ConnectionString, State);
 

@@ -85,10 +85,7 @@ public sealed class CustomerMergedWritesApiTests
         var (survivorId, _, client, setup) = await ArrangeAsync(factory, database.GetConnectionString());
         using var _client = client;
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{survivorId}",
-            NewCustomerBody(setup.CityId, setup.ClassificationId, name: "Quien Queda", identificationNumber: MergedNit),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, survivorId, NewCustomerBody(setup.CityId, setup.ClassificationId, name: "Quien Queda", identificationNumber: MergedNit));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }

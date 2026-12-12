@@ -79,10 +79,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
         (await DeactivateAsync(client, created.Id)).EnsureSuccessStatusCode();
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Otro nombre"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Otro nombre"));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(
@@ -110,10 +107,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         var activated = await ActivateAsync(client, created.Id);
         Assert.Equal(HttpStatusCode.OK, activated.StatusCode);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Verde Esencial S.A."),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Verde Esencial S.A."));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -1905,9 +1899,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         var customer = await ImportedCustomerAsync(client, created);
         Assert.Empty(customer.WithholdingTaxRates);
 
-        (await manager.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            new
+        (await PutCustomerAsync(manager, customer.Id, new
             {
                 name = customer.Name,
                 identificationType = customer.IdentificationType,
@@ -1920,8 +1912,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
                 classificationId = classification.Id,
                 vatSurplus = false,
                 withholdingTaxRateIds = new[] { retefuente }
-            },
-            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+            })).EnsureSuccessStatusCode();
 
         var updated = await ImportAsync(
             client,

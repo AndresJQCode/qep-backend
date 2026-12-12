@@ -264,10 +264,7 @@ public sealed class CustomerAddressesApiTests
         var customer = await CreateCustomerAsync(client, cities[0].CityId, classification.Id);
         await AddAddressAsync(client, customer.Id, cities[1].CityId);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            NewCustomerBody(cities[0].CityId, classification.Id, name: "Verde Esencial Renovada"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, customer.Id, NewCustomerBody(cities[0].CityId, classification.Id, name: "Verde Esencial Renovada"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await ReadAsync(response);
