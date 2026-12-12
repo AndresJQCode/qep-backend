@@ -23,16 +23,16 @@ public sealed class HrSettingsValidatorsTests
     [Fact]
     public async Task ABlankNameFails()
     {
-        Assert.Equal(["name"], await FailedFieldsAsync(new SiteRequestValidator(), Site(name: "  ")));
-        Assert.Equal(["name"], await FailedFieldsAsync(new NamedSettingRequestValidator(), new NamedSettingRequest(null)));
-        Assert.Equal(["name"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace() with { Name = "" }));
+        Assert.Equal(["Name"], await FailedFieldsAsync(new SiteRequestValidator(), Site(name: "  ")));
+        Assert.Equal(["Name"], await FailedFieldsAsync(new NamedSettingRequestValidator(), new NamedSettingRequest(null)));
+        Assert.Equal(["Name"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace() with { Name = "" }));
     }
 
     [Fact]
     public async Task ASiteWithoutCompanyFails()
     {
-        Assert.Equal(["companyId"], await FailedFieldsAsync(new SiteRequestValidator(), Site() with { CompanyId = null }));
-        Assert.Equal(["companyId"], await FailedFieldsAsync(new SiteRequestValidator(), Site() with { CompanyId = Guid.Empty }));
+        Assert.Equal(["CompanyId"], await FailedFieldsAsync(new SiteRequestValidator(), Site() with { CompanyId = null }));
+        Assert.Equal(["CompanyId"], await FailedFieldsAsync(new SiteRequestValidator(), Site() with { CompanyId = Guid.Empty }));
     }
 
     [Fact]
@@ -42,20 +42,20 @@ public sealed class HrSettingsValidatorsTests
     [Fact]
     public async Task ACiiuCodeMustBeFourDigits()
     {
-        Assert.Equal(["ciiuCode"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(ciiu: "47A1")));
+        Assert.Equal(["CiiuCode"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(ciiu: "47A1")));
         await new WorkplaceRequestValidator().ValidateAndThrowAsync(Workplace(ciiu: "4711"), Ct);
         await new WorkplaceRequestValidator().ValidateAndThrowAsync(Workplace(ciiu: null), Ct);
     }
 
     [Fact]
     public async Task AnUnknownRiskClassFails() =>
-        Assert.Equal(["riskClass"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(riskClass: "VI")));
+        Assert.Equal(["RiskClass"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(riskClass: "VI")));
 
     [Fact]
     public async Task ARiskClassNumberIsNotAName()
     {
-        Assert.Equal(["riskClass"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(riskClass: "3")));
-        Assert.Equal(["riskClass"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(riskClass: null)));
+        Assert.Equal(["RiskClass"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(riskClass: "3")));
+        Assert.Equal(["RiskClass"], await FailedFieldsAsync(new WorkplaceRequestValidator(), Workplace(riskClass: null)));
     }
 
     [Fact]

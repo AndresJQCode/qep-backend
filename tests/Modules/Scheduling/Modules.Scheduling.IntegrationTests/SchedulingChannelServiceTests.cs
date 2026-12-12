@@ -119,7 +119,7 @@ public sealed class SchedulingChannelServiceTests(SchedulingApiWorld world) : IC
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             WithServiceAsync(channel => channel.SearchAvailabilityAsync(tenant.Id, service, day, day, null, 50, Ct)));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "serviceId");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "ServiceId");
     }
 
     [Fact]
@@ -517,7 +517,7 @@ public sealed class SchedulingChannelServiceTests(SchedulingApiWorld world) : IC
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             WithServiceAsync(channel => channel.BookAsync(Booking(scene, At(scene, 9), "key-customer", customer: Guid.CreateVersion7()), Ct)));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "customerId");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "CustomerId");
     }
 
     [Fact]
@@ -798,7 +798,7 @@ public sealed class SchedulingChannelServiceTests(SchedulingApiWorld world) : IC
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             WithServiceAsync(channel => channel.BookAsync(Booking(scene, At(scene, 10), "shared-key", customer: stranger), Ct)));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "clientRequestId");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "ClientRequestId");
         Assert.DoesNotContain("Limpieza", error.Message, StringComparison.Ordinal);
         var first = (await CountAppointmentsAsync(world.Factory, scene.Resource)).Appointments;
         var second = (await CountAppointmentsAsync(world.Factory, scene.SecondResource)).Appointments;

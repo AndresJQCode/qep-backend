@@ -9,7 +9,7 @@ public sealed class VacationValidatorsTests
     private static readonly DateOnly Start = new(2026, 12, 14);
     private static readonly DateOnly End = new(2027, 1, 5);
 
-    private static string[] Failed<T>(PayrollValidator<T> validator, T request)
+    private static string[] Failed<T>(AbstractValidator<T> validator, T request)
     {
         try
         {
@@ -47,8 +47,8 @@ public sealed class VacationValidatorsTests
     {
         var start = new DateOnly(2026, 12, 14);
         Assert.Empty(FailedRequest(Qep(start: start, end: start.AddDays(365))));
-        Assert.Equal(["endDate"], FailedRequest(Qep(start: start, end: start.AddDays(366))));
-        Assert.Equal(["endDate"], FailedRequest(Qep(start: new DateOnly(2026, 1, 1), end: DateOnly.MaxValue)));
+        Assert.Equal(["EndDate"], FailedRequest(Qep(start: start, end: start.AddDays(366))));
+        Assert.Equal(["EndDate"], FailedRequest(Qep(start: new DateOnly(2026, 1, 1), end: DateOnly.MaxValue)));
     }
 
     [Fact]
@@ -62,21 +62,21 @@ public sealed class VacationValidatorsTests
     [Fact]
     public void TheOriginIsOneOfTheTwoNames()
     {
-        Assert.Equal(["origin"], FailedRequest(Qep(origin: null)));
-        Assert.Equal(["origin"], FailedRequest(Qep(origin: "qep")));
-        Assert.Equal(["origin"], FailedRequest(Qep(origin: "1")));
+        Assert.Equal(["Origin"], FailedRequest(Qep(origin: null)));
+        Assert.Equal(["Origin"], FailedRequest(Qep(origin: "Qep")));
+        Assert.Equal(["Origin"], FailedRequest(Qep(origin: "1")));
     }
 
     [Fact]
     public void BothDatesAreRequired()
     {
-        Assert.Equal(["startDate"], FailedRequest(Qep(noStart: true)));
-        Assert.Equal(["endDate"], FailedRequest(Qep(noEnd: true)));
+        Assert.Equal(["StartDate"], FailedRequest(Qep(noStart: true)));
+        Assert.Equal(["EndDate"], FailedRequest(Qep(noEnd: true)));
     }
 
     [Fact]
     public void TheEndCannotPrecedeTheStart() =>
-        Assert.Equal(["endDate"], FailedRequest(Qep(start: End, end: Start)));
+        Assert.Equal(["EndDate"], FailedRequest(Qep(start: End, end: Start)));
 
     [Fact]
     public void AOneDayVacationPasses() => Assert.Empty(FailedRequest(Qep(end: Start)));
@@ -84,25 +84,25 @@ public sealed class VacationValidatorsTests
     [Fact]
     public void ThePreviousIbcIsPositiveWhenItComes()
     {
-        Assert.Equal(["previousMonthIbc"], FailedRequest(Qep(previousIbc: 0m)));
-        Assert.Equal(["previousMonthIbc"], FailedRequest(Qep(previousIbc: -1m)));
+        Assert.Equal(["PreviousMonthIbc"], FailedRequest(Qep(previousIbc: 0m)));
+        Assert.Equal(["PreviousMonthIbc"], FailedRequest(Qep(previousIbc: -1m)));
         Assert.Empty(FailedRequest(Qep(previousIbc: 2_500_000m)));
     }
 
     [Fact]
     public void ExternalNeedsThePreviousIbcAndTheBusinessDays()
     {
-        Assert.Equal(["previousMonthIbc"], FailedRequest(External(previousIbc: null)));
-        Assert.Equal(["businessDays"], FailedRequest(External(businessDays: null)));
-        Assert.Equal(["businessDays"], FailedRequest(External(businessDays: 0)));
+        Assert.Equal(["PreviousMonthIbc"], FailedRequest(External(previousIbc: null)));
+        Assert.Equal(["BusinessDays"], FailedRequest(External(businessDays: null)));
+        Assert.Equal(["BusinessDays"], FailedRequest(External(businessDays: 0)));
     }
 
     [Fact]
     public void QepRejectsBusinessDays()
     {
-        Assert.Equal(["businessDays"], FailedRequest(Qep(businessDays: 15)));
+        Assert.Equal(["BusinessDays"], FailedRequest(Qep(businessDays: 15)));
         Assert.Equal(
-            ["externalMonths"],
+            ["ExternalMonths"],
             FailedRequest(Qep(months: [new ExternalVacationMonthRequest("2026-12", null, null, null, null)])));
         Assert.Empty(FailedRequest(Qep(months: [])));
     }
@@ -111,23 +111,23 @@ public sealed class VacationValidatorsTests
     public void AMonthHasTheYearMonthShapeAndFallsInsideTheRange()
     {
         Assert.Equal(
-            ["externalMonths[0].month"],
+            ["ExternalMonths[0].Month"],
             FailedRequest(External(months: [new ExternalVacationMonthRequest("2026-13", null, null, null, null)])));
         Assert.Equal(
-            ["externalMonths[0].month"],
+            ["ExternalMonths[0].Month"],
             FailedRequest(External(months: [new ExternalVacationMonthRequest(null, null, null, null, null)])));
         Assert.Equal(
-            ["externalMonths[0].month"],
+            ["ExternalMonths[0].Month"],
             FailedRequest(External(months: [new ExternalVacationMonthRequest("2026-11", null, null, null, null)])));
         Assert.Equal(
-            ["externalMonths[0].month"],
+            ["ExternalMonths[0].Month"],
             FailedRequest(External(months: [new ExternalVacationMonthRequest("2027-02", null, null, null, null)])));
     }
 
     [Fact]
     public void AMonthIsNotRepeated() =>
         Assert.Equal(
-            ["externalMonths[1].month"],
+            ["ExternalMonths[1].Month"],
             FailedRequest(External(months:
             [
                 new ExternalVacationMonthRequest("2026-12", null, null, null, null),
@@ -137,7 +137,7 @@ public sealed class VacationValidatorsTests
     [Fact]
     public void TheAmountsOfAMonthAreNotNegative() =>
         Assert.Equal(
-            ["externalMonths[0].vacationPay", "externalMonths[1].healthAdvance", "externalMonths[1].pensionAdvance", "externalMonths[1].solidarityFundAdvance"],
+            ["ExternalMonths[0].VacationPay", "ExternalMonths[1].HealthAdvance", "ExternalMonths[1].PensionAdvance", "ExternalMonths[1].SolidarityFundAdvance"],
             FailedRequest(External(months:
             [
                 new ExternalVacationMonthRequest("2026-12", -1m, 0m, 0m, 0m),
@@ -159,24 +159,24 @@ public sealed class VacationValidatorsTests
         // Null or absent is Enjoyed: an old screen keeps sending the same body and nothing changes.
         Assert.Empty(FailedRequest(Qep()));
         Assert.Empty(FailedRequest(Qep() with { Kind = "Enjoyed" }));
-        Assert.Equal(["endDate"], FailedRequest(Qep(noEnd: true)));
-        Assert.Equal(["kind"], FailedRequest(Qep() with { Kind = "Gifted" }));
-        Assert.Equal(["compensatedDays"], FailedRequest(Qep() with { CompensatedDays = 3m }));
+        Assert.Equal(["EndDate"], FailedRequest(Qep(noEnd: true)));
+        Assert.Equal(["Kind"], FailedRequest(Qep() with { Kind = "Gifted" }));
+        Assert.Equal(["CompensatedDays"], FailedRequest(Qep() with { CompensatedDays = 3m }));
     }
 
     [Fact]
     public void AValidCompensatedRequestPasses() => Assert.Empty(FailedRequest(Compensated()));
 
     [Fact]
-    public void CompensatedRejectsEndDate() => Assert.Equal(["endDate"], FailedRequest(Compensated(end: Start)));
+    public void CompensatedRejectsEndDate() => Assert.Equal(["EndDate"], FailedRequest(Compensated(end: Start)));
 
     [Fact]
     public void CompensatedRequiresDaysWithTwoDecimals()
     {
-        Assert.Equal(["compensatedDays"], FailedRequest(Compensated(days: null)));
-        Assert.Equal(["compensatedDays"], FailedRequest(Compensated(days: 0m)));
-        Assert.Equal(["compensatedDays"], FailedRequest(Compensated(days: 1.555m)));
-        Assert.Equal(["compensatedDays"], FailedRequest(Compensated(days: 360.01m)));
+        Assert.Equal(["CompensatedDays"], FailedRequest(Compensated(days: null)));
+        Assert.Equal(["CompensatedDays"], FailedRequest(Compensated(days: 0m)));
+        Assert.Equal(["CompensatedDays"], FailedRequest(Compensated(days: 1.555m)));
+        Assert.Equal(["CompensatedDays"], FailedRequest(Compensated(days: 360.01m)));
         Assert.Empty(FailedRequest(Compensated(days: 360m)));
         Assert.Empty(FailedRequest(Compensated(days: 0.25m)));
     }
@@ -184,15 +184,15 @@ public sealed class VacationValidatorsTests
     [Fact]
     public void CompensatedRejectsPreviousMonthIbc()
     {
-        Assert.Equal(["previousMonthIbc"], FailedRequest(Compensated(previousIbc: 2_000_000m)));
-        Assert.Equal(["businessDays"], FailedRequest(Compensated(businessDays: 3)));
+        Assert.Equal(["PreviousMonthIbc"], FailedRequest(Compensated(previousIbc: 2_000_000m)));
+        Assert.Equal(["BusinessDays"], FailedRequest(Compensated(businessDays: 3)));
         Assert.Equal(
-            ["externalMonths"],
+            ["ExternalMonths"],
             FailedRequest(Compensated(months: [new ExternalVacationMonthRequest("2026-12", null, null, null, null)])));
     }
 
     [Fact]
-    public void CompensatedOnlyWithQep() => Assert.Equal(["origin"], FailedRequest(Compensated(origin: "External")));
+    public void CompensatedOnlyWithQep() => Assert.Equal(["Origin"], FailedRequest(Compensated(origin: "External")));
 
     [Fact]
     public void ThePreviewNeedsTheOriginAndBothDates()
@@ -200,7 +200,7 @@ public sealed class VacationValidatorsTests
         var validator = new VacationPreviewRequestValidator();
 
         Assert.Empty(Failed(validator, new VacationPreviewRequest("External", Start, End)));
-        Assert.Equal(["endDate", "origin", "startDate"], Failed(validator, new VacationPreviewRequest(null, null, null)));
-        Assert.Equal(["endDate"], Failed(validator, new VacationPreviewRequest("Qep", End, Start)));
+        Assert.Equal(["EndDate", "Origin", "StartDate"], Failed(validator, new VacationPreviewRequest(null, null, null)));
+        Assert.Equal(["EndDate"], Failed(validator, new VacationPreviewRequest("Qep", End, Start)));
     }
 }

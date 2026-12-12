@@ -7,7 +7,7 @@ namespace Modules.Payroll.UnitTests;
 /// <summary>Cada fila de la tabla de errores del spec: las claves de <c>errors</c> son las del contrato HTTP.</summary>
 public sealed class AbsenceValidatorsTests
 {
-    private static string[] Failed<T>(PayrollValidator<T> validator, T request)
+    private static string[] Failed<T>(AbstractValidator<T> validator, T request)
     {
         try
         {
@@ -50,8 +50,8 @@ public sealed class AbsenceValidatorsTests
     [InlineData("0")]
     public void TheTypeMustBeAMemberName(string? type)
     {
-        Assert.Equal(["type"], FailedWrite(Request(type: type)));
-        Assert.Equal(["type"], FailedPreview(Request(type: type)));
+        Assert.Equal(["Type"], FailedWrite(Request(type: type)));
+        Assert.Equal(["Type"], FailedPreview(Request(type: type)));
     }
 
     [Theory]
@@ -66,35 +66,35 @@ public sealed class AbsenceValidatorsTests
     [Fact]
     public void BothDatesAreRequired()
     {
-        Assert.Equal(["startDate"], FailedWrite(Request(start: null)));
-        Assert.Equal(["endDate"], FailedWrite(Request(end: null)));
-        Assert.Equal(["endDate", "startDate"], FailedWrite(Request(start: null, end: null)));
+        Assert.Equal(["StartDate"], FailedWrite(Request(start: null)));
+        Assert.Equal(["EndDate"], FailedWrite(Request(end: null)));
+        Assert.Equal(["EndDate", "StartDate"], FailedWrite(Request(start: null, end: null)));
     }
 
     [Fact]
-    public void TheEndCannotBeBeforeTheStart() => Assert.Equal(["endDate"], FailedWrite(Request(start: "2026-12-10", end: "2026-12-09")));
+    public void TheEndCannotBeBeforeTheStart() => Assert.Equal(["EndDate"], FailedWrite(Request(start: "2026-12-10", end: "2026-12-09")));
 
     [Fact]
     public void AnAbsenceSpansAtMost366Days()
     {
         Assert.Empty(FailedWrite(Request(start: "2026-12-14", end: "2027-12-14")));
-        Assert.Equal(["endDate"], FailedWrite(Request(start: "2026-12-14", end: "2027-12-15")));
-        Assert.Equal(["endDate"], FailedPreview(Request(start: "2026-12-14", end: "9999-12-31")));
+        Assert.Equal(["EndDate"], FailedWrite(Request(start: "2026-12-14", end: "2027-12-15")));
+        Assert.Equal(["EndDate"], FailedPreview(Request(start: "2026-12-14", end: "9999-12-31")));
     }
 
     [Theory]
     [InlineData(0)]
     [InlineData(-1)]
-    public void ThePreviousIbcMustBePositive(int value) => Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: value)));
+    public void ThePreviousIbcMustBePositive(int value) => Assert.Equal(["PreviousMonthIbc"], FailedWrite(Request(previousIbc: value)));
 
     [Fact]
     public void ThePreviousIbcHasAnUpperBoundAndAtMostTwoDecimals()
     {
         // 1e17 does not fit numeric(18,2) (a 500 at the database); three decimals would be rounded silently.
-        Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: 100_000_000_000_000_000m)));
-        Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: InputLimits.MoneyCeiling)));
-        Assert.Equal(["previousMonthIbc"], FailedWrite(Request(previousIbc: 2_800_000.123m)));
-        Assert.Equal(["previousMonthIbc"], FailedPreview(Request(previousIbc: 2_800_000.123m)));
+        Assert.Equal(["PreviousMonthIbc"], FailedWrite(Request(previousIbc: 100_000_000_000_000_000m)));
+        Assert.Equal(["PreviousMonthIbc"], FailedWrite(Request(previousIbc: InputLimits.MoneyCeiling)));
+        Assert.Equal(["PreviousMonthIbc"], FailedWrite(Request(previousIbc: 2_800_000.123m)));
+        Assert.Equal(["PreviousMonthIbc"], FailedPreview(Request(previousIbc: 2_800_000.123m)));
         Assert.Empty(FailedWrite(Request(previousIbc: 2_800_000.12m)));
         Assert.Empty(FailedWrite(Request(previousIbc: InputLimits.MoneyCeiling - 0.01m)));
     }
@@ -103,8 +103,8 @@ public sealed class AbsenceValidatorsTests
     public void NotesTopAt500AndRejectNul()
     {
         Assert.Empty(FailedWrite(Request(notes: new string('a', 500))));
-        Assert.Equal(["notes"], FailedWrite(Request(notes: new string('a', 501))));
-        Assert.Equal(["notes"], FailedWrite(Request(notes: "uno\u0000dos")));
+        Assert.Equal(["Notes"], FailedWrite(Request(notes: new string('a', 501))));
+        Assert.Equal(["Notes"], FailedWrite(Request(notes: "uno\u0000dos")));
     }
 
     [Fact]
@@ -117,7 +117,7 @@ public sealed class AbsenceValidatorsTests
     [Fact]
     public void PreviewKeepsTheOtherRules()
     {
-        Assert.Equal(["previousMonthIbc"], FailedPreview(Request(previousIbc: 0)));
-        Assert.Equal(["endDate"], FailedPreview(Request(start: "2026-12-10", end: "2026-12-09")));
+        Assert.Equal(["PreviousMonthIbc"], FailedPreview(Request(previousIbc: 0)));
+        Assert.Equal(["EndDate"], FailedPreview(Request(start: "2026-12-10", end: "2026-12-09")));
     }
 }

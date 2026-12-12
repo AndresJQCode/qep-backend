@@ -11,7 +11,7 @@ public sealed class EmployeeInputsRequestValidatorTests
     private static readonly Guid Commissions = Guid.Parse("00000000-0000-0000-0002-000000000001");
     private static readonly Guid OtherDeduction = Guid.Parse("00000000-0000-0000-0003-000000000001");
 
-    private static string[] Failed<T>(PayrollValidator<T> validator, T request)
+    private static string[] Failed<T>(AbstractValidator<T> validator, T request)
     {
         try
         {
@@ -43,41 +43,41 @@ public sealed class EmployeeInputsRequestValidatorTests
     [Fact]
     public void HoursArePositiveWithTwoDecimals()
     {
-        Assert.Equal(["overtime[0].hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 0m)])));
-        Assert.Equal(["overtime[0].hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, -1m)])));
-        Assert.Equal(["overtime[0].hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 1.234m)])));
-        Assert.Equal(["overtime[0].hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, null)])));
+        Assert.Equal(["Overtime[0].Hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 0m)])));
+        Assert.Equal(["Overtime[0].Hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, -1m)])));
+        Assert.Equal(["Overtime[0].Hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 1.234m)])));
+        Assert.Equal(["Overtime[0].Hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, null)])));
     }
 
     [Fact]
     public void HoursAtMostThreeHundredSixty()
     {
-        Assert.Equal(["overtime[0].hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 360.01m)])));
+        Assert.Equal(["Overtime[0].Hours"], FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 360.01m)])));
         Assert.Empty(FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 360m)])));
     }
 
     [Fact]
     public void AmountsArePositiveWithTwoDecimals()
     {
-        Assert.Equal(["incomes[0].amount"], FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 0m, true)])));
-        Assert.Equal(["incomes[0].amount"], FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 10.001m, true)])));
+        Assert.Equal(["Incomes[0].Amount"], FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 0m, true)])));
+        Assert.Equal(["Incomes[0].Amount"], FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 10.001m, true)])));
         Assert.Equal(
-            ["incomes[0].amount"],
+            ["Incomes[0].Amount"],
             FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 10_000_000_000_000_000m, true)])));
-        Assert.Equal(["deductions[1].amount"], FailedInputs(Inputs(
+        Assert.Equal(["Deductions[1].Amount"], FailedInputs(Inputs(
             deductions: [new DeductionInputRequest(OtherDeduction, 5m), new DeductionInputRequest(OtherDeduction, -5m)])));
     }
 
     [Fact]
     public void AnOvertimeConceptOnlyOnce() =>
         Assert.Equal(
-            ["overtime[1].conceptId"],
+            ["Overtime[1].ConceptId"],
             FailedInputs(Inputs([new OvertimeInputRequest(ExtraDay, 2m), new OvertimeInputRequest(ExtraDay, 3m)])));
 
     [Fact]
     public void IncomesNeedTheirClassification() =>
         Assert.Equal(
-            ["incomes[0].salaryConstitutive"],
+            ["Incomes[0].SalaryConstitutive"],
             FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, null)])));
 
     [Fact]
@@ -85,7 +85,7 @@ public sealed class EmployeeInputsRequestValidatorTests
     {
         var both = Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, false), new IncomeInputRequest(Commissions, 1_000m, true, true)]);
 
-        Assert.Equal(["incomes[1].occasional"], FailedInputs(both));
+        Assert.Equal(["Incomes[1].Occasional"], FailedInputs(both));
         var failure = Assert.Throws<ValidationException>(() => new EmployeeInputsRequestValidator().ValidateAndThrow(both)).Errors.Single();
         Assert.Equal("Un ingreso ocasional no constituye salario.", failure.ErrorMessage);
         Assert.Empty(FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, false, true)])));
@@ -95,7 +95,7 @@ public sealed class EmployeeInputsRequestValidatorTests
     [Fact]
     public void TheOccasionalMarkDoesNotReplaceTheClassification() =>
         Assert.Equal(
-            ["incomes[0].salaryConstitutive"],
+            ["Incomes[0].SalaryConstitutive"],
             FailedInputs(Inputs(incomes: [new IncomeInputRequest(Commissions, 1_000m, null, true)])));
 
     [Theory]
@@ -108,27 +108,27 @@ public sealed class EmployeeInputsRequestValidatorTests
     [Fact]
     public void EveryLineNeedsItsConcept() =>
         Assert.Equal(
-            ["deductions[0].conceptId"],
+            ["Deductions[0].ConceptId"],
             FailedInputs(Inputs(deductions: [new DeductionInputRequest(Guid.Empty, 1_000m)])));
 
     [Fact]
     public void ListsHaveTheirLimits()
     {
         Assert.Equal(
-            ["overtime"],
+            ["Overtime"],
             FailedInputs(Inputs(Enumerable.Range(0, 21).Select(_ => new OvertimeInputRequest(Guid.NewGuid(), 1m)).ToArray())));
         Assert.Equal(
-            ["incomes"],
+            ["Incomes"],
             FailedInputs(Inputs(incomes: Enumerable.Range(0, 51).Select(_ => new IncomeInputRequest(Commissions, 1m, true)).ToArray())));
         Assert.Equal(
-            ["deductions"],
+            ["Deductions"],
             FailedInputs(Inputs(deductions: Enumerable.Range(0, 51).Select(_ => new DeductionInputRequest(OtherDeduction, 1m)).ToArray())));
         Assert.Empty(FailedInputs(Inputs(Enumerable.Range(0, 20).Select(_ => new OvertimeInputRequest(Guid.NewGuid(), 1m)).ToArray())));
     }
 
     [Fact]
     public void ABodyWithoutTheListsFails() =>
-        Assert.Equal(["deductions", "incomes", "overtime"], FailedInputs(new EmployeeInputsRequest(null, null, null)));
+        Assert.Equal(["Deductions", "Incomes", "Overtime"], FailedInputs(new EmployeeInputsRequest(null, null, null)));
 
     private static EmployeeInputsRequest WithNote(string? notes) => new([], [], [], notes);
 
@@ -146,9 +146,9 @@ public sealed class EmployeeInputsRequestValidatorTests
         Assert.Empty(FailedInputs(WithNote(new string('a', 500))));
         Assert.Empty(FailedInputs(WithNote($"  {new string('a', 500)}  ")));
         Assert.Empty(FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 500)))));
-        Assert.Equal(["notes"], FailedInputs(WithNote(new string('a', 501))));
-        Assert.Equal(["notes"], FailedInputs(WithNote($"  {new string('a', 501)}")));
-        Assert.Equal(["notes"], FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 501)))));
+        Assert.Equal(["Notes"], FailedInputs(WithNote(new string('a', 501))));
+        Assert.Equal(["Notes"], FailedInputs(WithNote($"  {new string('a', 501)}")));
+        Assert.Equal(["Notes"], FailedInputs(WithNote(string.Concat(Enumerable.Repeat("😀", 501)))));
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class EmployeeInputsRequestValidatorTests
         Assert.Equal("La nota no puede pasar de 500 caracteres.", MessageOf(new string('a', 501)));
         Assert.Equal("La nota tiene un carácter no permitido.", MessageOf("Hola\u0000mundo"));
         Assert.Equal("La nota tiene un carácter no permitido.", MessageOf("\u0000"));
-        Assert.Equal(["notes"], FailedInputs(WithNote("Hola\u0000mundo")));
+        Assert.Equal(["Notes"], FailedInputs(WithNote("Hola\u0000mundo")));
     }
 
     private static readonly Guid SeverancePayment = Guid.Parse("00000000-0000-0000-0002-000000000026");
@@ -173,7 +173,7 @@ public sealed class EmployeeInputsRequestValidatorTests
         Assert.Empty(FailedInputs(Inputs(incomes:
             [new IncomeInputRequest(SeverancePayment, 1_200_000m, false), new IncomeInputRequest(SeveranceInterestPayment, 144_000m, false)])));
         Assert.Equal(
-            ["incomes[0].salaryConstitutive", "incomes[1].occasional"],
+            ["Incomes[0].SalaryConstitutive", "Incomes[1].Occasional"],
             FailedInputs(Inputs(incomes:
             [
                 new IncomeInputRequest(SeverancePayment, 1_200_000m, true),
@@ -184,8 +184,8 @@ public sealed class EmployeeInputsRequestValidatorTests
     [Fact]
     public void ABenefitPaymentIsNotRecurring()
     {
-        Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(SeverancePayment, "Fixed", 100m, false, null)));
-        Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(SeveranceInterestPayment, "Fixed", 100m, false, null)));
+        Assert.Equal(["ConceptId"], FailedRecurring(new RecurringConceptRequest(SeverancePayment, "Fixed", 100m, false, null)));
+        Assert.Equal(["ConceptId"], FailedRecurring(new RecurringConceptRequest(SeveranceInterestPayment, "Fixed", 100m, false, null)));
     }
 
     private static string[] FailedRecurring(RecurringConceptRequest request) =>
@@ -201,17 +201,17 @@ public sealed class EmployeeInputsRequestValidatorTests
     [Fact]
     public void ARecurringNeedsAKnownModeAnAmountAndACapAtLeastTheAmount()
     {
-        Assert.Equal(["mode"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fijo", 100m, false, null)));
-        Assert.Equal(["amount"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 0m, false, null)));
-        Assert.Equal(["cap"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, 99m)));
-        Assert.Equal(["conceptId"], FailedRecurring(new RecurringConceptRequest(null, "Fixed", 100m, false, null)));
+        Assert.Equal(["Mode"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fijo", 100m, false, null)));
+        Assert.Equal(["Amount"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 0m, false, null)));
+        Assert.Equal(["Cap"], FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, 99m)));
+        Assert.Equal(["ConceptId"], FailedRecurring(new RecurringConceptRequest(null, "Fixed", 100m, false, null)));
     }
 
     [Theory]
     [InlineData(null)]
     [InlineData("EveryHalf")]
     [InlineData("FirstHalf")]
-    [InlineData("SecondHalf")]
+    [InlineData("secondHalf")]
     public void AKnownOrAbsentFrequencyPasses(string? frequency) =>
         Assert.Empty(FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency)));
 
@@ -224,7 +224,7 @@ public sealed class EmployeeInputsRequestValidatorTests
     {
         var request = new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency);
 
-        Assert.Equal(["frequency"], FailedRecurring(request));
+        Assert.Equal(["Frequency"], FailedRecurring(request));
         var failure = Assert.Single(Assert.Throws<ValidationException>(() => new RecurringConceptRequestValidator().ValidateAndThrow(request)).Errors);
         Assert.Equal("Elige una frecuencia válida (EveryHalf, FirstHalf o SecondHalf).", failure.ErrorMessage);
     }
