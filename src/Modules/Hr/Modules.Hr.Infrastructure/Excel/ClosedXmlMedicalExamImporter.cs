@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
+using BuildingBlocks.Infrastructure.Excel;
 using ClosedXML.Excel;
 using Modules.Hr.Application;
 using Modules.Hr.Application.MedicalExams;
@@ -12,7 +11,7 @@ namespace Modules.Hr.Infrastructure.Excel;
 /// the first sheet, finds the eight columns by header (not by position) and returns the raw text of each cell. The rules live in
 /// Application.
 /// </summary>
-internal sealed partial class ClosedXmlMedicalExamImporter : IExcelMedicalExamImporter
+internal sealed class ClosedXmlMedicalExamImporter : IExcelMedicalExamImporter
 {
     public Task<IReadOnlyList<ExcelMedicalExamRow>> ReadAsync(Stream content, CancellationToken cancellationToken)
     {
@@ -34,18 +33,6 @@ internal sealed partial class ClosedXmlMedicalExamImporter : IExcelMedicalExamIm
                 ?? throw new HrDomainException(HrErrorCodes.ImportUnreadable, "El libro de Excel no tiene hojas.");
             return Task.FromResult<IReadOnlyList<ExcelMedicalExamRow>>(Read(sheet, cancellationToken));
         }
-    }
-
-    [GeneratedRegex("^0+$")]
-    private static partial Regex DigitsOnlyFormat();
-
-    // ClosedXML rounds to 15 significant digits; an exact integer (up to 2^53) is padded by hand so a document number is never altered.
-    private static string PaddedDigits(IXLCell cell)
-    {
-        var value = cell.GetDouble();
-        return value is >= 0 and < 9_007_199_254_740_992 && value == Math.Floor(value)
-            ? ((long)value).ToString(CultureInfo.InvariantCulture).PadLeft(cell.Style.NumberFormat.Format.Length, '0')
-            : cell.GetFormattedString();
     }
 
     private static List<ExcelMedicalExamRow> Read(IXLWorksheet worksheet, CancellationToken cancellationToken)
@@ -70,7 +57,7 @@ internal sealed partial class ClosedXmlMedicalExamImporter : IExcelMedicalExamIm
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = worksheet.Row(rowNumber);
-            var cells = MedicalExamImportColumns.Ordered.ToDictionary(column => column, column => Cell(row, indexes[column]), StringComparer.Ordinal);
+            var cells = MedicalExamImportColumns.Ordered.ToDictionary(column => column, column => ExcelCell.ReadText(row.Cell(indexes[column])), StringComparer.Ordinal);
 
             // A blank row between the data is formatting noise, not a row to report.
             if (cells.Values.All(cell => cell is null))
@@ -99,21 +86,5 @@ internal sealed partial class ClosedXmlMedicalExamImporter : IExcelMedicalExamIm
         }
 
         return columnByName;
-    }
-
-    // A date or number that Excel stores as such leaves as invariant text: the formatted text depends on the regional settings of
-    // whoever made the file.
-    private static string? Cell(IXLRow row, int column)
-    {
-        var cell = row.Cell(column);
-        var raw = cell.DataType switch
-        {
-            XLDataType.DateTime => DateOnly.FromDateTime(cell.GetDateTime()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            XLDataType.Number when DigitsOnlyFormat().IsMatch(cell.Style.NumberFormat.Format) => PaddedDigits(cell),
-            XLDataType.Number => cell.GetDouble().ToString("0.##########", CultureInfo.InvariantCulture),
-            _ => cell.GetString(),
-        };
-        var trimmed = raw.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 }

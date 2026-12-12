@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks.Domain;
 using BuildingBlocks.Domain.Localization;
+using BuildingBlocks.Domain.TimeZones;
 
 namespace Modules.Tenancy.Domain;
 
@@ -562,35 +563,13 @@ public sealed class Tenant
         }
     }
 
-    private static string ValidateTimeZone(string value)
-    {
-        try
-        {
-            // `FindSystemTimeZoneById` also resolves Windows ids ("SA Pacific Standard Time"), but
-            // the frontend renders local dates through `Intl.DateTimeFormat`, which only accepts IANA.
-            var timeZone = TimeZoneInfo.FindSystemTimeZoneById(value.Trim());
-            if (!timeZone.HasIanaId)
-            {
-                throw new TenantDomainException(
-                    "tenancy.settings.time_zone.invalid",
-                    "Time zone must be a valid IANA time zone.");
-            }
-
-            return timeZone.Id;
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            throw new TenantDomainException(
+    // Only IANA ids pass (the frontend renders local dates through `Intl.DateTimeFormat`); IanaTimeZone is shared with Wms and Quotations.
+    private static string ValidateTimeZone(string value) =>
+        IanaTimeZone.TryNormalize(value, out var id)
+            ? id
+            : throw new TenantDomainException(
                 "tenancy.settings.time_zone.invalid",
                 "Time zone must be a valid IANA time zone.");
-        }
-        catch (InvalidTimeZoneException)
-        {
-            throw new TenantDomainException(
-                "tenancy.settings.time_zone.invalid",
-                "Time zone data is invalid.");
-        }
-    }
 
     // Shape only: Tenancy.Domain cannot see the catalogue (Currencies lives in Tenancy.Application,
     // which references this assembly). UpdateTenantSettingsHandler checks the catalogue first and

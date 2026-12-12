@@ -1,5 +1,4 @@
-using System.Globalization;
-using System.Text.RegularExpressions;
+using BuildingBlocks.Infrastructure.Excel;
 using ClosedXML.Excel;
 using Modules.Hr.Application;
 using Modules.Hr.Domain;
@@ -11,7 +10,7 @@ namespace Modules.Hr.Infrastructure.Excel;
 /// primera hoja y ubica las 36 columnas por su encabezado, no por posición, y devuelve el texto crudo de cada celda. Las reglas
 /// viven en Application.
 /// </summary>
-internal sealed partial class ClosedXmlEmployeeImporter : IExcelEmployeeImporter
+internal sealed class ClosedXmlEmployeeImporter : IExcelEmployeeImporter
 {
     public Task<IReadOnlyList<ExcelEmployeeRow>> ReadAsync(Stream content, CancellationToken cancellationToken)
     {
@@ -33,18 +32,6 @@ internal sealed partial class ClosedXmlEmployeeImporter : IExcelEmployeeImporter
                 ?? throw new HrDomainException(HrErrorCodes.ImportUnreadable, "El libro de Excel no tiene hojas.");
             return Task.FromResult<IReadOnlyList<ExcelEmployeeRow>>(Read(sheet, cancellationToken));
         }
-    }
-
-    [GeneratedRegex("^0+$")]
-    private static partial Regex DigitsOnlyFormat();
-
-    // El formateo de ClosedXML redondea a 15 cifras significativas; un entero exacto (hasta 2^53) se rellena a mano para no alterar una cuenta.
-    private static string PaddedDigits(IXLCell cell)
-    {
-        var value = cell.GetDouble();
-        return value is >= 0 and < 9_007_199_254_740_992 && value == Math.Floor(value)
-            ? ((long)value).ToString(CultureInfo.InvariantCulture).PadLeft(cell.Style.NumberFormat.Format.Length, '0')
-            : cell.GetFormattedString();
     }
 
     private static List<ExcelEmployeeRow> Read(IXLWorksheet worksheet, CancellationToken cancellationToken)
@@ -69,7 +56,7 @@ internal sealed partial class ClosedXmlEmployeeImporter : IExcelEmployeeImporter
         {
             cancellationToken.ThrowIfCancellationRequested();
             var row = worksheet.Row(rowNumber);
-            var cells = HrImportColumns.Ordered.ToDictionary(column => column, column => Cell(row, indexes[column]), StringComparer.Ordinal);
+            var cells = HrImportColumns.Ordered.ToDictionary(column => column, column => ExcelCell.ReadText(row.Cell(indexes[column])), StringComparer.Ordinal);
 
             // Una fila en blanco entre los datos es ruido de formato, no una fila que reportar.
             if (cells.Values.All(cell => cell is null))
@@ -98,25 +85,5 @@ internal sealed partial class ClosedXmlEmployeeImporter : IExcelEmployeeImporter
         }
 
         return columnByName;
-    }
-
-    /// <summary>
-    /// Una fecha o un número que Excel guarda como tales salen en texto invariante (<c>yyyy-MM-dd</c>, punto decimal): el texto
-    /// formateado depende de la configuración regional de quien hizo el archivo.
-    /// </summary>
-    private static string? Cell(IXLRow row, int column)
-    {
-        var cell = row.Cell(column);
-        var raw = cell.DataType switch
-        {
-            XLDataType.DateTime => DateOnly.FromDateTime(cell.GetDateTime()).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            // Un formato de sólo ceros («00001234», «0») es el texto que la persona ve: conserva los ceros a la izquierda. El resto se
-            // lee como número invariante, porque un formato de moneda o fecha regional no lo entiende el parser.
-            XLDataType.Number when DigitsOnlyFormat().IsMatch(cell.Style.NumberFormat.Format) => PaddedDigits(cell),
-            XLDataType.Number => cell.GetDouble().ToString("0.##########", CultureInfo.InvariantCulture),
-            _ => cell.GetString(),
-        };
-        var trimmed = raw.Trim();
-        return trimmed.Length == 0 ? null : trimmed;
     }
 }
