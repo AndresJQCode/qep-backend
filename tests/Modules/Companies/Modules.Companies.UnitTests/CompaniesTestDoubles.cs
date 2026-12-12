@@ -70,6 +70,12 @@ internal sealed class NoOpUnitOfWork : ICompaniesUnitOfWork
         return Task.CompletedTask;
     }
 
+    public Task LockCompanyReferencesAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken)
+    {
+        Log.Add($"lock-references:{companyId}");
+        return Task.CompletedTask;
+    }
+
     private sealed class LoggedTransaction(List<string> log) : ICompaniesTransaction
     {
         public Task CommitAsync(CancellationToken cancellationToken)
