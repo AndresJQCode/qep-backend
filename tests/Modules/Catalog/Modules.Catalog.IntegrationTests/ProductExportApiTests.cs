@@ -470,7 +470,7 @@ public sealed class ProductExportApiTests
     }
 
     private sealed record ExportResponse(
-        string FileName, int ProductCount, DateTimeOffset ExpiresAt);
+        Guid FileId, string FileName, int ProductCount, DateTimeOffset ExpiresAt);
 
     /// <summary>Captura los bytes en vez de subirlos: no hay bucket en las pruebas, y es la unica
     /// forma de abrir el workbook generado.</summary>
@@ -479,11 +479,10 @@ public sealed class ProductExportApiTests
         public byte[]? Content { get; private set; }
 
         public Task<ProductExportUpload> UploadAsync(
-            Guid tenantId, string fileName, byte[] content, CancellationToken cancellationToken)
+            Guid tenantId, Guid fileId, string fileName, byte[] content, CancellationToken cancellationToken)
         {
             Content = content;
-            return Task.FromResult(new ProductExportUpload(
-                "https://example.invalid/export.xlsx", DateTimeOffset.UtcNow.AddHours(24)));
+            return Task.FromResult(new ProductExportUpload(DateTimeOffset.UtcNow.AddHours(24)));
         }
     }
 

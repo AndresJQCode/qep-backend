@@ -136,7 +136,7 @@ local y por variable de entorno en k8s
 | `Audit:SecurityRetentionDays`                          | `2555` (~7 años)                                                                                                                                      | Ventana de retención de auditoría de seguridad. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Audit:OperationalRetentionDays`                       | `730` (2 años)                                                                                                                                        | Ventana de retención de auditoría operativa. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Storage:PresignedUrlMinutes`                          | `5`                                                                                                                                                   | Vigencia de la URL firmada. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Storage:ExportUrlHours`                               | `24`                                                                                                                                                  | Vigencia del enlace de descarga de un reporte exportado. Entre 1 y 168 (SigV4 no firma mas de 7 dias)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| `Storage:ExportUrlHours`                               | `24`                                                                                                                                                  | Vigencia del enlace de descarga de un reporte exportado de cotizaciones o pedidos (las exportaciones de clientes, productos, proveedores y saldos usan `download-url`, 5 min). Entre 1 y 168 (SigV4 no firma mas de 7 dias)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Storage:StagingRetentionHours`                        | `24`                                                                                                                                                  | Retención de los objetos en staging. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Storage:StagingCleanupMinutes`                        | `60`                                                                                                                                                  | Período del barrido de staging. Debe ser positivo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Storage:PaymentProofOrphanCleanup:MinimumAgeHours`    | `24`                                                                                                                                                  | Edad mínima de un objeto de `payment-proofs/` para que la reconciliación lo considere. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -3768,27 +3768,44 @@ storage.file.not_found` (el mismo de otro tenant) y `POST /files` con ese `owner
 completan y bajan sólo por `IStorageSystemUploads`, desde el módulo dueño. Ver [Formulario público de
 Soporte](#formulario-público-de-soporte-fase-3).
 
-**Archivos que piden un permiso extra.** Los tipos de `FileOwnerModules.RequiredPermissionByOwnerType` (hoy `WmsExport`, el Excel de
-saldos de Bodegas, con `wms.stock.export`) exigen ese permiso además del `storage.file.*` de la ruta: sin él, `GET /files` no los lista y
-toda ruta por id (descarga, publicación, despublicación, metadatos, completar, cancelar, borrar) responde `403 authorization.denied`.
-Tampoco los ven Catalog ni Quotations: para ellos el id no existe. `WmsExport` además lo genera el servidor (`ServerGeneratedFiles`), así
-que `POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`.
+**Archivos que piden un permiso extra.** Los tipos de `FileOwnerModules.RequiredPermissionByOwnerType` exigen ese permiso además del
+`storage.file.*` de la ruta: sin él, `GET /files` no los lista y toda ruta por id (descarga, publicación, despublicación, metadatos,
+completar, cancelar, borrar) responde `403 authorization.denied`. Hoy son los Excel exportados por el servidor:
+
+| Tipo de dueño    | Qué es                          | Módulo (apagado: `403 tenancy.module_not_enabled`) | Permiso extra             |
+| ---------------- | ------------------------------- | -------------------------------------------------- | ------------------------- |
+| `WmsExport`      | Excel de saldos de Bodegas      | `wms`                                              | `wms.stock.export`        |
+| `CustomerExport` | Excel del padrón de clientes    | `customers`                                        | `customers.customer.read` |
+| `ProductExport`  | Excel del catálogo de productos | `catalog`                                          | `catalog.product.read`    |
+| `SupplierExport` | Excel del directorio            | `suppliers`                                        | `suppliers.supplier.read` |
+
+Tampoco los ven Catalog ni Quotations: para ellos el id no existe. Los cuatro los genera el servidor (`ServerGeneratedFiles`), así que
+`POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`, y pasadas 24 h (`FileResource.ExportDownloadWindow`) la
+descarga responde `422 storage.file.expired`.
 
 ### Reportes exportados (`exports/`)
 
-La exportación del padrón de clientes (`POST /tenants/{tenantId}/customers/export`) y las de los
-listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
-`POST /tenants/{tenantId}/orders/export`) no devuelven el archivo: lo suben bajo el prefijo
-`exports/` del **bucket privado** y le mandan a quien la pidió un correo con una URL prefirmada.
-Clientes arma el Excel dentro del request; cotizaciones y pedidos contestan `202` y lo encolan en
-`quotations.export_jobs`, y `ExportJobWorker` lo arma en segundo plano con la clave
-`exports/tenants/{tenantId}/jobs/{jobId}.xlsx` —un reintento pisa el mismo objeto—. La vigencia
-del enlace es `Storage:ExportUrlHours` (24 h por defecto), propia y no
+Las exportaciones a Excel de clientes (`POST /tenants/{tenantId}/customers/export`), productos
+(`.../catalog/products/export`), proveedores (`.../suppliers/export`) y saldos de Bodegas (`.../wms/stock/export`) arman el archivo
+dentro del request y lo suben bajo `exports/tenants/{tenantId:N}/{customers|catalog|suppliers|wms}/{fileId:N}.xlsx` del **bucket
+privado** (`ServerExportFileStore`, en Bootstrapper). Cada una registra un `FileResource` `Available` y contesta `202` con su `fileId`:
+la descarga va por `POST /tenants/{tenantId}/files/{fileId}/download-url`, con la sesión de quien la pide, `storage.file.read` y el
+permiso de lectura del módulo dueño (sección de arriba). **Ningún evento, correo ni aviso de la campana lleva una URL prefirmada**:
+el evento de outbox lleva el `fileId` y Notifications arma el enlace a la SPA
+(`{Notifications:AppBaseUrl}/exports/{fileId}?tenantId={tenantId}`, `AccountLinks.ExportDownload`), que pide `download-url` al abrirse.
+Los mensajes que ya estaban en el outbox con `downloadUrl` se entregan como antes (`ExportReadyLink`).
+
+Las de los listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
+`POST /tenants/{tenantId}/orders/export`) siguen otro camino: contestan `202` y encolan el trabajo en
+`quotations.export_jobs`, `ExportJobWorker` lo arma en segundo plano con la clave
+`exports/tenants/{tenantId}/jobs/{jobId}.xlsx` —un reintento pisa el mismo objeto— y le mandan a quien la pidió un correo con una URL
+prefirmada. La vigencia de **ese** enlace es `Storage:ExportUrlHours` (24 h por defecto), propia y no
 `Storage:PresignedUrlMinutes`: aquellas URLs las consume un navegador que ya está en pantalla, y
-ésta espera en una bandeja de entrada.
+ésta espera en una bandeja de entrada. (Pendiente: pasarlas al camino de `FileResource`, ver la tarjeta de Quotations.)
 
 **Estos objetos no los purga la aplicación.** `StagingCleanupWorker` se guía por filas de
-`storage.file_resources`, y una exportación no crea ninguna. La limpieza es una **regla de
+`storage.file_resources`, y una exportación de cotizaciones o pedidos no crea ninguna; las otras cuatro sí tienen fila, pero el
+objeto lo sigue borrando la regla del bucket y la fila vence a las 24 h. La limpieza es una **regla de
 lifecycle del bucket**, configurada a mano en Cloudflare porque el repositorio no tiene
 infraestructura como código para R2:
 

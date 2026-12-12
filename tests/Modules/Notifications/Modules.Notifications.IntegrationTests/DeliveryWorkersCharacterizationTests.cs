@@ -76,6 +76,66 @@ public sealed class DeliveryWorkersCharacterizationTests
         Assert.Contains("1,234 ", message.TextBody, StringComparison.Ordinal);
     }
 
+    // Spec 2026-12-12: el correo lleva el enlace a la pantalla de la SPA (que pide download-url con la sesión), nunca una URL prefirmada.
+    [Theory]
+    [InlineData("customers.export-ready.v1", CustomerExportEmailTemplate.TemplateRef)]
+    [InlineData("catalog.product-export-ready.v1", ProductExportEmailTemplate.TemplateRef)]
+    [InlineData("suppliers.export-ready.v1", SupplierExportEmailTemplate.TemplateRef)]
+    [InlineData("wms.export-ready.v1", WmsExportEmailTemplate.TemplateRef)]
+    public async Task EachExportEmailLinksToTheAppAndNotToTheBucket(string eventName, string templateRef)
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(),
+            channel,
+            runDeliveryWorkers: true,
+            settings: new Dictionary<string, string> { ["Notifications:AppBaseUrl"] = "https://qep.example" });
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        var fileId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            database.GetConnectionString(), eventName, PayloadFor(eventName, tenantId, ownerUserId, fileId: fileId));
+
+        Assert.Equal(
+            new NotificationRow("Sent", email, null),
+            await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, templateRef));
+
+        var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
+        Assert.Contains($"https://qep.example/exports/{fileId:D}?tenantId={tenantId:D}", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("X-Amz-", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("X-Amz-", message.HtmlBody, StringComparison.Ordinal);
+    }
+
+    // Los mensajes que ya estaban en el outbox al desplegar traen la URL prefirmada y ningún fileId: se entregan como antes.
+    [Fact]
+    public async Task ALegacyCustomerExportMessageStillSendsItsPresignedLink()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(), channel, runDeliveryWorkers: true);
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "customers.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                downloadUrl = "https://r2.test/exports/clientes.xlsx?X-Amz-Signature=abc",
+                fileName = "clientes.xlsx",
+                customerCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        Assert.Equal(
+            new NotificationRow("Sent", email, null),
+            await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, CustomerExportEmailTemplate.TemplateRef));
+
+        var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
+        Assert.Contains("https://r2.test/exports/clientes.xlsx?X-Amz-Signature=abc", message.TextBody, StringComparison.Ordinal);
+    }
+
     // Un evento encolado antes del token de invitación no tiene link que armar.
     [Fact]
     public async Task AnInvitationWithoutTokenIsFailedWithoutSending()
@@ -160,7 +220,7 @@ public sealed class DeliveryWorkersCharacterizationTests
 
     // Los payloads tal como los escriben los productores: Tenancy anida el tenantId en "value".
     private static string PayloadFor(
-        string eventName, Guid tenantId, Guid subjectId, int count = 3, DateTimeOffset? expiresAt = null) => eventName switch
+        string eventName, Guid tenantId, Guid subjectId, int count = 3, DateTimeOffset? expiresAt = null, Guid? fileId = null) => eventName switch
         {
             "tenancy.membership-invited.v1" => JsonSerializer.Serialize(
                 new { userId = subjectId, tenantId = new { value = tenantId }, token = "invitation-token" }),
@@ -168,7 +228,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                downloadUrl = "https://r2.test/exports/clientes.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "clientes.xlsx",
                 customerCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -177,7 +237,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                downloadUrl = "https://r2.test/exports/productos.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "productos.xlsx",
                 productCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -197,7 +257,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                downloadUrl = "https://r2.test/exports/proveedores.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "proveedores.xlsx",
                 supplierCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -206,8 +266,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                fileId = Guid.CreateVersion7(),
-                downloadUrl = "https://r2.test/exports/saldos.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "saldos.xlsx",
                 rowCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
