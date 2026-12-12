@@ -99,6 +99,8 @@ internal sealed class InMemoryDocumentSendLeases(Exception? releaseFailure = nul
     public Task ReleaseAsync(
         Guid tenantId, SendLeaseDocument kind, Guid documentId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
     {
+        // Como la base: con el token ya cancelado no escribe nada, y el lease queda tomado hasta que vence.
+        cancellationToken.ThrowIfCancellationRequested();
         // La base caída: soltar falla y el lease queda tomado hasta que vence.
         if (releaseFailure is not null)
         {

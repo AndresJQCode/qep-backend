@@ -517,6 +517,18 @@ public sealed class SendQuotationHandlerTests
         Assert.Equal(1, harness.UnitOfWork.Saves);
     }
 
+    // CA6: con el request cancelado, el lease se suelta igual (el token del request ya no sirve para escribir) en vez de quedar tomado cinco minutos.
+    [Fact]
+    public async Task TheLeaseIsReleasedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
+    {
+        using var request = new CancellationTokenSource();
+        var harness = NewHandler(requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(), request.Token);
+
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
+    }
+
     [Fact]
     public async Task TheRememberedChannelIsSavedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
     {
