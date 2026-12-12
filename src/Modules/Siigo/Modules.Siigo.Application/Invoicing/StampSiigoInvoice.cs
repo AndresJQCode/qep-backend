@@ -82,8 +82,10 @@ public sealed class StampSiigoInvoiceHandler(
                     throw new ServiceUnavailableException(SiigoErrorCodes.Unavailable, "Siigo did not answer; try sending the invoice to the DIAN again.");
             }
 
-            await unitOfWork.SaveChangesAsync(cancellationToken);
-            await transaction.CommitAsync(cancellationToken);
+            // La DIAN ya contestó y no se deshace: guardar su respuesta no depende de que el llamador siga ahí. Un None sólo en esto;
+            // las llamadas a Siigo y la espera del candado siguen cancelables (siigo.md; spec 2026-12-11-siigo-stamp-token-and-lock).
+            await unitOfWork.SaveChangesAsync(CancellationToken.None);
+            await transaction.CommitAsync(CancellationToken.None);
         }
 
         return await SiigoSavedInvoice.ToDtoAsync(batches, orders, row, now, logger, cancellationToken);
