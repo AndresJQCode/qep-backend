@@ -282,7 +282,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = await ReadJsonAsync(response);
         Assert.Equal("catalog.option.not_found", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("OptionIds[0]", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("optionIds[0]", out _));
         Assert.Empty((await ListAsync(owner, TenantId)).Items);
     }
 
@@ -337,7 +337,7 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = await ReadJsonAsync(response);
         Assert.Equal("catalog.product.code_taken", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Variants[1].Code", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("variants[1].code", out _));
     }
 
     // El listado sigue siendo por producto: cuenta las variantes y da el rango de precio de las

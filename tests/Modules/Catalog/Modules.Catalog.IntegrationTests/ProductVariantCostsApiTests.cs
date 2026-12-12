@@ -168,11 +168,11 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, zero.StatusCode);
         using var zeroBody = JsonDocument.Parse(await zero.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", zeroBody.RootElement.GetProperty("code").GetString());
-        Assert.True(zeroBody.RootElement.GetProperty("errors").TryGetProperty("Variants[0].Costs.COP", out _));
+        Assert.True(zeroBody.RootElement.GetProperty("errors").TryGetProperty("variants[0].costs.COP", out _));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
         using var unknownBody = JsonDocument.Parse(await unknown.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        var field = unknownBody.RootElement.GetProperty("errors").GetProperty("Variants[0].Costs.XXX");
+        var field = unknownBody.RootElement.GetProperty("errors").GetProperty("variants[0].costs.XXX");
         // `errors` carries messages only (ApiExceptionHandler); the row's error code stays server-side,
         // exactly as for a price row.
         Assert.Contains("not supported", field.GetRawText());
@@ -191,7 +191,7 @@ public sealed class ProductVariantCostsApiTests(SharedCatalogHost sharedHost) : 
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Variants[0].Costs.COP", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("variants[0].costs.COP", out _));
     }
 
     // The plain list has no variants, so it never carries costs, not even for a cost manager. With
