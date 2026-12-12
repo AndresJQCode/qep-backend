@@ -3340,6 +3340,28 @@ transacción, despacha cada mensaje y marca `processed_at`, o incrementa
 scope de DI nuevo en cada tick. `InboxMessage` (clave compuesta
 `consumer` + `messageId`) da idempotencia del lado del consumidor.
 
+**El reclamo por consumidor vive en `BuildingBlocks.Infrastructure.Messaging`** (spec
+`docs/superpowers/specs/2026-12-12-generic-inbox-outbox-design.md`, tarjeta 381). Cada módulo
+conserva su entidad de inbox (`<esquema>.inbox_messages`) y su proyección de
+`platform.outbox_messages`, e implementa `IInboxEntry` / `IOutboxEntry`; no cambian el modelo
+de EF ni el esquema. `InboxClaims` es la única copia de las sentencias (reclamo con
+`INSERT … ON CONFLICT (consumer, message_id) DO UPDATE … WHERE processed_at IS NULL AND
+claimed_until < now`, espera de reintento y marca condicional) y saca la tabla del modelo del
+`DbContext`, nunca de un literal. `ClaimedOutboxConsumer<TContext, TInbox, TRecord>` arma el lote
+(20 mensajes, un scope por mensaje, una falla no corta el lote) y tiene dos modos:
+
+| Modo | Reclamo | Tras una falla | Marca de terminado | Quién lo usa |
+| --- | --- | --- | --- | --- |
+| `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama; si otra réplica ya terminó, lanza y la transacción se deshace | nadie todavía en la base genérica; hoy lo hacen a mano Purchases, Quotations y Wms |
+| `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage; hoy lo hacen a mano Identity, Messaging, Pipeline, Shopify y Wholesale |
+
+Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por SQL crudo de Wms,
+`ScheduleRetry` público) y por qué se conserva `FixedLease` están en la tabla de § 2 del spec.
+`SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`. **Los módulos que no
+migraron conservan su copia** (la lista sale de `InboxOutboxConsolidationTests`, que sólo puede
+encoger): se migran de a uno, con su integración filtrada, en las tarjetas que cuelgan de la 381.
+Storage (`HrDocumentReleaseProcessor`) es el piloto.
+
 ### Repository + Unit of Work
 
 `ITenantRepository`, `ITenancyUnitOfWork`, etc. abstraen EF Core fuera de la

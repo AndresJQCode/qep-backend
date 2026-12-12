@@ -1,4 +1,4 @@
-using Modules.Messaging.Domain;
+using BuildingBlocks.Domain.Calendar;
 using Modules.Support.Domain;
 
 namespace Bootstrapper.UnitTests;
