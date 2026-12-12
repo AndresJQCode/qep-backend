@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-12 — Mergeado a `develop`, sin push: **las exportaciones de cotizaciones y pedidos también dejan de entregar una URL prefirmada de 24 h: se guardan como archivos de Storage (`QuotationExport` y `OrderExport`, con `quotations.quotation.read` y `quotations.order.read`), el evento `quotations.export-ready.v1` lleva `fileId` en vez de `downloadUrl` y el correo y la campana enlazan a `/exports/{fileId}`; se retira `Storage:ExportUrlHours`.**
+  Rama `fix/export-file-storage-permissions`, tarjeta Trello `bderHqpC`. Sin migración; desplegar junto con la ruta `/exports/:fileId` del frontend (`iocvTa5Z`); el `202` no suma `fileId`.
 - 2026-12-12 — Mergeado a `develop`, sin push: **renovar, convertir a indefinido y reincorporar un contrato dan 422 `hr.contract.used_by_payroll` si alcanzan una nómina congelada, y borrar una compañía espera a los escritores de referencias con un candado de carrera (`CompanyReferenceLock`).**
   Rama `fix/orphan-references-followups`, tarjeta Trello `3LgjlTOf`. Sin migraciones; se arregló además la compilación de pruebas unitarias de Support, Quotations y Purchases que `develop` traía rota (`IHttpClientFactory` en `QCodePdfStub`).
 - 2026-12-12 — Mergeado a `develop`, sin push: **el tope de la factura simplificada (400 EUR) también frena agregar, cambiar, tandas y quitar líneas de una cotización y la facturación externa de Siigo; sin cambio de códigos.**
