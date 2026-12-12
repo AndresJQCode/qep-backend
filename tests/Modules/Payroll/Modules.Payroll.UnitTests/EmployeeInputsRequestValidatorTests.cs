@@ -211,7 +211,7 @@ public sealed class EmployeeInputsRequestValidatorTests
     [InlineData(null)]
     [InlineData("EveryHalf")]
     [InlineData("FirstHalf")]
-    [InlineData("secondHalf")]
+    [InlineData("SecondHalf")]
     public void AKnownOrAbsentFrequencyPasses(string? frequency) =>
         Assert.Empty(FailedRecurring(new RecurringConceptRequest(Commissions, "Fixed", 100m, false, null, frequency)));
 

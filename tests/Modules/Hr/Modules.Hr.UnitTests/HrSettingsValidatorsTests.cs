@@ -13,7 +13,7 @@ public sealed class HrSettingsValidatorsTests
     private static WorkplaceRequest Workplace(string? ciiu = null, string? riskClass = "III") => new(
         "Bodega", Guid.NewGuid(), ciiu, riskClass, null);
 
-    // El contrato de errores usa camelCase: ValidateAndThrowAsync pasa por HrValidator, que reescribe la clave.
+    // Las claves son las de FluentValidation (PascalCase): ApiExceptionHandler las pasa a camelCase al publicar el 422.
     private static async Task<string[]> FailedFieldsAsync<T>(IValidator<T> validator, T request)
     {
         var exception = await Assert.ThrowsAsync<ValidationException>(() => validator.ValidateAndThrowAsync(request, Ct));

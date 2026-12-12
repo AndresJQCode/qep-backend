@@ -63,7 +63,7 @@ public sealed class VacationValidatorsTests
     public void TheOriginIsOneOfTheTwoNames()
     {
         Assert.Equal(["Origin"], FailedRequest(Qep(origin: null)));
-        Assert.Equal(["Origin"], FailedRequest(Qep(origin: "Qep")));
+        Assert.Equal(["Origin"], FailedRequest(Qep(origin: "qep")));
         Assert.Equal(["Origin"], FailedRequest(Qep(origin: "1")));
     }
 
