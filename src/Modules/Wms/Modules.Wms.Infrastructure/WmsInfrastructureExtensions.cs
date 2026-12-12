@@ -216,6 +216,7 @@ public static class WmsInfrastructureExtensions
         // Idempotencia (S2): el scope lo fija el filtro del API y lo consume Record en la transacción del handler.
         services.AddScoped<IdempotencyScope>();
         services.AddScoped<IOperationReceipts, OperationReceipts>();
+        services.AddScoped<WmsEmptyBalancePruner>();
 
         // Workers de WMS: opciones validadas al arrancar. Las pruebas de integración fijan intervalos enormes para que ninguno corra solo.
         services.AddOptions<WmsWorkerOptions>().Bind(configuration.GetSection(WmsWorkerOptions.SectionName)).ValidateOnStart();

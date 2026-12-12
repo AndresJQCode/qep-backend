@@ -742,8 +742,12 @@ internal static class QuotationsApiHarness
         var cityId = await EnsureCityIdAsync(client);
         var classificationId = await CreateClassificationAsync(client, tenantId);
 
-        var response = await client.PutAsJsonAsync(
-            $"/api/v1/tenants/{tenantId}/customers/{customerId}",
+        // El PUT del cliente exige el If-Match de su versión vigente (tarjeta gXTzsqKn): se lee la ficha justo antes.
+        var customerUrl = $"/api/v1/tenants/{tenantId}/customers/{customerId}";
+        var current = await client.GetFromJsonAsync<System.Text.Json.JsonElement>(customerUrl, TestContext.Current.CancellationToken);
+        var update = new HttpRequestMessage(HttpMethod.Put, customerUrl)
+        {
+            Content = JsonContent.Create(
             new
             {
                 name = "Verde Esencial S.A.S.",
@@ -763,8 +767,10 @@ internal static class QuotationsApiHarness
                 withRetention,
                 vatSurplus,
                 withholdingTaxRateIds
-            },
-            TestContext.Current.CancellationToken);
+            }),
+        };
+        update.Headers.TryAddWithoutValidation("If-Match", $"\"{current.GetProperty("version").GetInt64()}\"");
+        using var response = await client.SendAsync(update, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
     }
 

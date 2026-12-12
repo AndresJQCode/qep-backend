@@ -42,7 +42,8 @@ internal static class CompanyMapping
         company.UpdatedAt,
         withholdingTaxRates ?? [],
         company.ChargesVat,
-        region is null ? null : new CompanyRegionDto(region.Id, region.Name));
+        region is null ? null : new CompanyRegionDto(region.Id, region.Name),
+        company.Version);
 
     /// <summary>
     /// La version de una sola empresa: resuelve su ciudad y sus tasas municipales y arma el DTO. Para

@@ -14,7 +14,9 @@ namespace Modules.Shopify.Application;
 /// <item><see cref="ShopifyOrderImporter"/>: el código del pago rechazado justo después del alta (el mismo conjunto del pago).</item>
 /// <item><see cref="RetryShopifyOrderHandler"/> (reintento manual): <c>invalid_payload: campo: mensaje</c> (mensaje en inglés,
 /// del parser).</item>
-/// <item><see cref="ReconcileStore"/> (conciliación): el mismo <c>invalid_payload: …</c>, propio o del <c>Skipped</c> de la página.</item>
+/// <item><see cref="ReconcileStore"/> (conciliación): el mismo <c>invalid_payload: …</c>, propio o del <c>Skipped</c> de la página, o
+/// <c>reconcile_parked: &lt;tipo de la excepción&gt;</c> de un pedido apartado tras varias fallas seguidas (no es un código: cae en
+/// <see cref="SyncFailed"/>, que el frontend ya traduce).</item>
 /// </list>
 /// Regla: cada parte recortada que empieza con <c>invalid_payload</c> es <see cref="InvalidPayload"/>; una que ya tiene forma de
 /// código (<c>a.b</c>, minúsculas, dígitos y guiones bajos) viaja tal cual; cualquier otra cosa es <see cref="SyncFailed"/>. En el

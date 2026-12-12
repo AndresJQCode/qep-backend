@@ -5613,7 +5613,7 @@ el medio pierde la fila del historial, nunca el traspaso. No hay migración.
 - `Ai:Model`: los topes de un trabajo (`MaxOutputTokens` 16.000, `CallTimeoutSeconds` 45, `JobTimeoutSeconds` 120,
   `MaxModelCalls` 6, `MaxToolCalls` 8, `MaxHistoryTurns` 30, `MaxContextTokens` sin valor). Son la propuesta del spec
   (P-2) hasta que el eval diga otra cosa.
-- `Ai:Workers`: `PollSeconds`, `BatchSize`, `LeaseMinutes`, `DebounceSeconds`, `IdleHours`, `IdleSweepMinutes`,
+- `Ai:Workers`: `PollSeconds`, `BatchSize`, `ModelParallelism` (carriles de modelo por réplica, 4), `LeaseMinutes`, `DebounceSeconds`, `IdleHours`, `IdleSweepMinutes`,
   `ModuleSweepSeconds`, `CopilotRetentionSweepHours` (24: la retención del copiloto) y `Enabled` (apaga los dos workers; las
   pruebas que siembran filas a mano lo usan).
 - `Ai:Copilot`: los topes del copiloto (D-C11): `MessagesPerHour` 30 y `MessagesPerDay` 200 por miembro, `MaxOutputTokens`

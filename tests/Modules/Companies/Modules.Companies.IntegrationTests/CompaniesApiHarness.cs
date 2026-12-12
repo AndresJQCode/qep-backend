@@ -26,6 +26,24 @@ internal static class CompaniesApiHarness
     public static string CompaniesUrl(string tenantId = TenantId) =>
         $"/api/v1/tenants/{tenantId}/companies";
 
+    /// <summary>
+    /// <c>PUT /companies/{id}</c> con el <c>If-Match</c> de la versión vigente (tarjeta gXTzsqKn: el PUT lo exige). Lee la ficha justo
+    /// antes, como hace la pantalla; si no se puede leer (otra empresa, o una que no existe), manda <c>"1"</c> y deja que el PUT responda
+    /// su propio error (403, 404): la autorización y la existencia se resuelven antes de comparar la versión.
+    /// </summary>
+    public static async Task<HttpResponseMessage> PutCompanyAsync(
+        HttpClient client, Guid companyId, object body, string tenantId = TenantId)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var current = await client.GetAsync($"{CompaniesUrl(tenantId)}/{companyId}", cancellationToken);
+        var version = current.IsSuccessStatusCode
+            ? (await current.Content.ReadFromJsonAsync<CompanyResponse>(cancellationToken))!.Version
+            : 1;
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{CompaniesUrl(tenantId)}/{companyId}") { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        return await client.SendAsync(request, cancellationToken);
+    }
+
     public static async Task<PostgreSqlContainer> StartDatabaseAsync()
     {
         return await MigratedPostgres.StartAsync(

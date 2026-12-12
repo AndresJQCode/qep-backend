@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -13,7 +12,8 @@ public sealed record HousekeepingResult(int Receipts, int Previews, int Balances
 /// <summary>
 /// Limpieza diaria de lo que el uso normal deja atrás: recibos de idempotencia pasados de <c>ReceiptRetentionDays</c>, previews de
 /// carga inicial vencidos y saldos en cero (<c>on_hand = 0 AND reserved = 0</c>). Podar un saldo en cero no pierde nada: el ledger lo
-/// vuelve a crear en el siguiente movimiento y la historia vive en <c>stock_movements</c>. La prueba llama <see cref="RunOnceAsync"/>
+/// vuelve a crear en el siguiente movimiento y la historia vive en <c>stock_movements</c>; la poda va por lotes y sin esperar candados
+/// (<see cref="WmsEmptyBalancePruner"/>). La prueba llama <see cref="RunOnceAsync"/>
 /// a mano; el temporizador sólo existe en producción.
 /// </summary>
 internal sealed partial class WmsHousekeepingWorker(
@@ -81,9 +81,8 @@ internal sealed partial class WmsHousekeepingWorker(
 
         // El preview vence por su propia columna: PreviewRetentionMinutes sólo se usa al crearlo.
         var previews = await scope.ServiceProvider.GetRequiredService<IImportPreviewStore>().PurgeExpiredAsync(now, cancellationToken);
-        var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
-        var balances = await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM wms.stock_balances WHERE on_hand = 0 AND reserved = 0", cancellationToken);
+        var balances = await scope.ServiceProvider.GetRequiredService<WmsEmptyBalancePruner>()
+            .PruneAsync(options.Value.HousekeepingBalanceBatchSize, cancellationToken);
 
         return new HousekeepingResult(receipts, previews, balances);
     }

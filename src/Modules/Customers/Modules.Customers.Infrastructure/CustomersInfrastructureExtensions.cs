@@ -1,7 +1,9 @@
+using System.ComponentModel.DataAnnotations;
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
 using Modules.Customers.Infrastructure.Excel;
@@ -48,6 +50,10 @@ public static class CustomersInfrastructureExtensions
         // Fase 5/6: la libreria concreta (ClosedXML) es un detalle de infraestructura, mismo
         // criterio que el resto de este metodo. Application solo conoce los puertos.
         services.AddScoped<IExcelCustomerImporter, ClosedXmlCustomerImporter>();
+        // Tarjeta gXTzsqKn, caso 3: el tope de filas de la importación sale de configuración, no de una constante.
+        services.AddOptions<CustomerImportOptions>().Bind(configuration.GetSection(CustomerImportOptions.SectionName)).ValidateOnStart();
+        services.AddSingleton<IValidateOptions<CustomerImportOptions>, CustomerImportOptionsValidator>();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<CustomerImportOptions>>().Value.ToLimits());
         services.AddScoped<ICustomerImportTemplateBuilder, ClosedXmlCustomerImportTemplateBuilder>();
         services.AddScoped<ICustomerExportBuilder, ClosedXmlCustomerExportBuilder>();
 
@@ -77,5 +83,33 @@ public static class CustomersInfrastructureExtensions
         services.AddHostedService<CustomerPhoneBackfillWorker>();
 
         return services;
+    }
+}
+
+/// <summary>
+/// Tarjeta gXTzsqKn, caso 3: la sección <c>Customers:Import</c>. Se valida al arrancar (<c>ValidateOnStart</c>): un cero o un negativo
+/// rechazaría toda importación, y un tope enorme deja otra vez la petición sin acotar (la importación entera va en una unidad de trabajo).
+/// El valor por defecto es de 10 000 filas; la exportación topa en 50 000, así que una empresa con más clientes que el tope no puede
+/// reimportar su exportación entera de una vez.
+/// </summary>
+public sealed class CustomerImportOptions
+{
+    public const string SectionName = "Customers:Import";
+
+    /// <summary>Las filas con datos que admite un archivo; las en blanco no cuentan.</summary>
+    [Range(1, 100_000)]
+    public int MaxRows { get; set; } = 10_000;
+
+    public CustomerImportLimits ToLimits() => new(MaxRows);
+}
+
+internal sealed class CustomerImportOptionsValidator : IValidateOptions<CustomerImportOptions>
+{
+    public ValidateOptionsResult Validate(string? name, CustomerImportOptions options)
+    {
+        var results = new List<ValidationResult>();
+        return Validator.TryValidateObject(options, new ValidationContext(options), results, validateAllProperties: true)
+            ? ValidateOptionsResult.Success
+            : ValidateOptionsResult.Fail(results.Select(result => $"{CustomerImportOptions.SectionName}: {result.ErrorMessage}"));
     }
 }

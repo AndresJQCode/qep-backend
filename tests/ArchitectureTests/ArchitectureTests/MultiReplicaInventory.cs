@@ -204,7 +204,7 @@ public static class MultiReplicaInventory
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheStartupBump.cs — sube qep:legalparams:ver una vez al arrancar, sólo con Valkey:Areas:LegalParameters; cada pod que arranca invalida una vez más y el INCR no daña a otro pod"),
 
         new("Modules.Wms.Infrastructure.Workers.WmsHousekeepingWorker", WorkerClassification.Idempotent,
-            "Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs:74-89 — DELETE por corte de recibos y previews vencidos, y de saldos en cero"),
+            "Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs:74-89 — DELETE por corte de recibos y previews vencidos; los saldos en cero salen por lotes de WmsEmptyBalancePruner (Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsEmptyBalancePruner.cs, WITH taken … FOR UPDATE SKIP LOCKED): con dos pods el segundo salta lo que el primero tiene tomado y no espera ningún candado del ledger"),
 
         // --- Noisy: el segundo choca con el inbox o con Version y sólo deja log o un tick perdido. ---
         new("Modules.Wms.Infrastructure.Workers.PartitionMaintenanceWorker", WorkerClassification.Noisy,

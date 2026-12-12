@@ -25,6 +25,7 @@ internal sealed class ShopifyTenantDataPurger(ShopifyDbContext dbContext) : ITen
         new("shopify", "orders"),
         new("shopify", "product_imports"),
         new("shopify", "product_links"),
+        new("shopify", "reconcile_order_failures"),
         new("shopify", "stores"),
     ];
 
@@ -59,6 +60,9 @@ internal sealed class ShopifyTenantDataPurger(ShopifyDbContext dbContext) : ITen
             $"DELETE FROM shopify.custom_line_mappings WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM shopify.product_links WHERE tenant_id = {tenantId}", cancellationToken);
+
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM shopify.reconcile_order_failures WHERE tenant_id = {tenantId}", cancellationToken);
 
         // Último: dice qué dominios de webhook_deliveries son de la empresa.
         rows += await dbContext.Database.ExecuteSqlAsync(
