@@ -3128,8 +3128,6 @@ public static class QepServiceCollectionExtensions
         // contra los repositorios que ya registró AddGeographyInfrastructure.
         services.AddScoped<ICustomerGeographyLookup, CustomerGeographyLookup>();
 
-        // Y el mismo patrón entre `customers` y `storage`, para dejar el Excel exportado en el
-        // bucket y firmar su enlace de descarga.
         // El almacenamiento compartido de las cuatro exportaciones a Excel (clientes, productos, proveedores y saldos de WMS): sube el
         // archivo y registra su FileResource; cada adaptador de abajo delega en él.
         services.AddScoped<ServerExportFileStore>();
