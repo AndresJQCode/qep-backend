@@ -55,8 +55,8 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
         Assert.NotNull(problem?.Errors);
-        Assert.Contains("CreatedFrom", problem.Errors.Keys);
-        Assert.Contains("CreatedTo", problem.Errors.Keys);
+        Assert.Contains("createdFrom", problem.Errors.Keys);
+        Assert.Contains("createdTo", problem.Errors.Keys);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Contains("CreatedTo", problem!.Errors!.Keys);
+        Assert.Contains("createdTo", problem!.Errors!.Keys);
     }
 
     [Fact]

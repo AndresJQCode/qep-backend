@@ -122,7 +122,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         // El error de dominio marca el campo con la clave del validador, para que la consola pinte el input.
         using (var body = JsonDocument.Parse(await put.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
         {
-            Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Terms.ContentHtml", out var _), body.RootElement.ToString());
+            Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("terms.contentHtml", out var _), body.RootElement.ToString());
         }
 
         var after = await GetAsync(client, tenantId);
@@ -246,8 +246,8 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         using var body = JsonDocument.Parse(await put.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
         var errors = body.RootElement.GetProperty("errors");
-        Assert.True(errors.TryGetProperty("PaymentNotice.Title", out var _), errors.ToString());
-        Assert.True(errors.TryGetProperty("Terms.ContentHtml", out var _), errors.ToString());
+        Assert.True(errors.TryGetProperty("paymentNotice.title", out var _), errors.ToString());
+        Assert.True(errors.TryGetProperty("terms.contentHtml", out var _), errors.ToString());
     }
 
     [Fact]
