@@ -296,17 +296,24 @@ public sealed class ProductVariantsApiTests(SharedCatalogHost sharedHost) : ICla
         var talla = await CreateOptionAsync(client, TenantId, "Talla", "S");
         var color = await CreateOptionAsync(client, TenantId, "Color", "Azul");
 
-        var response = await PostProductAsync(client, TenantId, new
+        var requestBody = new
         {
             name = "Camiseta",
             optionIds = new[] { talla.Id },
             variants = new[] { VariantBody("CAM-S", ValueOf(talla, "S")), VariantBody("CAM-AZ", ValueOf(color, "Azul")) }
-        });
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{TenantId}/catalog/products")
+        {
+            Content = JsonContent.Create(requestBody)
+        };
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = await ReadJsonAsync(response);
         Assert.Equal("catalog.option.value_not_found", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Variants[1].OptionValueIds[0]", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("variants[1].optionValueIds[0]", out _));
+
+        await ApiEvidence.WriteAsync("catalog_product_variant_errors_camelcase.json", request, requestBody, response);
     }
 
     // El mapa por campo del brief: el código que ya usa otro producto se marca en la variante que lo

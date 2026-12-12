@@ -9,6 +9,7 @@ using Modules.ServiceContracts.Application;
 using Modules.ServiceContracts.Domain;
 using Modules.ServiceContracts.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.ServiceContracts.IntegrationTests.ServiceContractsApiHarness;
 
@@ -273,16 +274,20 @@ public sealed class ServiceContractsPriceReviewApiTests
         var service = await world.SeedAsync(anchor, anchor, AdjustmentMode.Manual, anchor.AddMonths(12));
         var version = await world.VersionAsync(service);
 
-        var review = await world.ReviewAsync(
-            service, version, new { adjustmentMode = "Manual", ipcExtraPoints = 0m, nextReviewDate = "9999-12-31" });
+        var reviewBody = new { adjustmentMode = "Manual", ipcExtraPoints = 0m, nextReviewDate = "9999-12-31" };
+        using var reviewRequest = WithVersion(HttpMethod.Put, $"{ServiceUrl(service)}/price-review", version, reviewBody);
+        var review = await world.Manager.SendAsync(reviewRequest, Ct);
         var schedule = await world.ScheduleAsync(
             service, version, new { newPrice = 120000m, effectiveFrom = "9999-12-31", reason = "x" });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, review.StatusCode);
-        Assert.True((await ErrorsOfAsync(review)).TryGetProperty("NextReviewDate", out _));
+        Assert.True((await ErrorsOfAsync(review)).TryGetProperty("nextReviewDate", out _));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, schedule.StatusCode);
-        Assert.True((await ErrorsOfAsync(schedule)).TryGetProperty("EffectiveFrom", out _));
+        Assert.True((await ErrorsOfAsync(schedule)).TryGetProperty("effectiveFrom", out _));
         Assert.Equal(version, await world.VersionAsync(service));
+
+        await ApiEvidence.WriteAsync(
+            "service_contracts_price_review_errors_camelcase.json", reviewRequest, reviewBody, review);
     }
 
     // «Mantener precio» repetido puede dejar la revisión guardada más allá del techo: editar los puntos o el modo con esa
