@@ -42,7 +42,7 @@ public sealed class ExportJobRunnerTests
         Assert.Equal("cotizaciones-2026-09-12-1530.xlsx", job.FileName);
         var (readyJob, result) = Assert.Single(harness.Events.Ready);
         Assert.Same(job, readyJob);
-        Assert.Equal("https://r2.test/exports/x.xlsx", result.DownloadUrl);
+        Assert.Equal(StubExportJobProcessor.StoredFileId, result.FileId);
         Assert.Empty(harness.Events.Failed);
         Assert.Equal(
             new RecordedAuditEntry(

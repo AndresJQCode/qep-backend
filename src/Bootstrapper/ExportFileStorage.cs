@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
+using Modules.Quotations.Domain;
 using Modules.Storage.Application;
 using Modules.Storage.Infrastructure;
 
@@ -31,12 +32,13 @@ internal sealed class ExportFileStorage(
 
     public async Task<ExportFileUpload> UploadAsync(
         Guid tenantId,
-        Guid jobId,
+        Guid fileId,
+        ExportJobKind kind,
         string fileName,
         string filePath,
         CancellationToken cancellationToken)
     {
-        var key = KeyFor(tenantId, jobId);
+        var key = KeyFor(tenantId, fileId);
 
         // A bytes porque IObjectStorage sólo sube byte[]. Es el .xlsx comprimido —órdenes de
         // magnitud menos que el grafo de celdas que armaba ClosedXML—, no las filas.
@@ -49,6 +51,6 @@ internal sealed class ExportFileStorage(
 
         // `AbsoluteUri`, nunca `ToString()`: ToString desescapa el query string y rompe la firma
         // (ver CustomerExportStorage).
-        return new ExportFileUpload(url.AbsoluteUri, clock.UtcNow.Add(expiry));
+        return new ExportFileUpload(clock.UtcNow.Add(expiry));
     }
 }

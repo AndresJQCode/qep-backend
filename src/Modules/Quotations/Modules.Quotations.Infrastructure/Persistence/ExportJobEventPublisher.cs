@@ -22,7 +22,7 @@ internal sealed class ExportJobEventPublisher(QuotationsDbContext dbContext) : I
                 job.TenantId,
                 job.RequestedBy,
                 job.Kind.ToString(),
-                result.DownloadUrl,
+                result.FileId,
                 result.FileName,
                 result.RowCount,
                 result.ExpiresAt)),
@@ -54,7 +54,7 @@ internal sealed class ExportJobEventPublisher(QuotationsDbContext dbContext) : I
         Guid tenantId,
         Guid subjectId,
         string kind,
-        string downloadUrl,
+        Guid fileId,
         string fileName,
         int rowCount,
         DateTimeOffset expiresAt);
