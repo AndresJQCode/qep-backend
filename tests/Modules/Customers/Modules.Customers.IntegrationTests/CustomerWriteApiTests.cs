@@ -1608,7 +1608,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.region_invalid", body, StringComparison.Ordinal);
-        Assert.Contains("RegionId", body, StringComparison.Ordinal);
+        Assert.Contains("regionId", body, StringComparison.Ordinal);
     }
 
     // ---- Region escrita (regionName, spec 2026-11-29) ------------------------------------------
@@ -1700,7 +1700,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.region_name_not_allowed", body, StringComparison.Ordinal);
-        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+        Assert.Contains("regionName", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1719,7 +1719,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.region.ambiguous", body, StringComparison.Ordinal);
-        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+        Assert.Contains("regionName", body, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -148,7 +148,7 @@ public sealed class CustomerCompletenessApiTests
         // Ruling P2: un tipo sin numero conserva identification_number_required; ahora lo emite la politica y no el
         // validador. PascalCase: es la clave que el formulario lee (customerFieldErrors).
         Assert.Equal("customers.customer.identification_number_required", await ProblemCodeAsync(response));
-        Assert.Equal(["IdentificationNumber"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationNumber"], await ValidationFieldsAsync(response));
         var detail = await client.GetFromJsonAsync<JsonElement>($"{CustomersUrl()}/{incomplete}", TestContext.Current.CancellationToken);
         Assert.False(detail.GetProperty("isComplete").GetBoolean());
     }
