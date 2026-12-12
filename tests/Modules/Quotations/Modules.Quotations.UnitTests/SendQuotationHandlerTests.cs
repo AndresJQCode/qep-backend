@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Infrastructure.RichText;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Domain;
@@ -410,6 +411,165 @@ public sealed class SendQuotationHandlerTests
         Assert.Null(harness.FailureLog.HistoryEntry);
     }
 
+    // Spec 2026-12-11 CA1: otro «Enviar» de la misma cotización ya está en curso. Es un envío que nunca empezó: nada sale, no se genera
+    // el PDF y la línea de tiempo no anota una falla.
+    [Fact]
+    public async Task ASendAlreadyInProgressIs409AndSendsNothing()
+    {
+        var harness = NewHandler();
+        harness.Leases.Hold(SendLeaseDocument.Quotation, CurrentQuotationId);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.send.in_progress", error.Code);
+        Assert.Null(harness.Sender.Sent);
+        Assert.Equal(0, harness.Renderer.Calls);
+        Assert.Null(harness.FailureLog.HistoryEntry);
+        Assert.Equal(QuotationStatus.Draft, harness.Repository.Quotation.Status);
+    }
+
+    // CA3: un envío que termina, bien o mal, deja el lease libre para el siguiente.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFinishedSendReleasesTheLease(bool fails)
+    {
+        var harness = NewHandler(whatsAppFailure: fails ? new TaskCanceledException("A task was canceled.") : null);
+
+        if (fails)
+        {
+            await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            await harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
+    }
+
+    // Soltar el lease también puede fallar (la base caída). Esa falla no puede reemplazar lo que el envío ya decidió: con el guardado
+    // fallido sigue saliendo `unrecorded` (no un 500, que haría reenviar), y con todo bien sigue saliendo el éxito. El lease vence solo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureToReleaseTheLeaseDoesNotReplaceTheOutcome(bool saveFails)
+    {
+        var harness = NewHandler(
+            saveFailure: saveFails ? new InvalidOperationException("The database is down.") : null,
+            releaseFailure: new InvalidOperationException("The database is down."));
+
+        if (saveFails)
+        {
+            var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+            Assert.Equal("quotation.send.unrecorded", error.Code);
+        }
+        else
+        {
+            var sent = await harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken);
+            Assert.Equal("Sent", sent.Status);
+        }
+
+        Assert.NotNull(harness.Sender.Sent);
+    }
+
+    // Spec 2026-12-11 CA4: el mensaje ya salió y guardar falla (el 412 de concurrencia o la base caída). Decir «no se pudo enviar» haría
+    // que la persona reenviara y el cliente recibiera dos: el código nuevo dice que salió y no quedó registrado, y la excepción original
+    // viaja adentro.
+    [Theory]
+    [InlineData("concurrency")]
+    [InlineData("database")]
+    public async Task AFailureToSaveAfterTheMessageLeftIsUnrecorded(string failure)
+    {
+        Exception saveFailure = failure == "concurrency"
+            ? new RequestConcurrencyException("quotation.concurrency", "The quotation changed.")
+            : new InvalidOperationException("The database is down.");
+        var harness = NewHandler(saveFailure: saveFailure);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.send.unrecorded", error.Code);
+        Assert.Same(saveFailure, error.InnerException);
+        Assert.NotNull(harness.Sender.Sent);
+        // La anotación de la línea de tiempo dice lo que importa: el mensaje salió.
+        var entry = harness.FailureLog.HistoryEntry;
+        Assert.NotNull(entry);
+        Assert.Equal(QuotationHistoryEventType.SendFailed, entry.EventType);
+        Assert.Contains("el mensaje salió", entry.Details, StringComparison.Ordinal);
+    }
+
+    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre, aunque guardar también fallaría. El spec pide
+    // que sea el PDF el que lanza; el proveedor de WhatsApp cubre el último paso antes de salir.
+    [Theory]
+    [InlineData("pdf")]
+    [InlineData("provider")]
+    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed(string failingStep)
+    {
+        var failure = new InvalidOperationException("qcode-pdf is down.");
+        var harness = NewHandler(
+            whatsAppFailure: failingStep == "provider" ? new TaskCanceledException("A task was canceled.") : null,
+            pdfFailure: failingStep == "pdf" ? failure : null,
+            saveFailure: new InvalidOperationException("The database is down."));
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            harness.Handler.HandleAsync(NewCommand(), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.send.failed", error.Code);
+        Assert.IsType(failingStep == "pdf" ? typeof(InvalidOperationException) : typeof(TaskCanceledException), error.InnerException);
+        Assert.Null(harness.Sender.Sent);
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
+    }
+
+    // CA6: el proveedor aceptó el mensaje y justo después el request se cancela. Guardar no puede quedar cortado: la cotización pasa a
+    // Sent con su historial, su auditoría y su evento.
+    [Fact]
+    public async Task TheSaveAfterTheMessageLeftIgnoresTheRequestCancellation()
+    {
+        using var request = new CancellationTokenSource();
+        var harness = NewHandler(requestCancelledWhenTheMessageLeaves: request);
+
+        var sent = await harness.Handler.HandleAsync(NewCommand(), request.Token);
+
+        Assert.Equal("Sent", sent.Status);
+        Assert.Equal(QuotationStatus.Sent, harness.Repository.Quotation.Status);
+        Assert.Equal(QuotationHistoryEventType.Sent, Assert.Single(harness.Repository.HistoryEntries).EventType);
+        Assert.Equal("quotation.quotation.sent", Assert.Single(harness.Audit.Actions));
+        Assert.Equal("sent", Assert.Single(harness.Lifecycle.Published).Event);
+        Assert.Equal(1, harness.UnitOfWork.Saves);
+    }
+
+    // CA6: con el request cancelado, el lease se suelta igual (el token del request ya no sirve para escribir) en vez de quedar tomado cinco minutos.
+    [Fact]
+    public async Task TheLeaseIsReleasedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
+    {
+        using var request = new CancellationTokenSource();
+        var harness = NewHandler(requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(), request.Token);
+
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Quotation, CurrentQuotationId));
+    }
+
+    [Fact]
+    public async Task TheRememberedChannelIsSavedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
+    {
+        using var request = new CancellationTokenSource();
+        var first = WhatsAppChannels.Any();
+        var second = WhatsAppChannels.Meta();
+        var choices = new InMemoryWhatsAppChannelChoiceStore();
+        var harness = NewHandler(
+            channels: [first, second], choices: choices, requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(connectionId: second.ConnectionId), request.Token);
+
+        Assert.Equal(second.ConnectionId, choices.Saved);
+        Assert.Equal(QuotationStatus.Sent, harness.Repository.Quotation.Status);
+    }
+
     // Plan 2026-10-21 (Zenvia por tenant): sale por la conexión del tenant, no por una cuenta global.
     [Fact]
     public async Task SendsThroughTheOnlyAvailableChannel()
@@ -695,19 +855,24 @@ public sealed class SendQuotationHandlerTests
         RecordingQuotationSendFailureLog FailureLog,
         RecordingQuotationLifecycleEventPublisher Lifecycle,
         CountingPdfRenderer Renderer,
-        StubQuotationCustomerLookup CustomerLookup);
+        StubQuotationCustomerLookup CustomerLookup,
+        InMemoryDocumentSendLeases Leases,
+        TokenAwareQuotationsUnitOfWork UnitOfWork);
 
     private static Harness NewHandler(
         bool withValidUntil = true,
         bool alreadySent = false,
         Exception? whatsAppFailure = null,
-        Exception? pdfFailure = null,
         QuotationPartyDetails? billing = null,
         WhatsAppChannel[]? channels = null,
         StubTenantDirectory? tenantDirectory = null,
         InMemoryWhatsAppChannelChoiceStore? choices = null,
         IEnumerable<QuotationClientContact>? contacts = null,
-        QuotationCustomerRef? customerOverride = null)
+        QuotationCustomerRef? customerOverride = null,
+        Exception? saveFailure = null,
+        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null,
+        Exception? releaseFailure = null,
+        Exception? pdfFailure = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var quotation = Quotation.Create(
@@ -754,11 +919,13 @@ public sealed class SendQuotationHandlerTests
 
         var failureLog = new RecordingQuotationSendFailureLog();
         var lifecycle = new RecordingQuotationLifecycleEventPublisher();
-        var renderer = new CountingPdfRenderer { Failure = pdfFailure };
+        var renderer = new CountingPdfRenderer(pdfFailure);
+        var leases = new InMemoryDocumentSendLeases(releaseFailure);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(saveFailure);
 
         var handler = new SendQuotationHandler(
             repository,
-            new NoOpQuotationsUnitOfWork(),
+            unitOfWork,
             audit,
             lifecycle,
             new QuotationPdfProvider(
@@ -777,9 +944,11 @@ public sealed class SendQuotationHandlerTests
             {
                 [ProductId] = new(ProductId, ProductId, "Tornillo 1/4", "TOR-001", ImageUrl: null, Scales: []),
             }),
-            whatsAppFailure is null
-                ? sender
-                : new FailingWhatsAppSender(whatsAppFailure),
+            whatsAppFailure is not null
+                ? new FailingWhatsAppSender(whatsAppFailure)
+                : requestCancelledWhenTheMessageLeaves is not null
+                    ? new CancelWhenAcceptedWhatsAppSender(sender, requestCancelledWhenTheMessageLeaves)
+                    : sender,
             new StubWhatsAppChannelDirectory(channels ?? [WhatsAppChannels.Any()]),
             choices ?? new InMemoryWhatsAppChannelChoiceStore(),
             tenant,
@@ -787,8 +956,10 @@ public sealed class SendQuotationHandlerTests
             failureLog,
             new StubExecutionContext(SubjectId, TenantId),
             new FixedClock(Now),
-            FixedTenantModules.Simulated);
+            FixedTenantModules.Simulated,
+            leases,
+            NullLogger<SendQuotationHandler>.Instance);
 
-        return new Harness(handler, sender, storage, repository, audit, failureLog, lifecycle, renderer, customerLookup);
+        return new Harness(handler, sender, storage, repository, audit, failureLog, lifecycle, renderer, customerLookup, leases, unitOfWork);
     }
 }

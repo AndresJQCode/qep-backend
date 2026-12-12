@@ -24,6 +24,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   da 403 aunque el rol tenga los permisos: se prende con la fila de `tenancy.tenant_modules` (spec de entitlements,
   «Operación»). En pruebas, `PosApiHarness.EnablePosAsync`. Y `cashier` ya no es una clave reservada: es un rol
   sembrado en cada tenant, que el tenant puede editar o borrar (spec 2026-11-25, roles por tenant).
+- **El envío por WhatsApp de una cotización o un pedido toma un lease de `quotations.document_send_leases`** (spec
+  2026-12-11): `IDocumentSendLeases` en una tabla aparte, no en el agregado, porque tomarlo no puede subir
+  `Quotation.Version` ni `Order.Version` (enviar un pedido no cambia su versión) y las dos tablas tienen lectores con SQL
+  crudo que listan columnas. Un segundo «Enviar» a la vez es 409 `quotation.send.in_progress` / `order.send.in_progress`, fuera
+  del `try` y sin anotar falla. El `finally` lo suelta con `CancellationToken.None`. **Lo que sigue a que el proveedor aceptó el
+  mensaje** (`delivered`) guarda con `CancellationToken.None`, y si falla (la base o el 412) responde 422
+  `quotation.send.unrecorded` / `order.send.unrecorded` con la original como `InnerException`, nunca `*.send.failed`. Una
+  prueba de integración que retiene el envío usa el freno de `RecordingWhatsAppSender` (`HoldSends` / `ReleaseSends`) con su
+  propio préstamo (`RentAsync`): el pool lo suelta al devolver el par.
 - **El payload de los eventos de Quotations es contrato con Pipeline** (spec 2026-10-13 §4.5).
   `QuotationLifecycleEventPublisher` escribe `quotations.quotation.sent.v1`, `…converted.v1` y
   `quotations.order.cancelled.v1` con campos camelCase, y `QuotationEventPayloads` los lee por nombre: renombrar

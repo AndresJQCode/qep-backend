@@ -153,6 +153,64 @@ public sealed class QuotationSendVoidApiTests(SharedQuotationsHost sharedHost) :
         Assert.NotNull(resent.SentAt);
     }
 
+    // Spec 2026-12-11 CA1: el segundo «Enviar» llega mientras el primero está en curso (el freno del doble lo deja dentro del envío).
+    // Antes salían dos mensajes y el segundo fallaba al guardar con un 422 que no explicaba nada.
+    [Fact]
+    public async Task TwoSendsAtOnceDeliverOneMessageAndTheSecondIs409()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var quotation = await CreateSendableQuotationAsync(client, tenantId, clientId);
+        var url = $"{QuotationsUrl(tenantId)}/{quotation.Id}/send";
+        var reached = factory.WhatsAppSender.HoldSends();
+        Task<HttpResponseMessage>? first = null;
+
+        try
+        {
+            first = client.PostAsync(url, content: null, TestContext.Current.CancellationToken);
+            await reached.WaitAsync(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+
+            var second = await client.PostAsync(url, content: null, TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.Conflict, second.StatusCode);
+            Assert.Contains(
+                "quotation.send.in_progress", await second.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        }
+        finally
+        {
+            factory.WhatsAppSender.ReleaseSends();
+        }
+
+        var firstResponse = await first;
+        Assert.Equal(HttpStatusCode.OK, firstResponse.StatusCode);
+        Assert.Single(factory.WhatsAppSender.Messages);
+    }
+
+    // CA3: un envío que falló no deja el lease: la persona reintenta y sale de inmediato.
+    [Fact]
+    public async Task AFailedSendDoesNotBlockTheNextOne()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var clientId = await CreateActiveCustomerAsync(client, tenantId);
+        var quotation = await CreateSendableQuotationAsync(client, tenantId, clientId);
+        var url = $"{QuotationsUrl(tenantId)}/{quotation.Id}/send";
+        factory.WhatsAppSender.Failure = new InvalidOperationException("The provider is down.");
+
+        var failed = await client.PostAsync(url, content: null, TestContext.Current.CancellationToken);
+        factory.WhatsAppSender.Failure = null;
+        var retried = await client.PostAsync(url, content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, failed.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, retried.StatusCode);
+        Assert.Single(factory.WhatsAppSender.Messages);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

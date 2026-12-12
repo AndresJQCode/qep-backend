@@ -86,6 +86,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<IRichTextReader, RichTextHtmlReader>();
         // La conexión de WhatsApp que el tenant eligió (spec 2026-10-21 D5–D10): la lee y la guarda el envío.
         services.AddScoped<IWhatsAppChannelChoiceStore, WhatsAppChannelChoiceStore>();
+        // Spec 2026-12-11 §2: el lease que impide que dos envíos del mismo documento manden dos mensajes.
+        services.AddScoped<IDocumentSendLeases, DocumentSendLeases>();
         // Las transportadoras del tenant (spec 2026-10-17 §4).
         services.AddScoped<ICarrierRepository, CarrierRepository>();
         // Sonda que Identity consulta antes de borrar un usuario huérfano (OrphanUserCleanupWorker).

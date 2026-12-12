@@ -61,6 +61,8 @@ internal sealed class InMemoryWhatsAppChannelChoiceStore(Guid? saved = null) : I
         Guid tenantId, Guid connectionId, Guid? previous, Guid chosenByMemberId, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // Como la base: con el token ya cancelado no escribe nada.
+        cancellationToken.ThrowIfCancellationRequested();
         // Como el SQL: inserta si no hay fila, y reemplaza sólo si la guardada sigue siendo `previous`.
         if (Saved is not null && Saved != previous)
         {
@@ -77,6 +79,91 @@ internal sealed class InMemoryWhatsAppChannelChoiceStore(Guid? saved = null) : I
     {
         Saved = connectionId;
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>El lease del envío en memoria, con la misma regla de la tabla: uno vigente por documento. <see cref="Hold"/> deja uno tomado
+/// por «otro envío»; <see cref="IsHeld"/> dice si el lease sigue tomado, que es lo que un envío que terminó tiene que haber soltado.</summary>
+internal sealed class InMemoryDocumentSendLeases(Exception? releaseFailure = null) : IDocumentSendLeases
+{
+    private readonly HashSet<(SendLeaseDocument Kind, Guid DocumentId)> _held = [];
+
+    public void Hold(SendLeaseDocument kind, Guid documentId) => _held.Add((kind, documentId));
+
+    public bool IsHeld(SendLeaseDocument kind, Guid documentId) => _held.Contains((kind, documentId));
+
+    public Task<DateTimeOffset?> TryAcquireAsync(
+        Guid tenantId, SendLeaseDocument kind, Guid documentId, TimeSpan duration, CancellationToken cancellationToken) =>
+        Task.FromResult<DateTimeOffset?>(_held.Add((kind, documentId)) ? DateTimeOffset.UtcNow.Add(duration) : null);
+
+    public Task ReleaseAsync(
+        Guid tenantId, SendLeaseDocument kind, Guid documentId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        // Como la base: con el token ya cancelado no escribe nada, y el lease queda tomado hasta que vence.
+        cancellationToken.ThrowIfCancellationRequested();
+        // La base caída: soltar falla y el lease queda tomado hasta que vence.
+        if (releaseFailure is not null)
+        {
+            return Task.FromException(releaseFailure);
+        }
+
+        _held.Remove((kind, documentId));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>La unidad de trabajo como la real ante un token cancelado: no guarda ni abre transacción. Con <paramref name="failure"/>,
+/// guardar falla con esa excepción (la base caída, o el 412 de concurrencia).</summary>
+internal sealed class TokenAwareQuotationsUnitOfWork(Exception? failure = null) : IQuotationsUnitOfWork
+{
+    public int Saves { get; private set; }
+
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        Saves++;
+        return Task.FromResult(1);
+    }
+
+    public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
+    }
+
+    public void DiscardPendingChanges()
+    {
+    }
+}
+
+/// <summary>El proveedor acepta el mensaje (queda anotado en <paramref name="inner"/>) y justo después el request se cancela: el caso en
+/// que el cliente cierra la pestaña cuando el WhatsApp ya salió.</summary>
+internal sealed class CancelWhenAcceptedWhatsAppSender(RecordingWhatsAppSender inner, CancellationTokenSource request) : IWhatsAppSender
+{
+    public async Task SendQuotationAsync(
+        WhatsAppChannel channel, WhatsAppQuotationMessage message, CancellationToken cancellationToken)
+    {
+        await inner.SendQuotationAsync(channel, message, cancellationToken);
+        await request.CancelAsync();
+    }
+
+    public async Task SendOrderAsync(
+        WhatsAppChannel channel, WhatsAppOrderMessage message, CancellationToken cancellationToken)
+    {
+        await inner.SendOrderAsync(channel, message, cancellationToken);
+        await request.CancelAsync();
+    }
+
+    public async Task SendInvoiceAsync(
+        WhatsAppChannel channel, WhatsAppInvoiceMessage message, CancellationToken cancellationToken)
+    {
+        await inner.SendInvoiceAsync(channel, message, cancellationToken);
+        await request.CancelAsync();
     }
 }
 
@@ -835,23 +922,21 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Task.FromResult<IReadOnlyList<QuotationHistoryEntry>>([]);
 }
 
-internal sealed class CountingPdfRenderer : IQuotationPdfRenderer
+internal sealed class CountingPdfRenderer(Exception? failure = null) : IQuotationPdfRenderer
 {
     public int Calls { get; private set; }
 
     public QuotationPdfDocument? Last { get; private set; }
-
-    /// <summary>Si está, el render falla con ella (lo que haría un `qcode-pdf` caído: una <c>UpstreamServiceException</c>).</summary>
-    public Exception? Failure { get; set; }
 
     public Task<byte[]> RenderAsync(
         QuotationPdfDocument document, CancellationToken cancellationToken)
     {
         Calls++;
         Last = document;
-        if (Failure is not null)
+        // `qcode-pdf` caído: con `failure`, renderizar lanza.
+        if (failure is not null)
         {
-            throw Failure;
+            return Task.FromException<byte[]>(failure);
         }
 
         return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
