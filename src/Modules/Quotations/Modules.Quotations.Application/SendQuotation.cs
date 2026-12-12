@@ -122,8 +122,12 @@ public sealed partial class SendQuotationHandler(
         // Spec 2026-12-11: un mensaje que ya salió no se deshace, y un doble clic mandaba dos. Sólo un envío por cotización a la vez, y
         // el lease se toma antes de cualquier efecto externo. Fuera del try, como lo demás que significa «este envío nunca empezó»: no
         // anota una falla en la línea de tiempo. No toca el agregado: no sube su versión.
+        //
+        // `CancellationToken.None`: es una sola sentencia corta, y si el request se cancela con el INSERT ya confirmado, el lease
+        // quedaría tomado cinco minutos sin que ningún `finally` lo suelte (el `try` empieza después). Cancelado el request, el envío
+        // falla en su primer paso con el lease tomado y lo suelta en el `finally`.
         var leaseUntil = await sendLeases.TryAcquireAsync(
-            command.TenantId, SendLeaseDocument.Quotation, command.QuotationId, SendLeaseDuration, cancellationToken)
+            command.TenantId, SendLeaseDocument.Quotation, command.QuotationId, SendLeaseDuration, CancellationToken.None)
             ?? throw new ResourceConflictException(
                 "quotation.send.in_progress", "Another send of this quotation is already in progress.");
 

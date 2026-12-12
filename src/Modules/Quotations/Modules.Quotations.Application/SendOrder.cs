@@ -110,8 +110,12 @@ public sealed partial class SendOrderHandler(
         // Spec 2026-12-11: un mensaje que ya salió no se deshace, y un doble clic mandaba dos (y dos entradas `Sent`, porque enviar no sube
         // la versión del pedido). Sólo un envío por pedido a la vez, con el lease tomado antes de cualquier efecto externo. Fuera del
         // try, como lo demás que significa «este envío nunca empezó».
+        //
+        // `CancellationToken.None`: es una sola sentencia corta, y si el request se cancela con el INSERT ya confirmado, el lease
+        // quedaría tomado cinco minutos sin que ningún `finally` lo suelte (el `try` empieza después). Cancelado el request, el envío
+        // falla en su primer paso con el lease tomado y lo suelta en el `finally`.
         var leaseUntil = await sendLeases.TryAcquireAsync(
-            command.TenantId, SendLeaseDocument.Order, command.OrderId, SendLeaseDuration, cancellationToken)
+            command.TenantId, SendLeaseDocument.Order, command.OrderId, SendLeaseDuration, CancellationToken.None)
             ?? throw new ResourceConflictException(
                 "order.send.in_progress", "Another send of this order is already in progress.");
 
