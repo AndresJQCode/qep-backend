@@ -34,6 +34,16 @@ public sealed class ExcelCellTests
         Assert.Equal("12345", ExcelCell.ReadText(cell));
     }
 
+    [Theory]
+    [InlineData("0")]
+    [InlineData("000")]
+    public void ADecimalWithADigitsOnlyFormatIsNotRounded(string format)
+    {
+        var cell = NumberCell(19.99, format);
+
+        Assert.Equal("19.99", ExcelCell.ReadText(cell));
+    }
+
     [Fact]
     public void ADateReadsAsIsoDate()
     {

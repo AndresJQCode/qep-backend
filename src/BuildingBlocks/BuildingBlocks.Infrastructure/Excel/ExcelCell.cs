@@ -34,10 +34,17 @@ public static partial class ExcelCell
     }
 
     // El formateo de ClosedXML redondea a 15 cifras significativas; un entero exacto (hasta 2^53) se rellena a mano para no alterar una cuenta.
+    // Un valor con decimales no es un código: un formato «0» sólo lo muestra redondeado (19,99 se vería «20»), pero lo guardado es 19,99,
+    // así que sale como número invariante.
     private static string PaddedDigits(IXLCell cell)
     {
         var value = cell.GetDouble();
-        return value is >= 0 and < 9_007_199_254_740_992 && value == Math.Floor(value)
+        if (value != Math.Floor(value))
+        {
+            return value.ToString("0.##########", CultureInfo.InvariantCulture);
+        }
+
+        return value is >= 0 and < 9_007_199_254_740_992
             ? ((long)value).ToString(CultureInfo.InvariantCulture).PadLeft(cell.Style.NumberFormat.Format.Length, '0')
             : cell.GetFormattedString();
     }
