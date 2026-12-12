@@ -11,6 +11,11 @@ paths:
   - "src/Modules/Authorization/**"
   - "tests/Modules/Authorization/**"
   - "src/Bootstrapper/Registration/AuthorizationRegistration.cs"
+  - "src/Bootstrapper/Registration/TenancyRegistration.cs"
+  - "src/Bootstrapper/Registration/IdentityRegistration.cs"
+  - "src/Bootstrapper/Registration/ServiceContractsRegistration.cs"
+  - "src/Bootstrapper/Registration/ApiAccessRegistration.cs"
+  - "src/Bootstrapper/Authentication/QepAuthenticationRegistration.cs"
 ---
 
 # Tenancy, Identidad, contratos de servicio y API externa

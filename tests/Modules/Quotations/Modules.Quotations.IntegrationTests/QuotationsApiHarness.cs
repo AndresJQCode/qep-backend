@@ -1670,7 +1670,7 @@ internal static class QuotationsApiHarness
 
                 // Reloj fijo sólo para las pruebas que lo piden (spec 2026-09-17): cortar un instante
                 // en días se prueba en la frontera, y el reloj real la cruza cuando quiere. Scoped,
-                // igual que SystemClock en QepServiceCollectionExtensions.
+                // igual que SystemClock en PlatformCoreRegistration.AddPlatformCore.
                 if (utcNow is { } fixedNow)
                 {
                     services.RemoveAll<IClock>();

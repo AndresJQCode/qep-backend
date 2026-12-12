@@ -7,7 +7,9 @@ namespace BuildingBlocks.Application;
 /// <c>AdvisoryLockNamespaceTests</c> falla si uno se repite o si un módulo declara uno numérico fuera de esta clase.
 /// <para>La forma de una clave (<c>bigint</c>, <c>hashtextextended(..., 0)</c>) es otro espacio de claves de Postgres y no entra aquí.</para>
 /// <para>Una constante de módulo (<c>TenantChangeLock.Namespace</c>, <c>CopilotAskLock.Namespace</c>...) es un alias de la de esta clase:
-/// su valor no cambia, porque los procesos en curso ya toman ese número.</para>
+/// su valor no cambia, porque los procesos en curso ya toman ese número. La única excepción es <c>CompanyDefaultTaxRates</c>
+/// (20261117 → 20261133, porque chocaba con <c>CopilotAskLock</c>): mientras dura un despliegue, un pod viejo y uno nuevo no se excluyen al
+/// sembrar el IVA de un mismo tenant, y lo peor es un 23505 del índice único de <c>tax_rates</c>.</para>
 /// </summary>
 public static class AdvisoryLockNamespaces
 {
