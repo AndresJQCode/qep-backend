@@ -48,8 +48,8 @@ internal sealed partial class MessagingEventsListener(
             try
             {
                 await Task.Yield();
-                // ListenAsync only returns on cancellation, so the backoff resets as soon as LISTEN succeeds (spec 2026-12-11): a
-                // connection that dropped after hours listening starts again from the shortest delay, not from where the last outage left it.
+                // ListenAsync sólo vuelve al cancelar, así que el backoff se reinicia apenas LISTEN responde (spec 2026-12-11): una conexión
+                // que se cayó tras horas escuchando arranca otra vez desde el primer escalón, no desde donde la dejó la caída anterior.
                 await ListenAsync(connectionString, keyName, () => attempt = 0, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

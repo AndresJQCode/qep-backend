@@ -34,7 +34,8 @@ public sealed class MessagingEventsListenerReconnectTests
             for (var drop = 0; drop < 3; drop++)
             {
                 await logger.NextAsync(isListening: true, Ct);
-                // El listener es la única conexión con este application_name: matarla es una caída de red para él.
+                // Mata la conexión del listener (la que lleva este application_name); la conexión que ejecuta esta consulta se excluye
+                // con pid <> pg_backend_pid(). Para el listener es una caída de red.
                 await ExecuteAsync(
                     connectionString,
                     "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE application_name = @name AND datname = current_database() AND pid <> pg_backend_pid()",
