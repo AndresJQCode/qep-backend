@@ -195,6 +195,39 @@ public sealed class RealAuthenticationApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    // Política de respaldo (spec 2026-12-11): una ruta externa que no existe, o con un método no permitido, no tiene metadatos de
+    // autorización y cae en el respaldo. Con una clave VÁLIDA el respaldo debe aceptar el esquema de la clave de API y dejar que el
+    // request termine en 404/405; el anónimo sigue viendo 401. Con el stub apagado: en modo stub el esquema por defecto es otro.
+    [Theory]
+    [InlineData("GET", "/api/v1/external/whatsapp/no-such-route", HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/v1/external/whatsapp/messages", HttpStatusCode.MethodNotAllowed)]
+    public async Task AValidApiKeyReachesNotFoundAndMethodNotAllowedOnTheExternalApi(
+        string method, string path, HttpStatusCode expected)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var (_, tenantId) = await RegisterOwnerAndTenantAsync(factory);
+        var material = Modules.ApiAccess.Domain.ApiKeyMaterial.Generate();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Modules.ApiAccess.Application.IApiKeyRepository>().Add(
+                Modules.ApiAccess.Domain.ApiKey.Create(
+                    tenantId, "ERP", material, ["whatsapp.templates.send"], null, null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+            await scope.ServiceProvider.GetRequiredService<Modules.ApiAccess.Application.IApiAccessUnitOfWork>()
+                .SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var client = CreateClient(factory);
+        using var withKey = new HttpRequestMessage(new HttpMethod(method), path);
+        withKey.Headers.Add("X-Api-Key", material.Plaintext);
+        var keyed = await client.SendAsync(withKey, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, keyed.StatusCode);
+
+        using var withoutKey = new HttpRequestMessage(new HttpMethod(method), path);
+        var anonymous = await client.SendAsync(withoutKey, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> GetSettingsAsync(HttpClient client, Guid tenantId)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{tenantId}/settings");
