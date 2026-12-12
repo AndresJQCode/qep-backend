@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Infrastructure.RichText;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
@@ -247,6 +248,150 @@ public sealed class SendOrderHandlerTests
         Assert.IsType<TaskCanceledException>(error.InnerException);
         Assert.Empty(harness.Orders.History);
         Assert.Empty(harness.Audit.Actions);
+    }
+
+    // Spec 2026-12-11 CA2: otro «Enviar» del mismo pedido ya está en curso. Es un envío que nunca empezó: nada sale, no se genera el PDF y
+    // el historial no gana una entrada.
+    [Fact]
+    public async Task ASendAlreadyInProgressIs409AndSendsNothing()
+    {
+        var harness = NewHarness();
+        harness.Leases.Hold(SendLeaseDocument.Order, harness.Order.Id.Value);
+
+        var error = await Assert.ThrowsAsync<ResourceConflictException>(() =>
+            harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+
+        Assert.Equal("order.send.in_progress", error.Code);
+        Assert.Null(harness.Sender.SentOrder);
+        Assert.Equal(0, harness.Renderer.Calls);
+        Assert.Empty(harness.Orders.History);
+    }
+
+    // CA3: un envío que termina, bien o mal, deja el lease libre para el siguiente.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFinishedSendReleasesTheLease(bool fails)
+    {
+        var harness = NewHarness(whatsAppFailure: fails ? new TaskCanceledException("A task was canceled.") : null);
+
+        if (fails)
+        {
+            await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+        }
+        else
+        {
+            await harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken);
+        }
+
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Order, harness.Order.Id.Value));
+    }
+
+    // Soltar el lease también puede fallar (la base caída). Esa falla no puede reemplazar lo que el envío ya decidió: con el guardado
+    // fallido sigue saliendo `unrecorded` (no un 500, que haría reenviar), y con todo bien sigue saliendo el éxito. El lease vence solo.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task AFailureToReleaseTheLeaseDoesNotReplaceTheOutcome(bool saveFails)
+    {
+        var harness = NewHarness(
+            saveFailure: saveFails ? new InvalidOperationException("The database is down.") : null,
+            releaseFailure: new InvalidOperationException("The database is down."));
+
+        if (saveFails)
+        {
+            var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+            Assert.Equal("order.send.unrecorded", error.Code);
+        }
+        else
+        {
+            await harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken);
+            Assert.Single(harness.Orders.History);
+        }
+
+        Assert.NotNull(harness.Sender.SentOrder);
+    }
+
+    // CA4: el mensaje ya salió y guardar falla. «No se pudo enviar» haría que la persona reenviara y el cliente recibiera dos.
+    [Theory]
+    [InlineData("concurrency")]
+    [InlineData("database")]
+    public async Task AFailureToSaveAfterTheMessageLeftIsUnrecorded(string failure)
+    {
+        Exception saveFailure = failure == "concurrency"
+            ? new RequestConcurrencyException("order.concurrency", "The order changed.")
+            : new InvalidOperationException("The database is down.");
+        var harness = NewHarness(saveFailure: saveFailure);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+
+        Assert.Equal("order.send.unrecorded", error.Code);
+        Assert.Same(saveFailure, error.InnerException);
+        Assert.NotNull(harness.Sender.SentOrder);
+    }
+
+    // CA5: lo que falla antes de que el mensaje salga se sigue respondiendo como siempre. El spec pide que sea el PDF el que lanza; el
+    // proveedor de WhatsApp cubre el último paso antes de salir.
+    [Theory]
+    [InlineData("pdf")]
+    [InlineData("provider")]
+    public async Task AFailureBeforeTheMessageLeftIsStillSendFailed(string failingStep)
+    {
+        var harness = NewHarness(
+            whatsAppFailure: failingStep == "provider" ? new TaskCanceledException("A task was canceled.") : null,
+            pdfFailure: failingStep == "pdf" ? new InvalidOperationException("qcode-pdf is down.") : null,
+            saveFailure: new InvalidOperationException("The database is down."));
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            harness.Handler.HandleAsync(NewCommand(harness), TestContext.Current.CancellationToken));
+
+        Assert.Equal("order.send.failed", error.Code);
+        Assert.IsType(failingStep == "pdf" ? typeof(InvalidOperationException) : typeof(TaskCanceledException), error.InnerException);
+        Assert.Null(harness.Sender.SentOrder);
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Order, harness.Order.Id.Value));
+    }
+
+    // CA6: el proveedor aceptó el mensaje y justo después el request se cancela. El historial y la auditoría se guardan igual.
+    [Fact]
+    public async Task TheSaveAfterTheMessageLeftIgnoresTheRequestCancellation()
+    {
+        using var request = new CancellationTokenSource();
+        var harness = NewHarness(requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(harness), request.Token);
+
+        Assert.Equal(OrderHistoryEventType.Sent, Assert.Single(harness.Orders.History).EventType);
+        Assert.Equal("quotation.order.sent", Assert.Single(harness.Audit.Actions));
+        Assert.Equal(1, harness.UnitOfWork.Saves);
+    }
+
+    // CA6: con el request cancelado, el lease se suelta igual (el token del request ya no sirve para escribir) en vez de quedar tomado cinco minutos.
+    [Fact]
+    public async Task TheLeaseIsReleasedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
+    {
+        using var request = new CancellationTokenSource();
+        var harness = NewHarness(requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(harness), request.Token);
+
+        Assert.False(harness.Leases.IsHeld(SendLeaseDocument.Order, harness.Order.Id.Value));
+    }
+
+    [Fact]
+    public async Task TheRememberedChannelIsSavedEvenIfTheRequestIsCancelledAfterTheMessageLeft()
+    {
+        using var request = new CancellationTokenSource();
+        var first = WhatsAppChannels.Any();
+        var second = WhatsAppChannels.Meta();
+        var harness = NewHarness(channels: [first, second], requestCancelledWhenTheMessageLeaves: request);
+
+        await harness.Handler.HandleAsync(NewCommand(harness, connectionId: second.ConnectionId), request.Token);
+
+        Assert.Equal(second.ConnectionId, harness.Choices.Saved);
+        Assert.Single(harness.Orders.History);
     }
 
     private static SendOrderCommand NewCommand(
@@ -602,7 +747,9 @@ public sealed class SendOrderHandlerTests
         RecordingQuotationAuditPublisher Audit,
         StubWhatsAppChannelDirectory Channels,
         InMemoryWhatsAppChannelChoiceStore Choices,
-        StubQuotationCustomerLookup CustomerLookup);
+        StubQuotationCustomerLookup CustomerLookup,
+        InMemoryDocumentSendLeases Leases,
+        TokenAwareQuotationsUnitOfWork UnitOfWork);
 
     private static Harness NewHarness(
         QuotationPartyDetails? billing = null,
@@ -616,7 +763,11 @@ public sealed class SendOrderHandlerTests
         IMembershipDirectory? membership = null,
         StubTenantDirectory? tenantDirectory = null,
         Guid? saved = null,
-        IEnumerable<QuotationClientContact>? contacts = null)
+        IEnumerable<QuotationClientContact>? contacts = null,
+        Exception? saveFailure = null,
+        CancellationTokenSource? requestCancelledWhenTheMessageLeaves = null,
+        Exception? releaseFailure = null,
+        Exception? pdfFailure = null)
     {
         var tenant = tenantDirectory ?? new StubTenantDirectory();
         var directory = new StubWhatsAppChannelDirectory(channels ?? [WhatsAppChannels.Any()]);
@@ -644,16 +795,18 @@ public sealed class SendOrderHandlerTests
 
         var orders = new StubOrderListRepository(order);
         var sender = new RecordingWhatsAppSender();
-        var renderer = new CountingPdfRenderer();
+        var renderer = new CountingPdfRenderer(pdfFailure);
         var storage = new RecordingPdfStorage("https://r2.example.com/ped.pdf?X-Amz-Signature=abc");
         var audit = new RecordingQuotationAuditPublisher();
         var customers = new StubQuotationCustomerLookup(customer ?? Customer);
         customers.Contacts.AddRange(contacts ?? []);
+        var leases = new InMemoryDocumentSendLeases(releaseFailure);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork(saveFailure);
 
         var handler = new SendOrderHandler(
             orders,
             new StubQuotationRepository(AnyQuotation()),
-            new NoOpQuotationsUnitOfWork(),
+            unitOfWork,
             audit,
             new OrderResponseComposer(
                 customers,
@@ -670,15 +823,21 @@ public sealed class SendOrderHandlerTests
                 tenant, new StubPdfContentStore(), new RichTextHtmlReader()),
             storage,
             customers,
-            whatsAppFailure is null ? sender : new FailingWhatsAppSender(whatsAppFailure),
+            whatsAppFailure is not null
+                ? new FailingWhatsAppSender(whatsAppFailure)
+                : requestCancelledWhenTheMessageLeaves is not null
+                    ? new CancelWhenAcceptedWhatsAppSender(sender, requestCancelledWhenTheMessageLeaves)
+                    : sender,
             directory,
             choices,
             tenant,
             membership ?? new StubMembershipDirectory(AdvisorId.Value),
             executionContext ?? new StubExecutionContext(SubjectId, TenantId),
-            new FixedClock(Now));
+            new FixedClock(Now),
+            leases,
+            NullLogger<SendOrderHandler>.Instance);
 
-        return new Harness(handler, order, orders, sender, renderer, storage, audit, directory, choices, customers);
+        return new Harness(handler, order, orders, sender, renderer, storage, audit, directory, choices, customers, leases, unitOfWork);
     }
 
     // El doble de IQuotationRepository exige una cotización; el pedido de estas pruebas es manual,

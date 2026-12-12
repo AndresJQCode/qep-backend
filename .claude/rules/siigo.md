@@ -224,7 +224,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   pedido (`Pending`/`Unknown` → `ToConfirm`, creada → `Invoiced` salvo con la de flete `Pending` —arriba—, ninguna → `Failed` con
   `siigo.invoice.interrupted`). Una creada que sale facturada lleva `orderMarkFailed` salvo que el pedido ya lleve la marca de ese número: la recuperación sólo lo lee (5 s de plazo; si la lectura falla,
   también avisa) y reenviar es lo que lo marca. El corte por apagado guarda ese resultado con `CancellationToken.None` y relanza la
-  cancelación. `ToConfirm` cierra el ítem: al leerlo, su estado sigue a la factura (`SiigoInvoiceBatchItem.Effective`), así que un reenvío
+  cancelación. **Todo guardado que registra una respuesta de Siigo ya recibida va con `CancellationToken.None`** (`IssueSiigoInvoiceHandler`:
+  `ApplyAsync` y la petición ajustada por redondeo); si el llamador se detiene entre la factura del pedido y la de flete, la de flete no
+  sale, se suelta su reclamo (`MarkTransient(null, …)`) y se relanza la cancelación. `ToConfirm` cierra el ítem: al leerlo, su estado sigue a la factura (`SiigoInvoiceBatchItem.Effective`), así que un reenvío
   desde otra tanda o una resolución desde el pedido se ven sin escribir en el ítem. Una tanda de **un** pedido puede llevar las formas de
   pago elegidas (`payments_json`). Un pedido que ya está en un ítem `Pending` o `Sending` es 409 `siigo.invoice_batch.order_in_progress` con
   `details.orderIds` (la consulta antes de guardar y, en la carrera, el índice `IX_invoice_batch_items_tenant_order_open`). El resto de la

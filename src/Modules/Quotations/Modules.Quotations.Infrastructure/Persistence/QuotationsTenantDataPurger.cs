@@ -30,6 +30,7 @@ internal sealed class QuotationsTenantDataPurger(
         new("quotations", "carrier_names"),
         new("quotations", "carriers"),
         new("quotations", "document_numbering_formats"),
+        new("quotations", "document_send_leases"),
         new("quotations", "export_jobs"),
         new("quotations", "order_number_counters"),
         new("quotations", "orders"),
@@ -82,6 +83,8 @@ internal sealed class QuotationsTenantDataPurger(
             $"DELETE FROM quotations.carriers WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.document_numbering_formats WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM quotations.document_send_leases WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.export_jobs WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
