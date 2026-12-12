@@ -15,6 +15,7 @@ public sealed record ReincorporateEmployeeCommand(Guid TenantId, Guid EmployeeId
 public sealed class ReincorporateEmployeeHandler(
     ContractWrites writes,
     NewContractFactory contractFactory,
+    ContractPayrollGuard payrollGuard,
     IValidator<NewContractRequest> validator)
     : ICommandHandler<ReincorporateEmployeeCommand, EmployeeDetailDto>
 {
@@ -26,6 +27,12 @@ public sealed class ReincorporateEmployeeHandler(
         var employee = await writes.LoadEmployeeAsync(command.TenantId, command.EmployeeId, cancellationToken);
         var (next, floor) = await contractFactory.BuildAsync(
             command.TenantId, command.Request, string.Empty, requireActiveCompany: true, cancellationToken);
+
+        // The new contract adds its days in the company of the new contract: a frozen payroll that already calculated the employee as
+        // retired on any of them rejects it before the aggregate changes (spec 2026-12-12).
+        await payrollGuard.EnsureExtendingFreeAsync(
+            command.TenantId, employee.Id.Value, next.Terms.CompanyId, next.Terms.StartDate, next.Terms.EndDate, cancellationToken);
+
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);
 
         var previousStatus = employee.Status;
