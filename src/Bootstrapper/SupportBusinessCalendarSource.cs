@@ -8,15 +8,15 @@ namespace Bootstrapper;
 
 /// <summary>
 /// Los términos de Soporte cuentan de lunes a viernes [owner 2026-11-15, spec §13.4]: en un tenant de Colombia se descuentan
-/// además los festivos nacionales (<see cref="ColombianHolidays"/>, que vive en Mensajería y por eso este adaptador está en
-/// Bootstrapper); en cualquier otro país, sólo lunes a viernes. No lee el horario de atención del tenant ni sus excepciones de
+/// además los festivos nacionales (<see cref="ColombianHolidays"/>, en BuildingBlocks.Domain; el adaptador está en
+/// Bootstrapper porque lee el país de Tenancy); en cualquier otro país, sólo lunes a viernes. No lee el horario de atención del tenant ni sus excepciones de
 /// fecha: un horario que abre el sábado o cierra un martes no mueve un término legal. Lo amarra
 /// <c>SupportBusinessCalendarTests.TheCalendarIsMondayToFridayLessColombianHolidaysOnEveryDayOfAYear</c>.
 /// </summary>
 internal sealed class SupportBusinessCalendar(bool colombianHolidays) : ISupportBusinessCalendar
 {
     public static SupportBusinessCalendar From(string tenantCountry) =>
-        new(string.Equals(tenantCountry?.Trim(), "CO", StringComparison.OrdinalIgnoreCase));
+        new(HolidayCalendar.IsColombia(tenantCountry));
 
     public bool IsBusinessDay(DateOnly day) =>
         day.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday)
