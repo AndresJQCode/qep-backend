@@ -377,7 +377,7 @@ public static class MultiReplicaInventory
         new("BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher", "Bootstrapper.Realtime.PgRealtimePublisher",
             "Bootstrapper/Realtime/AppRealtimeExtensions.cs:24 — reenvía al mismo singleton PgRealtimePublisher, sin estado"),
         new("Modules.Quotations.Application.IQuotationPdfRenderer", "Modules.Quotations.Infrastructure.Pdf.QCodePdfRenderer",
-            "Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs:122 — sin estado: delega en IQCodePdfClient"),
+            "Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs:124 — sin estado: delega en IQCodePdfClient"),
         new("Modules.Quotations.Application.IZenviaWhatsAppSender", "Modules.Quotations.Infrastructure.Whatsapp.ZenviaWhatsAppSender",
             "Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs:113"),
         new("Modules.Support.Application.ISupportHtmlSanitizer", "Modules.Support.Infrastructure.Legal.CachingSupportHtmlSanitizer",
