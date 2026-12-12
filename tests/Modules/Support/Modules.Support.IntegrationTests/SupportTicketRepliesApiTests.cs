@@ -959,7 +959,7 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
 
     // H7: si qcode-pdf no devuelve el PDF, no queda respuesta, documento ni objeto.
     [Fact]
-    public async Task ARenderFailureIs422AndLeavesNothing()
+    public async Task ARenderFailureIs502AndLeavesNothing()
     {
         var scenario = await StartAsync(Factory);
         _renderer.Fail = true;
@@ -968,7 +968,7 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
         var response = await ReplyAsync(
             scenario, ticket, new { clientId = Guid.CreateVersion7(), channel = "Email", text = FormalText, formal = FormalPart() });
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Equal("support.reply.document_render_failed", await CodeOfAsync(response));
         Assert.Empty(_storage.Objects);
         Assert.Empty(_email.Sent);

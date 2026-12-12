@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using BuildingBlocks.Application;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 
@@ -168,7 +169,7 @@ internal sealed class RecordingSupportFormalReplyRenderer : ISupportFormalReplyR
     {
         Rendered.Enqueue(document);
         return Fail
-            ? throw new SupportDomainException(SupportErrorCodes.ReplyDocumentRenderFailed, "qcode-pdf answered 502.")
+            ? throw new UpstreamServiceException(SupportErrorCodes.ReplyDocumentRenderFailed, "qcode-pdf responded 502.")
             : Task.FromResult(Content);
     }
 }
