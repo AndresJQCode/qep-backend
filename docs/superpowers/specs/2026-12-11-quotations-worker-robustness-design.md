@@ -175,7 +175,7 @@ Todo en un bloque (cinco archivos chicos del mismo módulo). Cada paso, su commi
    - RED: `OrderRepositorySplitQueryTests.FindByIdLoadsTheWholeAggregateWithOneQueryPerCollection`: host propio con un
      `CommandCounter` (`DbCommandInterceptor`, `AsyncLocal`) en `QuotationsDbContext`; se crea un pedido por la API con al menos
      una línea y sus partes (y un comprobante si el harness ya tiene cómo, si no se dice en el cierre). Con el contador
-     encendido, `IOrderRepository.FindByIdAsync` en un scope nuevo: afirma **4** comandos (pedido + tres colecciones) y que el
+     encendido, `IOrderRepository.FindByIdAsync` en un scope nuevo: afirma **5** comandos (pedido + tres colecciones + la colección propia `Order.Withholdings`, `OwnsMany`, que EF también divide; el plan decía 4 y la implementación lo corrigió) y que el
      pedido devuelto trae las líneas y las partes que se crearon (conteo e ids/roles contra lo que devolvió la API al crear) y
      sus comprobantes. Falla porque hoy es **1** comando.
    - GREEN: D-4. Filtro: `FullyQualifiedName~OrderRepositorySplitQueryTests`.

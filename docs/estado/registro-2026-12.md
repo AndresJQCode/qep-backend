@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-11 — Mergeado a `develop`, sin push: **los workers de Quotations (exportaciones, vencimiento y eventos WMS) saltan al tenant en borrado, y `OrderRepository.WithAggregate` carga el pedido con `AsSplitQuery` (5 comandos en vez del producto cartesiano).**
+  Rama `fix/quotations-worker-robustness`, tarjeta Trello `mMMCm4MN`; el resto de la tarjeta original vive en `gXTzsqKn`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **política de respaldo `RequireAuthenticatedUser` (cookie o clave de API) más prueba que enumera `EndpointDataSource` contra una lista blanca de anónimos, y guarda que impide arrancar con `Authentication:TestSigningKey` fuera de Development e IntegrationTests; un anónimo a una ruta inexistente pasa de 404/405 a 401.**
   Rama `fix/authz-fallback-policy`, tarjeta Trello `OuubTzqa`.
 - 2026-12-11 — Mergeado a `develop`, sin push: **los cuatro limitadores del formulario público de Soporte cuentan en Valkey entre pods (antes, por pod: N réplicas admitían N veces la cuota).**
