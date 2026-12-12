@@ -526,6 +526,6 @@ public sealed class OrdersReportSummaryApiTests
         using var body = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Source", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("source", out _));
     }
 }
