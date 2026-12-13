@@ -3,7 +3,7 @@ namespace Modules.Payroll.Domain.Engine;
 /// <summary>
 /// Las tres bases del mes (decisión del owner 1, 2026-11-22, y spec de vacaciones «IBC: tres bases por mes»).
 /// <paramref name="SocialSecurityIbc"/> es el IBC de seguridad social: devengo salarial más el exceso no salarial sobre el 40 %,
-/// más la parte de los días de vacaciones y la de los de ausencia del mes, con piso por días y tope de 25 SMMLV; base de salud, pensión
+/// más la parte de los días de vacaciones, la de los de ausencia y los complementos de la empresa del mes, con piso por días y tope de 25 SMMLV; base de salud, pensión
 /// y FSP. <paramref name="ArlBase"/> es lo mismo sin esas dos partes y con piso sólo por días trabajados: los días de vacaciones y de
 /// ausencia no cotizan ARL. <paramref name="ParafiscalBase"/> es <c>SalDev_m</c> (salario, horas e ingresos salariales del mes) más el
 /// valor de los días de vacaciones, el de las licencias remuneradas y el de las vacaciones compensadas del mes, sin la regla del 40 % ni
@@ -52,7 +52,7 @@ public static class IbcRule
         var cap = legal.IbcCapSmmlv.Value * legal.Smmlv.Value;
         var floor = legal.Smmlv.Value * daysMonth / 30m;
         var ibc = PayrollRounding.CeilingToPeso(
-            Math.Min(Math.Max(raw + vacations.IbcPart + absencePay.MonthIbcPart, floor), cap));
+            Math.Min(Math.Max(raw + vacations.IbcPart + absencePay.MonthIbcPart + absencePay.MonthTopUp, floor), cap));
         var arlFloor = legal.Smmlv.Value * workedMonth / 30m;
         var arlBase = PayrollRounding.CeilingToPeso(Math.Min(Math.Max(raw, arlFloor), cap));
 
@@ -84,6 +84,11 @@ public static class IbcRule
         {
             inputs.Add(new TraceInput("Días de ausencia del mes", absences.MonthDays));
             inputs.Add(new TraceInput("Parte de ausencias", absencePay.MonthIbcPart));
+            if (absencePay.MonthTopUp != 0m)
+            {
+                inputs.Add(new TraceInput("Complementos de ausencia del mes", absencePay.MonthTopUp));
+            }
+
             if (absencePay.MonthPaidLeave > 0m)
             {
                 inputs.Add(new TraceInput("Licencias remuneradas en el total del 40 %", absencePay.MonthPaidLeave));
