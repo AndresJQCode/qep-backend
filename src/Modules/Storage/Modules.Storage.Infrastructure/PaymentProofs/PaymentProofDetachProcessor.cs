@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
@@ -90,11 +91,11 @@ internal sealed partial class PaymentProofDetachProcessor(
 
     public async Task<int> ProcessPendingAsync(CancellationToken cancellationToken)
     {
-        var pending = await dbContext.Outbox
-            .AsNoTracking()
-            .Where(record => record.EventName == DetachedEvent)
-            .Where(record => !dbContext.Inbox.Any(entry =>
-                entry.Consumer == Consumer && entry.MessageId == record.Id))
+        var pending = await SimpleInbox
+            .ExcludeProcessed<StorageInboxMessage, StorageOutboxMessage>(
+                dbContext.Outbox.AsNoTracking().Where(record => record.EventName == DetachedEvent),
+                dbContext,
+                Consumer)
             .OrderBy(record => record.OccurredAt)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -307,12 +308,7 @@ internal sealed partial class PaymentProofDetachProcessor(
 
     private async Task MarkProcessedAsync(StorageOutboxMessage record, CancellationToken cancellationToken)
     {
-        dbContext.Inbox.Add(new StorageInboxMessage
-        {
-            Consumer = Consumer,
-            MessageId = record.Id,
-            ProcessedAt = clock.UtcNow,
-        });
+        SimpleInbox.MarkProcessed<StorageInboxMessage>(dbContext, Consumer, record.Id, clock.UtcNow);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
