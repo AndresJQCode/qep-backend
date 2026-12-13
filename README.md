@@ -3408,6 +3408,13 @@ migraron conservan su copia** (la lista sale de `InboxOutboxConsolidationTests`,
 encoger): se migran de a uno, con su integración filtrada, en las tarjetas que cuelgan de la 381.
 Storage (`HrDocumentReleaseProcessor`) es el piloto.
 
+**El inbox simple vive en `SimpleInbox`** (spec `docs/superpowers/specs/2026-12-13-inbox-simple-helper-design.md`), en la misma
+carpeta. Es el de los consumidores que no reclaman: `ExcludeProcessed` arma el lote sin los mensajes que ya tienen fila,
+`IsProcessedAsync` pregunta por uno y `MarkProcessed` agrega la fila ya terminada **sin guardar**, para que quien llama la guarde
+con el `SaveChanges` de su efecto; la réplica que pierde choca con la PK. «Procesado» es que exista la fila del consumidor. La
+entidad implementa `ISimpleInboxEntry<TSelf>`, sin cambiar el modelo. Lo usan los procesadores de Storage (fotos de producto,
+encabezados de plantilla, archivos de chatbot y comprobantes de pago), la proyección de Audit y el despacho de Tenancy.
+
 ### Repository + Unit of Work
 
 `ITenantRepository`, `ITenancyUnitOfWork`, etc. abstraen EF Core fuera de la
