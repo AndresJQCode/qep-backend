@@ -364,7 +364,7 @@ public interface IWholesaleMemberDirectory
     /// <summary>Las membresías activas del tenant: quien puede ser asesor (D-15, sin filtro de rol).</summary>
     Task<IReadOnlyList<WholesaleMember>> ListActiveAsync(Guid tenantId, CancellationToken cancellationToken);
 
-    /// <summary>Nombres visibles en cualquier estado; una membresía sin nombre o que no existe no viene.</summary>
+    /// <summary>Nombres visibles en cualquier estado (sin nombre, el correo); una membresía sin ninguno o que no existe no viene.</summary>
     Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
 }

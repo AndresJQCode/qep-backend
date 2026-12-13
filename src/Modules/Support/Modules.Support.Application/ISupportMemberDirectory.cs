@@ -13,11 +13,16 @@ public interface ISupportMemberDirectory
     Task<IReadOnlyList<SupportMemberRef>> FindAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
 
-    /// <summary>El nombre visible de cada miembro, también de uno quitado o suspendido; un id desconocido no aparece. Sólo lee la
-    /// membresía, sin consultar permisos: es lo que el detalle y la bandeja necesitan para nombrar (revisión final, B4; como
-    /// <c>IStoreMemberDirectory.NamesAsync</c>).</summary>
+    /// <summary>El nombre visible de cada miembro en la consola (sin nombre, su correo), también de uno quitado o suspendido; un id
+    /// desconocido no aparece. No consulta permisos: es lo que el detalle y la bandeja necesitan para nombrar (revisión final, B4;
+    /// como <c>IStoreMemberDirectory.NamesAsync</c>). No sirve para lo que llega al cliente: para eso,
+    /// <see cref="FindDisplayNameAsync"/>.</summary>
     Task<IReadOnlyDictionary<Guid, string>> NamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
+
+    /// <summary>El nombre de la membresía tal cual, para lo que llega al cliente (la firma de la respuesta formal): null sin nombre o
+    /// si no es del tenant; nunca el correo (decisión del owner, 2026-12-13).</summary>
+    Task<string?> FindDisplayNameAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
     /// <summary>Las membresías activas cuyos roles conceden <c>support.ticket.manage</c>: el conjunto exacto de <c>GET /assignees</c>
     /// y el que acepta un responsable. Sin orden: lo ordena quien lo muestra (<see cref="ListSupportAssigneesHandler"/>).</summary>

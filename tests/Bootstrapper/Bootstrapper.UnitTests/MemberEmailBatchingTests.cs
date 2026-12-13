@@ -46,6 +46,19 @@ public sealed class MemberEmailBatchingTests
     }
 
     [Fact]
+    public async Task MessagingMemberNamesFindResolvesTheEmailsInOneBatch()
+    {
+        var (members, users) = Roster();
+        var names = new MessagingMemberNames(new InMemoryMembershipRepository(members), users);
+
+        var result = await names.FindAsync(Tenant.Value, members.Select(member => member.Id.Value).ToArray(), Ct);
+
+        Assert.Equal("ana@example.com", result[members[0].Id.Value]);
+        Assert.Equal("Zoe Named", result[members[3].Id.Value]);
+        AssertOneBatch(users);
+    }
+
+    [Fact]
     public async Task MessagingAssigneesResolveTheEmailsInOneBatch()
     {
         var (members, users) = Roster();

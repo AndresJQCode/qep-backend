@@ -7,7 +7,7 @@ namespace Bootstrapper;
 
 /// <summary>
 /// Spec 2026-11-17 (copiloto) D-C12 y C-12: el nombre de quien usó el copiloto, por <b>usuario</b> (lo que guardan los hilos y
-/// <c>usage_records.member_user_id</c>), con la regla de <see cref="CustomersAuthorNames"/>: <c>Membership.DisplayName</c> o, sin él, el
+/// <c>usage_records.member_user_id</c>), con la regla interna de <see cref="MemberDisplayName"/>: <c>Membership.DisplayName</c> o, sin él, el
 /// correo. Quien ya no tiene membresía ni usuario no viene en el diccionario.
 /// </summary>
 internal sealed class CopilotMemberNames(IMembershipRepository memberships, IUserDirectory users) : ICopilotMemberNames
@@ -25,17 +25,11 @@ internal sealed class CopilotMemberNames(IMembershipRepository memberships, IUse
         }
 
         // Los correos de quienes no tienen nombre, en cambio, van en un solo viaje a Identity.
-        var emails = await users.GetEmailsAsync(
-            found.Where(item => string.IsNullOrWhiteSpace(item.Membership?.DisplayName))
-                .Select(item => item.UserId)
-                .ToList(),
-            cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, found.Select(item => (item.UserId, item.Membership?.DisplayName)), cancellationToken);
         foreach (var (userId, membership) in found)
         {
-            var name = !string.IsNullOrWhiteSpace(membership?.DisplayName)
-                ? membership.DisplayName
-                : emails.GetValueOrDefault(userId);
-            if (!string.IsNullOrWhiteSpace(name))
+            if (MemberDisplayName.ForConsole(membership?.DisplayName, emails.GetValueOrDefault(userId)) is { } name)
             {
                 names[userId] = name;
             }

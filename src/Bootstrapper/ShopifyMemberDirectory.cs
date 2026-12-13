@@ -6,8 +6,8 @@ using Modules.Tenancy.Domain;
 namespace Bootstrapper;
 
 /// <summary>Spec 2026-10-15 §6.1 y §6.2: el asesor de la tienda, por Tenancy e Identity. Copia la regla de
-/// <see cref="PipelineActiveMembers"/> (estado filtrado acá) y la del nombre de <see cref="MessagingMemberNames"/>
-/// (<c>DisplayName ?? correo</c>).</summary>
+/// <see cref="PipelineActiveMembers"/> (estado filtrado acá) y, para el nombre, la regla interna de
+/// <see cref="MemberDisplayName"/> (nombre o correo): el asesor se ve en la consola.</summary>
 internal sealed class ShopifyMemberDirectory(IMembershipRepository memberships, IUserDirectory users) : IShopifyMemberDirectory
 {
     public async Task<bool> IsActiveMemberAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken) =>
@@ -21,10 +21,10 @@ internal sealed class ShopifyMemberDirectory(IMembershipRepository memberships, 
             return null;
         }
 
-        var name = !string.IsNullOrWhiteSpace(membership.DisplayName)
-            ? membership.DisplayName
-            : await users.GetEmailAsync(membership.UserId, cancellationToken);
-        return string.IsNullOrWhiteSpace(name) ? null : name;
+        var email = string.IsNullOrWhiteSpace(membership.DisplayName)
+            ? await users.GetEmailAsync(membership.UserId, cancellationToken)
+            : null;
+        return MemberDisplayName.ForConsole(membership.DisplayName, email);
     }
 
     // Spec 2026-11-17 (onboarding) §4.1: las opciones del paso «Asesor». Una membresía sin nombre ni correo no se ofrece: la
@@ -34,19 +34,12 @@ internal sealed class ShopifyMemberDirectory(IMembershipRepository memberships, 
         var active = (await memberships.ListByTenantAsync(new TenantId(tenantId), cancellationToken))
             .Where(membership => membership.State == MembershipState.Active)
             .ToList();
-        // Un solo viaje a Identity por los correos de quienes no tienen nombre, como MessagingMemberNames.
-        var emails = await users.GetEmailsAsync(
-            active.Where(membership => string.IsNullOrWhiteSpace(membership.DisplayName))
-                .Select(membership => membership.UserId)
-                .ToList(),
-            cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, active.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
         var options = new List<ShopifyMemberOption>();
         foreach (var membership in active)
         {
-            var name = !string.IsNullOrWhiteSpace(membership.DisplayName)
-                ? membership.DisplayName
-                : emails.GetValueOrDefault(membership.UserId);
-            if (!string.IsNullOrWhiteSpace(name))
+            if (MemberDisplayName.ForConsole(membership.DisplayName, emails.GetValueOrDefault(membership.UserId)) is { } name)
             {
                 options.Add(new ShopifyMemberOption(membership.Id.Value, name));
             }

@@ -337,14 +337,13 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Equal("Ana Pérez", document.AdvisorLabel);
     }
 
-    // Sin nombre —membresías anteriores al nombre y el owner hasta que lo cargue— el documento
-    // sigue saliendo con el correo, que es lo que imprimía antes.
+    // El PDF sale de la empresa: sin nombre no se imprime el correo del asesor (decisión del owner, 2026-12-13).
     [Fact]
-    public void TheAdvisorLabelFallsBackToTheEmail()
+    public void TheAdvisorLabelIsEmptyWhenTheAdvisorHasNoNameEvenWithAnEmail()
     {
-        var document = Map(Response() with { AdvisorName = null });
+        var document = Map(Response() with { AdvisorName = null, AdvisorEmail = "ana@qep.co" });
 
-        Assert.Equal("ana@qep.co", document.AdvisorLabel);
+        Assert.Equal(string.Empty, document.AdvisorLabel);
     }
 
     // Sin ninguno de los dos queda vacío, y quotation.typ ya sabe resolver el vacío.

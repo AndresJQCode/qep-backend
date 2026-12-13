@@ -84,20 +84,13 @@ internal sealed class AiQuotationAdvisors(IMembershipRepository memberships, IUs
             }
         }
 
-        // Un solo viaje a Identity por los correos de quienes no tienen nombre, como MessagingAssignees.
-        var emails = await users.GetEmailsAsync(
-            eligible.Where(membership => string.IsNullOrWhiteSpace(membership.DisplayName))
-                .Select(membership => membership.UserId)
-                .ToList(),
-            cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, eligible.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
         var result = new List<AiMemberRef>();
         foreach (var membership in eligible)
         {
-            // Como MessagingAssignees: el nombre de la membresía o, sin él, el correo.
-            var name = !string.IsNullOrWhiteSpace(membership.DisplayName)
-                ? membership.DisplayName
-                : emails.GetValueOrDefault(membership.UserId);
-            if (!string.IsNullOrWhiteSpace(name))
+            // Editor del agente, en la consola: regla interna de MemberDisplayName (nombre o correo).
+            if (MemberDisplayName.ForConsole(membership.DisplayName, emails.GetValueOrDefault(membership.UserId)) is { } name)
             {
                 result.Add(new AiMemberRef(membership.Id.Value, name));
             }
