@@ -142,7 +142,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice = Disabled, terms, deliveryProcess = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "Terms.ContentHtml");
+        await AssertValidationErrorAsync(put, "terms.contentHtml");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice = Disabled, terms, deliveryProcess = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "Terms.ContentHtml");
+        await AssertValidationErrorAsync(put, "terms.contentHtml");
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice, terms = Disabled, deliveryProcess = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "PaymentNotice.Title");
+        await AssertValidationErrorAsync(put, "paymentNotice.title");
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice = Disabled, terms = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "DeliveryProcess");
+        await AssertValidationErrorAsync(put, "deliveryProcess");
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
             Url(tenantId), new { paymentNotice = Disabled, terms = Disabled, deliveryProcess = Disabled },
             TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "PaymentAccount");
+        await AssertValidationErrorAsync(put, "paymentAccount");
     }
 
     [Fact]

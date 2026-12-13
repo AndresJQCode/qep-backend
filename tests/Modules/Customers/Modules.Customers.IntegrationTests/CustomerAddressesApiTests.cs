@@ -150,13 +150,13 @@ public sealed class CustomerAddressesApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, foreignWithId.StatusCode);
-        Assert.Contains("CityId", await ValidationFieldsAsync(foreignWithId));
+        Assert.Contains("cityId", await ValidationFieldsAsync(foreignWithId));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, foreignWithoutName.StatusCode);
-        Assert.Contains("CityName", await ValidationFieldsAsync(foreignWithoutName));
+        Assert.Contains("cityName", await ValidationFieldsAsync(foreignWithoutName));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, colombianWithName.StatusCode);
-        Assert.Contains("CityName", await ValidationFieldsAsync(colombianWithName));
+        Assert.Contains("cityName", await ValidationFieldsAsync(colombianWithName));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, colombianWithoutCity.StatusCode);
-        Assert.Contains("CityId", await ValidationFieldsAsync(colombianWithoutCity));
+        Assert.Contains("cityId", await ValidationFieldsAsync(colombianWithoutCity));
     }
 
     [Fact]
@@ -245,7 +245,7 @@ public sealed class CustomerAddressesApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("CityId", await ValidationFieldsAsync(response));
+        Assert.Contains("cityId", await ValidationFieldsAsync(response));
         var unchanged = Assert.Single(
             (await GetAsync(client, customer.Id)).Addresses, address => address.Id == foreign.Id);
         Assert.Equal("ES", unchanged.Country);

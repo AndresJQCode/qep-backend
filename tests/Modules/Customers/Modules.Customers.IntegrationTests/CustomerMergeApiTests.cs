@@ -627,7 +627,7 @@ public sealed class CustomerMergeApiTests
         {
             var response = await PostMergeAsync(client, arranged.Survivor, version, ids);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-            Assert.Equal(["MergedCustomerIds"], await ValidationFieldsAsync(response));
+            Assert.Equal(["mergedCustomerIds"], await ValidationFieldsAsync(response));
         }
 
         Assert.Null(await MergedIntoAsync(arranged.ConnectionString, arranged.Merged));

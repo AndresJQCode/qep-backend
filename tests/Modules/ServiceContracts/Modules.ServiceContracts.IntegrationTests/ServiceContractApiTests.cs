@@ -1244,11 +1244,11 @@ public sealed class ServiceContractApiTests
     }
 
     [Theory]
-    [InlineData("cycle=Weekly&firstDueDate=2026-01-10", "Cycle")]
-    [InlineData("firstDueDate=2026-01-10", "Cycle")]
-    [InlineData("cycle=Monthly&firstDueDate=banana", "FirstDueDate")]
-    [InlineData("cycle=Monthly", "FirstDueDate")]
-    [InlineData("cycle=Monthly&firstDueDate=1990-01-01", "FirstDueDate")]
+    [InlineData("cycle=Weekly&firstDueDate=2026-01-10", "cycle")]
+    [InlineData("firstDueDate=2026-01-10", "cycle")]
+    [InlineData("cycle=Monthly&firstDueDate=banana", "firstDueDate")]
+    [InlineData("cycle=Monthly", "firstDueDate")]
+    [InlineData("cycle=Monthly&firstDueDate=1990-01-01", "firstDueDate")]
     public async Task PreviewChargesWithABadCycleOrDateAnswers422(string query, string field)
     {
         var (database, factory) = await OpenAsync();

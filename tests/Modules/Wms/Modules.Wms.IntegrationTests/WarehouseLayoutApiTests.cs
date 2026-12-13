@@ -410,7 +410,7 @@ public sealed class WarehouseLayoutApiTests
 
         foreach (var (response, field) in new[]
         {
-            (role, "Role"), (state, "DisplayState"), (oneBadState, "DisplayState"), (level, "Level"), (band, "OccupancyBand"),
+            (role, "role"), (state, "displayState"), (oneBadState, "displayState"), (level, "level"), (band, "occupancyBand"),
         })
         {
             var body = await BodyAsync(response);

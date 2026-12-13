@@ -383,13 +383,13 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Name", fields);
-        Assert.Contains("IdentificationType", fields);
-        Assert.Contains("Email", fields);
-        Assert.Contains("Phone", fields);
-        Assert.Contains("Country", fields);
-        Assert.Contains("CityId", fields);
-        Assert.Contains("ClassificationId", fields);
+        Assert.Contains("name", fields);
+        Assert.Contains("identificationType", fields);
+        Assert.Contains("email", fields);
+        Assert.Contains("phone", fields);
+        Assert.Contains("country", fields);
+        Assert.Contains("cityId", fields);
+        Assert.Contains("classificationId", fields);
     }
 
     // La direccion es opcional. Sin ella el cliente es completo, guarda null (no '': esto pasa por
@@ -451,7 +451,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Address", await ValidationFieldsAsync(response));
+        Assert.Contains("address", await ValidationFieldsAsync(response));
     }
 
     // El telefono es obligatorio y el correo no. El formulario manda "" cuando el usuario borra el
@@ -486,8 +486,8 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Phone", fields);
-        Assert.DoesNotContain("Email", fields);
+        Assert.Contains("phone", fields);
+        Assert.DoesNotContain("email", fields);
         Assert.Empty((await ListAsync(client, string.Empty)).Items);
     }
 
@@ -580,8 +580,8 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
         var fields = await ValidationFieldsAsync(rejected);
-        Assert.Contains("Phone", fields);
-        Assert.DoesNotContain("Email", fields);
+        Assert.Contains("phone", fields);
+        Assert.DoesNotContain("email", fields);
 
         var cleared = await PutCustomerAsync(client, customer.Id, NewCustomerBody(city.CityId, classification.Id, phone: "310 935 2187", email: ""));
 
@@ -967,7 +967,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(["IdentificationType"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationType"], await ValidationFieldsAsync(response));
         Assert.Equal("validation.failed", await ProblemCodeAsync(response));
     }
 
@@ -993,7 +993,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var rejected = await PutCustomerAsync(client, customer.Id, NewForeignCustomerBody(classification.Id, identificationType: "CC", identificationNumber: "12345678"));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
-        Assert.Equal(["IdentificationType"], await ValidationFieldsAsync(rejected));
+        Assert.Equal(["identificationType"], await ValidationFieldsAsync(rejected));
 
         var fixedUp = await PutCustomerAsync(client, customer.Id, NewForeignCustomerBody(classification.Id));
 
@@ -1018,7 +1018,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await ProblemCodeAsync(response));
-        Assert.Contains("IdentificationNumber", await ValidationFieldsAsync(response));
+        Assert.Contains("identificationNumber", await ValidationFieldsAsync(response));
     }
 
     // Una fila guardada antes de la regla se sigue leyendo: la regla solo bloquea al escribir.
@@ -1126,7 +1126,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal("customers.customer.city_name_required", await ProblemCodeAsync(response));
         // El carril que no aplica no se reclama: pedirle un `cityId` a un cliente de Madrid
         // seria pedirle un dato que no existe.
-        Assert.Equal(["CityName"], await ValidationFieldsAsync(response));
+        Assert.Equal(["cityName"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1157,7 +1157,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.customer.city_required", await ProblemCodeAsync(response));
-        Assert.Equal(["CityId"], await ValidationFieldsAsync(response));
+        Assert.Equal(["cityId"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1175,7 +1175,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Country", await ValidationFieldsAsync(response));
+        Assert.Contains("country", await ValidationFieldsAsync(response));
     }
 
     /// <summary>
@@ -1283,7 +1283,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.person_type_requires_nit", text);
-        Assert.Contains("IdentificationType", await ValidationFieldsAsync(response));
+        Assert.Contains("identificationType", await ValidationFieldsAsync(response));
     }
 
     // Spec 2026-10-26, Tarea 8: el ajuste del tenant (en base) llega hasta el 422 del POST, con el mapa por campo.
@@ -1308,7 +1308,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.person_type_required", text);
-        Assert.Contains("PersonType", await ValidationFieldsAsync(response));
+        Assert.Contains("personType", await ValidationFieldsAsync(response));
     }
 
     private static object BodyWithoutDocument(
@@ -1389,7 +1389,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.customer.identification_number_required", await ProblemCodeAsync(response));
-        Assert.Equal(["IdentificationNumber"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationNumber"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1408,7 +1408,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.customer.identification_required", await ProblemCodeAsync(response));
         Assert.Equal(
-            ["IdentificationNumber", "IdentificationType"],
+            ["identificationNumber", "identificationType"],
             (await ValidationFieldsAsync(response)).Order(StringComparer.Ordinal).ToArray());
     }
 
@@ -1536,7 +1536,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("RegionId", await ValidationFieldsAsync(response));
+        Assert.Contains("regionId", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1695,6 +1695,6 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("RegionName", await ValidationFieldsAsync(response));
+        Assert.Contains("regionName", await ValidationFieldsAsync(response));
     }
 }

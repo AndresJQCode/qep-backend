@@ -107,7 +107,7 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await ProblemAsync(response);
         Assert.Equal("validation.failed", problem.Code);
-        // ApiExceptionHandler.cs:66 agrupa por PropertyName de FluentValidation: llega "Password", no "password".
+        // ApiExceptionHandler pasa cada clave a camelCase por segmento: el PropertyName "Password" llega como "password".
         // El frontend lee esa clave; no cambiar la política de nombres sin tocar los dos lados.
         Assert.True(problem.Errors!.ContainsKey("password"));
     }

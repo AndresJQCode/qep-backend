@@ -407,9 +407,9 @@ public sealed class PublicOrderBuyerAccountApiTests
         var withSession = await SubmitAsync(
             rig, Body(rig, body => { body["createAccount"] = new { password = Password, acceptsDataPolicy = true }; body["updateProfile"] = true; }));
 
-        await AssertValidationAsync(shortPassword, "CreateAccount.Password");
-        await AssertValidationAsync(noPolicy, "CreateAccount.AcceptsDataPolicy");
-        await AssertValidationAsync(withSession, "CreateAccount");
+        await AssertValidationAsync(shortPassword, "createAccount.password");
+        await AssertValidationAsync(noPolicy, "createAccount.acceptsDataPolicy");
+        await AssertValidationAsync(withSession, "createAccount");
         Assert.Equal(0, await rig.CountAsync("SELECT count(*) FROM quotations.orders"));
         Assert.Empty(await rig.SignupPayloadsAsync());
     }
