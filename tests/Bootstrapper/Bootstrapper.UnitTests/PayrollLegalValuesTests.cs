@@ -129,7 +129,11 @@ public sealed class PayrollLegalValuesTests
             Adapter(values).ResolveAsync(new DateOnly(2025, 3, 1), Ct));
 
         Assert.Equal("payroll.legal_parameter.missing", exception.Code);
-        Assert.Contains("SundaySurchargeRate", exception.Message);
+        Assert.Equal(
+            "Faltan valores legales vigentes al 01/03/2025: " +
+            $"{LegalParameterLabels.Of(LegalParameterKey.SundaySurchargeRate).Name}. " +
+            "El operador de la plataforma debe cargarlos en Valores legales.",
+            exception.Message);
     }
 
     [Fact]
@@ -139,7 +143,7 @@ public sealed class PayrollLegalValuesTests
             Adapter(brackets: []).ResolveAsync(new DateOnly(2026, 3, 1), Ct));
 
         Assert.Equal("payroll.legal_parameter.missing", exception.Code);
-        Assert.Contains("SolidarityFund", exception.Message);
+        Assert.Contains("Fondo de solidaridad pensional", exception.Message);
     }
 
     [Theory]
@@ -227,8 +231,8 @@ public sealed class PayrollLegalValuesTests
             Adapter().ResolveAsync(new DateOnly(2027, 1, 14), Ct));
 
         Assert.Equal("payroll.legal_parameter.missing", exception.Code);
-        Assert.Contains("Smmlv", exception.Message);
-        Assert.Contains("TransportAllowance", exception.Message);
+        Assert.Contains(LegalParameterLabels.Of(LegalParameterKey.Smmlv).Name, exception.Message);
+        Assert.Contains(LegalParameterLabels.Of(LegalParameterKey.TransportAllowance).Name, exception.Message);
     }
 
     [Fact]
@@ -269,7 +273,7 @@ public sealed class PayrollLegalValuesTests
             Adapter(values).ResolveAsync(new DateOnly(2027, 1, 14), Ct));
 
         Assert.Equal("payroll.legal_parameter.missing", exception.Code);
-        Assert.Contains("SolidarityFund", exception.Message);
-        Assert.DoesNotContain("Smmlv", exception.Message);
+        Assert.Contains("Fondo de solidaridad pensional", exception.Message);
+        Assert.DoesNotContain(LegalParameterLabels.Of(LegalParameterKey.Smmlv).Name, exception.Message);
     }
 }

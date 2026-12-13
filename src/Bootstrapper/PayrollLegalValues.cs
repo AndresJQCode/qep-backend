@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Hr.Application;
 using Modules.Hr.Domain;
 using Modules.Payroll.Application;
@@ -27,7 +28,7 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
             // anterior es un anio sin cargar, y la foto congelada del periodo ya no se podria corregir.
             if (entry is null || (IsYearly(key) && entry.EffectiveFrom.Year < asOf.Year))
             {
-                missing.Add(key.ToString());
+                missing.Add(LegalParameterLabels.Of(key).Name);
                 return new LegalValue(key.ToString(), 0m, asOf);
             }
 
@@ -46,7 +47,7 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
         // año anterior es un año sin cargar.
         if (solidarity.Count == 0 || solidarity[0].EffectiveFrom.Year < asOf.Year)
         {
-            missing.Add(LegalBracketKey.SolidarityFund.ToString());
+            missing.Add(LegalParameterLabels.NameOf(LegalBracketKey.SolidarityFund));
         }
 
         // El valor de ConnectivityAllowanceSince es 1 y lo que importa es desde cuándo rige (R-1); sin fila, no hay conectividad.
@@ -94,7 +95,8 @@ internal sealed class PayrollLegalValues(ILegalParameterSource source) : IPayrol
         {
             throw new PayrollDomainException(
                 PayrollErrorCodes.LegalParameterMissing,
-                $"Missing legal values on {asOf:yyyy-MM-dd}: {string.Join(", ", missing)}.");
+                string.Create(CultureInfo.InvariantCulture, $"Faltan valores legales vigentes al {asOf:dd/MM/yyyy}: ") +
+                $"{string.Join(", ", missing)}. El operador de la plataforma debe cargarlos en Valores legales.");
         }
 
         return set;

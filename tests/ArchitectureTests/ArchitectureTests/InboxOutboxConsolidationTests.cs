@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace ArchitectureTests;
 
@@ -30,6 +31,8 @@ public sealed class InboxOutboxConsolidationTests
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/Persistence/InboxClaims.cs",
     ];
 
+    private const string ProcessedRowInsert = @"\.Add\(new \w*InboxMessage\b";
+
     [Fact]
     public void OnlyModulesNotYetMigratedKeepTheirOwnClaimedOutboxConsumer()
     {
@@ -58,6 +61,24 @@ public sealed class InboxOutboxConsolidationTests
             .ToArray();
 
         Assert.Equal(FilesKeepingTheirInboxClaim.Order(StringComparer.Ordinal).ToArray(), found);
+    }
+
+    // Spec 2026-12-13: el inbox simple (sin reclamo) vive en SimpleInbox. Ya no queda ninguna copia fuera de BuildingBlocks: nadie
+    // arma su propia fila ya terminada.
+    [Fact]
+    public void OnlyFilesNotYetMigratedInsertTheirOwnProcessedInboxRow()
+    {
+        var root = RepositoryRoot();
+        var buildingBlocks = Path.Combine(root, "src", "BuildingBlocks") + Path.DirectorySeparatorChar;
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.StartsWith(buildingBlocks, StringComparison.OrdinalIgnoreCase))
+            .Where(path => !IsBuildOutput(path))
+            .Where(path => Regex.IsMatch(File.ReadAllText(path), ProcessedRowInsert))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Empty(found);
     }
 
     // BuildingBlocks es la base de todos los módulos: si referenciara uno, el ciclo aparecería al migrar el primero.

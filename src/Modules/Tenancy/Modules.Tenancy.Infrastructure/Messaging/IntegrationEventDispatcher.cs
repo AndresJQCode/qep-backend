@@ -1,5 +1,5 @@
 using BuildingBlocks.Application;
-using Microsoft.EntityFrameworkCore;
+using BuildingBlocks.Infrastructure.Messaging;
 using Modules.Tenancy.Infrastructure.Persistence;
 
 namespace Modules.Tenancy.Infrastructure.Messaging;
@@ -29,21 +29,15 @@ internal sealed class IntegrationEventDispatcher(
                 continue;
             }
 
-            var alreadyHandled = await dbContext.Set<InboxMessage>().AnyAsync(
-                entry => entry.Consumer == handler.Consumer && entry.MessageId == message.Id,
-                cancellationToken);
+            var alreadyHandled = await SimpleInbox.IsProcessedAsync<InboxMessage>(
+                dbContext, handler.Consumer, message.Id, cancellationToken);
             if (alreadyHandled)
             {
                 continue;
             }
 
             await handler.HandleAsync(message, cancellationToken);
-            dbContext.Set<InboxMessage>().Add(new InboxMessage
-            {
-                Consumer = handler.Consumer,
-                MessageId = message.Id,
-                ProcessedAt = clock.UtcNow
-            });
+            SimpleInbox.MarkProcessed<InboxMessage>(dbContext, handler.Consumer, message.Id, clock.UtcNow);
             applied++;
         }
 
