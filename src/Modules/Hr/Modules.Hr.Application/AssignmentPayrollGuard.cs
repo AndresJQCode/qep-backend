@@ -75,9 +75,9 @@ internal static class AssignmentPayrollGuard
         EnsureFree(frozen, companyId, (firstDayNotCovered, null), HrErrorCodes.ContractUsedByPayroll);
 
     /// <summary>
-    /// Extender el contrato (renovar, convertir a indefinido, reincorporar) agrega los días <paramref name="addedDays"/>: si alcanzan
-    /// una nómina congelada de la compañía, esa nómina ya calculó al empleado como retirado esos días y se rechaza. Se llama antes de
-    /// mutar el agregado.
+    /// Agregar días de contrato (<paramref name="addedDays"/>: alta, renovar, convertir a indefinido, reincorporar, convertir de tipo
+    /// pasando el fin vigente) se rechaza si alcanzan una nómina congelada de la compañía: esa quincena ya se pagó sin esos días, sea
+    /// que calculó al empleado como retirado o que ni siquiera tiene un resultado suyo. Se llama antes de mutar el agregado.
     /// </summary>
     public static void EnsureExtendingFree(
         IReadOnlyList<FrozenPayrollPeriod> frozen, Guid companyId, (DateOnly From, DateOnly? To) addedDays) =>

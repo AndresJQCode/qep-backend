@@ -3130,19 +3130,27 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   contrato nuevo). Si alcanzan un período `Approved` o `Closed` de la compañía del contrato con resultado guardado del empleado,
   responden `422 hr.contract.used_by_payroll` y no cambian nada (ni el contrato ni el examen de egreso): reabre el período primero.
   Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una fecha posterior al fin del período congelado.
-- **Extender un contrato frente a la nómina** (spec 2026-12-12): `POST …/contracts/{contractId}/renewals`,
-  `POST …/contracts/{contractId}/convert-to-indefinite` y `POST …/hr/employees/{employeeId}/reincorporate` **agregan** días (los
-  posteriores al fin vigente hasta el nuevo fin, o abiertos; en la reincorporación, los del contrato nuevo en su compañía). Si
-  alcanzan un período `Approved` o `Closed` de esa compañía con resultado guardado del empleado, responden
-  `422 hr.contract.used_by_payroll` y no cambian nada: es el mismo código y la misma regla (reabre el período primero), porque la
-  quincena congelada ya calculó al empleado como retirado esos días. Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni
-  un fin posterior al período congelado ni un inicio posterior a su fin.
+- **Fechas que agregan días frente a la nómina** (specs 2026-12-12 y 2026-12-13): el alta (`POST …/hr/employees`), la importación
+  (`POST …/hr/employees/import/preview` y `…/import`), `POST …/contracts/{contractId}/renewals`,
+  `POST …/contracts/{contractId}/convert-to-indefinite`, `POST …/hr/employees/{employeeId}/reincorporate` y
+  `POST …/contracts/{contractId}/conversion` cuando el contrato nuevo pasa del fin del vigente **agregan** días (el contrato nuevo de
+  `startDate` a `endDate`, o abierto; al extender o convertir de tipo, los posteriores al fin vigente hasta el nuevo fin, o
+  abiertos).
+  Miran **toda** quincena `Approved` o `Closed` de la compañía del contrato, **con o sin** resultado guardado del empleado, porque
+  esa quincena ya se pagó sin la persona. Si los días agregados la alcanzan, responden `422 hr.contract.used_by_payroll` y no cambian
+  ni crean nada: reabre el período primero. En la importación la fila queda con el error `hr.import.row.contract_used_by_payroll`
+  en `startDate` (su rango termina en la fecha de retiro si la trae) y `…/import` responde `422 hr.import.rows_invalid` sin
+  escribir nada. Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una compañía sin período en esas fechas, ni un
+  contrato que empieza después del fin de la quincena o termina antes de su inicio, ni una conversión de tipo que no agrega días
+  (contrato vigente sin fin, o fin nuevo que no pasa del vigente). Cerrar un contrato y los registros de salario y cargo, en cambio,
+  miran sólo las quincenas **con resultado** del empleado.
 
 | Código                         | Estado | Cuándo                                                                                    |
 | ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
 | `companies.company.in_use`     | 422    | borrar una compañía que otra fila nombra (con o sin FK)                                   |
 | `hr.employee.not_deletable`    | 422    | borrar un empleado que no es un alta nueva, o que Payroll guarda algo de él               |
-| `hr.contract.used_by_payroll`  | 422    | terminar, convertir de tipo, desactivar, renovar, convertir a indefinido o reincorporar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
+| `hr.contract.used_by_payroll`  | 422    | alta, terminar, convertir de tipo, desactivar, renovar, convertir a indefinido o reincorporar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
+| `hr.import.row.contract_used_by_payroll` | error de fila | una fila del Excel tiene un contrato que alcanza una nómina `Approved` o `Closed` de su compañía; `…/import` responde `422 hr.import.rows_invalid` |
 
 ### RRHH: avisos de cumpleaños
 

@@ -31,13 +31,13 @@ public sealed class RenewContractHandler(
         var newEndDate = request.NewEndDate!.Value;
         ContractRules.EnsureNewEndDateAfterCurrent(contract, newEndDate);
 
-        // The renewal adds the days after the current end: if a frozen payroll already calculated the employee as retired on any of
-        // them, it is rejected before the document is resolved or the aggregate changes (spec 2026-12-12). A contract without an end
-        // has no days to add; the domain rejects it.
+        // The renewal adds the days after the current end: if a frozen payroll of the company, with or without a result of the employee,
+        // reaches any of them, it is rejected before the document is resolved or the aggregate changes (specs 2026-12-12 and
+        // 2026-12-13). A contract without an end has no days to add; the domain rejects it.
         if (contract.EndDate is { } currentEnd)
         {
             await payrollGuard.EnsureExtendingFreeAsync(
-                command.TenantId, employee.Id.Value, contract.CompanyId, currentEnd.AddDays(1), newEndDate, cancellationToken);
+                command.TenantId, contract.CompanyId, currentEnd.AddDays(1), newEndDate, cancellationToken);
         }
 
         var document = await HrDocumentAttachment.ResolveAsync(documents, command.TenantId, request.DocumentFileId, cancellationToken);

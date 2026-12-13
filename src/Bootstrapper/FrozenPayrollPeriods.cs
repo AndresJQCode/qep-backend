@@ -15,4 +15,10 @@ internal sealed class FrozenPayrollPeriods(IPayrollFrozenPeriods periods) : IFro
         (await periods.ListWithResultOfAsync(tenantId, employeeId, cancellationToken))
         .Select(period => new FrozenPayrollPeriod(period.CompanyId, period.StartDate, period.EndDate))
         .ToList();
+
+    public async Task<IReadOnlyList<FrozenPayrollPeriod>> ListForCompaniesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken) =>
+        (await periods.ListOfCompaniesAsync(tenantId, companyIds, cancellationToken))
+        .Select(period => new FrozenPayrollPeriod(period.CompanyId, period.StartDate, period.EndDate))
+        .ToList();
 }
