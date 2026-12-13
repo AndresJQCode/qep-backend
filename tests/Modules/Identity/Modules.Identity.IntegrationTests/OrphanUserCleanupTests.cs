@@ -523,6 +523,31 @@ public sealed class OrphanUserCleanupTests
         Assert.Equal(1, await InboxAttemptsAsync(connection, member.Id));
     }
 
+    // Mientras se evalúa al huérfano, el reclamo es el fijo de 2 minutos: una sonda lenta no deja que otra réplica tome el mensaje.
+    [Fact]
+    public async Task TheClaimLastsTheFixedLeaseWhileTheOrphanIsEvaluated()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var probe = new ObservingProbe();
+        // Primero en la lista: las sondas se consultan en orden de registro y cortan en la primera que retiene.
+        using var factory = new QepApiFactory(connectionString, services =>
+            services.Insert(0, ServiceDescriptor.Singleton<IUserReferenceProbe>(probe)));
+        var (tenantId, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
+        var member = await InviteAsync(ownerClient, tenantId, NewEmail());
+        await ActivateMembershipAsync(connectionString, member.Id);
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        DateTimeOffset? claimedUntil = null;
+        probe.WhileProbing = async () => claimedUntil = await ClaimedUntilAsync(connection, member.Id);
+        var startedAt = DateTimeOffset.UtcNow;
+
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(ownerClient, tenantId, member.Id)).StatusCode);
+        await TickUntilAsync(factory, async () => await CountInboxAsync(connection, member.Id) == 1);
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+    }
+
     /// <summary>
     /// Carrera con una invitación concurrente: sin serialización, Tenancy responde "sin huella",
     /// la invitación inserta su membresía y el DELETE la deja apuntando a un usuario borrado.
@@ -1310,6 +1335,24 @@ public sealed class OrphanUserCleanupTests
                 .ToListAsync(cancellationToken);
             dbContext.Memberships.RemoveRange(memberships);
             throw new InvalidOperationException("Simulated purge failure.");
+        }
+    }
+
+    // No retiene a nadie: sólo corre <see cref="WhileProbing"/> con el mensaje ya reclamado.
+    private sealed class ObservingProbe : IUserReferenceProbe
+    {
+        public Func<Task>? WhileProbing { get; set; }
+
+        public string Source => "test";
+
+        public async Task<bool> HasReferencesAsync(Guid userId, CancellationToken cancellationToken)
+        {
+            if (WhileProbing is not null)
+            {
+                await WhileProbing();
+            }
+
+            return false;
         }
     }
 

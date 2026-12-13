@@ -16,7 +16,7 @@ namespace Modules.Quotations.Infrastructure.Messaging;
 
 /// <summary>
 /// Spec WMS T7 §5.6 (D-25): consume del outbox de plataforma <c>wms.outbound.packed.v1</c> y delega en <see cref="WmsOrderPackedApplier"/>. El
-/// lote y el reclamo son del <c>ClaimedOutboxConsumer</c> de BuildingBlocks en modo <see cref="ClaimMode.FixedLease"/> (reclamo de 2 minutos
+/// lote y el reclamo son del <c>ClaimedOutboxConsumer</c> de BuildingBlocks (reclamo de 2 minutos
 /// mientras procesa, la curva tras una falla, marca condicional): el efecto (pedido, eventos de salida, historia y auditoría) y el inbox se
 /// confirman en la misma transacción. Un payload malformado se marca procesado sin efecto, se registra y cuenta como falla. Cada intento fallido suma
 /// <c>qep.quotations.wms_packed.failures</c>: el mensaje se reintenta siempre (5 s, 30 s, 5 min), nunca se descarta. Singleton.
@@ -36,7 +36,7 @@ internal sealed partial class QuotationsWmsEventsProcessor(
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
     private readonly QuotationsClaimedOutboxConsumer claims = new(
-        scopeFactory, new ClaimedOutboxOptions(Consumer, [PackedEvent], RetryDelays, ClaimMode.FixedLease));
+        scopeFactory, new ClaimedOutboxOptions(Consumer, [PackedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

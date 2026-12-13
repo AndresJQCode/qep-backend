@@ -20,9 +20,9 @@ namespace Modules.Identity.Infrastructure.Messaging;
 
 // Consume del Outbox de plataforma el evento de membresía quitada y, si el usuario ya no deja
 // huella en ningún módulo, lo borra físicamente. Mismo esqueleto que SessionRevocationWorker,
-// el ClaimedOutboxConsumer de BuildingBlocks en modo CurveLease: proyección de sólo lectura del
+// el ClaimedOutboxConsumer de BuildingBlocks: proyección de sólo lectura del
 // outbox, reclamo en el inbox propio con clave (consumidor, id de mensaje), un scope por mensaje, y
-// auditoría + inbox en el mismo SaveChanges que el efecto.
+// auditoría + inbox en la misma transacción que el efecto.
 //
 // Es asíncrono a propósito: RemoveMemberHandler lee el correo del usuario después del commit
 // para armar su respuesta, así que borrar en el handler rompería la respuesta del remove.
@@ -69,9 +69,9 @@ namespace Modules.Identity.Infrastructure.Messaging;
 // el intento y deja la fila reclamada hasta ClaimedUntil. Así el intento queda contado aunque la
 // unidad de trabajo del mensaje falle y se descarte entera, y el lote no vuelve a tomar un
 // mensaje cuyo reclamo sigue vivo: uno que falla siempre deja de ocupar la cabeza del lote, que
-// se llena con los que sí toca. El reclamo dura Claims.LeaseFor(intento) —1, 5 y 15 minutos, la
-// curva de reintentos de ExportJob (D11), y 15 de ahí en adelante—, que es a la vez el lease de
-// quien procesa y la espera antes del reintento.
+// se llena con los que sí toca. El reclamo de quien procesa dura 2 minutos; tras la falla se
+// reprograma a Claims.LeaseFor(intento) —1, 5 y 15 minutos, la curva de reintentos de ExportJob
+// (D11), y 15 de ahí en adelante—, que es la espera antes del reintento.
 //
 // A diferencia de Notifications, un mensaje nunca se abandona: cada reclamo procesa. Allá un
 // correo que llega con media hora de atraso ya no sirve; acá borrar a un huérfano no tiene plazo,
@@ -113,7 +113,7 @@ internal sealed partial class OrphanUserCleanupWorker(
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>
     internal IdentityClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [RemovedEvent], RetryDelays, ClaimMode.CurveLease));
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [RemovedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Orphan user cleanup tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -182,7 +182,7 @@ internal sealed partial class OrphanUserCleanupWorker(
 
     // Corre ya reclamado y en su propio scope (ClaimedOutboxConsumer). Si lanza —una sonda o un
     // purgador caídos, un conflicto de concurrencia con SessionRevocationWorker—, el mensaje vuelve
-    // cuando su reclamo venza, siempre, por más veces que haya fallado.
+    // tras la espera de la curva, siempre, por más veces que haya fallado.
     private async Task CleanupAsync(IdentityClaimedMessage message, CancellationToken cancellationToken)
     {
         var services = message.Services;
@@ -198,12 +198,10 @@ internal sealed partial class OrphanUserCleanupWorker(
         // Sin usuario no hay nada que borrar: pasa cuando el mensaje se reentrega después de
         // un borrado exitoso. Igual se marca el inbox para no volver a mirarlo.
         var user = await users.FindByIdAsync(userId, cancellationToken);
-        // Sin usuario tampoco hay lock: nada que serializar. Con usuario, la transacción
-        // explícita es lo que acota el lock (pg_advisory_xact_lock se libera con ella) y lo que
-        // hace que un fallo a mitad de camino deshaga todo al disponerla sin commit.
-        await using var transaction = user is null
-            ? null
-            : await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        // La transacción va siempre: la marca del inbox la exige, y hace que un fallo a mitad de
+        // camino deshaga todo al disponerla sin commit. El lock sólo con usuario (sin él no hay
+        // nada que serializar); pg_advisory_xact_lock se libera con la transacción.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         if (user is not null)
         {
             await dbContext.Database.ExecuteSqlAsync(
@@ -248,14 +246,11 @@ internal sealed partial class OrphanUserCleanupWorker(
             }
         }
 
-        // La fila ya existe desde el reclamo: terminarla va en el mismo SaveChanges —y en la misma
-        // transacción— que el efecto, así que un mensaje procesado nunca queda sin marcar.
+        // La fila ya existe desde el reclamo: terminarla va en la misma transacción que el efecto,
+        // así que un mensaje procesado nunca queda sin marcar.
         await Claims.MarkProcessedAsync(message, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
+        await transaction.CommitAsync(cancellationToken);
 
         if (deletedSessions.Length > 0)
         {
@@ -264,7 +259,7 @@ internal sealed partial class OrphanUserCleanupWorker(
     }
 
     // Sin intento (attempts en null) es que falló el reclamo mismo: no se contó nada y el mensaje
-    // vuelve en el tick siguiente. Con intento, vuelve cuando su reclamo venza; desde
+    // vuelve en el tick siguiente. Con intento, vuelve tras la espera de la curva; desde
     // ErrorAfterAttempts en Error, para que un mensaje trabado no pase como un tropiezo más.
     private void LogFailure(Exception exception, OutboxRecord record, int? attempts)
     {

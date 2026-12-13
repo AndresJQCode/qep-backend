@@ -328,10 +328,30 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
         Assert.Equal(1, await AttemptsAsync(noticeId));
     }
 
-    // Una excepción no marca nada: el mensaje queda reclamado con el primer lease de la curva (5 s) y el reintento, al vencer,
-    // usa el mismo clientId (D-5).
+    // Mientras se manda, el reclamo es el fijo de 2 minutos: un envío lento no deja que otra réplica tome el mensaje.
     [Fact]
-    public async Task AThrowingSendStaysClaimedForTheFirstLeaseAndIsRetriedWithTheSameClientId()
+    public async Task TheClaimLastsTheFixedLeaseWhileTheNoticeIsSent()
+    {
+        var world = await ArrangeAsync(connections: 1);
+        var created = await InviteCreatedAsync(world);
+        var (noticeId, _) = await NoticeAsync(created.Id);
+        var hold = host.Sender.Hold(world.Tenant.TenantId);
+        var startedAt = DateTimeOffset.UtcNow;
+        var processing = ProcessNoticesAsync();
+        await hold.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        var claimedUntil = await ClaimedUntilAsync(noticeId);
+        hold.Release.SetResult();
+        await processing;
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+        Assert.True(await ProcessedAsync(noticeId));
+    }
+
+    // Una excepción no marca nada: el mensaje espera los 5 s de la curva desde la falla (no el reclamo de 2 min) y el reintento,
+    // al vencer, usa el mismo clientId (D-5).
+    [Fact]
+    public async Task AThrowingSendWaitsForTheRetryCurveAndIsRetriedWithTheSameClientId()
     {
         var world = await ArrangeAsync(connections: 1);
         var created = await InviteCreatedAsync(world);
@@ -340,14 +360,14 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
         var before = DateTimeOffset.UtcNow;
 
         await ProcessNoticesAsync();
-        // Una vuelta inmediata no lo toma: el reclamo sigue vigente.
+        // Una vuelta inmediata no lo toma: la espera sigue vigente.
         await ProcessNoticesAsync();
 
         Assert.Single(host.Sender.CallsFor(world.Tenant.TenantId));
         Assert.Equal("Pending", (await DetailAsync(world, created.Id)).Invitation.WhatsAppNotice?.Status);
         Assert.False(await ProcessedAsync(noticeId));
         Assert.Equal(1, await AttemptsAsync(noticeId));
-        // El margen de arriba cubre lo que tarda la primera pasada en reclamar; sigue muy por debajo del segundo lease (30 s).
+        // El margen de arriba cubre lo que tarda la primera pasada en fallar; sigue muy por debajo de la segunda espera (30 s).
         Assert.InRange(
             await ClaimedUntilAsync(noticeId),
             before + TimeSpan.FromSeconds(5) - TimeSpan.FromSeconds(1),
