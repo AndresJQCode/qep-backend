@@ -47,7 +47,8 @@ public sealed class ApiKeyAdminApiTests
         services.RemoveAll<ApiScopeDefinition>();
         services.AddSingleton(new ApiScopeDefinition(
             TemplatesSend, "Enviar plantillas", "Solo para la prueba.", "WhatsApp", "messaging",
-            RestrictableByConnection: false));
+            RestrictableByConnection: false,
+            ConsolePermissions: ["messaging.conversation.read", "messaging.conversation.manage"]));
     }
 
     private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, ApiAccessApiHarness.QepApiFactory Factory,
