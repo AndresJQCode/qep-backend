@@ -467,6 +467,21 @@ public sealed class SubmitOrderRequestHandlerTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    // Con los dos prendidos: Enum.TryParse leería estos valores como Transfer, y ninguno es un nombre de método.
+    [Theory]
+    [InlineData("+1")]
+    [InlineData("CashOnDelivery,Transfer")]
+    public async Task AValueThatIsNotAMethodNameIs422EvenWithBothMethodsOn(string paymentMethod)
+    {
+        var rig = StoreWithBothPaymentMethods();
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(
+            () => rig.SubmitAsync(CheckoutRig.Body(paymentMethod: paymentMethod)));
+
+        Assert.Equal(StoreErrorCodes.PaymentMethodUnavailable, error.Code);
+        Assert.Empty(rig.Orders.Drafts);
+    }
+
     [Fact]
     public async Task TransferGoesToTheOrderAsPrepaidTransferencia()
     {

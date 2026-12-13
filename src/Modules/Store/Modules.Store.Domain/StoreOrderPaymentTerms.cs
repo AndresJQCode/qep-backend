@@ -17,7 +17,9 @@ public static class StoreOrderPaymentTerms
     /// anterior a los métodos de pago o que el asesor cambió). La contra entrega gana sobre el texto del medio.</summary>
     public static bool TryRecognize(bool cashOnDelivery, string? paymentMethod, out StorePaymentMethod method)
     {
-        method = cashOnDelivery ? StorePaymentMethod.CashOnDelivery : StorePaymentMethod.Transfer;
-        return cashOnDelivery || paymentMethod == TransferOrderPaymentMethod;
+        var isTransfer = !cashOnDelivery && paymentMethod == TransferOrderPaymentMethod;
+        // Sin transferencia queda CashOnDelivery, que es también el default del enum: lo que se devuelve cuando no se reconoce.
+        method = isTransfer ? StorePaymentMethod.Transfer : StorePaymentMethod.CashOnDelivery;
+        return cashOnDelivery || isTransfer;
     }
 }

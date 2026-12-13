@@ -226,6 +226,8 @@ public sealed partial class SubmitOrderRequestHandler(
     ILogger<SubmitOrderRequestHandler> logger)
     : ICommandHandler<SubmitOrderRequestCommand, (PublicOrderRequestReceiptDto Receipt, bool Created)>
 {
+    private const string PaymentMethodUnavailableMessage = "Elige un método de pago disponible en la tienda.";
+
     private static readonly TimeSpan CapWindow = TimeSpan.FromHours(24);
 
     public async Task<(PublicOrderRequestReceiptDto Receipt, bool Created)> HandleAsync(
@@ -636,10 +638,10 @@ public sealed partial class SubmitOrderRequestHandler(
     private static StoreDomainException PaymentMethodUnavailable() =>
         new(
             StoreErrorCodes.PaymentMethodUnavailable,
-            "Elige un método de pago disponible en la tienda.",
+            PaymentMethodUnavailableMessage,
             new Dictionary<string, string[]>(StringComparer.Ordinal)
             {
-                ["paymentMethod"] = ["Elige un método de pago disponible en la tienda."],
+                ["paymentMethod"] = [PaymentMethodUnavailableMessage],
             });
 
     // El método sale del pedido, como la moneda: el reenvío responde lo que se guardó. Sólo si el pedido no se reconoce (anterior a

@@ -413,14 +413,22 @@ internal static class StorePricingModeNames
 
 internal static class StorePaymentMethodNames
 {
-    // Como StorePricingModeNames: el contrato viaja por nombre, así que un número no es un método.
+    // Sólo los nombres del enum, sin distinguir mayúsculas. No Enum.TryParse: también lee números («+1») y listas
+    // («CashOnDelivery,Transfer»), y el contrato viaja por un solo nombre.
     public static bool TryParse(string? value, out StorePaymentMethod method)
     {
+        var name = value?.Trim();
+        foreach (var candidate in Enum.GetValues<StorePaymentMethod>())
+        {
+            if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                method = candidate;
+                return true;
+            }
+        }
+
         method = default;
-        return !string.IsNullOrWhiteSpace(value)
-            && !char.IsDigit(value.Trim()[0])
-            && Enum.TryParse(value.Trim(), ignoreCase: true, out method)
-            && Enum.IsDefined(method);
+        return false;
     }
 }
 

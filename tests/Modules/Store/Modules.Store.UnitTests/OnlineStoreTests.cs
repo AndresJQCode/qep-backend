@@ -437,6 +437,16 @@ public sealed class OnlineStoreTests
         OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(true, false), [Cop, eur]);
     }
 
+    // Un pedido que no se reconoce no trae método: el de salida queda en su valor por omisión, no en uno que parezca reconocido.
+    [Fact]
+    public void AnOrderPaymentThatNoMethodDescribesLeavesTheMethodAtItsDefault()
+    {
+        var recognized = StoreOrderPaymentTerms.TryRecognize(cashOnDelivery: false, paymentMethod: "Efectivo", out var method);
+
+        Assert.False(recognized);
+        Assert.Equal(default, method);
+    }
+
     [Fact]
     public void ConfigureStoresThePaymentMethodsAndAChangeBumpsTheVersion()
     {
