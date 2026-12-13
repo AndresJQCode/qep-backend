@@ -6,6 +6,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Hr.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
 
@@ -166,6 +167,63 @@ public sealed class EmployeeImportApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(["Analista"], ListUnder(values, "Cargos"));
         Assert.Equal(["Operaciones"], ListUnder(values, "Áreas"));
         Assert.Contains("Término fijo", ListUnder(values, "Duraciones"));
+        var banks = ListUnder(values, "Bancos");
+        Assert.Equal(31, banks.Count);
+        Assert.Equal("BAN100 S.A", banks[0]);
+        Assert.Contains("Bancolombia", banks);
+        var bankColumn = HrImportColumns.Ordered.ToList().IndexOf("BANCO") + 1;
+        var bankCell = data.Cell(2, bankColumn);
+        Assert.True(bankCell.HasDataValidation);
+        Assert.Equal(XLAllowedValues.List, bankCell.GetDataValidation().AllowedValues);
+    }
+
+    // La petición de la evidencia de la importación: el archivo y su fila como encabezado → valor (datos inventados).
+    private static object ImportRequest(string fileName, Dictionary<string, string?> row) => new
+    {
+        archivo = fileName,
+        fila = row.Where(cell => cell.Value is not null).ToDictionary(cell => cell.Key, cell => cell.Value),
+    };
+
+    private static Dictionary<string, string?> BankRow(string document, string bank) => Row(
+        document,
+        ("MEDIO DE PAGO", "Transferencia bancaria"),
+        ("BANCO", bank),
+        ("TIPO DE CUENTA", "Ahorros"),
+        ("NÚMERO DE CUENTA", "123"));
+
+    [Fact]
+    public async Task AnImportedCatalogBankIsLinked()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        await SeedSetupAsync(tenant);
+        var row = BankRow("1020304050", "Bancolombia");
+
+        var response = await ConfirmAsync(tenant, Workbook(row));
+
+        var result = await OkAsync(response);
+        var payment = (await ImportedEmployeeAsync(tenant, result, 0)).GetProperty("employee").GetProperty("payment");
+        Assert.Equal("1007", payment.GetProperty("bankCode").GetString());
+        await ApiEvidence.WriteAsync(
+            "Employees_import_banco_del_catalogo_enlaza.json", response.RequestMessage!, ImportRequest("planta.xlsx", row), response);
+    }
+
+    [Fact]
+    public async Task APreviewWithAnUnknownBankFlagsTheRow()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        await SeedSetupAsync(tenant);
+        var row = BankRow("1020304050", "Banco de mi pueblo");
+
+        var response = await PreviewAsync(tenant, Workbook(row));
+
+        var preview = await OkAsync(response);
+        var error = Assert.Single(preview.GetProperty("errors").EnumerateArray());
+        Assert.Equal("hr.import.row.bank_unknown", error.GetProperty("code").GetString());
+        Assert.Equal("bankName", error.GetProperty("field").GetString());
+        Assert.Equal(2, error.GetProperty("rowNumber").GetInt32());
+        Assert.Equal(0, preview.GetProperty("validRows").GetArrayLength());
+        await ApiEvidence.WriteAsync(
+            "Employees_import_preview_banco_desconocido.json", response.RequestMessage!, ImportRequest("planta.xlsx", row), response);
     }
 
     private static List<string> ListUnder(IXLWorksheet sheet, string title)

@@ -63,6 +63,21 @@ public sealed class BankCatalogTests
     public void FindTrimsTheCode() => Assert.Equal("Bancolombia", BankCatalog.Find(" 1007 ")?.Name);
 
     [Theory]
+    [InlineData("  BANCOLOMBIA ", "1007")]
+    [InlineData("banco de bogotá", "1001")]
+    public void FindByNameIgnoresCaseAndEdgeSpaces(string name, string code) =>
+        Assert.Equal(code, BankCatalog.FindByName(name)?.Code);
+
+    [Theory]
+    [InlineData("Banco de Bogota")]
+    [InlineData("Bogotá")]
+    [InlineData("Bancolombia S.A.")]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData(null)]
+    public void FindByNameIsExact(string? name) => Assert.Null(BankCatalog.FindByName(name));
+
+    [Theory]
     [InlineData("Savings", true, BankAccountType.Savings)]
     [InlineData("Checking", true, BankAccountType.Checking)]
     [InlineData("savings", false, default(BankAccountType))]

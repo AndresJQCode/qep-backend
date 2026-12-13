@@ -106,15 +106,23 @@ public sealed partial class PaymentRequestValidator : AbstractValidator<PaymentR
         When(request => request.PaymentMethod is null, () =>
         {
             RuleFor(request => request.PaymentMethod)
-                .Must((request, _) => request.BankName is null && request.BankAccountType is null && request.BankAccountNumber is null)
+                .Must((request, _) => request.BankName is null && request.BankCode is null && request.BankAccountType is null
+                    && request.BankAccountNumber is null)
                 .WithMessage("Elige el método de pago.");
         });
 
         When(request => request.PaymentMethod == nameof(PaymentMethod.BankTransfer), () =>
         {
-            RuleFor(request => request.BankName)
-                .Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("Escribe el banco.")
-                .Must(name => name is null || name.Trim().Length <= 80).WithMessage("El banco no puede pasar de 80 caracteres.");
+            RuleFor(request => request.BankCode)
+                .Must(code => HrText.Clean(code) is null || BankCatalog.IsKnown(code))
+                .WithMessage("Elige un banco de la lista.");
+            // Con código, el nombre lo pone el catálogo: no se exige ni se mide lo que llegue.
+            When(request => HrText.Clean(request.BankCode) is null, () =>
+            {
+                RuleFor(request => request.BankName)
+                    .Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("Escribe el banco.")
+                    .Must(name => name is null || name.Trim().Length <= 80).WithMessage("El banco no puede pasar de 80 caracteres.");
+            });
             RuleFor(request => request.BankAccountType)
                 .Must(type => HrEnums.TryParse<BankAccountType>(type, out _)).WithMessage("Elige el tipo de cuenta.");
             RuleFor(request => request.BankAccountNumber)
@@ -125,6 +133,7 @@ public sealed partial class PaymentRequestValidator : AbstractValidator<PaymentR
         When(request => request.PaymentMethod == nameof(PaymentMethod.Other), () =>
         {
             RuleFor(request => request.BankName).Null().WithMessage("Con «Otro» no se escribe banco.");
+            RuleFor(request => request.BankCode).Null().WithMessage("Con «Otro» no se elige banco.");
             RuleFor(request => request.BankAccountType).Null().WithMessage("Con «Otro» no se elige tipo de cuenta.");
             RuleFor(request => request.BankAccountNumber).Null().WithMessage("Con «Otro» no se escribe número de cuenta.");
         });

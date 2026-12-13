@@ -153,6 +153,7 @@ public static class HrErrorCodes
         public const string PaymentMethodInvalid = "hr.import.row.payment_method_invalid";
         public const string BankIncomplete = "hr.import.row.bank_incomplete";
         public const string BankNotAllowed = "hr.import.row.bank_not_allowed";
+        public const string BankUnknown = "hr.import.row.bank_unknown";
         public const string BankAccountTypeInvalid = "hr.import.row.bank_account_type_invalid";
         public const string BankAccountNumberInvalid = "hr.import.row.bank_account_number_invalid";
         public const string CompanyRequired = "hr.import.row.company_required";
