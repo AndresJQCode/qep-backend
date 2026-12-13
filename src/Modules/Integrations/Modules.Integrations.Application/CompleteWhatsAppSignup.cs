@@ -36,8 +36,8 @@ public sealed record CompleteWhatsAppSignupCommand(
 }
 
 /// <summary>Spec §8.1, paso 2. Los dígitos se exigen con regex, nunca con el patrón del catálogo: el
-/// código de error viaja por campo. Cada regla nombra su clave en camelCase, que es la que lee el
-/// formulario en <c>errors</c>.</summary>
+/// código de error viaja por campo. Las claves del mapa <c>errors</c> las normaliza
+/// <c>ApiExceptionHandler</c> a camelCase, que es lo que lee el formulario.</summary>
 public sealed partial class CompleteWhatsAppSignupValidator : AbstractValidator<CompleteWhatsAppSignupCommand>
 {
     public const string DigitsMessage = "Meta devolvió un identificador que no es numérico; vuelve a abrir el flujo.";

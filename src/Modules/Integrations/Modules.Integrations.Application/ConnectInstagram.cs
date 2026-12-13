@@ -16,7 +16,7 @@ public sealed record ConnectInstagramCommand(Guid TenantId, string? Name, string
         $"ConnectInstagramCommand {{ TenantId = {TenantId}, Name = {Name}, RedirectUri = {RedirectUri} }}";
 }
 
-/// <summary>Cada regla nombra su clave en camelCase, que es la que lee el formulario en <c>errors</c>. El
+/// <summary>Las claves del mapa <c>errors</c> las normaliza <c>ApiExceptionHandler</c> a camelCase, que es lo que lee el formulario. El
 /// <c>redirect_uri</c> tiene que ser el mismo con el que se pidió la autorización: Meta rechaza el canje si no
 /// coincide, así que se exige absoluto, http(s) y sin fragmento.</summary>
 public sealed class ConnectInstagramValidator : AbstractValidator<ConnectInstagramCommand>
