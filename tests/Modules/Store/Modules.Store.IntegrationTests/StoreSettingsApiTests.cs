@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
 using Modules.Storage.Domain;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
 namespace Modules.Store.IntegrationTests;
@@ -68,6 +70,84 @@ public sealed class StoreSettingsApiTests
             await fixture.PutAsync(fixture.Body(b => b["showPrices"] = true), ifMatch: "1"));
         Assert.Equal(true, (bool?)on["showPrices"]);
         Assert.Equal(2, (int)on["version"]!);
+    }
+
+    [Fact]
+    public async Task PaymentMethodsRoundTripAndAnAbsentValueKeepsThem()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertPaymentMethods(never, cashOnDelivery: true, transfer: false);
+
+        var saved = await fixture.SaveAsync(
+            fixture.Body(b => b["paymentMethods"] = new { cashOnDelivery = true, transfer = true }));
+        AssertPaymentMethods(saved, cashOnDelivery: true, transfer: true);
+
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        AssertPaymentMethods(await StoreSettingsFixture.JsonAsync(absent), cashOnDelivery: true, transfer: true);
+        AssertPaymentMethods(
+            await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), cashOnDelivery: true, transfer: true);
+    }
+
+    // CA-1.
+    [Fact]
+    public async Task TransferWithACurrencyWithoutAccountIs422WithThatCurrencyKey()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await fixture.SaveAsync(fixture.Body());
+        var body = fixture.Body(b =>
+        {
+            b["currencies"] = new[] { fixture.CurrencyEntry("COP", "Bancolombia", "A-COP-1"), fixture.CurrencyEntry("EUR", null, null) };
+            b["paymentMethods"] = new { cashOnDelivery = true, transfer = true };
+        });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "1", "store_settings_transfer_account_missing.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.transfer_account_missing", (string)problem["code"]!);
+        Assert.Equal(["currencies[1].billingAccount"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertPaymentMethods(read, cashOnDelivery: true, transfer: false);
+        Assert.Equal(1, (int)read["version"]!);
+        Assert.Single(read["currencies"]!.AsArray());
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task BothPaymentMethodsOffIs422PaymentMethodRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var body = fixture.Body(b => b["paymentMethods"] = new { cashOnDelivery = false, transfer = false });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_payment_method_required.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.payment_method_required", (string)problem["code"]!);
+        Assert.Equal(["paymentMethods"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    private static void AssertPaymentMethods(JsonNode settings, bool cashOnDelivery, bool transfer)
+    {
+        Assert.Equal(cashOnDelivery, (bool)settings["paymentMethods"]!["cashOnDelivery"]!);
+        Assert.Equal(transfer, (bool)settings["paymentMethods"]!["transfer"]!);
+    }
+
+    private static async Task<HttpResponseMessage> PutWithEvidenceAsync(
+        StoreSettingsFixture fixture, object body, string ifMatch, string evidence)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{StoreUrl()}/settings")
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{ifMatch}\"");
+        request.Headers.Add("X-Qep-Client", "web");
+        var response = await fixture.Admin.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync(evidence, request, body, response);
+        return response;
     }
 
     [Fact]

@@ -107,6 +107,22 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         });
         store.Navigation(value => value.Contact).IsRequired();
 
+        // Los dos default son el valor inicial del contrato (las tiendas existentes quedan con contra entrega y sin transferencia).
+        // ValueGeneratedNever: Configure reemplaza la instancia owned, y con el valor generado por la base EF omite la columna cuyo valor
+        // nuevo es el centinela, así que el cambio no se guardaría. El DEFAULT queda en la base para las filas que no lo escriben.
+        store.OwnsOne(value => value.PaymentMethods, methods =>
+        {
+            methods.Property(value => value.CashOnDelivery)
+                .HasColumnName("payment_cash_on_delivery")
+                .HasDefaultValue(true)
+                .ValueGeneratedNever();
+            methods.Property(value => value.Transfer)
+                .HasColumnName("payment_transfer")
+                .HasDefaultValue(false)
+                .ValueGeneratedNever();
+        });
+        store.Navigation(value => value.PaymentMethods).IsRequired();
+
         store.Property(value => value.DataPolicyUrl).HasColumnName("data_policy_url").HasMaxLength(500);
         store.Property(value => value.DataPolicySetAt).HasColumnName("data_policy_set_at");
         store.Property(value => value.PricingMode)

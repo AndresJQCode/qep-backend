@@ -17,6 +17,7 @@ public sealed class OnlineStore
     private OnlineStore()
     {
         Contact = new StoreContact(null, null, null, null, null, null);
+        PaymentMethods = StorePaymentMethods.Default;
     }
 
     public Guid TenantId { get; private set; }
@@ -59,6 +60,9 @@ public sealed class OnlineStore
 
     /// <summary>Sólo visual: el pedido se sigue preciando con <see cref="PricingMode"/> (spec 2026-11-10, O4/O5).</summary>
     public bool ShowPrices { get; private set; }
+
+    /// <summary>Los métodos de pago prendidos (contra entrega prendida y transferencia apagada al nacer).</summary>
+    public StorePaymentMethods PaymentMethods { get; private set; }
 
     /// <summary>Asesor de los pedidos de la tienda (spec 2026-11-09, D2); null = el owner del tenant, resuelto al crear el pedido.</summary>
     public Guid? AdvisorMembershipId { get; private set; }
@@ -122,6 +126,8 @@ public sealed class OnlineStore
         var policyUrl = StoreText.Clean(input.DataPolicyUrl);
         var currencies = input.Currencies.Select(NormalizeCurrency).ToList();
         var countries = input.SalesCountries.Select(StoreCountry.Normalize).ToList();
+        var paymentMethods = input.PaymentMethods ?? PaymentMethods;
+        ValidatePaymentMethods(paymentMethods, currencies);
 
         if (IsPublished)
         {
@@ -158,6 +164,7 @@ public sealed class OnlineStore
         DataPolicyUrl = policyUrl;
         PricingMode = input.PricingMode;
         ShowPrices = input.ShowPrices;
+        PaymentMethods = paymentMethods;
         AdvisorMembershipId = input.AdvisorMembershipId;
         PrimaryCurrency = currencies.Count == 0 ? null : input.PrimaryCurrency!.Trim().ToUpperInvariant();
 
@@ -180,7 +187,7 @@ public sealed class OnlineStore
     // Los records componen su ToString con todos sus campos, así que la clave cambia si cambia cualquiera.
     private string StateKey() => string.Join(
         '',
-        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices,
+        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices, PaymentMethods,
         PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
 
     /// <summary>Lo que falta para publicar, en el orden del contrato; vacío = publicable.</summary>
@@ -294,6 +301,44 @@ public sealed class OnlineStore
             throw new StoreDomainException(
                 StoreErrorCodes.PrimaryCurrencyInvalid,
                 "La moneda principal debe ser una de las monedas de la tienda.");
+        }
+    }
+
+    /// <summary>
+    /// Puro, como <see cref="ValidateCurrencies"/>: al menos un método prendido y, con transferencia, banco y número en la cuenta
+    /// de cada moneda. Marca el campo de cada moneda que falta, por su posición en la lista.
+    /// </summary>
+    public static void ValidatePaymentMethods(StorePaymentMethods methods, IReadOnlyList<StoreCurrency> currencies)
+    {
+        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(currencies);
+
+        if (methods.Enabled().Count == 0)
+        {
+            const string message = "Prende al menos un método de pago.";
+            throw new StoreDomainException(
+                StoreErrorCodes.PaymentMethodRequired,
+                message,
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["paymentMethods"] = [message] });
+        }
+
+        if (!methods.Transfer)
+        {
+            return;
+        }
+
+        const string accountMessage = "Para recibir transferencias, la cuenta de esta moneda necesita banco y número.";
+        var missing = currencies
+            .Select((entry, index) => (entry.BillingAccount, index))
+            .Where(item => string.IsNullOrWhiteSpace(item.BillingAccount.BankName)
+                || string.IsNullOrWhiteSpace(item.BillingAccount.AccountNumber))
+            .ToDictionary(
+                item => $"currencies[{item.index}].billingAccount",
+                _ => new[] { accountMessage },
+                StringComparer.Ordinal);
+        if (missing.Count > 0)
+        {
+            throw new StoreDomainException(StoreErrorCodes.TransferAccountMissing, accountMessage, missing);
         }
     }
 

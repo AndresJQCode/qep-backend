@@ -31,12 +31,15 @@ public sealed class SubmitOrderRequestHandlerTests
     {
         var rig = new CheckoutRig();
         var existingId = Guid.Parse("88888888-8888-8888-8888-888888888888");
-        rig.Orders.Existing = new StoreOrderCreated(existingId, "PED-0042", 15_000m, "EUR", ExistingCustomerId, Member, true);
+        rig.Orders.Existing = new StoreOrderCreated(
+            existingId, "PED-0042", 15_000m, "EUR", ExistingCustomerId, Member, true,
+            new StoreOrderPayment(false, null, null, null, null));
 
         var (receipt, created) = await rig.SubmitAsync(
             CheckoutRig.Body(createAccount: new PublicBuyerSignupInput("una-clave-segura", true)));
 
-        Assert.Equal(new PublicOrderRequestReceiptDto(existingId, "PED-0042", 15_000m, "EUR"), receipt);
+        Assert.Equal(
+            new PublicOrderRequestReceiptDto(existingId, "PED-0042", 15_000m, "EUR", "CashOnDelivery", null), receipt);
         Assert.False(created);
         Assert.Equal(0, rig.Captcha.Calls);
         Assert.Empty(rig.Customers.CreateCalls);
@@ -304,7 +307,7 @@ public sealed class SubmitOrderRequestHandlerTests
         var (receipt, created) = await rig.SubmitAsync(
             CheckoutRig.Body(createAccount: new PublicBuyerSignupInput("una-clave-segura", true)));
 
-        Assert.Equal(new PublicOrderRequestReceiptDto(FakeOrders.OrderId, "PED-0001", 21_000m, "COP"), receipt);
+        Assert.Equal(new PublicOrderRequestReceiptDto(FakeOrders.OrderId, "PED-0001", 21_000m, "COP", "CashOnDelivery", null), receipt);
         Assert.False(created);
         Assert.Empty(rig.Consents.Added);
         Assert.Empty(rig.Audit.Anonymous);
@@ -319,7 +322,7 @@ public sealed class SubmitOrderRequestHandlerTests
 
         var (receipt, created) = await rig.SubmitAsync(CheckoutRig.Body());
 
-        Assert.Equal(new PublicOrderRequestReceiptDto(FakeOrders.OrderId, "PED-0001", 21_000m, "COP"), receipt);
+        Assert.Equal(new PublicOrderRequestReceiptDto(FakeOrders.OrderId, "PED-0001", 21_000m, "COP", "CashOnDelivery", null), receipt);
         Assert.True(created);
     }
 
@@ -439,5 +442,97 @@ public sealed class SubmitOrderRequestHandlerTests
         var warning = Assert.Single(rig.Logger.At(LogLevel.Warning));
         Assert.Contains(nameof(InvalidOperationException), warning, StringComparison.Ordinal);
         Assert.DoesNotContain("ana@test.co", warning, StringComparison.Ordinal);
+    }
+
+    private static CheckoutRig StoreWithBothPaymentMethods() =>
+        new(ConfiguredStore(Input() with { PaymentMethods = new StorePaymentMethods(true, true) }));
+
+    // La tienda por omisión sólo prende la contra entrega; "0" y "1" son los valores numéricos del enum, que no son nombres.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Cash")]
+    [InlineData("0")]
+    [InlineData("1")]
+    [InlineData("Transfer")]
+    public async Task AnAbsentOrUnknownOrDisabledPaymentMethodIs422AndWritesNothing(string? paymentMethod)
+    {
+        var rig = new CheckoutRig();
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(
+            () => rig.SubmitAsync(CheckoutRig.Body(paymentMethod: paymentMethod)));
+
+        Assert.Equal(StoreErrorCodes.PaymentMethodUnavailable, error.Code);
+        Assert.Equal(["paymentMethod"], error.FieldErrors.Keys);
+        Assert.Empty(rig.Orders.Drafts);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    // Con los dos prendidos: Enum.TryParse leería estos valores como Transfer, y ninguno es un nombre de método.
+    [Theory]
+    [InlineData("+1")]
+    [InlineData("CashOnDelivery,Transfer")]
+    public async Task AValueThatIsNotAMethodNameIs422EvenWithBothMethodsOn(string paymentMethod)
+    {
+        var rig = StoreWithBothPaymentMethods();
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(
+            () => rig.SubmitAsync(CheckoutRig.Body(paymentMethod: paymentMethod)));
+
+        Assert.Equal(StoreErrorCodes.PaymentMethodUnavailable, error.Code);
+        Assert.Empty(rig.Orders.Drafts);
+    }
+
+    [Fact]
+    public async Task TransferGoesToTheOrderAsPrepaidTransferencia()
+    {
+        var rig = StoreWithBothPaymentMethods();
+
+        await rig.SubmitAsync(CheckoutRig.Body(paymentMethod: "Transfer"));
+        await rig.SubmitAsync(CheckoutRig.Body(paymentMethod: "CashOnDelivery"));
+
+        Assert.Equal(
+            [(false, "Transferencia"), (true, null)],
+            rig.Orders.Drafts.Select(draft => (draft.CashOnDelivery, draft.PaymentMethod)));
+    }
+
+    [Fact]
+    public async Task ATransferReceiptCarriesTheOrderAccountHolderAndTotal()
+    {
+        var rig = StoreWithBothPaymentMethods();
+
+        var (receipt, _) = await rig.SubmitAsync(CheckoutRig.Body(paymentMethod: "Transfer"));
+
+        Assert.Equal("Transfer", receipt.PaymentMethod);
+        Assert.Equal(
+            new PublicTransferDto("Bancolombia", "123-456", "Origen Botánico SAS", 21_000m, "COP"), receipt.Transfer);
+    }
+
+    [Fact]
+    public async Task ACashOnDeliveryReceiptHasNoTransfer()
+    {
+        var rig = StoreWithBothPaymentMethods();
+
+        var (receipt, _) = await rig.SubmitAsync(CheckoutRig.Body(paymentMethod: "CashOnDelivery"));
+
+        Assert.Equal("CashOnDelivery", receipt.PaymentMethod);
+        Assert.Null(receipt.Transfer);
+    }
+
+    // La tienda ya cobra en otra cuenta (la de ConfiguredStore): el reenvío responde con la del pedido, y con su método aunque el
+    // cuerpo repetido nombre otro.
+    [Fact]
+    public async Task ARetryReturnsTheSameReceiptFromTheOrderEvenIfTheStoreAccountChanged()
+    {
+        var rig = StoreWithBothPaymentMethods();
+        var existingId = Guid.Parse("88888888-8888-8888-8888-888888888888");
+        rig.Orders.Existing = new StoreOrderCreated(
+            existingId, "PED-0042", 15_000m, "COP", ExistingCustomerId, Member, true,
+            new StoreOrderPayment(false, "Transferencia", Guid.CreateVersion7(), "Banco de Bogotá", "999-000"));
+
+        var (receipt, _) = await rig.SubmitAsync(CheckoutRig.Body(paymentMethod: "CashOnDelivery"));
+
+        Assert.Equal("Transfer", receipt.PaymentMethod);
+        Assert.Equal(
+            new PublicTransferDto("Banco de Bogotá", "999-000", "Origen Botánico SAS", 15_000m, "COP"), receipt.Transfer);
     }
 }
