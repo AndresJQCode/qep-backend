@@ -78,6 +78,29 @@ public sealed class ShopifyTenantDataPurgerTests
         Assert.Equal(witnessDeliveries, await DeliveriesOfAsync(connectionString, WitnessShop));
     }
 
+    // Tarjeta gXTzsqKn, caso 4: el contador de pedidos que siguen fallando en la conciliación tiene tenant_id y se purga con la empresa.
+    [Fact]
+    public async Task ThePurgeRemovesReconcileOrderFailures()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = Factory(connectionString);
+        var tenantId = Guid.CreateVersion7();
+        var witnessId = Guid.CreateVersion7();
+        var updatedAt = new DateTimeOffset(2026, 12, 1, 15, 0, 0, TimeSpan.Zero);
+        using var scope = factory.Services.CreateScope();
+        var failures = scope.ServiceProvider.GetRequiredService<IShopifyReconcileFailures>();
+        await failures.RecordAsync(tenantId, Guid.CreateVersion7(), 1, updatedAt, "InvalidOperationException", Ct);
+        await failures.RecordAsync(witnessId, Guid.CreateVersion7(), 1, updatedAt, "InvalidOperationException", Ct);
+
+        await PurgerOf(scope).PurgeAsync(tenantId, Ct);
+
+        Assert.Equal(0L, await ScalarAsync<long>(
+            connectionString, "SELECT count(*) FROM shopify.reconcile_order_failures WHERE tenant_id = @t", ("t", tenantId)));
+        Assert.Equal(1L, await ScalarAsync<long>(
+            connectionString, "SELECT count(*) FROM shopify.reconcile_order_failures WHERE tenant_id = @t", ("t", witnessId)));
+    }
+
     private static ITenantDataPurger PurgerOf(IServiceScope scope) =>
         scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "shopify");
 
@@ -173,6 +196,13 @@ public sealed class ShopifyTenantDataPurgerTests
             scope.ServiceProvider.GetRequiredService<IShopifyCityCorrectionJobRepository>().Add(ShopifyCityCorrectionJob.Resolve(
                 tenantId, synonymId, ShopifyCityCorrectionTarget.Customer, customerId, mirrorId, Guid.CreateVersion7(), Guid.CreateVersion7(), now));
             await scope.ServiceProvider.GetRequiredService<IShopifyUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        // Un pedido que la conciliación vio fallar (tarjeta gXTzsqKn): el contador por pedido, que también lleva tenant_id.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            await scope.ServiceProvider.GetRequiredService<IShopifyReconcileFailures>().RecordAsync(
+                tenantId, world.ConnectionId, 1, DateTimeOffset.UtcNow, "InvalidOperationException", Ct);
         }
 
         world.Tenant.Seeder.Dispose();

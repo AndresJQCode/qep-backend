@@ -64,9 +64,7 @@ public sealed class CompaniesTenantDataPurgerTests
         Assert.Equal(HttpStatusCode.Created, rate.StatusCode);
         var rateId = (await rate.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("id").GetGuid();
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CompaniesUrl(tenantId)}/{company.Id}",
-            new
+        var updated = await PutCompanyAsync(client, company.Id, new
             {
                 name = "Andes",
                 bankAccounts = new[] { BankAccount("CTA-1") },
@@ -75,8 +73,7 @@ public sealed class CompaniesTenantDataPurgerTests
                 documentType = "NIT",
                 cityId,
                 withholdingTaxRateIds = new[] { rateId },
-            },
-            Ct);
+            }, tenantId: tenantId);
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
     }
 

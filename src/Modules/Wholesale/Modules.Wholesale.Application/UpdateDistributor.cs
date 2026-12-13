@@ -108,6 +108,12 @@ public sealed class UpdateDistributorHandler(
         var (phone, connectionId) = invited ? await NoticeTargetAsync(distributor, command, cancellationToken) : (null, null);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        // Con otra compañía: el candado compartido antes de escribir su correo, o el borrado y esta edición se esperan en cruz.
+        if (command.BillingCompanyId != distributor.BillingCompanyId)
+        {
+            await unitOfWork.HoldCompanyReferenceAsync(command.TenantId, command.BillingCompanyId, cancellationToken);
+        }
+
         if (emailToFill is not null)
         {
             await billingCompanyEmail.FillMissingAsync(

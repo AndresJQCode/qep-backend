@@ -14,7 +14,7 @@ public sealed record ChangeContractTypeCommand(Guid TenantId, Guid EmployeeId, G
 public sealed class ChangeContractTypeHandler(
     ContractWrites writes,
     NewContractFactory contractFactory,
-    IFrozenPayrollPeriods frozenPayroll,
+    ContractPayrollGuard payrollGuard,
     IValidator<NewContractRequest> validator)
     : ICommandHandler<ChangeContractTypeCommand, EmployeeDetailDto>
 {
@@ -42,8 +42,8 @@ public sealed class ChangeContractTypeHandler(
 
         // The old contract closes the day before the new one starts: if a frozen payroll already paid days from that start on, the
         // conversion is rejected before the aggregate changes (spec 2026-12-11).
-        var frozen = await frozenPayroll.ListForEmployeeAsync(command.TenantId, employee.Id.Value, cancellationToken);
-        AssignmentPayrollGuard.EnsureClosingFree(frozen, current.CompanyId, next.Terms.StartDate);
+        await payrollGuard.EnsureClosingFreeAsync(
+            command.TenantId, employee.Id.Value, current.CompanyId, next.Terms.StartDate, cancellationToken);
 
         var names = await writes.NamesAsync(command.TenantId, [current.CompanyId], cancellationToken);
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);

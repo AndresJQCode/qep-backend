@@ -149,7 +149,8 @@ public sealed class CompanyWriteRulesTests
             null,
             null,
             null,
-            null);
+            null,
+            1);
 
         var result = new UpdateCompanyValidator().Validate(command);
 

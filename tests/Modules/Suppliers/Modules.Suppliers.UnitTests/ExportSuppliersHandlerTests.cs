@@ -175,10 +175,10 @@ public sealed class ExportSuppliersHandlerTests
         public int Calls { get; private set; }
 
         public Task<SupplierExportUpload> UploadAsync(
-            Guid tenantId, string fileName, byte[] content, CancellationToken cancellationToken)
+            Guid tenantId, Guid fileId, string fileName, byte[] content, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult(new SupplierExportUpload("https://r2.invalid/x", Now));
+            return Task.FromResult(new SupplierExportUpload(Now));
         }
     }
 
@@ -189,7 +189,7 @@ public sealed class ExportSuppliersHandlerTests
         public void Publish(
             Guid tenantId,
             Guid subjectId,
-            string downloadUrl,
+            Guid fileId,
             string fileName,
             int supplierCount,
             DateTimeOffset expiresAt,

@@ -35,10 +35,12 @@ internal sealed class PosProductLookup(
             categoryIds = expanded.Select(category => category.Value).ToArray();
         }
 
-        var (items, total) = await products.SearchAsync(
-            tenantId, string.IsNullOrWhiteSpace(search) ? null : search, null, null, true, categoryIds: categoryIds, page, pageSize, cancellationToken);
+        // Tarjeta gXTzsqKn, caso 5: la lectura propia de la cuadrícula, sin las escalas de precio ni las variantes apagadas.
+        var (items, total) = await products.SearchForSaleAsync(
+            tenantId, string.IsNullOrWhiteSpace(search) ? null : search, categoryIds, page, pageSize, cancellationToken);
 
-        // Sólo las variantes que se venden. El producto ya viene activo por el filtro de la consulta.
+        // Sólo las variantes que se venden (aquí llegan las activas; IsSellable sigue mirando el resto). El producto ya viene activo por
+        // el filtro de la consulta.
         var selected = items
             .SelectMany(product => product.Variants
                 .Where(variant => CatalogVariantReads.IsSellable(product, variant))

@@ -3,12 +3,110 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Companies.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Companies.IntegrationTests.CompaniesApiHarness;
 
 namespace Modules.Companies.IntegrationTests;
 
 public sealed class CompanyWriteApiTests
 {
+    private static object CompanyBody(Guid cityId, string name) => new
+    {
+        name,
+        bankAccounts = new[] { BankAccount("CTA-1") },
+        taxId = "900.111.222-3",
+        country = "CO",
+        documentType = "NIT",
+        cityId,
+    };
+
+    private static HttpRequestMessage PutRequest(Guid companyId, object body, string? ifMatch)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"{CompaniesUrl()}/{companyId}") { Content = JsonContent.Create(body) };
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        return request;
+    }
+
+    // Tarjeta gXTzsqKn, caso 3: el PUT de una empresa lleva la versión que la pantalla cargó; sin ella gana la última escritura.
+    [Fact]
+    public async Task PutWithoutIfMatchReturns428()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var company = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        var body = CompanyBody(await EnsureCityIdAsync(client), "Sin versión");
+        using var request = PutRequest(company.Id, body, ifMatch: null);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Companies_put_sin_if_match_devuelve_428.json", request, body, response);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, response.StatusCode);
+        Assert.Contains("precondition.if_match_required", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task PutWithAStaleVersionReturns412AndChangesNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var company = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        var cityId = await EnsureCityIdAsync(client);
+        // Otra persona guarda primero: la versión que esta pantalla cargó ya es vieja.
+        Assert.Equal(HttpStatusCode.OK, (await PutCompanyAsync(client, company.Id, CompanyBody(cityId, "Guardada por otra persona"))).StatusCode);
+        var body = CompanyBody(cityId, "Con la versión vieja");
+        using var request = PutRequest(company.Id, body, $"\"{company.Version}\"");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Companies_put_version_vieja_devuelve_412.json", request, body, response);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Contains("concurrency.conflict", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        var reread = await client.GetFromJsonAsync<CompanyResponse>($"{CompaniesUrl()}/{company.Id}", TestContext.Current.CancellationToken);
+        Assert.Equal("Guardada por otra persona", reread!.Name);
+    }
+
+    [Fact]
+    public async Task PutWithTheCurrentVersionReturns200WithTheNewVersionAndETag()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var company = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+        var body = CompanyBody(await EnsureCityIdAsync(client), "Con la versión vigente");
+        using var request = PutRequest(company.Id, body, $"\"{company.Version}\"");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Companies_put_con_if_match_devuelve_200.json", request, body, response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<CompanyResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(updated);
+        Assert.Equal("Con la versión vigente", updated.Name);
+        Assert.True(updated.Version > company.Version);
+        Assert.Equal($"\"{updated.Version}\"", response.Headers.ETag?.Tag);
+    }
+
+    [Fact]
+    public async Task GetCompanyReturnsItsVersion()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = CreateManager(factory);
+        var company = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
+
+        var detail = await client.GetFromJsonAsync<CompanyResponse>($"{CompaniesUrl()}/{company.Id}", TestContext.Current.CancellationToken);
+
+        Assert.NotNull(detail);
+        Assert.True(company.Version > 0);
+        Assert.Equal(company.Version, detail.Version);
+    }
+
     [Fact]
     public async Task CreateReturnsCreatedWithTheLocationOfTheNewCompany()
     {
@@ -253,9 +351,7 @@ public sealed class CompanyWriteApiTests
         Assert.NotNull(company);
         Assert.False(company.ChargesVat);
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{company.Id}",
-            new
+        var updated = await PutCompanyAsync(client, company.Id, new
             {
                 name = "Andes Logistica S.A.S.",
                 bankAccounts = Array.Empty<object>(),
@@ -263,8 +359,7 @@ public sealed class CompanyWriteApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
 
         var reread = await client.GetFromJsonAsync<CompanyResponse>(
@@ -531,9 +626,7 @@ public sealed class CompanyWriteApiTests
             email: "contacto@andes.co",
             address: "Calle 80 # 45-12");
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created.Id}",
-            new
+        var response = await PutCompanyAsync(client, created.Id, new
             {
                 name = "Andes Logistica S.A.S.",
                 bankAccounts = new[] { BankAccount("CTA-000123") },
@@ -541,8 +634,7 @@ public sealed class CompanyWriteApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var company = await response.Content.ReadFromJsonAsync<CompanyResponse>(
@@ -588,9 +680,7 @@ public sealed class CompanyWriteApiTests
             TestContext.Current.CancellationToken);
         Assert.NotNull(company);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{company.Id}",
-            new
+        var response = await PutCompanyAsync(client, company.Id, new
             {
                 name = "Andes Logistica S.A.S.",
                 bankAccounts = new[] { BankAccount("CTA-000456", bankName: "Davivienda") },
@@ -598,8 +688,7 @@ public sealed class CompanyWriteApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.Content.ReadFromJsonAsync<CompanyResponse>(
@@ -626,9 +715,7 @@ public sealed class CompanyWriteApiTests
         var cityId = await EnsureCityIdAsync(client);
         var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123", cityId: cityId);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created.Id}",
-            new
+        var response = await PutCompanyAsync(client, created.Id, new
             {
                 name = "Andes Logistica S.A.S.",
                 bankAccounts = Array.Empty<object>(),
@@ -636,8 +723,7 @@ public sealed class CompanyWriteApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var reread = await client.GetFromJsonAsync<CompanyResponse>(
@@ -655,8 +741,9 @@ public sealed class CompanyWriteApiTests
         using var client = CreateManager(factory);
         var cityId = await EnsureCityIdAsync(client);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{Guid.CreateVersion7()}",
+        var response = await PutCompanyAsync(
+            client,
+            Guid.CreateVersion7(),
             new
             {
                 name = "Andes",
@@ -665,8 +752,7 @@ public sealed class CompanyWriteApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -682,9 +768,7 @@ public sealed class CompanyWriteApiTests
         var cityId = await EnsureCityIdAsync(client);
         var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created.Id}",
-            new
+        var response = await PutCompanyAsync(client, created.Id, new
             {
                 name = "Andes Logistica S.A.",
                 bankAccounts = new[] { BankAccount("CTA-000123") },
@@ -692,8 +776,7 @@ public sealed class CompanyWriteApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var company = await response.Content.ReadFromJsonAsync<CompanyResponse>(
@@ -714,17 +797,14 @@ public sealed class CompanyWriteApiTests
             factory, OtherSubjectId, OtherTenantId, CompaniesPermissions.CompanyManage);
         var created = await CreateCompanyAsync(mine, "Andes Logistica S.A.S.", "CTA-000123");
 
-        var response = await theirs.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created.Id}",
-            new
+        var response = await PutCompanyAsync(theirs, created.Id, new
             {
                 name = "Robada",
                 bankAccounts = new[] { BankAccount("CTA-000123") },
                 taxId = "900-1",
                 country = "CO",
                 documentType = "NIT",
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -891,16 +971,13 @@ public sealed class CompanyWriteApiTests
         using var client = CreateManager(factory);
         var created = await CreateSpanishAsync(client);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created}",
-            new
+        var response = await PutCompanyAsync(client, created, new
             {
                 name = "Iberia Renombrada S.L.",
                 bankAccounts = new[] { BankAccount("ES-000123") },
                 taxId = "B12345678",
                 cityName = "Madrid"
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
@@ -923,9 +1000,7 @@ public sealed class CompanyWriteApiTests
         using var client = CreateManager(factory);
         var created = await CreateCompanyAsync(client, "Andes S.A.S.", "CTA-000123");
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created.Id}",
-            new
+        var response = await PutCompanyAsync(client, created.Id, new
             {
                 name = "Andes Inc.",
                 bankAccounts = new[] { BankAccount("CTA-000123") },
@@ -933,8 +1008,7 @@ public sealed class CompanyWriteApiTests
                 country = "US",
                 documentType = "TAX_ID",
                 cityName = "Miami"
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
@@ -954,17 +1028,14 @@ public sealed class CompanyWriteApiTests
         using var client = CreateManager(factory);
         var created = await CreateUsAsync(client);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created}",
-            new
+        var response = await PutCompanyAsync(client, created, new
             {
                 name = "Acme Inc.",
                 bankAccounts = new[] { BankAccount("US-000123") },
                 taxId = "900.111.222-3",
                 country = "CO",
                 documentType = "NIT"
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains("CityId", await ValidationFieldsAsync(response));
@@ -1068,8 +1139,7 @@ public sealed class CompanyWriteApiTests
         using var createdJson = await ReadJsonAsync(created);
         var companyId = createdJson.RootElement.GetProperty("id").GetGuid();
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{companyId}", SpanishBodyWithRegion(regionId: null), TestContext.Current.CancellationToken);
+        var updated = await PutCompanyAsync(client, companyId, SpanishBodyWithRegion(regionId: null));
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var json = await client.GetFromJsonAsync<JsonElement>(

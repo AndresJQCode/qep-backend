@@ -335,6 +335,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`shopify`](.claude/rules/shopify.md) | Shopify e Integraciones: token y refresh, ingesta de pedidos, ediciones, envíos, sincronización de catálogo, asistente |
 | [`geografia-ciudades`](.claude/rules/geografia-ciudades.md) | Geografía y sinónimos de ciudades: sinónimos, trabajos de corrección, eventos de Geography |
 | [`quotations-pos-catalog`](.claude/rules/quotations-pos-catalog.md) | Cotizaciones, pedidos, POS y catálogo: pedidos propios, variantes, contratos con Pipeline, PDF de cotización, redondeo, formato regional |
+| [`companies`](.claude/rules/companies.md) | Compañías: borrar una compañía sin referencias colgando: candado exclusivo de `CompanyReferenceLock` y segunda consulta, escritores sin FK que toman el compartido, `Hold` temprano de Wholesale, por qué `ai` no lo toma |
 | [`customers`](.claude/rules/customers.md) | Clientes: incompletos, fusión, identificación, importación por Excel, candado de referencias |
 | [`pipeline`](.claude/rules/pipeline.md) | Pipeline (embudo de ventas): embudo, dueños de negocio, historial, triage |
 | [`soporte-tickets`](.claude/rules/soporte-tickets.md) | Soporte: tickets, respuestas, plazos y vínculos al hilo: política de lectura, estados, prórroga, PIN, retomado de respuestas, seguimiento del hilo |

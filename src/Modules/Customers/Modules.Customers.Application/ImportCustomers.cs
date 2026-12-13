@@ -225,7 +225,8 @@ public sealed class ImportCustomersHandler(
     IExecutionContext executionContext,
     IClock clock,
     ITenantDirectory tenantDirectory,
-    IPhoneNumberNormalizer phoneNormalizer)
+    IPhoneNumberNormalizer phoneNormalizer,
+    CustomerImportLimits limits)
     : ICommandHandler<ImportCustomersCommand, ImportCustomersResponse>
 {
     /// <summary>
@@ -254,12 +255,21 @@ public sealed class ImportCustomersHandler(
         // corrupto, protegido con contrasena, o que no es realmente un .xlsx tambien cae aca
         // (ClosedXmlCustomerImporter lo homogeneiza a "columnas no encontradas") — desde afuera es
         // indistinguible de una cabecera equivocada, y los dos son "el archivo no sirve".
-        var parsed = excelImporter.Parse(command.Content, cancellationToken);
+        var parsed = excelImporter.Parse(command.Content, limits.MaxRows, cancellationToken);
         if (!parsed.HasExpectedColumns)
         {
             throw new CustomersDomainException(
                 "customers.import.file_invalid",
                 "The file does not have the expected columns. Download the template and try again.");
+        }
+
+        // Tarjeta gXTzsqKn, caso 3: la importación entera vive en una unidad de trabajo, así que el tope de filas se cobra antes de
+        // validar nada (ni una sola consulta a la base). El tope viaja en el mensaje; el contrato es el código.
+        if (parsed.ExceedsRowLimit)
+        {
+            throw new CustomersDomainException(
+                "customers.import.too_many_rows",
+                $"The file has more than {limits.MaxRows} data rows. Split it into smaller files and try again.");
         }
 
         if (parsed.Rows.Count == 0)

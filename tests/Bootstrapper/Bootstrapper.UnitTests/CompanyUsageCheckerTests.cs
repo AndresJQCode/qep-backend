@@ -66,6 +66,7 @@ public sealed class CompanyUsageCheckerTests
         }
 
         await InsertAgentAsync(database, OtherTenantId, BillingConfig(company));
+        await InsertVersionAsync(database, OtherTenantId, BillingConfig(company));
 
         await using var context = CompaniesFor(database);
 
@@ -102,9 +103,7 @@ public sealed class CompanyUsageCheckerTests
         var inDraft = Guid.CreateVersion7();
         var inVersion = Guid.CreateVersion7();
         await InsertAgentAsync(database, TenantId, BillingConfig(inDraft));
-        await ExecuteAsync(
-            database,
-            $"INSERT INTO ai.agent_versions (tenant_id, config) VALUES ('{TenantId}', '{BillingConfig(inVersion)}'::jsonb);");
+        await InsertVersionAsync(database, TenantId, BillingConfig(inVersion));
 
         await using var context = CompaniesFor(database);
         var checker = new CompanyUsageChecker(context);
@@ -145,6 +144,9 @@ public sealed class CompanyUsageCheckerTests
 
     private static Task InsertAgentAsync(PostgreSqlContainer database, Guid tenantId, string config) =>
         ExecuteAsync(database, $"INSERT INTO ai.agents (tenant_id, draft_config) VALUES ('{tenantId}', '{config}'::jsonb);");
+
+    private static Task InsertVersionAsync(PostgreSqlContainer database, Guid tenantId, string config) =>
+        ExecuteAsync(database, $"INSERT INTO ai.agent_versions (tenant_id, config) VALUES ('{tenantId}', '{config}'::jsonb);");
 
     private static async Task ExecuteAsync(PostgreSqlContainer database, string sql)
     {

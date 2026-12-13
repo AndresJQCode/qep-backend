@@ -1,5 +1,5 @@
 using System.Globalization;
-using System.IO.Compression;
+using BuildingBlocks.Infrastructure.Excel;
 using ClosedXML.Excel;
 using Modules.Wms.Application;
 using Modules.Wms.Domain;
@@ -49,73 +49,25 @@ internal sealed class ClosedXmlInitialBalanceSheetReader : IInitialBalanceSheetR
 
     private static WmsDomainException InvalidFile(string reason) => new(WmsErrorCodes.ImportInvalidFile, reason);
 
-    // Se lee hasta el tope más un byte: el Length de la petición lo declara el cliente.
+    // La guardia es la compartida (tarjeta gXTzsqKn): acá sólo se traduce su veredicto al código y los textos de la carga inicial.
     private static MemoryStream BufferWithinLimit(Stream content, CancellationToken cancellationToken)
     {
-        var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        int read;
-        while ((read = content.Read(chunk, 0, chunk.Length)) > 0)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (buffer.Length + read > MaxCompressedBytes)
-            {
-                throw InvalidFile("El archivo pesa más de 5 MB.");
-            }
-
-            buffer.Write(chunk, 0, read);
-        }
-
-        buffer.Position = 0;
-        return buffer;
+        var buffered = SpreadsheetUploadGuard.Buffer(content, MaxCompressedBytes, cancellationToken);
+        return buffered.Verdict == SpreadsheetUploadVerdict.Ok
+            ? buffered.Content!
+            : throw InvalidFile("El archivo pesa más de 5 MB.");
     }
 
-    // Dos medidas: los tamaños que declara el directorio central (barato, rechaza lo evidente) y los bytes que de verdad salen al
-    // descomprimir cada parte (los declarados se pueden falsear, y es lo que ClosedXML va a tener que materializar).
     private static void EnsureWithinUncompressedLimit(MemoryStream file, CancellationToken cancellationToken)
     {
-        try
+        switch (SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(file, MaxUncompressedBytes, MaxEntries, cancellationToken))
         {
-            using var zip = new ZipArchive(file, ZipArchiveMode.Read, leaveOpen: true);
-            if (zip.Entries.Count > MaxEntries)
-            {
+            case SpreadsheetUploadVerdict.Ok:
+                return;
+            case SpreadsheetUploadVerdict.TooLargeUncompressed:
+                throw InvalidFile("El archivo descomprimido es demasiado grande para una carga inicial.");
+            default:
                 throw InvalidFile("El archivo no es una hoja de cálculo válida.");
-            }
-
-            long declared = 0;
-            foreach (var entry in zip.Entries)
-            {
-                declared += entry.Length;
-                if (declared > MaxUncompressedBytes)
-                {
-                    throw InvalidFile("El archivo descomprimido es demasiado grande para una carga inicial.");
-                }
-            }
-
-            long actual = 0;
-            var chunk = new byte[81920];
-            foreach (var entry in zip.Entries)
-            {
-                using var stream = entry.Open();
-                int read;
-                while ((read = stream.Read(chunk, 0, chunk.Length)) > 0)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    actual += read;
-                    if (actual > MaxUncompressedBytes)
-                    {
-                        throw InvalidFile("El archivo descomprimido es demasiado grande para una carga inicial.");
-                    }
-                }
-            }
-        }
-        catch (InvalidDataException)
-        {
-            throw InvalidFile("El archivo no es una hoja de cálculo válida.");
-        }
-        finally
-        {
-            file.Position = 0;
         }
     }
 

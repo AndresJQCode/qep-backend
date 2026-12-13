@@ -112,6 +112,34 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
         return (items, total);
     }
 
+    // Un grafo parcial de sólo lectura, como la consulta del Excel (ListForExportAsync: «el Excel no pinta la galería»): las variantes
+    // activas y la galería, sin las escalas ni las variantes apagadas que el POS descartaba en memoria. No se proyecta a un tipo de
+    // lectura nuevo: CatalogVariantReads (compartido con Quotations) trabaja sobre Product y ProductVariant, y reescribir el mapeo
+    // cambia más de lo que ahorra. El resultado no se guarda: sin seguimiento.
+    public async Task<(IReadOnlyList<Product> Items, int Total)> SearchForSaleAsync(
+        Guid tenantId,
+        string? search,
+        IReadOnlyCollection<Guid>? categoryIds,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var source = dbContext.Products
+            .Include(product => product.Variants.Where(variant => variant.IsActive))
+            .Include(product => product.Gallery)
+            .AsSplitQuery()
+            .AsNoTracking();
+        var (ordered, total) = await SearchQueryAsync(
+            source, tenantId, search, null, null, isActive: true, categoryIds, cancellationToken);
+
+        var items = await ordered
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, total);
+    }
+
     public async Task<(IReadOnlyList<Product> Items, int Total)> SearchActiveFilteredAsync(
         Guid tenantId,
         string? search,

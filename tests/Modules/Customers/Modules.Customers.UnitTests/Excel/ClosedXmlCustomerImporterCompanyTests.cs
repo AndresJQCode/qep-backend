@@ -36,7 +36,7 @@ public sealed class ClosedXmlCustomerImporterCompanyTests
     }
 
     private static ExcelCustomerImportFile Parse(Stream content) =>
-        new ClosedXmlCustomerImporter().Parse(content, CancellationToken.None);
+        new ClosedXmlCustomerImporter().Parse(content, maxRows: 10_000, CancellationToken.None);
 
     [Fact]
     public void AFileWithoutTheCompanyColumnIsStillValidAndReadsAsNoCompany()

@@ -328,11 +328,14 @@
 // lo que la ficha ya dice. Recoger en tienda sí la muestra aunque la facturación siga al cliente:
 // sin ella el documento callaría que no hay entrega, y callar se lee como "a la dirección del
 // cliente".
-// El NIT va en su renglón y con rótulo, no pegado al contacto. Lo trae la facturación: el fijo de
-// consumidor final, que no tiene contacto ni dirección —sin el NIT, "Consumidor final" a secas no
-// identifica la factura—, o el documento de una facturación a otra persona. La entrega no lo trae.
+// El NIT va en su renglón y con rótulo, no pegado al contacto. Lo trae la facturación: el del
+// consumidor final del país de la empresa, que no tiene contacto ni dirección —sin el NIT, "Consumidor final" a
+// secas no identifica la factura—, o el documento de una facturación a otra persona. La entrega no lo trae.
+// Sin documento (consumidor final de España) no hay renglón de NIT: el documento se rotula con `documentNote`
+// («Factura simplificada») bajo el nombre.
 #let parte(valor) = [
   #valor.name
+  #if valor.documentNote != "" [\ #valor.documentNote]
   #if valor.taxId != "" [\ NIT #valor.taxId]
   #if valor.contact != "" [\ #contacto(valor.contact)]
   #if valor.location != "" [\ #valor.location]

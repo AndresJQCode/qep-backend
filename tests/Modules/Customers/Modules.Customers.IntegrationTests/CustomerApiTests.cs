@@ -1,12 +1,103 @@
 using System.Net;
 using System.Net.Http.Json;
 using Modules.Customers.Application;
+using Qep.Testing;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
 namespace Modules.Customers.IntegrationTests;
 
 public sealed class CustomerApiTests(SharedCustomersHost sharedHost) : IClassFixture<SharedCustomersHost>
 {
+    private static HttpRequestMessage PutRequest(Guid customerId, object body, string? ifMatch)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"{CustomersUrl()}/{customerId}") { Content = JsonContent.Create(body) };
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        return request;
+    }
+
+    // Tarjeta gXTzsqKn, caso 3: el PUT de un cliente lleva la versión que la pantalla cargó; sin ella gana la última escritura.
+    [Fact]
+    public async Task PutWithoutIfMatchReturns428()
+    {
+        await using var lease = await RentAsync();
+        using var client = CreateManager(lease.Factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
+        var body = NewCustomerBody(city.CityId, classification.Id, name: "Sin versión");
+        using var request = PutRequest(created.Id, body, ifMatch: null);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Customers_put_sin_if_match_devuelve_428.json", request, body, response);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, response.StatusCode);
+        Assert.Contains("precondition.if_match_required", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal(created.Name, (await GetAsync(client, created.Id)).Name);
+    }
+
+    [Fact]
+    public async Task PutWithAStaleVersionReturns412AndChangesNothing()
+    {
+        await using var lease = await RentAsync();
+        using var client = CreateManager(lease.Factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
+        // Otra persona guarda primero: la versión que esta pantalla cargó ya es vieja.
+        var firstSave = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Guardado por otra persona"));
+        Assert.Equal(HttpStatusCode.OK, firstSave.StatusCode);
+        var body = NewCustomerBody(city.CityId, classification.Id, name: "Con la versión vieja");
+        using var request = PutRequest(created.Id, body, $"\"{created.Version}\"");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Customers_put_version_vieja_devuelve_412.json", request, body, response);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Contains("concurrency.conflict", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
+        Assert.Equal("Guardado por otra persona", (await GetAsync(client, created.Id)).Name);
+    }
+
+    [Fact]
+    public async Task PutWithTheCurrentVersionReturns200WithTheNewVersionAndETag()
+    {
+        await using var lease = await RentAsync();
+        using var client = CreateManager(lease.Factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
+        var body = NewCustomerBody(city.CityId, classification.Id, name: "Con la versión vigente");
+        using var request = PutRequest(created.Id, body, $"\"{created.Version}\"");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Customers_put_con_if_match_devuelve_200.json", request, body, response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await response.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(updated);
+        Assert.Equal("Con la versión vigente", updated.Name);
+        Assert.True(updated.Version > created.Version);
+        Assert.Equal($"\"{updated.Version}\"", response.Headers.ETag?.Tag);
+    }
+
+    [Fact]
+    public async Task GetCustomerReturnsItsVersion()
+    {
+        await using var lease = await RentAsync();
+        using var client = CreateManager(lease.Factory);
+        var city = await EnsureCityAsync(client);
+        var classification = await CreateClassificationAsync(client);
+        var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
+
+        var detail = await GetAsync(client, created.Id);
+
+        Assert.True(created.Version > 0);
+        Assert.Equal(created.Version, detail.Version);
+    }
+
     [Fact]
     public async Task ListReturnsTheEnvelopeWithItemsAndTotal()
     {

@@ -35,6 +35,15 @@ internal static class PlatformCoreRegistration
             ?? BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer.DefaultTimeout;
         services.AddSingleton<BuildingBlocks.Application.Imaging.IImageOptimizer>(
             _ => new BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer(imageOptimizationTimeout));
+        // Spec 2026-12-11: el único cliente de qcode-pdf (Cotizaciones, Soporte, Compras y Bodegas). Cliente nombrado por IHttpClientFactory,
+        // sin redirecciones (la clave viaja en X-Api-Key) y sin los loggers de HttpClient (escriben cabeceras); el tope de tiempo lo
+        // pone cada llamada, con el de cada módulo.
+        services.AddHttpClient(
+                BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.HttpClientName,
+                BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.ConfigureClient)
+            .ConfigurePrimaryHttpMessageHandler(() => BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.CreatePrimaryHandler())
+            .RemoveAllLoggers();
+        services.AddSingleton<BuildingBlocks.Application.Pdf.IQCodePdfClient, BuildingBlocks.Infrastructure.Pdf.QCodePdfClient>();
         // Plan fase 2, C2.4: el de los claims del request, salvo en un scope del ejecutor del copiloto, que trae el del miembro.
         services.AddQepExecutionContext();
         // API externa (spec 2026-10-30 §4.3): los handlers externos leen a quien llama de este puerto, no de IExecutionContext.

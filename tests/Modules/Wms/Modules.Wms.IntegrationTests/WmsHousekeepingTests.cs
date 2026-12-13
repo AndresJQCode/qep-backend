@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Modules.Wms.Application;
 using Modules.Wms.Domain.Inventory;
 using Modules.Wms.Infrastructure.Workers;
+using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
@@ -91,6 +92,77 @@ public sealed class WmsHousekeepingTests
             0L,
             await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances WHERE on_hand = 0 AND reserved = 0"));
         Assert.Equal(3m, await OnHandAsync(database, s.Receiving, s.VariantId, StockStatus.Available));
+    }
+
+    // Tarjeta gXTzsqKn, caso 2: la poda va por lotes (con lote de 2, cinco saldos en cero salen en tres sentencias) y cuenta todo lo borrado.
+    [Fact]
+    public async Task EmptyBalancesArePrunedInBatchesUntilNoneRemain()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await StockAsync(factory, s, s.Receiving, 3);
+        await SeedEmptyBalancesAsync(database, s);
+        using var worker = BatchWorkerOf(factory, batchSize: 2);
+
+        var result = await worker.RunOnceAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(5, result.Balances);
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances WHERE on_hand = 0 AND reserved = 0"));
+        Assert.Equal(3m, await OnHandAsync(database, s.Receiving, s.VariantId, StockStatus.Available));
+    }
+
+    // Tarjeta gXTzsqKn, caso 2: un saldo en cero que el ledger tiene bloqueado no se espera ni se borra en esa pasada (si lo esperara, la
+    // poda podría cerrar un ciclo con una transacción del ledger); queda para la siguiente.
+    [Fact]
+    public async Task AnEmptyBalanceLockedByAnotherTransactionIsSkippedNotAwaited()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        await SeedEmptyBalancesAsync(database, s);
+        using var worker = BatchWorkerOf(factory, batchSize: 2);
+        await using var holder = new NpgsqlConnection(database.GetConnectionString());
+        await holder.OpenAsync(TestContext.Current.CancellationToken);
+        await using var transaction = await holder.BeginTransactionAsync(TestContext.Current.CancellationToken);
+        await using (var lockRow = new NpgsqlCommand(
+            "SELECT id FROM wms.stock_balances WHERE on_hand = 0 AND reserved = 0 ORDER BY id LIMIT 1 FOR UPDATE", holder, transaction))
+        {
+            Assert.NotNull(await lockRow.ExecuteScalarAsync(TestContext.Current.CancellationToken));
+        }
+
+        try
+        {
+            var result = await worker.RunOnceAsync(TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            Assert.Equal(4, result.Balances);
+            Assert.Equal(1L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances WHERE on_hand = 0 AND reserved = 0"));
+        }
+        finally
+        {
+            await transaction.RollbackAsync(TestContext.Current.CancellationToken);
+        }
+
+        Assert.Equal(1, (await worker.RunOnceAsync(TestContext.Current.CancellationToken)).Balances);
+        Assert.Equal(0L, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.stock_balances WHERE on_hand = 0 AND reserved = 0"));
+    }
+
+    /// <summary>Un worker propio con el lote de poda que pide la prueba; el resto, los valores de siempre.</summary>
+    private static WmsHousekeepingWorker BatchWorkerOf(QepApiFactory factory, int batchSize) =>
+        new(
+            factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            Options.Create(new WmsWorkerOptions { HousekeepingBalanceBatchSize = batchSize }),
+            NullLogger<WmsHousekeepingWorker>.Instance);
+
+    /// <summary>Cinco saldos en cero del bin, uno por estado (la clave del saldo incluye el estado).</summary>
+    private static async Task SeedEmptyBalancesAsync(PostgreSqlContainer database, LedgerSetup s)
+    {
+        foreach (var status in new[] { StockStatus.Available, StockStatus.Received, StockStatus.Quarantine, StockStatus.Blocked, StockStatus.Damaged })
+        {
+            await SeedBalanceAsync(database, s, new StockKey(s.OwnerId, s.BinA, s.VariantId, null, status), 0m);
+        }
     }
 
     private static async Task<List<string>> ReadKeysAsync(PostgreSqlContainer database)

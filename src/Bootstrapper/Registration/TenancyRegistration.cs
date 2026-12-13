@@ -37,6 +37,9 @@ internal static class TenancyRegistration
             ICommandHandler<UpdateTenantCustomerRequirementsCommand, TenantSettingsDto>,
             UpdateTenantCustomerRequirementsHandler>();
         services.AddScoped<
+            ICommandHandler<UpdateTenantAppearanceCommand, TenantSettingsDto>,
+            UpdateTenantAppearanceHandler>();
+        services.AddScoped<
             IQueryHandler<GetPriceRoundingQuery, PriceRoundingSettingsDto>,
             GetPriceRoundingHandler>();
         services.AddScoped<

@@ -87,9 +87,7 @@ public sealed class CompanyActivationApiTests
         var created = await CreateCompanyAsync(client, "Andes Logistica S.A.S.", "CTA-000123");
         (await DeactivateAsync(client, created.Id)).EnsureSuccessStatusCode();
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{created.Id}",
-            new
+        var response = await PutCompanyAsync(client, created.Id, new
             {
                 name = "Andes Logistica S.A.",
                 bankAccounts = new[] { BankAccount("CTA-000123") },
@@ -97,8 +95,7 @@ public sealed class CompanyActivationApiTests
                 country = "CO",
                 documentType = "NIT",
                 cityId,
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(

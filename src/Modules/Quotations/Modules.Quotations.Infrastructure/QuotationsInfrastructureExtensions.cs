@@ -119,14 +119,12 @@ public static class QuotationsInfrastructureExtensions
     /// quiere. En producción `QuotationsOptionsValidator` ni siquiera deja arrancar.
     /// </summary>
     private static void AddPdfRenderer(IServiceCollection services) =>
+        // Sin estado: arma la petición y delega en IQCodePdfClient (BuildingBlocks), que trae el transporte, el tope de 30 s por
+        // llamada y la política de error.
         services.AddSingleton<IQuotationPdfRenderer>(sp =>
             new QCodePdfRenderer(
-                // Timeout propio: el default de HttpClient son 100 segundos, y `qcode-pdf`
-                // corta la compilación a los 15 (`COMPILE_TIMEOUT_MS`). Sin esto, un
-                // servicio caído deja colgado el request de la asesora un minuto y medio.
-                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
-                sp.GetRequiredService<IOptions<QuotationsOptions>>(),
-                sp.GetRequiredService<ILogger<QCodePdfRenderer>>()));
+                sp.GetRequiredService<BuildingBlocks.Application.Pdf.IQCodePdfClient>(),
+                sp.GetRequiredService<IOptions<QuotationsOptions>>()));
 
     /// <summary>
     /// Zenvia sin cuenta propia: el token, el número y las plantillas llegan en cada envío

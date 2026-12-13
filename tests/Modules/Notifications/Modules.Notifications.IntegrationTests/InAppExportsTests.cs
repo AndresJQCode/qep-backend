@@ -1,5 +1,7 @@
 using System.Text.Json;
+using BuildingBlocks.Application.Realtime;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.InApp;
 using Modules.Notifications.Infrastructure.Persistence;
@@ -51,8 +53,8 @@ public sealed class InAppExportsTests
         Assert.NotNull((await FindInboxAsync(database.GetConnectionString(), Consumer, messageId))!.ProcessedAt);
     }
 
-    // The warehouse stock export travels under its own event: the payload names its count rowCount and also carries the fileId, which
-    // is not part of the bell's data.
+    // The warehouse stock export travels under its own event: the payload names its count rowCount, and (spec 2026-12-12) carries the
+    // fileId and no presigned link.
     [Fact]
     public async Task AWmsStockExportReadyCreatesAStockEntryForTheRequesterMembership()
     {
@@ -69,7 +71,6 @@ public sealed class InAppExportsTests
                 tenantId,
                 subjectId = ownerUserId,
                 fileId = Guid.CreateVersion7(),
-                downloadUrl = "https://r2.test/exports/saldos.xlsx?X-Amz-Signature=abc",
                 fileName = "saldos.xlsx",
                 rowCount = 12,
                 expiresAt,
@@ -81,15 +82,91 @@ public sealed class InAppExportsTests
         Assert.Equal(memberId, entry.MemberId);
         Assert.Equal(nameof(InAppNotificationKind.ExportReady), entry.Kind);
         Assert.Equal(
-            ["downloadUrl", "expiresAt", "exportKind", "fileName", "rowCount"],
+            ["downloadUrl", "expiresAt", "exportKind", "fileId", "fileName", "rowCount"],
             entry.Data.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("Stock", entry.Data.GetProperty("exportKind").GetString());
         Assert.Equal("saldos.xlsx", entry.Data.GetProperty("fileName").GetString());
         Assert.Equal(12, entry.Data.GetProperty("rowCount").GetInt32());
-        Assert.Equal("https://r2.test/exports/saldos.xlsx?X-Amz-Signature=abc", entry.Data.GetProperty("downloadUrl").GetString());
         Assert.Equal(expiresAt, entry.Data.GetProperty("expiresAt").GetDateTimeOffset());
         Assert.Equal(messageId.ToString("D"), entry.DedupeKey);
         Assert.NotNull((await FindInboxAsync(database.GetConnectionString(), Consumer, messageId))!.ProcessedAt);
+    }
+
+    // Spec 2026-12-12: the bell stores the link to the SPA screen (which asks Storage for the download with the session) and the fileId;
+    // the presigned link is no longer in the event.
+    [Fact]
+    public async Task ACustomerExportReadyStoresTheAppLinkAndTheFileId()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(),
+            settings: new Dictionary<string, string> { ["Notifications:AppBaseUrl"] = "https://qep.example" },
+            configureServices: services =>
+            {
+                services.RemoveAll<IRealtimeMemberPublisher>();
+                services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
+                RemoveTenantDeletionWorker(services);
+            });
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var fileId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "customers.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                fileId,
+                fileName = "clientes.xlsx",
+                customerCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        await DrainAsync(factory, Consumer);
+
+        var entry = Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Equal($"https://qep.example/exports/{fileId:D}?tenantId={tenantId:D}", entry.Data.GetProperty("downloadUrl").GetString());
+        Assert.Equal(fileId, entry.Data.GetProperty("fileId").GetGuid());
+    }
+
+    // Spec 2026-12-12 (export-file-storage-permissions): cotizaciones y pedidos también traen el fileId, así que la campana guarda el
+    // enlace a la SPA y el fileId, igual que las demás. Esta ya pasa antes del cambio del worker (la campana resuelve el enlace por
+    // ExportReadyLink para cualquier evento): es la red que la amarra.
+    [Fact]
+    public async Task AQuotationsExportReadyStoresTheAppLinkAndTheFileId()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(),
+            settings: new Dictionary<string, string> { ["Notifications:AppBaseUrl"] = "https://qep.example" },
+            configureServices: services =>
+            {
+                services.RemoveAll<IRealtimeMemberPublisher>();
+                services.AddSingleton<IRealtimeMemberPublisher>(new RecordingMemberPublisher());
+                RemoveTenantDeletionWorker(services);
+            });
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var fileId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "quotations.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                kind = "Orders",
+                fileId,
+                fileName = "pedidos.xlsx",
+                rowCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        await DrainAsync(factory, Consumer);
+
+        var entry = Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Equal("Orders", entry.Data.GetProperty("exportKind").GetString());
+        Assert.Equal($"https://qep.example/exports/{fileId:D}?tenantId={tenantId:D}", entry.Data.GetProperty("downloadUrl").GetString());
+        Assert.Equal(fileId, entry.Data.GetProperty("fileId").GetGuid());
     }
 
     [Fact]

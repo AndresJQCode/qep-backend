@@ -9,13 +9,16 @@ namespace Modules.Quotations.IntegrationTests;
 
 internal sealed class SucceedingExportProcessor(ExportJobKind kind) : IExportJobProcessor
 {
+    /// <summary>El archivo que dice haber dejado en Storage: un guid fijo que la prueba conoce para afirmar el payload del evento.</summary>
+    public static readonly Guid FileId = new("0193f2a0-7c11-7d2e-9b3a-5e4f6a7b8c9d");
+
     public ExportJobKind Kind { get; } = kind;
 
     public Task<ExportJobResult> ProcessAsync(ExportJob job, CancellationToken cancellationToken) =>
         Task.FromResult(new ExportJobResult(
             "cotizaciones-2026-09-12-1530.xlsx",
             3,
-            $"https://r2.test/exports/tenants/{job.TenantId:N}/jobs/{job.Id:N}.xlsx",
+            FileId,
             DateTimeOffset.UtcNow.AddHours(24)));
 }
 
@@ -49,7 +52,7 @@ internal sealed class CallbackExportProcessor(ExportJobKind kind) : IExportJobPr
         return new ExportJobResult(
             "cotizaciones-2026-09-12-1530.xlsx",
             3,
-            $"https://r2.test/exports/tenants/{job.TenantId:N}/jobs/{job.Id:N}.xlsx",
+            SucceedingExportProcessor.FileId,
             DateTimeOffset.UtcNow.AddHours(24));
     }
 }

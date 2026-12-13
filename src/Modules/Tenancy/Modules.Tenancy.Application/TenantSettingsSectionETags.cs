@@ -11,10 +11,11 @@ public enum TenantSettingsSection
     Identity,
     Regional,
     Customers,
+    Appearance,
 }
 
-/// <summary>Los tres etags, uno por sección. Viajan en <c>sectionETags</c>.</summary>
-public sealed record TenantSettingsSectionETagsDto(string Identity, string Regional, string Customers);
+/// <summary>Los cuatro etags, uno por sección. Viajan en <c>sectionETags</c>.</summary>
+public sealed record TenantSettingsSectionETagsDto(string Identity, string Regional, string Customers, string Appearance);
 
 /// <summary>
 /// El etag de cada sección de <c>/settings</c> (spec 2026-11-30): un hash de los campos de la sección y de nada
@@ -34,7 +35,8 @@ public static class TenantSettingsSectionETags
         new(
             Of(tenant, TenantSettingsSection.Identity),
             Of(tenant, TenantSettingsSection.Regional),
-            Of(tenant, TenantSettingsSection.Customers));
+            Of(tenant, TenantSettingsSection.Customers),
+            Of(tenant, TenantSettingsSection.Appearance));
 
     public static string Of(Tenant tenant, TenantSettingsSection section) =>
         section switch
@@ -59,6 +61,10 @@ public static class TenantSettingsSectionETags
                 Flag(tenant.CustomerFieldPolicy.Document.OnBilling),
                 Flag(tenant.CustomerFieldPolicy.City.OnCustomerSave),
                 Flag(tenant.CustomerFieldPolicy.City.OnBilling)),
+            TenantSettingsSection.Appearance => Hash(
+                "appearance",
+                tenant.BrandColor ?? string.Empty,
+                tenant.ActionColor ?? string.Empty),
             _ => throw new ArgumentOutOfRangeException(nameof(section), section, "Unknown settings section."),
         };
 

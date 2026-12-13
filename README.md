@@ -136,7 +136,6 @@ local y por variable de entorno en k8s
 | `Audit:SecurityRetentionDays`                          | `2555` (~7 años)                                                                                                                                      | Ventana de retención de auditoría de seguridad. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Audit:OperationalRetentionDays`                       | `730` (2 años)                                                                                                                                        | Ventana de retención de auditoría operativa. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `Storage:PresignedUrlMinutes`                          | `5`                                                                                                                                                   | Vigencia de la URL firmada. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| `Storage:ExportUrlHours`                               | `24`                                                                                                                                                  | Vigencia del enlace de descarga de un reporte exportado. Entre 1 y 168 (SigV4 no firma mas de 7 dias)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | `Storage:StagingRetentionHours`                        | `24`                                                                                                                                                  | Retención de los objetos en staging. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `Storage:StagingCleanupMinutes`                        | `60`                                                                                                                                                  | Período del barrido de staging. Debe ser positivo                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `Storage:PaymentProofOrphanCleanup:MinimumAgeHours`    | `24`                                                                                                                                                  | Edad mínima de un objeto de `payment-proofs/` para que la reconciliación lo considere. Debe ser positiva                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -1538,7 +1537,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/workspaces`                                               | `POST` (ver [Crear un workspace desde la sesión](#crear-un-workspace-desde-la-sesión))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `/api/v1/tenants/{tenantId}/authorization/me`                                         | `GET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | sólo autenticación (deliberado: pedir permiso para saber qué permisos se tienen es circular)                                                                       |
 | `/api/v1/tenants/{tenantId}/authorization/catalog`                                    | `GET`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `advisorship.read`                                                                                                                                                 |
-| `/api/v1/tenants/{tenantId}/settings`                                                 | `GET`, `PUT`; `PUT`/`DELETE logo`; por sección `PUT identity`, `PUT`/`DELETE identity/logo`, `PUT regional`, `PUT customers` (ver [Configuración del tenant](#configuración-del-tenant))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `tenancy.settings.read` / `.update`                                                                                                                                |
+| `/api/v1/tenants/{tenantId}/settings`                                                 | `GET`, `PUT`; `PUT`/`DELETE logo`; por sección `PUT identity`, `PUT`/`DELETE identity/logo`, `PUT regional`, `PUT customers`, `PUT appearance` (ver [Configuración del tenant](#configuración-del-tenant))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/memberships`                                              | `POST`, `GET`, y `suspend`, `remove`, `reactivate`, `roles`, `profile` por membership                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | `advisorship.invite` / `.read` / `.manage`                                                                                                                         |
 | `/api/v1/tenants/{tenantId}/catalog/products`                                         | `GET` (`includeVariants`), `POST`, `export`, `price-scales/copy`, `identifier-availability` (`code`, `barcode`, `excludeProductId`; sólo `.manage`), y por producto `GET`, `PUT` (`expectedVersion`), `activate`, `deactivate` (ver [Catálogo](#catálogo-opciones-variantes-y-galería))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.product.read` / `.manage`                                                                                                                                 |
 | `/api/v1/tenants/{tenantId}/catalog/options`                                          | `GET`, `POST`, y por opción `PUT`, `DELETE`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           | `catalog.product.read` / `.manage`                                                                                                                                 |
@@ -1657,16 +1656,26 @@ del login (spec `docs/superpowers/specs/2026-10-14-version-desplegada-design.md`
 | `DELETE` | `/api/v1/tenants/{tenantId}/settings/identity/logo` | `tenancy.settings.update` |
 | `PUT`    | `/api/v1/tenants/{tenantId}/settings/regional` | `tenancy.settings.update` |
 | `PUT`    | `/api/v1/tenants/{tenantId}/settings/customers` | `tenancy.settings.update` |
+| `PUT`    | `/api/v1/tenants/{tenantId}/settings/appearance` | `tenancy.settings.update` |
 
 El `GET` devuelve la configuración y un encabezado `ETag` con su versión. El
 `PUT /settings` y `/settings/logo` exigen enviar esa versión en `If-Match`; una versión desactualizada
 produce `412 Precondition Failed`.
 
 Las rutas por sección (spec `docs/superpowers/specs/2026-11-30-settings-por-seccion-design.md`) son una por card
-de la pantalla: `identity` (nombre y logo), `regional` y `customers`. Su `If-Match` es el etag de la sección, que
+de la pantalla: `identity` (nombre y logo), `regional`, `customers` y `appearance` (Colores de la empresa). Su `If-Match` es el etag de la sección, que
 viaja en `sectionETags` de la respuesta (no el header `ETag`, que sigue siendo la versión): sin header, `428`; con
 uno que ya no es el vigente, `412 concurrency.conflict`. Un cambio en otra sección, suspender o reactivar no mueve el
 etag de ésta; si una escritura de otra sección gana el commit, la de ésta se reaplica sola.
+
+`PUT .../settings/appearance` (spec `docs/superpowers/specs/2026-12-12-company-appearance-settings-design.md`) guarda
+los Colores de la empresa con el cuerpo `{ "brandColor": "#1A7F5A", "actionColor": "#FF6600" }`: el Color de marca y el
+Color de acción, en la forma `#RRGGBB` (seis dígitos hexadecimales; se guardan y se devuelven en mayúsculas). Van los dos
+o ninguno: los dos `null` (o el cuerpo `{}`) dejan a la empresa sin colores. El `GET /settings` trae siempre
+`appearance`, también con los dos `null`. Responde `422` con `tenancy.appearance.brand_color_invalid` (marca el campo
+`brandColor` en `errors`), `tenancy.appearance.action_color_invalid` (marca `actionColor`) o
+`tenancy.appearance.colors_incomplete` (uno con valor y el otro `null`, sin mapa `errors`). La forma de `brandColor` se
+revisa primero, luego la de `actionColor` y por último que vengan los dos.
 
 El logo se sube primero por la biblioteca de archivos (`POST /files` con
 `ownerType: "Tenant"`, `PUT` a la URL firmada, `POST /files/{id}/complete` — ver
@@ -3108,6 +3117,11 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   distribuidores del mayorista, tiendas de Shopify, la configuración de Siigo, conceptos y conceptos recurrentes de nómina y la
   cuenta de cobro de un agente (borrador o versión). También la frenan las FK de siempre (POS, RRHH, nómina, formulario de soporte).
   La salida es desactivarla. Lo lee `CompanyUsageChecker` (ver `.claude/rules/sql-entre-modulos.md`); una fila de otro tenant no cuenta.
+  El borrado toma el candado exclusivo `CompanyReferenceLock` dentro de su transacción y vuelve a consultar con él (spec
+  `2026-12-12-orphan-references-followups-design.md`): quien guarda una referencia nueva a la compañía (cotización, pedido, monedas de la
+  tienda, distribuidor, tienda de Shopify, configuración de Siigo, concepto y concepto recurrente de nómina) toma el compartido, así
+  que la fila en vuelo se ve y el borrado responde `422`, o el guardado espera al borrado y responde el «la compañía no existe» de su
+  módulo sin guardar nada. La cuenta de cobro de los agentes (`ai`) no toma el candado.
 - **`DELETE …/hr/employees/{employeeId}`** responde `422 hr.employee.not_deletable` si, además de no ser un alta recién hecha, Payroll
   guarda algo de él: ausencias, vacaciones, conceptos recurrentes, novedades, notas o resultados de un período, **en cualquier estado
   del período**. `canDelete` del detalle del empleado es `false` en los mismos casos. La salida es desactivarlo.
@@ -3116,12 +3130,19 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   contrato nuevo). Si alcanzan un período `Approved` o `Closed` de la compañía del contrato con resultado guardado del empleado,
   responden `422 hr.contract.used_by_payroll` y no cambian nada (ni el contrato ni el examen de egreso): reabre el período primero.
   Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una fecha posterior al fin del período congelado.
+- **Extender un contrato frente a la nómina** (spec 2026-12-12): `POST …/contracts/{contractId}/renewals`,
+  `POST …/contracts/{contractId}/convert-to-indefinite` y `POST …/hr/employees/{employeeId}/reincorporate` **agregan** días (los
+  posteriores al fin vigente hasta el nuevo fin, o abiertos; en la reincorporación, los del contrato nuevo en su compañía). Si
+  alcanzan un período `Approved` o `Closed` de esa compañía con resultado guardado del empleado, responden
+  `422 hr.contract.used_by_payroll` y no cambian nada: es el mismo código y la misma regla (reabre el período primero), porque la
+  quincena congelada ya calculó al empleado como retirado esos días. Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni
+  un fin posterior al período congelado ni un inicio posterior a su fin.
 
 | Código                         | Estado | Cuándo                                                                                    |
 | ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
 | `companies.company.in_use`     | 422    | borrar una compañía que otra fila nombra (con o sin FK)                                   |
 | `hr.employee.not_deletable`    | 422    | borrar un empleado que no es un alta nueva, o que Payroll guarda algo de él               |
-| `hr.contract.used_by_payroll`  | 422    | terminar, convertir o desactivar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
+| `hr.contract.used_by_payroll`  | 422    | terminar, convertir de tipo, desactivar, renovar, convertir a indefinido o reincorporar alcanza una nómina `Approved` o `Closed`; reabre el período primero |
 
 ### RRHH: avisos de cumpleaños
 
@@ -3769,27 +3790,46 @@ storage.file.not_found` (el mismo de otro tenant) y `POST /files` con ese `owner
 completan y bajan sólo por `IStorageSystemUploads`, desde el módulo dueño. Ver [Formulario público de
 Soporte](#formulario-público-de-soporte-fase-3).
 
-**Archivos que piden un permiso extra.** Los tipos de `FileOwnerModules.RequiredPermissionByOwnerType` (hoy `WmsExport`, el Excel de
-saldos de Bodegas, con `wms.stock.export`) exigen ese permiso además del `storage.file.*` de la ruta: sin él, `GET /files` no los lista y
-toda ruta por id (descarga, publicación, despublicación, metadatos, completar, cancelar, borrar) responde `403 authorization.denied`.
-Tampoco los ven Catalog ni Quotations: para ellos el id no existe. `WmsExport` además lo genera el servidor (`ServerGeneratedFiles`), así
-que `POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`.
+**Archivos que piden un permiso extra.** Los tipos de `FileOwnerModules.RequiredPermissionByOwnerType` exigen ese permiso además del
+`storage.file.*` de la ruta: sin él, `GET /files` no los lista y toda ruta por id (descarga, publicación, despublicación, metadatos,
+completar, cancelar, borrar) responde `403 authorization.denied`. Hoy son los Excel exportados por el servidor:
+
+| Tipo de dueño    | Qué es                          | Módulo (apagado: `403 tenancy.module_not_enabled`) | Permiso extra             |
+| ---------------- | ------------------------------- | -------------------------------------------------- | ------------------------- |
+| `WmsExport`      | Excel de saldos de Bodegas      | `wms`                                              | `wms.stock.export`        |
+| `CustomerExport` | Excel del padrón de clientes    | `customers`                                        | `customers.customer.read` |
+| `ProductExport`  | Excel del catálogo de productos | `catalog`                                          | `catalog.product.read`    |
+| `SupplierExport` | Excel del directorio            | `suppliers`                                        | `suppliers.supplier.read` |
+| `QuotationExport` | Excel del listado de cotizaciones | `quotations`                                     | `quotations.quotation.read` |
+| `OrderExport`    | Excel del listado de pedidos    | `orders`                                           | `quotations.order.read`   |
+
+Tampoco los ven Catalog ni Quotations: para ellos el id no existe. Los seis los genera el servidor (`ServerGeneratedFiles`), así que
+`POST /files` con ese `ownerType` es `422 storage.file.owner_type_invalid`, y pasadas 24 h (`FileResource.ExportDownloadWindow`) la
+descarga responde `422 storage.file.expired`.
 
 ### Reportes exportados (`exports/`)
 
-La exportación del padrón de clientes (`POST /tenants/{tenantId}/customers/export`) y las de los
-listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
-`POST /tenants/{tenantId}/orders/export`) no devuelven el archivo: lo suben bajo el prefijo
-`exports/` del **bucket privado** y le mandan a quien la pidió un correo con una URL prefirmada.
-Clientes arma el Excel dentro del request; cotizaciones y pedidos contestan `202` y lo encolan en
-`quotations.export_jobs`, y `ExportJobWorker` lo arma en segundo plano con la clave
-`exports/tenants/{tenantId}/jobs/{jobId}.xlsx` —un reintento pisa el mismo objeto—. La vigencia
-del enlace es `Storage:ExportUrlHours` (24 h por defecto), propia y no
-`Storage:PresignedUrlMinutes`: aquellas URLs las consume un navegador que ya está en pantalla, y
-ésta espera en una bandeja de entrada.
+Las exportaciones a Excel de clientes (`POST /tenants/{tenantId}/customers/export`), productos
+(`.../catalog/products/export`), proveedores (`.../suppliers/export`) y saldos de Bodegas (`.../wms/stock/export`) arman el archivo
+dentro del request y lo suben bajo `exports/tenants/{tenantId:N}/{customers|catalog|suppliers|wms}/{fileId:N}.xlsx` del **bucket
+privado** (`ServerExportFileStore`, en Bootstrapper). Cada una registra un `FileResource` `Available` y contesta `202` con su `fileId`:
+la descarga va por `POST /tenants/{tenantId}/files/{fileId}/download-url`, con la sesión de quien la pide, `storage.file.read` y el
+permiso de lectura del módulo dueño (sección de arriba). **Ningún evento, correo ni aviso de la campana lleva una URL prefirmada**:
+el evento de outbox lleva el `fileId` y Notifications arma el enlace a la SPA
+(`{Notifications:AppBaseUrl}/exports/{fileId}?tenantId={tenantId}`, `AccountLinks.ExportDownload`), que pide `download-url` al abrirse.
+Los mensajes que ya estaban en el outbox con `downloadUrl` se entregan como antes (`ExportReadyLink`).
+
+Las de los listados de cotizaciones y pedidos (`POST /tenants/{tenantId}/quotations/export`,
+`POST /tenants/{tenantId}/orders/export`) registran el mismo `FileResource`, pero por el camino de la cola: contestan `202` sin `fileId`
+(el archivo todavía no existe) y encolan el trabajo en `quotations.export_jobs`; `ExportJobWorker` lo arma en segundo plano, lo sube
+con `ExportFileStorage` (adaptador de Bootstrapper sobre `ServerExportFileStore`) bajo
+`exports/tenants/{tenantId:N}/{quotations|orders}/{fileId:N}.xlsx` y lo registra como `QuotationExport` u `OrderExport`. Cada intento del
+job genera su propio `fileId` (la fila de Storage no admite repetirlo), y el evento `quotations.export-ready.v1` lleva ese `fileId` y
+ninguna URL: el correo y la campana traen el mismo enlace a la SPA que las demás exportaciones.
 
 **Estos objetos no los purga la aplicación.** `StagingCleanupWorker` se guía por filas de
-`storage.file_resources`, y una exportación no crea ninguna. La limpieza es una **regla de
+`storage.file_resources`: las seis exportaciones tienen fila y ésta vence a las 24 h, pero el
+objeto lo sigue borrando la regla del bucket. La limpieza es una **regla de
 lifecycle del bucket**, configurada a mano en Cloudflare porque el repositorio no tiene
 infraestructura como código para R2:
 
@@ -3799,8 +3839,8 @@ npx wrangler r2 bucket lifecycle list <bucket-privado>   # para verificarla
 ```
 
 El prefijo **no es opcional**: una regla sin él aplica a todo el bucket y se lleva puestos
-`files/` y `staging/`. Y `--expire-days` tiene que cubrir con margen a `ExportUrlHours`, o un
-enlace todavía vigente puede apuntar a un objeto ya borrado. Cloudflare ejecuta las reglas dentro
+`files/` y `staging/`. Y `--expire-days` tiene que cubrir con margen a `FileResource.ExportDownloadWindow` (24 h), o una
+descarga todavía vigente puede apuntar a un objeto ya borrado. Cloudflare ejecuta las reglas dentro
 de las 24 h posteriores al vencimiento, así que el objeto vive **entre 2 y 3 días** con el valor
 de arriba; el error siempre va para el lado seguro.
 
@@ -4082,7 +4122,19 @@ Una conexión de Zenvia creada antes de este cambio (en un ambiente que ya tení
 
 El PDF de la cotización lo renderiza `qcode-pdf`, un servicio de Typst genérico y compartido
 con otras aplicaciones de QCode: no conoce la cotización, así que el markup viaja entero en el
-cuerpo de cada request. `QCodePdfRenderer` es su único cliente.
+cuerpo de cada request. Todo `POST {BaseUrl}/pdf` sale por **un solo cliente**, `IQCodePdfClient`
+(`BuildingBlocks.Application.Pdf`), que implementa `QCodePdfClient` (`BuildingBlocks.Infrastructure.Pdf`) sobre un cliente HTTP nombrado
+(`qcode-pdf`: sin redirecciones, sin los loggers de `HttpClient`, que escribirían la clave de `X-Api-Key`). Cada módulo conserva su
+puerto y su adaptador (`QCodePdfRenderer` de Cotizaciones, `SupportPdfRenderer`, `PurchaseOrderPdfRenderer` y `WmsPdfGateway`), que sólo
+arma la plantilla, los datos, el nombre del archivo, el logo, el destino (su sección de configuración) y el código de falla.
+
+**Una sola política de error.** Respuesta no 2xx, red caída, tiempo agotado y PDF vacío son una `UpstreamServiceException` con el código
+del módulo (`quotation.pdf.render_failed`, `support.reply.document_render_failed`, `purchases.order.pdf_render_failed`,
+`wms.label.render_failed`), que `ApiExceptionHandler` responde **502**. El `detail` es uno de cuatro textos fijos
+(`qcode-pdf responded <status>.`, `qcode-pdf could not be reached.`, `qcode-pdf did not answer before the timeout.`,
+`qcode-pdf returned an empty document.`): nunca el host ni el cuerpo `{error, details}` del compilador, que no se lee. Sin reintentos
+automáticos. El tope de cada llamada es el de cada módulo: 30 s en Cotizaciones y Bodegas, y `Support:Pdf:TimeoutSeconds` /
+`Purchases:Pdf:TimeoutSeconds` en los otros dos. Una cancelación del llamador sigue siendo cancelación.
 
 | Clave                      | Manifiesto                                           | Token del pipeline        |
 | -------------------------- | ---------------------------------------------------- | ------------------------- |
@@ -4109,7 +4161,7 @@ La respuesta formal de Soporte (fase 4b) usa `Support:Pdf` y `SupportPdfRenderer
 sin el cuerpo del servicio.
 
 **Sin la API key el pod no arranca en producción.** A diferencia de WhatsApp, acá no hay
-fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed`.
+fallback: `qcode-pdf` respondería 401 y todo envío moriría con `quotation.pdf.render_failed` (502).
 `QuotationsOptionsValidator` la exige con `ValidateOnStart` porque descubrirlo cuando una
 asesora aprieta _Enviar_ es más caro que un despliegue que no levanta. Fuera de producción la
 clave es opcional.
@@ -5572,7 +5624,7 @@ el medio pierde la fila del historial, nunca el traspaso. No hay migración.
 - `Ai:Model`: los topes de un trabajo (`MaxOutputTokens` 16.000, `CallTimeoutSeconds` 45, `JobTimeoutSeconds` 120,
   `MaxModelCalls` 6, `MaxToolCalls` 8, `MaxHistoryTurns` 30, `MaxContextTokens` sin valor). Son la propuesta del spec
   (P-2) hasta que el eval diga otra cosa.
-- `Ai:Workers`: `PollSeconds`, `BatchSize`, `LeaseMinutes`, `DebounceSeconds`, `IdleHours`, `IdleSweepMinutes`,
+- `Ai:Workers`: `PollSeconds`, `BatchSize`, `ModelParallelism` (carriles de modelo por réplica, 4), `LeaseMinutes`, `DebounceSeconds`, `IdleHours`, `IdleSweepMinutes`,
   `ModuleSweepSeconds`, `CopilotRetentionSweepHours` (24: la retención del copiloto) y `Enabled` (apaga los dos workers; las
   pruebas que siembran filas a mano lo usan).
 - `Ai:Copilot`: los topes del copiloto (D-C11): `MessagesPerHour` 30 y `MessagesPerDay` 200 por miembro, `MaxOutputTokens`
@@ -7177,7 +7229,7 @@ resueltos y el reporte de Soporte.
 
 | Método y ruta                                        | Permiso                                             | Cuerpo                                                       | Respuesta                                                                                                   |
 | ---------------------------------------------------- | --------------------------------------------------- | ------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- |
-| `POST /tickets/{ticketId}/replies` (cambia)          | `support.ticket.manage`                             | + `formal: { decision, signerTitle, annexes[] }`             | `201`; 422 `support.reply.formal_organization_required`, `formal_signer_required`, `document_render_failed` |
+| `POST /tickets/{ticketId}/replies` (cambia)          | `support.ticket.manage`                             | + `formal: { decision, signerTitle, annexes[] }`             | `201`; 422 `support.reply.formal_organization_required`, `formal_signer_required`, `document_render_failed` (sólo si falla el bucket privado); 502 `document_render_failed` (falla `qcode-pdf`) |
 | `GET /tickets/{ticketId}/reply-options` (cambia)     | `support.ticket.view`                               | —                                                            | + `formal` (sugerida, motivo de bloqueo, motivo del hilo, conexiones con la plantilla)                      |
 | `GET /tickets/{ticketId}/replies/{replyId}/document` | `support.ticket.view`                               | —                                                            | URL firmada de 5 minutos; 404 `support.reply.document_not_found`                                            |
 | `GET` / `PUT /settings` (cambia)                     | `support.settings.view` / `support.settings.manage` | + `formalNextStep`, `surveyEnabled`, `autoCloseBusinessDays` | + los mismos y el rango del cierre                                                                          |
@@ -7470,7 +7522,7 @@ su bodega, no contra `identifiers`. El spec §25 queda por corregir.
 **Etiquetas (RF-004).** `POST …/locations/labels` con `{ locationIds }` (1 a 500; uno ajeno a la bodega es 422 `wms.location.not_found`)
 devuelve un PDF con una etiqueta de 60×30 mm por ubicación, en Code 128 (paquete `@preview/tiaoma` de Typst). Sale por `qcode-pdf` con la
 **misma clave de cotizaciones** (`Quotations:Pdf`), desde `WmsPdfGateway` en Bootstrapper: el módulo no ve esa clave. Si el servicio no
-resuelve el paquete o cae, la respuesta es 422 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
+resuelve el paquete o cae, la respuesta es 502 `wms.label.render_failed` con un texto fijo (sólo el status, sin el cuerpo del compilador, que puede repetir datos de la etiqueta; para diagnosticar la plantilla, el MCP `validate_typst`). La prueba contra el servicio real
 es manual (se necesita la clave del developer, nunca en un log); las automáticas sustituyen el renderer.
 
 **Migraciones:** `Tenancy` `AddWmsModuleKey` (el CHECK de `tenant_modules` admite `wms`) y `Wms` `InitialWms` (esquema `wms`).

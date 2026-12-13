@@ -117,13 +117,21 @@ public sealed class ShopifyReconcileOptions
     public const string SectionName = "Shopify:Reconcile";
 
     public int IntervalMinutes { get; set; } = 10;
+
+    /// <summary>Tarjeta gXTzsqKn, caso 4: tras cuántas corridas seguidas con el mismo <c>updated_at</c> se aparta un pedido que falla de
+    /// forma transitoria, para que deje de frenar la ventana.</summary>
+    public int MaxTransientFailuresPerOrder { get; set; } = 5;
+
+    public ShopifyReconcileLimits ToLimits() => new(MaxTransientFailuresPerOrder);
 }
 
 /// <summary>Un cero o un negativo dejaría la conciliación corriendo sin pausa (o sin correr); se valida al arrancar.</summary>
 internal sealed class ShopifyReconcileOptionsValidator : IValidateOptions<ShopifyReconcileOptions>
 {
     public ValidateOptionsResult Validate(string? name, ShopifyReconcileOptions options) =>
-        options.IntervalMinutes > 0
-            ? ValidateOptionsResult.Success
-            : ValidateOptionsResult.Fail($"{ShopifyReconcileOptions.SectionName}:IntervalMinutes must be greater than zero.");
+        options.IntervalMinutes <= 0
+            ? ValidateOptionsResult.Fail($"{ShopifyReconcileOptions.SectionName}:IntervalMinutes must be greater than zero.")
+            : options.MaxTransientFailuresPerOrder < 1
+                ? ValidateOptionsResult.Fail($"{ShopifyReconcileOptions.SectionName}:MaxTransientFailuresPerOrder must be at least one.")
+                : ValidateOptionsResult.Success;
 }

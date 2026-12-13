@@ -6,7 +6,9 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Customers.Application;
 using Modules.Customers.Domain;
+using Modules.Customers.Infrastructure;
 using Modules.Geography.Infrastructure.Persistence;
+using Qep.Testing;
 using static Modules.Customers.IntegrationTests.CustomersApiHarness;
 
 namespace Modules.Customers.IntegrationTests;
@@ -77,10 +79,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
         (await DeactivateAsync(client, created.Id)).EnsureSuccessStatusCode();
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Otro nombre"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Otro nombre"));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(
@@ -108,10 +107,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         var activated = await ActivateAsync(client, created.Id);
         Assert.Equal(HttpStatusCode.OK, activated.StatusCode);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Verde Esencial S.A."),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Verde Esencial S.A."));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
@@ -1108,6 +1104,34 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         Assert.Empty(page.Items);
     }
 
+    // Tarjeta gXTzsqKn, caso 3: un archivo con más filas con datos que Customers:Import:MaxRows se rechaza antes de tocar la base: ni se
+    // validan sus filas ni se crea ningún cliente. El tope viaja en el detail.
+    [Fact]
+    public async Task ImportOverTheRowLimitIsRejectedWith422TooManyRows()
+    {
+        // Host propio, fuera del pool: el tope es una opción del host, y el del pool tiene el de siempre (10 000).
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(
+            database.GetConnectionString(),
+            services => services.PostConfigure<CustomerImportOptions>(options => options.MaxRows = 3),
+            hostedServices: false);
+        using var client = CreateImporter(factory);
+        using var upload = BuildExcelUpload(
+            "clientes.xlsx",
+            [.. Enumerable.Range(1, 4).Select(index => new ExcelRowInput(Name: $"Cliente {index}", IdentificationNumber: $"90011100{index}"))]);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{CustomersUrl()}/import") { Content = upload };
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Customers_import_excede_filas_devuelve_422.json", request, new { archivo = "clientes.xlsx", filas = 4 }, response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+        Assert.Contains("customers.import.too_many_rows", body, StringComparison.Ordinal);
+        Assert.Contains("3", body, StringComparison.Ordinal);
+        var page = await ListAsync(client, string.Empty);
+        Assert.Empty(page.Items);
+    }
+
     [Fact]
     public async Task ImportCustomersWithNoDataRowsIsRejected()
     {
@@ -1875,9 +1899,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
         var customer = await ImportedCustomerAsync(client, created);
         Assert.Empty(customer.WithholdingTaxRates);
 
-        (await manager.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            new
+        (await PutCustomerAsync(manager, customer.Id, new
             {
                 name = customer.Name,
                 identificationType = customer.IdentificationType,
@@ -1890,8 +1912,7 @@ public sealed class CustomerStatusAndImportApiTests(SharedCustomersHost sharedHo
                 classificationId = classification.Id,
                 vatSurplus = false,
                 withholdingTaxRateIds = new[] { retefuente }
-            },
-            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+            })).EnsureSuccessStatusCode();
 
         var updated = await ImportAsync(
             client,

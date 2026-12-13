@@ -532,14 +532,9 @@ internal static class WmsRegistration
         // Evidencia de novedades (spec 2026-11-26 §8.4, DA-49): archivos WmsEvidence del tenant, en cualquier estado.
         services.AddScoped<Modules.Wms.Application.IWmsEvidenceLookup, WmsEvidenceLookup>();
 
-        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Singleton con timeout propio,
-        // como AddPdfRenderer: el default de HttpClient son 100 s y qcode-pdf corta la compilación a los 15. La fábrica va tipada con
-        // el concreto para que MultiReplicaInventoryTests lo vea y lo escanee (spec 2026-10-29, D-6).
-        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>(sp =>
-            new WmsPdfGateway(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
-                sp.GetRequiredService<IOptions<QuotationsOptions>>(),
-                sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<WmsPdfGateway>>()));
+        // Etiquetas de ubicación (RF-004, P-9): el servicio y la clave son los de Quotations:Pdf, que Wms no ve. Sin estado: delega en
+        // IQCodePdfClient, que trae el transporte y el tope de cada llamada (30 s para Wms).
+        services.AddSingleton<Modules.Wms.Application.IWmsPdfGateway, WmsPdfGateway>();
         return services;
     }
 

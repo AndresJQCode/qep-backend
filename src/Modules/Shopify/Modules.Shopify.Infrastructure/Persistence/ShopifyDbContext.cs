@@ -109,6 +109,8 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
 
     internal DbSet<ShopifyWebhookDeliveryRecord> Deliveries => Set<ShopifyWebhookDeliveryRecord>();
 
+    internal DbSet<ShopifyReconcileOrderFailure> ReconcileOrderFailures => Set<ShopifyReconcileOrderFailure>();
+
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     internal static string ImportStateCheck() => NamesCheck<ShopifyImportState>("import_state");
@@ -140,6 +142,7 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         ConfigureOrderEdit(modelBuilder);
         ConfigureOrderPush(modelBuilder);
         ConfigureDelivery(modelBuilder);
+        ConfigureReconcileOrderFailure(modelBuilder);
         ConfigureCityCorrection(modelBuilder);
         ConfigureCityCorrectionJob(modelBuilder);
         ConfigureCustomLineMapping(modelBuilder);
@@ -576,6 +579,24 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         // El worker busca los pendientes con el lease vencido; el detalle del pedido lee el último envío de su fila.
         push.HasIndex(value => new { value.Status, value.LeaseUntil }).HasDatabaseName("IX_order_pushes_status_lease");
         push.HasIndex(value => new { value.MirrorOrderId, value.CreatedAt }).HasDatabaseName("IX_order_pushes_mirror_created");
+    }
+
+    // Tarjeta gXTzsqKn: ShopifyReconcileFailures escribe esta tabla en SQL crudo; los nombres de las columnas no se cambian sin tocarlo.
+    private static void ConfigureReconcileOrderFailure(ModelBuilder modelBuilder)
+    {
+        var failure = modelBuilder.Entity<ShopifyReconcileOrderFailure>();
+        failure.ToTable("reconcile_order_failures", Schema);
+        failure.HasKey(value => new { value.TenantId, value.ConnectionId, value.ShopifyOrderId });
+        failure.Property(value => value.TenantId).HasColumnName("tenant_id");
+        failure.Property(value => value.ConnectionId).HasColumnName("connection_id");
+        failure.Property(value => value.ShopifyOrderId).HasColumnName("shopify_order_id");
+        failure.Property(value => value.ShopifyUpdatedAt).HasColumnName("shopify_updated_at");
+        failure.Property(value => value.Failures).HasColumnName("failures");
+        failure.Property(value => value.LastErrorType)
+            .HasColumnName("last_error_type")
+            .HasMaxLength(ShopifyReconcileOrderFailure.ErrorTypeMaxLength);
+        failure.Property(value => value.FirstFailedAt).HasColumnName("first_failed_at");
+        failure.Property(value => value.LastFailedAt).HasColumnName("last_failed_at");
     }
 
     private static void ConfigureDelivery(ModelBuilder modelBuilder)

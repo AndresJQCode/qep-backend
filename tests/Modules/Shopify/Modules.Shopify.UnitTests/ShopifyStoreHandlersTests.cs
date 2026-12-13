@@ -640,6 +640,8 @@ public sealed class ShopifyStoreHandlersTests
                 World.Stores,
                 World.Mirrors,
                 new FakeReconcileLeases(World.Database),
+                new FakeReconcileFailures(),
+                new ShopifyReconcileLimits(5),
                 new FakeConnectionHealth(),
                 World.Connections,
                 World.UnitOfWork,
