@@ -56,6 +56,11 @@ public sealed record PublicStoreContactDto(
     }
 }
 
+/// <summary>El precio fijo del envío a domicilio en una moneda, IVA incluido; 0 es envío gratis.</summary>
+public sealed record PublicShippingPriceDto(string Currency, decimal Price);
+
+public sealed record PublicHomeDeliveryDto(IReadOnlyList<PublicShippingPriceDto> Prices);
+
 /// <param name="Colors">Sólo los colores ya resueltos; los contrastes y los overrides son del backoffice.</param>
 /// <param name="Currencies">Los códigos en el orden guardado; la principal se informa aparte y la tienda decide cuál muestra primero.</param>
 /// <param name="ShowPrices">Sólo visual: los montos siguen viajando en /products, /products/{id}, /cart/quote, el recibo y buyer/orders.</param>
@@ -67,6 +72,9 @@ public sealed record PublicStoreContactDto(
 /// <param name="PaymentMethods">
 /// Sólo los métodos prendidos, por nombre (<c>CashOnDelivery</c>, <c>Transfer</c>): el checkout pinta las opciones que puede ofrecer sin
 /// conocer los que el tenant apagó (BFF).
+/// </param>
+/// <param name="HomeDelivery">
+/// Los precios del envío de todas las monedas, en el orden guardado: el checkout pinta el de la moneda elegida sin otra llamada (BFF).
 /// </param>
 public sealed record PublicStoreDto(
     string Name,
@@ -83,7 +91,8 @@ public sealed record PublicStoreDto(
     IReadOnlyList<string> SalesCountries,
     IReadOnlyList<StoreFeaturedCategoryDto> FeaturedCategories,
     PublicRegionalFormatDto RegionalFormat,
-    IReadOnlyList<string> PaymentMethods);
+    IReadOnlyList<string> PaymentMethods,
+    PublicHomeDeliveryDto HomeDelivery);
 
 /// <summary>La cuenta a la que el comprador transfiere. <c>HolderName</c> es la empresa dueña de la cuenta (vacío si ya no existe) y
 /// <c>Amount</c> el total del pedido: viaja todo junto para que la confirmación no arme nada (BFF).</summary>
