@@ -17,11 +17,11 @@ namespace Modules.Identity.Domain;
 public sealed class UserPreference
 {
     /// <summary>
-    /// La paleta botánica de <c>AUTH-10</c> en modo claro. Elegido por el owner el 2026-08-18:
-    /// es lo que el producto ya muestra, así que quien nunca entra a su perfil no ve ningún
-    /// cambio y este slice no puede causar una regresión visual.
+    /// <c>company</c> significa «heredar los Colores de la empresa», en modo claro (decisión del owner, 2026-12-12,
+    /// <c>https://trello.com/c/w9DBoWFQ</c>): quien nunca entra a su perfil ve los colores que su Empresa configuró. El
+    /// backend no decide qué se pinta; el catálogo de esquemas sigue siendo del frontend.
     /// </summary>
-    public const string DefaultColorScheme = "botanical";
+    public const string DefaultColorScheme = "company";
 
     // El backend valida FORMA, no pertenencia a un catálogo. El catálogo de esquemas es del
     // módulo `account` en el frontend (su ficha lo declara): duplicarlo acá crearía dos

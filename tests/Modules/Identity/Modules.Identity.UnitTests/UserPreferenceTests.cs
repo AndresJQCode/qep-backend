@@ -12,14 +12,23 @@ public sealed class UserPreferenceTests
         new(2026, 8, 18, 12, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void CreateDefaultUsesBotanicalAndLight()
+    public void CreateDefaultUsesCompanyAndLight()
     {
         var preference = UserPreference.CreateDefault(UserId.New(), Guid.NewGuid(), UpdatedAt);
 
-        // CA-ACC-03-01: el default reproduce lo que el producto ya muestra, así que quien
-        // nunca elige no ve ningún cambio.
-        Assert.Equal("botanical", preference.ColorScheme);
+        // CA-ACC-03-01 y decisión del owner 2026-12-12: quien nunca eligió hereda los colores de la empresa.
+        Assert.Equal("company", preference.ColorScheme);
         Assert.Equal(ThemeMode.Light, preference.Mode);
+    }
+
+    [Fact]
+    public void CompanyIsAWellFormedScheme()
+    {
+        // `company` no es un valor especial para el backend: pasa por la misma regla de forma que cualquiera.
+        var preference = UserPreference.Create(
+            UserId.New(), Guid.NewGuid(), "company", "light", messageSound: true, UpdatedAt);
+
+        Assert.Equal("company", preference.ColorScheme);
     }
 
     [Fact]
@@ -107,7 +116,7 @@ public sealed class UserPreferenceTests
 
         // Una preferencia rechazada no puede quedar a medias: ni el esquema ni la marca de
         // tiempo se mueven si el modo no valida.
-        Assert.Equal("botanical", preference.ColorScheme);
+        Assert.Equal("company", preference.ColorScheme);
         Assert.Equal(ThemeMode.Light, preference.Mode);
         Assert.Equal(UpdatedAt, preference.UpdatedAt);
     }
