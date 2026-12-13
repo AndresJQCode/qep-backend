@@ -19,6 +19,7 @@ public sealed class InboxOutboxConsolidationTests
         "Modules.Purchases.Infrastructure/ClaimedOutboxConsumer",
         "Modules.Quotations.Infrastructure/ClaimedOutboxConsumer",
         "Modules.Wholesale.Infrastructure/ClaimedOutboxConsumer",
+        // Se conserva por diseño (spec 2026-12-12 §2): su lote por documento es regla del inventario, no del mecanismo.
         "Modules.Wms.Infrastructure/ClaimedOutboxConsumer",
     ];
 
@@ -31,7 +32,6 @@ public sealed class InboxOutboxConsolidationTests
         "src/Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs",
         "src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs",
         "src/Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleInbox.cs",
-        "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",
     ];
 
     [Fact]
