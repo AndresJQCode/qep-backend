@@ -86,9 +86,9 @@ public static class ValkeyServiceCollectionExtensions
     }
 
     /// <summary>
-    /// El bloqueo del login del comprador por cuenta. Apagado (<c>Valkey:Areas:RateLimiting</c>), el contador del pod
-    /// (<see cref="MemoryBuyerLoginThrottle"/>); prendido, el de Valkey, que vuelve al de memoria si Valkey falla. Mismo interruptor
-    /// que los limitadores: es un contador de la misma naturaleza.
+    /// El bloqueo del login del comprador por correo + IP y tope por correo. Apagado (<c>Valkey:Areas:RateLimiting</c>), los
+    /// contadores del pod (<see cref="MemoryBuyerLoginThrottle"/>); prendido, los de Valkey, que vuelven a los de memoria si Valkey
+    /// falla. Mismo interruptor que los limitadores: son contadores de la misma naturaleza.
     /// </summary>
     private static void AddBuyerLoginThrottle(IServiceCollection services, bool shared)
     {
