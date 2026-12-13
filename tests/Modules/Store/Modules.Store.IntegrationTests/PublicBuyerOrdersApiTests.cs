@@ -607,16 +607,19 @@ public sealed class PublicBuyerOrdersApiTests
     }
 
     [Fact]
-    public async Task ANonGuidOrderIdIs404ByRouting()
+    public async Task ANonGuidOrderIdIs401BecauseNoRouteMatches()
     {
+        // Antes esperábamos 404 por enrutamiento. La ruta no casa con ningún endpoint y la sesión del comprador la lee
+        // el handler (no es un esquema de autenticación): el request es anónimo y la política de respaldo
+        // (FallbackPolicy) responde 401.
         await using var rig = await BuyerOrdersRig.OpenAsync();
         var (_, session) = await SignInAsync(rig, "ana@test.co");
 
         var detail = await BuyerGetAsync(rig, "/orders/no-es-un-guid", session);
         var cancel = await BuyerPostAsync(rig, "/orders/no-es-un-guid/cancel", session);
 
-        Assert.Equal(HttpStatusCode.NotFound, detail.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, cancel.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, detail.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, cancel.StatusCode);
     }
 
     // ---- Anular -------------------------------------------------------------------------------------------------------------
