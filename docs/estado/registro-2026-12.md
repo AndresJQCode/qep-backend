@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **Pipeline consume los eventos de cotización con el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 1/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/pipeline-claimed-consumer`, tarjeta Trello `fqCIvTLf`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **cada persona guarda sus Colores personalizados (`colorScheme: custom` + `customColors` en `/auth/preferences`), que se conservan al cambiar de paleta.**
   Rama `feature/custom-colors-preferences`, tarjeta Trello `edw872Qx`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **la incapacidad por accidente de trabajo paga al menos el mínimo diario (motor `2026.12.5`); A-2, D-1 y D-5 se cerraron sin el contador.**
