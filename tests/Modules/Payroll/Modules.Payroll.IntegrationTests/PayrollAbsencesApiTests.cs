@@ -412,6 +412,36 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // The base belongs to the first link of the chain: what the extension types does not count.
+    [Fact]
+    public async Task PreviewOfAnExtensionShowsTheBaseOfItsChain()
+    {
+        var scene = await NewSceneAsync();
+        var first = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04", ibc: 2_400_000m)));
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body("2026-12-05", "2026-12-08", extensionOf: first.GetProperty("id").GetGuid(), ibc: 9_000_000m),
+            Ct));
+
+        Assert.Equal((2_400_000m, 30, "Typed"), BaseOf(preview));
+        scene.Tenant.Dispose();
+    }
+
+    // 25 × 1,750,905 = 43,772,625. Three days of a work accident pay 100 % of it: 43,772,625 × 3 ÷ 30 = 4,377,262.5, to the peso.
+    [Fact]
+    public async Task PreviewShowsTheBaseCappedAtTwentyFiveSmmlv()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2026-12-04", type: "WorkAccident", ibc: 60_000_000m), Ct));
+
+        Assert.Equal((43_772_625m, 30, "Typed"), BaseOf(preview));
+        Assert.Equal(4_377_263m, preview.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task PreviewOfAnAbsenceAtTheEndOfTimeDoesNotFail500()
     {
