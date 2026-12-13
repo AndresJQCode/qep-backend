@@ -277,6 +277,28 @@ public sealed class AbsenceGoldenTests
         Assert.Equal(8, Traced(AbsenceLine(first), "Días a cargo de la ARL"));
     }
 
+    // Piso del accidente de trabajo (R-26): nunca menos de SMMLV ÷ 30 por día, como la incapacidad común.
+    //   IBC anterior 1.200.000 (30 días), 10 días: 1.200.000 × 10 ÷ 30 = 400.000 < 1.750.905 × 10 ÷ 30 = 583.635 → paga el piso.
+    [Fact]
+    public void AWorkAccidentWithALowBaseIsPaidAtTheFloor()
+    {
+        var result = Run("2026-11-01", Salary, Absence("2026-11-02", "2026-11-11", type: AbsenceType.WorkAccident, ibc: 1_200_000m));
+
+        var line = AbsenceLine(result);
+        Assert.Equal(583_635m, line.Amount);
+        Assert.Equal(583_635m, result.Summary.AbsencePay);
+        Assert.Contains(line.Trace.LegalValues, value => value.Key == "Smmlv");
+    }
+
+    // La base alta gana: 3.000.000 × 10 ÷ 30 = 1.000.000 > 583.635.
+    [Fact]
+    public void AWorkAccidentWithAHighBaseKeepsTheBase()
+    {
+        var result = Run("2026-11-01", Salary, Absence("2026-11-02", "2026-11-11", type: AbsenceType.WorkAccident, ibc: 3_000_000m));
+
+        Assert.Equal(1_000_000m, AbsenceLine(result).Amount);
+    }
+
     // C-9 y quincena entera ausente: del 16 al 31 de diciembre son 15 días (no 16): 15 × 66.670 = 1.000.050. Sin salario ni auxilio, y
     //   el neto no queda negativo: IBC del mes = 1.500.000 + 1.000.050 = 2.500.050; salud 100.002 − 60.000 = 40.002.
     [Fact]

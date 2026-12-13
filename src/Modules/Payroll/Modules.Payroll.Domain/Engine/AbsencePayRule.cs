@@ -120,7 +120,9 @@ public static class AbsencePayRule
         return absence.Type switch
         {
             AbsenceType.GeneralIllness => Illness(absence, days, legal),
-            AbsenceType.WorkAccident => absence.PreviousMonthIbc * days.Count / absence.PreviousMonthDays,
+            AbsenceType.WorkAccident => Math.Max(
+                absence.PreviousMonthIbc * days.Count / absence.PreviousMonthDays,
+                legal.Smmlv.Value * days.Count / DaysPerMonth),
             AbsenceType.PaidLeave => days.Sum(day => SalaryOn(salaries, day.Date)) / DaysPerMonth,
             _ => 0m,
         };
@@ -206,6 +208,11 @@ public static class AbsencePayRule
 
     private static List<LegalValue> LegalValuesOf(AbsenceType type, IReadOnlyList<AbsenceDay> days, LegalValueSet legal)
     {
+        if (type == AbsenceType.WorkAccident)
+        {
+            return [legal.Smmlv];
+        }
+
         if (type != AbsenceType.GeneralIllness)
         {
             return [];
@@ -229,7 +236,7 @@ public static class AbsencePayRule
     private static string BasisOf(AbsenceType type) => type switch
     {
         AbsenceType.GeneralIllness => "CST art. 227; Decreto 780/2016 art. 2.2.3.3.1; nunca menos de SMMLV ÷ 30 por día",
-        AbsenceType.WorkAccident => "Ley 1562/2012 art. 5: 100 % de la base, a cargo de la ARL",
+        AbsenceType.WorkAccident => "Ley 1562/2012 art. 5: 100 % de la base, a cargo de la ARL; nunca menos de SMMLV ÷ 30 por día",
         _ => "Licencia remunerada: salario vigente de cada día ÷ 30",
     };
 
