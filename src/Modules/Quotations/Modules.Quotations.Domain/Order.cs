@@ -785,14 +785,15 @@ public sealed class Order
         DateTimeOffset occurredAt,
         DateOnly orderDate,
         string externalKey,
-        Guid? buyerAccountId = null)
+        Guid? buyerAccountId = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
         var key = NormalizeExternalKey(externalKey);
         var order = Build(
             id, tenantId, orderNumber, OrderSource.Store, externalReference: null, header, parties, billingAccount,
             ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, notes, createdBy, [], occurredAt, orderDate,
-            OrderLineCosts.None);
+            OrderLineCosts.None, paymentMode: paymentMode);
         order.ExternalKey = key;
         order.BuyerAccountId = buyerAccountId;
         order.BuyerNotes = NormalizeNotes(notes);

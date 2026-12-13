@@ -30,6 +30,18 @@ public sealed class UpdateStoreSettingsValidatorTests
         Assert.Empty(FailedProperties(Body(showPrices: false)));
     }
 
+    [Fact]
+    public void APaymentMethodsObjectWithAMissingFlagIsAValidationError()
+    {
+        Assert.Equal(
+            ["paymentMethods.transfer"],
+            FailedProperties(Body() with { PaymentMethods = new StorePaymentMethodsRequest(true, null) }));
+        Assert.Equal(
+            ["paymentMethods.cashOnDelivery"],
+            FailedProperties(Body() with { PaymentMethods = new StorePaymentMethodsRequest(null, true) }));
+        Assert.Empty(FailedProperties(Body() with { PaymentMethods = null }));
+    }
+
     // Familia: largos de texto. El tope se mide recortado, y justo en el tope pasa.
     [Theory]
     [InlineData("name", 80)]

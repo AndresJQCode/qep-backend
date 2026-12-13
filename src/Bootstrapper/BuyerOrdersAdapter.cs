@@ -58,5 +58,6 @@ internal sealed class BuyerOrdersAdapter(IServiceScopeFactory scopes) : IBuyerOr
                 ? new BuyerOrderShippingDto(
                     shipping.Name, shipping.Phone, shipping.Address, shipping.Country, shipping.DepartmentName, shipping.CityName)
                 : null,
-            order.BuyerNotes);
+            order.BuyerNotes,
+            order.PaymentMethodLabel);
 }

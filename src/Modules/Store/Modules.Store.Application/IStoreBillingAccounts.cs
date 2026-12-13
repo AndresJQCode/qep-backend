@@ -24,6 +24,10 @@ public interface IStoreBillingAccounts
         string? accountNumber,
         string currency,
         CancellationToken cancellationToken);
+
+    /// <summary>El nombre de la empresa, aunque esté inactiva: es el titular de la cuenta de un pedido ya creado. <c>null</c> si ya
+    /// no existe en el tenant.</summary>
+    Task<string?> FindCompanyNameAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>Banco, número y moneda en null es la opción «empresa sin cuenta».</summary>

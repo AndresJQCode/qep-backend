@@ -37,7 +37,13 @@ public sealed record StoreSettingsRequest(
     // Spec 2026-12-05: el icono de la app. Ausente tampoco es 422, por la misma razón (el backoffice desplegado no conoce el campo), pero
     // a diferencia de ShowPrices ausente NO conserva: null o ausente es «sin icono», que es lo que fija el contrato. Guardar desde el
     // backoffice viejo deja la tienda sin icono, consecuencia aceptada (de todas formas no tiene cómo ponerlo).
-    Guid? IconFileId);
+    Guid? IconFileId,
+    // Ausente o null conserva lo guardado, como ShowPrices: el backoffice desplegado no conoce el campo, y un 422 (o un null leído
+    // como «todo apagado») trabaría cada guardado.
+    StorePaymentMethodsRequest? PaymentMethods = null);
+
+/// <summary>Los dos métodos viajan juntos: presente el objeto, a ninguno se le adivina el valor.</summary>
+public sealed record StorePaymentMethodsRequest(bool? CashOnDelivery, bool? Transfer);
 
 public sealed record StoreCurrencyRequest(string? Currency, StoreBillingAccountRequest? BillingAccount);
 
@@ -69,6 +75,8 @@ public sealed record StoreSettingsDto(
     string? PrimaryCurrency,
     string PricingMode,
     bool ShowPrices,
+    // Viaja siempre, incluso en false (BFF): la pantalla pinta los interruptores sin conocer el valor inicial de una tienda.
+    StorePaymentMethodsDto PaymentMethods,
     IReadOnlyList<string> SalesCountries,
     IReadOnlyList<StoreFeaturedCategoryDto> FeaturedCategories,
     Guid? AdvisorMembershipId,
@@ -77,6 +85,8 @@ public sealed record StoreSettingsDto(
     IReadOnlyList<string> PublishBlockers,
     long Version,
     DateTimeOffset? UpdatedAt);
+
+public sealed record StorePaymentMethodsDto(bool CashOnDelivery, bool Transfer);
 
 public sealed record StoreColorsDto(string Primary, string OnPrimary, string AccentText);
 
