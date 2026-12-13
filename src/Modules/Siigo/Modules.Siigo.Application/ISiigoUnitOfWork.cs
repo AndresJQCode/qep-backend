@@ -28,10 +28,11 @@ public interface ISiigoUnitOfWork
     Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken);
 }
 
-/// <summary>La clave de dos partes del candado de factura (20261118 ya es de <c>ShopifyProductLock</c>).</summary>
+/// <summary>La clave de dos partes del candado de factura (los namespaces de dos claves están en
+/// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>).</summary>
 public static class SiigoInvoiceLock
 {
-    public const int Namespace = 20261119;
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.SiigoInvoice;
 
     /// <summary>El texto que entra en <c>hashtext</c>: el uuid como lo formatea Postgres.</summary>
     public static string Key(Guid orderId) => orderId.ToString("D");

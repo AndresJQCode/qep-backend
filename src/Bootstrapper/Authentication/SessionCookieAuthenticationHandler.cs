@@ -13,7 +13,7 @@ namespace Bootstrapper.Authentication;
 // —a diferencia de una cookie cifrada autocontenida— se puede invalidar al instante
 // desde el servidor (ver los docs/decisions sobre la cookie de sesión). Es
 // deliberadamente el ÚNICO esquema que ve la mayoría de los endpoints: el bearer de
-// Google está fijado sólo a POST /auth/session (QepServiceCollectionExtensions.AddAuthentication),
+// Google está fijado sólo a POST /auth/session (QepAuthenticationRegistration.AddQepAuthentication),
 // así que un id token de Google todavía válido nunca puede saltear una sesión revocada.
 internal sealed class SessionCookieAuthenticationHandler(
     IOptionsMonitor<AuthenticationSchemeOptions> options,

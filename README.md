@@ -416,8 +416,8 @@ También deben configurarse un `Authentication:Authority` y un
 
 El modo de autenticación está **desacoplado del ambiente**. El interruptor es la
 bandera de configuración `Authentication:UseDevelopmentStub`, resuelta en
-`AddAuthentication` de
-[`QepServiceCollectionExtensions`](src/Bootstrapper/QepServiceCollectionExtensions.cs):
+`AddQepAuthentication` de
+[`QepAuthenticationRegistration`](src/Bootstrapper/Authentication/QepAuthenticationRegistration.cs):
 
 | `Authentication:UseDevelopmentStub` | Esquema activo                                            | Cómo autentica                                                                                                                    |
 | ----------------------------------- | --------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -3334,7 +3334,8 @@ regla rompe el build si se viola; no es solo convención.
 `IQueryHandler` como contrato de manejo, e `IRequestDispatcher`
 (`RequestDispatcher` en `Bootstrapper`) que resuelve el handler por
 reflection (`MakeGenericType` + `dynamic`) desde el contenedor de DI. Los
-handlers se registran uno por uno en `QepServiceCollectionExtensions`; no hay
+handlers se registran uno por uno en `Add<Modulo>Module` de `src/Bootstrapper/Registration/<Modulo>Registration.cs`
+(los llama `QepServiceCollectionExtensions.AddQepPlatform`); no hay
 auto-registro por ensamblado.
 
 ### DDD
@@ -5368,7 +5369,7 @@ dirección es prohibida, no se conecta a ninguna (P2-R29). Prohibido es todo lo 
 privadas, link-local, `0.0.0.0/8`, CGNAT `100.64.0.0/10`, `192.0.0.0/24`, `198.18.0.0/15`, `240.0.0.0/4`, y en IPv6 `::`, `::1`,
 `fe80::/10`, `fec0::/10`, `fc00::/7` y `ff00::/8`; una IPv4 mapeada (`::ffff:0:0/96`) o traducida por NAT64 (`64:ff9b::/96` y
 `64:ff9b:1::/48`) se desenvuelve y se juzga como IPv4. Sin redirecciones (un 3xx llevaría la clave al host de `Location`) y sin
-proxy. **El cliente del bloque se registra en Bootstrapper** (`QepServiceCollectionExtensions`) y no en
+proxy. **El cliente del bloque se registra en Bootstrapper** (`AddAutomationsModuleAdapters`, en `AutomationsRegistration`) y no en
 `AddAutomationsInfrastructure`, porque ese handler es de `Integrations.Infrastructure` y Automations no la referencia;
 `RemoveAllLoggers()` evita que el log de `HttpClient` escriba la URL con la query del cliente. `CompositionRootTests` lo amarra.
 
@@ -7491,7 +7492,7 @@ Módulo `Modules.Wms.{Domain,Application,Infrastructure,Api}`, esquema `wms`, cl
 la fila de `tenancy.tenant_modules` con `module_key = 'wms'` (con `catalog` ya prendido). Mientras el frontend no conozca la clave `wms`, la
 pantalla del operador oculta el módulo y se prende llamando a la API. Sin la fila, todo `/wms/*` responde 403 sin cuerpo (la política frena antes que el handler: la máscara de módulos quita el permiso, así que no llega a decir `tenancy.module_not_enabled`); con otro tenant en la ruta, 403 `authorization.denied`, nunca 404.
 
-**Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddAuthorization` y
+**Permisos.** Veintitrés, `wms.<recurso>.<acción>` (`WmsPermissions`), cada uno con su política en `AddWmsModulePolicies` (`WmsRegistration`) y
 `RequiredModules: [wms]`. `admin` los trae todos; las dos plantillas de rol de bodega, los suyos. Las rutas de Bodegas usan cuatro: `wms.warehouse.manage`,
 `wms.owner.manage`, `wms.profile.manage` y `wms.document.read`; las de inventario suman `wms.stock.read`, `wms.stock.export`,
 `wms.adjustment.propose` y `wms.adjustment.approve`; las de tareas, `wms.task.manage` y `wms.putaway.perform`. El resto es de fases
