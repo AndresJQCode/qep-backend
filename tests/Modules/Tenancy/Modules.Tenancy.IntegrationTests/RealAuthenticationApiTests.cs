@@ -24,7 +24,7 @@ namespace Modules.Tenancy.IntegrationTests;
 // en true por defecto (entorno Development), así que ninguna toca de verdad
 // SessionCookieAuthenticationHandler, el pinning del esquema GoogleBearer,
 // RequireCsrfHeaderMiddleware ni SessionRevocationWorker. Esta suite se auto-emite un JWT
-// con forma de Google (Authentication:TestSigningKey — ver QepServiceCollectionExtensions.AddAuthentication)
+// con forma de Google (Authentication:TestSigningKey — ver QepAuthenticationRegistration.AddQepAuthentication)
 // así que nunca depende del endpoint de discovery OIDC vivo de Google.
 public sealed class RealAuthenticationApiTests
 {
@@ -278,7 +278,7 @@ public sealed class RealAuthenticationApiTests
 
         // Un cliente nuevo sin cookie, sólo con un bearer token de Google todavía válido —
         // este es exactamente el bypass que la separación de esquemas GoogleBearer/QepSession
-        // (QepServiceCollectionExtensions.AddAuthentication) existe para impedir.
+        // (QepAuthenticationRegistration.AddQepAuthentication) existe para impedir.
         using var bearerOnlyClient = CreateClient(factory);
         var token = IssueGoogleIdToken(Guid.NewGuid().ToString(), NewEmail(), emailVerified: true);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -887,7 +887,7 @@ public sealed class RealAuthenticationApiTests
         {
             // No "Development": fuera de ese entorno UseDevelopmentStub queda apagado por
             // defecto, así que esto ejercita la rama real GoogleBearer/QepSession — ver
-            // QepServiceCollectionExtensions.AddAuthentication.
+            // QepAuthenticationRegistration.AddQepAuthentication.
             //
             // Tampoco "Local", que es lo que era antes: ese nombre hace que Program cargue
             // los user-secrets (src/Api/Program.cs:23-26) *después* de los valores de UseSetting

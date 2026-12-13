@@ -99,8 +99,8 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Contains("ConvertedFrom", problem!.Errors!.Keys);
-        Assert.Contains("ConvertedTo", problem.Errors.Keys);
+        Assert.Contains("convertedFrom", problem!.Errors!.Keys);
+        Assert.Contains("convertedTo", problem.Errors.Keys);
     }
 
     // Por número de pedido no se piden fechas: el trabajo se encola sin rango y el procesador trae sólo ese pedido.

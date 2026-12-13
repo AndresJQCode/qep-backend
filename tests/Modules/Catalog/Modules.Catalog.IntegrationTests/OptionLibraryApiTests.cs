@@ -126,7 +126,7 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
         var body = await BodyAsync(response);
         Assert.Contains("validation.failed", body, StringComparison.Ordinal);
         Assert.Contains("\"errors\"", body, StringComparison.Ordinal);
-        Assert.Contains("Values[1]", body, StringComparison.Ordinal);
+        Assert.Contains("values[1]", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -180,8 +180,8 @@ public sealed class OptionLibraryApiTests(SharedCatalogHost sharedHost) : IClass
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await BodyAsync(response);
         Assert.Contains("validation.failed", body, StringComparison.Ordinal);
-        Assert.Contains("\"IsActive\"", body, StringComparison.Ordinal);
-        Assert.Contains("\"Values[0].IsActive\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"isActive\"", body, StringComparison.Ordinal);
+        Assert.Contains("\"values[0].isActive\"", body, StringComparison.Ordinal);
         var reloaded = (await ListAsync(client, TenantId)).Items.Single(option => option.Id == created.Id);
         Assert.True(reloaded.IsActive);
         Assert.True(Assert.Single(reloaded.Values).IsActive);

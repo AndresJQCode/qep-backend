@@ -63,7 +63,7 @@ public sealed class SupportConversationTicketsApiTests(SharedSupportHost sharedH
         Assert.Equal("Low", (await JsonAsync(low)).GetProperty("priority").GetString());
         Assert.Equal(HttpStatusCode.UnprocessableEntity, lowercase.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(lowercase));
-        Assert.Equal(["Priority"], await ErrorKeysAsync(lowercase));
+        Assert.Equal(["priority"], await ErrorKeysAsync(lowercase));
         Assert.Equal("Medium", absent.GetProperty("priority").GetString());
     }
 

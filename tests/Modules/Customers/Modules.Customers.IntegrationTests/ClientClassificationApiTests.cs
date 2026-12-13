@@ -117,8 +117,8 @@ public sealed class ClientClassificationApiTests(SharedCustomersHost sharedHost)
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Name", fields);
-        Assert.Contains("Prefix", fields);
+        Assert.Contains("name", fields);
+        Assert.Contains("prefix", fields);
     }
 
     [Fact]

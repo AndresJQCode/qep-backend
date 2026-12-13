@@ -52,12 +52,12 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(settings.MinimumTotals, saved!.MinimumTotals);
     }
 
-    // The keys are a contract: the frontend reads errors["MinimumTotals.<CODE>"] with a regex to
-    // mark the row, and errors.MinimumUnits for the units field.
+    // The keys are a contract: the frontend reads errors["minimumTotals.<CODE>"] with a regex to
+    // mark the row, and errors.minimumUnits for the units field.
     [Theory]
-    [InlineData(0, "COP", 1, "MinimumUnits")]
-    [InlineData(6, "XYZ", 1, "MinimumTotals.XYZ")]
-    [InlineData(6, "COP", -1, "MinimumTotals.COP")]
+    [InlineData(0, "COP", 1, "minimumUnits")]
+    [InlineData(6, "XYZ", 1, "minimumTotals.XYZ")]
+    [InlineData(6, "COP", -1, "minimumTotals.COP")]
     public async Task InvalidValuesAre422OnTheirField(int minimumUnits, string code, int amount, string field)
     {
         var factory = await sharedHost.StartTestAsync();
@@ -87,7 +87,7 @@ public sealed class QuotationSettingsApiTests(SharedQuotationsHost sharedHost) :
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("MinimumTotals", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("minimumTotals", out _));
     }
 
     [Fact]

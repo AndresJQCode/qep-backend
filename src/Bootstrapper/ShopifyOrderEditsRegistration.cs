@@ -5,7 +5,7 @@ using Modules.Shopify.Application;
 namespace Bootstrapper;
 
 /// <summary>Spec 2026-11-14 §6: lo que la bandeja de cambios de Shopify necesita del composition root (consultas y decisiones).
-/// Archivo propio y una sola línea en <c>QepServiceCollectionExtensions</c>, como las líneas personalizadas.</summary>
+/// Archivo propio y una sola línea en <c>ShopifyRegistration</c> (<c>AddShopifyModuleAdapters</c>), como las líneas personalizadas.</summary>
 public static class ShopifyOrderEditsRegistration
 {
     public static IServiceCollection AddShopifyOrderEditDecisions(this IServiceCollection services)

@@ -122,7 +122,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         // El error de dominio marca el campo con la clave del validador, para que la consola pinte el input.
         using (var body = JsonDocument.Parse(await put.Content.ReadAsStringAsync(TestContext.Current.CancellationToken)))
         {
-            Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Terms.ContentHtml", out var _), body.RootElement.ToString());
+            Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("terms.contentHtml", out var _), body.RootElement.ToString());
         }
 
         var after = await GetAsync(client, tenantId);
@@ -142,7 +142,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice = Disabled, terms, deliveryProcess = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "Terms.ContentHtml");
+        await AssertValidationErrorAsync(put, "terms.contentHtml");
     }
 
     [Fact]
@@ -156,7 +156,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice = Disabled, terms, deliveryProcess = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "Terms.ContentHtml");
+        await AssertValidationErrorAsync(put, "terms.contentHtml");
     }
 
     [Fact]
@@ -170,7 +170,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice, terms = Disabled, deliveryProcess = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "PaymentNotice.Title");
+        await AssertValidationErrorAsync(put, "paymentNotice.title");
     }
 
     [Fact]
@@ -183,7 +183,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         var put = await client.PutAsJsonAsync(
             Url(tenantId), new { paymentNotice = Disabled, terms = Disabled, paymentAccount = AccountOff }, TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "DeliveryProcess");
+        await AssertValidationErrorAsync(put, "deliveryProcess");
     }
 
     [Fact]
@@ -246,8 +246,8 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
         using var body = JsonDocument.Parse(await put.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
         var errors = body.RootElement.GetProperty("errors");
-        Assert.True(errors.TryGetProperty("PaymentNotice.Title", out var _), errors.ToString());
-        Assert.True(errors.TryGetProperty("Terms.ContentHtml", out var _), errors.ToString());
+        Assert.True(errors.TryGetProperty("paymentNotice.title", out var _), errors.ToString());
+        Assert.True(errors.TryGetProperty("terms.contentHtml", out var _), errors.ToString());
     }
 
     [Fact]
@@ -298,7 +298,7 @@ public sealed class PdfContentApiTests(SharedQuotationsHost sharedHost) : IClass
             Url(tenantId), new { paymentNotice = Disabled, terms = Disabled, deliveryProcess = Disabled },
             TestContext.Current.CancellationToken);
 
-        await AssertValidationErrorAsync(put, "PaymentAccount");
+        await AssertValidationErrorAsync(put, "paymentAccount");
     }
 
     [Fact]

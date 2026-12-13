@@ -1085,7 +1085,7 @@ public sealed class OrderEditsApiTests(SharedQuotationsHost sharedHost) : IClass
             new SaveOrderEditsRequest([new OrderEditItemRequest(productId, 1m)], null, null, Billing: abroad));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Billing.Party.IdentificationType", (await ReadProblemAsync(response)).Errors!.Keys);
+        Assert.Contains("billing.party.identificationType", (await ReadProblemAsync(response)).Errors!.Keys);
     }
 
     // Cubre IX_order_parties_order_role: la segunda edición modifica la fila, no la borra y la vuelve a crear.
@@ -1518,7 +1518,7 @@ public sealed class OrderEditsApiTests(SharedQuotationsHost sharedHost) : IClass
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             var problem = await ReadProblemAsync(response);
             Assert.Equal("quotations.party.region_invalid", problem.Code);
-            Assert.Contains("Delivery.Shipping.RegionId", problem.Errors!.Keys);
+            Assert.Contains("delivery.shipping.regionId", problem.Errors!.Keys);
         }
     }
 

@@ -120,7 +120,7 @@ public sealed class SupportReportsApiTests(ClockedSupportHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["To"], await ErrorKeysAsync(response));
+        Assert.Equal(["to"], await ErrorKeysAsync(response));
     }
 
     private static async Task<JsonElement> ReportAsync(HttpClient client, string tenant, string from, string to)

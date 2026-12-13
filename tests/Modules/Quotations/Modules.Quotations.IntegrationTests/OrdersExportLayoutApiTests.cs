@@ -182,7 +182,7 @@ public sealed class OrdersExportLayoutApiTests(SharedQuotationsHost sharedHost) 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Equal(["Columns[3].Header"], problem!.Errors!.Keys);
+        Assert.Equal(["columns[3].header"], problem!.Errors!.Keys);
     }
 
     [Fact]
@@ -199,7 +199,7 @@ public sealed class OrdersExportLayoutApiTests(SharedQuotationsHost sharedHost) 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Equal(["Columns[0].Value"], problem!.Errors!.Keys);
+        Assert.Equal(["columns[0].value"], problem!.Errors!.Keys);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public sealed class OrdersExportLayoutApiTests(SharedQuotationsHost sharedHost) 
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
-        Assert.Equal(["Columns[1].Kind"], problem!.Errors!.Keys);
+        Assert.Equal(["columns[1].kind"], problem!.Errors!.Keys);
     }
 
     [Fact]
@@ -234,7 +234,7 @@ public sealed class OrdersExportLayoutApiTests(SharedQuotationsHost sharedHost) 
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
-        Assert.Equal(["Columns"], problem!.Errors!.Keys);
+        Assert.Equal(["columns"], problem!.Errors!.Keys);
     }
 
     // Los cuatro códigos de dominio que el validador no tapa (hallazgo 9). Sin mapa `errors`: el
@@ -563,7 +563,7 @@ public sealed class OrdersExportLayoutApiTests(SharedQuotationsHost sharedHost) 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemPayload>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Equal(["SheetName"], problem!.Errors!.Keys);
+        Assert.Equal(["sheetName"], problem!.Errors!.Keys);
     }
 
     // Spec 2026-11-25 indicativo: sin fila, el Excel lleva el indicativo.

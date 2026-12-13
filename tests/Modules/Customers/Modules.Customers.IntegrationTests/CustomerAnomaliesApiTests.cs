@@ -193,9 +193,9 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
         var missing = await client.GetAsync(AnomaliesUrl(string.Empty), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
-        Assert.Contains("Kind", await ValidationFieldsAsync(unknown));
+        Assert.Contains("kind", await ValidationFieldsAsync(unknown));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
-        Assert.Contains("Kind", await ValidationFieldsAsync(missing));
+        Assert.Contains("kind", await ValidationFieldsAsync(missing));
     }
 
     [Fact]
@@ -208,7 +208,7 @@ public sealed class CustomerAnomaliesApiTests(SharedCustomersHost sharedHost) : 
             AnomaliesUrl("?kind=SharedPhone&page=2147483647"), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Page", await ValidationFieldsAsync(response));
+        Assert.Contains("page", await ValidationFieldsAsync(response));
     }
 
     [Fact]

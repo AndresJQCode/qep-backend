@@ -230,7 +230,7 @@ public sealed class CategoryAdminApiTests(SharedCatalogHost sharedHost) : IClass
             await AssertProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
             var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("errors", body, StringComparison.Ordinal);
-            Assert.Contains("Name", body, StringComparison.Ordinal);
+            Assert.Contains("\"name\":[", body, StringComparison.Ordinal);
         }
     }
 

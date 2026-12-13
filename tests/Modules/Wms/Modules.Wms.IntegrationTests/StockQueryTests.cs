@@ -265,7 +265,7 @@ public sealed class StockQueryTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         using var document = JsonDocument.Parse(await BodyAsync(response));
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("Cursor", out var cursorErrors));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("cursor", out var cursorErrors));
         Assert.NotEqual(0, cursorErrors.GetArrayLength());
     }
 

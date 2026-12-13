@@ -490,7 +490,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
         using var document = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", document.RootElement.GetProperty("code").GetString());
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("AdvisorCode", out _));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("advisorCode", out _));
     }
 
     // Review Focus 3: un decimal no puede salir como 500.
@@ -508,7 +508,7 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
         using var document = JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", document.RootElement.GetProperty("code").GetString());
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("AdvisorCode", out _));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("advisorCode", out _));
     }
 
     // D3: el código ya lo tiene otra membresía del tenant.

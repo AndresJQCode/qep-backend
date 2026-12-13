@@ -53,35 +53,35 @@ public sealed class SchedulingAvailabilityValidatorsTests
     [Fact]
     public void ABlockNeedsANameAndAKnownKind() =>
         Assert.Equal(
-            ["name", "kind"],
+            ["Name", "Kind"],
             FailedFields(new BlockRequestValidator(), Weekly(name: " ") with { Kind = "Daily" }));
 
     [Fact]
     public void ABlockNeedsAtLeastOneResourceAndOneService() =>
         Assert.Equal(
-            ["serviceIds", "resourceIds"],
+            ["ServiceIds", "ResourceIds"],
             FailedFields(new BlockRequestValidator(), Weekly(resourceIds: [], serviceIds: [])));
 
     [Fact]
     public void ABlockCannotRepeatOrBlankItsIds() =>
         Assert.Equal(
-            ["serviceIds", "resourceIds"],
+            ["ServiceIds", "ResourceIds"],
             FailedFields(new BlockRequestValidator(), Weekly(resourceIds: [One, One], serviceIds: [Guid.Empty])));
 
     [Theory]
     [InlineData(0)]
     [InlineData(501)]
     public void TheCapacityGoesFromOneTo500(int capacity) =>
-        Assert.Equal(["capacityPerResource"], FailedFields(new BlockRequestValidator(), Weekly(capacity: capacity)));
+        Assert.Equal(["CapacityPerResource"], FailedFields(new BlockRequestValidator(), Weekly(capacity: capacity)));
 
     [Fact]
     public void ASessionModeMustBeAKnownName() =>
-        Assert.Equal(["sessionMode"], FailedFields(new BlockRequestValidator(), Weekly(capacity: 5, sessionMode: "Published")));
+        Assert.Equal(["SessionMode"], FailedFields(new BlockRequestValidator(), Weekly(capacity: 5, sessionMode: "Published")));
 
     [Fact]
     public void TheValidityCannotRunBackwards() =>
         Assert.Equal(
-            ["validTo"],
+            ["ValidTo"],
             FailedFields(
                 new BlockRequestValidator(), Weekly(validFrom: new DateOnly(2026, 12, 20), validTo: new DateOnly(2026, 12, 1))));
 
@@ -90,14 +90,14 @@ public sealed class SchedulingAvailabilityValidatorsTests
     [InlineData(8)]
     public void AWeekdayGoesFromOneToSeven(int day) =>
         Assert.Equal(
-            ["weekly"],
+            ["Weekly"],
             FailedFields(
                 new BlockRequestValidator(), Weekly(weekly: [new WeekdayHoursRequest(day, [new TimeRangeRequest(480, 720)])])));
 
     [Fact]
     public void AWeekdayCannotRepeat() =>
         Assert.Equal(
-            ["weekly"],
+            ["Weekly"],
             FailedFields(
                 new BlockRequestValidator(),
                 Weekly(weekly:
@@ -113,14 +113,14 @@ public sealed class SchedulingAvailabilityValidatorsTests
     [InlineData(0, 1441)]
     public void ARangeMustRunForwardInsideTheDay(int from, int to) =>
         Assert.Equal(
-            ["weekly"],
+            ["Weekly"],
             FailedFields(
                 new BlockRequestValidator(), Weekly(weekly: [new WeekdayHoursRequest(1, [new TimeRangeRequest(from, to)])])));
 
     [Fact]
     public void TheRangesOfADayCannotOverlap() =>
         Assert.Equal(
-            ["weekly"],
+            ["Weekly"],
             FailedFields(
                 new BlockRequestValidator(),
                 Weekly(weekly: [new WeekdayHoursRequest(1, [new TimeRangeRequest(480, 720), new TimeRangeRequest(700, 900)])])));
@@ -133,29 +133,29 @@ public sealed class SchedulingAvailabilityValidatorsTests
     [Fact]
     public void AWeeklyBlockNeedsItsDaysAndCannotCarryADate() =>
         Assert.Equal(
-            ["weekly", "oneOff"],
+            ["Weekly", "OneOff"],
             FailedFields(
                 new BlockRequestValidator(),
                 Weekly(weekly: []) with { OneOff = new DateHoursRequest(new DateOnly(2026, 12, 20), [new TimeRangeRequest(540, 720)]) }));
 
     [Fact]
     public void AOneOffBlockNeedsADateAndItsRanges() =>
-        Assert.Equal(["oneOff"], FailedFields(new BlockRequestValidator(), OneOff(new DateHoursRequest(null, []))));
+        Assert.Equal(["OneOff"], FailedFields(new BlockRequestValidator(), OneOff(new DateHoursRequest(null, []))));
 
     [Fact]
     public void AClosureNeedsItsInstantsAndMustEndAfterItStarts()
     {
         var start = new DateTimeOffset(2026, 12, 1, 13, 0, 0, TimeSpan.Zero);
 
-        Assert.Equal(["startsAt", "endsAt"], FailedFields(new ClosureRequestValidator(), new ClosureRequest(null, null, null, null, null)));
-        Assert.Equal(["endsAt"], FailedFields(new ClosureRequestValidator(), new ClosureRequest(null, null, start, start, null)));
+        Assert.Equal(["StartsAt", "EndsAt"], FailedFields(new ClosureRequestValidator(), new ClosureRequest(null, null, null, null, null)));
+        Assert.Equal(["EndsAt"], FailedFields(new ClosureRequestValidator(), new ClosureRequest(null, null, start, start, null)));
         new ClosureRequestValidator().ValidateAndThrow(new ClosureRequest(null, One, start, start.AddHours(1), "Vacaciones"));
     }
 
     [Fact]
     public void AClosureReasonCannotPass200CharactersAndItsIdsCannotBeEmpty() =>
         Assert.Equal(
-            ["locationId", "resourceId", "reason"],
+            ["LocationId", "ResourceId", "Reason"],
             FailedFields(
                 new ClosureRequestValidator(),
                 new ClosureRequest(
@@ -165,7 +165,7 @@ public sealed class SchedulingAvailabilityValidatorsTests
     [Fact]
     public void PublishingASessionNeedsItsFourFields() =>
         Assert.Equal(
-            ["blockId", "resourceId", "serviceId", "startsAt"],
+            ["BlockId", "ResourceId", "ServiceId", "StartsAt"],
             FailedFields(new PublishSessionRequestValidator(), new PublishSessionRequest(null, null, null, null)));
 
     [Fact]

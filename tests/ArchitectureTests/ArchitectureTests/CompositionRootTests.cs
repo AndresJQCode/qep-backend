@@ -69,7 +69,7 @@ public sealed class CompositionRootTests
 
         Assert.True(
             unregistered.Length == 0,
-            "Estos casos de uso no tienen su handler registrado en QepServiceCollectionExtensions, "
+            "Estos casos de uso no tienen su handler registrado en Bootstrapper/Registration (Add<Modulo>Module), "
                 + "así que su endpoint responde 500: "
                 + string.Join(", ", unregistered));
     }
@@ -252,7 +252,7 @@ public sealed class CompositionRootTests
         Assert.True(
             unmapped.Length == 0,
             "Estos permisos no tienen PermissionDefinition con RequiredModules en "
-                + "QepServiceCollectionExtensions, así que se enmascaran siempre: "
+                + "Bootstrapper/Registration (Add<Modulo>ModulePermissions), así que se enmascaran siempre: "
                 + string.Join(", ", unmapped));
     }
 
@@ -2513,7 +2513,7 @@ public sealed class CompositionRootTests
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-    private static ServiceCollection BuildPlatformServices()
+    internal static ServiceCollection BuildPlatformServices()
     {
         var services = new ServiceCollection();
         services.AddQepPlatform(MinimalConfiguration(), new TestHostEnvironment());

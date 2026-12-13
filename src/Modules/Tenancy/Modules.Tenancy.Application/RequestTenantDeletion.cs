@@ -20,7 +20,7 @@ public sealed class RequestTenantDeletionValidator : AbstractValidator<RequestTe
 {
     public RequestTenantDeletionValidator()
     {
-        // En Tenancy las claves de errors salen en PascalCase si no se fuerzan; el contrato dice camelCase.
+        // ApiExceptionHandler ya normaliza las claves de errors a camelCase, así que este override es redundante (sale con la tarjeta de los OverridePropertyName); el contrato dice camelCase.
         RuleFor(command => command.ConfirmationSlug).NotEmpty().OverridePropertyName("confirmationSlug");
         RuleFor(command => command.Note).MaximumLength(TenantDeletion.NoteMaxLength).OverridePropertyName("note");
         RuleFor(command => command.ExpectedVersion).GreaterThan(0);

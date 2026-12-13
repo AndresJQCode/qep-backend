@@ -42,7 +42,7 @@ public sealed class ProductManagedExternallyApiTests(SharedCatalogHost sharedHos
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("catalog.product.managed_externally", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Name", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("name", out _));
     }
 
     [Fact]
