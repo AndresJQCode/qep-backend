@@ -50,10 +50,9 @@ public sealed class AuthorizationService(
         // Paso 3 (spec 2026-10-07): descartar los de módulos que el tenant no tiene. null no
         // debería pasar —hay membresía activa, luego hay tenant—; si pasa, fail closed: sólo núcleo.
         // AuthorizeAsync hereda el enmascarado.
-        var modules = await tenantModules.FindAsync(tenantId, cancellationToken) ?? TenantModuleSet.Empty;
-        var masked = entitlementMask.Apply(permissions, modules);
+        var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
         // Paso 4 (spec 2026-10-08 §2): operator.* sólo sobrevive en el tenant operador, aunque un rol
         // personalizado los traiga por SQL.
-        return OperatorPermissionFilter.Apply(masked, operatorTenant.IsOperator(tenantId));
+        return EffectivePermissions.Resolve(permissions, modules, operatorTenant.IsOperator(tenantId), entitlementMask);
     }
 }
