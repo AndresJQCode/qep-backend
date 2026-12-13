@@ -105,9 +105,10 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
     /// <summary>
     /// Marca terminado el mensaje. En <see cref="ClaimMode.CurveLease"/> es la entidad rastreada con <c>ProcessedAt = ahora</c>, sin guardar:
     /// quien llama la guarda en la misma transacción que su efecto, así que un mensaje procesado nunca queda sin marcar. En
-    /// <see cref="ClaimMode.FixedLease"/> es condicional y va dentro de la transacción de quien llama: si otra réplica ya lo terminó
-    /// (el reclamo de ésta venció a mitad de camino) lanza <see cref="InvalidOperationException"/>, y la transacción entera se deshace:
-    /// un mensaje no cuenta dos veces.
+    /// <see cref="ClaimMode.FixedLease"/> es condicional y va dentro de la transacción de quien llama, sobre
+    /// <c>message.DbContext</c>: sin ella lanza <see cref="InvalidOperationException"/> antes de escribir (la marca se commitearía
+    /// sola, aunque el efecto se deshaga). Si otra réplica ya lo terminó (el reclamo de ésta venció a mitad de camino) también lanza,
+    /// y la transacción entera se deshace: un mensaje no cuenta dos veces.
     /// </summary>
     public async Task MarkProcessedAsync(ClaimedMessage<TContext, TRecord> message, CancellationToken cancellationToken)
     {
@@ -120,6 +121,12 @@ public sealed class ClaimedOutboxConsumer<TContext, TInbox, TRecord>(IServiceSco
                 candidate => candidate.Consumer == consumer && candidate.MessageId == messageId, cancellationToken);
             entry.ProcessedAt = message.Now;
             return;
+        }
+
+        if (message.DbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "The fixed lease mark needs the caller's transaction: begin it on the message DbContext before marking.");
         }
 
         if (!await InboxClaims.TryMarkProcessedAsync<TInbox>(message.DbContext, consumer, messageId, message.Now, cancellationToken))

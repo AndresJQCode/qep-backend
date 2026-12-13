@@ -181,6 +181,26 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
+    public async Task InFixedLeaseModeTheMarkWithoutTheCallersTransactionThrowsAndMarksNothing()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var messageId = await AddEventAsync(factory, EventName, 1);
+        var consumer = ConsumerFor(factory, ClaimMode.FixedLease);
+        var failures = new List<Exception>();
+
+        await consumer.ProcessBatchAsync(
+            (message, token) => consumer.MarkProcessedAsync(message, token),
+            (exception, _, _) => failures.Add(exception),
+            Ct);
+
+        Assert.IsType<InvalidOperationException>(Assert.Single(failures));
+        var row = await FindAsync(database.GetConnectionString(), messageId);
+        Assert.Null(row.ProcessedAt);
+        Assert.Equal(1, row.Attempts);
+    }
+
+    [Fact]
     public async Task ScheduleRetryIsOnlyForFixedLease()
     {
         await using var database = await StartDatabaseAsync();
