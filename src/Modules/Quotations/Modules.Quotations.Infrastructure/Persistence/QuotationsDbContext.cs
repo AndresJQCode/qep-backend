@@ -98,7 +98,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque QuotationsInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }

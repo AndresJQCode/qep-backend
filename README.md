@@ -3398,7 +3398,7 @@ claimed_until < now`, espera de reintento y marca condicional) y saca la tabla d
 
 | Modo | Reclamo | Tras una falla | Marca de terminado | Quién lo usa |
 | --- | --- | --- | --- | --- |
-| `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama (sin ella, lanza antes de escribir); si otra réplica ya terminó, lanza y la transacción se deshace | Purchases; hoy lo hace a mano Quotations; Wms con su consumidor propio y las sentencias de `InboxClaims` |
+| `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama (sin ella, lanza antes de escribir); si otra réplica ya terminó, lanza y la transacción se deshace | Purchases y Quotations en la base genérica; Wms con su consumidor propio y las sentencias de `InboxClaims` |
 | `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage, Pipeline, Messaging, Shopify y Wholesale; hoy lo hace a mano Identity |
 
 Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por SQL crudo de Wms,
@@ -3407,6 +3407,13 @@ Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por
 migraron conservan su copia** (la lista sale de `InboxOutboxConsolidationTests`, que sólo puede
 encoger): se migran de a uno, con su integración filtrada, en las tarjetas que cuelgan de la 381.
 Storage (`HrDocumentReleaseProcessor`) es el piloto.
+
+**El inbox simple vive en `SimpleInbox`** (spec `docs/superpowers/specs/2026-12-13-inbox-simple-helper-design.md`), en la misma
+carpeta. Es el de los consumidores que no reclaman: `ExcludeProcessed` arma el lote sin los mensajes que ya tienen fila,
+`IsProcessedAsync` pregunta por uno y `MarkProcessed` agrega la fila ya terminada **sin guardar**, para que quien llama la guarde
+con el `SaveChanges` de su efecto; la réplica que pierde choca con la PK. «Procesado» es que exista la fila del consumidor. La
+entidad implementa `ISimpleInboxEntry<TSelf>`, sin cambiar el modelo. Lo usan los procesadores de Storage (fotos de producto,
+encabezados de plantilla, archivos de chatbot y comprobantes de pago), la proyección de Audit y el despacho de Tenancy.
 
 ### Repository + Unit of Work
 

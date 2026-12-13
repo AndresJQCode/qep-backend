@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -63,10 +64,11 @@ internal sealed partial class AuditProjectionWorker(
         var dbContext = scope.ServiceProvider.GetRequiredService<AuditDbContext>();
         var clock = scope.ServiceProvider.GetRequiredService<IClock>();
 
-        var pending = await dbContext.Outbox
-            .Where(record => record.EventName == EventName)
-            .Where(record => !dbContext.Inbox.Any(entry =>
-                entry.Consumer == Consumer && entry.MessageId == record.Id))
+        var pending = await SimpleInbox
+            .ExcludeProcessed<AuditInboxMessage, OutboxRecord>(
+                dbContext.Outbox.Where(record => record.EventName == EventName),
+                dbContext,
+                Consumer)
             .OrderBy(record => record.OccurredAt)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -87,12 +89,7 @@ internal sealed partial class AuditProjectionWorker(
     {
         var entry = ParsePayload(record.PayloadJson);
         dbContext.Entries.Add(entry);
-        dbContext.Inbox.Add(new AuditInboxMessage
-        {
-            Consumer = Consumer,
-            MessageId = record.Id,
-            ProcessedAt = clock.UtcNow,
-        });
+        SimpleInbox.MarkProcessed<AuditInboxMessage>(dbContext, Consumer, record.Id, clock.UtcNow);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
