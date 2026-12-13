@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-12 — Mergeado a `develop`, sin push: **las claves del mapa `errors` de todo 422 salen en camelCase, así el formulario marca el campo en cualquier módulo.**
+  Rama `fix/errors-map-camelcase`, tarjeta Trello `yuwe8OiS`. Sin migración; desplegar primero el frontend (`PhT00ODD`).
 - 2026-12-12 — Mergeado a `develop`, sin push: **`QepServiceCollectionExtensions` (6 368 líneas) se parte en un `Registration/<Modulo>Registration.cs` por módulo con sus permisos y políticas, y `AddQepPlatform` queda como orquestador de unas 215 líneas que conserva el orden de registro; los namespaces de candados de Postgres de dos claves viven en `AdvisoryLockNamespaces` y `CompanyDefaultTaxRates` pasa de 20261117 (chocaba con `CopilotAskLock`) a 20261133.**
   Rama `refactor/split-service-collection-extensions`, tarjeta Trello `90kCT8jL`. Refactor puro sin contrato ni migración; la prueba `PermissionPolicyCoverageTests` exige política a cada permiso (excepción `support.task.use`). El criterio de `*MemberDirectory` (decisión de producto) queda en tarjeta aparte.
 - 2026-12-12 — Mergeado a `develop`, sin push: **cada empresa puede guardar su color de marca y de acción con `PUT /settings/appearance`, y `GET /settings` devuelve `appearance` con su etag.**
