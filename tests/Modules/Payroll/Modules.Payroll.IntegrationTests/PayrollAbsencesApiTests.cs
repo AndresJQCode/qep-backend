@@ -442,6 +442,48 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    [Theory]
+    [InlineData("UnpaidLeave")]
+    [InlineData("Maternity")]
+    [InlineData("Paternity")]
+    public async Task PreviewOfATypeThePayrollDoesNotLiquidateHasNoBase(string type)
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2026-12-04", type: type), Ct));
+
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("base").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
+    // Days 1 to 180 are liquidated with that base, even if day 181 leaves the whole absence without an estimate.
+    [Fact]
+    public async Task PreviewOfAnIllnessThatReachesDay181KeepsItsBase()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2027-05-31"), Ct));
+
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
+        Assert.Equal((3_000_000m, 30, "Salary"), BaseOf(preview));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task PreviewInAYearWithoutLegalValuesHasNoBase()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2031-03-01", "2031-03-05"), Ct));
+
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("base").ValueKind);
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task PreviewOfAnAbsenceAtTheEndOfTimeDoesNotFail500()
     {
