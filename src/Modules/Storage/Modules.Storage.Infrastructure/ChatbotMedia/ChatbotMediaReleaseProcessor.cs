@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
@@ -51,10 +52,11 @@ internal sealed partial class ChatbotMediaReleaseProcessor(
         // Anti-join contra el inbox sin reclamar: dos réplicas pueden tomar el mismo mensaje; las dos preguntan y sueltan (el reclamo con
         // SKIP LOCKED deja a una sola) y la que pierde choca con la clave (consumer, message_id) del inbox al guardar, descarta y en el
         // tick siguiente ya no lo ve.
-        var pending = await dbContext.Outbox
-            .AsNoTracking()
-            .Where(record => record.EventName == StorageSubscribedEvents.ChatbotMediaReleased)
-            .Where(record => !dbContext.Inbox.Any(entry => entry.Consumer == Consumer && entry.MessageId == record.Id))
+        var pending = await SimpleInbox
+            .ExcludeProcessed<StorageInboxMessage, StorageOutboxMessage>(
+                dbContext.Outbox.AsNoTracking().Where(record => record.EventName == StorageSubscribedEvents.ChatbotMediaReleased),
+                dbContext,
+                Consumer)
             .OrderBy(record => record.OccurredAt)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -113,12 +115,7 @@ internal sealed partial class ChatbotMediaReleaseProcessor(
 
     private async Task MarkProcessedAsync(StorageOutboxMessage record, CancellationToken cancellationToken)
     {
-        dbContext.Inbox.Add(new StorageInboxMessage
-        {
-            Consumer = Consumer,
-            MessageId = record.Id,
-            ProcessedAt = clock.UtcNow,
-        });
+        SimpleInbox.MarkProcessed<StorageInboxMessage>(dbContext, Consumer, record.Id, clock.UtcNow);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 

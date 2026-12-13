@@ -20,16 +20,18 @@ internal static class InboxTable
         (nameof(IInboxEntry.Attempts), "attempts"),
     ];
 
-    /// <returns>El nombre de la tabla ya delimitado para Postgres (<c>"esquema"."tabla"</c>), listo para ir en una sentencia.</returns>
-    public static string Resolve<TInbox>(DbContext dbContext)
-        where TInbox : class, IInboxEntry
+    /// <summary>La entidad de inbox en el modelo, validada: mapeada a una tabla y con clave <c>(Consumer, MessageId)</c>. La usan
+    /// también las operaciones de <see cref="SimpleInbox"/>, que no escriben SQL crudo y no dependen de los nombres de columna.</summary>
+    public static IEntityType FindKeyedEntity<TInbox>(DbContext dbContext)
+        where TInbox : class
     {
         var entity = dbContext.Model.FindEntityType(typeof(TInbox))
             ?? throw new InvalidOperationException(
                 $"The inbox entity '{typeof(TInbox).Name}' is not mapped by '{dbContext.GetType().Name}'.");
-        var table = entity.GetTableName()
-            ?? throw new InvalidOperationException($"The inbox entity '{typeof(TInbox).Name}' is not mapped to a table.");
-        var schema = entity.GetSchema();
+        if (entity.GetTableName() is null)
+        {
+            throw new InvalidOperationException($"The inbox entity '{typeof(TInbox).Name}' is not mapped to a table.");
+        }
 
         var key = entity.FindPrimaryKey()?.Properties.Select(property => property.Name).ToArray();
         if (key is null || !key.SequenceEqual([nameof(IInboxEntry.Consumer), nameof(IInboxEntry.MessageId)]))
@@ -37,6 +39,17 @@ internal static class InboxTable
             throw new InvalidOperationException(
                 $"The key of the inbox entity '{typeof(TInbox).Name}' must be ({nameof(IInboxEntry.Consumer)}, {nameof(IInboxEntry.MessageId)}).");
         }
+
+        return entity;
+    }
+
+    /// <returns>El nombre de la tabla ya delimitado para Postgres (<c>"esquema"."tabla"</c>), listo para ir en una sentencia.</returns>
+    public static string Resolve<TInbox>(DbContext dbContext)
+        where TInbox : class, IInboxEntry
+    {
+        var entity = FindKeyedEntity<TInbox>(dbContext);
+        var table = entity.GetTableName()!;
+        var schema = entity.GetSchema();
 
         var storeObject = StoreObjectIdentifier.Table(table, schema);
         foreach (var (propertyName, expectedColumn) in Columns)
