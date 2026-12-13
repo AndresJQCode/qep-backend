@@ -14,18 +14,25 @@ internal sealed class FakeClock(DateTimeOffset utcNow) : IClock
 internal sealed class FakeLoginThrottle : IBuyerLoginThrottle
 {
     public TimeSpan? LockedFor { get; set; }
-    public List<string> Reserved { get; } = [];
-    public List<string> Cleared { get; } = [];
+    public List<(string EmailKey, string VisitorKey)> Reserved { get; } = [];
+    public List<(string EmailKey, string VisitorKey)> ClearedVisitor { get; } = [];
+    public List<(string EmailKey, string VisitorKey)> ClearedAfterReset { get; } = [];
 
-    public Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, CancellationToken cancellationToken)
+    public Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
     {
-        Reserved.Add(emailKey);
+        Reserved.Add((emailKey, visitorKey));
         return Task.FromResult(LockedFor);
     }
 
-    public Task ClearAsync(string emailKey, CancellationToken cancellationToken)
+    public Task ClearVisitorAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
     {
-        Cleared.Add(emailKey);
+        ClearedVisitor.Add((emailKey, visitorKey));
+        return Task.CompletedTask;
+    }
+
+    public Task ClearAfterResetAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
+    {
+        ClearedAfterReset.Add((emailKey, visitorKey));
         return Task.CompletedTask;
     }
 }

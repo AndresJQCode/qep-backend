@@ -5,7 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-13 — Mergeado a `develop`, sin push: **Notifications y Buyers reclaman el inbox con `InboxClaims` de BuildingBlocks; se borran sus dos copias; inbox/outbox 9/11, sin cambio de comportamiento ni migración.**
   Rama `feature/inbox-claims-notifications-buyers`, tarjeta Trello `6GpnutDj`.
-- 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
+- 2026-12-13 — Mergeado a `develop`, sin push: **el login del comprador bloquea por correo + IP (5 en 15 min) con tope de 50/hora por correo, así un tercero ya no bloquea al dueño con 5 intentos; mismo contrato `429`.**
+  Rama `feature/buyer-login-lockout-ip`, tarjeta Trello `GU6Gp5AW`.- 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
   Rama `feature/quotations-claimed-consumer`, tarjeta Trello `hrHmricd`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el inbox simple (Storage ×5, Audit, Tenancy) usa `SimpleInbox` común; inbox/outbox 10/11, sin cambio de comportamiento ni migración.**
   Rama `feature/inbox-simple-helper`, tarjeta `n8xENJBP`.
