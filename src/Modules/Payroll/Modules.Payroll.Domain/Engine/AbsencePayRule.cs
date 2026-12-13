@@ -7,14 +7,16 @@ namespace Modules.Payroll.Domain.Engine;
 /// <param name="MonthPaidLeave">Lo pagado en el mes por licencia remunerada: entra al total del 40 % y a caja, ICBF y SENA.</param>
 /// <param name="ServiceValue">Los días de esta quincena a salario vigente: son tiempo de servicio para las provisiones (C-8).</param>
 /// <param name="Month">Lo pagado en el mes por cada ausencia, para el acumulado que lee la segunda quincena; nulo si no hay ninguna.</param>
+/// <param name="MonthTopUp">El complemento de la empresa pagado en el mes (spec 2026-12-13): entra al IBC de seguridad social.</param>
 public sealed record AbsencePayOutcome(
     IReadOnlyList<PayrollLine> Lines,
     decimal MonthIbcPart,
     decimal MonthPaidLeave,
     decimal ServiceValue,
-    IReadOnlyList<MonthAbsence>? Month)
+    IReadOnlyList<MonthAbsence>? Month,
+    decimal MonthTopUp)
 {
-    public static AbsencePayOutcome None { get; } = new([], 0m, 0m, 0m, null);
+    public static AbsencePayOutcome None { get; } = new([], 0m, 0m, 0m, null, 0m);
 }
 
 /// <summary>
@@ -25,9 +27,11 @@ public sealed record AbsencePayOutcome(
 public static class AbsencePayRule
 {
     public const string CodePrefix = "absence:";
+    public const string TopUpCodePrefix = "absence_complement:";
 
     private const decimal DaysPerMonth = 30m;
     private const int LastDayOfTheFirstRate = 90;
+    private const int LastToppedUpDay = 2;
 
     private const string FallbackNote = "Sin IBC del mes anterior en QEP: se usa el salario";
     private const string Formula =
@@ -35,6 +39,10 @@ public static class AbsencePayRule
 
     // Generic on purpose (D-16): the line travels in the period, the detail and the trace; the type has its own field in AbsenceDto.
     private const string Label = "Ausencia";
+    private const string TopUpLabel = "Complemento de ausencia";
+    private const string TopUpFormula =
+        "máximo(0; redondeo al peso(salario vigente de los días completados ÷ 30 − valor legal de esos días))";
+    private const string TopUpNote = "Ajuste de la empresa: completa hasta el salario ÷ 30; no es un auxilio legal";
 
     public static AbsencePayOutcome Compute(EngineInput input, AbsenceDaysOutcome days)
     {
@@ -46,6 +54,7 @@ public static class AbsencePayRule
         var lines = new List<PayrollLine>();
         var ibcPart = 0m;
         var paidLeave = 0m;
+        var toppedUp = 0m;
         var months = new List<MonthAbsence>();
         foreach (var absence in input.Absences.OrderBy(item => item.StartDate).ThenBy(item => item.AbsenceId))
         {
@@ -66,6 +75,16 @@ public static class AbsencePayRule
                 lines.Add(Line(input, absence, before, here, paidBefore, amount));
             }
 
+            // The company's top-up of the month: what the first half saved plus this one's. The line goes even at 0, to explain why.
+            var completed = ToppedUpDays(absence, here);
+            var topUp = TopUp(absence, here, input.Legal, input.Salaries);
+            if (completed.Count > 0)
+            {
+                lines.Add(TopUpLine(input, absence, completed, topUp));
+            }
+
+            var monthTopUp = (saved?.TopUp ?? 0m) + topUp;
+
             // The base of the month follows what was paid. The paid leave is the exception (C-4), and one without days here has no line
             // to adjust on: it keeps the part of the first half.
             var paid = paidBefore + amount;
@@ -74,13 +93,14 @@ public static class AbsencePayRule
                 : here.Count == 0 && saved is not null
                     ? saved.IbcPart
                     : absence.PreviousMonthIbc * (before.Count + here.Count) / absence.PreviousMonthDays;
-            months.Add(new MonthAbsence(absence.AbsenceId, paid, part));
+            months.Add(new MonthAbsence(absence.AbsenceId, paid, part, monthTopUp));
+            toppedUp += monthTopUp;
             ibcPart += part;
             paidLeave += absence.Type == AbsenceType.PaidLeave ? paid : 0m;
         }
 
         var service = days.Here.Sum(day => SalaryOn(input.Salaries, day.Date)) / DaysPerMonth;
-        return new AbsencePayOutcome(lines, ibcPart, paidLeave, service, months.Count == 0 ? null : months);
+        return new AbsencePayOutcome(lines, ibcPart, paidLeave, service, months.Count == 0 ? null : months, toppedUp);
     }
 
     /// <summary>
@@ -99,6 +119,42 @@ public static class AbsencePayRule
             0m,
             PayrollRounding.ToPeso(Value(absence, [.. before, .. here], legal, salaries))
                 - (paidBefore ?? PayrollRounding.ToPeso(Value(absence, before, legal, salaries))));
+
+    /// <summary>Lo que la empresa completa en <paramref name="here"/>; lo usan la línea y la previsualización.</summary>
+    public static decimal TopUp(
+        AbsenceInput absence, IReadOnlyList<AbsenceDay> here, LegalValueSet legal, IReadOnlyList<SalarySegmentSource> salaries)
+    {
+        var completed = ToppedUpDays(absence, here);
+        return completed.Count == 0
+            ? 0m
+            : Math.Max(0m, PayrollRounding.ToPeso(SalaryOf(completed, salaries) - Value(absence, completed, legal, salaries)));
+    }
+
+    private static List<AbsenceDay> ToppedUpDays(AbsenceInput absence, IReadOnlyList<AbsenceDay> here) =>
+        absence is { TopUp: GeneralIllnessTopUp.FirstTwoDays, Type: AbsenceType.GeneralIllness }
+            ? here.Where(day => day.DayNumber <= LastToppedUpDay).ToList()
+            : [];
+
+    // The salary in force of each day ÷ 30, like the paid leave. One division.
+    private static decimal SalaryOf(IReadOnlyList<AbsenceDay> days, IReadOnlyList<SalarySegmentSource> salaries) =>
+        days.Sum(day => SalaryOn(salaries, day.Date)) / DaysPerMonth;
+
+    private static PayrollLine TopUpLine(EngineInput input, AbsenceInput absence, List<AbsenceDay> completed, decimal amount)
+    {
+        TraceInput[] inputs =
+        [
+            new("Días completados", completed.Count),
+            new("Salario de esos días", SalaryOf(completed, input.Salaries)),
+            new("Valor legal de esos días", Value(absence, completed, input.Legal, input.Salaries)),
+        ];
+        return new PayrollLine(
+            TopUpCodePrefix + absence.AbsenceId,
+            PayrollLineGroup.Earning,
+            TopUpLabel,
+            amount,
+            null,
+            new LineTrace(TopUpFormula, inputs, LegalValuesOf(absence.Type, completed, input.Legal), TopUpNote));
+    }
 
     private static List<AbsenceDay> Of(IReadOnlyList<AbsenceDay> days, AbsenceInput absence) =>
         days.Where(day => day.Id.Value == absence.AbsenceId).ToList();
@@ -123,7 +179,7 @@ public static class AbsencePayRule
             AbsenceType.WorkAccident => Math.Max(
                 absence.PreviousMonthIbc * days.Count / absence.PreviousMonthDays,
                 MinimumWageFloor(legal, days.Count)),
-            AbsenceType.PaidLeave => days.Sum(day => SalaryOn(salaries, day.Date)) / DaysPerMonth,
+            AbsenceType.PaidLeave => SalaryOf(days, salaries),
             _ => 0m,
         };
     }

@@ -231,6 +231,41 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // The defaults of the company except the top-up: the only thing the save changes (spec 2026-12-13).
+    private static async Task SaveTopUpAsync(Scene scene)
+    {
+        var response = await PutAsync(
+            scene.Tenant.Payroll,
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/settings",
+            new
+            {
+                transportFrequency = "Biweekly",
+                transportCapBase = "SalaryAndSalaryIncome",
+                overtimeBase = "SalaryOnly",
+                exonerated = true,
+                dualControl = false,
+                generalIllnessTopUp = "FirstTwoDays",
+            },
+            "\"0\"");
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
+    // 14 to 18 December is 133,340 + 200,010 of legal subsidy; days 1 and 2 (14 and 15) are completed up to 2 × 100,000: 66,660 more.
+    [Fact]
+    public async Task ThePreviewIncludesTheTopUp()
+    {
+        var scene = await NewSceneAsync();
+        async Task<decimal> EstimateAsync() => (await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-14", "2026-12-18"), Ct))).GetProperty("estimatedAmount").GetDecimal();
+
+        var without = await EstimateAsync();
+        await SaveTopUpAsync(scene);
+        var with = await EstimateAsync();
+
+        Assert.Equal((333_350m, 400_010m), (without, with));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task PreviewOfAnExtensionContinuesTheDayNumber()
     {

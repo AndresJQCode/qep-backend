@@ -507,6 +507,118 @@ public sealed class AbsenceGoldenTests
         Assert.Equal(ibc, Amount(second, "ibc"));
     }
 
+    private const GeneralIllnessTopUp Top = GeneralIllnessTopUp.FirstTwoDays;
+
+    private static List<PayrollLine> TopUpLines(EmployeeLiquidation result) =>
+        result.Lines.Where(line => line.Code.StartsWith("absence_complement:", StringComparison.Ordinal)).ToList();
+
+    // Complemento (spec 2026-12-13), el ejemplo de la tarjeta: legal de los días 1-2 = 3.000.000 × 0,6667 × 2 ÷ 30 = 133.340;
+    //   salario de esos días = 3.000.000 × 2 ÷ 30 = 200.000; complemento = 200.000 − 133.340 = 66.660. Ausencias = 666.700 + 66.660.
+    [Fact]
+    public void TheTopUpCompletesDaysOneAndTwoOfTheExample()
+    {
+        var absence = Absence("2026-11-06", "2026-11-15", topUp: Top);
+
+        var result = Run("2026-11-01", Salary, absence);
+
+        Assert.Equal(666_700m, AbsenceLine(result).Amount);
+        var line = Assert.Single(TopUpLines(result));
+        Assert.Equal($"absence_complement:{absence.AbsenceId}", line.Code);
+        Assert.Equal(66_660m, line.Amount);
+        Assert.Equal(PayrollLineGroup.Earning, line.Group);
+        Assert.Equal("Complemento de ausencia", line.Label);
+        Assert.Null(line.SalaryConstitutive);
+        Assert.DoesNotContain("Incapacidad", line.Label, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, Traced(line, "Días completados"));
+        Assert.Equal(200_000m, Traced(line, "Salario de esos días"));
+        Assert.Equal(133_340m, Traced(line, "Valor legal de esos días"));
+        Assert.Contains(line.Trace.LegalValues, value => value.Key == "GeneralIllnessFirst90DaysRate");
+        Assert.Contains(line.Trace.LegalValues, value => value.Key == "Smmlv");
+        Assert.Equal(733_360m, result.Summary.AbsencePay);
+        Assert.Equal(500_000m + 666_700m + 66_660m + 41_516m, result.Summary.TotalEarned);
+    }
+
+    // Con el ajuste apagado todo es como antes: sin línea, 666.700 de ausencia e IBC de 500.000 + 666.700.
+    [Fact]
+    public void WithoutTheTopUpThereIsNoComplementLine()
+    {
+        var result = Run("2026-11-01", Salary, Absence("2026-11-06", "2026-11-15"));
+
+        Assert.Empty(TopUpLines(result));
+        Assert.Equal(666_700m, result.Summary.AbsencePay);
+        Assert.Equal(1_166_700m, Amount(result, "ibc"));
+    }
+
+    // IBC de la primera = 500.000 + 666.700 + 66.660 = 1.233.360; del mes = 2.000.000 + 666.700 + 66.660 = 2.733.360. Salud 4 % =
+    //   109.334,4: 49.334 en la primera y 60.000 en la segunda; pensión igual. ARL, caja y provisiones, como sin el ajuste.
+    [Fact]
+    public void TheTopUpEntersHealthAndPensionButNotArlNorParafiscals()
+    {
+        var (first, second) = Month("2026-11-01", "2026-11-16", input => input, Absence("2026-11-06", "2026-11-15", topUp: Top));
+
+        Assert.Equal(1_233_360m, Amount(first, "ibc"));
+        Assert.Equal(2_733_360m, Amount(second, "ibc"));
+        Assert.Equal((49_334m, 60_000m), (first.Summary.HealthEmployee, second.Summary.HealthEmployee));
+        Assert.Equal(109_334m, first.Summary.PensionEmployee + second.Summary.PensionEmployee);
+        Assert.Equal(10_500m, first.Summary.Arl + second.Summary.Arl);
+        Assert.Equal(80_000m, first.Summary.CompensationFund + second.Summary.CompensationFund);
+        Assert.Equal(128_408m, first.Summary.Severance);
+        Assert.Equal(66_660m, Traced(second.Lines.Single(line => line.Code == "ibc"), "Complementos de ausencia del mes"));
+    }
+
+    // Una prórroga empieza en el día 11: no hay días 1 ni 2 que completar. 6 × 66.670 = 400.020.
+    [Fact]
+    public void AnExtensionDoesNotRepeatTheTopUp()
+    {
+        var result = Run("2026-11-16", Salary, Absence("2026-11-25", "2026-11-30", firstDay: 11, topUp: Top));
+
+        Assert.Empty(TopUpLines(result));
+        Assert.Equal(400_020m, result.Summary.AbsencePay);
+    }
+
+    // IBC 4.500.000: legal de los días 1-2 = 4.500.000 × 0,6667 × 2 ÷ 30 = 200.010, más que los 200.000 de salario. La línea queda en 0.
+    [Fact]
+    public void WhenTheLegalValueCoversTheSalaryTheTopUpIsZero()
+    {
+        var result = Run("2026-11-01", Salary, Absence("2026-11-06", "2026-11-15", ibc: 4_500_000m, topUp: Top));
+
+        Assert.Equal(0m, Assert.Single(TopUpLines(result)).Amount);
+    }
+
+    // Del 15 al 18: el día 1 en la primera (100.000 − 66.670 = 33.330) y el día 2 en la segunda (otros 33.330). Primera: IBC =
+    //   1.400.000 + 66.670 + 33.330 = 1.500.000. Del mes: 2.600.000 de salario + 266.680 + 66.660 = 2.933.340.
+    [Fact]
+    public void DayTwoInTheSecondHalfIsCompletedThereAndTheMonthKeepsTheFirstHalfsTopUp()
+    {
+        var (first, second) = Month("2026-11-01", "2026-11-16", input => input, Absence("2026-11-15", "2026-11-18", topUp: Top));
+
+        Assert.Equal(66_670m, AbsenceLine(first).Amount);
+        Assert.Equal(33_330m, Assert.Single(TopUpLines(first)).Amount);
+        Assert.Equal(1_500_000m, Amount(first, "ibc"));
+        Assert.Equal(33_330m, Assert.Single(first.Month.Absences!).TopUp);
+        Assert.Equal(200_010m, AbsenceLine(second).Amount);
+        Assert.Equal(33_330m, Assert.Single(TopUpLines(second)).Amount);
+        Assert.Equal(2_933_340m, Amount(second, "ibc"));
+    }
+
+    // El día 1 (6 de noviembre) a 3.000.000 y el día 2 (7) a 3.600.000: (3.000.000 + 3.600.000) ÷ 30 = 220.000 − 133.340 = 86.660.
+    //   El auxilio legal mira el IBC anterior y no se mueve.
+    [Fact]
+    public void ARaiseOnDayTwoCompletesWithTheSalaryOfEachDay()
+    {
+        SalarySegmentSource[] salaries =
+        [
+            new(new DateOnly(2025, 1, 1), 3_000_000m, false),
+            new(new DateOnly(2026, 11, 7), 3_600_000m, false),
+        ];
+        var input = Input(D("2026-11-01"), Salary) with { Salaries = salaries };
+
+        var result = PayrollEngine.Liquidate(With(input, Absence("2026-11-06", "2026-11-15", topUp: Top)));
+
+        Assert.Equal(86_660m, Assert.Single(TopUpLines(result)).Amount);
+        Assert.Equal(666_700m, AbsenceLine(result).Amount);
+    }
+
     // R-2: un acumulado guardado sin el campo se sigue leyendo; sin lo pagado, la primera quincena se recalcula como antes.
     [Fact]
     public void R2AMonthSavedWithoutTheAbsencesStillCloses()

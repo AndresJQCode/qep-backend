@@ -3,13 +3,16 @@ namespace Modules.Payroll.Application;
 // Todo es anulable para que el validador devuelva el campo y no un 400 de binding. Los enums llegan como texto: el nombre exacto
 // del miembro («Biweekly»), no su etiqueta ni su número.
 
-/// <summary><c>PUT {c}/settings</c>: reemplaza todo.</summary>
+/// <summary>
+/// <c>PUT {c}/settings</c>: reemplaza todo, salvo <c>GeneralIllnessTopUp</c>, que ausente o nulo conserva lo guardado.
+/// </summary>
 public sealed record PayrollSettingsRequest(
     string? TransportFrequency,
     string? TransportCapBase,
     string? OvertimeBase,
     bool? Exonerated,
-    bool? DualControl);
+    bool? DualControl,
+    string? GeneralIllnessTopUp = null);
 
 /// <summary>
 /// <c>POST {c}/concepts</c> y <c>PUT {c}/concepts/{id}</c>. <c>Multiplier</c>: requerido en <c>Overtime</c> (0 &lt; m ≤ 10, ≤ 4

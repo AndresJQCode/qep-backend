@@ -23,6 +23,7 @@ public sealed class PreviewAbsenceHandler(
     IPayrollPeriodRepository periods,
     IPayrollLegalValues legalValues,
     AbsenceInputBuilder absenceInputs,
+    ICompanyPayrollSettingsRepository settings,
     IValidator<AbsencePreviewRequest> validator)
     : IQueryHandler<PreviewAbsenceQuery, AbsencePreviewDto>
 {
@@ -140,6 +141,12 @@ public sealed class PreviewAbsenceHandler(
             .Select(salary => new SalarySegmentSource(salary.EffectiveDate, salary.Amount, salary.Teleworker))
             .ToList();
 
+        // The company's setting goes on every general illness: the rule itself keeps only the days 1 and 2.
+        var saved = await settings.FindAsync(candidate.TenantId, candidate.CompanyId, cancellationToken);
+        var topUp = candidate.Type == AbsenceType.GeneralIllness
+            ? saved?.GeneralIllnessTopUp ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp
+            : GeneralIllnessTopUp.None;
+
         try
         {
             var total = 0m;
@@ -154,13 +161,14 @@ public sealed class PreviewAbsenceHandler(
                 var capped = previous.CappedBy(legal);
                 var input = new AbsenceInput(
                     candidate.Id.Value, candidate.Type, candidate.StartDate, candidate.EndDate, firstDayNumber,
-                    capped.Ibc, capped.Days, capped.Source);
+                    capped.Ibc, capped.Days, capped.Source, topUp);
 
                 // The second half rounds over what the month has accumulated, like the engine.
                 var firstHalf = quincena.Start.Day == 1
                     ? null
                     : mine.FirstOrDefault(item => item.Start == new DateOnly(quincena.Start.Year, quincena.Start.Month, 1));
-                total += AbsencePayRule.Amount(input, firstHalf is null ? [] : DaysOf(firstHalf), DaysOf(quincena), legal, salaries);
+                total += AbsencePayRule.Amount(input, firstHalf is null ? [] : DaysOf(firstHalf), DaysOf(quincena), legal, salaries)
+                    + AbsencePayRule.TopUp(input, DaysOf(quincena), legal, salaries);
             }
 
             return total;

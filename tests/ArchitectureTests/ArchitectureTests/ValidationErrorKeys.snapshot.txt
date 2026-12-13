@@ -984,6 +984,7 @@ Modules.Payroll.Application.ConceptRequestValidator | . | name
 Modules.Payroll.Application.EmployeeInputsRequestValidator | . | <sin nombre>
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | dualControl
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | exonerated
+Modules.Payroll.Application.PayrollSettingsRequestValidator | . | generalIllnessTopUp
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | overtimeBase
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | transportCapBase
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | transportFrequency
