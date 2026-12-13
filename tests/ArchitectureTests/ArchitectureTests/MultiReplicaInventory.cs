@@ -142,7 +142,7 @@ public static class MultiReplicaInventory
         new("Modules.Wms.Infrastructure.Workers.BalanceChangePublisher", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/BalanceChangeQueue.cs:39-56 — FOR UPDATE SKIP LOCKED y DELETE … RETURNING en la misma transacción que escribe el evento en el outbox"),
         new("Modules.Wms.Infrastructure.Messaging.WmsInventoryEventsWorker", WorkerClassification.Claimed,
-            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
+            "Modules/Wms/Modules.Wms.Infrastructure/Messaging/ClaimedOutboxConsumer.cs:77 — consumidor propio de Wms (lote por documento, spec 2026-12-12 §2) con las sentencias de InboxClaims de BuildingBlocks (InboxClaims.cs:64, ON CONFLICT (consumer, message_id)) y reclamo fijo de 2 min; el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción, con la marca condicional"),
         // Spec WMS 2026-12-01 §4.9: desde que la app no late, el barrido renueva el reclamo de quien está conectado al hub. Mismo requisito de
         // Valkey:Areas:Presence que el barrido de señal: sin ella vencería el reclamo de un operario conectado a otro pod mientras trabaja.
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
