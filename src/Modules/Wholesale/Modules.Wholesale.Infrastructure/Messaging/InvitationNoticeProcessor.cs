@@ -1,9 +1,17 @@
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Wholesale.Application;
 using Modules.Wholesale.Domain;
 using Modules.Wholesale.Infrastructure.Persistence;
+using WholesaleClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleDbContext,
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleOutboxMessage>;
+using WholesaleClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleDbContext,
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleInboxMessage,
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleOutboxMessage>;
 
 namespace Modules.Wholesale.Infrastructure.Messaging;
 
@@ -37,7 +45,9 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    internal ClaimedOutboxConsumer Claims { get; } = new(scopeFactory, Consumer, [NoticeEvent, LinkEvent], RetryDelays);
+    private readonly WholesaleClaimedOutboxConsumer claims = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [NoticeEvent, LinkEvent], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -58,9 +68,9 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
     private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, int attempt);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
-        Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
+        claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task ProcessAsync(WholesaleClaimedMessage message, CancellationToken cancellationToken)
     {
         var unitOfWork = message.Services.GetRequiredService<IWholesaleUnitOfWork>();
         var notices = message.Services.GetRequiredService<DistributorInvitationNotices>();
@@ -108,9 +118,9 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
         await FinishAsync(message, unitOfWork, cancellationToken);
     }
 
-    private async Task FinishAsync(ClaimedMessage message, IWholesaleUnitOfWork unitOfWork, CancellationToken cancellationToken)
+    private async Task FinishAsync(WholesaleClaimedMessage message, IWholesaleUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
-        await Claims.MarkProcessedAsync(message, cancellationToken);
+        await claims.MarkProcessedAsync(message, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
     }
 
