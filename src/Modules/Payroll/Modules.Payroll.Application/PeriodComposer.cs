@@ -125,7 +125,7 @@ public sealed class PeriodComposer(
         var stored = await results.ListAsync(period.TenantId, period.Id, cancellationToken);
         var withInputs = period.Inputs.Select(input => input.EmployeeId).ToHashSet();
         // The captures already came with the aggregate: one pass for the whole list, no query per row.
-        var inputsTotals = PeriodInputsTotal.ByEmployee(period.Inputs);
+        var inputsTotals = PeriodInputsTotal.ByEmployee(period.Inputs, new Dictionary<Guid, decimal>());
 
         if (period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed)
         {

@@ -17,9 +17,11 @@ namespace Modules.Payroll.Application;
 public static class PeriodInputsTotal
 {
     /// <summary>Un total por cada empleado con al menos una captura; quien no tiene ninguna no aparece.</summary>
-    public static IReadOnlyDictionary<Guid, decimal> ByEmployee(IEnumerable<PeriodInput> inputs) => inputs
+    /// <param name="overtime">El valor de las horas extra de cada empleado; quien no está aporta 0 por las suyas.</param>
+    public static IReadOnlyDictionary<Guid, decimal> ByEmployee(
+        IEnumerable<PeriodInput> inputs, IReadOnlyDictionary<Guid, decimal> overtime) => inputs
         .GroupBy(input => input.EmployeeId)
-        .ToDictionary(group => group.Key, group => group.Sum(ValueOf));
+        .ToDictionary(group => group.Key, group => group.Sum(ValueOf) + overtime.GetValueOrDefault(group.Key));
 
     /// <summary>El total del empleado, o nulo si no tiene capturas en la quincena (igual que <c>HasInputs</c> en falso).</summary>
     public static decimal? Of(IReadOnlyDictionary<Guid, decimal> totals, Guid employeeId) =>
