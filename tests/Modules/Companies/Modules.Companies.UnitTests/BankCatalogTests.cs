@@ -59,6 +59,20 @@ public sealed class BankCatalogTests
     public void FindTrimsTheCode() => Assert.Equal("Bancolombia", BankCatalog.Find(" 1007 ")?.Name);
 
     [Theory]
+    [InlineData("Savings", true, BankAccountType.Savings)]
+    [InlineData("Checking", true, BankAccountType.Checking)]
+    [InlineData("savings", false, default(BankAccountType))]
+    [InlineData("0", false, default(BankAccountType))]
+    [InlineData("1", false, default(BankAccountType))]
+    [InlineData("", false, default(BankAccountType))]
+    [InlineData(null, false, default(BankAccountType))]
+    public void AccountTypeParsesOnlyTheExactMemberName(string? text, bool expected, BankAccountType type)
+    {
+        Assert.Equal(expected, BankAccountTypes.TryParse(text, out var parsed));
+        Assert.Equal(type, parsed);
+    }
+
+    [Theory]
     [InlineData("9999")]
     [InlineData("")]
     [InlineData(null)]
