@@ -54,6 +54,9 @@ public sealed record BuyerOrderShipping(
     string? DepartmentName,
     string? CityName);
 
+/// <summary>La copia del punto de recogida que guarda el pedido (spec 2026-12-13).</summary>
+public sealed record BuyerOrderPickupPoint(string Name, string Address, string CityName, string Schedule);
+
 public sealed record BuyerOrderDetail(
     Guid Id,
     string Number,
@@ -78,7 +81,8 @@ public sealed record BuyerOrderDetail(
     BuyerOrderBilling? Billing,
     BuyerOrderShipping? Shipping,
     string? BuyerNotes,
-    string? PaymentMethodLabel = null);
+    string? PaymentMethodLabel = null,
+    BuyerOrderPickupPoint? PickupPoint = null);
 
 public sealed record BuyerOrderPage(IReadOnlyList<BuyerOrderSummary> Items, int Page, int PageSize, int Total);
 
@@ -389,7 +393,10 @@ public sealed class BuyerOrderGateway(
                     DepartmentName(shippingParty, departments),
                     CityName(shippingParty, cities)),
             order.BuyerNotes,
-            order.PaymentMode == PaymentMode.CashOnDelivery ? CashOnDeliveryLabel : order.PaymentMethod);
+            order.PaymentMode == PaymentMode.CashOnDelivery ? CashOnDeliveryLabel : order.PaymentMethod,
+            order.PickupPoint is { } pickup
+                ? new BuyerOrderPickupPoint(pickup.Name, pickup.Address, pickup.CityName, pickup.Schedule)
+                : null);
     }
 
     private static async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(

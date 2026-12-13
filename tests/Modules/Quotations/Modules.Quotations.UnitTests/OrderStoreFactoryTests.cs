@@ -1,3 +1,4 @@
+using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.UnitTests;
@@ -246,6 +247,33 @@ public sealed class OrderStoreFactoryTests
 
     [Fact]
     public void CreateFromStoreWithoutPickupHasNoPoint() => Assert.Null(NewStoreOrder(Parties()).PickupPoint);
+
+    // La consola recibe el punto dentro del pedido, también en la respuesta de /approve, /cancel…
+    [Fact]
+    public async Task TheOrderDtoAndResponseCarryThePickupPointCopy()
+    {
+        var order = NewStoreOrderPickedUp(Parties() with { IsStorePickup = true }, PickupPoint());
+        var composer = new OrderResponseComposer(
+            new StubQuotationCustomerLookup(new QuotationCustomerRef(
+                order.ClientId, TenantId, "CUC-001", IsActive: true, "Ferretería El Tornillo",
+                "3001234567", "Calle 1 # 2-3", WithRetention: false, VatSurplus: false)),
+            new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
+            new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+            new StubQuotationWithholdingLookup(),
+            new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+            new StubQuotationBuyerAccountLookup(),
+            new FixedTenantClock(Now),
+            new StubTenantDirectory());
+
+        var response = await composer.ComposeOrderAsync(TenantId, order.ToDto(), TestContext.Current.CancellationToken);
+
+        var expected = new OrderPickupPointDto(
+            "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+        Assert.Equal(expected, order.ToDto().PickupPoint);
+        Assert.Equal(expected, response.PickupPoint);
+        Assert.Null(NewStoreOrder(Parties()).ToDto().PickupPoint);
+    }
 
     private static OrderPickupPoint PickupPoint() =>
         new("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");

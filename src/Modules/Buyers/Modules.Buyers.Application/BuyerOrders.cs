@@ -24,6 +24,10 @@ public sealed record BuyerOrderBillingDto(
 public sealed record BuyerOrderShippingDto(
     string? Name, string? Phone, string? Address, string Country, string? DepartmentName, string? CityName);
 
+/// <summary>El punto de recogida como quedó guardado en el pedido (spec 2026-12-13). BFF: con la ciudad ya escrita, la tienda lo
+/// pinta sin consultar los puntos actuales, que pueden haber cambiado.</summary>
+public sealed record BuyerOrderPickupPointDto(string Name, string Address, string CityName, string Schedule);
+
 /// <summary>
 /// El detalle que el storefront reenvía tal cual al comprador (regla BFF: este contrato es el de la red). Se cumple
 /// <c>subtotal + taxAmount + freightTotal == total</c>; no hay fila de descuento porque <c>subtotal</c> ya lo incluye (D8).
@@ -31,7 +35,7 @@ public sealed record BuyerOrderShippingDto(
 /// <c>billedTo == "BillingParty"</c> (D7). <c>buyerNotes</c> es la nota del checkout, nunca la del asesor (D9). El backend manda los
 /// montos aunque la tienda los oculte: los quita el servidor del storefront (D6). <c>paymentMethodLabel</c> es el método de pago ya
 /// escrito («Contra entrega», «Transferencia» o el medio que puso el asesor; <c>null</c> sin ninguno): el storefront lo pinta sin
-/// conocer el enum.
+/// conocer el enum. <c>pickupPoint</c> es la copia del punto de un pedido que se recoge; <c>null</c> en uno que se envía.
 /// </summary>
 public sealed record BuyerOrderDetailDto(
     Guid Id, string Number, DateTimeOffset CreatedAt, string Status, string PaymentStatus,
@@ -39,7 +43,8 @@ public sealed record BuyerOrderDetailDto(
     decimal Total, string Currency, int LineCount, string FirstLineName,
     IReadOnlyList<BuyerOrderLineDto> Lines, DateTimeOffset? CancelledAt, bool CanCancel,
     decimal Subtotal, decimal TaxAmount, decimal FreightTotal, bool IsStorePickup, string? CarrierName,
-    string BilledTo, BuyerOrderBillingDto? Billing, BuyerOrderShippingDto? Shipping, string? BuyerNotes, string? PaymentMethodLabel = null);
+    string BilledTo, BuyerOrderBillingDto? Billing, BuyerOrderShippingDto? Shipping, string? BuyerNotes, string? PaymentMethodLabel = null,
+    BuyerOrderPickupPointDto? PickupPoint = null);
 
 public sealed record BuyerOrderPageDto(IReadOnlyList<BuyerOrderSummaryDto> Items, int Page, int PageSize, int Total);
 

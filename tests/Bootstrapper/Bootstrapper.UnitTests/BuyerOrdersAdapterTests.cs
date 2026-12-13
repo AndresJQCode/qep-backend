@@ -158,7 +158,25 @@ public sealed class BuyerOrdersAdapterTests
         Assert.Equal("FinalConsumer", detail.BilledTo);
     }
 
+    [Fact]
+    public async Task TheDetailCopiesThePickupPoint()
+    {
+        var (adapter, _) = CreateAdapter(detail: SampleDetail() with
+        {
+            PickupPoint = new BuyerOrderPickupPoint(
+                "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00"),
+        });
+
+        var detail = await adapter.FindAsync(Tenant, Account, OrderId, CancellationToken.None);
+
+        Assert.NotNull(detail);
+        Assert.Equal(
+            new BuyerOrderPickupPointDto("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00"),
+            detail.PickupPoint);
+    }
+
     [Theory]
+    [InlineData(typeof(BuyerOrderPickupPoint), typeof(BuyerOrderPickupPointDto))]
     [InlineData(typeof(BuyerOrderDetail), typeof(BuyerOrderDetailDto))]
     [InlineData(typeof(BuyerOrderBilling), typeof(BuyerOrderBillingDto))]
     [InlineData(typeof(BuyerOrderShipping), typeof(BuyerOrderShippingDto))]
