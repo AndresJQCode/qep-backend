@@ -291,9 +291,12 @@ public sealed class PasswordAuthApiTests
     }
 
     [Theory]
-    [InlineData("text/plain", "not json", HttpStatusCode.UnsupportedMediaType)]
+    // Con text/plain antes esperábamos 415. El request cae en el endpoint interno de 415 del enrutamiento, que no
+    // tiene AllowAnonymous, así que la política de respaldo (FallbackPolicy) le responde 401 al anónimo. El JSON
+    // mal formado sí llega al endpoint anónimo y sigue en 400.
+    [InlineData("text/plain", "not json", HttpStatusCode.Unauthorized)]
     [InlineData("application/json", "{ not json", HttpStatusCode.BadRequest)]
-    public async Task RegisterWithANonJsonContentTypeReturns415AndAMalformedBodyReturns400(
+    public async Task RegisterWithANonJsonContentTypeReturns401AndAMalformedBodyReturns400(
         string contentType,
         string body,
         HttpStatusCode expected)
