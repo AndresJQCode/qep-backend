@@ -94,7 +94,7 @@ public static class MultiReplicaInventory
         new("Modules.Quotations.Infrastructure.Messaging.QuotationsWmsEventsWorker", WorkerClassification.Claimed,
             "Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs:34-43 — ClaimedOutboxConsumer (QuotationsWmsEventsProcessor.cs:26), reclamo en el inbox con claimed_until; consumidor quotations.wms-events"),
         new("Modules.Wholesale.Infrastructure.Messaging.InvitationNoticeWorker", WorkerClassification.Claimed,
-            "Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleInbox.cs:37-42 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
+            "Modules/Wholesale/Modules.Wholesale.Infrastructure/Messaging/InvitationNoticeProcessor.cs:48 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); consumidor wholesale.invitation-whatsapp-notice"),
         new("Modules.Shopify.Infrastructure.Workers.CitySynonymEventsWorker", WorkerClassification.Claimed,
             "Modules/Shopify/Modules.Shopify.Infrastructure/Messaging/CitySynonymEventsProcessor.cs:34 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12)"),
         new("Modules.Shopify.Infrastructure.Workers.QuotationOrderEventsWorker", WorkerClassification.Claimed,
