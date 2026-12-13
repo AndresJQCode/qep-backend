@@ -97,6 +97,15 @@ public sealed class ApiKeyAdminApiTests
         return document.RootElement.Clone();
     }
 
+    private static async Task<JsonElement> ScopeAsync(HttpResponseMessage catalog)
+    {
+        Assert.Equal(HttpStatusCode.OK, catalog.StatusCode);
+        return Assert.Single(
+            (await JsonAsync(catalog)).GetProperty("categories").EnumerateArray()
+                .SelectMany(category => category.GetProperty("scopes").EnumerateArray()),
+            scope => scope.GetProperty("key").GetString() == TemplatesSend);
+    }
+
     private static async Task<(Guid Id, string Secret)> CreateOkAsync(
         HttpClient client, Guid tenantId, string name, DateTimeOffset? expiresAt = null)
     {
@@ -303,6 +312,28 @@ public sealed class ApiKeyAdminApiTests
         var scope = Assert.Single(category.GetProperty("scopes").EnumerateArray());
         Assert.Equal(TemplatesSend, scope.GetProperty("key").GetString());
         Assert.True(scope.GetProperty("restrictableByConnection").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheScopeCatalogMarksWhatTheCallerCanGrant()
+    {
+        var (database, factory, _, tenant, admin) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var forAdmin = await ScopeAsync(await admin.GetAsync(Route(tenant.TenantId, "/scopes"), Token));
+        Assert.True(forAdmin.GetProperty("grantable").GetBoolean());
+
+        using var reader = ApiAccessApiHarness.CreateClient(
+            factory, tenant.OwnerUserId, tenant.TenantId, ApiAccessPermissions.ApiKeyManage, ConversationRead);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Route(tenant.TenantId, "/scopes"));
+        var response = await reader.SendAsync(request, Token);
+        await ApiEvidence.WriteAsync("ApiKey_scopes_grantable_false.json", request, null, response);
+
+        // El scope no se oculta: se lista marcado, para que la pantalla lo muestre deshabilitado.
+        var forReader = await ScopeAsync(response);
+        Assert.False(forReader.GetProperty("grantable").GetBoolean());
+        Assert.True(forReader.GetProperty("restrictableByConnection").GetBoolean());
     }
 
     [Fact]
