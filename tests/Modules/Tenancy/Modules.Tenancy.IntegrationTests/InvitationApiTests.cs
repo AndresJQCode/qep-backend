@@ -36,7 +36,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var membership = await InviteAsync(client, NewEmail());
 
@@ -64,7 +64,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         var membership = await InviteAsync(client, email);
         var token = await GetTokenAsync(database, membership.Id);
@@ -115,7 +115,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
         await LapseInvitationAsync(database, membership.Id);
@@ -138,7 +138,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
 
@@ -158,7 +158,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
 
@@ -228,7 +228,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
 
@@ -262,7 +262,7 @@ public sealed class InvitationApiTests
         var database = lease.Database;
         var factory = lease.Factory;
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var membership = await InviteAsync(client, NewEmail());
         var token = await GetTokenAsync(database, membership.Id);
         await LapseInvitationAsync(database, membership.Id);
@@ -416,6 +416,14 @@ public sealed class InvitationApiTests
 
         var result = await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
         return Convert.ToInt64(result, CultureInfo.InvariantCulture);
+    }
+
+    // Quien invita tiene que tener lo que concede (techo de privilegios): el titular declara los permisos de admin.
+    private static HttpClient CreateAdminClient(QepApiFactory factory)
+    {
+        var client = CreateClient(factory, SubjectId, TenantId);
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
+        return client;
     }
 
     private static HttpClient CreateClient(

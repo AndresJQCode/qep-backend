@@ -59,7 +59,8 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
     {
         var factory = host.Factory();
         var tenantId = await RegisterTenantAsync(factory);
-        using var client = CreateClient(factory, Guid.CreateVersion7(), tenantId);
+        using var client = CreateClient(
+            factory, Guid.CreateVersion7(), tenantId, [.. StubPermissions.Admin(factory.Services)]);
 
         var response = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/memberships",

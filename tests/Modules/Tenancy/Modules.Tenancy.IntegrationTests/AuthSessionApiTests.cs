@@ -511,12 +511,6 @@ public sealed class AuthSessionApiTests
         // prueba que el nombre sale de ITenantRoleCatalog y no del catálogo estático.
         using (var roleAdmin = CreateAdminClient(factory))
         {
-            // El stub concede por defecto sólo los permisos de tenancy
-            // (DevelopmentAuthenticationHandler.cs:61-79) y definir roles exige
-            // advisorship.roles.manage (RoleEndpoints.cs:27-28).
-            roleAdmin.DefaultRequestHeaders.Add(
-                "X-Permissions",
-                TenancyPermissions.AdvisorshipRolesManage);
             var createRole = await roleAdmin.PostAsJsonAsync(
                 $"/api/v1/tenants/{SeededTenantId}/authorization/roles",
                 new
@@ -710,6 +704,8 @@ public sealed class AuthSessionApiTests
         var client = factory.CreateUntrackedClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", AdminSubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
+        // El admin invita y define roles: declara sus permisos (techo de privilegios).
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
         return client;
     }
 

@@ -292,6 +292,8 @@ public sealed class MembershipPhoneApiTests(SharedTenancyHost host) : IClassFixt
         WebApplicationFactory<Program> factory, string tenantId)
     {
         using var owner = ClientFor(factory, Guid.CreateVersion7(), tenantId);
+        // Quien invita tiene que tener lo que concede (techo de privilegios).
+        owner.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
         var response = await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/memberships",
             new { email = $"member-{Guid.NewGuid():N}@example.com", displayName = "Ana Pérez", roles = AdvisorRoles },
