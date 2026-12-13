@@ -821,6 +821,21 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
                 ("id", reply.GetProperty("id").GetGuid())));
     }
 
+    // Spec 2026-12-13, regla hacia el cliente: la firma sale sólo del nombre de la membresía; el correo nunca llega al cliente.
+    [Fact]
+    public async Task AFormalReplyOfAnAssigneeWithoutNameIsSignedSinNombreNeverTheEmail()
+    {
+        var scenario = await StartAsync(Factory);
+        var unnamed = await SeedMemberAsync(
+            Factory, $"sin-nombre-{Guid.CreateVersion7():N}@example.com", null, "advisor", tenantId: scenario.Tenant);
+        var ticket = await scenario.CreateAsync(Body(await scenario.TypeIdAsync("Petición general"), assignee: unnamed));
+
+        await ReplyCreatedAsync(
+            scenario, ticket, new { clientId = Guid.CreateVersion7(), channel = "Email", text = FormalText, formal = FormalPart() });
+
+        Assert.Equal("Sin nombre", Assert.Single(_renderer.Rendered).SignerName);
+    }
+
     // H3 (owner 2026-11-16, Q-7): sin responsable no hay quién firme; nada se genera ni se guarda.
     [Fact]
     public async Task AFormalReplyWithoutAssigneeIs422SignerRequired()
