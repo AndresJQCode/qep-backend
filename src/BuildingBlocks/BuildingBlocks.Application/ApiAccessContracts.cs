@@ -3,6 +3,9 @@ namespace BuildingBlocks.Application;
 /// <summary>
 /// Un permiso que un módulo ofrece a las claves de API. <c>RequiredModule</c> es texto porque
 /// BuildingBlocks no ve Tenancy; la prueba de la composición lo amarra a <c>TenantModuleKeys</c>.
+/// <c>ConsolePermissions</c> (spec 2026-12-13) son los permisos de consola que hacen lo mismo que el scope: quien crea la clave
+/// tiene que tenerlos todos (techo de privilegios). Van como texto porque BuildingBlocks no ve los <c>&lt;Modulo&gt;Permissions</c>;
+/// la prueba de composición los amarra al catálogo.
 /// </summary>
 public sealed record ApiScopeDefinition(
     string Key,
@@ -10,7 +13,8 @@ public sealed record ApiScopeDefinition(
     string Description,
     string Category,
     string RequiredModule,
-    bool RestrictableByConnection);
+    bool RestrictableByConnection,
+    IReadOnlyList<string> ConsolePermissions);
 
 /// <summary>Quien llama con una clave de API, ya autenticado.</summary>
 public interface IApiCaller

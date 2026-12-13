@@ -10,7 +10,8 @@ public sealed class CreateApiKeyValidatorTests
 
     private static readonly ApiScopeDefinition TemplatesSend = new(
         "whatsapp.templates.send", "Enviar plantillas", "Incluye consultar las plantillas aprobadas.", "WhatsApp",
-        "messaging", RestrictableByConnection: true);
+        "messaging", RestrictableByConnection: true,
+        ConsolePermissions: ["messaging.conversation.read", "messaging.conversation.manage"]);
 
     private static CreateApiKeyValidator Validator() =>
         new([TemplatesSend], new FixedClock(Now));

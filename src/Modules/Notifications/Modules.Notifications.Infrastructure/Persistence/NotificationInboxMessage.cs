@@ -1,10 +1,12 @@
+using BuildingBlocks.Infrastructure.Messaging;
+
 namespace Modules.Notifications.Infrastructure.Persistence;
 
 // Guarda de idempotencia y reclamo por consumidor: una fila por (consumidor, id de mensaje de
 // outbox). Esa es la PK, y por eso hay un solo ganador. Mientras ProcessedAt es null, el mensaje está
 // reclamado y sin terminar: ClaimedUntil es el lease, y cuando vence otro tick puede retomarlo
-// (InboxClaims). Attempts cuenta cuántas veces se reclamó, para cortar un mensaje envenenado.
-internal sealed class NotificationInboxMessage
+// (InboxClaims de BuildingBlocks). Attempts cuenta cuántas veces se reclamó, para cortar un mensaje envenenado.
+internal sealed class NotificationInboxMessage : IInboxEntry
 {
     public string Consumer { get; init; } = string.Empty;
 
