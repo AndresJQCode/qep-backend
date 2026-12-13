@@ -978,6 +978,8 @@ Modules.Notifications.Application.RegisterPushDeviceValidator | . | platform
 Modules.Notifications.Application.RegisterPushDeviceValidator | . | token
 Modules.Payroll.Application.AbsencePreviewRequestValidator | . | <sin nombre>
 Modules.Payroll.Application.AbsenceRequestValidator | . | <sin nombre>
+Modules.Payroll.Application.BankFileRequestValidator | . | applicationDate
+Modules.Payroll.Application.BankFileRequestValidator | . | sequence
 Modules.Payroll.Application.ConceptRequestValidator | . | defaultOccasional
 Modules.Payroll.Application.ConceptRequestValidator | . | defaultOccasional
 Modules.Payroll.Application.ConceptRequestValidator | . | defaultSalaryConstitutive

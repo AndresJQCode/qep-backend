@@ -119,4 +119,31 @@ public sealed class PayrollRequestValidatorsTests
         string[] expected = valid ? [] : ["GeneralIllnessTopUp"];
         Assert.Equal(expected, failed);
     }
+
+    private static string[] FailedBankFile(BankFileRequest request) => Failed(new BankFileRequestValidator(), request);
+
+    [Fact]
+    public void ABankFileRequestNeedsAnApplicationDate() =>
+        Assert.Equal(["ApplicationDate"], FailedBankFile(new BankFileRequest("12345678901", null, "A")));
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("7", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("a", false)]
+    [InlineData("AB", false)]
+    [InlineData("Ñ", false)]
+    public void TheSequenceIsOneUpperLetterOrDigit(string? sequence, bool valid)
+    {
+        var failed = FailedBankFile(new BankFileRequest("12345678901", new DateOnly(2026, 11, 13), sequence));
+
+        string[] expected = valid ? [] : ["Sequence"];
+        Assert.Equal(expected, failed);
+    }
+
+    // La cuenta la revisa el handler contra las de la compañía: su error es account_invalid, no validation.failed.
+    [Fact]
+    public void TheAccountNumberIsNotTheValidatorsJob() =>
+        Assert.Empty(FailedBankFile(new BankFileRequest(null, new DateOnly(2026, 11, 13), "A")));
 }
