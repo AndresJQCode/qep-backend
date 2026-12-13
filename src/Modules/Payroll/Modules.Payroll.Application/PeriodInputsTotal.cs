@@ -23,12 +23,9 @@ public static class PeriodInputsTotal
         .GroupBy(input => input.EmployeeId)
         .ToDictionary(group => group.Key, group => group.Sum(ValueOf) + overtime.GetValueOrDefault(group.Key));
 
-    /// <summary>El valor de las horas que quedó guardado en la última liquidación: la suma de sus líneas de horas extra.</summary>
-    public static IReadOnlyDictionary<Guid, decimal> FromSaved(IEnumerable<EmployeeResult> results) => results.ToDictionary(
-        result => result.EmployeeId,
-        result => result.Liquidation.Lines
-            .Where(line => line.Code.StartsWith(OvertimeRule.CodePrefix, StringComparison.Ordinal))
-            .Sum(line => line.Amount));
+    /// <summary>El valor de las horas que quedó guardado en la última liquidación (<see cref="PayrollSummary.Overtime"/>).</summary>
+    public static IReadOnlyDictionary<Guid, decimal> FromSaved(IEnumerable<EmployeeResult> results) =>
+        results.ToDictionary(result => result.EmployeeId, result => result.Liquidation.Summary.Overtime);
 
     /// <summary>
     /// El valor de las horas con lo de hoy, para cada liquidable del plan. Un bloqueado o excluido no tiene entrada del motor, así que

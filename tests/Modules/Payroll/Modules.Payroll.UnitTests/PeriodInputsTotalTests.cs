@@ -19,7 +19,7 @@ public sealed class PeriodInputsTotalTests
 
     private static readonly IReadOnlyDictionary<Guid, decimal> NoOvertime = new Dictionary<Guid, decimal>();
 
-    private static Guid OtherDeduction =>SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id;
+    private static Guid OtherDeduction => SystemConcepts.All.Single(item => item.Key == SystemConceptKey.OtherDeduction).Id;
 
     private static PeriodInputDraft Income(decimal amount, bool alreadyPaid = false) =>
         new(Commissions, ConceptKind.Income, null, amount, true, AlreadyPaid: alreadyPaid);
@@ -160,7 +160,12 @@ public sealed class PeriodInputsTotalTests
         "Ana Gómez",
         null,
         null,
-        PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1))) with { EmployeeId = employeeId, Lines = lines },
+        PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1))) with
+        {
+            EmployeeId = employeeId,
+            Lines = lines,
+            Summary = PayrollSummary.From(lines),
+        },
         "fingerprint",
         new Dictionary<Guid, decimal>());
 
