@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-12 — Mergeado a `develop`, sin push: **las dos pruebas rojas de `develop` esperan el 401 de la política de respaldo; el producto no cambia.**
+  Rama `fix/anon-401-integration-tests`, tarjeta Trello `CjVdx6ac`. Sólo pruebas y la regla `pruebas-y-entorno-local`.
+- 2026-12-12 — Mergeado a `develop`, sin push: **la columna «Novedades» de nómina suma el valor de las horas extra; antes mostraba $0 aunque hubiera horas.**
+  Rama `feature/payroll-pending`, tarjeta Trello `i2oX4rPM`. Sin migración ni cambio de campos.
 - 2026-12-12 — Mergeado a `develop`, sin push: **las claves del mapa `errors` de todo 422 salen en camelCase, así el formulario marca el campo en cualquier módulo.**
   Rama `fix/errors-map-camelcase`, tarjeta Trello `yuwe8OiS`. Sin migración; desplegar primero el frontend (`PhT00ODD`).
 - 2026-12-12 — Mergeado a `develop`, sin push: **`QepServiceCollectionExtensions` (6 368 líneas) se parte en un `Registration/<Modulo>Registration.cs` por módulo con sus permisos y políticas, y `AddQepPlatform` queda como orquestador de unas 215 líneas que conserva el orden de registro; los namespaces de candados de Postgres de dos claves viven en `AdvisoryLockNamespaces` y `CompanyDefaultTaxRates` pasa de 20261117 (chocaba con `CopilotAskLock`) a 20261133.**
