@@ -34,7 +34,6 @@ public sealed class GetMyProductivityValidator : AbstractValidator<GetMyProducti
     {
         RuleFor(query => query.Period)
             .Must(period => GetMyProductivityQuery.TryParse(period, out _))
-            .OverridePropertyName("period")
             .WithMessage("El período debe ser today o week.");
     }
 }

@@ -30,7 +30,7 @@ public sealed class ReplaceWarehouseShiftsValidatorTests
 
     [Fact]
     public void AnUnknownTimeZoneNamesItsField() =>
-        Assert.Equal(["timeZone"], Errors("Mars/Olympus"));
+        Assert.Equal(["TimeZone"], Errors("Mars/Olympus"));
 
     [Fact]
     public void MoreThanTenShiftsIsTheListField()
