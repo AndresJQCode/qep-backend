@@ -61,6 +61,12 @@ public sealed record PublicShippingPriceDto(string Currency, decimal Price);
 
 public sealed record PublicHomeDeliveryDto(IReadOnlyList<PublicShippingPriceDto> Prices);
 
+/// <summary>Un punto de recogida como lo pinta el checkout: sin país ni ids de ciudad, que no usa (BFF).</summary>
+public sealed record PublicPickupPointDto(Guid Id, string Name, string Address, string CityName, string Schedule);
+
+/// <param name="Points">Sólo los activos, en el orden guardado (BFF).</param>
+public sealed record PublicStorePickupDto(IReadOnlyList<PublicPickupPointDto> Points);
+
 /// <param name="Colors">Sólo los colores ya resueltos; los contrastes y los overrides son del backoffice.</param>
 /// <param name="Currencies">Los códigos en el orden guardado; la principal se informa aparte y la tienda decide cuál muestra primero.</param>
 /// <param name="ShowPrices">Sólo visual: los montos siguen viajando en /products, /products/{id}, /cart/quote, el recibo y buyer/orders.</param>
@@ -70,12 +76,14 @@ public sealed record PublicHomeDeliveryDto(IReadOnlyList<PublicShippingPriceDto>
 /// icono»: no hay, o el guardado ya no es un icono publicado con sus tres variantes.
 /// </param>
 /// <param name="PaymentMethods">
-/// Sólo los métodos prendidos, por nombre (<c>CashOnDelivery</c>, <c>Transfer</c>): el checkout pinta las opciones que puede ofrecer sin
+/// Sólo los métodos prendidos, por nombre (<c>CashOnDelivery</c>, <c>Transfer</c>, <c>PayInStore</c>): el checkout pinta las opciones que puede ofrecer sin
 /// conocer los que el tenant apagó (BFF).
 /// </param>
 /// <param name="HomeDelivery">
 /// Los precios del envío de todas las monedas, en el orden guardado: el checkout pinta el de la moneda elegida sin otra llamada (BFF).
+/// null con el envío a domicilio apagado.
 /// </param>
+/// <param name="StorePickup">Los puntos donde se puede recoger; null con recoger en tienda apagado.</param>
 public sealed record PublicStoreDto(
     string Name,
     string? LogoUrl,
@@ -92,7 +100,8 @@ public sealed record PublicStoreDto(
     IReadOnlyList<StoreFeaturedCategoryDto> FeaturedCategories,
     PublicRegionalFormatDto RegionalFormat,
     IReadOnlyList<string> PaymentMethods,
-    PublicHomeDeliveryDto HomeDelivery);
+    PublicHomeDeliveryDto? HomeDelivery,
+    PublicStorePickupDto? StorePickup);
 
 /// <summary>La cuenta a la que el comprador transfiere. <c>HolderName</c> es la empresa dueña de la cuenta (vacío si ya no existe) y
 /// <c>Amount</c> el total del pedido: viaja todo junto para que la confirmación no arme nada (BFF).</summary>
