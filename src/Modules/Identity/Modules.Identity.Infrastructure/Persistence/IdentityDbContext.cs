@@ -110,6 +110,15 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         preference.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         // Nullable a propósito: null es «el del tenant» (spec 2026-11-22, i18n).
         preference.Property(value => value.Language).HasColumnName("language").HasMaxLength(10);
+        // Spec 2026-12-13: los Colores personalizados, los dos o ninguno (null = nunca los guardó). Columnas nulas y
+        // sin default: la migración es aditiva y las filas anteriores quedan en null.
+        preference.ComplexProperty(
+            value => value.CustomColors,
+            colors =>
+            {
+                colors.Property(value => value.BrandColor).HasColumnName("custom_brand_color").HasMaxLength(7);
+                colors.Property(value => value.ActionColor).HasColumnName("custom_action_color").HasMaxLength(7);
+            });
 
         preference.HasOne<User>()
             .WithMany()

@@ -1684,6 +1684,17 @@ cualquier `colorScheme`. `colorScheme` vale `company` por defecto (heredar los C
 validando la forma, no un catálogo. La migración `MigrateBotanicalColorSchemeToCompany` pasó a `company` las
 preferencias guardadas como `botanical`.
 
+Cada persona puede guardar sus propios Colores personalizados (spec
+`docs/superpowers/specs/2026-12-13-custom-colors-preferences-design.md`): `colorScheme: "custom"` y
+`customColors: { "brandColor", "actionColor" }` en `#RRGGBB` (se normaliza a mayúsculas) en `GET` y `PUT
+/api/v1/auth/preferences`. La respuesta trae `customColors` siempre, con cualquier `colorScheme`, y es `null` si la
+persona nunca los guardó. En el `PUT`, `customColors` ausente (o `null`) conserva lo guardado; presente se valida y
+reemplaza aunque el esquema no sea `custom`, y se conserva al pasar a otra paleta para poder volver. Un `PUT` sólo con
+`customColors` es válido. Responde 422 `identity.preference.custom_colors.invalid` si falta uno de los dos colores o
+alguno no es `#RRGGBB`, y 422 `identity.preference.custom_colors.required` si `colorScheme` es `custom` sin colores
+enviados ni guardados (primero se revisa la forma, luego la regla entre campos). La migración `AddUserCustomColors` es
+aditiva: dos columnas nulas `custom_brand_color` y `custom_action_color` en `identity.user_preferences`.
+
 El logo se sube primero por la biblioteca de archivos (`POST /files` con
 `ownerType: "Tenant"`, `PUT` a la URL firmada, `POST /files/{id}/complete` — ver
 "Biblioteca de archivos" más abajo) y recién después se asigna con `PUT .../settings/logo`,
