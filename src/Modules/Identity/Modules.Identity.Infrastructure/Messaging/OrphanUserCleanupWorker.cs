@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -7,14 +8,21 @@ using Modules.Audit.Domain;
 using Modules.Identity.Application;
 using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
+using IdentityClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Identity.Infrastructure.Persistence.IdentityDbContext,
+    Modules.Identity.Infrastructure.Persistence.OutboxRecord>;
+using IdentityClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Identity.Infrastructure.Persistence.IdentityDbContext,
+    Modules.Identity.Infrastructure.Persistence.IdentityInboxMessage,
+    Modules.Identity.Infrastructure.Persistence.OutboxRecord>;
 
 namespace Modules.Identity.Infrastructure.Messaging;
 
 // Consume del Outbox de plataforma el evento de membresía quitada y, si el usuario ya no deja
 // huella en ningún módulo, lo borra físicamente. Mismo esqueleto que SessionRevocationWorker,
-// compartido en ClaimedOutboxConsumer: proyección de sólo lectura del outbox, reclamo en el inbox
-// propio con clave (consumidor, id de mensaje), un scope por mensaje, y auditoría + inbox en el
-// mismo SaveChanges que el efecto.
+// el ClaimedOutboxConsumer de BuildingBlocks en modo CurveLease: proyección de sólo lectura del
+// outbox, reclamo en el inbox propio con clave (consumidor, id de mensaje), un scope por mensaje, y
+// auditoría + inbox en el mismo SaveChanges que el efecto.
 //
 // Es asíncrono a propósito: RemoveMemberHandler lee el correo del usuario después del commit
 // para armar su respuesta, así que borrar en el handler rompería la respuesta del remove.
@@ -56,7 +64,7 @@ namespace Modules.Identity.Infrastructure.Messaging;
 // las commiteaba como si fueran suyas: borraba la membresía de un usuario que nunca se borró.
 //
 // Reintentos con backoff (spec 2026-10-02, «Reintentos y log de la purga»). Antes de procesar,
-// ClaimedOutboxConsumer reclama el mensaje en el inbox propio con IdentityInboxClaims, el mismo
+// ClaimedOutboxConsumer reclama el mensaje en el inbox propio con InboxClaims, el mismo
 // mecanismo que OutboxDeliveryWorker de Notifications: una sentencia que se commitea sola, suma
 // el intento y deja la fila reclamada hasta ClaimedUntil. Así el intento queda contado aunque la
 // unidad de trabajo del mensaje falle y se descarte entera, y el lote no vuelve a tomar un
@@ -77,7 +85,7 @@ internal sealed partial class OrphanUserCleanupWorker(
     IServiceScopeFactory scopeFactory,
     ILogger<OrphanUserCleanupWorker> logger) : BackgroundService
 {
-    internal const int BatchSize = ClaimedOutboxConsumer.BatchSize;
+    internal const int BatchSize = IdentityClaimedOutboxConsumer.BatchSize;
 
     /// <summary>
     /// Desde qué intento una falla se loguea en Error y no en Warning. No corta nada: el mensaje
@@ -104,8 +112,8 @@ internal sealed partial class OrphanUserCleanupWorker(
 
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>
-    internal ClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, Consumer, [RemovedEvent], RetryDelays);
+    internal IdentityClaimedOutboxConsumer Claims { get; } =
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [RemovedEvent], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Orphan user cleanup tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -175,7 +183,7 @@ internal sealed partial class OrphanUserCleanupWorker(
     // Corre ya reclamado y en su propio scope (ClaimedOutboxConsumer). Si lanza —una sonda o un
     // purgador caídos, un conflicto de concurrencia con SessionRevocationWorker—, el mensaje vuelve
     // cuando su reclamo venza, siempre, por más veces que haya fallado.
-    private async Task CleanupAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task CleanupAsync(IdentityClaimedMessage message, CancellationToken cancellationToken)
     {
         var services = message.Services;
         var dbContext = message.DbContext;

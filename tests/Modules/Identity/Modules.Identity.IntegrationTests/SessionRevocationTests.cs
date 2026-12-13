@@ -8,6 +8,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Identity.Application;
 using Modules.Identity.Infrastructure.Messaging;
 using Npgsql;
 using Testcontainers.PostgreSql;
@@ -66,7 +68,7 @@ public sealed class SessionRevocationTests
 
     /// <summary>
     /// Un mensaje que falla siempre queda reclamado hasta su próximo intento, con esperas que crecen
-    /// (<see cref="ClaimedOutboxConsumer.LeaseFor"/>) hasta la última y se quedan ahí. Nunca se
+    /// (<see cref="BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer{TContext, TInbox, TRecord}.LeaseFor"/>) hasta la última y se quedan ahí. Nunca se
     /// abandona: cuando la causa se arregla —acá, el payload—, el reintento siguiente revoca. El reloj
     /// es de la prueba, así que vencer una espera no cuesta minutos.
     /// </summary>
@@ -165,7 +167,53 @@ public sealed class SessionRevocationTests
         await WaitUntilAsync(async () => await CountProcessedRemovalsAsync(connection, member.Id) == 1);
     }
 
+    /// <summary>
+    /// Dos réplicas sobre el mismo mensaje: el reclamo deja pasar a una sola, así que la sesión se revoca y se audita una vez. El evento
+    /// se inserta por SQL, sin timbre, para que el worker del host no despierte antes del próximo intervalo.
+    /// </summary>
+    [Fact]
+    public async Task TwoReplicasRevokeOnce()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var (tenantId, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
+        var member = await InviteAsync(ownerClient, tenantId, NewEmail());
+        await ActivateMembershipAsync(connectionString, member.Id);
+        var sessionId = await SeedSessionAsync(connectionString, member.UserId);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var message = await InsertSuspendedEventAsync(
+            connection, $$"""{"userId": "{{member.UserId}}"}""", DateTimeOffset.UtcNow);
+
+        using var first = NewReplica(factory);
+        using var second = NewReplica(factory);
+        await Task.WhenAll(
+            first.TickAsync(TestContext.Current.CancellationToken),
+            second.TickAsync(TestContext.Current.CancellationToken));
+
+        await WaitUntilAsync(async () => await CountProcessedAsync(connection, message) == 1);
+        Assert.True(await IsRevokedAsync(connection, sessionId));
+        Assert.Equal(1, await CountRevocationAuditsAsync(connection, sessionId));
+        Assert.Equal(1, await AttemptsAsync(connection, message));
+    }
+
     private static string NewEmail() => $"member-{Guid.NewGuid():N}@example.com";
+
+    // Otra réplica: un worker más, sobre los mismos servicios del host.
+    private static SessionRevocationWorker NewReplica(QepApiFactory factory) =>
+        new(
+            factory.Services.GetRequiredService<IQueueDoorbell>(),
+            factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            factory.Services.GetRequiredService<ISessionCache>(),
+            NullLogger<SessionRevocationWorker>.Instance);
+
+    private static Task<long> CountRevocationAuditsAsync(NpgsqlConnection connection, Guid sessionId) =>
+        ScalarAsync(
+            connection,
+            "SELECT COUNT(*) FROM audit.entries WHERE resource_id = @id AND action = 'identity.session.revoked'",
+            ("id", sessionId.ToString()));
 
     private static string NewSlug() => $"org-{Guid.NewGuid():N}"[..12];
 
