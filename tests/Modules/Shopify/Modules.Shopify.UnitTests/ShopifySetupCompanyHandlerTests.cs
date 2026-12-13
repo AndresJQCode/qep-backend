@@ -203,7 +203,7 @@ public sealed class ShopifySetupCompanyHandlerTests
 
         var exception = await Assert.ThrowsAsync<ValidationException>(() => SendAsync(bed, Create(chargesVat: null)));
 
-        Assert.Contains(exception.Errors, error => error.PropertyName == "chargesVat");
+        Assert.Contains(exception.Errors, error => error.PropertyName == "ChargesVat");
         Assert.Empty(bed.Companies.Created);
     }
 
@@ -215,7 +215,7 @@ public sealed class ShopifySetupCompanyHandlerTests
         var exception = await Assert.ThrowsAsync<ValidationException>(() =>
             SendAsync(bed, Create(bankAccount: new ShopifySetupBankAccountInput("Bancolombia", null, "COP"))));
 
-        Assert.Contains(exception.Errors, error => error.PropertyName == "bankAccount.accountNumber");
+        Assert.Contains(exception.Errors, error => error.PropertyName == "BankAccount.AccountNumber");
     }
 
     [Fact]
