@@ -9,7 +9,8 @@ namespace Modules.Hr.Infrastructure.Excel;
 /// La plantilla de empleados con ClosedXML (calco de <c>ClosedXmlServiceContractsImportTemplateBuilder</c>): la hoja
 /// <c>Empleados</c> con los 36 encabezados y la hoja <c>Valores válidos</c> con una columna por lista, y la validación de lista
 /// sobre las columnas de <c>Empleados</c> que las usan, para que no se pueda teclear un valor que la importación rechace. Lo del
-/// tenant (empresas activas, cargos, áreas, centros no archivados) y el catálogo de países salen de lo que se le pasa.
+/// tenant (empresas activas, cargos, áreas, centros no archivados) y el catálogo de países salen de lo que se le pasa; los
+/// bancos, del catálogo de bancos (<see cref="BankCatalog"/>), que es el mismo para todos.
 /// </summary>
 internal sealed class ClosedXmlEmployeeImportTemplateBuilder : IEmployeeImportTemplateBuilder
 {
@@ -64,7 +65,8 @@ internal sealed class ClosedXmlEmployeeImportTemplateBuilder : IEmployeeImportTe
             new(HrImportColumns.ValuesTitles.ContributorSubtypes, HrLabels.Of<ContributorSubtype>().ToList(), HrImportColumns.ContributorSubtype),
             new(HrImportColumns.ValuesTitles.YesNo, [HrLabels.Yes, HrLabels.No], HrImportColumns.ForeignPensionExempt),
             new(HrImportColumns.ValuesTitles.PaymentMethods, HrLabels.Of<PaymentMethod>().ToList(), HrImportColumns.PaymentMethod),
-            new(HrImportColumns.ValuesTitles.BankAccountTypes, HrLabels.Of<BankAccountType>().ToList(), HrImportColumns.BankAccountType),
+            new(HrImportColumns.ValuesTitles.Banks, BankCatalog.All.Select(bank => bank.Name).ToList(), HrImportColumns.BankName),
+            new(HrImportColumns.ValuesTitles.BankAccountTypes,HrLabels.Of<BankAccountType>().ToList(), HrImportColumns.BankAccountType),
             // Los días van separados por coma en una celda: la lista es sólo referencia.
             new(HrImportColumns.ValuesTitles.RestDays, HrLabels.Of<DayOfWeek>().ToList(), null),
             new(HrImportColumns.ValuesTitles.ContractTypes, HrLabels.Of<ContractType>().ToList(), HrImportColumns.ContractType),
