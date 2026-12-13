@@ -797,6 +797,24 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             billing.Ignore(value => value.HasBankAccount);
         });
         order.Navigation(value => value.BillingAccount).IsRequired();
+        // La copia del punto de recogida (spec 2026-12-13): owned opcional, como la cuenta de una cotización. Las cuatro
+        // columnas nulas son «el pedido no tiene punto».
+        order.OwnsOne(value => value.PickupPoint, pickup =>
+        {
+            pickup.Property(value => value.Name)
+                .HasColumnName("pickup_point_name")
+                .HasMaxLength(OrderPickupPoint.NameMaxLength);
+            pickup.Property(value => value.Address)
+                .HasColumnName("pickup_point_address")
+                .HasMaxLength(OrderPickupPoint.AddressMaxLength);
+            pickup.Property(value => value.CityName)
+                .HasColumnName("pickup_point_city_name")
+                .HasMaxLength(OrderPickupPoint.CityNameMaxLength);
+            pickup.Property(value => value.Schedule)
+                .HasColumnName("pickup_point_schedule")
+                .HasMaxLength(OrderPickupPoint.ScheduleMaxLength);
+        });
+        order.Navigation(value => value.PickupPoint).IsRequired(false);
         // El municipio de la operación (spec ReteICA por empresa §7.5). Sin FK, como el municipio de las partes; sin
         // relleno (A8).
         order.Property(value => value.OperationCityId).HasColumnName("operation_city_id");

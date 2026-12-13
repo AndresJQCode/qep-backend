@@ -228,6 +228,34 @@ public sealed class OrderStoreFactoryTests
         Assert.Equal(withoutFreight.Total + 12_000m, quote.Total);
     }
 
+    // Recoger en tienda (spec 2026-12-13): el pedido guarda la copia del punto y no lleva parte de entrega ni flete.
+    [Fact]
+    public void CreateFromStoreForPickupKeepsThePointCopyWithoutShipping()
+    {
+        var order = NewStoreOrderPickedUp(Parties() with { IsStorePickup = true }, PickupPoint());
+
+        Assert.True(order.IsStorePickup);
+        Assert.Equal(PickupPoint(), order.PickupPoint);
+        Assert.Null(order.Shipping);
+        Assert.Equal(ShippingDetails.None, order.ShippingDetails);
+    }
+
+    [Fact]
+    public void APickupPointWithoutStorePickupIsRejected() =>
+        Assert.Throws<ArgumentException>(() => NewStoreOrderPickedUp(Parties(), PickupPoint()));
+
+    [Fact]
+    public void CreateFromStoreWithoutPickupHasNoPoint() => Assert.Null(NewStoreOrder(Parties()).PickupPoint);
+
+    private static OrderPickupPoint PickupPoint() =>
+        new("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+
+    private static Order NewStoreOrderPickedUp(QuotationParties parties, OrderPickupPoint pickupPoint) =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(), parties, Account, [Line()], null, Advisor, Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc", paymentMode: PaymentMode.Prepaid,
+            pickupPoint: pickupPoint);
+
     private static Order NewStoreOrderShipped(ShippingDetails? shipping) =>
         Order.CreateFromStore(
             OrderId.New(), TenantId, "PED-2026-0001", Header(), Parties(), Account with { Country = "CO" }, [Line()], null,

@@ -717,6 +717,47 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
         Assert.Equal(free.Total + 12_000m, charged.Total);
     }
 
+    // Recoger en tienda (spec 2026-12-13): el pedido guarda la copia del punto, sin parte de entrega ni flete.
+    [Fact]
+    public async Task CreateSavesAPickupOrderWithThePointCopy()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+        var clientRequestId = Guid.CreateVersion7();
+        var point = new StoreOrderPickupPoint(
+            "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+        var draft = Draft(
+            tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050"),
+            clientRequestId: clientRequestId) with
+        {
+            IsStorePickup = true,
+            PickupPoint = point,
+            Freight = null,
+            PaymentMethod = "Pago en tienda",
+        };
+
+        var created = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(draft, TestContext.Current.CancellationToken));
+        var existing = await WithGatewayAsync(factory, gateway => gateway.FindExistingAsync(
+            tenantId, clientRequestId, TestContext.Current.CancellationToken));
+
+        var order = await LoadOrderAsync(factory, tenantId, created.OrderId);
+        Assert.True(order.IsStorePickup);
+        Assert.Equal(
+            new OrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule), order.PickupPoint);
+        Assert.Null(order.Shipping);
+        Assert.Equal(ShippingDetails.None, order.ShippingDetails);
+        Assert.Equal((PaymentMode.Prepaid, "Pago en tienda"), (order.PaymentMode, order.PaymentMethod));
+        Assert.Equal(point, created.PickupPoint);
+        Assert.NotNull(existing);
+        Assert.Equal(point, existing.PickupPoint);
+    }
+
     [Fact]
     public async Task TheQuoteAddsTheFreight()
     {
