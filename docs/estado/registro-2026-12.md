@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **todo miembro hereda los Colores de la empresa: `colorScheme` por defecto `company` y `companyColors` en `/auth/preferences`; las filas `botanical` pasan a `company`.**
+  Rama `feature/company-colors-preferences`, tarjeta Trello `yiAF7KBx`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **nadie concede un permiso que no tiene (403 nuevo y `grantable` en el catálogo de roles); antes un rol custom podía escalarse solo.**
   Rama `fix/fine-grained-permissions`, tarjeta Trello `gVKFHBu7`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **las fechas de RR. HH. (alta, importación, renovar, convertir, reincorporar) que caen en una quincena aprobada de la compañía dan 422 aunque el empleado no esté en ella.**
