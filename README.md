@@ -3394,19 +3394,21 @@ de EF ni el esquema. `InboxClaims` es la única copia de las sentencias (reclamo
 `INSERT … ON CONFLICT (consumer, message_id) DO UPDATE … WHERE processed_at IS NULL AND
 claimed_until < now`, espera de reintento y marca condicional) y saca la tabla del modelo del
 `DbContext`, nunca de un literal. `ClaimedOutboxConsumer<TContext, TInbox, TRecord>` arma el lote
-(20 mensajes, un scope por mensaje, una falla no corta el lote) y tiene dos modos:
+(20 mensajes, un scope por mensaje, una falla no corta el lote) y tiene una sola semántica de
+reclamo (spec `docs/superpowers/specs/2026-12-13-fixed-lease-convergence-design.md`):
 
-| Modo | Reclamo | Tras una falla | Marca de terminado | Quién lo usa |
-| --- | --- | --- | --- | --- |
-| `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama (sin ella, lanza antes de escribir); si otra réplica ya terminó, lanza y la transacción se deshace | Purchases y Quotations en la base genérica; Wms con su consumidor propio y las sentencias de `InboxClaims` |
-| `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage, Pipeline, Messaging, Shopify, Wholesale e Identity |
+- **Reclamo:** dura `ClaimLease`, 2 min: más que cualquier transacción.
+- **Tras una falla:** `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]`, contado desde la falla.
+- **Marca de terminado:** condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama (sin
+  ella, lanza antes de escribir); si otra réplica ya terminó, lanza y la transacción se deshace.
 
-Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por SQL crudo de Wms,
-`ScheduleRetry` público) y por qué se conserva `FixedLease` están en la tabla de § 2 del spec.
-`SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`. **Los módulos que no
-migraron conservan su copia** (la lista sale de `InboxOutboxConsolidationTests`, que sólo puede
-encoger): se migran de a uno, con su integración filtrada, en las tarjetas que cuelgan de la 381.
-Storage (`HrDocumentReleaseProcessor`) es el piloto.
+La usan Storage (`HrDocumentReleaseProcessor`), Pipeline (`QuotationEventsProcessor`), Messaging
+(`CoexistenceEventsProcessor`, `CustomerMediaPurgeProcessor`), Shopify (`CitySynonymEventsProcessor`,
+`QuotationOrderEventsProcessor`), Identity (`SessionRevocationWorker`, `OrphanUserCleanupWorker`), Wholesale
+(`InvitationNoticeProcessor`), Purchases (`WholesaleOrderEventsProcessor`, `WmsInboundEventsProcessor`) y Quotations
+(`QuotationsWmsEventsProcessor`). `SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`. Conservan
+lo suyo Wms (su consumidor, con las sentencias de `InboxClaims`; es por diseño) y la sentencia de reclamo de Buyers y
+Notifications; la lista sale de `InboxOutboxConsolidationTests`, que sólo puede encoger.
 
 **El inbox simple vive en `SimpleInbox`** (spec `docs/superpowers/specs/2026-12-13-inbox-simple-helper-design.md`), en la misma
 carpeta. Es el de los consumidores que no reclaman: `ExcludeProcessed` arma el lote sin los mensajes que ya tienen fila,
@@ -3793,8 +3795,8 @@ la copia pública reutiliza la despublicación, así que una foto publicada pier
 trabajo](#rrhh-editar-y-eliminar-cargo-y-lugar-de-trabajo)) escribe `hr.employee.documents-released.v1` (`{ tenantId, fileIds }`)
 en el outbox, en la misma transacción. `HrDocumentReleaseWorker` (Storage) lo consume con el consumidor
 `storage.hr-document-release`: reclama cada mensaje en `storage.inbox_messages` sumando `attempts` y fijando `claimed_until`, y
-una falla lo deja sin marcar hasta que vence el reclamo (5 s, 30 s y 5 min, y desde ahí 5 min; nunca se abandona; `Error` en el
-log desde el intento 3). Las referencias no salen de las `IFileReferenceProbe` sino de un puerto obligatorio,
+una falla lo deja sin marcar y vuelve tras la espera de la curva (5 s, 30 s y 5 min, y desde ahí 5 min; nunca se abandona; `Error`
+en el log desde el intento 3). Las referencias no salen de las `IFileReferenceProbe` sino de un puerto obligatorio,
 `IHrDocumentReferences` (adaptador `HrDocumentReferences` en Bootstrapper sobre `IHrDocumentUsage` de Hr, que mira las cinco
 tablas con `document_file_id`): sin él el procesador no se resuelve y no se borra nada. Por cada archivo, sólo `HrDocument` del
 tenant del aviso:
