@@ -54,9 +54,9 @@ internal sealed partial class WmsUnitOfWork(
     /// <summary>Si el ledger anotó movimientos que todavía no se avisaron; las pruebas comprueban que se vacía al deshacer y al fallar.</summary>
     internal bool HasPendingStockMoved => !stockMoved.IsEmpty;
 
-    /// <summary>Primera clave del lock de dos claves de Bodegas, distinta de las de Automations, Identity y Pos. La numeración de
-    /// ajustes la comparte con su propio lock bloqueante.</summary>
-    internal const int WmsLockNamespace = 7401;
+    /// <summary>Primera clave del lock de dos claves de Bodegas (ver <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>). La
+    /// numeración de ajustes la comparte con su propio lock bloqueante.</summary>
+    internal const int WmsLockNamespace = BuildingBlocks.Application.AdvisoryLockNamespaces.Wms;
 
     private const string BeforeSavingSavepoint = "wms_before_saving";
 

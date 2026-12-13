@@ -244,8 +244,8 @@ Lo que hay que saber **antes** de escribir, y no se ve leyendo un módulo ya hec
   (`CatalogAuthorization`, `StorageAuthorization`). Devuelve **403, nunca 404**: un 404
   confirmaría que el id existe en otro tenant. Todo método de repositorio recibe `tenantId`.
 - **Un permiso nuevo necesita dos mitades:** la constante en `<Modulo>Permissions` **y** su
-  política en `AddAuthorization` (`QepServiceCollectionExtensions`), que se registran una por
-  una a mano. Sin la política, `RequireAuthorization` no resuelve y el síntoma es **500, no
+  política en `Add<Modulo>ModulePolicies` de `src/Bootstrapper/Registration/<Modulo>Registration.cs`, que se registran una
+  por una a mano. Sin la política, `RequireAuthorization` no resuelve y el síntoma es **500, no
   403** — no se parece en nada a la causa.
 - **Un caso de uso con texto libre lleva validador de FluentValidation aunque el dominio ya
   valide:** el dominio da un código (`DomainException` → 422), el validador da el campo

@@ -30,10 +30,11 @@ public interface IShopifyUnitOfWork
     Task LockProductAsync(Guid connectionId, long shopifyProductId, CancellationToken cancellationToken);
 }
 
-/// <summary>La clave de dos partes del candado de producto (20261117 ya es de <c>CompanyDefaultTaxRates</c>).</summary>
+/// <summary>La clave de dos partes del candado de producto (los namespaces de dos claves están en
+/// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>).</summary>
 public static class ShopifyProductLock
 {
-    public const int Namespace = 20261118;
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.ShopifyProduct;
 
     /// <summary>El texto que entra en <c>hashtext</c>.</summary>
     public static string Key(Guid connectionId, long shopifyProductId) =>

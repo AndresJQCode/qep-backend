@@ -18,10 +18,11 @@ public interface ICoordinadoraUnitOfWork
     Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken);
 }
 
-/// <summary>La clave de dos partes del candado de guía (20261118 es de <c>ShopifyProductLock</c> y 20261119 de <c>SiigoInvoiceLock</c>).</summary>
+/// <summary>La clave de dos partes del candado de guía (los namespaces de dos claves están en
+/// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>).</summary>
 public static class CoordinadoraShipmentLock
 {
-    public const int Namespace = 20261121;
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.CoordinadoraShipment;
 
     /// <summary>El texto que entra en <c>hashtext</c>: el uuid como lo formatea Postgres.</summary>
     public static string Key(Guid orderId) => orderId.ToString("D");
