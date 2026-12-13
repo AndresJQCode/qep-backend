@@ -155,6 +155,8 @@ internal static class PayrollRegistration
         services.AddScoped<Modules.Payroll.Application.IPayrollHrDirectory, PayrollHrDirectory>();
         services.AddScoped<Modules.Payroll.Application.IPayrollHolidayCalendar, PayrollHolidayCalendar>();
         services.AddScoped<Modules.Payroll.Application.IPayrollMemberDirectory, PayrollMemberDirectory>();
+        // La compañía que paga y sus cuentas, contra Companies: para el archivo plano del banco.
+        services.AddScoped<Modules.Payroll.Application.IPayrollCompanyBanking, PayrollCompanyBanking>();
         return services;
     }
 

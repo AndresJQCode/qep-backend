@@ -206,9 +206,10 @@ internal static class PayrollApiSeeds
 
     /// <summary>Una empresa con su sede y su centro: lo que el alta de Hr necesita para un lugar de trabajo.</summary>
     public static async Task<SeededCompany> SeedCompanyAsync(
-        PayrollTenant tenant, string companyName, string siteName, string workplaceName, string riskClass = "III")
+        PayrollTenant tenant, string companyName, string siteName, string workplaceName, string riskClass = "III",
+        string? taxId = null, object[]? bankAccounts = null)
     {
-        var company = await CreateCompanyAsync(tenant.Admin, tenant.Id, companyName);
+        var company = await CreateCompanyAsync(tenant.Admin, tenant.Id, companyName, taxId, bankAccounts);
         var site = await CreatedAsync(
             tenant.Payroll, $"{tenant.HrBase}/sites",
             new { companyId = company.Id, name = siteName, address = (string?)null, cityId = (Guid?)null, compensationFund = "COMFAMA" });
