@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Shopify.Application;
 using Modules.Shopify.Domain;
@@ -92,6 +93,36 @@ public sealed class ShopifyCityCorrectionFlowTests
         Assert.Equal(
             (tenantId, ShopifyCityCorrectionJobKind.Resolve, customerA, (Guid?)mirrorA, (Guid?)null, operatorId, (Guid?)messageId, ShopifyCityCorrectionJobStatus.Pending, (string?)null, (DateTimeOffset?)null),
             (job.TenantId, job.Kind, job.TargetId, job.MirrorOrderId, job.CorrectionId, job.OperatorSubjectId, job.SourceMessageId, job.Status, job.SkipReason, job.ProcessedAt));
+    }
+
+    // Dos réplicas sobre el mismo outbox: el reclamo del inbox deja que una sola aplique el mensaje.
+    [Fact]
+    public async Task TwoReplicasApplyACitySynonymEventOnce()
+    {
+        await using var lease = await RentAsync();
+        var connectionString = lease.Database.GetConnectionString();
+        var messageId = Guid.CreateVersion7();
+        var tenantId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            connectionString,
+            messageId,
+            CitySynonymEventsProcessor.ResolvedEvent,
+            $$"""
+            {"synonymId":"{{Guid.CreateVersion7()}}","departmentId":"{{Guid.CreateVersion7()}}","cityId":"{{Guid.CreateVersion7()}}","normalizedText":"CALLI","operatorSubjectId":"{{Guid.CreateVersion7()}}","operatorTenantId":"{{Guid.CreateVersion7()}}",
+             "occurredAt":"2026-10-26T15:00:00+00:00",
+             "occurrences":[{{Occurrence(tenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), true, true)}},{{Occurrence(tenantId, Guid.CreateVersion7(), Guid.CreateVersion7(), null, true, false)}}]}
+            """);
+        var scopes = lease.Factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var first = new CitySynonymEventsProcessor(scopes, NullLogger<CitySynonymEventsProcessor>.Instance);
+        var second = new CitySynonymEventsProcessor(scopes, NullLogger<CitySynonymEventsProcessor>.Instance);
+
+        await Task.WhenAll(first.ProcessBatchAsync(Ct), second.ProcessBatchAsync(Ct));
+
+        Assert.Equal(3L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM shopify.city_correction_jobs"));
+        Assert.Equal(1, await ScalarAsync<int>(
+            connectionString,
+            "SELECT attempts FROM shopify.inbox_messages WHERE consumer = 'shopify.city-synonym-events' AND message_id = @id AND processed_at IS NOT NULL",
+            ("id", messageId)));
     }
 
     // Un payload que no se puede leer no se arregla reintentando: se marca procesado sin efecto (y se loguea en Warning), en
