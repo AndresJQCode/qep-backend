@@ -390,6 +390,67 @@ public sealed class OnlineStoreTests
     }
 
     [Fact]
+    public void ANewStoreAcceptsCashOnDeliveryAndNotTransfer()
+    {
+        var methods = Empty().PaymentMethods;
+
+        Assert.True(methods.CashOnDelivery);
+        Assert.False(methods.Transfer);
+        Assert.Equal([StorePaymentMethod.CashOnDelivery], methods.Enabled());
+    }
+
+    [Fact]
+    public void WithBothMethodsOffValidationFailsWithPaymentMethodRequired()
+    {
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(false, false), [Cop]));
+
+        Assert.Equal("store.settings.payment_method_required", error.Code);
+        Assert.Equal(["paymentMethods"], error.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "123-456")]
+    [InlineData("Bancolombia", null)]
+    [InlineData("  ", "123-456")]
+    public void TransferWithACurrencyWithoutAccountFailsNamingThatCurrency(string? bankName, string? accountNumber)
+    {
+        var eur = Eur with { BillingAccount = Eur.BillingAccount with { BankName = bankName, AccountNumber = accountNumber } };
+
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(true, true), [Cop, eur]));
+
+        Assert.Equal("store.settings.transfer_account_missing", error.Code);
+        Assert.Equal(["currencies[1].billingAccount"], error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void TransferWithEveryCurrencyAccountedIsValid() =>
+        OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(false, true), [Cop, Eur]);
+
+    [Fact]
+    public void CashOnDeliveryAloneIgnoresMissingAccounts()
+    {
+        var eur = Eur with { BillingAccount = Eur.BillingAccount with { BankName = null, AccountNumber = null } };
+
+        OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(true, false), [Cop, eur]);
+    }
+
+    [Fact]
+    public void ConfigureStoresThePaymentMethodsAndAChangeBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var input = Input() with { PaymentMethods = new StorePaymentMethods(false, true) };
+
+        Assert.True(store.Configure(input, KnowsCoAndEs, Member, Now));
+
+        Assert.Equal(new StorePaymentMethods(false, true), store.PaymentMethods);
+        Assert.Equal(2, store.Version);
+        Assert.False(store.Configure(input, KnowsCoAndEs, Member, Now));
+    }
+
+    [Fact]
     public void ARejectedConfigureLeavesTheStoreUntouched()
     {
         var store = ConfiguredStore();
