@@ -81,9 +81,9 @@ public static class MultiReplicaInventory
         new("Modules.Automations.Infrastructure.Engine.AutomationInboxWorker", WorkerClassification.Claimed,
             "Modules/Messaging/Modules.Messaging.Infrastructure/Persistence/AutomationInbox.cs:41 — FOR UPDATE SKIP LOCKED con lease"),
         new("Modules.Identity.Infrastructure.Messaging.SessionRevocationWorker", WorkerClassification.Claimed,
-            "Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs:38-43 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
+            "Modules/Identity/Modules.Identity.Infrastructure/Messaging/SessionRevocationWorker.cs:89 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); consumidor identity.session-revocation"),
         new("Modules.Identity.Infrastructure.Messaging.OrphanUserCleanupWorker", WorkerClassification.Claimed,
-            "Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs:38-43 — ClaimedOutboxConsumer; el borrado además bajo pg_advisory_xact_lock (OrphanUserCleanupWorker.cs:191)"),
+            "Modules/Identity/Modules.Identity.Infrastructure/Messaging/OrphanUserCleanupWorker.cs:115 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); el borrado además bajo pg_advisory_xact_lock (:210)"),
         new("Modules.Pipeline.Infrastructure.Messaging.QuotationEventsWorker", WorkerClassification.Claimed,
             "Modules/Pipeline/Modules.Pipeline.Infrastructure/Messaging/QuotationEventsProcessor.cs:38 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); consumidor pipeline.quotation-events"),
         new("Modules.Purchases.Infrastructure.Messaging.WholesaleOrderEventsWorker", WorkerClassification.Claimed,
@@ -120,7 +120,7 @@ public static class MultiReplicaInventory
         new("Modules.Loans.Infrastructure.Generation.LoansGenerationWorker", WorkerClassification.Claimed,
             "Modules/Loans/Modules.Loans.Infrastructure/Generation/TenantRunStore.cs:24-27 — reclamo por (tenant, día) con claimed_until"),
         new("Modules.Buyers.Infrastructure.Signup.BuyerSignupRequestedWorker", WorkerClassification.Claimed,
-            "Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs:27-31 — reclamo en el inbox con claimed_until"),
+            "Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyerSignupRequestedWorker.cs:138 — reclamo en el inbox con claimed_until, lease fijo de 2 min como curva de un elemento (InboxClaims de BuildingBlocks, InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); alta idempotente por PK_processed_signups"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker", WorkerClassification.Claimed,
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyCityCorrectionRepositories.cs:135 — FOR UPDATE SKIP LOCKED con lease por intento"),
         new("Modules.Tenancy.Infrastructure.TenantDeletionWorker", WorkerClassification.Claimed,
@@ -269,7 +269,7 @@ public static class MultiReplicaInventory
         new("Bootstrapper.Valkey.Sessions.MemorySessionCache", StateClassification.SharedWithLocalFallback,
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:107-114 — con Valkey:Areas:Sessions la entrada y la marca de revocación viven en qep:sess:*; apagada, en este MemoryCache"),
         new("Bootstrapper.Valkey.RateLimiting.MemoryBuyerLoginThrottle", StateClassification.SharedWithLocalFallback,
-            "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs AddBuyerLoginThrottle — con Valkey:Areas:RateLimiting los fallos del login del comprador se cuentan en qep:buyer:loginattempts:* y esto queda de respaldo local; apagada, es el contador del pod"),
+            "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs AddBuyerLoginThrottle — con Valkey:Areas:RateLimiting los intentos del login del comprador se cuentan en qep:buyer:loginattempts:ip:* (par correo + IP) y qep:buyer:loginattempts:email:* (tope del correo) y esto queda de respaldo local; apagada, son los contadores del pod"),
 
         new("Bootstrapper.Valkey.LegalParameters.MemoryLegalParameterCache", StateClassification.PerPodByDesign,
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheRegistration.cs:37-41 — con Valkey:Areas:LegalParameters la tabla vive en qep:legalparams:{ver}; apagada, copia del pod con TTL de 60 s (decisión del spec 2026-11-22, «Caché»): el pod que escribe se invalida al instante y los demás sirven la tabla vieja a lo sumo 60 s, así que el área no es prerrequisito de más de una réplica"),
@@ -393,5 +393,5 @@ public static class MultiReplicaInventory
     ];
 
     private const string OutboxDelivery =
-        "Modules/Notifications/Modules.Notifications.Infrastructure/Messaging/OutboxDeliveryWorker.cs:44 — reclamo en el inbox con lease de 2 min (Persistence/InboxClaims.cs:31-35)";
+        "Modules/Notifications/Modules.Notifications.Infrastructure/Messaging/OutboxDeliveryWorker.cs:251 — reclamo en el inbox con la curva 2, 5 y 15 min (InboxClaims de BuildingBlocks, InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12)";
 }

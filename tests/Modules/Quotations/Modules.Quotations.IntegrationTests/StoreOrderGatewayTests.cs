@@ -685,4 +685,56 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
         Assert.Equal("EUR", order.Currency);
         Assert.Equal(25m, order.Items.Single().UnitPrice);
     }
+
+    // Precio fijo del envío (spec 2026-12-13): el pedido queda con el flete de la tienda, cobrado o gratis, sin
+    // transportadora (la elige el asesor).
+    [Fact]
+    public async Task CreateSavesTheStoreFreightWithoutCarrier()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+        var draft = Draft(tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050"));
+
+        var charged = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(
+            draft with { Freight = new StoreOrderFreight(12_000m, 19) }, TestContext.Current.CancellationToken));
+        var free = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(
+            draft with { ClientRequestId = Guid.CreateVersion7(), Freight = new StoreOrderFreight(0m, 0) },
+            TestContext.Current.CancellationToken));
+
+        var chargedOrder = await LoadOrderAsync(factory, tenantId, charged.OrderId);
+        Assert.Equal(
+            (FreightChargeMode.Charged, 12_000m, 19, (Guid?)null),
+            (chargedOrder.FreightChargeMode, chargedOrder.FreightAmount, chargedOrder.FreightTaxPercentage,
+                chargedOrder.CarrierId));
+        var freeOrder = await LoadOrderAsync(factory, tenantId, free.OrderId);
+        Assert.Equal((FreightChargeMode.Free, 0m), (freeOrder.FreightChargeMode, freeOrder.FreightAmount));
+        Assert.Equal(free.Total + 12_000m, charged.Total);
+    }
+
+    [Fact]
+    public async Task TheQuoteAddsTheFreight()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ignored = client;
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var request = new StoreQuoteRequest(tenantId, "COP", true, [new StoreQuoteLine(variantId, 2m)]);
+
+        var (plain, shipped) = await WithGatewayAsync(factory, async gateway =>
+        {
+            var without = await gateway.QuoteAsync(request, TestContext.Current.CancellationToken);
+            var with = await gateway.QuoteAsync(
+                request with { Freight = new StoreOrderFreight(12_000m, 0) }, TestContext.Current.CancellationToken);
+            return (without, with);
+        });
+
+        Assert.Equal((0m, 12_000m), (plain.FreightAmount, shipped.FreightAmount));
+        Assert.Equal(plain.Total + 12_000m, shipped.Total);
+    }
 }

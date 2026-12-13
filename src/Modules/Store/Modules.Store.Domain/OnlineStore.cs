@@ -128,6 +128,8 @@ public sealed class OnlineStore
         var countries = input.SalesCountries.Select(StoreCountry.Normalize).ToList();
         var paymentMethods = input.PaymentMethods ?? PaymentMethods;
         ValidatePaymentMethods(paymentMethods, currencies);
+        ValidateShippingPrices(currencies);
+        currencies = currencies.Select(WithColumnScale).ToList();
 
         if (IsPublished)
         {
@@ -248,6 +250,12 @@ public sealed class OnlineStore
             .FirstOrDefault(c => string.Equals(c.Currency, currency, StringComparison.OrdinalIgnoreCase))
             ?.BillingAccount;
 
+    /// <summary>El precio fijo del envío de esa moneda; null cuando la tienda no la vende.</summary>
+    public decimal? ShippingPriceFor(string currency) =>
+        _currencies
+            .FirstOrDefault(c => string.Equals(c.Currency, currency, StringComparison.OrdinalIgnoreCase))
+            ?.ShippingPrice;
+
     /// <summary>
     /// Los códigos en el orden guardado. La principal no se mueve: sólo se informa en
     /// <see cref="PrimaryCurrency"/> y la app de la tienda decide cuál muestra primero.
@@ -343,6 +351,64 @@ public sealed class OnlineStore
     }
 
     /// <summary>
+    /// Puro: el precio de cada moneda no es negativo, en COP va en pesos enteros y nunca tiene más de dos decimales. Marca el
+    /// campo de cada moneda que falla, por su posición. Store no ve Quotations: es la copia de la regla de
+    /// <c>ShippingDetails.Validated</c> y del tope de <c>ShippingRequestValidator</c> (la columna es numeric(14,2)).
+    /// </summary>
+    public static void ValidateShippingPrices(IReadOnlyList<StoreCurrency> currencies)
+    {
+        ArgumentNullException.ThrowIfNull(currencies);
+
+        const string message =
+            "El precio del envío no puede ser negativo, va en pesos enteros en COP y admite hasta dos decimales.";
+        var invalid = currencies
+            .Select((entry, index) => (entry, index))
+            .Where(item => !IsValidShippingPrice(item.entry))
+            .ToDictionary(
+                item => $"currencies[{item.index}].shippingPrice",
+                _ => new[] { message },
+                StringComparer.Ordinal);
+        if (invalid.Count > 0)
+        {
+            throw new StoreDomainException(StoreErrorCodes.ShippingPriceInvalid, message, invalid);
+        }
+    }
+
+    /// <summary>
+    /// Puro: sin una tasa activa de IVA del flete no se puede cobrar el envío, así que ninguna moneda puede tener precio. Con
+    /// todos los precios en 0 (envío gratis) no hace falta la tasa.
+    /// </summary>
+    public static void EnsureFreightTaxRateFor(IReadOnlyList<StoreCurrency> currencies, bool hasActiveFreightTaxRate)
+    {
+        ArgumentNullException.ThrowIfNull(currencies);
+
+        if (hasActiveFreightTaxRate)
+        {
+            return;
+        }
+
+        const string message =
+            "Para cobrar el envío, configura una tasa activa de IVA del flete en los ajustes de cotizaciones.";
+        var priced = currencies
+            .Select((entry, index) => (entry, index))
+            .Where(item => item.entry.ShippingPrice > 0)
+            .ToDictionary(
+                item => $"currencies[{item.index}].shippingPrice",
+                _ => new[] { message },
+                StringComparer.Ordinal);
+        if (priced.Count > 0)
+        {
+            throw new StoreDomainException(StoreErrorCodes.FreightTaxRateMissing, message, priced);
+        }
+    }
+
+    private static bool IsValidShippingPrice(StoreCurrency entry) =>
+        entry.ShippingPrice >= 0
+        && decimal.Round(entry.ShippingPrice, 2) == entry.ShippingPrice
+        && (!string.Equals(entry.Currency?.Trim(), "COP", StringComparison.OrdinalIgnoreCase)
+            || decimal.Truncate(entry.ShippingPrice) == entry.ShippingPrice);
+
+    /// <summary>
     /// Puro: el predicado dice si el código es un país real (en el backend es
     /// <c>IsKnownRegion</c>). Primero se revisan todos los países por forma o desconocidos y luego
     /// los repetidos.
@@ -393,15 +459,22 @@ public sealed class OnlineStore
     private static string? TrimToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static StoreCurrency NormalizeCurrency(StoreCurrency entry) =>
-        new(
-            entry.Currency.Trim().ToUpperInvariant(),
-            entry.BillingAccount with
+        entry with
+        {
+            Currency = entry.Currency.Trim().ToUpperInvariant(),
+            BillingAccount = entry.BillingAccount with
             {
                 // En blanco es «sin cuenta» (spec 2026-11-17 §4.3): se guarda null, nunca "".
                 BankName = TrimToNull(entry.BillingAccount.BankName),
                 AccountNumber = TrimToNull(entry.BillingAccount.AccountNumber),
                 Currency = entry.BillingAccount.Currency.Trim().ToUpperInvariant(),
-            });
+            },
+        };
+
+    // La columna es numeric(14,2) y lo releído trae dos decimales: con la misma escala, «12000» y «12000.00» son el mismo estado y
+    // un PUT idéntico no sube la versión (el ToString de un decimal incluye su escala). Se aplica ya validado, que no recorta nada.
+    private static StoreCurrency WithColumnScale(StoreCurrency entry) =>
+        entry with { ShippingPrice = decimal.Round(entry.ShippingPrice, 2) + 0.00m };
 
     private void Touch(Guid by, DateTimeOffset now)
     {

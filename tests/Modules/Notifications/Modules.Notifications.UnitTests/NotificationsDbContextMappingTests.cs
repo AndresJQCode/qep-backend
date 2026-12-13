@@ -14,6 +14,15 @@ namespace Modules.Notifications.UnitTests;
 /// </summary>
 public sealed class NotificationsDbContextMappingTests
 {
+    // Ningún cambio de modelo queda sin migración (mismo criterio que PurchasesDbContextMappingTests).
+    [Fact]
+    public void TheModelHasNoChangesPendingAMigration()
+    {
+        using var context = new NotificationsDbContextFactory().CreateDbContext([]);
+
+        Assert.False(context.Database.HasPendingModelChanges());
+    }
+
     [Fact]
     public void TheInboxCarriesTheClaimColumns()
     {

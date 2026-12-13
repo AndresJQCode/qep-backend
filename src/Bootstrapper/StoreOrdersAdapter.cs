@@ -5,6 +5,7 @@ using Modules.Quotations.Domain;
 using Modules.Store.Application;
 using Modules.Store.Domain;
 using StoreOrderDraft = Modules.Store.Application.StoreOrderDraft;
+using StoreOrderFreight = Modules.Store.Application.StoreOrderFreight;
 using StoreOrderPayment = Modules.Store.Application.StoreOrderPayment;
 
 namespace Bootstrapper;
@@ -25,6 +26,7 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
         string currency,
         StorePricingMode mode,
         IReadOnlyList<(Guid VariantId, int Quantity)> lines,
+        StoreOrderFreight? freight,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lines);
@@ -35,7 +37,8 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             tenantId,
             currency,
             mode == StorePricingMode.RetailOnly,
-            lines.Select(line => new StoreQuoteLine(line.VariantId, line.Quantity)).ToList());
+            lines.Select(line => new StoreQuoteLine(line.VariantId, line.Quantity)).ToList(),
+            ToGatewayFreight(freight));
         try
         {
             var quote = await gateway.QuoteAsync(request, cancellationToken);
@@ -54,7 +57,8 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
                 quote.Subtotal,
                 quote.DiscountAmount,
                 quote.TaxAmount,
-                quote.Total);
+                quote.Total,
+                quote.FreightAmount);
         }
         catch (QuotationsDomainException exception)
         {
@@ -132,7 +136,11 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             draft.Notes,
             draft.BuyerAccountId,
             draft.CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
-            draft.PaymentMethod);
+            draft.PaymentMethod,
+            ToGatewayFreight(draft.Freight));
+
+    private static Modules.Quotations.Application.StoreOrderFreight? ToGatewayFreight(StoreOrderFreight? freight) =>
+        freight is null ? null : new(freight.Amount, freight.TaxPercentage);
 
     private static StoreOrderCreated ToCreated(StoreOrderResult result) =>
         new(

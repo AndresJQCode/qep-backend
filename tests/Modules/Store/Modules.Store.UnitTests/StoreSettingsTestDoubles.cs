@@ -251,6 +251,15 @@ internal sealed class FakeMembers : IStoreMemberDirectory
     public Task<Guid> FindOwnerMembershipIdAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(Owner);
 }
 
+/// <summary>La tasa de IVA del flete del tenant; null es «sin tasa activa».</summary>
+internal sealed class FakeFreightTaxRate : IStoreFreightTaxRate
+{
+    public int? Percentage { get; set; } = 19;
+
+    public Task<int?> FindActivePercentageAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(Percentage);
+}
+
 internal sealed class KnownCountries : IStoreCountries
 {
     public bool IsKnown(string country) => country is "CO" or "ES" or "US";
@@ -277,6 +286,8 @@ internal sealed class SettingsRig
 
     public FakeMembers Members { get; } = new();
 
+    public FakeFreightTaxRate FreightTaxRate { get; } = new();
+
     public StoreSettingsComposer Composer { get; }
 
     public IExecutionContext Context { get; }
@@ -294,7 +305,8 @@ internal sealed class SettingsRig
         UnitOfWork = new FakeUnitOfWork(Log);
         Context = new FakeExecutionContext(callerTenant ?? StoreTestData.TenantId, permissions ?? [StorePermissions.SettingsManage]);
         Modules = modules ?? FakeTenantModules.AllEnabled();
-        Composer = new StoreSettingsComposer(new FakeTenants(), Files, Catalog, Members, new StoreOptions { RootDomain = "lulocrm.com" });
+        Composer = new StoreSettingsComposer(
+            new FakeTenants(), Files, Catalog, Members, FreightTaxRate, new StoreOptions { RootDomain = "lulocrm.com" });
     }
 
     public UpdateStoreSettingsHandler UpdateHandler() =>
@@ -305,6 +317,7 @@ internal sealed class SettingsRig
             Domains,
             Catalog,
             Accounts,
+            FreightTaxRate,
             Files,
             Members,
             new KnownCountries(),
@@ -367,8 +380,12 @@ internal sealed class SettingsRig
             showPrices,
             iconFileId);
 
-    public static StoreCurrencyRequest Entry(string currency, string account, string? accountCurrency = null) =>
-        new(currency, new StoreBillingAccountRequest(CompanyId, "Bancolombia", account, accountCurrency ?? currency));
+    public static StoreCurrencyRequest Entry(
+        string currency, string account, string? accountCurrency = null, decimal? shippingPrice = null) =>
+        new(
+            currency,
+            new StoreBillingAccountRequest(CompanyId, "Bancolombia", account, accountCurrency ?? currency),
+            shippingPrice);
 
     public static readonly Guid CompanyId = Guid.Parse("44444444-4444-4444-4444-444444444444");
 }

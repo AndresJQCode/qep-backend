@@ -1,3 +1,4 @@
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Notifications.Infrastructure.Messaging;
 using Modules.Notifications.Infrastructure.Persistence;
@@ -182,7 +183,7 @@ public sealed class InboxClaimsTests
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        return await InboxClaims.TryClaimAsync(
+        return await InboxClaims.TryClaimAsync<NotificationInboxMessage>(
             dbContext, Consumer, messageId, now, OutboxDeliveryWorker.Leases, TestContext.Current.CancellationToken);
     }
 
@@ -190,7 +191,7 @@ public sealed class InboxClaimsTests
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        return await InboxClaims.TryClaimAsync(
-            dbContext, Consumer, messageId, now, Lease, TestContext.Current.CancellationToken);
+        return await InboxClaims.TryClaimAsync<NotificationInboxMessage>(
+            dbContext, Consumer, messageId, now, [Lease], TestContext.Current.CancellationToken);
     }
 }
