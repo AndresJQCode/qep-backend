@@ -7,8 +7,8 @@ namespace Modules.Tenancy.Application;
 /// que ya son sus permisos efectivos.
 /// </summary>
 /// <remarks>
-/// La usan los cuatro caminos que conceden (invitar, asignar roles, crear y editar un rol) y el catálogo (el campo
-/// <c>grantable</c>): una sola regla, para que la pantalla no ofrezca lo que la API rechaza. Pura.
+/// La usan los cinco caminos que conceden (invitar, asignar roles, reactivar una membresía, crear y editar un rol) y el catálogo
+/// (el campo <c>grantable</c>): una sola regla, para que la pantalla no ofrezca lo que la API rechaza. Pura.
 /// </remarks>
 public static class PrivilegeCeiling
 {

@@ -14,8 +14,9 @@ using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 namespace Modules.Tenancy.IntegrationTests;
 
 /// <summary>
-/// El techo de privilegios (spec 2026-12-11, D-1): invitando, asignando roles o editando un rol, nadie concede un permiso que no
-/// tiene, y la respuesta es <c>403 authorization.role.exceeds_own_permissions</c>. Lo que se quita o se conserva no se revisa.
+/// El techo de privilegios (spec 2026-12-11, D-1): invitando, asignando roles, reactivando una membresía o editando un rol, nadie
+/// concede un permiso que no tiene, y la respuesta es <c>403 authorization.role.exceeds_own_permissions</c>. Lo que se quita o se
+/// conserva no se revisa; reactivar mide todos los roles que devuelve.
 /// </summary>
 public sealed class PrivilegeCeilingApiTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
 {
