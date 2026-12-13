@@ -419,7 +419,7 @@ Enums con su nombre. Colecciones de tamaño fijo completas, aun en cero.
 | `PUT appointments/{id}/reschedule` | `appointment.manage` | Cambia de sesión, conserva id y estado |
 | `GET customers?search=`, `POST customers` | `appointment.manage` | Buscar y crear el cliente de la cita sin el padrón de Clientes (punto 5) |
 | `GET/POST/PUT locations`, `…/{id}/archive` | `settings.manage` (lectura: `appointment.read`) | La principal no se archiva; archivar otra cancela sus citas futuras y archiva sus recursos y franjas, sin vuelta atrás (corrección 50) |
-| `GET/POST/PUT resources`, `…/{id}/archive` | alta y estructura: `settings.manage`; datos y vínculo de **su** recurso: `availability.manage` | Archivar con citas futuras → 422 `resource.has_future_appointments` |
+| `GET/POST/PUT resources`, `…/{id}/archive` | alta y estructura: `settings.manage`; datos de **su** recurso (el vínculo, sólo `settings.manage`): `availability.manage` | Archivar con citas futuras → 422 `resource.has_future_appointments` |
 | `GET/POST/PUT services`, `…/{id}/archive` | `settings.manage` | `service.in_use` si tiene citas futuras |
 | `GET/POST/PUT blocks`, `…/{id}/archive` | `availability.manage` | Dentro del alcance |
 | `GET sessions?from&to[&resourceId]`, `POST sessions`, `DELETE sessions/{id}` | `availability.manage` | Listar, publicar o quitar una sesión (`PublishedSessions`). El `GET` (`yyyy-MM-dd`, días del tenant, hasta 62 días, dentro del alcance) lo agrega la [spec 2026-11-23](../specs/2026-11-23-agenda-sesiones-y-recordatorio-design.md) |

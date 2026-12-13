@@ -8,8 +8,8 @@ using static Modules.Scheduling.IntegrationTests.SchedulingApiHarness;
 namespace Modules.Scheduling.IntegrationTests;
 
 /// <summary>
-/// Recursos (plan 2026-11-21, Tarea 7): el alta y la estructura son de <c>settings.manage</c>; los datos y el vínculo de <b>su</b> recurso,
-/// de <c>availability.manage</c>. Un recurso fuera de alcance responde 403, nunca 404.
+/// Recursos (plan 2026-11-21, Tarea 7): el alta y la estructura, incluido el vínculo con un miembro, son de <c>settings.manage</c>; el
+/// nombre de <b>su</b> recurso también lo edita <c>availability.manage</c>. Un recurso fuera de alcance responde 403, nunca 404.
 /// </summary>
 public sealed class SchedulingResourcesApiTests(SchedulingApiWorld world) : IClassFixture<SchedulingApiWorld>
 {
