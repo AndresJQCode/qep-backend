@@ -3,6 +3,16 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **el login del comprador bloquea por correo + IP (5 en 15 min) con tope de 50/hora por correo, así un tercero ya no bloquea al dueño con 5 intentos; mismo contrato `429`.**
+  Rama `feature/buyer-login-lockout-ip`, tarjeta Trello `GU6Gp5AW`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/quotations-claimed-consumer`, tarjeta Trello `hrHmricd`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el inbox simple (Storage ×5, Audit, Tenancy) usa `SimpleInbox` común; inbox/outbox 10/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/inbox-simple-helper`, tarjeta `n8xENJBP`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el 422 `payroll.legal_parameter.missing` de nómina dice en español qué valores legales faltan y quién los carga; código y contrato iguales.**
+  Rama `feature/payroll-missing-legal-message`, commit `16e323bc4`, sin tarjeta.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Wms conserva su consumidor por documento y usa `InboxClaims` para el inbox; inbox/outbox 8/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/wms-inbox-claims`, tarjeta Trello `uQXH0ogN`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **la tienda tiene métodos de pago (contra entrega y transferencia); el checkout exige `paymentMethod` y el recibo de transferencia trae la cuenta; migración aditiva.**
   Rama `feature/store-payment-methods`, tarjeta Trello `qTZ99K0I`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Purchases usa el `ClaimedOutboxConsumer` genérico (`FixedLease`) y la marca exige la transacción de quien llama; inbox/outbox 6/11, sin migración.**

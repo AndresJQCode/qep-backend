@@ -1,6 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Json;
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Storage.Application;
@@ -62,10 +63,11 @@ internal sealed partial class TemplateHeaderImageReleaseProcessor(
     {
         // Anti-join contra el inbox sin reclamar: dos réplicas pueden tomar el mismo mensaje; las dos retiran (idempotente) y la que pierde
         // choca con la clave (consumer, message_id) del inbox al guardar, descarta y en el tick siguiente ya no lo ve.
-        var pending = await dbContext.Outbox
-            .AsNoTracking()
-            .Where(record => record.EventName == StorageSubscribedEvents.TemplateHeaderImageReleased)
-            .Where(record => !dbContext.Inbox.Any(entry => entry.Consumer == Consumer && entry.MessageId == record.Id))
+        var pending = await SimpleInbox
+            .ExcludeProcessed<StorageInboxMessage, StorageOutboxMessage>(
+                dbContext.Outbox.AsNoTracking().Where(record => record.EventName == StorageSubscribedEvents.TemplateHeaderImageReleased),
+                dbContext,
+                Consumer)
             .OrderBy(record => record.OccurredAt)
             .Take(BatchSize)
             .ToListAsync(cancellationToken);
@@ -140,12 +142,7 @@ internal sealed partial class TemplateHeaderImageReleaseProcessor(
 
     private async Task MarkProcessedAsync(StorageOutboxMessage record, CancellationToken cancellationToken)
     {
-        dbContext.Inbox.Add(new StorageInboxMessage
-        {
-            Consumer = Consumer,
-            MessageId = record.Id,
-            ProcessedAt = clock.UtcNow,
-        });
+        SimpleInbox.MarkProcessed<StorageInboxMessage>(dbContext, Consumer, record.Id, clock.UtcNow);
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 

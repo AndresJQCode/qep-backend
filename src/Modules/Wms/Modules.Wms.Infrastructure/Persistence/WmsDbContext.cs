@@ -493,8 +493,8 @@ public sealed class WmsDbContext(DbContextOptions<WmsDbContext> options) : DbCon
             .HasFilter("status = 'Stopped'");
     }
 
-    // Copia del inbox de Purchases: una fila con processed_at nulo es un mensaje reclamado y sin terminar. Los nombres van a mano
-    // porque el reclamo los escribe en SQL crudo.
+    // El inbox: una fila con processed_at nulo es un mensaje reclamado y sin terminar. Los nombres van a mano porque InboxClaims
+    // (BuildingBlocks) los escribe en SQL crudo y los valida contra este modelo.
     private static void ConfigureInbox(ModelBuilder modelBuilder)
     {
         var inbox = modelBuilder.Entity<WmsInboxMessage>();

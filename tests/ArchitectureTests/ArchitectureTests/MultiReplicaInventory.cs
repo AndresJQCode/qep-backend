@@ -92,7 +92,7 @@ public static class MultiReplicaInventory
             "Modules/Purchases/Modules.Purchases.Infrastructure/Messaging/WmsInboundEventsProcessor.cs:36 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo FixedLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), marca condicional dentro de la transacción del procesador, spec 2026-12-12); consumidor purchases.wms-inbound-events"),
         // Spec WMS T7 §5.6 y §11.8 (autorizado por el owner, 2026-12-02): el primer consumidor del outbox de Quotations.
         new("Modules.Quotations.Infrastructure.Messaging.QuotationsWmsEventsWorker", WorkerClassification.Claimed,
-            "Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs:34-43 — ClaimedOutboxConsumer (QuotationsWmsEventsProcessor.cs:26), reclamo en el inbox con claimed_until; consumidor quotations.wms-events"),
+            "Modules/Quotations/Modules.Quotations.Infrastructure/Messaging/QuotationsWmsEventsProcessor.cs:38 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo FixedLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); consumidor quotations.wms-events"),
         new("Modules.Wholesale.Infrastructure.Messaging.InvitationNoticeWorker", WorkerClassification.Claimed,
             "Modules/Wholesale/Modules.Wholesale.Infrastructure/Messaging/InvitationNoticeProcessor.cs:48 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); consumidor wholesale.invitation-whatsapp-notice"),
         new("Modules.Shopify.Infrastructure.Workers.CitySynonymEventsWorker", WorkerClassification.Claimed,
@@ -142,7 +142,7 @@ public static class MultiReplicaInventory
         new("Modules.Wms.Infrastructure.Workers.BalanceChangePublisher", WorkerClassification.Claimed,
             "Modules/Wms/Modules.Wms.Infrastructure/Persistence/BalanceChangeQueue.cs:39-56 — FOR UPDATE SKIP LOCKED y DELETE … RETURNING en la misma transacción que escribe el evento en el outbox"),
         new("Modules.Wms.Infrastructure.Messaging.WmsInventoryEventsWorker", WorkerClassification.Claimed,
-            "Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until (WmsInboxClaims.TryClaimAsync); el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción"),
+            "Modules/Wms/Modules.Wms.Infrastructure/Messaging/ClaimedOutboxConsumer.cs:77 — consumidor propio de Wms (lote por documento, spec 2026-12-12 §2) con las sentencias de InboxClaims de BuildingBlocks (InboxClaims.cs:64, ON CONFLICT (consumer, message_id)) y reclamo fijo de 2 min; el lote sólo toma el mensaje más viejo de cada documento (misma correlation_id), así que dos réplicas no invierten el orden de un pedido, y efecto e inbox van en una transacción, con la marca condicional"),
         // Spec WMS 2026-12-01 §4.9: desde que la app no late, el barrido renueva el reclamo de quien está conectado al hub. Mismo requisito de
         // Valkey:Areas:Presence que el barrido de señal: sin ella vencería el reclamo de un operario conectado a otro pod mientras trabaja.
         new("Modules.Wms.Infrastructure.Workers.TaskLeaseSweeper", WorkerClassification.Claimed,
@@ -212,15 +212,15 @@ public static class MultiReplicaInventory
         new("Modules.Support.Infrastructure.SupportAutoCloseWorker", WorkerClassification.Noisy,
             "Modules/Support/Modules.Support.Application/AutoClose/SupportAutoCloser.cs — relee el ticket y cierra con su Version (token de concurrencia): dos réplicas en el mismo tick, la segunda pierde con RequestConcurrencyException y salta el ticket; TicketClosed va en la misma transacción"),
         new("Modules.Audit.Infrastructure.Messaging.AuditProjectionWorker", WorkerClassification.Noisy,
-            "Modules/Audit/Modules.Audit.Infrastructure/Messaging/AuditProjectionWorker.cs:59 — anti-join contra el inbox sin reclamar; el que pierde choca con la clave del inbox"),
+            "Modules/Audit/Modules.Audit.Infrastructure/Messaging/AuditProjectionWorker.cs:67 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.PaymentProofs.PaymentProofMoveWorker", WorkerClassification.Noisy,
-            "Modules/Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofMoveProcessor.cs:19 — anti-join contra el inbox sin reclamar; el que pierde choca con la clave del inbox"),
+            "Modules/Storage/Modules.Storage.Infrastructure/PaymentProofs/PaymentProofMoveProcessor.cs:75 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.ProductImages.ProductImageReleaseWorker", WorkerClassification.Noisy,
-            "Modules/Storage/Modules.Storage.Infrastructure/ProductImages/ProductImageReleaseProcessor.cs:19 — anti-join contra el inbox sin reclamar; el que pierde choca con la clave del inbox"),
+            "Modules/Storage/Modules.Storage.Infrastructure/ProductImages/ProductImageReleaseProcessor.cs:88 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.TemplateImages.TemplateHeaderImageReleaseWorker", WorkerClassification.Noisy,
-            "Modules/Storage/Modules.Storage.Infrastructure/TemplateImages/TemplateHeaderImageReleaseProcessor.cs:68 — anti-join contra el inbox sin reclamar; el que pierde choca con la clave del inbox"),
+            "Modules/Storage/Modules.Storage.Infrastructure/TemplateImages/TemplateHeaderImageReleaseProcessor.cs:66 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); el que pierde choca con la clave del inbox"),
         new("Modules.Storage.Infrastructure.ChatbotMedia.ChatbotMediaReleaseWorker", WorkerClassification.Noisy,
-            "Modules/Storage/Modules.Storage.Infrastructure/ChatbotMedia/ChatbotMediaReleaseProcessor.cs:54 — anti-join contra el inbox sin reclamar; cada archivo se reclama con FOR UPDATE SKIP LOCKED (UnreferencedFileReleaser) y el que pierde choca con la clave del inbox"),
+            "Modules/Storage/Modules.Storage.Infrastructure/ChatbotMedia/ChatbotMediaReleaseProcessor.cs:55 — anti-join contra el inbox sin reclamar (`SimpleInbox.ExcludeProcessed`); cada archivo se reclama con FOR UPDATE SKIP LOCKED (UnreferencedFileReleaser) y el que pierde choca con la clave del inbox"),
         new("Modules.Quotations.Infrastructure.Expiration.QuotationExpirationWorker", WorkerClassification.Noisy,
             "Modules/Quotations/Modules.Quotations.Infrastructure/Expiration/QuotationExpirationProcessor.cs:56-88 — barrido en los dos pods; Version es token de concurrencia y el segundo choca sin duplicar historial"),
 
@@ -269,7 +269,7 @@ public static class MultiReplicaInventory
         new("Bootstrapper.Valkey.Sessions.MemorySessionCache", StateClassification.SharedWithLocalFallback,
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:107-114 — con Valkey:Areas:Sessions la entrada y la marca de revocación viven en qep:sess:*; apagada, en este MemoryCache"),
         new("Bootstrapper.Valkey.RateLimiting.MemoryBuyerLoginThrottle", StateClassification.SharedWithLocalFallback,
-            "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs AddBuyerLoginThrottle — con Valkey:Areas:RateLimiting los fallos del login del comprador se cuentan en qep:buyer:loginattempts:* y esto queda de respaldo local; apagada, es el contador del pod"),
+            "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs AddBuyerLoginThrottle — con Valkey:Areas:RateLimiting los intentos del login del comprador se cuentan en qep:buyer:loginattempts:ip:* (par correo + IP) y qep:buyer:loginattempts:email:* (tope del correo) y esto queda de respaldo local; apagada, son los contadores del pod"),
 
         new("Bootstrapper.Valkey.LegalParameters.MemoryLegalParameterCache", StateClassification.PerPodByDesign,
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheRegistration.cs:37-41 — con Valkey:Areas:LegalParameters la tabla vive en qep:legalparams:{ver}; apagada, copia del pod con TTL de 60 s (decisión del spec 2026-11-22, «Caché»): el pod que escribe se invalida al instante y los demás sirven la tabla vieja a lo sumo 60 s, así que el área no es prerrequisito de más de una réplica"),

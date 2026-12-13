@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace ArchitectureTests;
 
@@ -13,24 +14,24 @@ public sealed class InboxOutboxConsolidationTests
     private const string ClaimStatement = "ON CONFLICT (consumer, message_id)";
 
     // (ensamblado, tipo) de cada ClaimedOutboxConsumer propio que queda. Ya migraron Storage, Pipeline, Messaging, Shopify,
-    // Wholesale y Purchases.
+    // Wholesale, Purchases y Quotations.
     private static readonly string[] ModulesKeepingTheirConsumer =
     [
         "Modules.Identity.Infrastructure/ClaimedOutboxConsumer",
-        "Modules.Quotations.Infrastructure/ClaimedOutboxConsumer",
+        // Se conserva por diseño (spec 2026-12-12 §2): su lote por documento es regla del inventario, no del mecanismo.
         "Modules.Wms.Infrastructure/ClaimedOutboxConsumer",
     ];
 
     // Archivos de src/ fuera de BuildingBlocks con la sentencia de reclamo copiada. Ya migraron Storage, Pipeline, Messaging,
-    // Shopify, Wholesale y Purchases.
+    // Shopify, Wholesale, Purchases, Quotations y Wms.
     private static readonly string[] FilesKeepingTheirInboxClaim =
     [
         "src/Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs",
         "src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs",
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/Persistence/InboxClaims.cs",
-        "src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs",
-        "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",
     ];
+
+    private const string ProcessedRowInsert = @"\.Add\(new \w*InboxMessage\b";
 
     [Fact]
     public void OnlyModulesNotYetMigratedKeepTheirOwnClaimedOutboxConsumer()
@@ -60,6 +61,24 @@ public sealed class InboxOutboxConsolidationTests
             .ToArray();
 
         Assert.Equal(FilesKeepingTheirInboxClaim.Order(StringComparer.Ordinal).ToArray(), found);
+    }
+
+    // Spec 2026-12-13: el inbox simple (sin reclamo) vive en SimpleInbox. Ya no queda ninguna copia fuera de BuildingBlocks: nadie
+    // arma su propia fila ya terminada.
+    [Fact]
+    public void OnlyFilesNotYetMigratedInsertTheirOwnProcessedInboxRow()
+    {
+        var root = RepositoryRoot();
+        var buildingBlocks = Path.Combine(root, "src", "BuildingBlocks") + Path.DirectorySeparatorChar;
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.StartsWith(buildingBlocks, StringComparison.OrdinalIgnoreCase))
+            .Where(path => !IsBuildOutput(path))
+            .Where(path => Regex.IsMatch(File.ReadAllText(path), ProcessedRowInsert))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Empty(found);
     }
 
     // BuildingBlocks es la base de todos los módulos: si referenciara uno, el ciclo aparecería al migrar el primero.
