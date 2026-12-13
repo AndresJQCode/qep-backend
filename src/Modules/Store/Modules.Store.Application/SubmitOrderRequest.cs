@@ -32,8 +32,10 @@ public sealed record PublicShippingInput(
 /// <param name="AcceptsDataPolicy">Explícito (D5): sin un <c>true</c> no hay prueba de que se aceptó la política de la cuenta.</param>
 public sealed record PublicBuyerSignupInput(string Password, bool AcceptsDataPolicy);
 
-/// <summary>El cuerpo de <c>POST /order-requests</c>. La moneda no se valida acá: una moneda ausente es un código de la tienda y no <c>validation.failed</c>.</summary>
+/// <summary>El cuerpo de <c>POST /order-requests</c>. La moneda y el método de pago no se validan acá: ausentes son un código de la tienda y no
+/// <c>validation.failed</c>.</summary>
 /// <param name="CreateAccount">Opcional; <c>null</c> = no crear cuenta.</param>
+/// <param name="PaymentMethod">Obligatorio, <c>CashOnDelivery</c> o <c>Transfer</c>, y prendido en la tienda.</param>
 /// <param name="UpdateProfile">Reemplaza el perfil guardado del comprador de la sesión con los bloques del pedido, después del commit.</param>
 public sealed record PublicOrderRequestBody(
     Guid ClientRequestId,
@@ -45,12 +47,21 @@ public sealed record PublicOrderRequestBody(
     bool AcceptsDataPolicy,
     IReadOnlyList<PublicCartLineRequest> Lines,
     PublicBuyerSignupInput? CreateAccount = null,
-    bool UpdateProfile = false);
+    bool UpdateProfile = false,
+    string? PaymentMethod = null);
 
 /// <param name="Number">El número del pedido, con el formato de numeración del tenant.</param>
+/// <param name="PaymentMethod">El método usado, por nombre: la confirmación no tiene que recordar lo que mandó (BFF).</param>
+/// <param name="Transfer">La cuenta para pagar; <c>null</c> salvo con <c>Transfer</c>.</param>
 /// <param name="BuyerSessionRejected"><c>true</c> sólo si se pidió <c>updateProfile</c> y la sesión no sirve: el BFF borra la cookie.</param>
 public sealed record PublicOrderRequestReceiptDto(
-    Guid Id, string Number, decimal Total, string Currency, bool BuyerSessionRejected = false);
+    Guid Id,
+    string Number,
+    decimal Total,
+    string Currency,
+    string PaymentMethod,
+    PublicTransferDto? Transfer,
+    bool BuyerSessionRejected = false);
 
 /// <param name="VisitorIp">La IP que declaró el storefront con su clave; es la del consentimiento, nunca la del par directo.</param>
 /// <param name="BuyerSessionToken">El token crudo del header de sesión de comprador: con una sesión válida la cuenta queda en el pedido,
@@ -211,9 +222,12 @@ public sealed partial class SubmitOrderRequestHandler(
     IValidator<PublicOrderRequestBody> validator,
     IStoreBuyerAccounts buyers,
     IStoreOutbox outbox,
+    IStoreBillingAccounts billingAccounts,
     ILogger<SubmitOrderRequestHandler> logger)
     : ICommandHandler<SubmitOrderRequestCommand, (PublicOrderRequestReceiptDto Receipt, bool Created)>
 {
+    private const string PaymentMethodUnavailableMessage = "Elige un método de pago disponible en la tienda.";
+
     private static readonly TimeSpan CapWindow = TimeSpan.FromHours(24);
 
     public async Task<(PublicOrderRequestReceiptDto Receipt, bool Created)> HandleAsync(
@@ -230,11 +244,13 @@ public sealed partial class SubmitOrderRequestHandler(
             throw new StoreDomainException(StoreErrorCodes.ConsentRequired, "The data policy must be accepted.");
         }
 
+        var paymentMethod = RequirePaymentMethod(store, body.PaymentMethod);
+
         // Un reintento del mismo checkout devuelve el pedido que ya salió, en su propia moneda aunque éste nombre otra: sin captcha,
         // sin cliente, sin cuenta ni perfil (buyerSessionRejected queda en false).
         if (await orders.FindExistingAsync(store.TenantId, body.ClientRequestId, cancellationToken) is { } existing)
         {
-            return (Receipt(existing), false);
+            return (await ReceiptAsync(store.TenantId, existing, paymentMethod, cancellationToken), false);
         }
 
         var billingPlace = await BuildPlaceAsync(
@@ -281,6 +297,12 @@ public sealed partial class SubmitOrderRequestHandler(
         var account = store.BillingAccountFor(currency)
             ?? throw new StoreDomainException(
                 StoreErrorCodes.CurrencyNotInStore, "The currency is no longer one the store sells.");
+        // Guarda defensiva: los ajustes no dejan prender la transferencia con una moneda sin banco o sin número.
+        if (paymentMethod == StorePaymentMethod.Transfer
+            && (string.IsNullOrWhiteSpace(account.BankName) || string.IsNullOrWhiteSpace(account.AccountNumber)))
+        {
+            throw PaymentMethodUnavailable();
+        }
 
         // La cotización sólo decide si se sigue: el pedido se precia de nuevo en Quotations con el cliente real.
         var (quote, unavailable, _) = await pricing.PriceWithOriginsAsync(
@@ -300,6 +322,7 @@ public sealed partial class SubmitOrderRequestHandler(
         var buyerAccountId = await ResolveBuyerAccountAsync(
             hostname, command.BuyerSessionToken, body.Billing.Email, cancellationToken);
 
+        var (cashOnDelivery, orderPaymentMethod) = StoreOrderPaymentTerms.For(paymentMethod);
         var draft = new StoreOrderDraft(
             store.TenantId,
             body.ClientRequestId,
@@ -312,18 +335,20 @@ public sealed partial class SubmitOrderRequestHandler(
             customer.VatSurplus,
             quote.Lines.Select(line => new StoreOrderLineInput(line.VariantId, line.Quantity)).ToList(),
             body.Note,
-            buyerAccountId);
+            buyerAccountId,
+            cashOnDelivery,
+            orderPaymentMethod);
         var order = await orders.CreateAsync(draft, cancellationToken);
         if (order.AlreadyExisted)
         {
             // Otro envío con el mismo id ganó la carrera de la clave: ése ya escribió su consentimiento, su auditoría y su alta.
-            return (Receipt(order), false);
+            return (await ReceiptAsync(store.TenantId, order, paymentMethod, cancellationToken), false);
         }
 
         var consent = new StoreConsent(now, command.VisitorIp, store.DataPolicyUrl, store.DataPolicySetAt);
         await RecordAfterOrderAsync(store, order, body, consent, signup, now, cancellationToken);
 
-        var receipt = Receipt(order);
+        var receipt = await ReceiptAsync(store.TenantId, order, paymentMethod, cancellationToken);
         if (body.UpdateProfile)
         {
             receipt = receipt with
@@ -605,8 +630,42 @@ public sealed partial class SubmitOrderRequestHandler(
         phones.ToE164(phone.Trim(), country)
         ?? throw new StoreDomainException(StoreErrorCodes.PhoneInvalid, "The phone does not normalize in the country of its block.");
 
-    private static PublicOrderRequestReceiptDto Receipt(StoreOrderCreated order) =>
-        new(order.OrderId, order.OrderNumber, order.Total, order.Currency);
+    private static StorePaymentMethod RequirePaymentMethod(OnlineStore store, string? paymentMethod) =>
+        StorePaymentMethodNames.TryParse(paymentMethod, out var method) && store.PaymentMethods.Accepts(method)
+            ? method
+            : throw PaymentMethodUnavailable();
+
+    private static StoreDomainException PaymentMethodUnavailable() =>
+        new(
+            StoreErrorCodes.PaymentMethodUnavailable,
+            PaymentMethodUnavailableMessage,
+            new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                ["paymentMethod"] = [PaymentMethodUnavailableMessage],
+            });
+
+    // El método sale del pedido, como la moneda: el reenvío responde lo que se guardó. Sólo si el pedido no se reconoce (anterior a
+    // los métodos de pago, o editado por el asesor entre los dos envíos) vale el que pidió este cuerpo. La cuenta es la congelada en
+    // el pedido, nunca la vigente de la tienda.
+    private async Task<PublicOrderRequestReceiptDto> ReceiptAsync(
+        Guid tenantId, StoreOrderCreated order, StorePaymentMethod requested, CancellationToken cancellationToken)
+    {
+        var payment = order.Payment;
+        var method = StoreOrderPaymentTerms.TryRecognize(payment.CashOnDelivery, payment.PaymentMethod, out var recognized)
+            ? recognized
+            : requested;
+
+        PublicTransferDto? transfer = null;
+        if (method == StorePaymentMethod.Transfer
+            && payment is { BillingCompanyId: { } companyId, BankName: { } bankName, AccountNumber: { } accountNumber })
+        {
+            var holderName = await billingAccounts.FindCompanyNameAsync(tenantId, companyId, cancellationToken) ?? string.Empty;
+            transfer = new PublicTransferDto(bankName, accountNumber, holderName, order.Total, order.Currency);
+        }
+
+        return new PublicOrderRequestReceiptDto(
+            order.OrderId, order.OrderNumber, order.Total, order.Currency, method.ToString(), transfer);
+    }
 
     // Lo que el alta necesita, calculado antes de escribir. Nunca la contraseña en claro.
     private sealed record PendingSignup(string StoreHost, string StoreName, string VisitorIp, string Email, string PasswordHash);

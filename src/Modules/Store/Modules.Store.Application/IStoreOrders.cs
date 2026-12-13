@@ -49,7 +49,8 @@ public sealed record StoreOrderLineInput(Guid VariantId, decimal Quantity);
 
 /// <summary><c>ClientRequestId</c> es el id que el navegador genera por checkout: hace idempotente el pedido. No hay persona detrás:
 /// el pedido lo crea el sistema. <c>BuyerAccountId</c> es la cuenta de comprador de una sesión válida en el checkout; null =
-/// invitado.</summary>
+/// invitado. <c>CashOnDelivery</c> y <c>PaymentMethod</c> salen del método de pago que eligió el comprador
+/// (<see cref="StoreOrderPaymentTerms.For"/>).</summary>
 public sealed record StoreOrderDraft(
     Guid TenantId,
     Guid ClientRequestId,
@@ -62,7 +63,17 @@ public sealed record StoreOrderDraft(
     bool BillingVatSurplus,
     IReadOnlyList<StoreOrderLineInput> Lines,
     string? Notes,
-    Guid? BuyerAccountId = null);
+    Guid? BuyerAccountId = null,
+    bool CashOnDelivery = false,
+    string? PaymentMethod = null);
+
+/// <summary>El pago que quedó guardado en el pedido: los hechos que el recibo necesita. La cuenta es la congelada al crearlo.</summary>
+public sealed record StoreOrderPayment(
+    bool CashOnDelivery,
+    string? PaymentMethod,
+    Guid? BillingCompanyId,
+    string? BankName,
+    string? AccountNumber);
 
 /// <summary>Con <c>AlreadyExisted</c> el resto describe el pedido que ya estaba (cliente y asesor incluidos).</summary>
 public sealed record StoreOrderCreated(
@@ -72,7 +83,8 @@ public sealed record StoreOrderCreated(
     string Currency,
     Guid ClientId,
     Guid AdvisorMembershipId,
-    bool AlreadyExisted);
+    bool AlreadyExisted,
+    StoreOrderPayment Payment);
 
 public sealed record StoreQuoteLineView(
     Guid VariantId,

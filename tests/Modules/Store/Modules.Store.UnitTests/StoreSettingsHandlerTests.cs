@@ -144,6 +144,44 @@ public sealed class StoreSettingsHandlerTests
     }
 
     [Fact]
+    public async Task AnAbsentPaymentMethodsKeepsTheSavedOnes()
+    {
+        var rig = new SettingsRig(ConfiguredStore(Input() with { PaymentMethods = new StorePaymentMethods(false, true) }));
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(name: "Nueva"), 1), Ct);
+
+        Assert.Equal(new StorePaymentMethodsDto(false, true), saved.PaymentMethods);
+        Assert.DoesNotContain("paymentMethods", Assert.Single(rig.Audit.Entries).ChangedFields);
+    }
+
+    [Fact]
+    public async Task ChangingThePaymentMethodsAuditsTheField()
+    {
+        var rig = new SettingsRig(ConfiguredStore());
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body() with { PaymentMethods = new StorePaymentMethodsRequest(true, true) }, 1), Ct);
+
+        Assert.Equal(new StorePaymentMethodsDto(true, true), saved.PaymentMethods);
+        Assert.Contains("paymentMethods", Assert.Single(rig.Audit.Entries).ChangedFields);
+    }
+
+    [Fact]
+    public async Task TurningTransferOnWithoutAnAccountIsRejectedBeforeSaving()
+    {
+        var rig = new SettingsRig();
+        var withoutAccount = new StoreCurrencyRequest("COP", new StoreBillingAccountRequest(CompanyId, null, null, "COP"));
+
+        var code = await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(
+            Update(Body(currencies: [withoutAccount]) with { PaymentMethods = new StorePaymentMethodsRequest(true, true) }),
+            Ct));
+
+        Assert.Equal("store.settings.transfer_account_missing", code);
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
     public async Task TogglingOnlyShowPricesAuditsIt()
     {
         var rig = new SettingsRig(ConfiguredStore());
