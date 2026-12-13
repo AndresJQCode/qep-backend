@@ -326,6 +326,13 @@ Pruebas nuevas o con casos nuevos:
 - `tests/Modules/Scheduling/Modules.Scheduling.IntegrationTests/SchedulingResourcesApiTests.cs` — caso 1 (CA-1, CA-2, CA-4); `<summary>`.
 - `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/PrivilegeCeilingApiTests.cs` — nuevo, caso 3 (CA-6 a CA-11).
 - `tests/Modules/Tenancy/Modules.Tenancy.IntegrationTests/AuthorizationCatalogApiTests.cs` — CA-12.
+- `tests/Modules/Authorization/Modules.Authorization.UnitTests/RoleCommandsTests.cs` — sólo el `Context` por defecto de los helpers
+  (paso 9): `CreateHandler` declara además `catalog.product.read`, y `UpdateHandler` `catalog.product.read` y `advisorship.manage`, que es
+  lo que conceden sus pruebas (`CreateStoresTheRole`, `CreateRejectsAKeyAlreadyTakenInTheTenant`,
+  `CreateUpdateAndDeleteRoleBumpTheTenantVersionBeforeAndAfterSaving("create")`, `UpdateReplacesPermissionsAndName`,
+  `UpdateRefusesToRemoveTheLastWayToManageMembers`, `UpdateAllowsRemovingManageWhenSomebodyElseKeepsIt`); hoy sólo declara
+  `advisorship.roles.manage` y con el techo fallan. Ningún assert cambia; `CreateIsForbiddenWithoutTheRolesManagePermission` conserva su
+  `Context` explícito.
 - `tests/Shared/StubPermissions.cs` — nuevo: `StubPermissions.Admin(IServiceProvider)` devuelve
   `IRoleCatalog.PermissionsFor(SystemRoleKeys.Admin)` (el stub ya enmascara y filtra `operator.*` como el camino real).
 - `tests/Directory.Build.props` — enlaza `Shared/StubPermissions.cs` a los `*.IntegrationTests`.
@@ -458,7 +465,8 @@ sólo datos de seed del harness):
    `FullyQualifiedName~PrivilegeCeilingApiTests` (las de membresías en verde) y `dotnet test tests/Modules/Tenancy/Modules.Tenancy.UnitTests`
    y `tests/Modules/Integrations/Modules.Integrations.UnitTests`.
 9. **GREEN de roles** (CA-10, CA-11). Techo en `CreateRoleHandler` y `UpdateRoleHandler` con la normalización y los ganados en
-   `RoleWriteRules`. Mismo filtro, todo en verde.
+   `RoleWriteRules`. En el mismo commit, el `Context` por defecto de `CreateHandler` y `UpdateHandler` en `RoleCommandsTests.cs` (§ 5),
+   para no dejar rojo. Mismo filtro, todo en verde, y `dotnet test tests/Modules/Authorization/Modules.Authorization.UnitTests`.
 10. **GREEN del catálogo** (CA-12). `Grantable` en `RoleCatalogItemResponse` y `PermissionCatalogItemResponse`, con el motivo en el record.
     Filtro `FullyQualifiedName~TheCatalogMarksWhatTheCallerCanGrant`.
 11. **Pruebas existentes** (CA-13). Ajusta los archivos de § 5 «Pruebas que se ajustan»: el cliente que invita, asigna o define roles
