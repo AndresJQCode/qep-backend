@@ -243,4 +243,20 @@ public sealed class ContractExtensionPayrollGuardApiTests : IClassFixture<Payrol
 
         Assert.Equal(JsonValueKind.Null, (await DetailAsync(scene)).GetProperty("contract").ValueKind);
     }
+
+    [Fact]
+    public async Task ReincorporatingInACompanyWithoutPeriodsWorks()
+    {
+        var scene = await IndefiniteSceneAsync();
+        var other = await SeedSecondCompanyAsync(scene.Tenant);
+        await HireAsync(scene.Tenant, scene.Setup, "1002");
+        await AssertOkAsync(await TerminateAsync(scene, await ContractUrlAsync(scene), "2026-10-31"));
+        await ApproveAsync(scene);
+
+        var elsewhere = scene with
+        {
+            Setup = scene.Setup with { Company = other.Company, SiteId = other.SiteId, WorkplaceId = other.WorkplaceId },
+        };
+        await AssertOkAsync(await ReincorporateAsync(elsewhere, "2026-11-12"));
+    }
 }
