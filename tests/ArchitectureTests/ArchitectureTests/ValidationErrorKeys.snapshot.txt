@@ -666,6 +666,8 @@ Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestVa
 Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankAccountNumber
 Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankAccountType
 Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankAccountType
+Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankCode
+Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankCode
 Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankName
 Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | bankName
 Modules.Hr.Application.CreateEmployeeRequestValidator | payment PaymentRequestValidator | paymentMethod
@@ -724,6 +726,8 @@ Modules.Hr.Application.PaymentRequestValidator | . | bankAccountNumber
 Modules.Hr.Application.PaymentRequestValidator | . | bankAccountNumber
 Modules.Hr.Application.PaymentRequestValidator | . | bankAccountType
 Modules.Hr.Application.PaymentRequestValidator | . | bankAccountType
+Modules.Hr.Application.PaymentRequestValidator | . | bankCode
+Modules.Hr.Application.PaymentRequestValidator | . | bankCode
 Modules.Hr.Application.PaymentRequestValidator | . | bankName
 Modules.Hr.Application.PaymentRequestValidator | . | bankName
 Modules.Hr.Application.PaymentRequestValidator | . | paymentMethod
