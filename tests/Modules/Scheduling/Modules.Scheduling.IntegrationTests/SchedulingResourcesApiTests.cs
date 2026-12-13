@@ -229,6 +229,25 @@ public sealed class SchedulingResourcesApiTests(SchedulingApiWorld world) : ICla
     }
 
     [Fact]
+    public async Task AnAdministratorRelinksAResource()
+    {
+        using var tenant = await NewTenantAsync(world.Factory);
+        var (firstId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "torres@example.com", "Laura Torres");
+        var (secondId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "rojas@example.com", "Pedro Rojas");
+        var resource = await ResourceAsync(tenant, "Dra. Torres", firstId);
+
+        var response = await PutAsync(
+            tenant.Admin, $"{tenant.Url}/resources/{resource.GetProperty("id").GetGuid()}",
+            new { displayName = "Dra. Torres", memberId = secondId }, "1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await JsonOfAsync(response);
+        Assert.Equal(secondId, updated.GetProperty("memberId").GetGuid());
+        Assert.Equal("Pedro Rojas", updated.GetProperty("memberName").GetString());
+        Assert.Equal(2, updated.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
     public async Task AProviderWithoutReadAllListsOnlyItsOwnResources()
     {
         using var tenant = await NewTenantAsync(world.Factory);
