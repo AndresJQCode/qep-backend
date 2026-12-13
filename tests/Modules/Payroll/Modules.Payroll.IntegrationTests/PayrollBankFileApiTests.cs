@@ -207,6 +207,168 @@ public sealed class PayrollBankFileApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    private const string PayingAccountNumber = "12345678901";
+
+    private static object FileRequest(
+        string? accountNumber = PayingAccountNumber, string applicationDate = "2026-11-13", string sequence = "A") =>
+        new { accountNumber, applicationDate, sequence };
+
+    private static Task<(HttpRequestMessage Request, HttpResponseMessage Response)> DownloadAsync(
+        BankScene scene, object? body = null, HttpClient? client = null) =>
+        SendAsync(client ?? scene.Tenant.Payroll, HttpMethod.Post, $"{scene.PeriodUrl}/bank-file", body ?? FileRequest());
+
+    private Task<int> DownloadAuditsAsync(BankScene scene) =>
+        CountAuditEntriesAsync(_fixture.Factory, "payroll.period.bank_file_downloaded", scene.PeriodId.ToString());
+
+    private static async Task AssertFieldProblemAsync(HttpResponseMessage response, string code, string field)
+    {
+        Assert.True(response.StatusCode == (HttpStatusCode)422, await BodyAsync(response));
+        var problem = await JsonOfAsync(response);
+        Assert.Equal(code, CodeOf(problem));
+        Assert.True(HasError(problem, field), await BodyAsync(response));
+    }
+
+    [Fact]
+    public async Task TheDownloadIsTheBancolombiaFileOfTheApprovedPeriod()
+    {
+        var scene = await NewSceneAsync();
+        await ApprovedAsync(scene);
+
+        var body = FileRequest();
+        var (request, response) = await DownloadAsync(scene, body);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        await ApiEvidence.WriteAsync("Payroll_bank_file_post_devuelve_200.json", request, body, response);
+        Assert.Equal("text/plain", response.Content.Headers.ContentType?.MediaType);
+        Assert.Equal(
+            "bancolombia-nomina-2026-11-01-a-2026-11-15.txt",
+            response.Content.Headers.ContentDisposition?.FileName?.Trim('"'));
+        Assert.Equal(
+            string.Join(
+                "\r\n",
+                "10900123456COMERCIALIZADORA225NOMINA    261110A26111300000200000000000000000185993012345678901S",
+                "6000001020304050ANA PEREZ         00000100700000040512345678S370000929965Nomina   Nom 15       ",
+                "6000000079000111CARLOS DIAZ       00000105100000998877665544S270000929965Nomina   Nom 15       "),
+            await BodyAsync(response));
+        Assert.Equal(1, await DownloadAuditsAsync(scene));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AClosedPeriodDownloadsToo()
+    {
+        var scene = await NewSceneAsync();
+        await ApprovedAsync(scene);
+        await TransitionAsync(scene, "close");
+
+        var (_, response) = await DownloadAsync(scene);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        Assert.Equal(3, (await BodyAsync(response)).Split("\r\n").Length);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task MissingDataBlocksTheDownload()
+    {
+        var scene = await NewSceneAsync(hires: WithMissingData);
+        await ApprovedAsync(scene);
+
+        var body = FileRequest();
+        var (request, response) = await DownloadAsync(scene, body);
+
+        await AssertProblemAsync(response, (HttpStatusCode)422, "payroll.bank_file.missing_data");
+        await ApiEvidence.WriteAsync("Payroll_bank_file_post_datos_faltantes_devuelve_422.json", request, body, response);
+        Assert.Equal(0, await DownloadAuditsAsync(scene));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task NobodyToPayIs422()
+    {
+        var scene = await NewSceneAsync(hires: [Elena]);
+        await ApprovedAsync(scene);
+
+        var (_, response) = await DownloadAsync(scene);
+
+        await AssertProblemAsync(response, (HttpStatusCode)422, "payroll.bank_file.nobody_to_pay");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnAccountThatIsNotPayingIs422OnItsField()
+    {
+        var scene = await NewSceneAsync();
+        await ApprovedAsync(scene);
+
+        var tooLong = FileRequest(accountNumber: "123456789012");
+        var (request, response) = await DownloadAsync(scene, tooLong);
+        await AssertFieldProblemAsync(response, "payroll.bank_file.account_invalid", "accountNumber");
+        await ApiEvidence.WriteAsync("Payroll_bank_file_post_cuenta_invalida_devuelve_422.json", request, tooLong, response);
+
+        // Davivienda, sin tipo, en dólares, de nadie y ninguna.
+        foreach (var account in new[] { "5550003", "5550001", "5550002", "999", null })
+        {
+            var (_, rejected) = await DownloadAsync(scene, FileRequest(accountNumber: account));
+            await AssertFieldProblemAsync(rejected, "payroll.bank_file.account_invalid", "accountNumber");
+        }
+
+        Assert.Equal(0, await DownloadAuditsAsync(scene));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task InvalidCompanyDataIs422()
+    {
+        var scene = await NewSceneAsync(taxId: "9001234567890");
+        await ApprovedAsync(scene);
+
+        var (_, response) = await DownloadAsync(scene);
+
+        await AssertProblemAsync(response, (HttpStatusCode)422, "payroll.bank_file.company_data_invalid");
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task TheApplicationDateAndTheSequenceAreValidated()
+    {
+        var scene = await NewSceneAsync();
+        await ApprovedAsync(scene);
+
+        // Hoy es 2026-11-10: ayer no, hoy + 91 tampoco.
+        var yesterday = FileRequest(applicationDate: "2026-11-09");
+        var (request, response) = await DownloadAsync(scene, yesterday);
+        await AssertFieldProblemAsync(response, "validation.failed", "applicationDate");
+        await ApiEvidence.WriteAsync("Payroll_bank_file_post_fecha_invalida_devuelve_422.json", request, yesterday, response);
+
+        var (_, tooLate) = await DownloadAsync(scene, FileRequest(applicationDate: "2027-02-09"));
+        await AssertFieldProblemAsync(tooLate, "validation.failed", "applicationDate");
+
+        var (_, lastDay) = await DownloadAsync(scene, FileRequest(applicationDate: "2027-02-08"));
+        Assert.True(lastDay.StatusCode == HttpStatusCode.OK, await BodyAsync(lastDay));
+
+        foreach (var sequence in new[] { "a", "AB" })
+        {
+            var (_, rejected) = await DownloadAsync(scene, FileRequest(sequence: sequence));
+            await AssertFieldProblemAsync(rejected, "validation.failed", "sequence");
+        }
+
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task TheDownloadOfAnUnapprovedPeriodIs422()
+    {
+        var scene = await NewSceneAsync();
+        await LiquidateAsync(scene);
+        await AssertProblemAsync((await DownloadAsync(scene)).Response, (HttpStatusCode)422, "payroll.bank_file.period_not_approved");
+
+        await TransitionAsync(scene, "approve");
+        await TransitionAsync(scene, "reopen", new { reason = "Corregir" });
+        await AssertProblemAsync((await DownloadAsync(scene)).Response, (HttpStatusCode)422, "payroll.bank_file.period_not_approved");
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task ExportBankFileFollowsTheStatusAndThePermission()
     {

@@ -272,6 +272,14 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/periods/{periodId:guid}/bank-file", GenerateBankFileAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodApprove)
+            .Accepts<BankFileRequest>("application/json")
+            .Produces(StatusCodes.Status200OK, contentType: PlainTextContentType)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Importación de novedades: las tres rutas van antes de `{p}/employees/{employeeId:guid}`. Antiforgery apagado como en Hr: el
         // CSRF lo frena X-Qep-Client, no el token de formulario.
         group.MapGet("/periods/{periodId:guid}/inputs/template", GetInputsTemplateAsync)
@@ -387,6 +395,17 @@ public static class PayrollEndpoints
     private static async Task<IResult> PreviewBankFileAsync(
         Guid tenantId, Guid periodId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new PreviewBankFileQuery(tenantId, periodId), cancellationToken));
+
+    private const string PlainTextContentType = "text/plain";
+
+    private static async Task<IResult> GenerateBankFileAsync(
+        Guid tenantId, Guid periodId, BankFileRequest? request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var file = await dispatcher.SendAsync(
+            new GenerateBankFileCommand(tenantId, periodId, request ?? new BankFileRequest(null, null, null)), cancellationToken);
+
+        return Results.File(file.Content, PlainTextContentType, file.FileName);
+    }
 
     private static async Task<IResult> GetInputsTemplateAsync(
         Guid tenantId, Guid periodId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)

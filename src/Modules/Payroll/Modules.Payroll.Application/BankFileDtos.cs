@@ -6,6 +6,9 @@ namespace Modules.Payroll.Application;
 /// </summary>
 public sealed record BankFileRequest(string? AccountNumber, DateOnly? ApplicationDate, string? Sequence);
 
+/// <summary>El archivo plano listo para descargar: texto ASCII.</summary>
+public sealed record PayrollBankFileDownload(byte[] Content, string FileName);
+
 /// <summary>Una cuenta pagadora para elegir; <c>accountType</c> es el nombre del enum (<c>Savings</c>, <c>Checking</c>).</summary>
 public sealed record PayingAccountDto(string AccountNumber, string BankName, string AccountType);
 

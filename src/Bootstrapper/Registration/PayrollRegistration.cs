@@ -145,6 +145,9 @@ internal static class PayrollRegistration
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewBankFileQuery, Modules.Payroll.Application.PayrollBankFilePreviewDto>,
             Modules.Payroll.Application.PreviewBankFileHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.GenerateBankFileCommand, Modules.Payroll.Application.PayrollBankFileDownload>,
+            Modules.Payroll.Application.GenerateBankFileHandler>();
         // Payroll: igual que Hr, PayrollPermissions es estática y no sirve de argumento de tipo.
         services.AddValidatorsFromAssembly(typeof(PayrollPermissions).Assembly);
         return services;
