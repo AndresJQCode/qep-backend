@@ -27,7 +27,7 @@ public sealed class PublicBuyerOrdersApiTests
     private static readonly string[] DetailKeys = [
         "billedTo", "billing", "buyerNotes", "canCancel", "cancelledAt", "carrierName", "createdAt", "currency", "firstLineName",
         "freightTotal", "fulfillmentStatus", "id", "invoiced", "isStorePickup", "lineCount", "lines", "number", "paymentMethodLabel",
-        "paymentStatus", "shipping",
+        "paymentStatus", "pickupPoint", "shipping",
         "status", "subtotal",
         "taxAmount", "total"];
 
@@ -259,6 +259,58 @@ public sealed class PublicBuyerOrdersApiTests
         Assert.Equal("Transferencia", (string)(await OkAsync(response))["paymentMethodLabel"]!);
         var other = await OkAsync(await BuyerGetAsync(rig, $"/orders/{cashOnDelivery}", session));
         Assert.Equal("Contra entrega", (string)other["paymentMethodLabel"]!);
+    }
+
+    // Spec 2026-12-13 (recoger en tienda): el comprador ve la copia del punto de su pedido.
+    [Fact]
+    public async Task TheDetailCarriesThePickupPointCopy()
+    {
+        await using var rig = await BuyerOrdersRig.OpenAsync(
+            tweak: (_, body) =>
+            {
+                body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+                body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+                body["pickupPoints"] = new[]
+                {
+                    new
+                    {
+                        id = (Guid?)null,
+                        name = "Bodega Centro",
+                        address = "100 Biscayne Blvd",
+                        country = "US",
+                        departmentId = (Guid?)null,
+                        cityId = (Guid?)null,
+                        cityName = "Miami",
+                        schedule = "Lunes a viernes 8:00 a 17:00",
+                        isActive = true,
+                    },
+                };
+            });
+        var (accountId, session) = await SignInAsync(rig, "ana@test.co");
+        var pointId = (Guid)(await JsonAsync(await rig.Fixture.Settings.GetAsync()))["pickupPoints"]![0]!["id"]!;
+        var pickup = await SeedBuyerOrderAsync(rig, accountId, body =>
+        {
+            body["deliveryMethod"] = "StorePickup";
+            body["pickupPointId"] = pointId;
+            body["paymentMethod"] = "PayInStore";
+        });
+        var home = await SeedBuyerOrderAsync(rig, accountId);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url($"/buyer/orders/{pickup}"));
+        request.Headers.Add("X-Qep-Visitor-Ip", BuyerOrdersRig.NextIp());
+        request.Headers.Add("X-Qep-Buyer-Session", session);
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("buyer_order_detail_pickup_point.json", request, null, response);
+
+        var detail = await OkAsync(response);
+        Assert.Equal("Pago en tienda", (string)detail["paymentMethodLabel"]!);
+        Assert.Equal(
+            ("Bodega Centro", "100 Biscayne Blvd", "Miami", "Lunes a viernes 8:00 a 17:00"),
+            ((string)detail["pickupPoint"]!["name"]!, (string)detail["pickupPoint"]!["address"]!,
+                (string)detail["pickupPoint"]!["cityName"]!, (string)detail["pickupPoint"]!["schedule"]!));
+        var shipped = (await OkAsync(await BuyerGetAsync(rig, $"/orders/{home}", session))).AsObject();
+        Assert.True(shipped.ContainsKey("pickupPoint"));
+        Assert.Null(shipped["pickupPoint"]);
     }
 
     [Fact]

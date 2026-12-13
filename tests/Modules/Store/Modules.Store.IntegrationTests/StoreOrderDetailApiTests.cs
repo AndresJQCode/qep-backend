@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Store.Application;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
 namespace Modules.Store.IntegrationTests;
@@ -52,10 +53,115 @@ public sealed class StoreOrderDetailApiTests
         Assert.False(detail.ContainsKey("storeRequest"));
     }
 
-    // Un envío público mínimo: la primera ciudad sembrada de DIVIPOLA y un producto visible.
-    private static async Task<Guid> SubmitAsync(PublicStoreFixture fixture)
+    // Spec 2026-12-13 (recoger en tienda): el detalle trae la copia del punto, y un pedido con envío no la tiene.
+    [Fact]
+    public async Task TheStoreOrderDetailCarriesThePickupPointCopy()
     {
-        var (_, variant) = await fixture.CreateProductAsync("Camiseta", "CAM-S", PublicStoreFixture.Prices(10_000m));
+        await using var fixture = await OpenPickupStoreAsync();
+        var pickup = await SubmitAsync(fixture, pickupPointId: await PickupPointIdAsync(fixture));
+        var home = await SubmitAsync(fixture);
+        using var reader = fixture.Settings.ClientFor(TenantId, "quotations.order.read");
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{TenantId}/orders/{pickup}");
+        var response = await reader.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("store_order_detail_pickup_point.json", request, null, response);
+
+        var order = (await PublicStoreFixture.JsonAsync(response))["order"]!;
+        Assert.True((bool)order["isStorePickup"]!);
+        AssertPickupPoint(order);
+        var shipped = (await DetailAsync(reader, home))["order"]!.AsObject();
+        Assert.True(shipped.ContainsKey("pickupPoint"));
+        Assert.Null(shipped["pickupPoint"]);
+    }
+
+    // CA-6: pasar el pedido a envío desde «Editar pedido» borra la copia.
+    [Fact]
+    public async Task TurningAPickupStoreOrderToDeliveryClearsThePickupPoint()
+    {
+        await using var fixture = await OpenPickupStoreAsync();
+        var pickup = await SubmitAsync(fixture, pickupPointId: await PickupPointIdAsync(fixture));
+        await StoreApiHarness.SeedCallerMembershipAsync(fixture.Settings.Factory, "Quien atiende");
+        using var console = fixture.Settings.ClientFor(TenantId, "quotations.order.manage", "quotations.order.read");
+        var current = await DetailAsync(console, pickup);
+        var version = current["order"]!["version"]!.ToString();
+        // El guardado reemplaza las líneas: se mandan las mismas y sólo cambia la entrega.
+        var body = new
+        {
+            items = current["items"]!.AsArray()
+                .Select(item => new { variantId = (Guid)item!["variantId"]!, quantity = (decimal)item["quantity"]! })
+                .ToArray(),
+            delivery = new { isStorePickup = false, shipping = (object?)null },
+        };
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/tenants/{TenantId}/orders/{pickup}")
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        var response = await console.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("order_edit_to_delivery_clears_pickup_point.json", request, body, response);
+
+        var json = await PublicStoreFixture.JsonAsync(response);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, json.ToJsonString());
+        foreach (var order in new[] { json["order"]!.AsObject(), (await DetailAsync(console, pickup))["order"]!.AsObject() })
+        {
+            Assert.False((bool)order["isStorePickup"]!);
+            Assert.True(order.ContainsKey("pickupPoint"));
+            Assert.Null(order["pickupPoint"]);
+        }
+    }
+
+    private static async Task<PublicStoreFixture> OpenPickupStoreAsync() =>
+        await PublicStoreFixture.OpenAsync(
+            (_, body) =>
+            {
+                body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+                body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+                body["pickupPoints"] = new[]
+                {
+                    new
+                    {
+                        id = (Guid?)null,
+                        name = "Bodega Centro",
+                        address = "100 Biscayne Blvd",
+                        country = "US",
+                        departmentId = (Guid?)null,
+                        cityId = (Guid?)null,
+                        cityName = "Miami",
+                        schedule = "Lunes a viernes 8:00 a 17:00",
+                        isActive = true,
+                    },
+                };
+            },
+            configureServices: services =>
+            {
+                services.RemoveAll<ICaptchaVerifier>();
+                services.AddSingleton<ICaptchaVerifier>(new FakeCaptchaVerifier());
+            });
+
+    private static async Task<Guid> PickupPointIdAsync(PublicStoreFixture fixture) =>
+        (Guid)(await PublicStoreFixture.JsonAsync(await fixture.Settings.GetAsync()))["pickupPoints"]![0]!["id"]!;
+
+    private static void AssertPickupPoint(JsonNode order) =>
+        Assert.Equal(
+            ("Bodega Centro", "100 Biscayne Blvd", "Miami", "Lunes a viernes 8:00 a 17:00"),
+            ((string)order["pickupPoint"]!["name"]!, (string)order["pickupPoint"]!["address"]!,
+                (string)order["pickupPoint"]!["cityName"]!, (string)order["pickupPoint"]!["schedule"]!));
+
+    private static async Task<JsonNode> DetailAsync(HttpClient reader, Guid orderId)
+    {
+        var response = await reader.GetAsync(
+            $"/api/v1/tenants/{TenantId}/orders/{orderId}", TestContext.Current.CancellationToken);
+        var json = await PublicStoreFixture.JsonAsync(response);
+        Assert.True(response.IsSuccessStatusCode, json.ToJsonString());
+        return json;
+    }
+
+    // Un envío público mínimo: la primera ciudad sembrada de DIVIPOLA y un producto visible.
+    private static async Task<Guid> SubmitAsync(PublicStoreFixture fixture, Guid? pickupPointId = null)
+    {
+        var (_, variant) = await fixture.CreateProductAsync(
+            "Camiseta", pickupPointId is null ? "CAM-S" : "CAM-P", PublicStoreFixture.Prices(10_000m));
         var (department, city) = await FirstCityAsync(fixture);
         using var request = new HttpRequestMessage(HttpMethod.Post, PublicStoreFixture.Url("/order-requests"))
         {
@@ -64,7 +170,9 @@ public sealed class StoreOrderDetailApiTests
                 clientRequestId = Guid.CreateVersion7(),
                 turnstileToken = "token",
                 currency = "COP",
-                paymentMethod = "CashOnDelivery",
+                paymentMethod = pickupPointId is null ? "CashOnDelivery" : "PayInStore",
+                deliveryMethod = pickupPointId is null ? "HomeDelivery" : "StorePickup",
+                pickupPointId,
                 billing = new
                 {
                     name = "Ana Pérez",
