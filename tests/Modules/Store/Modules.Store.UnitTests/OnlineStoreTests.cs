@@ -471,4 +471,86 @@ public sealed class OnlineStoreTests
         Assert.Equal("acme", store.Slug);
         Assert.Equal(1, store.Version);
     }
+
+    // ----- Precio fijo del envío (spec 2026-12-13, CA-1 y CA-2)
+
+    private static StoreCurrency Priced(string code, decimal price) => Currency(code) with { ShippingPrice = price };
+
+    [Theory]
+    [InlineData("COP", -1, false)]
+    [InlineData("COP", 12000.5, false)]
+    [InlineData("EUR", 5.555, false)]
+    [InlineData("COP", 0, true)]
+    [InlineData("COP", 12000, true)]
+    [InlineData("EUR", 5.5, true)]
+    public void AShippingPriceIsValidatedLikeTheOrderFreight(string currency, decimal price, bool valid)
+    {
+        var error = Record.Exception(() => OnlineStore.ValidateShippingPrices([Priced(currency, price)]));
+
+        if (valid)
+        {
+            Assert.Null(error);
+        }
+        else
+        {
+            Assert.Equal("store.settings.shipping_price_invalid", Assert.IsType<StoreDomainException>(error).Code);
+        }
+    }
+
+    [Fact]
+    public void AnInvalidShippingPriceNamesItsCurrencyPosition()
+    {
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.ValidateShippingPrices([Priced("COP", 12000m), Priced("EUR", -1m)]));
+
+        Assert.Equal(["currencies[1].shippingPrice"], error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void APricedShippingWithoutAnActiveFreightTaxRateFails()
+    {
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.EnsureFreightTaxRateFor([Priced("COP", 12000m), Priced("EUR", 0m)], hasActiveFreightTaxRate: false));
+
+        Assert.Equal("store.settings.freight_tax_rate_missing", error.Code);
+        Assert.Equal(["currencies[0].shippingPrice"], error.FieldErrors.Keys);
+        OnlineStore.EnsureFreightTaxRateFor([Priced("COP", 0m), Priced("EUR", 0m)], hasActiveFreightTaxRate: false);
+        OnlineStore.EnsureFreightTaxRateFor([Priced("COP", 12000m)], hasActiveFreightTaxRate: true);
+    }
+
+    [Fact]
+    public void ConfigureKeepsTheShippingPriceAndAChangeBumpsTheVersion()
+    {
+        var store = OnlineStore.CreateEmpty(TenantId, Now);
+        var account = Cop.BillingAccount;
+        var input = Input(currencies: [new StoreCurrency("cop", account, 12000m)]);
+
+        Assert.True(store.Configure(input, KnowsCoAndEs, Member, Now));
+        Assert.Equal(12000m, store.Currencies[0].ShippingPrice);
+        Assert.False(store.Configure(input, KnowsCoAndEs, Member, Now));
+        Assert.True(store.Configure(
+            Input(currencies: [new StoreCurrency("cop", account, 15000m)]), KnowsCoAndEs, Member, Now));
+    }
+
+    // La columna es numeric(14,2): lo releído trae dos decimales y el formulario los manda sin ellos. Es el mismo precio.
+    [Fact]
+    public void TheSamePriceWithAnotherScaleIsNotAChange()
+    {
+        var store = OnlineStore.CreateEmpty(TenantId, Now);
+        var account = Cop.BillingAccount;
+        store.Configure(Input(currencies: [new StoreCurrency("COP", account, 12000.00m)]), KnowsCoAndEs, Member, Now);
+
+        Assert.False(store.Configure(
+            Input(currencies: [new StoreCurrency("COP", account, 12000m)]), KnowsCoAndEs, Member, Now));
+        Assert.Equal(1, store.Version);
+    }
+
+    [Fact]
+    public void ShippingPriceForReadsTheCurrencyIgnoringCase()
+    {
+        var store = ConfiguredStore(Input(currencies: [Priced("COP", 12000m)]));
+
+        Assert.Equal(12000m, store.ShippingPriceFor("cop"));
+        Assert.Null(store.ShippingPriceFor("USD"));
+    }
 }
