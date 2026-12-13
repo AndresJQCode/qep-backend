@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **reactivar un miembro aplica el techo de privilegios (403 `authorization.role.exceeds_own_permissions`), así nadie devuelve permisos que no tiene.**
+  Rama `feature/reactivate-member-ceiling`, tarjeta Trello `FErGZzoG`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Identity (revocación de sesiones y purga de huérfanos) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 4/11, sin cambio de comportamiento ni migración.**
   Rama `feature/identity-claimed-consumer`, tarjeta Trello `g1cPhGLo`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el login del comprador bloquea por correo + IP (5 en 15 min) con tope de 50/hora por correo, así un tercero ya no bloquea al dueño con 5 intentos; mismo contrato `429`.**

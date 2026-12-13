@@ -48,16 +48,20 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   sólo rechaza los roles **agregados**, porque la pantalla reenvía todos al guardar. La regla vive en `RoleAssignability`
   y la comparten `/authorization/catalog` y `RoleReferenceValidator`; no la copies en un handler. Una prueba que invite o
   asigne un rol de módulo prende el módulo antes (`PosApiHarness.InviteCashierAsync` ya lo hace).
-- **Techo de privilegios: nadie concede un permiso que no tiene** (spec 2026-12-11, D-1): invitar, asignar roles, crear y editar un
-  rol responden `403 authorization.role.exceeds_own_permissions`, y el catálogo lo anticipa con `grantable`. Sólo se mide lo que se
-  **agrega**: conservar o quitar un rol o un permiso no se revisa. Quien pide se mide por sus claims; al **invitar o asignar**, el
-  rol se compara por sus permisos **efectivos** (`IRolePermissionChecker.EffectivePermissionsAsync`: máscara de módulos y filtro de
-  `operator.*`, sin eso un admin no podría invitar a otro admin), y al **editar o crear** un rol, por los permisos **crudos** que
+- **Techo de privilegios: nadie concede un permiso que no tiene** (spec 2026-12-11, D-1): invitar, asignar roles, reactivar una
+  membresía, crear y editar un rol responden `403 authorization.role.exceeds_own_permissions`, y el catálogo lo anticipa con
+  `grantable`. Sólo se mide lo que se **agrega**: conservar o quitar un rol o un permiso no se revisa. **Reactivar** (spec
+  2026-12-13) mide **todos** los roles guardados, porque una suspendida no concede nada y todo lo que devuelve es concesión, y sólo
+  sobre una `Suspended`: cualquier otro estado sigue siendo `422 tenancy.membership.not_reactivatable`. Quien pide se mide por sus
+  claims; al **invitar, asignar o reactivar**, el rol se compara por sus permisos **efectivos**
+  (`IRolePermissionChecker.EffectivePermissionsAsync`: máscara de módulos y filtro de `operator.*`, sin eso un admin no podría invitar a otro admin), y al **editar o crear** un rol, por los permisos **crudos** que
   gana, para que no se guarde uno de un módulo apagado que concedería sin techo al prenderlo. La regla vive en
   `PrivilegeCeiling` y `EffectivePermissions`; no la copies en un handler. Una prueba que concede declara sus permisos en
   `X-Permissions` (`StubPermissions.Admin`); **no se cambia el default del stub**. El stub enmascara por módulos: un rol con
   permisos de un módulo apagado se siembra directo (`TenantModulesApiTests.SeedCustomRoleAsync`). Lo amarran
-  `PrivilegeCeilingApiTests` y `AuthorizationCatalogApiTests.TheCatalogMarksWhatTheCallerCanGrant`.
+  `PrivilegeCeilingApiTests` (para reactivar, `ReactivatingAMemberWithARoleThatGrantsAPermissionTheManagerLacksIs403`,
+  `ReactivatingAMemberWhoseRolesTheManagerHoldsIsAllowed` y `ReactivatingAMemberThatIsNotSuspendedKeepsTheNotReactivatable422`) y
+  `AuthorizationCatalogApiTests.TheCatalogMarksWhatTheCallerCanGrant`.
 - **Un permiso de núcleo (`RequiredModules: []`) cuyo handler revisa una capacidad declara `OfferedWith` con esa clave**
   (spec 2026-12-08), para que el catálogo de roles sólo lo ofrezca con ella prendida; no lo pases a `RequiredModules`, que cambia
   el 403. Lo exige `CompositionRootTests.EveryCorePermissionOutsideThePlatformDeclaresItsCapability`.
