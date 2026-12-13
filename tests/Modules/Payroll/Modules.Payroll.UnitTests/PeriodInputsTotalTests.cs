@@ -1,5 +1,7 @@
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
+using Modules.Payroll.Domain.Engine;
+using Modules.Payroll.UnitTests.Engine;
 
 namespace Modules.Payroll.UnitTests;
 
@@ -104,4 +106,67 @@ public sealed class PeriodInputsTotalTests
         Assert.Null(PeriodInputsTotal.Of(PeriodInputsTotal.ByEmployee(period.Inputs, NoOvertime), Carla));
         Assert.Equal(10m, PeriodInputsTotal.Of(PeriodInputsTotal.ByEmployee(period.Inputs, NoOvertime), Ana));
     }
+
+    [Fact]
+    public void FromSavedSumsOnlyTheOvertimeLinesOfEachResult()
+    {
+        var withHours = Saved(
+            Ana,
+            Line($"overtime:{SystemConcepts.All[0].Id}", 66_964m),
+            Line($"overtime:{SystemConcepts.All[1].Id}", 1_000m),
+            Line($"income:{Commissions}:0", 500_000m),
+            Line("salary", 1_250_000m));
+        var withoutHours = Saved(Beto, Line("salary", 1_250_000m));
+
+        var values = PeriodInputsTotal.FromSaved([withHours, withoutHours]);
+
+        Assert.Equal(67_964m, values[Ana]);
+        Assert.Equal(0m, values.GetValueOrDefault(Beto));
+    }
+
+    [Fact]
+    public void FromPlanValuesOnlyTheLiquidableEmployees()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m);
+        var input = plain with
+        {
+            Settings = plain.Settings with { OvertimeBase = OvertimeBase.SalaryAndMonthSalaryIncome },
+            Overtime = [EngineTestData.Overtime(SystemConceptKey.ExtraDay, 4.5m)],
+            Incomes = [EngineTestData.Income(SystemConceptKey.Commissions, 500_000m, true)],
+        };
+        var plan = new LiquidationPlan(
+            input.Legal,
+            [Planned(input)],
+            [],
+            [new BlockedEmployeeDto(Beto, ["NoContract"])],
+            "fingerprint",
+            [],
+            []);
+
+        var values = PeriodInputsTotal.FromPlan(plan);
+
+        // Base 2 500 000 + 500 000; 4,5 × 1,25 × 3 000 000 × 6 ÷ (30 × 42) = 80 357,14.
+        Assert.Equal(80_357m, values[EngineTestData.EmployeeId]);
+        Assert.False(values.ContainsKey(Beto));
+    }
+
+    private static PayrollLine Line(string code, decimal amount) => new(
+        code, PayrollLineGroup.Earning, code, amount, null, new LineTrace("prueba", [], [], null));
+
+    private static EmployeeResult Saved(Guid employeeId, params PayrollLine[] lines) => new(
+        employeeId,
+        "CC",
+        "1001",
+        "Ana Gómez",
+        null,
+        null,
+        PayrollEngine.Liquidate(EngineTestData.Input(new DateOnly(2026, 11, 1))) with { EmployeeId = employeeId, Lines = lines },
+        "fingerprint",
+        new Dictionary<Guid, decimal>());
+
+    private static PlannedEmployee Planned(EngineInput input) => new(
+        new HrEmployeeSource(input.EmployeeId, "Ana", "Gómez", "CC", "1001", "None", false, [], []),
+        new EligibilityResult(EligibilityStatus.Liquidable, null, [], null, null, null, null),
+        input,
+        "fingerprint");
 }

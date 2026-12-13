@@ -5,14 +5,14 @@ namespace Modules.Payroll.Application;
 
 /// <summary>
 /// El total de novedades de cada empleado en la quincena (<see cref="PayrollEmployeeRowDto.InputsTotal"/>): ingresos menos
-/// deducciones capturados, cada línea redondeada al peso como la redondean <see cref="IncomeRule"/> y <see cref="DeductionRule"/>.
-/// Sale de las capturas del período, que ya vienen cargadas con el agregado: no depende de la liquidación ni hace consultas.
+/// deducciones capturados, cada línea redondeada al peso como la redondean <see cref="IncomeRule"/> y <see cref="DeductionRule"/>,
+/// más el valor de sus horas extra. No hace consultas: las capturas ya vienen cargadas con el agregado y el valor de las horas sale de
+/// <see cref="FromSaved"/> o de <see cref="FromPlan"/>.
 /// </summary>
 /// <remarks>
-/// Las horas extra no suman: su valor lo da <see cref="OvertimeRule"/> con la entrada completa del motor (salario vigente, ingresos
-/// del mes, jornada y factores legales), y no hay una valoración reutilizable sin duplicar la liquidación. Los recurrentes tampoco:
-/// no son capturas de la quincena. Ambos quedan como decisión pendiente del owner
-/// (docs/superpowers/specs/2026-12-04-payroll-inputs-total-design.md).
+/// La fórmula de la hora no se repite acá: la da <see cref="PayrollEngine.ValueOvertime"/> (<see cref="OvertimeRule"/>), con la misma
+/// entrada de la liquidación. Los recurrentes no suman: no son capturas de la quincena
+/// (docs/superpowers/specs/2026-12-13-payroll-pending-design.md).
 /// </remarks>
 public static class PeriodInputsTotal
 {
@@ -22,6 +22,21 @@ public static class PeriodInputsTotal
         IEnumerable<PeriodInput> inputs, IReadOnlyDictionary<Guid, decimal> overtime) => inputs
         .GroupBy(input => input.EmployeeId)
         .ToDictionary(group => group.Key, group => group.Sum(ValueOf) + overtime.GetValueOrDefault(group.Key));
+
+    /// <summary>El valor de las horas que quedó guardado en la última liquidación: la suma de sus líneas de horas extra.</summary>
+    public static IReadOnlyDictionary<Guid, decimal> FromSaved(IEnumerable<EmployeeResult> results) => results.ToDictionary(
+        result => result.EmployeeId,
+        result => result.Liquidation.Lines
+            .Where(line => line.Code.StartsWith(OvertimeRule.CodePrefix, StringComparison.Ordinal))
+            .Sum(line => line.Amount));
+
+    /// <summary>
+    /// El valor de las horas con lo de hoy, para cada liquidable del plan. Un bloqueado o excluido no tiene entrada del motor, así que
+    /// no aparece.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, decimal> FromPlan(LiquidationPlan plan) => plan.Liquidable
+        .Where(planned => planned.Input.Overtime.Count > 0)
+        .ToDictionary(planned => planned.Source.EmployeeId, planned => PayrollEngine.ValueOvertime(planned.Input).Total);
 
     /// <summary>El total del empleado, o nulo si no tiene capturas en la quincena (igual que <c>HasInputs</c> en falso).</summary>
     public static decimal? Of(IReadOnlyDictionary<Guid, decimal> totals, Guid employeeId) =>
