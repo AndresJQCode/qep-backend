@@ -1723,6 +1723,7 @@ Modules.Store.Application.PublicOrderRequestBodyValidator | . | lines
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | lines[]
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | note
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | shipping
+Modules.Store.Application.PublicOrderRequestBodyValidator | . | shipping
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | turnstileToken
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | address
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | cityId
