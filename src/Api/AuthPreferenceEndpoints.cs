@@ -165,6 +165,7 @@ public static class AuthPreferenceEndpoints
             request.Mode,
             request.MessageSound,
             request.Language,
+            customColors: null,
             cancellationToken);
 
         return Results.Ok(await ToResponseAsync(saved, tenantId, tenantDirectory, cancellationToken));

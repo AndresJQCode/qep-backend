@@ -40,13 +40,14 @@ internal sealed class UserPreferenceService(IdentityDbContext dbContext, IClock 
         string? mode,
         bool? messageSound,
         string? language,
+        CustomColorsInput? customColors,
         CancellationToken cancellationToken)
     {
-        if (colorScheme is null && mode is null && messageSound is null && language is null)
+        if (colorScheme is null && mode is null && messageSound is null && language is null && customColors is null)
         {
             throw new IdentityDomainException(
                 "identity.preference.empty",
-                "At least one of colorScheme, mode, messageSound or language is required.");
+                "At least one of colorScheme, mode, messageSound, language or customColors is required.");
         }
 
         var identifier = new UserId(userId);
@@ -65,6 +66,17 @@ internal sealed class UserPreferenceService(IdentityDbContext dbContext, IClock 
             ? current.Language
             : string.IsNullOrWhiteSpace(language) ? null : language;
 
+        // Primero la forma de lo que llega (esquema, modo, idioma, colores) y después la regla entre campos
+        // (`custom` exige colores), para que el código diga qué corregir. Los tres primeros se revisan acá sólo para
+        // fijar ese orden: Create/Change los vuelven a validar.
+        _ = UserPreference.NormalizeColorScheme(effectiveScheme);
+        _ = UserPreference.ParseMode(effectiveMode);
+        _ = UserPreference.NormalizeLanguage(effectiveLanguage);
+        // Ausente conserva lo guardado; presente reemplaza y se valida aunque el esquema no sea `custom`.
+        var effectiveCustomColors = customColors is null
+            ? current.CustomColors
+            : CustomColors.From(customColors.BrandColor, customColors.ActionColor);
+
         UserPreference preferenceToSave;
         if (existing is null)
         {
@@ -77,12 +89,13 @@ internal sealed class UserPreferenceService(IdentityDbContext dbContext, IClock 
                 effectiveMode,
                 effectiveSound,
                 clock.UtcNow,
-                effectiveLanguage);
+                effectiveLanguage,
+                effectiveCustomColors);
             dbContext.UserPreferences.Add(preferenceToSave);
         }
         else
         {
-            existing.Change(effectiveScheme, effectiveMode, effectiveSound, clock.UtcNow, effectiveLanguage, existing.CustomColors);
+            existing.Change(effectiveScheme, effectiveMode, effectiveSound, clock.UtcNow, effectiveLanguage, effectiveCustomColors);
             preferenceToSave = existing;
         }
 
@@ -112,5 +125,8 @@ internal sealed class UserPreferenceService(IdentityDbContext dbContext, IClock 
             preference.ColorScheme,
             UserPreference.ToWireValue(preference.Mode),
             preference.MessageSound,
-            preference.Language);
+            preference.Language,
+            preference.CustomColors is null
+                ? null
+                : new CustomColorsDto(preference.CustomColors.BrandColor, preference.CustomColors.ActionColor));
 }
