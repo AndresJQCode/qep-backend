@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using BuildingBlocks.Domain.Identification;
 using FluentValidation;
 using Modules.Companies.Domain;
@@ -158,8 +159,11 @@ internal sealed class CompanyWriteRules : AbstractValidator<ICompanyWriteCommand
         // y el formulario pueda marcar exactamente esa fila.
         RuleForEach(command => command.BankAccounts).ChildRules(account =>
         {
+            // Con bankCode el nombre lo pone el catálogo, así que sólo es obligatorio sin él. Que el código exista y que
+            // el tipo de cuenta sea válido no se comprueban aquí: saldrían como validation.failed y no con sus códigos.
             account.RuleFor(value => value.BankName)
                 .NotEmpty()
+                .When(value => value.BankCode is null, ApplyConditionTo.CurrentValidator)
                 .MaximumLength(CompanyBankAccount.BankNameMaxLength);
             account.RuleFor(value => value.AccountNumber)
                 .NotEmpty()
@@ -211,7 +215,7 @@ internal sealed class CompanyWriteRules : AbstractValidator<ICompanyWriteCommand
     private static bool HasNoDuplicates(IReadOnlyList<CompanyBankAccountPayload> accounts)
     {
         var keys = accounts.Select(account => (
-            Bank: account.BankName?.Trim().ToLowerInvariant() ?? string.Empty,
+            Bank: (BankCatalog.Find(account.BankCode)?.Name ?? account.BankName?.Trim())?.ToLowerInvariant() ?? string.Empty,
             Number: account.AccountNumber?.Trim() ?? string.Empty,
             Currency: account.Currency?.Trim().ToUpperInvariant() ?? string.Empty));
 

@@ -1,5 +1,8 @@
 # Glosario
 
+**Catálogo de bancos** (`BankCatalog`):
+Lista de bancos con su código de compensación.
+
 **Color de acción** (`actionColor`):
 Color de los botones principales, los enlaces y los elementos activos del backoffice.
 _Evitar:_ color primario.
@@ -12,6 +15,9 @@ Color de marca y Color de acción que una **Empresa** define para su backoffice 
 
 **Colores personalizados** (`customColors`):
 Color de marca y Color de acción que un usuario elige para sí en una **Empresa**, en lugar de los Colores de la empresa.
+
+**Compañía** (`Company`):
+Persona jurídica que factura y paga dentro de una **Empresa**.
 
 **Complemento de incapacidad**:
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
