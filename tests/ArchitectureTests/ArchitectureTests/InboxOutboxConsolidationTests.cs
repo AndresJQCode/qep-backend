@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Text.RegularExpressions;
 
 namespace ArchitectureTests;
 
@@ -32,6 +33,16 @@ public sealed class InboxOutboxConsolidationTests
         "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",
     ];
 
+    private const string ProcessedRowInsert = @"\.Add\(new \w*InboxMessage\b";
+
+    // Archivos de src/ fuera de BuildingBlocks que todavía insertan su propia fila de inbox ya terminada. Ya migró Storage; la lista
+    // sólo puede encoger.
+    private static readonly string[] FilesKeepingTheirOwnSimpleInbox =
+    [
+        "src/Modules/Audit/Modules.Audit.Infrastructure/Messaging/AuditProjectionWorker.cs",
+        "src/Modules/Tenancy/Modules.Tenancy.Infrastructure/Messaging/IntegrationEventDispatcher.cs",
+    ];
+
     [Fact]
     public void OnlyModulesNotYetMigratedKeepTheirOwnClaimedOutboxConsumer()
     {
@@ -60,6 +71,23 @@ public sealed class InboxOutboxConsolidationTests
             .ToArray();
 
         Assert.Equal(FilesKeepingTheirInboxClaim.Order(StringComparer.Ordinal).ToArray(), found);
+    }
+
+    // Spec 2026-12-13: el inbox simple (sin reclamo) vive en SimpleInbox. Nadie arma su propia fila ya terminada.
+    [Fact]
+    public void OnlyFilesNotYetMigratedInsertTheirOwnProcessedInboxRow()
+    {
+        var root = RepositoryRoot();
+        var buildingBlocks = Path.Combine(root, "src", "BuildingBlocks") + Path.DirectorySeparatorChar;
+        var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
+            .Where(path => !path.StartsWith(buildingBlocks, StringComparison.OrdinalIgnoreCase))
+            .Where(path => !IsBuildOutput(path))
+            .Where(path => Regex.IsMatch(File.ReadAllText(path), ProcessedRowInsert))
+            .Select(path => Path.GetRelativePath(root, path).Replace('\\', '/'))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.Equal(FilesKeepingTheirOwnSimpleInbox.Order(StringComparer.Ordinal).ToArray(), found);
     }
 
     // BuildingBlocks es la base de todos los módulos: si referenciara uno, el ciclo aparecería al migrar el primero.
