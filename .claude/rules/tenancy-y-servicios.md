@@ -10,7 +10,12 @@ paths:
   - "tests/Modules/ApiAccess/**"
   - "src/Modules/Authorization/**"
   - "tests/Modules/Authorization/**"
-  - "src/Bootstrapper/QepServiceCollectionExtensions.cs"
+  - "src/Bootstrapper/Registration/AuthorizationRegistration.cs"
+  - "src/Bootstrapper/Registration/TenancyRegistration.cs"
+  - "src/Bootstrapper/Registration/IdentityRegistration.cs"
+  - "src/Bootstrapper/Registration/ServiceContractsRegistration.cs"
+  - "src/Bootstrapper/Registration/ApiAccessRegistration.cs"
+  - "src/Bootstrapper/Authentication/QepAuthenticationRegistration.cs"
 ---
 
 # Tenancy, Identidad, contratos de servicio y API externa
@@ -23,7 +28,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   aprovisiona antes de crear el tenant, en módulos con unidades de trabajo distintas y sin
   compensación.
 - **Sólo `admin` es rol de sistema** (spec 2026-11-25, roles por tenant). `advisor`, `billing`, `cashier`,
-  `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `QepServiceCollectionExtensions`) con las
+  `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `AuthorizationRegistration`) con las
   que `TenantRoleSeeder` crea filas de `authorization.roles` en cada tenant: en el alta (`TenantRolesProvisioning`; si falla,
   queda un log `Error` y el alta sigue) y al arrancar (`SeedTenantRolesAsync`; si falla, el arranque falla). La marca de
   `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Las plantillas

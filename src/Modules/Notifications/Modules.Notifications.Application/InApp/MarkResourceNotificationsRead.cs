@@ -15,11 +15,9 @@ public sealed class MarkResourceNotificationsReadValidator : AbstractValidator<M
         // Exact name only: Enum.TryParse would also accept "1" and any casing, and the screen sends the name it was served.
         RuleFor(command => command.Kind)
             .Must(kind => kind is not null && Enum.GetNames<InAppNotificationKind>().Contains(kind, StringComparer.Ordinal))
-            .OverridePropertyName("kind")
             .WithMessage("Indica un tipo de aviso válido.");
         RuleFor(command => command.ResourceId)
             .NotEmpty()
-            .OverridePropertyName("resourceId")
             .WithMessage("Indica el recurso del aviso.");
     }
 }

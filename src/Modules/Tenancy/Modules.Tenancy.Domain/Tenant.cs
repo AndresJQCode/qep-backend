@@ -1,6 +1,7 @@
 using System.Globalization;
 using BuildingBlocks.Domain;
 using BuildingBlocks.Domain.Localization;
+using BuildingBlocks.Domain.TimeZones;
 
 namespace Modules.Tenancy.Domain;
 
@@ -119,6 +120,15 @@ public sealed class Tenant
     /// <summary>La clave pública en el bucket, sólo para armar la URL sin volver a preguntarle a
     /// Storage en cada <c>GET /settings</c>.</summary>
     public string? LogoPublicKey { get; private set; }
+
+    /// <summary>
+    /// El Color de marca (sidebar del backoffice), <c>#RRGGBB</c>. Los dos colores van juntos: con <c>null</c> la
+    /// Empresa no configuró los suyos (<see cref="CompanyColors"/>, spec 2026-12-12).
+    /// </summary>
+    public string? BrandColor { get; private set; }
+
+    /// <summary>El Color de acción (botones principales, enlaces y elementos activos), <c>#RRGGBB</c> o <c>null</c>.</summary>
+    public string? ActionColor { get; private set; }
 
     /// <summary>
     /// La membresía que manda en este tenant: la última autoridad (ADR 0017), la que no se puede
@@ -363,6 +373,39 @@ public sealed class Tenant
             customerFieldPolicy);
 
     /// <summary>
+    /// La card «Apariencia» (spec 2026-12-12): los Colores de la empresa. A diferencia de las demás cards,
+    /// <c>null</c> no conserva lo guardado: los dos <c>null</c> dejan a la Empresa sin colores. `false` sin cambios.
+    /// </summary>
+    public bool UpdateAppearance(string? brandColor, string? actionColor, DateTimeOffset occurredAt)
+    {
+        EnsureActive();
+
+        var colors = CompanyColors.From(brandColor, actionColor);
+        List<string> changedFields = [];
+
+        TrackChange(nameof(BrandColor), BrandColor ?? string.Empty, colors?.BrandColor ?? string.Empty, changedFields);
+        TrackChange(nameof(ActionColor), ActionColor ?? string.Empty, colors?.ActionColor ?? string.Empty, changedFields);
+
+        if (changedFields.Count == 0)
+        {
+            return false;
+        }
+
+        BrandColor = colors?.BrandColor;
+        ActionColor = colors?.ActionColor;
+        Version++;
+        UpdatedAt = occurredAt;
+        _domainEvents.Add(new TenantSettingsUpdatedDomainEvent(
+            Guid.CreateVersion7(),
+            occurredAt,
+            Id,
+            Version,
+            changedFields));
+
+        return true;
+    }
+
+    /// <summary>
     /// Asigna el logo. `false` sin cambios (mismo `fileId` ya vigente) — el caller no sube
     /// `Version` ni escribe auditoría en ese caso. `publicKey` vacía es un error del adaptador, no
     /// de la persona que sube el archivo: por eso `ArgumentException` y no un código de dominio.
@@ -562,35 +605,13 @@ public sealed class Tenant
         }
     }
 
-    private static string ValidateTimeZone(string value)
-    {
-        try
-        {
-            // `FindSystemTimeZoneById` also resolves Windows ids ("SA Pacific Standard Time"), but
-            // the frontend renders local dates through `Intl.DateTimeFormat`, which only accepts IANA.
-            var timeZone = TimeZoneInfo.FindSystemTimeZoneById(value.Trim());
-            if (!timeZone.HasIanaId)
-            {
-                throw new TenantDomainException(
-                    "tenancy.settings.time_zone.invalid",
-                    "Time zone must be a valid IANA time zone.");
-            }
-
-            return timeZone.Id;
-        }
-        catch (TimeZoneNotFoundException)
-        {
-            throw new TenantDomainException(
+    // Only IANA ids pass (the frontend renders local dates through `Intl.DateTimeFormat`); IanaTimeZone is shared with Wms and Quotations.
+    private static string ValidateTimeZone(string value) =>
+        IanaTimeZone.TryNormalize(value, out var id)
+            ? id
+            : throw new TenantDomainException(
                 "tenancy.settings.time_zone.invalid",
                 "Time zone must be a valid IANA time zone.");
-        }
-        catch (InvalidTimeZoneException)
-        {
-            throw new TenantDomainException(
-                "tenancy.settings.time_zone.invalid",
-                "Time zone data is invalid.");
-        }
-    }
 
     // Shape only: Tenancy.Domain cannot see the catalogue (Currencies lives in Tenancy.Application,
     // which references this assembly). UpdateTenantSettingsHandler checks the catalogue first and

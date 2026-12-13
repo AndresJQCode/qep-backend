@@ -197,6 +197,7 @@ public static class OrderResponses
             order.BillingUsesBusinessName,
             order.IsStorePickup,
             order.BillsToFinalConsumer,
+            QuotationResponseComposer.ToFinalConsumerResponse(order.FinalConsumer),
             order.BillingWithRetention,
             order.BillingVatSurplus,
             order.CustomerVatSurplus,

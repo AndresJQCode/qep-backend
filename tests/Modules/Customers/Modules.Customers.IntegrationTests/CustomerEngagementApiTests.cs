@@ -195,7 +195,7 @@ public sealed class CustomerEngagementApiTests
         var response = await fixture.Manager.PostAsJsonAsync(Notes(fixture.CustomerId), new { body = "   " }, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(["Body"], await ValidationFieldsAsync(response));
+        Assert.Equal(["body"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -292,8 +292,8 @@ public sealed class CustomerEngagementApiTests
     }
 
     [Theory]
-    [InlineData("", "red", "Name")]
-    [InlineData("VIP", "magenta", "Color")]
+    [InlineData("", "red", "name")]
+    [InlineData("VIP", "magenta", "color")]
     public async Task BadTagTextIsA422WithTheFieldMap(string name, string color, string field)
     {
         await using var fixture = await Fixture.StartAsync();
@@ -422,9 +422,9 @@ public sealed class CustomerEngagementApiTests
         var repeated = await PutTagsAsync(fixture.Manager, fixture.CustomerId, [tag, tag]);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooMany.StatusCode);
-        Assert.Equal(["TagIds"], await ValidationFieldsAsync(tooMany));
+        Assert.Equal(["tagIds"], await ValidationFieldsAsync(tooMany));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, repeated.StatusCode);
-        Assert.Equal(["TagIds"], await ValidationFieldsAsync(repeated));
+        Assert.Equal(["tagIds"], await ValidationFieldsAsync(repeated));
     }
 
     [Fact]

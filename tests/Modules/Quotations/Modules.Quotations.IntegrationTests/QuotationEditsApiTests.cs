@@ -522,7 +522,7 @@ public sealed class QuotationEditsApiTests(SharedQuotationsHost sharedHost) : IC
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
         Assert.True(body.RootElement.GetProperty("errors")
-            .TryGetProperty("Parties.Billing.IdentificationNumber", out var fieldErrors));
+            .TryGetProperty("parties.billing.identificationNumber", out var fieldErrors));
         Assert.NotEmpty(fieldErrors.EnumerateArray());
         var fetched = await GetQuotationAsync(client, tenantId, created.Id);
         Assert.Empty(fetched.Parties);

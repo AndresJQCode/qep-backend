@@ -27,7 +27,7 @@ public sealed class StockExportApiTests
             FileId = fileId;
             FileName = fileName;
             Content = content;
-            return Task.FromResult(new WmsExportUpload($"https://r2.test/exports/{fileId:N}.xlsx?X-Amz-Signature=abc", DateTimeOffset.UtcNow.AddHours(24)));
+            return Task.FromResult(new WmsExportUpload(DateTimeOffset.UtcNow.AddHours(24)));
         }
     }
 
@@ -84,7 +84,7 @@ public sealed class StockExportApiTests
                 database,
                 """
                 SELECT count(*) FROM platform.outbox_messages
-                WHERE event_name = 'wms.export-ready.v1' AND payload ->> 'fileId' = @id AND payload ->> 'downloadUrl' LIKE 'https://r2.test/%'
+                WHERE event_name = 'wms.export-ready.v1' AND payload ->> 'fileId' = @id
                 """,
                 ("id", accepted.FileId.ToString())));
         Assert.Equal(

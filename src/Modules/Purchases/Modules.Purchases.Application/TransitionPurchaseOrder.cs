@@ -80,6 +80,9 @@ public sealed class TransitionPurchaseOrderHandler(
 
         // Una sola lectura del reloj: la orden, su evento y la auditoría llevan la misma hora.
         var now = clock.UtcNow;
+        // Con el mayorista ya cumplido (pedido creado o anulado), el guardado que sigue no se cancela con el token del request: un
+        // guardado cortado dejaría a la orden sin saber lo que pasó afuera (spec 2026-12-11 CA9).
+        var wholesalerDone = false;
 
         switch (command.Action)
         {
@@ -96,6 +99,7 @@ public sealed class TransitionPurchaseOrderHandler(
                             .ToList(),
                         order.Currency),
                     cancellationToken);
+                wholesalerDone = true;
                 order.SendToWholesaler(
                     submitted.OrderId, submitted.OrderNumber, submitted.Lines, memberId, clock.UtcNow, submitted.ShowPrices);
                 break;
@@ -124,6 +128,7 @@ public sealed class TransitionPurchaseOrderHandler(
                     await wholesaleOrders.CancelAsync(
                         command.TenantId, order.SupplierTenantId!.Value, order.Id.Value, order.Number, order.LinkedOrderId,
                         cancellationToken);
+                    wholesalerDone = true;
                 }
 
                 order.Cancel(memberId, clock.UtcNow);
@@ -146,7 +151,7 @@ public sealed class TransitionPurchaseOrderHandler(
             "success",
             StatusField,
             now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(wholesalerDone ? CancellationToken.None : cancellationToken);
 
         var detail = await composer.DetailAsync(order, cancellationToken);
         if (!sendsEmail)

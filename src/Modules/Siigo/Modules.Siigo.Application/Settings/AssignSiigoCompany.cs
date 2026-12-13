@@ -14,8 +14,8 @@ public sealed class AssignSiigoCompanyValidator : AbstractValidator<AssignSiigoC
 {
     public AssignSiigoCompanyValidator()
     {
-        RuleFor(command => command.CompanyId).NotEmpty().OverridePropertyName("companyId");
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+        RuleFor(command => command.CompanyId).NotEmpty();
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }
 

@@ -102,7 +102,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         public async Task RegisterVerifiedAsync(string email, string password = "una-contrasena-larga")
         {
             var token = await RegisterAsync(email, password);
-            var verified = await PostBuyerAsync("/email/verify", new { token });
+            var verified = await PostBuyerAsync("/email/verify", new { token, password });
             Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         }
 
@@ -326,10 +326,15 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal(rig.City, (Guid)profile["billing"]!["cityId"]!);
         Assert.Null(profile["shipping"]);
         Assert.True((bool)profile["shippingSameAsBilling"]!);
-        Assert.Equal(PublicStoreFixture.Host, await rig.ScalarTextAsync("SELECT store_host FROM buyers.consents"));
-        Assert.Equal("203.0.113.41", await rig.ScalarTextAsync("SELECT visitor_ip FROM buyers.consents"));
+        // El consentimiento del alta queda pendiente en la cuenta: buyers.consents no recibe nada hasta verificar el correo.
+        Assert.Equal(0, await rig.CountAsync("SELECT count(*) FROM buyers.consents"));
         var verify = JsonNode.Parse(Assert.Single(await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested)))!;
         Assert.Equal(StoreName, (string)verify["storeName"]!);
+
+        var verified = await rig.PostBuyerAsync("/email/verify", new { token = (string)verify["token"]!, password = Password });
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+        Assert.Equal(PublicStoreFixture.Host, await rig.ScalarTextAsync("SELECT store_host FROM buyers.consents"));
+        Assert.Equal("203.0.113.41", await rig.ScalarTextAsync("SELECT visitor_ip FROM buyers.consents"));
     }
 
     [Fact]
@@ -374,7 +379,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal(messageHash, await rig.ScalarTextAsync("SELECT password_hash FROM buyers.accounts WHERE email = 'ana@test.co'"));
         Assert.Equal("Ana Pérez", await rig.ScalarTextAsync("SELECT data->'billing'->>'name' FROM buyers.profiles"));
         Assert.Equal(2, (await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested)).Count);
-        var stale = await rig.PostBuyerAsync("/email/verify", new { token = oldToken });
+        var stale = await rig.PostBuyerAsync("/email/verify", new { token = oldToken, password = Password });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
         Assert.Equal("store.buyer.token_invalid", (string)(await JsonAsync(stale))["code"]!);
     }
@@ -402,9 +407,9 @@ public sealed class PublicOrderBuyerAccountApiTests
         var withSession = await SubmitAsync(
             rig, Body(rig, body => { body["createAccount"] = new { password = Password, acceptsDataPolicy = true }; body["updateProfile"] = true; }));
 
-        await AssertValidationAsync(shortPassword, "CreateAccount.Password");
-        await AssertValidationAsync(noPolicy, "CreateAccount.AcceptsDataPolicy");
-        await AssertValidationAsync(withSession, "CreateAccount");
+        await AssertValidationAsync(shortPassword, "createAccount.password");
+        await AssertValidationAsync(noPolicy, "createAccount.acceptsDataPolicy");
+        await AssertValidationAsync(withSession, "createAccount");
         Assert.Equal(0, await rig.CountAsync("SELECT count(*) FROM quotations.orders"));
         Assert.Empty(await rig.SignupPayloadsAsync());
     }
@@ -652,7 +657,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         var token = (await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested))
             .Select(payload => JsonNode.Parse(payload)!)
             .Last(payload => (string?)payload["email"] == "ana@test.co")["token"]!.GetValue<string>();
-        Assert.Equal(HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token, password = Password })).StatusCode);
         var session = await LoginAsync(rig, password: Password);
         var listed = await BuyerOrdersAsync(rig, session);
         Assert.Equal([orderId], listed["items"]!.AsArray().Select(item => (Guid)item!["id"]!));

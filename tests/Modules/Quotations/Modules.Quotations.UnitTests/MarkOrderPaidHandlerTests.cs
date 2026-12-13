@@ -271,6 +271,22 @@ public sealed class MarkOrderPaidHandlerTests
         Assert.Equal(Now, row.PaidAt);
     }
 
+    [Fact]
+    public async Task MarkingPaidASpanishFinalConsumerOrderOverTheLimitIs422()
+    {
+        var row = OrderBuilders.SpanishFinalConsumerOverTheLimit(TenantId, AdvisorId, Now);
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => MarkPaidAsync(NewHandler(row, audit), row));
+
+        Assert.Equal("order.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+        Assert.NotEqual(OrderPaymentStatus.FullPaymentReceived, row.PaymentStatus);
+        Assert.Empty(audit.Actions);
+    }
+
     private static Task<OrderDto> MarkPaidAsync(MarkOrderPaidHandler handler, Order row) =>
         handler.HandleAsync(
             new MarkOrderPaidCommand(TenantId, row.Id.Value),

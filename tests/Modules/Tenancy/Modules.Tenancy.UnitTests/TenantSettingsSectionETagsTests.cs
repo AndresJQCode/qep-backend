@@ -21,12 +21,12 @@ public sealed class TenantSettingsSectionETagsTests
         var second = TenantSettingsSectionETags.All(tenant);
 
         Assert.Equal(first, second);
-        foreach (var etag in new[] { first.Identity, first.Regional, first.Customers })
+        foreach (var etag in new[] { first.Identity, first.Regional, first.Customers, first.Appearance })
         {
             Assert.Matches(new Regex("^[A-Za-z0-9_-]+$"), etag);
         }
 
-        Assert.Equal(3, new[] { first.Identity, first.Regional, first.Customers }.Distinct().Count());
+        Assert.Equal(4, new[] { first.Identity, first.Regional, first.Customers, first.Appearance }.Distinct().Count());
     }
 
     [Fact]
@@ -128,6 +128,35 @@ public sealed class TenantSettingsSectionETagsTests
         }
     }
 
+    [Fact]
+    public void TheColorsMoveOnlyTheAppearanceETag()
+    {
+        var tenant = NewTenant();
+        var before = TenantSettingsSectionETags.All(tenant);
+
+        Assert.True(tenant.UpdateAppearance("#1A7F5A", "#FF6600", Now));
+
+        var after = TenantSettingsSectionETags.All(tenant);
+        Assert.NotEqual(before.Appearance, after.Appearance);
+        Assert.Equal(before.Identity, after.Identity);
+        Assert.Equal(before.Regional, after.Regional);
+        Assert.Equal(before.Customers, after.Customers);
+    }
+
+    [Fact]
+    public void OtherSectionsDoNotMoveTheAppearanceETag()
+    {
+        var tenant = NewTenant();
+        var before = TenantSettingsSectionETags.All(tenant).Appearance;
+
+        Assert.True(tenant.UpdateIdentity("QCode Enterprise", Now));
+        Assert.True(tenant.UpdateRegional("MX", "America/Mexico_City", "yyyy-MM-dd", "USD", "1,234.56", "es-ES", Now));
+        Assert.True(tenant.UpdateCustomerRequirements(PersonTypeRequirement.OnCustomerSave, null, Now));
+        Assert.True(tenant.SetLogo(Guid.CreateVersion7(), "tenants/x/media/y/original.png", Now));
+
+        Assert.Equal(before, TenantSettingsSectionETags.All(tenant).Appearance);
+    }
+
     // defaultCulture no está en ninguna sección (contrato de la tarjeta): no mueve ningún etag.
     [Fact]
     public void TheDefaultCultureMovesNoETag()
@@ -164,6 +193,7 @@ public sealed class TenantSettingsSectionETagsTests
         Assert.Equal(all.Identity, TenantSettingsSectionETags.Of(tenant, TenantSettingsSection.Identity));
         Assert.Equal(all.Regional, TenantSettingsSectionETags.Of(tenant, TenantSettingsSection.Regional));
         Assert.Equal(all.Customers, TenantSettingsSectionETags.Of(tenant, TenantSettingsSection.Customers));
+        Assert.Equal(all.Appearance, TenantSettingsSectionETags.Of(tenant, TenantSettingsSection.Appearance));
     }
 
     private static Tenant NewTenant() =>

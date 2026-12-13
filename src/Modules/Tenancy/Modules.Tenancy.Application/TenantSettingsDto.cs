@@ -18,7 +18,11 @@ public sealed record TenantSettingsDto(
     CustomerFieldPolicy CustomerFieldPolicy,
     string Language,
     // One If-Match per card of the settings screen (spec 2026-11-30); Version stays for the legacy routes.
-    TenantSettingsSectionETagsDto SectionETags);
+    TenantSettingsSectionETagsDto SectionETags,
+    TenantAppearanceDto Appearance);
+
+/// <summary>Los Colores de la empresa (spec 2026-12-12), <c>#RRGGBB</c>: los dos con valor o los dos <c>null</c>.</summary>
+public sealed record TenantAppearanceDto(string? BrandColor, string? ActionColor);
 
 /// <summary>
 /// La URL viaja **resuelta**: es la regla BFF del repo — el sidebar necesita un `src` listo, no

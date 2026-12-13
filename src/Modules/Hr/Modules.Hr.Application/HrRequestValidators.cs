@@ -28,7 +28,7 @@ internal static class HrRequestRules
 // Los validadores son públicos a propósito: AddValidatorsFromAssembly sólo registra tipos públicos, y uno que no se registra deja
 // pasar el cuerpo sin validar. El cruce país–documento y el exento no van acá: dependen del país efectivo, que puede salir del
 // tenant, y los aplica el caso de uso con EmployeeCountry.Ensure.
-public sealed partial class EmployeeRequestValidator : HrValidator<EmployeeRequest>
+public sealed partial class EmployeeRequestValidator : AbstractValidator<EmployeeRequest>
 {
     [GeneratedRegex(@"^\+[1-9][0-9]{7,14}$")]
     private static partial Regex E164();
@@ -91,7 +91,7 @@ internal static class EmailRules
         .Must(email => email is null || email.Trim().Length <= 254).WithMessage("El correo no puede pasar de 254 caracteres.");
 }
 
-public sealed partial class PaymentRequestValidator : HrValidator<PaymentRequest>
+public sealed partial class PaymentRequestValidator : AbstractValidator<PaymentRequest>
 {
     [GeneratedRegex(@"^[0-9]{1,17}$")]
     private static partial Regex AccountNumber();
@@ -130,7 +130,7 @@ public sealed partial class PaymentRequestValidator : HrValidator<PaymentRequest
     }
 }
 
-public sealed class ContractTermsRequestValidator : HrValidator<ContractTermsRequest>
+public sealed class ContractTermsRequestValidator : AbstractValidator<ContractTermsRequest>
 {
     public ContractTermsRequestValidator()
     {
@@ -159,12 +159,12 @@ public sealed class ContractTermsRequestValidator : HrValidator<ContractTermsReq
     }
 }
 
-public sealed class InitialSalaryRequestValidator : HrValidator<InitialSalaryRequest>
+public sealed class InitialSalaryRequestValidator : AbstractValidator<InitialSalaryRequest>
 {
     public InitialSalaryRequestValidator() => RuleFor(request => request.Amount).MustBeMoney();
 }
 
-public sealed class InitialAssignmentRequestValidator : HrValidator<InitialAssignmentRequest>
+public sealed class InitialAssignmentRequestValidator : AbstractValidator<InitialAssignmentRequest>
 {
     public InitialAssignmentRequestValidator()
     {
@@ -173,7 +173,7 @@ public sealed class InitialAssignmentRequestValidator : HrValidator<InitialAssig
     }
 }
 
-public sealed class NewContractRequestValidator : HrValidator<NewContractRequest>
+public sealed class NewContractRequestValidator : AbstractValidator<NewContractRequest>
 {
     public NewContractRequestValidator()
     {
@@ -189,7 +189,7 @@ public sealed class NewContractRequestValidator : HrValidator<NewContractRequest
     }
 }
 
-public sealed class CreateEmployeeRequestValidator : HrValidator<CreateEmployeeRequest>
+public sealed class CreateEmployeeRequestValidator : AbstractValidator<CreateEmployeeRequest>
 {
     public CreateEmployeeRequestValidator()
     {
@@ -201,13 +201,13 @@ public sealed class CreateEmployeeRequestValidator : HrValidator<CreateEmployeeR
     }
 }
 
-public sealed class DeactivateRequestValidator : HrValidator<DeactivateRequest>
+public sealed class DeactivateRequestValidator : AbstractValidator<DeactivateRequest>
 {
     public DeactivateRequestValidator() =>
         RuleFor(request => request.Date).NotNull().WithMessage("Escribe la fecha de desactivación.");
 }
 
-public sealed class SalaryRequestValidator : HrValidator<SalaryRequest>
+public sealed class SalaryRequestValidator : AbstractValidator<SalaryRequest>
 {
     public SalaryRequestValidator()
     {
@@ -218,12 +218,12 @@ public sealed class SalaryRequestValidator : HrValidator<SalaryRequest>
 
 // `confirmRewrite` no se valida acá: su ausencia es el código de dominio hr.salary.rewrite_unconfirmed, para que el frontend abra la
 // confirmación en vez de marcar un campo.
-public sealed class SalaryRewriteRequestValidator : HrValidator<SalaryRewriteRequest>
+public sealed class SalaryRewriteRequestValidator : AbstractValidator<SalaryRewriteRequest>
 {
     public SalaryRewriteRequestValidator() => RuleFor(request => request.Amount).MustBeMoney();
 }
 
-public sealed class AssignmentRequestValidator : HrValidator<AssignmentRequest>
+public sealed class AssignmentRequestValidator : AbstractValidator<AssignmentRequest>
 {
     public AssignmentRequestValidator()
     {
@@ -235,7 +235,7 @@ public sealed class AssignmentRequestValidator : HrValidator<AssignmentRequest>
 
 // Las mismas reglas que el alta de un registro. `confirmRewrite` no se valida acá: su ausencia es el código de dominio
 // hr.assignment.rewrite_unconfirmed, para que el frontend abra la confirmación en vez de marcar un campo.
-public sealed class AssignmentRewriteRequestValidator : HrValidator<AssignmentRewriteRequest>
+public sealed class AssignmentRewriteRequestValidator : AbstractValidator<AssignmentRewriteRequest>
 {
     public AssignmentRewriteRequestValidator()
     {
@@ -245,13 +245,13 @@ public sealed class AssignmentRewriteRequestValidator : HrValidator<AssignmentRe
     }
 }
 
-public sealed class RenewalRequestValidator : HrValidator<RenewalRequest>
+public sealed class RenewalRequestValidator : AbstractValidator<RenewalRequest>
 {
     public RenewalRequestValidator() =>
         RuleFor(request => request.NewEndDate).NotNull().WithMessage("Escribe la nueva fecha de terminación.");
 }
 
-public sealed class TerminateRequestValidator : HrValidator<TerminateRequest>
+public sealed class TerminateRequestValidator : AbstractValidator<TerminateRequest>
 {
     public TerminateRequestValidator()
     {

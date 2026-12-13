@@ -18,14 +18,12 @@ public sealed class ResolveSiigoInvoiceValidator : AbstractValidator<ResolveSiig
 
     public ResolveSiigoInvoiceValidator()
     {
-        RuleFor(command => command.Kind).Must(SiigoInvoiceSupport.IsKind).OverridePropertyName("kind");
+        RuleFor(command => command.Kind).Must(SiigoInvoiceSupport.IsKind);
         RuleFor(command => command.Outcome)
-            .Must(value => value is Exists or Missing)
-            .OverridePropertyName("outcome");
+            .Must(value => value is Exists or Missing);
         RuleFor(command => command.Number)
             .NotEmpty().When(command => command.Outcome == Exists)
-            .MaximumLength(SiigoInvoice.NumberMaxLength)
-            .OverridePropertyName("number");
+            .MaximumLength(SiigoInvoice.NumberMaxLength);
     }
 }
 

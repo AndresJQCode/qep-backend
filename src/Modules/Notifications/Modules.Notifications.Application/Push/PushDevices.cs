@@ -32,12 +32,10 @@ public sealed class RegisterPushDeviceValidator : AbstractValidator<RegisterPush
     {
         RuleFor(command => command.Platform)
             .Must(PushDevice.IsValidPlatform)
-            .OverridePropertyName("platform")
             .WithMessage("La plataforma no es válida.");
         RuleFor(command => command.Token)
             .NotEmpty()
             .MaximumLength(PushDevice.TokenMaxLength)
-            .OverridePropertyName("token")
             .WithMessage($"El token es obligatorio y admite hasta {PushDevice.TokenMaxLength} caracteres.");
     }
 }

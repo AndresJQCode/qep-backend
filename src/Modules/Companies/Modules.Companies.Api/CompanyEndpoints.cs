@@ -42,7 +42,9 @@ public static class CompanyEndpoints
             .Produces<CompanyResponse>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
-            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
 
         group.MapPost("/{companyId:guid}/deactivate", DeactivateCompanyAsync)
             .RequireAuthorization(CompaniesPermissions.CompanyManage)
@@ -143,9 +145,12 @@ public static class CompanyEndpoints
         Guid tenantId,
         Guid companyId,
         UpdateCompanyRequest request,
+        HttpContext httpContext,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken)
     {
+        // El If-Match es obligatorio: sin él, la última escritura gana (tarjeta gXTzsqKn). El 428 y el 412 los arma el manejador central.
+        var expectedVersion = CompaniesIfMatch.RequireVersion(httpContext);
         var company = await dispatcher.SendAsync(
             new UpdateCompanyCommand(
                 tenantId,
@@ -160,11 +165,13 @@ public static class CompanyEndpoints
                 request.Phone,
                 request.Email,
                 request.Address,
+                expectedVersion,
                 request.WithholdingTaxRateIds,
                 request.ChargesVat,
                 request.RegionId),
             cancellationToken);
 
+        httpContext.Response.Headers.ETag = $"\"{company.Version}\"";
         return Results.Ok(ToResponse(company));
     }
 
@@ -225,7 +232,8 @@ public static class CompanyEndpoints
         company.UpdatedAt,
         company.WithholdingTaxRates,
         company.ChargesVat,
-        company.Region);
+        company.Region,
+        company.Version);
 
     // Del detalle de cada cuenta la grilla recibe banco y numero, sin la moneda. Ver el porque
     // en CompanyListItemResponse.

@@ -102,7 +102,7 @@ public static class MultiReplicaInventory
         new("Modules.Messaging.Infrastructure.CustomerDeletion.CustomerMediaPurgeWorker", WorkerClassification.Claimed,
             "Modules/Messaging/Modules.Messaging.Infrastructure/CustomerDeletion/CustomerMediaPurgeProcessor.cs:34 — ClaimedOutboxConsumer (MessagingInbox.cs:50)"),
         new("Modules.Storage.Infrastructure.HrDocuments.HrDocumentReleaseWorker", WorkerClassification.Claimed,
-            "Modules/Storage/Modules.Storage.Infrastructure/HrDocuments/HrDocumentReleaseProcessor.cs:34 — ClaimedOutboxConsumer (StorageInboxClaims.cs:20-28); cada archivo bajo FOR UPDATE (HrDocumentPurgeStore.cs:43)"),
+            "Modules/Storage/Modules.Storage.Infrastructure/HrDocuments/HrDocumentReleaseProcessor.cs:41 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); cada archivo bajo FOR UPDATE (HrDocumentPurgeStore.cs:43)"),
         new("Modules.Messaging.Infrastructure.Coexistence.CoexistenceEventsWorker", WorkerClassification.Claimed,
             "Modules/Messaging/Modules.Messaging.Infrastructure/HistorySync/CoexistenceEventsProcessor.cs:28 — ClaimedOutboxConsumer; el alta además con ON CONFLICT (connection_id) DO NOTHING (:61)"),
         new("Modules.Messaging.Infrastructure.Coexistence.HistorySyncRequestWorker", WorkerClassification.Claimed,
@@ -204,7 +204,7 @@ public static class MultiReplicaInventory
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheStartupBump.cs — sube qep:legalparams:ver una vez al arrancar, sólo con Valkey:Areas:LegalParameters; cada pod que arranca invalida una vez más y el INCR no daña a otro pod"),
 
         new("Modules.Wms.Infrastructure.Workers.WmsHousekeepingWorker", WorkerClassification.Idempotent,
-            "Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs:74-89 — DELETE por corte de recibos y previews vencidos, y de saldos en cero"),
+            "Modules/Wms/Modules.Wms.Infrastructure/Workers/WmsHousekeepingWorker.cs:74-89 — DELETE por corte de recibos y previews vencidos; los saldos en cero salen por lotes de WmsEmptyBalancePruner (Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsEmptyBalancePruner.cs, WITH taken … FOR UPDATE SKIP LOCKED): con dos pods el segundo salta lo que el primero tiene tomado y no espera ningún candado del ledger"),
 
         // --- Noisy: el segundo choca con el inbox o con Version y sólo deja log o un tick perdido. ---
         new("Modules.Wms.Infrastructure.Workers.PartitionMaintenanceWorker", WorkerClassification.Noisy,
@@ -268,6 +268,8 @@ public static class MultiReplicaInventory
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:126-135 — con Valkey:Areas:Permissions la entrada y la versión de acceso viven en qep:perm:* y qep:tenantver:*; apagada, en este MemoryCache y su contador por tenant"),
         new("Bootstrapper.Valkey.Sessions.MemorySessionCache", StateClassification.SharedWithLocalFallback,
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:107-114 — con Valkey:Areas:Sessions la entrada y la marca de revocación viven en qep:sess:*; apagada, en este MemoryCache"),
+        new("Bootstrapper.Valkey.RateLimiting.MemoryBuyerLoginThrottle", StateClassification.SharedWithLocalFallback,
+            "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs AddBuyerLoginThrottle — con Valkey:Areas:RateLimiting los fallos del login del comprador se cuentan en qep:buyer:loginattempts:* y esto queda de respaldo local; apagada, es el contador del pod"),
 
         new("Bootstrapper.Valkey.LegalParameters.MemoryLegalParameterCache", StateClassification.PerPodByDesign,
             "Bootstrapper/Valkey/LegalParameters/LegalParameterCacheRegistration.cs:37-41 — con Valkey:Areas:LegalParameters la tabla vive en qep:legalparams:{ver}; apagada, copia del pod con TTL de 60 s (decisión del spec 2026-11-22, «Caché»): el pod que escribe se invalida al instante y los demás sirven la tabla vieja a lo sumo 60 s, así que el área no es prerrequisito de más de una réplica"),
@@ -345,6 +347,7 @@ public static class MultiReplicaInventory
         ["Bootstrapper.Realtime.LocalRealtimePresence"] = "Valkey__Areas__Presence",
         ["Bootstrapper.Valkey.Permissions.MemoryPermissionCache"] = "Valkey__Areas__Permissions",
         ["Bootstrapper.Valkey.Sessions.MemorySessionCache"] = "Valkey__Areas__Sessions",
+        ["Bootstrapper.Valkey.RateLimiting.MemoryBuyerLoginThrottle"] = "Valkey__Areas__RateLimiting",
     };
 
     /// <summary>
@@ -354,7 +357,7 @@ public static class MultiReplicaInventory
     public static readonly IReadOnlyList<FactoryEntry> InterfaceFactories =
     [
         new("BuildingBlocks.Application.Imaging.IImageOptimizer", "BuildingBlocks.Infrastructure.Imaging.ImageSharpImageOptimizer",
-            "Bootstrapper/QepServiceCollectionExtensions.cs:121 — fábrica con el tope de tiempo de Imaging:OptimizationTimeout; el semáforo del concreto va en State"),
+            "Bootstrapper/Registration/PlatformCoreRegistration.cs:36 — fábrica con el tope de tiempo de Imaging:OptimizationTimeout; el semáforo del concreto va en State"),
         new("Modules.Messaging.Application.IMessagingPresence", "Modules.Messaging.Application.MessagingPresence",
             "Bootstrapper/Valkey/ValkeyServiceCollectionExtensions.cs:65 — reenvía al singleton MessagingPresence (presencia apagada)"),
         new("Bootstrapper.Realtime.IRealtimePresence", "Bootstrapper.Realtime.LocalRealtimePresence",
@@ -374,15 +377,15 @@ public static class MultiReplicaInventory
         new("BuildingBlocks.Application.Realtime.IRealtimeMemberPublisher", "Bootstrapper.Realtime.PgRealtimePublisher",
             "Bootstrapper/Realtime/AppRealtimeExtensions.cs:24 — reenvía al mismo singleton PgRealtimePublisher, sin estado"),
         new("Modules.Quotations.Application.IQuotationPdfRenderer", "Modules.Quotations.Infrastructure.Pdf.QCodePdfRenderer",
-            "Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs:95"),
+            "Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs:124 — sin estado: delega en IQCodePdfClient"),
         new("Modules.Quotations.Application.IZenviaWhatsAppSender", "Modules.Quotations.Infrastructure.Whatsapp.ZenviaWhatsAppSender",
             "Modules/Quotations/Modules.Quotations.Infrastructure/QuotationsInfrastructureExtensions.cs:113"),
         new("Modules.Support.Application.ISupportHtmlSanitizer", "Modules.Support.Infrastructure.Legal.CachingSupportHtmlSanitizer",
             "Modules/Support/Modules.Support.Infrastructure/SupportInfrastructureExtensions.cs:48 — envuelve a HtmlSupportSanitizer, sin estado"),
         new("Modules.Support.Application.ISupportFormalReplyRenderer", "Modules.Support.Infrastructure.Pdf.SupportPdfRenderer",
-            "Modules/Support/Modules.Support.Infrastructure/SupportInfrastructureExtensions.cs:62 — HttpClient propio y opciones, sin estado"),
+            "Modules/Support/Modules.Support.Infrastructure/SupportInfrastructureExtensions.cs:68 — sin estado: delega en IQCodePdfClient"),
         new("Modules.Purchases.Application.IPurchaseOrderPdfRenderer", "Modules.Purchases.Infrastructure.Pdf.PurchaseOrderPdfRenderer",
-            "Modules/Purchases/Modules.Purchases.Infrastructure/PurchasesInfrastructureExtensions.cs:38 — HttpClient propio y opciones, sin estado"),
+            "Modules/Purchases/Modules.Purchases.Infrastructure/PurchasesInfrastructureExtensions.cs:57 — sin estado: delega en IQCodePdfClient"),
         new("Modules.Storage.Application.IFileScanner", "Modules.Storage.Infrastructure.Scanning.ClamAvFileScanner",
             "Modules/Storage/Modules.Storage.Infrastructure/StorageInfrastructureExtensions.cs:55-60 — con Storage:ClamAv:Enabled"),
         new("Modules.Storage.Application.IFileScanner", "Modules.Storage.Infrastructure.Scanning.NoopFileScanner",

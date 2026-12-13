@@ -188,11 +188,8 @@ public sealed class CustomerMergePreviewApiTests
         var factory = lease.Factory;
         var arranged = await ArrangeAsync(factory, database.GetConnectionString());
         using var client = arranged.Client;
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{arranged.Merged}",
-            JsonSerializer.SerializeToNode(NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GISELY", "CE", SharedNumber))!
-                .AsObject().Also(body => body["businessName"] = "Gisely S.A.S."),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, arranged.Merged, JsonSerializer.SerializeToNode(NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GISELY", "CE", SharedNumber))!
+                .AsObject().Also(body => body["businessName"] = "Gisely S.A.S."));
         response.EnsureSuccessStatusCode();
 
         var preview = await PreviewAsync(client, arranged.Survivor, arranged.Merged);
@@ -332,8 +329,8 @@ public sealed class CustomerMergePreviewApiTests
         var none = await client.GetAsync($"{CustomersUrl()}/{arranged.Survivor}/merge-preview", TestContext.Current.CancellationToken);
         var itself = await client.GetAsync(PreviewUrl(arranged.Survivor, [arranged.Survivor]), TestContext.Current.CancellationToken);
 
-        Assert.Equal(["MergedCustomerIds"], await ValidationFieldsAsync(none));
-        Assert.Equal(["MergedCustomerIds"], await ValidationFieldsAsync(itself));
+        Assert.Equal(["mergedCustomerIds"], await ValidationFieldsAsync(none));
+        Assert.Equal(["mergedCustomerIds"], await ValidationFieldsAsync(itself));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, none.StatusCode);
     }
 

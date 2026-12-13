@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
+using Modules.Messaging.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
@@ -220,6 +221,82 @@ public sealed class BusinessHoursPersistenceTests
             connectionString, "DELETE FROM messaging.business_hours_schedules WHERE id = @id", ("id", schedule.Id)));
 
         Assert.Equal("FK_connection_business_hours_schedule", postgres.ConstraintName);
+    }
+
+    // Spec 2026-12-11 CA-1a: borrar por la unidad de trabajo un horario que ya tiene una asignación es el mismo rechazo que da el handler
+    // (in_use, 422), no un 500 por la FK RESTRICT (23001).
+    [Fact]
+    public async Task DeletingAnAssignedScheduleThroughTheUnitOfWorkIsInUse()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var tenantId = Guid.CreateVersion7();
+        var schedule = NewSchedule(tenantId, "Oficina");
+        await SaveAsync(factory, schedule);
+        await ExecuteAsync(
+            connectionString,
+            "INSERT INTO messaging.connection_business_hours (connection_id, tenant_id, schedule_id, assigned_at) VALUES (@c, @t, @s, now())",
+            ("c", Guid.CreateVersion7()), ("t", tenantId), ("s", schedule.Id));
+
+        using var scope = factory.Services.CreateScope();
+        var repository = scope.ServiceProvider.GetRequiredService<IBusinessHoursRepository>();
+        var loaded = await repository.FindAsync(tenantId, schedule.Id, Ct);
+        Assert.NotNull(loaded);
+        repository.Remove(loaded);
+        var error = await Assert.ThrowsAsync<MessagingDomainException>(
+            () => scope.ServiceProvider.GetRequiredService<IMessagingUnitOfWork>().SaveChangesAsync(Ct));
+
+        Assert.Equal("messaging.business_hours.in_use", error.Code);
+        Assert.Equal(
+            1L,
+            await ScalarAsync<long>(
+                connectionString, "SELECT count(*) FROM messaging.business_hours_schedules WHERE id = @id", ("id", schedule.Id)));
+    }
+
+    // Spec 2026-12-11 CA-1b: asignar una conexión a un horario que otro pedido ya borró es una versión vieja (412), no un 500 por la FK (23503).
+    [Fact]
+    public async Task AssigningAConnectionToADeletedScheduleIsAConcurrencyConflict()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var tenantId = Guid.CreateVersion7();
+        var schedule = NewSchedule(tenantId, "Oficina");
+        await SaveAsync(factory, schedule);
+        await ExecuteAsync(connectionString, "DELETE FROM messaging.business_hours_schedules WHERE id = @id", ("id", schedule.Id));
+
+        using var scope = factory.Services.CreateScope();
+        scope.ServiceProvider.GetRequiredService<IBusinessHoursRepository>()
+            .AddAssignment(ConnectionBusinessHours.Create(Guid.CreateVersion7(), tenantId, schedule.Id, Now));
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => scope.ServiceProvider.GetRequiredService<IMessagingUnitOfWork>().SaveChangesAsync(Ct));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Contains("business hours", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0L, await ScalarAsync<long>(connectionString, "SELECT count(*) FROM messaging.connection_business_hours"));
+    }
+
+    // Spec 2026-12-11 CA-1c: se traduce por el nombre de la FK, no por el SqlState; el 23503 de otra FK (equipo borrado) conserva su mensaje.
+    [Fact]
+    public async Task AnotherForeignKeyIsNotTranslatedAsTheSchedule()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var tenantId = Guid.CreateVersion7();
+
+        using var scope = factory.Services.CreateScope();
+        var context = scope.ServiceProvider.GetRequiredService<MessagingDbContext>();
+        context.TeamMembers.Add(TeamMember.Create(Guid.CreateVersion7(), Guid.CreateVersion7(), tenantId, Now));
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(
+            () => scope.ServiceProvider.GetRequiredService<IMessagingUnitOfWork>().SaveChangesAsync(Ct));
+
+        Assert.Contains("team", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("business hours", error.Message, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -20,6 +20,18 @@ internal sealed class BuyerEmailTokenRepository(BuyersDbContext dbContext) : IBu
         }
     }
 
+    public async Task<Guid?> FindUsableAccountIdAsync(
+        string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        var accountIds = await dbContext.EmailTokens
+            .AsNoTracking()
+            .Where(token => token.TokenHash == tokenHash && token.Purpose == purpose
+                && token.UsedAt == null && token.ExpiresAt > now)
+            .Select(token => token.AccountId)
+            .ToListAsync(cancellationToken);
+        return accountIds.Count == 0 ? null : accountIds[0];
+    }
+
     // Una sola sentencia atómica que se confirma sola (D6): el UPDATE ... WHERE used_at IS NULL deja pasar a un único
     // request concurrente. El alias "Value" es el nombre de columna que EF espera en SqlQuery<T> de un escalar. Se
     // materializa con ToListAsync: cualquier otra composición envuelve el SQL en una subconsulta, y Postgres rechaza un

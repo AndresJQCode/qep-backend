@@ -54,6 +54,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<TenantWhatsAppChannelRow> TenantWhatsAppChannels => Set<TenantWhatsAppChannelRow>();
 
+    internal DbSet<DocumentSendLeaseRow> DocumentSendLeases => Set<DocumentSendLeaseRow>();
+
     internal DbSet<Carrier> Carriers => Set<Carrier>();
 
     internal DbSet<PdfSectionRow> PdfSections => Set<PdfSectionRow>();
@@ -79,6 +81,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigureOrdersExportLayout(modelBuilder);
         ConfigureQuotationSettings(modelBuilder);
         ConfigureTenantWhatsAppChannel(modelBuilder);
+        ConfigureDocumentSendLease(modelBuilder);
         ConfigureCarrier(modelBuilder);
         ConfigurePdfSections(modelBuilder);
         ConfigurePdfPaymentAccount(modelBuilder);
@@ -1380,6 +1383,19 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         channel.Property(value => value.ConnectionId).HasColumnName("connection_id");
         channel.Property(value => value.ChosenAt).HasColumnName("chosen_at");
         channel.Property(value => value.ChosenByMemberId).HasColumnName("chosen_by_member_id");
+    }
+
+    // El lease del envío por WhatsApp (spec 2026-12-11 §2): una fila por documento enviado alguna vez. Sin FK, porque apunta a una
+    // cotización o a un pedido según document_kind. La escribe DocumentSendLeases con SQL crudo; el modelo sólo existe para la tabla.
+    private static void ConfigureDocumentSendLease(ModelBuilder modelBuilder)
+    {
+        var lease = modelBuilder.Entity<DocumentSendLeaseRow>();
+        lease.ToTable("document_send_leases", "quotations");
+        lease.HasKey(value => new { value.TenantId, value.DocumentKind, value.DocumentId });
+        lease.Property(value => value.TenantId).HasColumnName("tenant_id").ValueGeneratedNever();
+        lease.Property(value => value.DocumentKind).HasColumnName("document_kind").HasMaxLength(20);
+        lease.Property(value => value.DocumentId).HasColumnName("document_id").ValueGeneratedNever();
+        lease.Property(value => value.LeaseUntil).HasColumnName("lease_until");
     }
 
     /// <summary>

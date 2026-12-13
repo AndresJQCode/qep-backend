@@ -78,6 +78,8 @@ public static class ShopifyInfrastructureExtensions
         // registra Bootstrapper.
         services.AddScoped<ShopifyProductSync>();
         services.AddScoped<IShopifyReconcileLeases, ShopifyReconcileLeases>();
+        services.AddScoped<IShopifyReconcileFailures, ShopifyReconcileFailures>();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<ShopifyReconcileOptions>>().Value.ToLimits());
         return services;
     }
 

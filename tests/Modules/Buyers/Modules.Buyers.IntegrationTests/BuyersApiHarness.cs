@@ -160,7 +160,7 @@ internal static class BuyersApiHarness
             var normalized = email.Trim().ToLowerInvariant();
             var token = (await OutboxPayloadsAsync("buyers.email-verification-requested.v1"))
                 .Last(payload => (string?)payload["email"] == normalized)["token"]!.GetValue<string>();
-            var verified = await PostAsync("/email/verify", new { token }, host);
+            var verified = await PostAsync("/email/verify", new { token, password }, host);
             verified.EnsureSuccessStatusCode();
             return password;
         }

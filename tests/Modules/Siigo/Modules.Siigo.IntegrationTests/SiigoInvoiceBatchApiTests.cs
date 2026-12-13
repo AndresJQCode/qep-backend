@@ -165,7 +165,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         Assert.True((await ReadValidationErrorsAsync(twoOrders)).TryGetProperty("payments", out _));
         // Las mismas claves por elemento que el comando de emisión.
-        Assert.True((await ReadValidationErrorsAsync(withoutType)).TryGetProperty("Payments[0].siigoPaymentTypeId", out _));
+        Assert.True((await ReadValidationErrorsAsync(withoutType)).TryGetProperty("payments[0].siigoPaymentTypeId", out _));
         Assert.Equal(0, await BatchCountAsync(world));
     }
 
@@ -179,7 +179,7 @@ public sealed class SiigoInvoiceBatchApiTests
 
         var batch = await PostBatchWithPaymentsAsync(world, [null!], world.OrderId);
 
-        Assert.True((await ReadValidationErrorsAsync(batch)).TryGetProperty("Payments[0]", out _));
+        Assert.True((await ReadValidationErrorsAsync(batch)).TryGetProperty("payments[0]", out _));
         Assert.Equal(0, await BatchCountAsync(world));
         Assert.Empty(InvoiceCalls(world.Siigo));
     }

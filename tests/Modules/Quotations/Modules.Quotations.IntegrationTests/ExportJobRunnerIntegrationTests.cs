@@ -42,7 +42,8 @@ public sealed class ExportJobRunnerIntegrationTests
         Assert.Equal("Quotations", payload.RootElement.GetProperty("kind").GetString());
         Assert.Equal("cotizaciones-2026-09-12-1530.xlsx", payload.RootElement.GetProperty("fileName").GetString());
         Assert.Equal(3, payload.RootElement.GetProperty("rowCount").GetInt32());
-        Assert.StartsWith("https://r2.test/exports/", payload.RootElement.GetProperty("downloadUrl").GetString(), StringComparison.Ordinal);
+        Assert.Equal(SucceedingExportProcessor.FileId, payload.RootElement.GetProperty("fileId").GetGuid());
+        Assert.False(payload.RootElement.TryGetProperty("downloadUrl", out _));
         Assert.True(payload.RootElement.TryGetProperty("expiresAt", out _));
         Assert.Equal(jobId.ToString(), ready.CorrelationId);
 

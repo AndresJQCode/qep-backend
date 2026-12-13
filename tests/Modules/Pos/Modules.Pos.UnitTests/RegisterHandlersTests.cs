@@ -157,6 +157,19 @@ public sealed class RegisterHandlersTests
         Assert.False(Assert.Single(bed.Sessions.Sessions).CompanyChargesVat);
     }
 
+    // Spec 2026-12-12 C1: la caja congela el país de la empresa que el puerto devuelve.
+    [Fact]
+    public async Task OpeningASessionCopiesTheCompanyCountry()
+    {
+        var bed = new PosTestBed();
+        bed.AddCompany(country: "ES");
+
+        await Open(bed, Operator).HandleAsync(
+            new OpenCashSessionCommand(TenantId, null, 100_000m), TestContext.Current.CancellationToken);
+
+        Assert.Equal("ES", Assert.Single(bed.Sessions.Sessions).CompanyCountry);
+    }
+
     [Fact]
     public async Task OpenReadsTheTenantDefaultCurrencyOnce()
     {

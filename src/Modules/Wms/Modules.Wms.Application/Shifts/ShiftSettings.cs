@@ -31,13 +31,11 @@ public sealed class UpdateShiftSettingsValidator : AbstractValidator<UpdateShift
         RuleFor(command => command.ShiftGraceMinutes)
             .InclusiveBetween(WmsSettings.MinShiftGraceMinutes, WmsSettings.MaxShiftGraceMinutes)
             .When(command => command.ShiftGraceMinutes is not null)
-            .OverridePropertyName("shiftGraceMinutes")
             .WithMessage($"La tolerancia va de {WmsSettings.MinShiftGraceMinutes} a {WmsSettings.MaxShiftGraceMinutes} minutos.");
 
         RuleFor(command => command.MaxShiftMinutes)
             .InclusiveBetween(WmsSettings.MinMaxShiftMinutes, WmsSettings.MaxMaxShiftMinutes)
             .When(command => command.MaxShiftMinutes is not null)
-            .OverridePropertyName("maxShiftMinutes")
             .WithMessage($"La duración máxima del turno va de {WmsSettings.MinMaxShiftMinutes} a {WmsSettings.MaxMaxShiftMinutes} minutos.");
     }
 }

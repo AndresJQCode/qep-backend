@@ -38,7 +38,7 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
     public UpdateStoreSettingsValidator()
     {
         RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
-        RuleFor(command => command.Body).NotNull().OverridePropertyName("body");
+        RuleFor(command => command.Body).NotNull();
 
         When(command => command.Body is not null, () =>
         {

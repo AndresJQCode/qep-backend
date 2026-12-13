@@ -268,10 +268,12 @@ public sealed record PriceScaleResponse(
 /// <summary>El sobre del listado, con el total que la paginación necesita — mismo criterio que
 /// `CustomersResponse`.</summary>
 /// <summary>
-/// La respuesta del 202 de exportacion. No lleva el enlace a proposito: el archivo llega por
-/// correo, y devolverlo tambien aca duplicaria el canal de entrega.
+/// La respuesta del 202 de exportacion. Lleva el <c>FileId</c> (BFF, spec 2026-12-12): la pantalla puede
+/// ofrecer «Descargar» por <c>POST /files/{fileId}/download-url</c> desde el historial sin depender del
+/// correo; el enlace sigue sin viajar en la respuesta.
 /// </summary>
 public sealed record ProductExportResponse(
+    Guid FileId,
     string FileName,
     int ProductCount,
     DateTimeOffset ExpiresAt);

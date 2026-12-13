@@ -18,8 +18,7 @@ public sealed class ChangeModuleMenuVisibilityValidator : AbstractValidator<Chan
 {
     public ChangeModuleMenuVisibilityValidator()
     {
-        // En Tenancy las claves de errors salen en PascalCase si no se fuerzan; el contrato dice errors.hidden.
-        RuleFor(command => command.Hidden).NotNull().OverridePropertyName("hidden");
+        RuleFor(command => command.Hidden).NotNull();
     }
 }
 

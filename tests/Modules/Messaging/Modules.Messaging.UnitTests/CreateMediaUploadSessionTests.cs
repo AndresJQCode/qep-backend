@@ -177,6 +177,6 @@ public sealed class CreateMediaUploadSessionTests
         var result = validator.Validate(new CreateMediaUploadSessionCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), "", "", 0));
 
         var fields = result.Errors.Select(failure => failure.PropertyName).Distinct().Order().ToArray();
-        Assert.Equal(["fileName", "mimeType", "sizeBytes"], fields);
+        Assert.Equal(["FileName", "MimeType", "SizeBytes"], fields);
     }
 }

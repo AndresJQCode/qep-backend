@@ -7,6 +7,8 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure;
 using Modules.Quotations.Infrastructure.Messaging;
 using Modules.Quotations.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
@@ -173,6 +175,46 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
         Assert.Equal(("Open", "NotPrepared"), ((await GetOrderAsync(client, tenantId, order.Id)) is var o ? (o.Status, o.FulfillmentStatus) : default));
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var pending = await db.Database
+            .SqlQuery<int>($"""
+                SELECT count(*)::int AS "Value" FROM platform.outbox_messages m
+                WHERE m.event_name = 'wms.outbound.packed.v1' AND m.correlation_id = {order.Id.ToString("D")}
+                  AND NOT EXISTS (SELECT 1 FROM quotations.inbox_messages i
+                                  WHERE i.message_id = m.id AND i.consumer = 'quotations.wms-events' AND i.processed_at IS NOT NULL)
+                """)
+            .ToListAsync(Ct);
+        Assert.Equal(0, pending.Single());
+    }
+
+    // Regla de eliminación de empresa: el evento de una empresa con su eliminación pedida se marca procesado sin efecto
+    // (ni pedido preparado, ni historia, ni evento de salida) y no cuenta como falla. La eliminación se pide por el agregado.
+    [Fact]
+    public async Task APackedEventOfATenantBeingDeletedIsProcessedWithoutEffect()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, AllPermissions);
+        using var _ = client;
+        var order = await CreateOrderAsync(client, factory, tenantId);
+        await using (var deletionScope = factory.Services.CreateAsyncScope())
+        {
+            deletionScope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
+                new Modules.Tenancy.Domain.TenantId(tenantId), "quotations-api-tests", "Quotations API Tests", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+            await deletionScope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        await PublishPackedAsync(factory, tenantId, order.Id, Guid.CreateVersion7());
+        await DrainAsync(factory);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var orderId = new Modules.Quotations.Domain.OrderId(order.Id);
+        var stored = await db.Orders.AsNoTracking().SingleAsync(candidate => candidate.Id == orderId, Ct);
+        Assert.NotEqual(Modules.Quotations.Domain.OrderFulfillmentStatus.Prepared, stored.FulfillmentStatus);
+        Assert.Empty(await PreparedOriginsAsync(factory, order.Id));
+        Assert.DoesNotContain(
+            await db.OrderHistoryEntries.AsNoTracking().Where(entry => entry.OrderId == orderId).ToListAsync(Ct),
+            entry => entry.EventType == Modules.Quotations.Domain.OrderHistoryEventType.Prepared);
+        // Procesado: no queda pendiente, así que el siguiente lote no lo vuelve a tomar.
         var pending = await db.Database
             .SqlQuery<int>($"""
                 SELECT count(*)::int AS "Value" FROM platform.outbox_messages m

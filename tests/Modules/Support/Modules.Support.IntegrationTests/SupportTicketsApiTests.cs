@@ -187,7 +187,7 @@ public sealed class SupportTicketsApiTests(ClockedSupportHost host) : IClassFixt
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["Priority"], await ErrorKeysAsync(response));
+        Assert.Equal(["priority"], await ErrorKeysAsync(response));
     }
 
     [Fact]

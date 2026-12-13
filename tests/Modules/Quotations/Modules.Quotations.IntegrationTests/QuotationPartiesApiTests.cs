@@ -119,7 +119,7 @@ public sealed class QuotationPartiesApiTests(SharedQuotationsHost sharedHost) : 
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<Problem>(TestContext.Current.CancellationToken);
-        Assert.Contains("Parties.Billing.IdentificationType", problem!.Errors!.Keys);
+        Assert.Contains("parties.billing.identificationType", problem!.Errors!.Keys);
     }
 
     [Fact]
@@ -162,7 +162,7 @@ public sealed class QuotationPartiesApiTests(SharedQuotationsHost sharedHost) : 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<Problem>(TestContext.Current.CancellationToken);
         Assert.Equal("quotations.party.city_lane_invalid", problem!.Code);
-        Assert.Contains("Parties.Shipping.CityId", problem.Errors!.Keys);
+        Assert.Contains("parties.shipping.cityId", problem.Errors!.Keys);
     }
 
     [Fact]
@@ -267,7 +267,7 @@ public sealed class QuotationPartiesApiTests(SharedQuotationsHost sharedHost) : 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<Problem>(TestContext.Current.CancellationToken);
         Assert.Equal("quotations.party.city_lane_invalid", problem!.Code);
-        Assert.Contains("Parties.Shipping.RegionId", problem.Errors!.Keys);
+        Assert.Contains("parties.shipping.regionId", problem.Errors!.Keys);
     }
 
     [Fact]
@@ -287,7 +287,7 @@ public sealed class QuotationPartiesApiTests(SharedQuotationsHost sharedHost) : 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<Problem>(TestContext.Current.CancellationToken);
         Assert.Equal("quotations.party.region_invalid", problem!.Code);
-        Assert.Contains("Parties.Shipping.RegionId", problem.Errors!.Keys);
+        Assert.Contains("parties.shipping.regionId", problem.Errors!.Keys);
     }
 
     [Fact]

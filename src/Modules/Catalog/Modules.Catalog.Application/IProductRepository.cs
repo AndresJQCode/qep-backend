@@ -28,6 +28,23 @@ public interface IProductRepository
         CancellationToken cancellationToken);
 
     /// <summary>
+    /// Tarjeta gXTzsqKn, caso 5: la página de la búsqueda del POS. Mismo filtro, mismo orden y mismo total que
+    /// <see cref="SearchAsync"/> con <c>isActive: true</c> (<paramref name="search"/> busca por código, código de barras y nombre;
+    /// <paramref name="categoryIds"/> ya expandida a sus descendientes: null no filtra, vacía no devuelve filas), pero con un grafo
+    /// parcial **sólo de lectura**: las variantes activas y la galería, sin las escalas de precio ni las variantes apagadas, que la
+    /// cuadrícula no pinta. Con hasta 2 048 variantes por producto, el agregado entero de una página de 60 son cientos de miles de
+    /// filas. Nada de lo que devuelve se guarda: sin seguimiento, y un producto con sólo parte de sus variantes no es un agregado
+    /// completo (para escribir, <see cref="FindAsync"/>).
+    /// </summary>
+    Task<(IReadOnlyList<Product> Items, int Total)> SearchForSaleAsync(
+        Guid tenantId,
+        string? search,
+        IReadOnlyCollection<Guid>? categoryIds,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>
     /// Spec 2026-11-20 (listas de precios del mayorista): una página de productos **activos** como <see cref="SearchAsync"/>
     /// (búsqueda por código o nombre, <paramref name="categoryIds"/> ya expandida a sus descendientes), más tres filtros en la
     /// consulta, para que el total y la página sean verdad: <paramref name="pricedInCurrency"/> deja sólo los que tienen una

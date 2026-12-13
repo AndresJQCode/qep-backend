@@ -224,8 +224,8 @@ public sealed class TaskSupervisorApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var problem = JsonDocument.Parse(await BodyAsync(response));
         var errors = problem.RootElement.GetProperty("errors");
-        Assert.True(errors.TryGetProperty("Note", out var _note));
-        Assert.True(errors.TryGetProperty("Lines[0].Quantity", out var _quantity));
+        Assert.True(errors.TryGetProperty("note", out var _note));
+        Assert.True(errors.TryGetProperty("lines[0].quantity", out var _quantity));
     }
 
     [Fact]

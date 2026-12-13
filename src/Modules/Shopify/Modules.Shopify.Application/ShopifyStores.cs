@@ -49,55 +49,48 @@ public sealed class UpdateShopifyStoreValidator : AbstractValidator<UpdateShopif
 {
     public UpdateShopifyStoreValidator()
     {
-        RuleFor(command => command.AdvisorMembershipId).NotEmpty().OverridePropertyName("advisorMembershipId");
-        RuleFor(command => command.BillingCompanyId).NotEmpty().OverridePropertyName("billingCompanyId");
+        RuleFor(command => command.AdvisorMembershipId).NotEmpty();
+        RuleFor(command => command.BillingCompanyId).NotEmpty();
         // Spec 2026-11-17 §4.4: banco y número van los dos o ninguno (empresa sin cuenta). Cada campo marca su error: el que
         // falta cuando el otro vino, o el que pasa del tope.
         PairedText(
             command => command.BillingBankName, command => command.BillingAccountNumber,
-            ShopifyBillingAccount.BankNameMaxLength, "billingBankName");
+            ShopifyBillingAccount.BankNameMaxLength);
         PairedText(
             command => command.BillingAccountNumber, command => command.BillingBankName,
-            ShopifyBillingAccount.AccountNumberMaxLength, "billingAccountNumber");
+            ShopifyBillingAccount.AccountNumberMaxLength);
         RuleFor(command => command.BillingCurrency)
             .Must(currency => currency?.Trim() is { Length: ShopifyBillingAccount.CurrencyLength } code && code.All(char.IsAsciiLetter))
-            .WithMessage("The billing currency must be a three-letter ISO 4217 code.")
-            .OverridePropertyName("billingCurrency");
+            .WithMessage("The billing currency must be a three-letter ISO 4217 code.");
         RuleFor(command => command.DefaultClassificationId)
             .NotEqual(Guid.Empty)
-            .When(command => command.DefaultClassificationId is not null)
-            .OverridePropertyName("defaultClassificationId");
-        RequiredText(command => command.DocumentAttributeKey, ShopifyStore.AttributeKeyMaxLength, "documentAttributeKey");
-        RequiredText(command => command.DocumentTypeAttributeKey, ShopifyStore.AttributeKeyMaxLength, "documentTypeAttributeKey");
+            .When(command => command.DefaultClassificationId is not null);
+        RequiredText(command => command.DocumentAttributeKey, ShopifyStore.AttributeKeyMaxLength);
+        RequiredText(command => command.DocumentTypeAttributeKey, ShopifyStore.AttributeKeyMaxLength);
         // §6.2.1: el tipo por defecto es uno de los cuatro de Customers; uno distinto haría que todo comprador cayera al alta
         // incompleta sin que nadie supiera por qué.
         RuleFor(command => command.DefaultIdentificationType)
             .Must(type => ShopifyDocumentTypes.Normalize(type) is not null)
-            .WithMessage($"The default identification type must be one of {string.Join(", ", ShopifyDocumentTypes.Supported)}.")
-            .OverridePropertyName("defaultIdentificationType");
+            .WithMessage($"The default identification type must be one of {string.Join(", ", ShopifyDocumentTypes.Supported)}.");
         // Spec 2026-10-21: nulo es sin historial; con valor, el rango de ShopifyStore.Configure.
         RuleFor(command => command.HistoryDays)
             .InclusiveBetween(1, ShopifyStore.HistoryDaysMax)
-            .When(command => command.HistoryDays is not null)
-            .OverridePropertyName("historyDays");
+            .When(command => command.HistoryDays is not null);
         // Spec 2026-11-14 (D15): null conserva lo guardado; con valor, un nombre exacto (ordinal) y nunca un número.
         RuleFor(command => command.EditSync)
             .Must(value => ParseEditSync(value) is not null)
             .When(command => command.EditSync is not null)
-            .WithMessage("The edit sync mode must be Manual or Automatic.")
-            .OverridePropertyName("editSync");
+            .WithMessage("The edit sync mode must be Manual or Automatic.");
         RuleFor(command => command.EditPaymentStatuses)
             .NotEmpty()
             .Must(statuses => statuses!.Distinct(StringComparer.Ordinal).Count() == statuses!.Count)
             .WithMessage("The payment statuses cannot repeat.")
-            .When(command => command.EditPaymentStatuses is not null)
-            .OverridePropertyName("editPaymentStatuses");
+            .When(command => command.EditPaymentStatuses is not null);
         RuleForEach(command => command.EditPaymentStatuses)
             .Must(status => status is not null && ShopifyPaymentStatuses.IsKnown(status))
             .WithMessage($"Each payment status must be one of {string.Join(", ", ShopifyPaymentStatuses.All)}.")
-            .When(command => command.EditPaymentStatuses is not null)
-            .OverridePropertyName("editPaymentStatuses");
-        RuleFor(command => command.ExpectedVersion).GreaterThan(0).OverridePropertyName("expectedVersion");
+            .When(command => command.EditPaymentStatuses is not null);
+        RuleFor(command => command.ExpectedVersion).GreaterThan(0);
     }
 
     /// <summary>El modo por su nombre exacto. <see cref="Enum.TryParse{TEnum}(string, bool, out TEnum)"/> aceptaría «1» y
@@ -110,20 +103,17 @@ public sealed class UpdateShopifyStoreValidator : AbstractValidator<UpdateShopif
     private void PairedText(
         System.Linq.Expressions.Expression<Func<UpdateShopifyStoreCommand, string?>> field,
         Func<UpdateShopifyStoreCommand, string?> other,
-        int maxLength,
-        string name) =>
+        int maxLength) =>
         RuleFor(field)
             .Must((command, value) => string.IsNullOrWhiteSpace(value)
                 ? string.IsNullOrWhiteSpace(other(command))
                 : value.Trim().Length <= maxLength)
-            .WithMessage($"The bank and the account number go together, or neither; each cannot exceed its limit ({maxLength}).")
-            .OverridePropertyName(name);
+            .WithMessage($"The bank and the account number go together, or neither; each cannot exceed its limit ({maxLength}).");
 
-    private void RequiredText(System.Linq.Expressions.Expression<Func<UpdateShopifyStoreCommand, string?>> field, int maxLength, string name) =>
+    private void RequiredText(System.Linq.Expressions.Expression<Func<UpdateShopifyStoreCommand, string?>> field, int maxLength) =>
         RuleFor(field)
             .Must(value => value?.Trim() is { Length: > 0 } trimmed && trimmed.Length <= maxLength)
-            .WithMessage($"The value is required and cannot exceed {maxLength} characters.")
-            .OverridePropertyName(name);
+            .WithMessage($"The value is required and cannot exceed {maxLength} characters.");
 }
 
 /// <summary>

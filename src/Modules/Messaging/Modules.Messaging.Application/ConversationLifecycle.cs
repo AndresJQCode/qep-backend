@@ -27,7 +27,7 @@ public sealed class ResolveConversationValidator : AbstractValidator<ResolveConv
     {
         RuleFor(command => command.ReasonName)
             .Must(name => ResolutionReason.TrimName(name).Length <= ResolutionReason.NameMaxLength)
-            .OverridePropertyName("reasonName").WithMessage(ResolutionReasonMessages.NameTooLong);
+            .WithMessage(ResolutionReasonMessages.NameTooLong);
         RuleFor(command => command)
             .Must(command => command.ReasonId is null || string.IsNullOrWhiteSpace(command.ReasonName))
             .OverridePropertyName("reasonName").WithMessage(ResolutionReasonMessages.Both);
@@ -46,7 +46,7 @@ public sealed class MarkConversationReadHandler(
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock,
-    IMessagingNotifier notifier)
+    ConversationChangeNotice notice)
     : ICommandHandler<MarkConversationReadCommand, bool>
 {
     public async Task<bool> HandleAsync(MarkConversationReadCommand command, CancellationToken cancellationToken)
@@ -63,7 +63,8 @@ public sealed class MarkConversationReadHandler(
         }
 
         // Spec 2026-10-14: el contador bajó a 0 en la base; la lista de las otras pestañas lo relee.
-        await notifier.ConversationChangedAsync(command.TenantId, command.ConversationId, cancellationToken);
+        // Spec 2026-12-11: un fallo del aviso se registra y no se come el acuse a Meta de la línea siguiente.
+        await notice.NotifyAsync(command.TenantId, command.ConversationId);
         await readReceipts.SendAsync(command.TenantId, command.ConversationId, target, now, cancellationToken);
         return true;
     }
@@ -77,7 +78,7 @@ public sealed class MarkConversationUnreadHandler(
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock,
-    IMessagingNotifier notifier)
+    ConversationChangeNotice notice)
     : ICommandHandler<MarkConversationUnreadCommand, bool>
 {
     public async Task<bool> HandleAsync(MarkConversationUnreadCommand command, CancellationToken cancellationToken)
@@ -85,7 +86,7 @@ public sealed class MarkConversationUnreadHandler(
         await MessagingAuthorization.EnsureAsync(executionContext, tenantModules, command.TenantId, MessagingPermissions.ConversationManage, cancellationToken);
         if (await repository.MarkUnreadAsync(command.TenantId, command.ConversationId, clock.UtcNow, cancellationToken))
         {
-            await notifier.ConversationChangedAsync(command.TenantId, command.ConversationId, cancellationToken);
+            await notice.NotifyAsync(command.TenantId, command.ConversationId);
             return true;
         }
 
@@ -103,7 +104,7 @@ public sealed class MarkUnreadFromMessageHandler(
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock,
-    IMessagingNotifier notifier)
+    ConversationChangeNotice notice)
     : ICommandHandler<MarkUnreadFromMessageCommand, bool>
 {
     public async Task<bool> HandleAsync(MarkUnreadFromMessageCommand command, CancellationToken cancellationToken)
@@ -112,7 +113,7 @@ public sealed class MarkUnreadFromMessageHandler(
         var outcome = await repository.MarkUnreadFromAsync(command.TenantId, command.ConversationId, command.MessageId, clock.UtcNow, cancellationToken);
         if (outcome == UnreadFromOutcome.Marked)
         {
-            await notifier.ConversationChangedAsync(command.TenantId, command.ConversationId, cancellationToken);
+            await notice.NotifyAsync(command.TenantId, command.ConversationId);
         }
 
         return outcome switch
@@ -142,7 +143,7 @@ public sealed class ResolveConversationHandler(
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock,
-    IMessagingNotifier notifier,
+    ConversationChangeNotice notice,
     ReadReceipts receipts,
     IValidator<ResolveConversationCommand> validator,
     IAutomationInbox inbox,
@@ -183,7 +184,7 @@ public sealed class ResolveConversationHandler(
         // D-R11: dos asesores creando el mismo nombre nuevo a la vez → el segundo recibe 409 name_taken de la unidad de trabajo, y la
         // transacción entera se revierte (el If-Match sigue vigente). El cliente reintenta una vez y el segundo intento lo reutiliza.
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await notifier.ConversationChangedAsync(command.TenantId, conversation.Id, cancellationToken);
+        await notice.NotifyAsync(command.TenantId, conversation.Id);
         // Spec 2026-10-16 §3.2: el acuse va después del commit y sólo si había algo sin leer; ReadReceipts no lanza, así que un fallo de
         // Meta nunca cambia el 200 de la resolución.
         if (hadUnread)
@@ -209,7 +210,7 @@ public sealed class ReopenConversationHandler(
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock,
-    IMessagingNotifier notifier)
+    ConversationChangeNotice notice)
     : ICommandHandler<ReopenConversationCommand, ConversationSummary>
 {
     public async Task<ConversationSummary> HandleAsync(ReopenConversationCommand command, CancellationToken cancellationToken)
@@ -226,7 +227,7 @@ public sealed class ReopenConversationHandler(
         events.Record(command.TenantId, conversation.ConnectionId, conversation.Id, new ConversationEvent(ConversationEventType.Reopened, Actor: actor), now);
         audit.Record(command.TenantId, executionContext.SubjectId, MessagingAuditActions.Reopened, conversation.Id, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
-        await notifier.ConversationChangedAsync(command.TenantId, conversation.Id, cancellationToken);
+        await notice.NotifyAsync(command.TenantId, conversation.Id);
         return await summaries.BuildOneAsync(command.TenantId, (await queries.FindAsync(command.TenantId, conversation.Id, cancellationToken))!, cancellationToken);
     }
 }

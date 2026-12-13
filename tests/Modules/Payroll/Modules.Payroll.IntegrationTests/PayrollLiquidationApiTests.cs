@@ -571,13 +571,22 @@ public sealed class PayrollLiquidationApiTests : IClassFixture<PayrollApiFixture
         var scene = await NewSceneAsync();
         await LiquidatedAsync(scene);
         var approved = await ApprovedAsync(scene);
-        var contractId = scene.Employee.GetProperty("contract").GetProperty("id").GetGuid();
 
-        var terminate = await scene.Tenant.Payroll.PostAsJsonAsync(
-            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{contractId}/terminate",
-            new { reason = "Resignation", date = "2026-11-10", notes = (string?)null },
-            Ct);
-        Assert.True(terminate.StatusCode == HttpStatusCode.OK, await BodyAsync(terminate));
+        // A change in Hr that reading the quincena again would show: the row carries the name. Dates that reach an approved quincena
+        // are rejected (hr.contract.used_by_payroll), so the change is one the payroll guard allows.
+        var renamed = await PutAsync(
+            scene.Tenant.Payroll,
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}",
+            new
+            {
+                firstName = "Beatriz",
+                lastName = "Gómez",
+                documentType = "CC",
+                documentNumber = "1020304050",
+                foreignPensionExempt = false,
+            },
+            $"\"{scene.Employee.GetProperty("employee").GetProperty("version").GetInt64()}\"");
+        Assert.True(renamed.StatusCode == HttpStatusCode.OK, await BodyAsync(renamed));
 
         var after = await DetailAsync(scene.Tenant.Payroll, scene);
 

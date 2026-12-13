@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -37,7 +38,7 @@ public sealed record SendOrderCommand(
 /// guarda el log de fallas de la API (<c>audit.request_failures</c>).</item>
 /// </list>
 /// </summary>
-public sealed class SendOrderHandler(
+public sealed partial class SendOrderHandler(
     IOrderRepository orders,
     IQuotationRepository quotations,
     IQuotationsUnitOfWork unitOfWork,
@@ -52,9 +53,21 @@ public sealed class SendOrderHandler(
     ITenantDirectory tenantDirectory,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
-    IClock clock)
+    IClock clock,
+    IDocumentSendLeases sendLeases,
+    ILogger<SendOrderHandler> logger)
     : ICommandHandler<SendOrderCommand, OrderDetailDto>
 {
+    [LoggerMessage(
+        Level = LogLevel.Error,
+        Message = "No se pudo soltar el lease del envio del pedido {OrderId}. El envio ya tiene su resultado; " +
+                  "el lease vence solo.")]
+    private static partial void LogReleaseFailed(ILogger logger, Guid orderId, Exception exception);
+
+    /// <summary>Cuánto dura el lease del envío (spec 2026-12-11 §2): lo mismo que el de la cotización, mayor que el peor envío completo
+    /// (PDF, copia pública en R2, proveedor de WhatsApp y guardado). Un envío que muere a mitad de camino deja el lease y vence solo.</summary>
+    internal static readonly TimeSpan SendLeaseDuration = SendQuotationHandler.SendLeaseDuration;
+
     public async Task<OrderDetailDto> HandleAsync(
         SendOrderCommand command, CancellationToken cancellationToken)
     {
@@ -94,9 +107,23 @@ public sealed class SendOrderHandler(
             ContactRecipient.ThreadFor(isContact, command.ThreadConnectionId));
         var channel = resolved.Channel;
 
+        // Spec 2026-12-11: un mensaje que ya salió no se deshace, y un doble clic mandaba dos (y dos entradas `Sent`, porque enviar no sube
+        // la versión del pedido). Sólo un envío por pedido a la vez, con el lease tomado antes de cualquier efecto externo. Fuera del
+        // try, como lo demás que significa «este envío nunca empezó».
+        //
+        // `CancellationToken.None`: es una sola sentencia corta, y si el request se cancela con el INSERT ya confirmado, el lease
+        // quedaría tomado cinco minutos sin que ningún `finally` lo suelte (el `try` empieza después). Cancelado el request, el envío
+        // falla en su primer paso con el lease tomado y lo suelta en el `finally`.
+        var leaseUntil = await sendLeases.TryAcquireAsync(
+            command.TenantId, SendLeaseDocument.Order, command.OrderId, SendLeaseDuration, CancellationToken.None)
+            ?? throw new ResourceConflictException(
+                "order.send.in_progress", "Another send of this order is already in progress.");
+
         // El paso en curso, para que la falla diga dónde se cayó: el teléfono del cliente, `qcode-pdf`,
         // R2 o Zenvia se destraban en lados distintos. Los pasos son los de la cotización.
         var stage = QuotationSendStage.Recipient;
+        // El proveedor ya aceptó el mensaje: desde ahí nada se puede deshacer, y lo que falle ya no es «no se pudo enviar».
+        var delivered = false;
         try
         {
             // El destinatario antes que el PDF, al revés que la cotización: es la falla más probable
@@ -156,7 +183,10 @@ public sealed class SendOrderHandler(
                     CustomerId: recipientCustomerId,
                     TenantId: command.TenantId),
                 cancellationToken);
+            delivered = true;
 
+            // Todo lo que sigue registra un mensaje que ya salió, así que corre con `CancellationToken.None`: un request cancelado justo
+            // ahora no puede dejar el envío sin su entrada de historial (spec 2026-12-11 CA6).
             stage = QuotationSendStage.Persistence;
             var now = clock.UtcNow;
             orders.AddHistoryEntry(OrderHistoryEntry.Create(
@@ -178,9 +208,9 @@ public sealed class SendOrderHandler(
             {
                 // La elección viaja con el envío (spec 2026-11-09 D7, como D9 de la cotización): un envío que no llegó a
                 // guardarse no la deja. Sin transacción, el INSERT ... ON CONFLICT quedaría confirmado aparte del historial.
-                await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+                await using var transaction = await unitOfWork.BeginTransactionAsync(CancellationToken.None);
                 var remembered = await channelChoices.RememberAsync(
-                    command.TenantId, channel.ConnectionId, resolved.PreviousChoice, sentBy.Value, now, cancellationToken);
+                    command.TenantId, channel.ConnectionId, resolved.PreviousChoice, sentBy.Value, now, CancellationToken.None);
                 if (remembered)
                 {
                     auditPublisher.Publish(
@@ -192,23 +222,52 @@ public sealed class SendOrderHandler(
                         now);
                 }
 
-                await unitOfWork.SaveChangesAsync(cancellationToken);
-                await transaction.CommitAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
+                await transaction.CommitAsync(CancellationToken.None);
             }
             else
             {
-                await unitOfWork.SaveChangesAsync(cancellationToken);
+                await unitOfWork.SaveChangesAsync(CancellationToken.None);
             }
         }
-        catch (Exception exception) when (exception is not QuotationsDomainException)
+        catch (Exception exception) when (exception is not (QuotationsDomainException or UpstreamServiceException))
         {
+            // Spec 2026-12-11 CA4: el mensaje ya le llegó al cliente y lo que falló fue guardarlo (la base caída o un 412). Decir «no se
+            // pudo enviar» haría que la persona reenviara y el cliente recibiera dos; este código dice que salió y no quedó
+            // registrado. La original viaja como InnerException, con el 412 incluido.
+            if (delivered)
+            {
+                throw new QuotationsDomainException(
+                    "order.send.unrecorded",
+                    "The order message was sent, but the send could not be recorded.",
+                    exception);
+            }
+
             // Un error de dominio ya se explica solo y sale tal cual (`order.whatsapp.recipient_missing`
-            // no se esconde detrás de un genérico). Lo demás —timeout, R2, la base— sale con código propio
+            // no se esconde detrás de un genérico), y un servicio externo caído (`qcode-pdf`: 502
+            // `quotation.pdf.render_failed`) tampoco se envuelve: perdería su status y su código. Lo demás —timeout, R2, la base— sale con código propio
             // nombrando el paso, y la original viaja como InnerException para el log de fallas de la API.
             throw new QuotationsDomainException(
                 "order.send.failed",
                 $"The order could not be sent ({stage}).",
                 exception);
+        }
+        finally
+        {
+            // `CancellationToken.None`: si el request se cortó, ese token ya está cancelado y el lease quedaría tomado hasta vencer.
+            try
+            {
+                await sendLeases.ReleaseAsync(
+                    command.TenantId, SendLeaseDocument.Order, command.OrderId, leaseUntil, CancellationToken.None);
+            }
+            // Deliberadamente ancho y sin relanzar, como `QuotationSendFailureLog`: soltar el lease es el último paso de un camino que ya
+            // tiene su resultado, y una excepción desde un `finally` lo reemplazaría (un 500 donde iba `unrecorded` o el éxito, y la
+            // persona reenvía y el cliente recibe dos). No se traga: queda en el log. El lease no se pierde, vence solo a los cinco
+            // minutos (`SendLeaseDuration`), que es el mecanismo previsto para un envío que muere a mitad de camino.
+            catch (Exception exception)
+            {
+                LogReleaseFailed(logger, command.OrderId, exception);
+            }
         }
 
         return await OrderDetails.LoadAsync(orders, quotations, command.TenantId, order, cancellationToken);

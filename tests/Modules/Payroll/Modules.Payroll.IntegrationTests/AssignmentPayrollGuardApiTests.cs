@@ -49,6 +49,35 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
         Assert.Empty(await FrozenAsync(Guid.NewGuid(), scene.EmployeeId));
     }
 
+    private async Task<IReadOnlyList<PayrollFrozenPeriod>> FrozenOfCompaniesAsync(Guid tenantId, params Guid[] companyIds)
+    {
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<IPayrollFrozenPeriods>()
+            .ListOfCompaniesAsync(tenantId, companyIds, Ct);
+    }
+
+    [Fact]
+    public async Task ApprovedOrClosedPeriodsOfACompanyAreListedWithOrWithoutResults()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var other = await SeedSecondCompanyAsync(scene.Tenant);
+        var companyId = scene.Setup.Company.Id;
+        var expected = new PayrollFrozenPeriod(companyId, FirstHalfStart, FirstHalfEnd);
+
+        await TransitionAsync(scene, "liquidate", new { confirmNoAbsences = true });
+        Assert.Empty(await FrozenOfCompaniesAsync(scene.Tenant.Id, companyId));
+
+        await TransitionAsync(scene, "approve");
+        Assert.Equal([expected], await FrozenOfCompaniesAsync(scene.Tenant.Id, companyId, other.Company.Id));
+        Assert.Empty(await FrozenOfCompaniesAsync(scene.Tenant.Id, other.Company.Id));
+
+        await TransitionAsync(scene, "close");
+        Assert.Equal([expected], await FrozenOfCompaniesAsync(scene.Tenant.Id, companyId));
+
+        Assert.Empty(await FrozenOfCompaniesAsync(Guid.NewGuid(), companyId));
+        Assert.Empty(await FrozenOfCompaniesAsync(scene.Tenant.Id));
+    }
+
     private static string ContractUrl(Scene scene, JsonElement detail) =>
         $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{detail.GetProperty("contract").GetProperty("id").GetGuid()}";
 
@@ -185,7 +214,7 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
         await TransitionAsync(scene, "liquidate", new { confirmNoAbsences = true });
         await TransitionAsync(scene, "approve");
 
-        var later = EmployeeIdOf(await HireAsync(scene.Tenant, scene.Setup, "3003"));
+        var later = EmployeeIdOf(await HireAsync(scene.Tenant, HireBody(scene.Setup, startDate: "2026-11-16", documentNumber: "3003")));
 
         Assert.Empty(await FrozenAsync(scene.Tenant.Id, later));
     }

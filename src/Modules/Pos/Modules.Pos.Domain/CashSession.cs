@@ -45,6 +45,12 @@ public sealed class CashSession
     /// </summary>
     public bool CompanyChargesVat { get; private set; } = true;
 
+    /// <summary>
+    /// País (ISO alfa-2, mayúsculas) de la empresa al abrir, congelado (spec 2026-12-12): decide el consumidor final de
+    /// las ventas sin cliente. Null en una caja abierta antes de la columna, que vende con la regla de Colombia.
+    /// </summary>
+    public string? CompanyCountry { get; private set; }
+
     /// <summary>La tasa con que esta caja cobra un producto de <paramref name="productTaxPercentage"/>.</summary>
     public int EffectiveTaxPercentage(int productTaxPercentage) => CompanyChargesVat ? productTaxPercentage : 0;
 
@@ -137,6 +143,7 @@ public sealed class CashSession
             CompanyAddress = company.Address,
             CompanyPhone = company.Phone,
             CompanyChargesVat = company.ChargesVat,
+            CompanyCountry = string.IsNullOrWhiteSpace(company.Country) ? null : company.Country.Trim().ToUpperInvariant(),
             // Already a catalogue code: OpenCashSessionHandler runs Currencies.Normalize.
             Currency = currency,
             Status = CashSessionStatus.Open,

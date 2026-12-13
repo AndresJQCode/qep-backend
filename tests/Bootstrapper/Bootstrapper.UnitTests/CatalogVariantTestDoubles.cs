@@ -55,6 +55,11 @@ internal sealed class FakeProductRepository(params Product[] products) : IProduc
             (matching.Skip((page - 1) * pageSize).Take(pageSize).ToList(), matching.Count));
     }
 
+    // La búsqueda del POS: la misma página que SearchAsync con isActive en true (lo que se prueba es el mapeo del adaptador).
+    public Task<(IReadOnlyList<Product> Items, int Total)> SearchForSaleAsync(
+        Guid tenantId, string? search, IReadOnlyCollection<Guid>? categoryIds, int page, int pageSize, CancellationToken cancellationToken) =>
+        SearchAsync(tenantId, search, null, null, true, categoryIds, page, pageSize, cancellationToken);
+
     /// <summary>Las últimas exclusiones que llegaron a <see cref="SearchActiveFilteredAsync"/>.</summary>
     public (IReadOnlyCollection<Guid>? Categories, IReadOnlyCollection<Guid>? Products)? LastExclusions { get; private set; }
 

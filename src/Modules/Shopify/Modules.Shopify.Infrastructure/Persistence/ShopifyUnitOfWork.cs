@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Shopify.Application;
@@ -16,11 +17,33 @@ namespace Modules.Shopify.Infrastructure.Persistence;
 /// </summary>
 internal sealed class ShopifyUnitOfWork(ShopifyDbContext dbContext) : IShopifyUnitOfWork
 {
+    // Spec 2026-12-12: la cuenta de cobro de la tienda (shopify.stores.billing_company_id) nombra una compañía sin llave foránea.
+    // Asignarla, o cambiar de compañía, toma el candado compartido de esa compañía y comprueba que siga existiendo
+    // (ReferenceLock.SaveHoldingAsync): si el borrado ganó la carrera, aquí no se guarda nada y responde el código que ya devuelve
+    // la validación previa (ValidatedBillingAsync). La referencia vive en una dependiente (OwnsOne Billing) y el tenant sale de la
+    // tienda.
+    private static readonly OwnedReferenceSource[] CompanyReferenceSources =
+    [
+        new(
+            typeof(ShopifyStore),
+            [nameof(ShopifyStore.Billing)],
+            nameof(ShopifyBillingAccount.CompanyId),
+            ShopifyErrorCodes.StoreBillingAccountNotFound),
+    ];
+
+    private Task<int> SaveHoldingCompanyReferencesAsync(CancellationToken cancellationToken) =>
+        CompanyReferenceLock.Protocol.SaveHoldingAsync(
+            dbContext,
+            ReferenceLock.Collect(dbContext.ChangeTracker, Array.Empty<ReferenceSource>(), CompanyReferenceSources),
+            reference => new ShopifyDomainException(
+                reference.NotFoundCode, $"Company '{reference.Id}' was not found in this tenant."),
+            cancellationToken);
+
     public async Task<int> SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            return await dbContext.SaveChangesAsync(cancellationToken);
+            return await SaveHoldingCompanyReferencesAsync(cancellationToken);
         }
         // Primero: DbUpdateConcurrencyException hereda de DbUpdateException.
         catch (DbUpdateConcurrencyException exception)

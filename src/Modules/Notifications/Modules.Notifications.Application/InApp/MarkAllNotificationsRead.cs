@@ -13,7 +13,6 @@ public sealed class MarkAllNotificationsReadValidator : AbstractValidator<MarkAl
         RuleFor(command => command.UpTo)
             .Must(upTo => InAppUpTo.TryParse(upTo, out _))
             .When(command => command.UpTo is not null)
-            .OverridePropertyName("upTo")
             .WithMessage("Escribe la fecha en formato ISO 8601 con zona, por ejemplo 2026-11-22T15:04:05Z.");
 }
 

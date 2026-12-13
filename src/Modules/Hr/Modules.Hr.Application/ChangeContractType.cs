@@ -14,6 +14,7 @@ public sealed record ChangeContractTypeCommand(Guid TenantId, Guid EmployeeId, G
 public sealed class ChangeContractTypeHandler(
     ContractWrites writes,
     NewContractFactory contractFactory,
+    ContractPayrollGuard payrollGuard,
     IValidator<NewContractRequest> validator)
     : ICommandHandler<ChangeContractTypeCommand, EmployeeDetailDto>
 {
@@ -38,6 +39,21 @@ public sealed class ChangeContractTypeHandler(
         // D-12: el mismo empleador, activo o no, así que no se exige empresa activa.
         var (next, floor) = await contractFactory.BuildAsync(
             command.TenantId, command.Request, string.Empty, requireActiveCompany: false, cancellationToken);
+
+        // The old contract closes the day before the new one starts: if a frozen payroll already paid days from that start on, the
+        // conversion is rejected before the aggregate changes (spec 2026-12-11).
+        await payrollGuard.EnsureClosingFreeAsync(
+            command.TenantId, employee.Id.Value, current.CompanyId, next.Terms.StartDate, cancellationToken);
+
+        // Past the current end the conversion adds days, covered by the old contract up to the new start and by the new one from
+        // there: a frozen payroll of the company rejects them like a renewal, with or without a result of the employee (spec
+        // 2026-12-13). Without a current end, or with a new end up to it, there is nothing to add.
+        if (current.EndDate is { } currentEnd && (next.Terms.EndDate is not { } newEnd || newEnd > currentEnd))
+        {
+            await payrollGuard.EnsureExtendingFreeAsync(
+                command.TenantId, current.CompanyId, currentEnd.AddDays(1), next.Terms.EndDate, cancellationToken);
+        }
+
         var names = await writes.NamesAsync(command.TenantId, [current.CompanyId], cancellationToken);
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);
 

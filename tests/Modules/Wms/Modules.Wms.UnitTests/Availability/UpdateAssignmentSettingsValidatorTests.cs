@@ -42,9 +42,9 @@ public sealed class UpdateAssignmentSettingsValidatorTests
     public void AnUnknownModeNamesItsIndex(string? mode) => Assert.Equal(["assignmentModes[0].mode"], ErrorsOf(null, null, ("Move", mode)));
 
     [Theory]
-    [InlineData(1, 30, "signalLostMinutes")]
-    [InlineData(61, 30, "signalLostMinutes")]
-    [InlineData(10, 4, "inactivityMinutes")]
-    [InlineData(10, 241, "inactivityMinutes")]
+    [InlineData(1, 30, "SignalLostMinutes")]
+    [InlineData(61, 30, "SignalLostMinutes")]
+    [InlineData(10, 4, "InactivityMinutes")]
+    [InlineData(10, 241, "InactivityMinutes")]
     public void AThresholdOutOfRangeNamesItsField(int signal, int inactivity, string field) => Assert.Equal([field], ErrorsOf(signal, inactivity));
 }

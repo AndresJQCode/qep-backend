@@ -24,9 +24,9 @@ public interface IQuotationFileLookup
     /// en el sistema — hoy WhatsApp, que descarga el PDF de la cotización desde los servidores
     /// de Meta (<c>SendQuotation</c>).
     ///
-    /// Vive de horas y no de los minutos de <c>Storage:PresignedUrlMinutes</c>, mismo criterio
-    /// que <c>ExportUrlHours</c>: aquellas URLs las consume un navegador que ya está en
-    /// pantalla, y ésta viaja por fuera hasta un destinatario que puede tardar.
+    /// Vive de horas y no de los minutos de <c>Storage:PresignedUrlMinutes</c>: aquellas URLs las
+    /// consume un navegador que ya está en pantalla, y ésta viaja por fuera hasta un destinatario
+    /// que puede tardar.
     /// <paramref name="downloadFileName"/> es el nombre con el que baja el archivo — la clave
     /// de almacenamiento no le dice nada a quien lo recibe.
     /// </summary>

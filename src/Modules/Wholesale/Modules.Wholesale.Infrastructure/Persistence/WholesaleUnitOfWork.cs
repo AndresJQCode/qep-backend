@@ -32,11 +32,41 @@ internal sealed class WholesaleUnitOfWork(WholesaleDbContext dbContext) : IWhole
         await dbContext.Database.ExecuteSqlAsync(CustomerReferenceLock.Exclusive(tenantId, customerId), cancellationToken);
     }
 
+    // Spec 2026-12-12: la compañía facturadora de un distribuidor (wholesale.distributors.billing_company_id) es una referencia sin
+    // llave foránea. Guardar un distribuidor nuevo, o con otra compañía, toma el candado compartido de esa compañía y comprueba que
+    // siga existiendo (ReferenceLock.SaveHoldingAsync): si el borrado ganó la carrera, aquí no se guarda nada y responde el código
+    // que ya devuelve la validación previa (WholesaleConflicts.CompanyInvalid).
+    private static readonly ReferenceSource DistributorCompany =
+        new(typeof(Distributor), nameof(Distributor.BillingCompanyId), WholesaleErrorCodes.DistributorCompanyInvalid);
+
+    private static WholesaleDomainException CompanyNotFound() =>
+        new(WholesaleErrorCodes.DistributorCompanyInvalid,
+            "La empresa no existe, está inactiva o su documento no sirve para el proveedor del distribuidor.");
+
+    // El mismo protocolo que SaveHoldingAsync (candado y después existencia, en READ COMMITTED), adelantado: invitar y editar
+    // escriben el correo de la compañía (companies.companies) antes de guardar, en esta misma transacción. Si el compartido se
+    // tomara recién al guardar, ese UPDATE ya tendría el candado de fila que el DELETE de la compañía necesita mientras el borrado
+    // tiene el exclusivo, y la base abortaría uno con 40P01. Pedirlo otra vez al guardar no espera. Calco de SupportUnitOfWork.
+    public async Task HoldCompanyReferenceAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken)
+    {
+        if (!await CompanyReferenceLock.Protocol.HoldAsync(dbContext.Database, tenantId, companyId, cancellationToken))
+        {
+            throw CompanyNotFound();
+        }
+    }
+
+    private Task<int> SaveHoldingCompanyReferencesAsync(CancellationToken cancellationToken) =>
+        CompanyReferenceLock.Protocol.SaveHoldingAsync(
+            dbContext,
+            ReferenceLock.Collect(dbContext.ChangeTracker, DistributorCompany),
+            _ => CompanyNotFound(),
+            cancellationToken);
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
         {
-            await dbContext.SaveChangesAsync(cancellationToken);
+            await SaveHoldingCompanyReferencesAsync(cancellationToken);
         }
         catch (Exception exception) when (Translate(exception) is { } translated)
         {

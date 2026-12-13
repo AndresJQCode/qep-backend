@@ -708,7 +708,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
             client, created.Id, new { name = "IVA general", percentage = 19, minimumBase = "cuatro" });
 
         var body = await AssertProblemCodeAsync(response, "validation.failed");
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("MinimumBase", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("minimumBase", out _));
     }
 
     [Fact]
@@ -852,7 +852,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
         var response = await CreateTaxRateAsync(client, TenantId, "IVA general", 101);
 
         var body = await AssertProblemCodeAsync(response, "validation.failed");
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Percentage", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("percentage", out _));
     }
 
     // Spec ReteICA por empresa §9.1: la tasa municipal lleva su municipio, y la respuesta lo trae resuelto para que la lista
@@ -1037,7 +1037,7 @@ public sealed class TaxRateApiTests(SharedCatalogHost sharedHost) : IClassFixtur
             client, created.Id, new { name = "Retefuente bienes", percentage = 2.5m, appliesTo = "Services" });
 
         using var problem = await AssertProblemCodeAsync(response, "catalog.tax_rate.applies_to_immutable");
-        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("AppliesTo", out _));
+        Assert.True(problem.RootElement.GetProperty("errors").TryGetProperty("appliesTo", out _));
         var json = await client.GetStringAsync(
             $"/api/v1/tenants/{TenantId}/catalog/tax-rates/{created.Id}", TestContext.Current.CancellationToken);
         Assert.Contains("\"appliesTo\":\"Goods\"", json, StringComparison.Ordinal);

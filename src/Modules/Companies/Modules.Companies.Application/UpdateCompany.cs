@@ -19,6 +19,8 @@ public sealed record UpdateCompanyCommand(
     string? Phone,
     string? Email,
     string? Address,
+    // Tarjeta gXTzsqKn, caso 3: la versión que la pantalla cargó (el If-Match del PUT). Si ya no es la vigente, 412 y no se escribe nada.
+    long ExpectedVersion,
     IReadOnlyList<Guid>? WithholdingTaxRateIds = null,
     bool? ChargesVat = null,
     // Spec 2026-11-23: la región (provincia) del domicilio de un país con catálogo distinto de Colombia; null es «sin región».
@@ -62,6 +64,14 @@ public sealed class UpdateCompanyHandler(
             new Domain.CompanyId(command.CompanyId),
             cancellationToken)
             ?? throw CompanyNotFound.For(command.CompanyId);
+
+        // Antes de resolver nada: quien guarda con una ficha vieja se entera, no pisa lo del otro. La carrera entre esta lectura y el
+        // guardado la cierra el token de concurrencia de Company.Version.
+        if (company.Version != command.ExpectedVersion)
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict", "The company changed since it was loaded.");
+        }
 
         // Fuera de Colombia la ciudad es texto libre: no hay nada que buscar en Geography.
         CompanyCityRef? city = null;

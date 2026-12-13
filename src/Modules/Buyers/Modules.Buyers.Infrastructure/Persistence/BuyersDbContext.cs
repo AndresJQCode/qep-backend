@@ -50,6 +50,11 @@ public sealed class BuyersDbContext(DbContextOptions<BuyersDbContext> options) :
         account.Property(value => value.EmailVerifiedAt).HasColumnName("email_verified_at");
         account.Property(value => value.CreatedAt).HasColumnName("created_at");
         account.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        // El consentimiento del registro, pendiente hasta verificar el correo: nulo en las cuentas de antes y tras liberarse. Mismos
+        // largos que sus pares de consents.
+        account.Property(value => value.PendingConsentVisitorIp).HasColumnName("pending_consent_visitor_ip").HasMaxLength(45);
+        account.Property(value => value.PendingConsentStoreHost).HasColumnName("pending_consent_store_host").HasMaxLength(253);
+        account.Property(value => value.PendingConsentAcceptedAt).HasColumnName("pending_consent_accepted_at");
         // M2: el xmin de PostgreSQL como token de concurrencia (propiedad sombra, sin columna nueva). Dos escrituras sobre la misma
         // cuenta leída en el mismo estado no se pisan: la segunda sale como RequestConcurrencyException (BuyersUnitOfWork).
         account.Property<uint>("Version").IsRowVersion();

@@ -256,9 +256,7 @@ public sealed class CompanyWithholdingTaxRatesApiTests
         var rate = await CreateRateAsync(client, "ReteICA uno", "ReteICA", first.Id);
         await PutAsync(client, company.Id, first.Id, withholdingTaxRateIds: new[] { rate });
 
-        var response = await client.PutAsJsonAsync(
-            $"{CompaniesUrl()}/{company.Id}",
-            new
+        var response = await PutCompanyAsync(client, company.Id, new
             {
                 name = "Andes",
                 bankAccounts = new[] { BankAccount("CTA-1", currency: "EUR") },
@@ -266,8 +264,7 @@ public sealed class CompanyWithholdingTaxRatesApiTests
                 country = "ES",
                 documentType = "NIF",
                 cityName = "Madrid",
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         await AssertCodeAsync(response, "companies.company.withholding_tax_rate_invalid");
     }
@@ -324,7 +321,7 @@ public sealed class CompanyWithholdingTaxRatesApiTests
                 cityId,
                 withholdingTaxRateIds,
             };
-        return client.PutAsJsonAsync($"{CompaniesUrl()}/{companyId}", body, TestContext.Current.CancellationToken);
+        return PutCompanyAsync(client, companyId, body);
     }
 
     private static async Task<CompanyResponse> ReadAsync(HttpResponseMessage response)

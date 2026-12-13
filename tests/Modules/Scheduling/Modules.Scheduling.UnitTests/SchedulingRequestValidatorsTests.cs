@@ -17,16 +17,16 @@ public sealed class SchedulingRequestValidatorsTests
     [InlineData("")]
     [InlineData("   ")]
     public void ALocationNeedsAName(string? name) =>
-        Assert.Equal(["name"], FailedFields(new LocationRequestValidator(), new LocationRequest(name)));
+        Assert.Equal(["Name"], FailedFields(new LocationRequestValidator(), new LocationRequest(name)));
 
     [Fact]
     public void ALocationNameCannotPass120Characters() =>
-        Assert.Equal(["name"], FailedFields(new LocationRequestValidator(), new LocationRequest(new string('a', 121))));
+        Assert.Equal(["Name"], FailedFields(new LocationRequestValidator(), new LocationRequest(new string('a', 121))));
 
     [Fact]
     public void AResourceNeedsADisplayNameAndAMemberThatIsNotEmpty() =>
         Assert.Equal(
-            ["displayName", "memberId"],
+            ["DisplayName", "MemberId"],
             FailedFields(new ResourceRequestValidator(), new ResourceRequest(null, " ", Guid.Empty)));
 
     [Fact]
@@ -34,18 +34,18 @@ public sealed class SchedulingRequestValidatorsTests
         new ResourceRequestValidator().ValidateAndThrow(new ResourceRequest(null, "Dra. Torres", null));
 
     [Theory]
-    [InlineData(32, 0, "durationMinutes")]
-    [InlineData(0, 0, "durationMinutes")]
-    [InlineData(485, 0, "durationMinutes")]
-    [InlineData(30, 7, "bufferMinutes")]
-    [InlineData(30, -5, "bufferMinutes")]
-    [InlineData(30, 245, "bufferMinutes")]
+    [InlineData(32, 0, "DurationMinutes")]
+    [InlineData(0, 0, "DurationMinutes")]
+    [InlineData(485, 0, "DurationMinutes")]
+    [InlineData(30, 7, "BufferMinutes")]
+    [InlineData(30, -5, "BufferMinutes")]
+    [InlineData(30, 245, "BufferMinutes")]
     public void AServiceDurationAndBufferAreMultiplesOfFiveWithinTheirLimits(int duration, int buffer, string field) =>
         Assert.Equal([field], FailedFields(new ServiceRequestValidator(), new ServiceRequest("Limpieza", duration, buffer, true)));
 
     [Fact]
     public void AServiceWithoutADurationIsRejected() =>
-        Assert.Equal(["durationMinutes"], FailedFields(new ServiceRequestValidator(), new ServiceRequest("Limpieza", null, 0, true)));
+        Assert.Equal(["DurationMinutes"], FailedFields(new ServiceRequestValidator(), new ServiceRequest("Limpieza", null, 0, true)));
 
     [Fact]
     public void AServiceWithoutABufferHasNone() =>
@@ -54,7 +54,7 @@ public sealed class SchedulingRequestValidatorsTests
     [Fact]
     public void TheRulesRejectEveryValueOutOfItsRange() =>
         Assert.Equal(
-            ["confirmationMode", "minNoticeMinutes", "horizonDays", "clientCancelCutoffHours", "reminderOffsetHours"],
+            ["ConfirmationMode", "MinNoticeMinutes", "HorizonDays", "ClientCancelCutoffHours", "ReminderOffsetHours"],
             FailedFields(
                 new SettingsRequestValidator(),
                 new SettingsRequest("Sometimes", 10_081, 366, 721, false, 0, null, null)));

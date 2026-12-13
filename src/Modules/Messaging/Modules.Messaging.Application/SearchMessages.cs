@@ -8,7 +8,7 @@ public sealed record SearchMessagesQuery(
     Guid TenantId, string? Q, Guid? ConversationId, DateTimeOffset? From, DateTimeOffset? To, int? Limit, Guid? Before) : IQuery<SearchPageDto>;
 
 /// <summary>Spec §8.8: <c>q</c> 2–100 tras <c>Trim</c> y sin <c>\0</c>; <c>from ≤ to</c>; <c>limit</c> 1–100.
-/// Las claves de <c>errors</c> son los nombres del query string (<c>OverridePropertyName</c>).</summary>
+/// Las claves de <c>errors</c> son los nombres del query string (las normaliza <c>ApiExceptionHandler</c>; <c>q</c> va con <c>OverridePropertyName</c>).</summary>
 public sealed class SearchMessagesValidator : AbstractValidator<SearchMessagesQuery>
 {
     public const int MinQueryLength = 2;
@@ -19,11 +19,11 @@ public sealed class SearchMessagesValidator : AbstractValidator<SearchMessagesQu
         RuleFor(query => query.Q)
             .Must(q => q is not null && q.Trim().Length is >= MinQueryLength and <= MaxQueryLength && !q.Contains('\0', StringComparison.Ordinal))
             .OverridePropertyName("q").WithMessage("q must have between 2 and 100 characters.");
-        RuleFor(query => query.ConversationId).NotEqual(Guid.Empty).When(query => query.ConversationId is not null).OverridePropertyName("conversationId");
+        RuleFor(query => query.ConversationId).NotEqual(Guid.Empty).When(query => query.ConversationId is not null);
         RuleFor(query => query.To).GreaterThanOrEqualTo(query => query.From!.Value).When(query => query.From is not null && query.To is not null)
-            .OverridePropertyName("to").WithMessage("to must be on or after from.");
-        RuleFor(query => query.Limit).InclusiveBetween(1, 100).When(query => query.Limit is not null).OverridePropertyName("limit");
-        RuleFor(query => query.Before).NotEqual(Guid.Empty).When(query => query.Before is not null).OverridePropertyName("before");
+            .WithMessage("to must be on or after from.");
+        RuleFor(query => query.Limit).InclusiveBetween(1, 100).When(query => query.Limit is not null);
+        RuleFor(query => query.Before).NotEqual(Guid.Empty).When(query => query.Before is not null);
     }
 }
 

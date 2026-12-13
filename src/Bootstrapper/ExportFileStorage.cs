@@ -1,54 +1,41 @@
-using BuildingBlocks.Application;
-using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
-using Modules.Storage.Application;
-using Modules.Storage.Infrastructure;
+using Modules.Quotations.Domain;
+using Modules.Storage.Domain;
 
 namespace Bootstrapper;
 
 /// <summary>
-/// Adapta el almacenamiento de objetos de Storage al puerto de exportaciones de Quotations. Calcado
-/// de <see cref="CustomerExportStorage"/>, con una diferencia a propósito: la clave lleva el id del
-/// job y no un identificador aleatorio, así que un reintento pisa el mismo objeto (D9). Sigue sin
-/// ser adivinable desde afuera: el id es un UUID v7 que sólo conocen la tabla y el correo.
+/// Adapta el puerto de exportaciones de Quotations (<see cref="IExportFileStorage"/>) al almacenamiento compartido de Storage
+/// (<see cref="ServerExportFileStore"/>), con el mismo criterio que <see cref="CustomerExportStorage"/>: ningún módulo de negocio
+/// referencia al otro, y el composition root es el único lugar donde ese acoplamiento es legítimo.
 ///
-/// El objeto va bajo `exports/` a propósito: es el prefijo de la regla de lifecycle que ya existe
-/// en el bucket privado (`expire-exports`, README § Reportes exportados), y una clave fuera de él
-/// no la borraría nadie. La vigencia es `Storage:ExportUrlHours`, la misma opción que lee
-/// CustomerExportStorage: no hay una vigencia propia de estos exports.
+/// El Excel queda registrado como <see cref="FileResource"/> del dueño que le toca al tipo del job
+/// (<see cref="FileOwnerType.QuotationExport"/> u <see cref="FileOwnerType.OrderExport"/>), bajo <c>exports/</c>, que es el prefijo de la
+/// regla de lifecycle del bucket privado. No se entrega ninguna URL prefirmada: la descarga va por <c>POST /files/{id}/download-url</c>,
+/// con la sesión de quien abre el enlace y el permiso del endpoint que pidió la exportación. Cada intento del job trae su propio
+/// <c>fileId</c>, porque la fila de Storage no admite repetirlo.
 /// </summary>
-internal sealed class ExportFileStorage(
-    IObjectStorage objectStorage,
-    IOptions<StorageOptions> options,
-    IClock clock)
-    : IExportFileStorage
+internal sealed class ExportFileStorage(ServerExportFileStore store) : IExportFileStorage
 {
-    private const string ExcelContentType =
-        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
-
-    internal static string KeyFor(Guid tenantId, Guid jobId) =>
-        $"exports/tenants/{tenantId:N}/jobs/{jobId:N}.xlsx";
-
     public async Task<ExportFileUpload> UploadAsync(
         Guid tenantId,
-        Guid jobId,
+        Guid fileId,
+        ExportJobKind kind,
         string fileName,
         string filePath,
         CancellationToken cancellationToken)
     {
-        var key = KeyFor(tenantId, jobId);
+        var (ownerType, folder) = kind switch
+        {
+            ExportJobKind.Quotations => (FileOwnerType.QuotationExport, "quotations"),
+            ExportJobKind.Orders => (FileOwnerType.OrderExport, "orders"),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "The job kind has no export owner type."),
+        };
 
         // A bytes porque IObjectStorage sólo sube byte[]. Es el .xlsx comprimido —órdenes de
         // magnitud menos que el grafo de celdas que armaba ClosedXML—, no las filas.
         var content = await File.ReadAllBytesAsync(filePath, cancellationToken);
-        await objectStorage.UploadAsync(key, content, ExcelContentType, cancellationToken);
-
-        var expiry = TimeSpan.FromHours(options.Value.ExportUrlHours);
-        var url = await objectStorage.CreatePresignedDownloadUrlAsync(
-            key, expiry, fileName, cancellationToken);
-
-        // `AbsoluteUri`, nunca `ToString()`: ToString desescapa el query string y rompe la firma
-        // (ver CustomerExportStorage).
-        return new ExportFileUpload(url.AbsoluteUri, clock.UtcNow.Add(expiry));
+        return new ExportFileUpload(
+            await store.StoreAsync(tenantId, fileId, ownerType, folder, fileName, content, cancellationToken));
     }
 }

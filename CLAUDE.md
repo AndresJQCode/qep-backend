@@ -244,8 +244,8 @@ Lo que hay que saber **antes** de escribir, y no se ve leyendo un módulo ya hec
   (`CatalogAuthorization`, `StorageAuthorization`). Devuelve **403, nunca 404**: un 404
   confirmaría que el id existe en otro tenant. Todo método de repositorio recibe `tenantId`.
 - **Un permiso nuevo necesita dos mitades:** la constante en `<Modulo>Permissions` **y** su
-  política en `AddAuthorization` (`QepServiceCollectionExtensions`), que se registran una por
-  una a mano. Sin la política, `RequireAuthorization` no resuelve y el síntoma es **500, no
+  política en `Add<Modulo>ModulePolicies` de `src/Bootstrapper/Registration/<Modulo>Registration.cs`, que se registran una
+  por una a mano. Sin la política, `RequireAuthorization` no resuelve y el síntoma es **500, no
   403** — no se parece en nada a la causa.
 - **Un caso de uso con texto libre lleva validador de FluentValidation aunque el dominio ya
   valide:** el dominio da un código (`DomainException` → 422), el validador da el campo
@@ -335,6 +335,7 @@ si vas a tocar un módulo, abre su regla antes (o lee primero un archivo del mó
 | [`shopify`](.claude/rules/shopify.md) | Shopify e Integraciones: token y refresh, ingesta de pedidos, ediciones, envíos, sincronización de catálogo, asistente |
 | [`geografia-ciudades`](.claude/rules/geografia-ciudades.md) | Geografía y sinónimos de ciudades: sinónimos, trabajos de corrección, eventos de Geography |
 | [`quotations-pos-catalog`](.claude/rules/quotations-pos-catalog.md) | Cotizaciones, pedidos, POS y catálogo: pedidos propios, variantes, contratos con Pipeline, PDF de cotización, redondeo, formato regional |
+| [`companies`](.claude/rules/companies.md) | Compañías: borrar una compañía sin referencias colgando: candado exclusivo de `CompanyReferenceLock` y segunda consulta, escritores sin FK que toman el compartido, `Hold` temprano de Wholesale, por qué `ai` no lo toma |
 | [`customers`](.claude/rules/customers.md) | Clientes: incompletos, fusión, identificación, importación por Excel, candado de referencias |
 | [`pipeline`](.claude/rules/pipeline.md) | Pipeline (embudo de ventas): embudo, dueños de negocio, historial, triage |
 | [`soporte-tickets`](.claude/rules/soporte-tickets.md) | Soporte: tickets, respuestas, plazos y vínculos al hilo: política de lectura, estados, prórroga, PIN, retomado de respuestas, seguimiento del hilo |

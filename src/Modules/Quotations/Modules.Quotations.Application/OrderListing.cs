@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.TimeZones;
 using FluentValidation;
 using FluentValidation.Results;
 using Modules.Quotations.Domain;
@@ -20,15 +21,9 @@ internal static class OrderListing
             return;
         }
 
-        try
+        if (IanaTimeZone.TryNormalize(timeZone, out _))
         {
-            if (TimeZoneInfo.FindSystemTimeZoneById(timeZone.Trim()).HasIanaId)
-            {
-                return;
-            }
-        }
-        catch (TimeZoneNotFoundException)
-        {
+            return;
         }
 
         throw new QuotationsDomainException(

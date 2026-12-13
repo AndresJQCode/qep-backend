@@ -9,6 +9,13 @@ public static class BuyerErrorCodes
     public const string TokenInvalid = "store.buyer.token_invalid";
     public const string PasswordIncorrect = "store.buyer.password_incorrect";
     public const string ConsentRequired = "store.buyer.consent_required";
+
+    /// <summary>
+    /// 429 del login: demasiados intentos de contraseña para ese correo en la ventana (<c>BuyerLoginLockout</c>). Sale igual exista o no la cuenta, así
+    /// que no revela qué correos están registrados.
+    /// </summary>
+    public const string LoginLocked = "store.buyer.login_locked";
+
     public const string CaptchaInvalid = "store.buyer.captcha_invalid";
     public const string DocumentTypeNotAllowed = "store.buyer.document_type_not_allowed";
     public const string IdentificationNumberNotNumeric = "store.buyer.identification_number_not_numeric";

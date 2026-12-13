@@ -252,6 +252,24 @@ internal static class MessagingSaveChanges
         {
             throw new RequestConcurrencyException("concurrency.conflict", "Another request deleted the team first.", exception);
         }
+        // Spec 2026-12-11 §2: la FK RESTRICT del horario salta por dos lados con dos significados. Borrar el horario con una asignación
+        // responde 23001 (no 23503) y es el mismo rechazo que da DeleteBusinessHoursHandler antes de llegar acá.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.RestrictViolation &&
+                  string.Equals(postgres.ConstraintName, MessagingDbContext.ConnectionBusinessHoursScheduleForeignKey, StringComparison.Ordinal))
+        {
+            throw new MessagingDomainException(
+                MessagingErrorCodes.BusinessHoursInUse, "The business hours schedule is assigned to connections: unassign them first.", exception);
+        }
+        // Asignar (INSERT o MoveTo) a un horario que otro pedido ya borró: 23503 sobre el hijo. Es la versión vieja (412), no un 500.
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.ForeignKeyViolation &&
+                  string.Equals(postgres.ConstraintName, MessagingDbContext.ConnectionBusinessHoursScheduleForeignKey, StringComparison.Ordinal))
+        {
+            throw new RequestConcurrencyException("concurrency.conflict", "Another request deleted the business hours schedule first.", exception);
+        }
     }
 
     /// <summary>Por nombre de índice, como el resto: otro 23505 de <c>message_templates</c> no es una imagen tomada. Spec 2026-11-20: el

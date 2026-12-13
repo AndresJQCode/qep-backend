@@ -17,7 +17,7 @@ public sealed class MarkResourceReadValidatorTests
     {
         var result = _validator.Validate(new MarkResourceNotificationsReadCommand(Guid.CreateVersion7(), kind!, Guid.CreateVersion7()));
 
-        Assert.Contains(result.Errors, error => error.PropertyName == "kind");
+        Assert.Contains(result.Errors, error => error.PropertyName == "Kind");
     }
 
     [Fact]
@@ -25,7 +25,7 @@ public sealed class MarkResourceReadValidatorTests
     {
         var result = _validator.Validate(new MarkResourceNotificationsReadCommand(Guid.CreateVersion7(), "SupportTaskAssigned", Guid.Empty));
 
-        Assert.Contains(result.Errors, error => error.PropertyName == "resourceId");
+        Assert.Contains(result.Errors, error => error.PropertyName == "ResourceId");
     }
 
     [Theory]

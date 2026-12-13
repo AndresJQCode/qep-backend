@@ -157,8 +157,8 @@ public sealed class PurchaseOrderWriteApiTests(SharedPurchasesHost host) : IClas
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         var keys = await ErrorKeysAsync(response);
-        Assert.Contains("Lines[0].Quantity", keys);
-        Assert.Contains("Lines[1].UnitCost", keys);
+        Assert.Contains("lines[0].quantity", keys);
+        Assert.Contains("lines[1].unitCost", keys);
     }
 
     [Fact]
@@ -356,7 +356,7 @@ public sealed class PurchaseOrderWriteApiTests(SharedPurchasesHost host) : IClas
         Assert.Equal(expectedCode, await CodeOfAsync(response));
         if (scenarioName == "zero-quantity")
         {
-            Assert.Contains("Lines[0].Quantity", await ErrorKeysAsync(response));
+            Assert.Contains("lines[0].quantity", await ErrorKeysAsync(response));
         }
     }
 

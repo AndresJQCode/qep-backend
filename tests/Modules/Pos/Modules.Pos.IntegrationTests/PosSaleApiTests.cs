@@ -326,18 +326,24 @@ public sealed class PosSaleApiTests
         var session = await world.OpenSessionAsync(world.Admin);
         var cityId = await EnsureCityIdAsync(world.Tenant.Seeder);
 
-        var update = await world.Tenant.Seeder.PutAsJsonAsync(
-            $"/api/v1/tenants/{world.Tenant.TenantId}/companies/{world.Company.Id}",
-            new
-            {
-                name = world.Company.Name,
-                bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber = "123456789", currency = "COP" } },
-                taxId = "1020304050",
-                country = "CO",
-                documentType = "CC",
-                cityId,
-            },
-            TestContext.Current.CancellationToken);
+        // El PUT de la empresa exige el If-Match de su versión vigente (tarjeta gXTzsqKn): se lee la ficha justo antes.
+        var companyUrl = $"/api/v1/tenants/{world.Tenant.TenantId}/companies/{world.Company.Id}";
+        var current = await world.Tenant.Seeder.GetFromJsonAsync<System.Text.Json.JsonElement>(companyUrl, TestContext.Current.CancellationToken);
+        using var updateRequest = new HttpRequestMessage(HttpMethod.Put, companyUrl)
+        {
+            Content = JsonContent.Create(
+                new
+                {
+                    name = world.Company.Name,
+                    bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber = "123456789", currency = "COP" } },
+                    taxId = "1020304050",
+                    country = "CO",
+                    documentType = "CC",
+                    cityId,
+                }),
+        };
+        updateRequest.Headers.TryAddWithoutValidation("If-Match", $"\"{current.GetProperty("version").GetInt64()}\"");
+        var update = await world.Tenant.Seeder.SendAsync(updateRequest, TestContext.Current.CancellationToken);
         update.EnsureSuccessStatusCode();
         var sold = await world.Admin.PostAsJsonAsync(
             $"{world.Url}/sales",

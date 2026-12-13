@@ -77,6 +77,8 @@ public sealed class RemoveQuotationItemHandler(
         // mirar el total.
         await QuotationPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, command.TenantId, quotation, now, cancellationToken);
+        // Con el total ya recalculado y antes de persistir: quitar una línea puede subir el total, y consumidor final de una empresa de España tiene tope.
+        quotation.EnsureFinalConsumerWithinLimit();
 
         await unitOfWork.SaveChangesAsync(cancellationToken);
 

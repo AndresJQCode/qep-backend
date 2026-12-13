@@ -14,9 +14,10 @@ namespace Modules.Identity.Infrastructure.Persistence;
 /// procesada y su lease venció. En cualquier otro caso no devuelve nada: otra réplica lo tiene,
 /// todavía no le toca el reintento, o ya se terminó.
 ///
-/// La diferencia con Notifications es el lease: allá es uno fijo; acá crece con cada intento,
-/// porque además de proteger al que procesa es la espera antes del reintento. El reclamo número
-/// n dura <c>leases[n - 1]</c>, y desde el último en adelante, el último.
+/// El lease crece con cada intento, porque además de proteger al que procesa es la espera antes
+/// del reintento. El reclamo número n dura <c>leases[n - 1]</c>, y desde el último en adelante, el
+/// último. Notifications también lo hace para sus correos (spec 2026-12-11) y lo deja fijo para
+/// <c>InAppOutboxConsumer</c>.
 /// </summary>
 internal static class IdentityInboxClaims
 {

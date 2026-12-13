@@ -55,42 +55,34 @@ public sealed class AssignShopifySetupCompanyValidator : AbstractValidator<Assig
         {
             RuleFor(command => command.Name)
                 .Must(value => !string.IsNullOrWhiteSpace(value))
-                .WithMessage("The company name is required to create it.")
-                .OverridePropertyName("name");
+                .WithMessage("The company name is required to create it.");
             RuleFor(command => command.TaxId)
                 .Must(value => !string.IsNullOrWhiteSpace(value))
-                .WithMessage("The tax id is required to create the company.")
-                .OverridePropertyName("taxId");
+                .WithMessage("The tax id is required to create the company.");
             RuleFor(command => command.Country)
                 .Must(value => value?.Trim() is { Length: 2 } code && code.All(char.IsAsciiLetter))
-                .WithMessage("The country must be an ISO 3166-1 alpha-2 code.")
-                .OverridePropertyName("country");
+                .WithMessage("The country must be an ISO 3166-1 alpha-2 code.");
             // Sin respuesta no se adivina (spec §4.3): la pantalla sólo preselecciona cuando Shopify lo sugiere.
             RuleFor(command => command.ChargesVat)
                 .NotNull()
-                .WithMessage("Elige si cobras IVA.")
-                .OverridePropertyName("chargesVat");
+                .WithMessage("Elige si cobras IVA.");
         });
         RuleFor(command => command.CompanyId)
             .NotEqual(Guid.Empty)
-            .When(command => command.CompanyId is not null)
-            .OverridePropertyName("companyId");
+            .When(command => command.CompanyId is not null);
         When(command => command.BankAccount is not null, () =>
         {
             RuleFor(command => command.BankAccount!.BankName)
                 .Must(value => value?.Trim() is { Length: > 0 and <= ShopifyBillingAccount.BankNameMaxLength })
-                .WithMessage($"The bank name is required and cannot exceed {ShopifyBillingAccount.BankNameMaxLength} characters.")
-                .OverridePropertyName("bankAccount.bankName");
+                .WithMessage($"The bank name is required and cannot exceed {ShopifyBillingAccount.BankNameMaxLength} characters.");
             RuleFor(command => command.BankAccount!.AccountNumber)
                 .Must(value => value?.Trim() is { Length: > 0 and <= ShopifyBillingAccount.AccountNumberMaxLength })
-                .WithMessage($"The account number is required and cannot exceed {ShopifyBillingAccount.AccountNumberMaxLength} characters.")
-                .OverridePropertyName("bankAccount.accountNumber");
+                .WithMessage($"The account number is required and cannot exceed {ShopifyBillingAccount.AccountNumberMaxLength} characters.");
             RuleFor(command => command.BankAccount!.Currency)
                 .Must(value => IsCurrency(value))
-                .WithMessage("The account currency must be a three-letter ISO 4217 code.")
-                .OverridePropertyName("bankAccount.currency");
+                .WithMessage("The account currency must be a three-letter ISO 4217 code.");
         });
-        RuleFor(command => command.ExpectedVersion).GreaterThan(0).OverridePropertyName("expectedVersion");
+        RuleFor(command => command.ExpectedVersion).GreaterThan(0);
     }
 
     internal static bool IsCurrency(string? value) =>

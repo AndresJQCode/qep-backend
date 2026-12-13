@@ -82,10 +82,7 @@ public sealed class CustomerCompletenessApiTests
         var classification = await CreateClassificationAsync(client);
         var incomplete = await SeedIncompleteAsync(factory);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{incomplete}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Laura Pérez", identificationType: "CC", identificationNumber: "1020304050", address: ""),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, incomplete, NewCustomerBody(city.CityId, classification.Id, name: "Laura Pérez", identificationType: "CC", identificationNumber: "1020304050", address: ""));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var detail = await client.GetFromJsonAsync<JsonElement>($"{CustomersUrl()}/{incomplete}", TestContext.Current.CancellationToken);
@@ -106,10 +103,7 @@ public sealed class CustomerCompletenessApiTests
         var classification = await CreateClassificationAsync(client);
         var incomplete = await SeedIncompleteAsync(factory);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{incomplete}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Laura Pérez", identificationType: "CC", identificationNumber: "1020304050"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, incomplete, NewCustomerBody(city.CityId, classification.Id, name: "Laura Pérez", identificationType: "CC", identificationNumber: "1020304050"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
@@ -139,16 +133,13 @@ public sealed class CustomerCompletenessApiTests
         var classification = await CreateClassificationAsync(client);
         var incomplete = await SeedIncompleteAsync(factory);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{incomplete}",
-            NewCustomerBody(city.CityId, classification.Id, identificationNumber: string.Empty),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, incomplete, NewCustomerBody(city.CityId, classification.Id, identificationNumber: string.Empty));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         // Ruling P2: un tipo sin numero conserva identification_number_required; ahora lo emite la politica y no el
         // validador. PascalCase: es la clave que el formulario lee (customerFieldErrors).
         Assert.Equal("customers.customer.identification_number_required", await ProblemCodeAsync(response));
-        Assert.Equal(["IdentificationNumber"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationNumber"], await ValidationFieldsAsync(response));
         var detail = await client.GetFromJsonAsync<JsonElement>($"{CustomersUrl()}/{incomplete}", TestContext.Current.CancellationToken);
         Assert.False(detail.GetProperty("isComplete").GetBoolean());
     }
@@ -167,10 +158,7 @@ public sealed class CustomerCompletenessApiTests
         var classification = await CreateClassificationAsync(client);
         var incomplete = await SeedIncompleteAsync(factory);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{incomplete}",
-            NewCustomerBody(city.CityId, classification.Id, phone: "300 123 4567"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, incomplete, NewCustomerBody(city.CityId, classification.Id, phone: "300 123 4567"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
@@ -212,9 +200,7 @@ public sealed class CustomerCompletenessApiTests
         var classification = await CreateClassificationAsync(client);
         var incomplete = await SeedIncompleteAsync(factory);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{incomplete}",
-            new
+        var response = await PutCustomerAsync(client, incomplete, new
             {
                 name = "Laura Pérez",
                 identificationType = "CC",
@@ -226,8 +212,7 @@ public sealed class CustomerCompletenessApiTests
                 classificationId = classification.Id,
                 withRetention = false,
                 vatSurplus = false
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);

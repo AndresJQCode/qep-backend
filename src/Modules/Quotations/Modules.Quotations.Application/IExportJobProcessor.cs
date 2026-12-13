@@ -16,11 +16,12 @@ public interface IExportJobProcessor
     Task<ExportJobResult> ProcessAsync(ExportJob job, CancellationToken cancellationToken);
 }
 
-/// <summary>Lo que el correo necesita decir: archivo, filas, enlace y hasta cuándo sirve.</summary>
+/// <summary>Lo que el correo necesita decir: archivo, filas, el archivo registrado en Storage (el enlace lo arma Notifications) y
+/// hasta cuándo sirve.</summary>
 public sealed record ExportJobResult(
     string FileName,
     int RowCount,
-    string DownloadUrl,
+    Guid FileId,
     DateTimeOffset ExpiresAt);
 
 /// <summary>Un fallo que no se arregla reintentando: filtros ilegibles, cero filas al procesar.</summary>

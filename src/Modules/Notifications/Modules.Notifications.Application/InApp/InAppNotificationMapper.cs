@@ -117,7 +117,7 @@ internal static class InAppNotificationMapper
     private static string[] KeysOf(InAppNotificationKind kind) => kind switch
     {
         InAppNotificationKind.ConversationAssigned => ["conversationId", "reason"],
-        InAppNotificationKind.ExportReady => ["exportKind", "fileName", "rowCount", "expiresAt", "downloadUrl"],
+        InAppNotificationKind.ExportReady => ["exportKind", "fileName", "rowCount", "expiresAt", "downloadUrl", "fileId"],
         InAppNotificationKind.ExportFailed => ["exportKind"],
         InAppNotificationKind.SupportCustomerReplied => ["ticketId", "ticketNumber"],
         InAppNotificationKind.SupportTicketUnassigned => ["ticketId", "ticketNumber", "thresholdHours"],

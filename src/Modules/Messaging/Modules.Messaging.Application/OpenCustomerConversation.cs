@@ -16,7 +16,7 @@ public sealed record OpenCustomerConversationCommand(Guid TenantId, Guid? Custom
 public sealed class OpenCustomerConversationValidator : AbstractValidator<OpenCustomerConversationCommand>
 {
     public OpenCustomerConversationValidator() =>
-        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("customerId");
+        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty);
 }
 
 /// <summary>
