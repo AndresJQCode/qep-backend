@@ -539,7 +539,12 @@ public sealed class AbsenceGoldenTests
                     var (first, second) = Month(
                         "2026-11-01", "2026-11-16", input => input with { Salaries = [input.Salaries[0] with { MonthlyAmount = ibc }] }, absence);
 
-                    var daily = type == AbsenceType.GeneralIllness ? Math.Max(ibc * 0.6667m, Smmlv) : ibc;
+                    var daily = type switch
+                    {
+                        AbsenceType.GeneralIllness => Math.Max(ibc * 0.6667m, Smmlv),
+                        AbsenceType.WorkAccident => Math.Max(ibc, Smmlv),
+                        _ => ibc,
+                    };
                     Assert.Equal((days, days), (first.AbsenceDays, second.AbsenceDays));
                     Assert.Equal(PayrollRounding.ToPeso(daily * 2 * days / 30m), first.Summary.AbsencePay + second.Summary.AbsencePay);
                 }

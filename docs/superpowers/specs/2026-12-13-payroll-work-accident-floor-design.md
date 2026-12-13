@@ -32,8 +32,8 @@ incapacidad no puede ser inferior a un salario mínimo diario, por el mínimo vi
 ya topa por abajo cada tramo con `SMMLV × días ÷ 30`.
 
 **Regla.** `WorkAccident` paga `max(PreviousMonthIbc × días ÷ PreviousMonthDays, SMMLV × días ÷ 30)`, con el mismo cálculo sin
-redondear y una sola división que usa `GeneralIllness`. El rastro de la línea muestra el piso cuando se aplicó, como hace la
-incapacidad general.
+redondear y una sola división que usa `GeneralIllness`. El rastro de la línea lleva el SMMLV y la nota del piso, como hace la
+incapacidad general (los dos los muestran siempre, se aplique o no).
 
 Criterios de aceptación:
 
