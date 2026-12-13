@@ -225,7 +225,8 @@ internal sealed class FakeBuyers(CallLog log) : IStoreBuyerAccounts
     public string HashPassword(string password) => "hash";
 
     public Task<bool> ReplaceProfileAsync(
-        string host, string? sessionToken, PublicBillingInput billing, PublicShippingInput? shipping, CancellationToken cancellationToken) =>
+        string host, string? sessionToken, PublicBillingInput billing, PublicShippingInput? shipping, bool keepSavedShipping,
+        CancellationToken cancellationToken) =>
         Task.FromResult(true);
 
     public Task<Guid?> ResolveAccountIdAsync(string host, string? sessionToken, CancellationToken cancellationToken)

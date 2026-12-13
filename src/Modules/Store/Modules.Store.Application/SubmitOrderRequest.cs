@@ -382,7 +382,8 @@ public sealed partial class SubmitOrderRequestHandler(
         {
             receipt = receipt with
             {
-                BuyerSessionRejected = await ProfileUpdateRejectedAsync(hostname, command.BuyerSessionToken, body, order.OrderId),
+                BuyerSessionRejected = await ProfileUpdateRejectedAsync(
+                    hostname, command.BuyerSessionToken, body, isStorePickup, order.OrderId),
             };
         }
 
@@ -581,12 +582,13 @@ public sealed partial class SubmitOrderRequestHandler(
     // Después de guardar: el pedido ya está aceptado y nada de esto lo cambia. Sólo una sesión que no sirve marca el recibo; un error
     // se registra (sin email ni token) y el recibo queda intacto.
     private async Task<bool> ProfileUpdateRejectedAsync(
-        string storeHost, string? sessionToken, PublicOrderRequestBody body, Guid orderId)
+        string storeHost, string? sessionToken, PublicOrderRequestBody body, bool isStorePickup, Guid orderId)
     {
         try
         {
             // Sin el token del request: el pedido ya existe y un corte del visitante no debe dejar el perfil a medias.
-            if (await buyers.ReplaceProfileAsync(storeHost, sessionToken, body.Billing, body.Shipping, CancellationToken.None))
+            if (await buyers.ReplaceProfileAsync(
+                storeHost, sessionToken, body.Billing, body.Shipping, keepSavedShipping: isStorePickup, CancellationToken.None))
             {
                 return false;
             }
