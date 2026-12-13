@@ -23,7 +23,7 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
     private readonly string OtherTenantId = Guid.CreateVersion7().ToString();
     private const string SubjectId = "01900000-0000-7000-8000-000000000002";
     private const string OtherSubjectId = "01900000-0000-7000-8000-0000000000fe";
-    private static readonly string[] Sections = ["identity", "regional", "customers"];
+    private static readonly string[] Sections = ["identity", "regional", "customers", "appearance"];
 
     private static readonly object RelaxedPolicyBody = new
     {
@@ -35,7 +35,7 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
         "SELECT count(*)::text FROM platform.outbox_messages WHERE event_name = 'tenancy.tenant-settings-updated.v1'";
 
     [Fact]
-    public async Task GetReturnsTheThreeSectionETags()
+    public async Task GetReturnsTheFourSectionETags()
     {
         var factory = host.Factory();
         await SeedTenantAsync(factory);
@@ -48,7 +48,7 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
             .Select(section => etags.GetProperty(section).GetString()!)
             .ToArray();
         Assert.All(values, value => Assert.Matches("^[A-Za-z0-9_-]+$", value));
-        Assert.Equal(3, values.Distinct().Count());
+        Assert.Equal(4, values.Distinct().Count());
         Assert.True(settings.GetProperty("version").GetInt64() > 0);
     }
 
@@ -522,6 +522,237 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
         Assert.Equal(ETagOf(before, "regional"), ETagOf(after, "regional"));
     }
 
+    // Spec 2026-12-12: la card «Apariencia» (Colores de la empresa). Cada prueba deja su evidencia.
+    [Fact]
+    public async Task AppearanceOfATenantThatNeverConfiguredIsNull()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{TenantId}/settings");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_get_tenant_sin_configurar_devuelve_null.json", request, null, response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        AssertColors(body, brandColor: null, actionColor: null);
+        Assert.Matches("^[A-Za-z0-9_-]+$", ETagOf(body, "appearance"));
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithTwoValidColorsSavesThem()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var before = await GetSettingsAsync(client);
+        var body = new { brandColor = "#1a7f5a", actionColor = "#FF6600" };
+        using var request = AppearanceRequest(Quote(ETagOf(before, "appearance")), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_colores_validos_devuelve_200.json", request, body, response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var after = await ReadJsonAsync(response);
+        AssertColors(after, "#1A7F5A", "#FF6600");
+        Assert.NotEqual(ETagOf(before, "appearance"), ETagOf(after, "appearance"));
+        Assert.Equal(ETagOf(before, "identity"), ETagOf(after, "identity"));
+        Assert.Equal(ETagOf(before, "regional"), ETagOf(after, "regional"));
+        Assert.Equal(ETagOf(before, "customers"), ETagOf(after, "customers"));
+    }
+
+    [Fact]
+    public async Task GetAfterPuttingAppearanceReturnsTheColors()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var saved = await SaveColorsAsync(client, "#1A7F5A", "#FF6600");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{TenantId}/settings");
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_get_devuelve_colores_guardados.json", request, null, response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        AssertColors(body, "#1A7F5A", "#FF6600");
+        Assert.Equal(ETagOf(saved, "appearance"), ETagOf(body, "appearance"));
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithBothNullClearsTheColors()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var saved = await SaveColorsAsync(client, "#1A7F5A", "#FF6600");
+        var body = new { brandColor = (string?)null, actionColor = (string?)null };
+        using var request = AppearanceRequest(Quote(ETagOf(saved, "appearance")), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_dos_null_devuelve_200.json", request, body, response);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AssertColors(await GetSettingsAsync(client), brandColor: null, actionColor: null);
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithAnInvalidBrandColorIs422()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var body = new { brandColor = "rojo", actionColor = "#FF6600" };
+        using var request = AppearanceRequest(Quote(await SectionETagAsync(client, "appearance")), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_brand_color_invalido_devuelve_422.json", request, body, response);
+        await AssertFieldProblemAsync(response, "tenancy.appearance.brand_color_invalid", "brandColor");
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithAnInvalidActionColorIs422()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var body = new { brandColor = "#1A7F5A", actionColor = "#FF66" };
+        using var request = AppearanceRequest(Quote(await SectionETagAsync(client, "appearance")), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_action_color_invalido_devuelve_422.json", request, body, response);
+        await AssertFieldProblemAsync(response, "tenancy.appearance.action_color_invalid", "actionColor");
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithOnlyOneColorIs422()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var body = new { brandColor = "#1A7F5A", actionColor = (string?)null };
+        using var request = AppearanceRequest(Quote(await SectionETagAsync(client, "appearance")), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_colores_incompletos_devuelve_422.json", request, body, response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("tenancy.appearance.colors_incomplete", await ProblemCodeAsync(response));
+        AssertColors(await GetSettingsAsync(client), brandColor: null, actionColor: null);
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithAStaleETagIs412()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var stale = await SectionETagAsync(client, "appearance");
+        await SaveColorsAsync(client, "#1A7F5A", "#FF6600");
+        var body = new { brandColor = "#000000", actionColor = "#FFFFFF" };
+        using var request = AppearanceRequest(Quote(stale), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_etag_viejo_devuelve_412.json", request, body, response);
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Equal("concurrency.conflict", await ProblemCodeAsync(response));
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithoutIfMatchIs428()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var body = new { brandColor = "#1A7F5A", actionColor = "#FF6600" };
+        using var request = AppearanceRequest(ifMatch: null, body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_sin_if_match_devuelve_428.json", request, body, response);
+        Assert.Equal(HttpStatusCode.PreconditionRequired, response.StatusCode);
+        Assert.Equal("precondition.if_match_required", await ProblemCodeAsync(response));
+    }
+
+    [Fact]
+    public async Task PutAppearanceWithoutUpdatePermissionIs403()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        client.DefaultRequestHeaders.Add("X-Permissions", "tenancy.settings.read");
+        var body = new { brandColor = "#1A7F5A", actionColor = "#FF6600" };
+        using var request = AppearanceRequest(Quote(await SectionETagAsync(client, "appearance")), body);
+
+        using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await ApiEvidence.WriteAsync("Appearance_put_sin_permiso_devuelve_403.json", request, body, response);
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AChangeInAnotherSectionDoesNotStaleAppearance()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        var loaded = await GetSettingsAsync(client);
+        (await PutSectionAsync(client, "regional", Quote(ETagOf(loaded, "regional")), ChangedBody("regional")))
+            .EnsureSuccessStatusCode();
+
+        var response = await PutSectionAsync(
+            client, "appearance", Quote(ETagOf(loaded, "appearance")),
+            new { brandColor = "#1A7F5A", actionColor = "#FF6600" });
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AssertColors(await ReadJsonAsync(response), "#1A7F5A", "#FF6600");
+    }
+
+    [Fact]
+    public async Task PutAppearanceAuditsAndPublishesOnlyTheColors()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+
+        await SaveColorsAsync(client, "#1A7F5A", "#FF6600");
+
+        await using var connection = new NpgsqlConnection(lease.Database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var audit = await QueryRowAsync(
+            connection,
+            """
+            SELECT changed_fields::text
+            FROM audit.entries
+            WHERE tenant_id = @tenantId AND action = 'tenancy.settings.updated'
+            ORDER BY occurred_at DESC
+            LIMIT 1
+            """,
+            TenantId);
+        Assert.NotNull(audit);
+        Assert.Contains("brandColor", audit![0], StringComparison.Ordinal);
+        Assert.DoesNotContain("displayName", audit[0], StringComparison.Ordinal);
+
+        var outbox = await QueryRowAsync(
+            connection,
+            """
+            SELECT payload::text
+            FROM platform.outbox_messages
+            WHERE event_name = 'tenancy.tenant-settings-updated.v1' AND payload::text ILIKE '%' || @tenantId::text || '%'
+            ORDER BY occurred_at DESC
+            LIMIT 1
+            """,
+            TenantId);
+        Assert.NotNull(outbox);
+        Assert.Contains("brandColor", outbox![0], StringComparison.Ordinal);
+        Assert.DoesNotContain("displayName", outbox[0], StringComparison.Ordinal);
+    }
+
     private static object ValidBody(string section) => section switch
     {
         "identity" => new { displayName = "QCode Demo" },
@@ -546,6 +777,44 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
             numberFormat = "1.234,56",
             language,
         };
+
+    private HttpRequestMessage AppearanceRequest(string? ifMatch, object body)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/tenants/{TenantId}/settings/appearance")
+        {
+            Content = JsonContent.Create(body),
+        };
+        if (ifMatch is not null)
+        {
+            request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
+        }
+
+        return request;
+    }
+
+    /// <summary>Guarda los colores con el etag vigente y devuelve los ajustes que respondió el PUT.</summary>
+    private async Task<JsonElement> SaveColorsAsync(HttpClient client, string brandColor, string actionColor)
+    {
+        var response = await PutSectionAsync(
+            client, "appearance", Quote(await SectionETagAsync(client, "appearance")), new { brandColor, actionColor });
+        response.EnsureSuccessStatusCode();
+        return await ReadJsonAsync(response);
+    }
+
+    private static void AssertColors(JsonElement settings, string? brandColor, string? actionColor)
+    {
+        var appearance = settings.GetProperty("appearance");
+        Assert.Equal(brandColor, appearance.GetProperty("brandColor").GetString());
+        Assert.Equal(actionColor, appearance.GetProperty("actionColor").GetString());
+    }
+
+    private static async Task AssertFieldProblemAsync(HttpResponseMessage response, string code, string field)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await ReadJsonAsync(response);
+        Assert.Equal(code, problem.GetProperty("code").GetString());
+        Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name));
+    }
 
     private static string Quote(string etag) => $"\"{etag}\"";
 

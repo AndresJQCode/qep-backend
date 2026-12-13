@@ -63,6 +63,8 @@ public static class TenantSettingsEndpoints
             .Accepts<UpdateTenantRegionalSettingsRequest>("application/json");
         MapSectionWrite(group.MapPut("/customers", UpdateCustomerRequirementsAsync))
             .Accepts<UpdateTenantCustomerRequirementsRequest>("application/json");
+        MapSectionWrite(group.MapPut("/appearance", UpdateAppearanceAsync))
+            .Accepts<UpdateTenantAppearanceRequest>("application/json");
 
         // Spec 2026-10-27: la regla de redondeo de precios por moneda. Sin If-Match: la regla no es parte
         // del agregado Tenant (no sube su versión), y el PUT reemplaza la lista entera.
@@ -300,6 +302,25 @@ public static class TenantSettingsEndpoints
         return SettingsResult(settings, httpContext);
     }
 
+    private static async Task<IResult> UpdateAppearanceAsync(
+        Guid tenantId,
+        UpdateTenantAppearanceRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var etag = IfMatchHeader.RequireETag(httpContext);
+        var settings = await dispatcher.SendAsync(
+            new UpdateTenantAppearanceCommand(
+                new TenantId(tenantId),
+                request.BrandColor,
+                request.ActionColor,
+                etag,
+                httpContext.TraceIdentifier),
+            cancellationToken);
+        return SettingsResult(settings, httpContext);
+    }
+
     private static IResult SettingsResult(
         TenantSettingsDto settings,
         HttpContext httpContext)
@@ -322,7 +343,9 @@ public static class TenantSettingsEndpoints
             new TenantSettingsSectionETagsResponse(
                 settings.SectionETags.Identity,
                 settings.SectionETags.Regional,
-                settings.SectionETags.Customers)));
+                settings.SectionETags.Customers,
+                settings.SectionETags.Appearance),
+            new TenantAppearanceResponse(settings.Appearance.BrandColor, settings.Appearance.ActionColor)));
     }
 }
 
@@ -358,6 +381,10 @@ public sealed record UpdateTenantRegionalSettingsRequest(
 public sealed record UpdateTenantCustomerRequirementsRequest(
     string? PersonTypeRequirement = null,
     CustomerFieldPolicyInput? CustomerFieldPolicy = null);
+
+// Spec 2026-12-12: unlike /customers, null does not keep what is stored — the two nulls mean the company set no
+// colors, and a missing key binds to null.
+public sealed record UpdateTenantAppearanceRequest(string? BrandColor = null, string? ActionColor = null);
 
 public sealed record UpdatePriceRoundingRequest(IReadOnlyList<CurrencyPriceRoundingRequest>? Currencies);
 
@@ -409,11 +436,21 @@ public sealed record TenantSettingsResponse(
     /// <summary>El If-Match de cada card de `/settings` (spec 2026-11-30). Viajan resueltos (regla BFF): la
     /// pantalla guarda cada card con su propio token y no puede calcularlo, y con `Version` dos administradores
     /// que editan cards distintas chocarían en un 412.</summary>
-    TenantSettingsSectionETagsResponse SectionETags);
+    TenantSettingsSectionETagsResponse SectionETags,
+    TenantAppearanceResponse Appearance);
 
 /// <summary>Opacos para el frontend, sólo `[A-Za-z0-9_-]`. `Identity` cubre el nombre y el logo. Suspender,
 /// reactivar o cambiar otra sección no mueven el de ésta (spec 2026-11-30).</summary>
-public sealed record TenantSettingsSectionETagsResponse(string Identity, string Regional, string Customers);
+public sealed record TenantSettingsSectionETagsResponse(
+    string Identity,
+    string Regional,
+    string Customers,
+    string Appearance);
+
+/// <summary>Los Colores de la empresa (spec 2026-12-12), `#RRGGBB` en mayúsculas. Viajan siempre (regla BFF), también con
+/// los dos `null`, que significan «sin colores» (el backoffice pinta Botánica): un campo ausente obligaría a la
+/// pantalla a distinguir «no configurado» de «no vino».</summary>
+public sealed record TenantAppearanceResponse(string? BrandColor, string? ActionColor);
 
 /// <summary>Qué datos del cliente exige el tenant y cuándo (spec 2026-11-09).</summary>
 public sealed record CustomerFieldPolicyResponse(FieldRequirementResponse Document, FieldRequirementResponse City)

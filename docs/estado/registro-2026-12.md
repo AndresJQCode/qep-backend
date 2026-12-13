@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-12 — Mergeado a `develop`, sin push: **cada empresa puede guardar su color de marca y de acción con `PUT /settings/appearance`, y `GET /settings` devuelve `appearance` con su etag.**
+  Rama `feature/company-appearance-settings`, tarjeta Trello `VJRqM9jc`. Migración aditiva `AddTenantCompanyColors`; el frontend sigue en `jdT6uB0z`.
 - 2026-12-12 — Mergeado a `develop`, sin push: **la IA procesa trabajos del modelo en carriles acotados, la poda y la purga de WMS corren por lotes sin deadlock, Shopify avanza la ventana de conciliación y aparta los pedidos que siguen fallando, la importación de clientes topa filas y tamaño descomprimido, y `PUT /customers/{id}` y `PUT /companies/{id}` exigen `If-Match` (428/412) y devuelven `version`.**
   Rama `fix/workers-robustness-rest`, tarjeta Trello `gXTzsqKn`. Migración `AddReconcileOrderFailures` (sólo crea tabla); desplegar junto con el frontend que manda `If-Match` (tarjeta `[frontend]` pendiente).
 - 2026-12-12 — Mergeado a `develop`, sin push: **las exportaciones de cotizaciones y pedidos también dejan de entregar una URL prefirmada de 24 h: se guardan como archivos de Storage (`QuotationExport` y `OrderExport`, con `quotations.quotation.read` y `quotations.order.read`), el evento `quotations.export-ready.v1` lleva `fileId` en vez de `downloadUrl` y el correo y la campana enlazan a `/exports/{fileId}`; se retira `Storage:ExportUrlHours`.**
