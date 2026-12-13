@@ -148,7 +148,7 @@ public sealed class EmployeeImportAnalyzer(
                 errors.Add(new EmployeeImportRowIssueDto(
                     row.RowNumber,
                     HrErrorCodes.ImportRow.ContractUsedByPayroll,
-                    "El contrato alcanza una nómina aprobada o cerrada de la empresa en la que esta persona no está; reabre el período o cambia las fechas.",
+                    "El contrato alcanza una nómina aprobada o cerrada de la compañía en la que esta persona no está; reabre el período o cambia las fechas.",
                     "startDate"));
                 valid.Remove(row.RowNumber);
             }
