@@ -1,10 +1,18 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
 using Modules.Tenancy.Application;
+using MessagingClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Messaging.Infrastructure.Persistence.MessagingDbContext,
+    Modules.Messaging.Infrastructure.Persistence.MessagingOutboxRecord>;
+using MessagingClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Messaging.Infrastructure.Persistence.MessagingDbContext,
+    Modules.Messaging.Infrastructure.Persistence.MessagingInboxMessage,
+    Modules.Messaging.Infrastructure.Persistence.MessagingOutboxRecord>;
 
 namespace Modules.Messaging.Infrastructure.Coexistence;
 
@@ -26,7 +34,9 @@ internal sealed partial class CoexistenceEventsProcessor(IServiceScopeFactory sc
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    internal ClaimedOutboxConsumer Claims { get; } = new(scopeFactory, Consumer, [ConnectedEvent], RetryDelays);
+    private readonly MessagingClaimedOutboxConsumer claims = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [ConnectedEvent], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -41,9 +51,9 @@ internal sealed partial class CoexistenceEventsProcessor(IServiceScopeFactory sc
     private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
-        Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
+        claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task ProcessAsync(MessagingClaimedMessage message, CancellationToken cancellationToken)
     {
         var record = message.Record;
         // El insert crudo y el SaveChanges que marca el inbox comparten transacción: o quedan los dos, o ninguno.
@@ -70,7 +80,7 @@ internal sealed partial class CoexistenceEventsProcessor(IServiceScopeFactory sc
             LogMalformed(logger, record.Id, record.EventName);
         }
 
-        await Claims.MarkProcessedAsync(message, cancellationToken);
+        await claims.MarkProcessedAsync(message, cancellationToken);
         await MessagingSaveChanges.SaveAsync(message.DbContext, cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }

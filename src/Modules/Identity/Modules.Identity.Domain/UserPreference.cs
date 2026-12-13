@@ -23,6 +23,12 @@ public sealed class UserPreference
     /// </summary>
     public const string DefaultColorScheme = "company";
 
+    /// <summary>
+    /// <c>custom</c> significa «usar mis Colores personalizados» (spec 2026-12-13). Es el único esquema con una regla en el
+    /// backend: exige <see cref="CustomColors"/>.
+    /// </summary>
+    public const string CustomColorScheme = "custom";
+
     // El backend valida FORMA, no pertenencia a un catálogo. El catálogo de esquemas es del
     // módulo `account` en el frontend (su ficha lo declara): duplicarlo acá crearía dos
     // autoridades sobre lo mismo, y agregar un esquema pasaría a necesitar un deploy del
@@ -42,7 +48,8 @@ public sealed class UserPreference
         ThemeMode mode,
         bool messageSound,
         DateTimeOffset updatedAt,
-        string? language)
+        string? language,
+        CustomColors? customColors)
     {
         UserId = userId;
         TenantId = tenantId;
@@ -51,6 +58,7 @@ public sealed class UserPreference
         MessageSound = messageSound;
         UpdatedAt = updatedAt;
         Language = language;
+        CustomColors = customColors;
     }
 
     public UserId UserId { get; private set; }
@@ -80,6 +88,12 @@ public sealed class UserPreference
     public string? Language { get; private set; }
 
     /// <summary>
+    /// Los Colores personalizados de la persona (spec 2026-12-13), o <c>null</c> si nunca los guardó. Se conservan al
+    /// pasar a otro esquema, para poder volver a <see cref="CustomColorScheme"/> sin volver a elegirlos.
+    /// </summary>
+    public CustomColors? CustomColors { get; private set; }
+
+    /// <summary>
     /// La preferencia que ve quien nunca eligió. No se persiste al leerla: una lectura no
     /// escribe, y no tener preferencia es un estado normal, no una fila faltante.
     /// </summary>
@@ -87,7 +101,7 @@ public sealed class UserPreference
         UserId userId,
         Guid tenantId,
         DateTimeOffset updatedAt) =>
-        new(userId, tenantId, DefaultColorScheme, ThemeMode.Light, messageSound: true, updatedAt, language: null);
+        new(userId, tenantId, DefaultColorScheme, ThemeMode.Light, messageSound: true, updatedAt, language: null, customColors: null);
 
     public static UserPreference Create(
         UserId userId,
@@ -96,32 +110,53 @@ public sealed class UserPreference
         string mode,
         bool messageSound,
         DateTimeOffset updatedAt,
-        string? language = null) =>
-        new(
-            userId,
-            tenantId,
-            NormalizeColorScheme(colorScheme),
-            ParseMode(mode),
-            messageSound,
-            updatedAt,
-            NormalizeLanguage(language));
-
-    /// <summary>
-    /// Reemplaza los cuatro ejes de una vez. Valida antes de tocar nada: una preferencia
-    /// rechazada no puede quedar a medias, con el esquema nuevo y el modo viejo. El idioma no es
-    /// opcional a propósito: un llamador que lo olvide borraría en silencio el que la persona eligió.
-    /// </summary>
-    public void Change(string colorScheme, string mode, bool messageSound, DateTimeOffset updatedAt, string? language)
+        string? language = null,
+        CustomColors? customColors = null)
     {
         var normalizedScheme = NormalizeColorScheme(colorScheme);
         var parsedMode = ParseMode(mode);
         var normalizedLanguage = NormalizeLanguage(language);
+        EnsureCustomColors(normalizedScheme, customColors);
+
+        return new(userId, tenantId, normalizedScheme, parsedMode, messageSound, updatedAt, normalizedLanguage, customColors);
+    }
+
+    /// <summary>
+    /// Reemplaza los ejes de una vez. Valida antes de tocar nada: una preferencia
+    /// rechazada no puede quedar a medias, con el esquema nuevo y el modo viejo. El idioma y los Colores
+    /// personalizados no son opcionales a propósito: un llamador que los olvide borraría en silencio lo que la
+    /// persona eligió.
+    /// </summary>
+    public void Change(
+        string colorScheme,
+        string mode,
+        bool messageSound,
+        DateTimeOffset updatedAt,
+        string? language,
+        CustomColors? customColors)
+    {
+        var normalizedScheme = NormalizeColorScheme(colorScheme);
+        var parsedMode = ParseMode(mode);
+        var normalizedLanguage = NormalizeLanguage(language);
+        EnsureCustomColors(normalizedScheme, customColors);
 
         ColorScheme = normalizedScheme;
         Mode = parsedMode;
         MessageSound = messageSound;
         Language = normalizedLanguage;
+        CustomColors = customColors;
         UpdatedAt = updatedAt;
+    }
+
+    // `custom` es el único esquema con significado para el backend: sin colores no hay nada que pintar.
+    private static void EnsureCustomColors(string normalizedScheme, CustomColors? customColors)
+    {
+        if (normalizedScheme == CustomColorScheme && customColors is null)
+        {
+            throw new IdentityDomainException(
+                CustomColors.RequiredCode,
+                "The custom color scheme needs custom colors, sent or already saved.");
+        }
     }
 
     /// <summary><c>null</c> es «el del tenant»; cualquier otro valor tiene que estar en

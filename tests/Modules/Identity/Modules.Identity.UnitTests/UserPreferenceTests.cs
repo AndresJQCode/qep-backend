@@ -99,7 +99,7 @@ public sealed class UserPreferenceTests
     {
         var preference = UserPreference.CreateDefault(UserId.New(), Guid.NewGuid(), UpdatedAt);
 
-        preference.Change("ocean", "dark", messageSound: true, UpdatedAt.AddHours(1), language: null);
+        preference.Change("ocean", "dark", messageSound: true, UpdatedAt.AddHours(1), language: null, customColors: null);
 
         Assert.Equal("ocean", preference.ColorScheme);
         Assert.Equal(ThemeMode.Dark, preference.Mode);
@@ -112,7 +112,7 @@ public sealed class UserPreferenceTests
         var preference = UserPreference.CreateDefault(UserId.New(), Guid.NewGuid(), UpdatedAt);
 
         Assert.Throws<IdentityDomainException>(() =>
-            preference.Change("ocean", "system", messageSound: true, UpdatedAt.AddHours(1), language: null));
+            preference.Change("ocean", "system", messageSound: true, UpdatedAt.AddHours(1), language: null, customColors: null));
 
         // Una preferencia rechazada no puede quedar a medias: ni el esquema ni la marca de
         // tiempo se mueven si el modo no valida.
@@ -137,7 +137,7 @@ public sealed class UserPreferenceTests
         var preference = UserPreference.Create(UserId.New(), Guid.NewGuid(), "botanical", "light", messageSound: false, UpdatedAt);
         Assert.False(preference.MessageSound);
 
-        preference.Change("botanical", "light", messageSound: true, UpdatedAt.AddHours(1), language: null);
+        preference.Change("botanical", "light", messageSound: true, UpdatedAt.AddHours(1), language: null, customColors: null);
 
         Assert.True(preference.MessageSound);
         Assert.Equal(UpdatedAt.AddHours(1), preference.UpdatedAt);
@@ -148,8 +148,67 @@ public sealed class UserPreferenceTests
     {
         var preference = UserPreference.CreateDefault(UserId.New(), Guid.NewGuid(), UpdatedAt);
 
-        Assert.Throws<IdentityDomainException>(() => preference.Change("ocean", "system", messageSound: false, UpdatedAt.AddHours(1), language: null));
+        Assert.Throws<IdentityDomainException>(() => preference.Change("ocean", "system", messageSound: false, UpdatedAt.AddHours(1), language: null, customColors: null));
 
         Assert.True(preference.MessageSound);
+    }
+
+    private static readonly CustomColors Colors = new("#1A7F5A", "#FF6600");
+
+    [Fact]
+    public void CreateWithTheCustomSchemeStoresTheColors()
+    {
+        var preference = UserPreference.Create(
+            UserId.New(), Guid.NewGuid(), "custom", "light", messageSound: true, UpdatedAt, customColors: Colors);
+
+        Assert.Equal("custom", preference.ColorScheme);
+        Assert.Equal(Colors, preference.CustomColors);
+    }
+
+    [Fact]
+    public void CreateNormalizesTheCustomSchemeBeforeApplyingTheRule()
+    {
+        var preference = UserPreference.Create(
+            UserId.New(), Guid.NewGuid(), "  Custom ", "light", messageSound: true, UpdatedAt, customColors: Colors);
+
+        Assert.Equal("custom", preference.ColorScheme);
+    }
+
+    [Fact]
+    public void CreateWithTheCustomSchemeAndNoColorsIsRejected()
+    {
+        var error = Assert.Throws<IdentityDomainException>(() =>
+            UserPreference.Create(
+                UserId.New(), Guid.NewGuid(), "custom", "light", messageSound: true, UpdatedAt, customColors: null));
+
+        Assert.Equal("identity.preference.custom_colors.required", error.Code);
+    }
+
+    [Fact]
+    public void ChangeToAnotherSchemeKeepsTheColorsItIsGiven()
+    {
+        var preference = UserPreference.Create(
+            UserId.New(), Guid.NewGuid(), "custom", "light", messageSound: true, UpdatedAt, customColors: Colors);
+
+        preference.Change("ocean", "light", messageSound: true, UpdatedAt.AddHours(1), language: null, customColors: Colors);
+
+        Assert.Equal("ocean", preference.ColorScheme);
+        Assert.Equal(Colors, preference.CustomColors);
+    }
+
+    [Fact]
+    public void ChangeToCustomWithoutColorsIsRejectedAndLeavesThePreferenceUntouched()
+    {
+        var preference = UserPreference.CreateDefault(UserId.New(), Guid.NewGuid(), UpdatedAt);
+
+        var error = Assert.Throws<IdentityDomainException>(() =>
+            preference.Change("custom", "dark", messageSound: false, UpdatedAt.AddHours(1), language: null, customColors: null));
+
+        Assert.Equal("identity.preference.custom_colors.required", error.Code);
+        Assert.Equal("company", preference.ColorScheme);
+        Assert.Equal(ThemeMode.Light, preference.Mode);
+        Assert.True(preference.MessageSound);
+        Assert.Null(preference.CustomColors);
+        Assert.Equal(UpdatedAt, preference.UpdatedAt);
     }
 }

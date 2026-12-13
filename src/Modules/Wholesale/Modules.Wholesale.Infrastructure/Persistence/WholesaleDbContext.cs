@@ -1,3 +1,4 @@
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Modules.Audit.Domain;
 using Modules.Audit.Infrastructure.Persistence;
@@ -35,9 +36,6 @@ public sealed class WholesaleDbContext(DbContextOptions<WholesaleDbContext> opti
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
     internal DbSet<WholesaleOutboxMessage> Outbox => Set<WholesaleOutboxMessage>();
-
-    // Spec 2026-11-18: el inbox del consumidor del aviso por WhatsApp (InvitationNoticeProcessor), como Compras.
-    internal DbSet<WholesaleInboxMessage> Inbox => Set<WholesaleInboxMessage>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -152,7 +150,8 @@ public sealed class WholesaleDbContext(DbContextOptions<WholesaleDbContext> opti
         distributor.Navigation(value => value.Invitation).IsRequired();
     }
 
-    // Copia de PurchasesDbContext.ConfigureInbox.
+    // Spec 2026-11-18: el inbox del consumidor del aviso por WhatsApp (InvitationNoticeProcessor). Misma forma que
+    // PurchasesDbContext.ConfigureInbox.
     private static void ConfigureInbox(ModelBuilder modelBuilder)
     {
         var inbox = modelBuilder.Entity<WholesaleInboxMessage>();
@@ -161,7 +160,7 @@ public sealed class WholesaleDbContext(DbContextOptions<WholesaleDbContext> opti
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque WholesaleInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo y los valida contra el modelo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }
@@ -187,7 +186,7 @@ public sealed class WholesaleDbContext(DbContextOptions<WholesaleDbContext> opti
 /// Proyección de escritura del outbox de plataforma, propiedad de Tenancy. Mayorista inserta acá la invitación en la misma
 /// transacción que la relación; la consume el worker de correo de Notifications.
 /// </summary>
-internal sealed class WholesaleOutboxMessage
+internal sealed class WholesaleOutboxMessage : IOutboxEntry
 {
     public Guid Id { get; init; }
 

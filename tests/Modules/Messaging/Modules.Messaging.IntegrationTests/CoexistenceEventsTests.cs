@@ -1,4 +1,7 @@
 using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Messaging.Infrastructure.Coexistence;
 using static Modules.Messaging.IntegrationTests.MessagingApiHarness;
 
 namespace Modules.Messaging.IntegrationTests;
@@ -98,6 +101,28 @@ public sealed class CoexistenceEventsTests
 
         Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM messaging.history_syncs"));
         Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM messaging.inbox_messages WHERE consumer = 'messaging.coexistence-events' AND processed_at IS NOT NULL"));
+    }
+
+    /// <summary>Dos réplicas leen el mismo mensaje y sólo una gana el reclamo del inbox.</summary>
+    [Fact]
+    public async Task TwoReplicasApplyAnEventOnce()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        using var factory = FactoryFor(connectionString);
+        var connectionId = Guid.NewGuid();
+        await InsertEventAsync(connectionString, Guid.NewGuid(), connectionId, new DateTimeOffset(2026, 10, 29, 15, 30, 0, TimeSpan.Zero));
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var first = new CoexistenceEventsProcessor(scopes, NullLogger<CoexistenceEventsProcessor>.Instance);
+        var second = new CoexistenceEventsProcessor(scopes, NullLogger<CoexistenceEventsProcessor>.Instance);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        await Task.WhenAll(first.ProcessBatchAsync(cancellationToken), second.ProcessBatchAsync(cancellationToken));
+
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM messaging.history_syncs WHERE connection_id = @id", ("id", connectionId)));
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM messaging.inbox_messages WHERE consumer = 'messaging.coexistence-events' AND processed_at IS NOT NULL"));
+        Assert.Equal(1, await ScalarAsync<int>(connectionString, "SELECT attempts FROM messaging.inbox_messages WHERE consumer = 'messaging.coexistence-events'"));
     }
 
     private static Task InsertEventAsync(string connectionString, Guid tenantId, Guid connectionId, DateTimeOffset occurredAt) =>
