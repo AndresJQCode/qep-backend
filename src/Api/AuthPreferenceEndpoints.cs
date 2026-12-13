@@ -165,7 +165,9 @@ public static class AuthPreferenceEndpoints
             request.Mode,
             request.MessageSound,
             request.Language,
-            customColors: null,
+            request.CustomColors is null
+                ? null
+                : new CustomColorsInput(request.CustomColors.BrandColor, request.CustomColors.ActionColor),
             cancellationToken);
 
         return Results.Ok(await ToResponseAsync(saved, tenantId, tenantDirectory, cancellationToken));
@@ -188,6 +190,9 @@ public static class AuthPreferenceEndpoints
             SupportedLanguages.Effective(preference.Language, regional?.Language),
             regional?.CompanyColors is { } colors
                 ? new CompanyColorsResponse(colors.BrandColor, colors.ActionColor)
+                : null,
+            preference.CustomColors is { } custom
+                ? new CustomColorsResponse(custom.BrandColor, custom.ActionColor)
                 : null);
     }
 
@@ -223,8 +228,21 @@ public static class AuthPreferenceEndpoints
 }
 
 /// <summary><c>Language</c>: ausente o <c>null</c> conserva lo guardado; <c>""</c> vuelve al idioma del
-/// tenant; <c>es-419</c> o <c>es-ES</c> lo fijan (spec 2026-11-22, i18n).</summary>
-public sealed record UserPreferenceRequest(string? ColorScheme, string? Mode, bool? MessageSound, string? Language = null);
+/// tenant; <c>es-419</c> o <c>es-ES</c> lo fijan (spec 2026-11-22, i18n).
+///
+/// <para><c>CustomColors</c> (spec 2026-12-13): ausente o <c>null</c> conserva los guardados (el binding no distingue
+/// las dos formas, así que no hay forma de borrarlos). Presente, los dos colores son obligatorios y en <c>#RRGGBB</c>;
+/// se guardan aunque <c>ColorScheme</c> no sea <c>custom</c>.</para></summary>
+public sealed record UserPreferenceRequest(
+    string? ColorScheme,
+    string? Mode,
+    bool? MessageSound,
+    string? Language = null,
+    CustomColorsRequest? CustomColors = null);
+
+/// <summary>Los dos colores del cuerpo, anulables a propósito: un color ausente llega como <c>null</c> y el dominio responde
+/// <c>identity.preference.custom_colors.invalid</c>, en vez de un 400 del binder.</summary>
+public sealed record CustomColorsRequest(string? BrandColor, string? ActionColor);
 
 /// <summary>Una columna del cuerpo. <c>Id</c> y <c>Visible</c> anulables a propósito: sin eso, un <c>visible</c> ausente se
 /// guardaría como <c>false</c>. El dominio rechaza lo que falte.</summary>
@@ -259,6 +277,10 @@ public sealed record UserTablePreferenceResponse(IReadOnlyList<TableColumnRespon
 /// <c>ColorScheme</c>: así el perfil puede mostrar la muestra de «Colores de la empresa» sin pedir otra cosa. Es
 /// <c>null</c> cuando la empresa no configuró colores (o el tenant no tiene fila en Tenancy). Van por acá y no por
 /// <c>/settings</c> porque un cajero no tiene <c>tenancy.settings.read</c>.</para>
+///
+/// <para><c>CustomColors</c> son los Colores personalizados de la persona (spec 2026-12-13). Viajan siempre, con cualquier
+/// <c>ColorScheme</c> y también en <c>null</c> (= nunca los guardó): se conservan al pasar a otra paleta, y así la muestra
+/// de «Personalizados» del perfil se dibuja sin otra petición.</para>
 /// </summary>
 public sealed record UserPreferenceResponse(
     string ColorScheme,
@@ -266,7 +288,11 @@ public sealed record UserPreferenceResponse(
     bool MessageSound,
     string? Language,
     string EffectiveLanguage,
-    CompanyColorsResponse? CompanyColors);
+    CompanyColorsResponse? CompanyColors,
+    CustomColorsResponse? CustomColors);
+
+/// <summary>Color de marca y Color de acción personalizados de la persona, en <c>#RRGGBB</c> mayúsculas.</summary>
+public sealed record CustomColorsResponse(string BrandColor, string ActionColor);
 
 /// <summary>Color de marca (sidebar) y Color de acción (botones, enlaces y activos) de la empresa.</summary>
 public sealed record CompanyColorsResponse(string BrandColor, string ActionColor);
