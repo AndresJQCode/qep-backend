@@ -879,8 +879,9 @@ public sealed record QuotationResponse(
     string? AdvisorEmail,
     /// <summary>El nombre que el tenant cargó en la membresía de la asesora. Null en membresías
     /// anteriores al nombre y en el owner hasta que lo cargue desde el roster. Hoy sólo lo usa el
-    /// PDF, que cae a <c>AdvisorEmail</c> cuando falta (spec 2026-09-11, D6); la pantalla del
-    /// detalle sigue mostrando el correo (D1). Aditivo: un front que no lo lee no se entera.</summary>
+    /// PDF, que queda vacío cuando falta: sale de la empresa y nunca imprime el correo (decisión
+    /// del owner, 2026-12-13); la pantalla del detalle sigue mostrando el correo (D1). Aditivo: un
+    /// front que no lo lee no se entera.</summary>
     string? AdvisorName,
     string Status,
     DateTimeOffset CreatedAt,

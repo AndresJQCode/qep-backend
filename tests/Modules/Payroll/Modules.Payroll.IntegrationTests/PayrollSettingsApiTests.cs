@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Payroll.Application;
+using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -213,6 +214,88 @@ public sealed class PayrollSettingsApiTests : IClassFixture<PayrollApiFixture>
         var problem = await JsonOfAsync(response);
         Assert.True(HasError(problem, "transportFrequency"));
         Assert.True(HasError(problem, "dualControl"));
+    }
+
+    private static object TopUpBody(string? generalIllnessTopUp) => new
+    {
+        transportFrequency = "Biweekly",
+        transportCapBase = "SalaryOnly",
+        overtimeBase = "SalaryOnly",
+        exonerated = true,
+        dualControl = false,
+        generalIllnessTopUp,
+    };
+
+    private static async Task<HttpResponseMessage> PutWithEvidenceAsync(
+        HttpClient client, string url, object body, string version, string evidence)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, url) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", version);
+        var response = await client.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync(evidence, request, body, response);
+        return response;
+    }
+
+    [Fact]
+    public async Task TheTopUpIsNoneUntilSaved()
+    {
+        var (tenant, companyId) = await NewCompanyAsync();
+        using var _ = tenant;
+
+        var settings = await GetJsonAsync(tenant.Payroll, SettingsUrl(tenant, companyId));
+
+        Assert.Equal(0, settings.GetProperty("version").GetInt64());
+        Assert.Equal("None", settings.GetProperty("generalIllnessTopUp").GetString());
+    }
+
+    [Fact]
+    public async Task ThePutSavesTheTopUpAndTheGetReturnsIt()
+    {
+        var (tenant, companyId) = await NewCompanyAsync();
+        using var _ = tenant;
+        var url = SettingsUrl(tenant, companyId);
+
+        var response = await PutWithEvidenceAsync(
+            tenant.Payroll, url, TopUpBody("FirstTwoDays"), "\"0\"", "PayrollSettings_put_top_up_first_two_days.json");
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        Assert.Equal("FirstTwoDays", (await JsonOfAsync(response)).GetProperty("generalIllnessTopUp").GetString());
+        Assert.Equal("FirstTwoDays", (await GetJsonAsync(tenant.Payroll, url)).GetProperty("generalIllnessTopUp").GetString());
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, PayrollAuditActions.SettingsUpdated, companyId.ToString()));
+    }
+
+    [Fact]
+    public async Task APutWithoutTheTopUpKeepsTheSavedOne()
+    {
+        var (tenant, companyId) = await NewCompanyAsync();
+        using var _ = tenant;
+        var url = SettingsUrl(tenant, companyId);
+        var first = await PutAsync(tenant.Payroll, url, TopUpBody("FirstTwoDays"), "\"0\"");
+        Assert.True(first.StatusCode == HttpStatusCode.OK, await BodyAsync(first));
+
+        var without = await PutAsync(tenant.Payroll, url, SettingsBody(), "\"1\"");
+        var withNull = await PutAsync(tenant.Payroll, url, TopUpBody(null), "\"2\"");
+
+        Assert.True(without.StatusCode == HttpStatusCode.OK, await BodyAsync(without));
+        Assert.True(withNull.StatusCode == HttpStatusCode.OK, await BodyAsync(withNull));
+        Assert.Equal("FirstTwoDays", (await JsonOfAsync(without)).GetProperty("generalIllnessTopUp").GetString());
+        Assert.Equal("FirstTwoDays", (await JsonOfAsync(withNull)).GetProperty("generalIllnessTopUp").GetString());
+    }
+
+    [Fact]
+    public async Task AnUnknownTopUpIs422OnItsField()
+    {
+        var (tenant, companyId) = await NewCompanyAsync();
+        using var _ = tenant;
+
+        var response = await PutWithEvidenceAsync(
+            tenant.Payroll, SettingsUrl(tenant, companyId), TopUpBody("AllDays"), "\"0\"",
+            "PayrollSettings_put_unknown_top_up_422.json");
+
+        Assert.Equal((HttpStatusCode)422, response.StatusCode);
+        var problem = await JsonOfAsync(response);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "generalIllnessTopUp"));
     }
 
     [Fact]

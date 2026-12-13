@@ -24,6 +24,7 @@ public sealed class PayrollSettingsComposer(ICompanyPayrollSettingsRepository se
                 defaults.OvertimeBase.ToString(),
                 defaults.Exonerated,
                 CompanyPayrollSettings.DefaultDualControl,
+                CompanyPayrollSettings.DefaultGeneralIllnessTopUp.ToString(),
                 0,
                 concepts);
         }
@@ -35,6 +36,7 @@ public sealed class PayrollSettingsComposer(ICompanyPayrollSettingsRepository se
             saved.OvertimeBase.ToString(),
             saved.Exonerated,
             saved.DualControl,
+            saved.GeneralIllnessTopUp.ToString(),
             saved.Version,
             concepts);
     }

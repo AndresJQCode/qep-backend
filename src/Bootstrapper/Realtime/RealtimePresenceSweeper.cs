@@ -68,9 +68,6 @@ internal sealed partial class RealtimePresenceSweeper(
 /// <summary>The members of a <c>presenceChanged</c> payload: each present member with its visible name, or «Sin nombre».</summary>
 internal static class RealtimePresenceNames
 {
-    // The same label as an unnamed member elsewhere in the console (SupportMemberDirectory, MembershipEndpoints).
-    private const string NoName = "Sin nombre";
-
     public static async Task<IReadOnlyList<PresenceMember>> ComposeAsync(
         IRealtimeMemberNames names, Guid tenantId, IReadOnlyList<Guid> memberIds, CancellationToken cancellationToken)
     {
@@ -83,7 +80,8 @@ internal static class RealtimePresenceNames
         return
         [
             .. memberIds.Select(memberId => new PresenceMember(
-                memberId, found.TryGetValue(memberId, out var name) ? name : NoName, RealtimePresence.Composing)),
+                memberId, found.TryGetValue(memberId, out var name) ? name : MemberDisplayName.NoName,
+                RealtimePresence.Composing)),
         ];
     }
 }

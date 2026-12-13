@@ -57,11 +57,24 @@ public sealed record AbsenceDto(
 
 /// <param name="FirstDayNumber">El ordinal del primer día en la cadena de prórrogas (1 si es la inicial).</param>
 /// <param name="EstimatedAmount">Lo que pagarían las quincenas hoy; nulo si algún día no se liquida todavía (tipo cerrado o día 181) o faltan valores legales.</param>
+/// <param name="Base">
+/// La base con que se calcula la ausencia. La decide el backend (IBC liquidado en QEP del mes anterior, si no el tecleado, si no el
+/// salario) y la capa con el tope de 25 SMMLV: la pantalla no puede reconstruirla. Nulo si el tipo no la usa (no se liquida desde su
+/// primer día) o faltan los valores legales de la quincena en que empieza. Va sin escribir nada en la ausencia guardada.
+/// </param>
 public sealed record AbsencePreviewDto(
     IReadOnlyList<AbsenceQuincenaDto> Quincenas,
     IReadOnlyList<AbsencePaidByDto> PaidBy,
     int FirstDayNumber,
-    decimal? EstimatedAmount);
+    decimal? EstimatedAmount,
+    AbsenceBaseDto? Base);
+
+/// <param name="Ibc">
+/// El IBC mensual sobre <paramref name="Days"/>, ya capado con el tope de 25 SMMLV de la quincena en que empieza la ausencia.
+/// </param>
+/// <param name="Days">Los días cotizados de esa base: 30 si es tecleada o del salario; los del mes parcial si viene de QEP.</param>
+/// <param name="Source"><c>Qep</c>, <c>Typed</c> o <c>Salary</c>.</param>
+public sealed record AbsenceBaseDto(decimal Ibc, int Days, string Source);
 
 /// <summary>Una ausencia en el detalle de un período: sin <c>notes</c>. <c>Days</c> son los de nómina en ESTA quincena.</summary>
 public sealed record PeriodAbsenceDto(

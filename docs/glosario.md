@@ -13,6 +13,10 @@ Color de marca y Color de acción que una **Empresa** define para su backoffice 
 **Colores personalizados** (`customColors`):
 Color de marca y Color de acción que un usuario elige para sí en una **Empresa**, en lugar de los Colores de la empresa.
 
+**Complemento de incapacidad**:
+Lo que la empresa paga por encima del auxilio legal de incapacidad.
+_Evitar:_ bono de incapacidad.
+
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 

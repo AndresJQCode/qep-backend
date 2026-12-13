@@ -1,12 +1,14 @@
-using Modules.Identity.Application;
 using Modules.Pos.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
 namespace Bootstrapper;
 
-/// <summary>DisplayName ?? Email, de las mismas fuentes que QuotationAdvisorLookup.</summary>
-internal sealed class PosCashierLookup(IMembershipRepository memberships, IUserDirectory users) : IPosCashierLookup
+/// <summary>
+/// El nombre del cajero se congela en la caja y sale impreso en el ticket, así que es de cara al cliente: sólo el nombre de la
+/// membresía, nunca el correo (decisión del owner, 2026-12-13; regla de <see cref="MemberDisplayName"/>).
+/// </summary>
+internal sealed class PosCashierLookup(IMembershipRepository memberships) : IPosCashierLookup
 {
     private const string FallbackName = "Cajero";
 
@@ -15,19 +17,8 @@ internal sealed class PosCashierLookup(IMembershipRepository memberships, IUserD
         var scoped = await memberships.ListByIdsAsync(
             new TenantId(tenantId), [new MembershipId(membershipId)], cancellationToken);
         var membership = scoped.SingleOrDefault();
-        if (membership is null)
-        {
-            return null;
-        }
-
-        if (!string.IsNullOrWhiteSpace(membership.DisplayName))
-        {
-            return membership.DisplayName;
-        }
-
-        // Una membresía activa nunca devuelve null: el handler congelaría el GUID como nombre del
-        // cajero en la caja y en el ticket. Sin nombre ni correo, una etiqueta legible.
-        var email = await users.GetEmailAsync(membership.UserId, cancellationToken);
-        return string.IsNullOrWhiteSpace(email) ? FallbackName : email;
+        // Una membresía del tenant nunca devuelve null: el handler congelaría el GUID como nombre del
+        // cajero en la caja y en el ticket. Sin nombre, una etiqueta legible.
+        return membership is null ? null : MemberDisplayName.ForCustomer(membership.DisplayName, FallbackName);
     }
 }

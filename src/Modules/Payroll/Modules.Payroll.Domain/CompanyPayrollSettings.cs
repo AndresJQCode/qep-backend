@@ -30,6 +30,9 @@ public sealed class CompanyPayrollSettings
     /// <summary>Con doble control, quien liquidó por última vez no aprueba el período.</summary>
     public bool DualControl { get; private set; }
 
+    /// <summary>Lo que la empresa completa por encima del auxilio legal de incapacidad común (spec 2026-12-13).</summary>
+    public GeneralIllnessTopUp GeneralIllnessTopUp { get; private set; }
+
     public long Version { get; private set; }
 
     public DateTimeOffset CreatedAt { get; private set; }
@@ -42,6 +45,8 @@ public sealed class CompanyPayrollSettings
 
     public const bool DefaultDualControl = false;
 
+    public const GeneralIllnessTopUp DefaultGeneralIllnessTopUp = GeneralIllnessTopUp.None;
+
     public static CompanyPayrollSettings Create(
         CompanyPayrollSettingsId id,
         Guid tenantId,
@@ -51,6 +56,7 @@ public sealed class CompanyPayrollSettings
         OvertimeBase overtimeBase,
         bool exonerated,
         bool dualControl,
+        GeneralIllnessTopUp generalIllnessTopUp,
         DateTimeOffset now) => new()
         {
             Id = id,
@@ -61,6 +67,7 @@ public sealed class CompanyPayrollSettings
             OvertimeBase = overtimeBase,
             Exonerated = exonerated,
             DualControl = dualControl,
+            GeneralIllnessTopUp = generalIllnessTopUp,
             Version = 1,
             CreatedAt = now,
             UpdatedAt = now,
@@ -72,6 +79,7 @@ public sealed class CompanyPayrollSettings
         OvertimeBase overtimeBase,
         bool exonerated,
         bool dualControl,
+        GeneralIllnessTopUp generalIllnessTopUp,
         DateTimeOffset now)
     {
         TransportFrequency = transportFrequency;
@@ -79,6 +87,7 @@ public sealed class CompanyPayrollSettings
         OvertimeBase = overtimeBase;
         Exonerated = exonerated;
         DualControl = dualControl;
+        GeneralIllnessTopUp = generalIllnessTopUp;
         Version++;
         UpdatedAt = now;
     }
