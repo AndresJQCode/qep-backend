@@ -103,8 +103,7 @@ internal static class QuotationKindRules
         validator.RuleFor(edits => edits.Project)
             .Null()
             .WithMessage("El bloque de proyecto sólo va en una cotización de tipo Project.")
-            .When(edits => QuotationKindNames.Parse(kind(edits)) == QuotationKind.Standard)
-            .OverridePropertyName("Project");
+            .When(edits => QuotationKindNames.Parse(kind(edits)) == QuotationKind.Standard);
     }
 }
 

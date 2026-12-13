@@ -87,7 +87,6 @@ public sealed class ListCopilotThreadsValidator : AbstractValidator<ListCopilotT
     public ListCopilotThreadsValidator() =>
         RuleFor(query => query.Cursor)
             .Must(value => CopilotThreadCursor.TryDecode(value, out _)).When(query => query.Cursor is not null)
-            .OverridePropertyName("cursor")
             .WithMessage("cursor is not a cursor issued by this list.");
 }
 

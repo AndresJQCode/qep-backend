@@ -38,7 +38,7 @@ public static class ChatbotMediaMessages
     public const string NotFound = "No encontramos el archivo. Vuelve a subirlo.";
 }
 
-/// <summary>Forma del cuerpo, con las claves del JSON en <c>errors</c> (<c>OverridePropertyName</c>), como el de la imagen de encabezado
+/// <summary>Forma del cuerpo, con las claves del JSON en <c>errors</c> (las normaliza <c>ApiExceptionHandler</c>), como el de la imagen de encabezado
 /// de una plantilla. Si el tipo se puede mandar y cuánto pesa lo decide el handler con la política.</summary>
 public sealed class CreateChatbotMediaSessionValidator : AbstractValidator<CreateChatbotMediaSessionCommand>
 {
@@ -49,10 +49,9 @@ public sealed class CreateChatbotMediaSessionValidator : AbstractValidator<Creat
     {
         RuleFor(command => command.FileName)
             .NotEmpty().WithMessage("Escribe el nombre del archivo.")
-            .MaximumLength(MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.")
-            .OverridePropertyName("fileName");
-        RuleFor(command => command.ContentType).NotEmpty().WithMessage("Indica el tipo del archivo.").OverridePropertyName("contentType");
-        RuleFor(command => command.SizeBytes).GreaterThan(0).WithMessage("El archivo está vacío.").OverridePropertyName("sizeBytes");
+            .MaximumLength(MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.");
+        RuleFor(command => command.ContentType).NotEmpty().WithMessage("Indica el tipo del archivo.");
+        RuleFor(command => command.SizeBytes).GreaterThan(0).WithMessage("El archivo está vacío.");
     }
 }
 

@@ -226,15 +226,13 @@ public sealed class SaveChatbotDraftValidator : AbstractValidator<SaveChatbotDra
             .Must(flow => flow.ValueKind == JsonValueKind.Object)
             .WithMessage(FlowFormatException.Malformed)
             .Must(flow => Encoding.UTF8.GetByteCount(flow.GetRawText()) <= ChatbotLimits.FlowMaxLength)
-            .WithMessage($"The flow cannot exceed {ChatbotLimits.FlowMaxLength / 1024} KB.")
-            .OverridePropertyName("flow");
+            .WithMessage($"The flow cannot exceed {ChatbotLimits.FlowMaxLength / 1024} KB.");
         RuleFor(command => command.Layout)
             .Cascade(CascadeMode.Stop)
             .Must(layout => layout.ValueKind == JsonValueKind.Object)
             .WithMessage("The layout must be a JSON object.")
             .Must(layout => Encoding.UTF8.GetByteCount(layout.GetRawText()) <= ChatbotLimits.LayoutMaxLength)
-            .WithMessage($"The layout cannot exceed {ChatbotLimits.LayoutMaxLength / 1024} KB.")
-            .OverridePropertyName("layout");
+            .WithMessage($"The layout cannot exceed {ChatbotLimits.LayoutMaxLength / 1024} KB.");
     }
 }
 

@@ -73,8 +73,7 @@ public sealed class ChooseWhatsAppChannelValidator : AbstractValidator<ChooseWha
         // Nullable a propósito: un cuerpo sin el campo llega como null y es un 422 con el campo marcado.
         RuleFor(command => command.ConnectionId)
             .NotNull()
-            .NotEqual(Guid.Empty)
-            .OverridePropertyName("connectionId");
+            .NotEqual(Guid.Empty);
     }
 }
 

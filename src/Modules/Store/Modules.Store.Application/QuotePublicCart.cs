@@ -19,14 +19,12 @@ public sealed class QuotePublicCartValidator : AbstractValidator<QuotePublicCart
         RuleFor(query => query.Lines)
             .NotNull()
             .Must(lines => lines is null || (lines.Count >= 1 && lines.Count <= MaxLines))
-            .WithMessage($"El carrito lleva de 1 a {MaxLines} líneas.")
-            .OverridePropertyName("lines");
+            .WithMessage($"El carrito lleva de 1 a {MaxLines} líneas.");
         RuleForEach(query => query.Lines)
             .Must(line => line is { VariantId: var id } && id != Guid.Empty)
             .WithMessage("Cada línea necesita su variante.")
             .Must(line => line is { Quantity: >= 1 and <= MaxQuantity })
-            .WithMessage($"La cantidad va de 1 a {MaxQuantity}.")
-            .OverridePropertyName("lines");
+            .WithMessage($"La cantidad va de 1 a {MaxQuantity}.");
     }
 }
 
