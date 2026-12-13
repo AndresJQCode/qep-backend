@@ -393,5 +393,5 @@ public static class MultiReplicaInventory
     ];
 
     private const string OutboxDelivery =
-        "Modules/Notifications/Modules.Notifications.Infrastructure/Messaging/OutboxDeliveryWorker.cs:44 — reclamo en el inbox con lease de 2 min (Persistence/InboxClaims.cs:31-35)";
+        "Modules/Notifications/Modules.Notifications.Infrastructure/Messaging/OutboxDeliveryWorker.cs:251 — reclamo en el inbox con la curva 2, 5 y 15 min (InboxClaims de BuildingBlocks, InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12)";
 }

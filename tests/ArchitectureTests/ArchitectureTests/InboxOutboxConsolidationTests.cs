@@ -27,7 +27,6 @@ public sealed class InboxOutboxConsolidationTests
     [
         "src/Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs",
         "src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs",
-        "src/Modules/Notifications/Modules.Notifications.Infrastructure/Persistence/InboxClaims.cs",
         "src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs",
         "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",
     ];

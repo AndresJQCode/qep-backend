@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BuildingBlocks.Application.Realtime;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Notifications.Domain;
@@ -307,7 +308,7 @@ public sealed class InAppExportsTests
 
         await using var scope = factory.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        await InboxClaims.TryClaimAsync(db, "test.consumer", messageId, now, TimeSpan.FromMinutes(2), TestContext.Current.CancellationToken);
+        await InboxClaims.TryClaimAsync<NotificationInboxMessage>(db, "test.consumer", messageId, now, [TimeSpan.FromMinutes(2)], TestContext.Current.CancellationToken);
 
         var inserted = await InAppNotificationWriter.SaveAsync(
             db, "test.consumer", messageId, [.. members.Select(NewEntry)], now, publisher, TestContext.Current.CancellationToken);

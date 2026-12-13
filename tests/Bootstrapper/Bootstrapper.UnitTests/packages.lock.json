@@ -1053,6 +1053,7 @@
         "type": "Project",
         "dependencies": {
           "BuildingBlocks.Application": "[1.0.0, )",
+          "BuildingBlocks.Infrastructure": "[1.0.0, )",
           "FirebaseAdmin": "[3.7.1, )",
           "Microsoft.EntityFrameworkCore": "[10.0.16, )",
           "Modules.Buyers.Application": "[1.0.0, )",
