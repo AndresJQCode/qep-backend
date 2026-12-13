@@ -15,7 +15,7 @@ public sealed class MemoryBuyerLoginThrottleTests
         TimeSpan? last = null;
         for (var attempt = 0; attempt < times; attempt++)
         {
-            last = await throttle.TryReserveAttemptAsync(email, CancellationToken.None);
+            last = await throttle.TryReserveAttemptAsync(email, "203.0.113.10", CancellationToken.None);
         }
 
         return last;
@@ -51,7 +51,7 @@ public sealed class MemoryBuyerLoginThrottleTests
         var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider());
         await ReserveAsync(throttle, Email, 6);
 
-        await throttle.ClearAsync(Email, CancellationToken.None);
+        await throttle.ClearVisitorAsync(Email, "203.0.113.10", CancellationToken.None);
 
         Assert.Null(await ReserveAsync(throttle, Email));
     }
@@ -73,7 +73,7 @@ public sealed class MemoryBuyerLoginThrottleTests
         var throttle = new MemoryBuyerLoginThrottle(new ManualTimeProvider());
 
         var results = await Task.WhenAll(
-            Enumerable.Range(0, 200).Select(_ => Task.Run(() => throttle.TryReserveAttemptAsync(Email, CancellationToken.None))));
+            Enumerable.Range(0, 200).Select(_ => Task.Run(() => throttle.TryReserveAttemptAsync(Email, "203.0.113.10", CancellationToken.None))));
 
         Assert.Equal(5, results.Count(result => result is null));
     }

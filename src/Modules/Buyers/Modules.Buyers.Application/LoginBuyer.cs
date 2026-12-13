@@ -27,8 +27,8 @@ public sealed class LoginBuyerBodyValidator : AbstractValidator<LoginBuyerBody>
 public sealed record LoginBuyerCommand(string Host, string? VisitorIp, LoginBuyerBody Body) : ICommand<BuyerSessionDto>;
 
 /// <summary>
-/// Ingreso. Antes de hashear reserva el intento del correo (el sexto intento de contraseña en 15 minutos = 429 <c>login_locked</c> aunque venga la
-/// correcta). Email inexistente (o mal formado) y contraseña mala son el mismo 401, y en ambos corre el hash (contra uno ficticio si
+/// Ingreso. Antes de hashear reserva el intento (<c>BuyerLoginLockout</c>: el sexto del mismo correo e IP en 15 minutos, o el 51 del
+/// correo en una hora, = 429 <c>login_locked</c> aunque venga la correcta). Email inexistente (o mal formado) y contraseña mala son el mismo 401, y en ambos corre el hash (contra uno ficticio si
 /// no hay cuenta). Contraseña correcta sin email verificado es 403 y no reenvía nada (D9). Ya con la sesión guardada, enlaza a la
 /// cuenta los pedidos de la tienda de ese tenant hechos con su correo (spec 2026-11-15 §3.2).
 /// </summary>
@@ -53,11 +53,13 @@ public sealed partial class LoginBuyerHandler(
         var storefront = await storefronts.ResolveAsync(command.Host, cancellationToken);
         await validator.ValidateAndThrowAsync(command.Body, cancellationToken);
 
-        // Se cuentan INTENTOS, no fallos: cada petición reserva su intento antes de hashear, en una sola operación atómica (leer el
-        // bloqueo y contar el fallo después dejaba pasar a las peticiones concurrentes), y sin mirar si la cuenta existe: un correo
-        // inexistente se bloquea igual. Pasados MaxFailures intentos en la ventana, el siguiente es 429 aunque traiga la contraseña
-        // correcta; una contraseña correcta (AttemptAsync) o un restablecimiento devuelven el contador a cero.
-        if (await throttle.TryReserveAttemptAsync(BuyerLoginLockout.KeyOf(command.Body.Email), cancellationToken) is { } remaining)
+        // Se cuentan INTENTOS, no fallos: cada petición reserva su intento antes de hashear (leer el bloqueo y contar el fallo
+        // después dejaba pasar a las peticiones concurrentes), y sin mirar si la cuenta existe: un correo inexistente se bloquea
+        // igual. Pasado el tope del par correo + IP o el del correo, el siguiente es 429 aunque traiga la contraseña correcta.
+        if (await throttle.TryReserveAttemptAsync(
+                BuyerLoginLockout.KeyOf(command.Body.Email),
+                BuyerLoginLockout.VisitorKeyOf(command.VisitorIp),
+                cancellationToken) is { } remaining)
         {
             throw new RequestRateLimitedException(
                 BuyerErrorCodes.LoginLocked, "Too many failed login attempts for this email. Try again later.", remaining);
@@ -103,8 +105,9 @@ public sealed partial class LoginBuyerHandler(
             throw new RequestUnauthorizedException(BuyerErrorCodes.CredentialsInvalid, "The email or password is not correct.");
         }
 
-        // La contraseña es la correcta: los intentos anteriores ya no cuentan, también si la cuenta sigue sin verificar (403).
-        await throttle.ClearAsync(lockoutKey, cancellationToken);
+        // La contraseña es la correcta: los intentos anteriores de esta IP ya no cuentan, también si la cuenta sigue sin verificar
+        // (403). El tope del correo no se limpia: le devolvería sus intentos a un ataque repartido entre muchas IPs.
+        await throttle.ClearVisitorAsync(lockoutKey, BuyerLoginLockout.VisitorKeyOf(command.VisitorIp), cancellationToken);
         if (!account.IsVerified)
         {
             throw new RequestForbiddenException(BuyerErrorCodes.EmailNotVerified, "The email address has not been verified.");

@@ -15,7 +15,13 @@ internal sealed class ValkeyBuyerLoginThrottle(ValkeyGateway gateway, TimeProvid
 {
     private readonly MemoryBuyerLoginThrottle _fallback = new(time);
 
-    public async Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, CancellationToken cancellationToken)
+    public Task ClearVisitorAsync(string emailKey, string visitorKey, CancellationToken cancellationToken) =>
+        ClearAsync(emailKey, cancellationToken);
+
+    public Task ClearAfterResetAsync(string emailKey, string visitorKey, CancellationToken cancellationToken) =>
+        ClearAsync(emailKey, cancellationToken);
+
+    public async Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
     {
         var key = KeyOf(emailKey);
         var attempt = await gateway.TryAsync(
@@ -43,7 +49,7 @@ internal sealed class ValkeyBuyerLoginThrottle(ValkeyGateway gateway, TimeProvid
         return attempt.Succeeded ? attempt.Value : _fallback.TryReserve(emailKey);
     }
 
-    public async Task ClearAsync(string emailKey, CancellationToken cancellationToken)
+    private async Task ClearAsync(string emailKey, CancellationToken cancellationToken)
     {
         var key = KeyOf(emailKey);
         // También el respaldo: un intento contado en memoria durante una caída no debe sobrevivir a una contraseña correcta.

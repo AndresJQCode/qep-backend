@@ -162,22 +162,30 @@ public interface IBuyersUnitOfWork
 }
 
 /// <summary>
-/// Bloqueo del login por cuenta (correo), además del cupo por IP: cuenta los intentos de un correo —exista o no la cuenta— desde
-/// cualquier IP. La clave es <see cref="BuyerLoginLockout.KeyOf"/>. El intento se <b>reserva antes</b> de verificar la contraseña, en
-/// una sola operación atómica: leer el bloqueo y contar después dejaba pasar a las peticiones concurrentes por encima del tope.
-/// Ninguna operación lanza por un fallo del almacén compartido (Valkey): el adaptador vuelve a su contador en memoria del pod.
+/// Bloqueo del login del comprador, además del cupo por IP: dos contadores de intentos, exista o no la cuenta. El del par correo + IP
+/// (<see cref="BuyerLoginLockout.MaxFailures"/> en <see cref="BuyerLoginLockout.Window"/>) y el tope del correo desde cualquier IP
+/// (<see cref="BuyerLoginLockout.EmailMaxAttempts"/> en <see cref="BuyerLoginLockout.EmailWindow"/>). Las claves son
+/// <see cref="BuyerLoginLockout.KeyOf"/> y <see cref="BuyerLoginLockout.VisitorKeyOf"/>. El intento se <b>reserva antes</b> de
+/// verificar la contraseña, con un incremento atómico por contador: leer el bloqueo y contar después dejaba pasar a las peticiones
+/// concurrentes por encima del tope. Ninguna operación lanza por un fallo del almacén compartido (Valkey): el adaptador vuelve a
+/// sus contadores en memoria del pod.
 /// </summary>
 public interface IBuyerLoginThrottle
 {
     /// <summary>
-    /// Cuenta un intento de ese correo en la ventana y dice si puede verificarse la contraseña. Atómico: de N peticiones
-    /// concurrentes, sólo <see cref="BuyerLoginLockout.MaxFailures"/> reciben <c>null</c> por ventana.
+    /// Cuenta un intento y dice si puede verificarse la contraseña. Primero el par; sólo si el par pasa, el correo: un intento
+    /// rechazado por el par no gasta el tope. Atómico: de N peticiones concurrentes, como mucho
+    /// <see cref="BuyerLoginLockout.MaxFailures"/> por par y <see cref="BuyerLoginLockout.EmailMaxAttempts"/> por correo reciben
+    /// <c>null</c> por ventana.
     /// </summary>
     /// <returns><c>null</c> si el intento está permitido; si no, cuánto falta para que el bloqueo termine (<c>Retry-After</c>).</returns>
-    Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, CancellationToken cancellationToken);
+    Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, string visitorKey, CancellationToken cancellationToken);
 
-    /// <summary>Borra el contador: una contraseña correcta o un restablecimiento.</summary>
-    Task ClearAsync(string emailKey, CancellationToken cancellationToken);
+    /// <summary>Borra sólo el contador del par: una contraseña correcta.</summary>
+    Task ClearVisitorAsync(string emailKey, string visitorKey, CancellationToken cancellationToken);
+
+    /// <summary>Borra el tope del correo y el par de esa IP: un restablecimiento.</summary>
+    Task ClearAfterResetAsync(string emailKey, string visitorKey, CancellationToken cancellationToken);
 }
 
 public enum BuyerPasswordCheck

@@ -18,6 +18,8 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
     // Cada prueba usa su propio correo: el servidor es uno para toda la clase.
     private static string NewEmail() => $"{Guid.NewGuid():N}@correo.com";
 
+    private const string Ip = "203.0.113.10";
+
     private string ConnectionString() => ValkeyTestServer.ConnectionString(server.Container, asQep: true);
 
     // Dos pods: cada uno con su propia conexión y su propio adaptador. El contador vive en Valkey, no en el pod.
@@ -30,17 +32,17 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
 
         for (var attempt = 0; attempt < 3; attempt++)
         {
-            Assert.Null(await podA.Throttle.TryReserveAttemptAsync(email, Ct));
+            Assert.Null(await podA.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
         }
 
         for (var attempt = 0; attempt < 2; attempt++)
         {
-            Assert.Null(await podB.Throttle.TryReserveAttemptAsync(email, Ct));
+            Assert.Null(await podB.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
         }
 
         // Cinco intentos entre los dos pods: el sexto, en cualquiera, ya está bloqueado.
-        Assert.NotNull(await podA.Throttle.TryReserveAttemptAsync(email, Ct));
-        Assert.NotNull(await podB.Throttle.TryReserveAttemptAsync(email, Ct));
+        Assert.NotNull(await podA.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
+        Assert.NotNull(await podB.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
         Assert.Equal(0, podA.Fallbacks.Count("rate_limiting"));
         Assert.Equal(0, podB.Fallbacks.Count("rate_limiting"));
     }
@@ -52,10 +54,10 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
         var email = NewEmail();
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ct));
+            Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
         }
 
-        var retryAfter = await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+        var retryAfter = await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
 
         var ttl = await pod.Database.KeyTimeToLiveAsync(ValkeyBuyerLoginThrottle.KeyOf(email));
         Assert.NotNull(ttl);
@@ -72,10 +74,10 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
         await using var pod = await Harness.StartAsync(ConnectionString());
         var email = NewEmail();
         var key = ValkeyBuyerLoginThrottle.KeyOf(email);
-        await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+        await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
         await pod.Database.KeyExpireAsync(key, TimeSpan.FromMinutes(3));
 
-        await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+        await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
 
         var ttl = await pod.Database.KeyTimeToLiveAsync(key);
         Assert.NotNull(ttl);
@@ -88,7 +90,7 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
         await using var pod = await Harness.StartAsync(ConnectionString());
         var email = NewEmail();
 
-        await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+        await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
 
         var key = (string)ValkeyBuyerLoginThrottle.KeyOf(email)!;
         Assert.StartsWith("qep:buyer:loginattempts:", key);
@@ -103,13 +105,13 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
         var email = NewEmail();
         for (var attempt = 0; attempt < 6; attempt++)
         {
-            await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+            await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
         }
 
-        await pod.Throttle.ClearAsync(email, Ct);
+        await pod.Throttle.ClearVisitorAsync(email, Ip, Ct);
 
         Assert.False(await pod.Database.KeyExistsAsync(ValkeyBuyerLoginThrottle.KeyOf(email)));
-        Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ct));
+        Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
     }
 
     // Contenedor propio: detenerlo dejaría sin Valkey al resto de las pruebas de la clase.
@@ -124,10 +126,10 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
 
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ct));
+            Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
         }
 
-        var retryAfter = await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+        var retryAfter = await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
 
         Assert.NotNull(retryAfter);
         Assert.InRange(retryAfter.Value, TimeSpan.FromMinutes(14), BuyerLoginLockout.Window);
@@ -143,12 +145,12 @@ public sealed class ValkeyBuyerLoginThrottleTests(ValkeyAclServer server) : ICla
         await container.StopAsync(Ct);
         for (var attempt = 0; attempt < 6; attempt++)
         {
-            await pod.Throttle.TryReserveAttemptAsync(email, Ct);
+            await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct);
         }
 
-        await pod.Throttle.ClearAsync(email, Ct);
+        await pod.Throttle.ClearVisitorAsync(email, Ip, Ct);
 
-        Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ct));
+        Assert.Null(await pod.Throttle.TryReserveAttemptAsync(email, Ip, Ct));
     }
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;

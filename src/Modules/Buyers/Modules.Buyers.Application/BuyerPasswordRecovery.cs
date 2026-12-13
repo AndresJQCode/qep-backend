@@ -74,7 +74,7 @@ public sealed class ResetBuyerPasswordBodyValidator : AbstractValidator<ResetBuy
     }
 }
 
-public sealed record ResetBuyerPasswordCommand(string Host, ResetBuyerPasswordBody Body) : ICommand<bool>;
+public sealed record ResetBuyerPasswordCommand(string Host, string? VisitorIp, ResetBuyerPasswordBody Body) : ICommand<bool>;
 
 /// <summary>
 /// Restablece la contraseña con un token Reset. El cuerpo se valida antes de consumir, así una contraseña inválida no quema el
@@ -125,8 +125,10 @@ public sealed class ResetBuyerPasswordHandler(
             return true;
         });
 
-        // Restablecer es la salida del dueño si alguien le bloqueó la cuenta a propósito: el bloqueo del login se levanta.
-        await throttle.ClearAsync(BuyerLoginLockout.KeyOf(email), cancellationToken);
+        // Restablecer es la salida del dueño si alguien le bloqueó la cuenta a propósito: se levantan el tope del correo (la
+        // contraseña cambió, los intentos anteriores no valen) y el bloqueo de la IP que restablece.
+        await throttle.ClearAfterResetAsync(
+            BuyerLoginLockout.KeyOf(email), BuyerLoginLockout.VisitorKeyOf(command.VisitorIp), cancellationToken);
         return reset;
     }
 }

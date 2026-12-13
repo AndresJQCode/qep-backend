@@ -54,10 +54,16 @@ internal sealed class MemoryBuyerLoginThrottle : IBuyerLoginThrottle
         }
     }
 
-    public Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, CancellationToken cancellationToken) =>
+    public Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, string visitorKey, CancellationToken cancellationToken) =>
         Task.FromResult(TryReserve(emailKey));
 
-    public Task ClearAsync(string emailKey, CancellationToken cancellationToken)
+    public Task ClearVisitorAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
+    {
+        Clear(emailKey);
+        return Task.CompletedTask;
+    }
+
+    public Task ClearAfterResetAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
     {
         Clear(emailKey);
         return Task.CompletedTask;
