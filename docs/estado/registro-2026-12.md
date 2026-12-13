@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **Wholesale (aviso de WhatsApp de invitaciones) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 5/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/wholesale-claimed-consumer`, tarjeta Trello `9xgueKR8`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Shopify (sinónimos de ciudad y pedidos de cotización) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 3/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/shopify-claimed-consumer`, tarjeta Trello `6ITjT60w`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Messaging (coexistencia y purga de archivos de clientes) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 2/11, sin cambio de comportamiento ni migración.**
   Rama `feature/messaging-claimed-consumer`, tarjeta Trello `rrrzxtMl`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Pipeline consume los eventos de cotización con el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 1/11, sin cambio de comportamiento ni migración.**

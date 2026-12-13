@@ -103,10 +103,6 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
 
     public DbSet<ShopifyProductImportIssue> ProductImportIssues => Set<ShopifyProductImportIssue>();
 
-    internal DbSet<ShopifyInboxMessage> Inbox => Set<ShopifyInboxMessage>();
-
-    internal DbSet<ShopifyOutboxRecord> Outbox => Set<ShopifyOutboxRecord>();
-
     internal DbSet<ShopifyWebhookDeliveryRecord> Deliveries => Set<ShopifyWebhookDeliveryRecord>();
 
     internal DbSet<ShopifyReconcileOrderFailure> ReconcileOrderFailures => Set<ShopifyReconcileOrderFailure>();
@@ -315,7 +311,7 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque ShopifyInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }
