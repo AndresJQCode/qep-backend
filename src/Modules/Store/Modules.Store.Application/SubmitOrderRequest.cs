@@ -652,7 +652,7 @@ public sealed partial class SubmitOrderRequestHandler(
         ?? throw new StoreDomainException(StoreErrorCodes.PhoneInvalid, "The phone does not normalize in the country of its block.");
 
     private static StorePaymentMethod RequirePaymentMethod(OnlineStore store, string? paymentMethod) =>
-        StorePaymentMethodNames.TryParse(paymentMethod, out var method) && store.PaymentMethods.Accepts(method)
+        StoreEnumNames.TryParse(paymentMethod, out StorePaymentMethod method) && store.PaymentMethods.Accepts(method)
             ? method
             : throw PaymentMethodUnavailable();
 

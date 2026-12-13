@@ -426,43 +426,24 @@ internal static class StorePricingModeNames
     }
 }
 
-internal static class StoreDeliveryMethodNames
-{
-    // Como StorePaymentMethodNames: sólo los nombres del enum, nunca números ni listas.
-    public static bool TryParse(string? value, out StoreDeliveryMethod method)
-    {
-        var name = value?.Trim();
-        foreach (var candidate in Enum.GetValues<StoreDeliveryMethod>())
-        {
-            if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
-            {
-                method = candidate;
-                return true;
-            }
-        }
-
-        method = default;
-        return false;
-    }
-}
-
-internal static class StorePaymentMethodNames
+internal static class StoreEnumNames
 {
     // Sólo los nombres del enum, sin distinguir mayúsculas. No Enum.TryParse: también lee números («+1») y listas
     // («CashOnDelivery,Transfer»), y el contrato viaja por un solo nombre.
-    public static bool TryParse(string? value, out StorePaymentMethod method)
+    public static bool TryParse<TEnum>(string? value, out TEnum result)
+        where TEnum : struct, Enum
     {
         var name = value?.Trim();
-        foreach (var candidate in Enum.GetValues<StorePaymentMethod>())
+        foreach (var candidate in Enum.GetValues<TEnum>())
         {
             if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
             {
-                method = candidate;
+                result = candidate;
                 return true;
             }
         }
 
-        method = default;
+        result = default;
         return false;
     }
 }

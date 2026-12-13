@@ -27,7 +27,7 @@ public sealed class QuotePublicCartValidator : AbstractValidator<QuotePublicCart
             .Must(line => line is { Quantity: >= 1 and <= MaxQuantity })
             .WithMessage($"La cantidad va de 1 a {MaxQuantity}.");
         RuleFor(query => query.DeliveryMethod)
-            .Must(value => value is null || StoreDeliveryMethodNames.TryParse(value, out _))
+            .Must(value => value is null || StoreEnumNames.TryParse(value, out StoreDeliveryMethod _))
             .WithMessage("Ese método de envío no está disponible.");
     }
 }
