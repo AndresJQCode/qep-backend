@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.PublicStoreFixture;
 
 namespace Modules.Store.IntegrationTests;
@@ -73,6 +74,23 @@ public sealed class PublicCatalogApiTests
         // La clave viaja siempre, aunque sea null: el storefront decide la casilla por ella.
         Assert.True(store.ContainsKey("dataPolicyUrl"));
         Assert.Null(store["dataPolicyUrl"]);
+    }
+
+    // CA-3.
+    [Fact]
+    public async Task ThePublicStoreListsOnlyTheEnabledPaymentMethods()
+    {
+        await using var initial = await OpenAsync();
+        Assert.Equal(["CashOnDelivery"], Strings((await initial.GetJsonAsync("/"))["paymentMethods"]));
+
+        await using var fixture = await OpenAsync(
+            (_, body) => body["paymentMethods"] = new { cashOnDelivery = false, transfer = true });
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/"));
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("public_store_lists_enabled_payment_methods.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(["Transfer"], Strings((await PublicStoreFixture.JsonAsync(response))["paymentMethods"]));
     }
 
     [Fact]

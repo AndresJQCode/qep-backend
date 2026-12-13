@@ -67,14 +67,17 @@ public sealed class BuyerOrderGatewayTests
         bool paidMarked = false,
         OrderPaymentStatus payment = OrderPaymentStatus.PaymentPending,
         string? notes = null,
-        QuotationParties? parties = null)
+        QuotationParties? parties = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        string? paymentMethod = null)
     {
         var at = createdAt ?? Now.AddDays(-1);
         var order = Order.CreateFromStore(
-            id ?? OrderId.New(), tenantId ?? TenantId, number, Header(), parties ?? Parties(), Account,
+            id ?? OrderId.New(), tenantId ?? TenantId, number, Header() with { PaymentMethod = paymentMethod },
+            parties ?? Parties(), Account,
             [Line("Aceite"), Line("Banano")], notes, Advisor, at,
             orderDate: DateOnly.FromDateTime(at.UtcDateTime), $"store-checkout:{number}",
-            buyerAccountId: buyer);
+            buyerAccountId: buyer, paymentMode: paymentMode);
         if (payment != OrderPaymentStatus.PaymentPending)
         {
             order.SyncExternalPaymentStatus(payment, autoArchive: false, order.WithoutCosts(), at);
@@ -484,6 +487,19 @@ public sealed class BuyerOrderGatewayTests
         var detail = await gateway.FindAsync(TenantId, Buyer, order.Id.Value, CancellationToken.None);
         Assert.NotNull(detail);
         return detail;
+    }
+
+    [Theory]
+    [InlineData(PaymentMode.CashOnDelivery, null, "Contra entrega")]
+    [InlineData(PaymentMode.Prepaid, "Transferencia", "Transferencia")]
+    [InlineData(PaymentMode.Prepaid, null, null)]
+    public async Task TheDetailLabelsThePaymentMethod(PaymentMode paymentMode, string? paymentMethod, string? expected)
+    {
+        var order = StoreOrder(Buyer, paymentMode: paymentMode, paymentMethod: paymentMethod);
+
+        var detail = await DetailOf(Gateway(new StubOrderListRepository(order)), order);
+
+        Assert.Equal(expected, detail.PaymentMethodLabel);
     }
 
     [Fact]

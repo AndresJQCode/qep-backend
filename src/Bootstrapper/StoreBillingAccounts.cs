@@ -28,6 +28,9 @@ internal sealed class StoreBillingAccounts(IQuotationCompanyLookup lookup, IComp
         ];
     }
 
+    public async Task<string?> FindCompanyNameAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        (await lookup.FindAsync(tenantId, companyId, cancellationToken))?.Name;
+
     public async Task<StoreBillingAccount> ValidateAsync(
         Guid tenantId,
         Guid companyId,

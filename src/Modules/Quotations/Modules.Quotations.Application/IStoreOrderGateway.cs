@@ -49,7 +49,8 @@ public sealed record StoreOrderParty(
 /// pasa los datos de facturación cuando el visitante marcó «Usar los mismos datos». <c>ClientRequestId</c> es el id
 /// que el navegador genera por checkout: de él sale la clave de idempotencia. No hay persona detrás: el pedido lo
 /// crea el sistema. <c>BuyerAccountId</c> es la cuenta de comprador de una sesión válida en el checkout; null =
-/// invitado.</summary>
+/// invitado. <c>PaymentMode</c> y <c>PaymentMethod</c> son el método de pago que eligió el comprador; las reglas de la
+/// contra entrega las aplica el dominio del pedido.</summary>
 public sealed record StoreOrderDraft(
     Guid TenantId,
     Guid ClientRequestId,
@@ -62,7 +63,17 @@ public sealed record StoreOrderDraft(
     bool BillingVatSurplus,
     IReadOnlyList<StoreQuoteLine> Lines,
     string? Notes,
-    Guid? BuyerAccountId = null);
+    Guid? BuyerAccountId = null,
+    PaymentMode PaymentMode = PaymentMode.Prepaid,
+    string? PaymentMethod = null);
+
+/// <summary>El pago que quedó guardado en el pedido. La cuenta es la que se congeló al crearlo.</summary>
+public sealed record StoreOrderPayment(
+    bool CashOnDelivery,
+    string? PaymentMethod,
+    Guid? BillingCompanyId,
+    string? BankName,
+    string? AccountNumber);
 
 /// <summary>El pedido de la tienda. Con <c>AlreadyExisted</c> el resto describe el pedido que ya estaba (cliente y
 /// asesor incluidos), no lo que trajo la llamada repetida.</summary>
@@ -73,7 +84,8 @@ public sealed record StoreOrderResult(
     string Currency,
     Guid ClientId,
     Guid AdvisorMembershipId,
-    bool AlreadyExisted);
+    bool AlreadyExisted,
+    StoreOrderPayment Payment);
 
 /// <summary>El puerto de la tienda pública hacia el motor de pedidos: cotiza el carrito y crea el pedido del
 /// checkout. Los totales salen siempre de acá; el navegador nunca los calcula.</summary>
@@ -189,7 +201,7 @@ public sealed class StoreOrderGateway(
             withholdingLookup, draft.TenantId, draft.ClientId, billingAccount,
             DocumentDates.LocalDate(calendar, calendar.UtcNow), cancellationToken);
         var header = new OrderHeader(
-            draft.ClientId, advisor, billingAccount.Currency, null, draft.IsRetail, GlobalScaleFloor: null,
+            draft.ClientId, advisor, billingAccount.Currency, draft.PaymentMethod, draft.IsRetail, GlobalScaleFloor: null,
             customer.VatSurplus, withholdings);
         var parties = new QuotationPartiesRequest(
                 Billing: ToParty(draft.Billing),
@@ -207,7 +219,7 @@ public sealed class StoreOrderGateway(
             {
                 var order = Order.CreateFromStore(
                     OrderId.New(), draft.TenantId, orderNumber, header, parties, billingAccount, lines, draft.Notes,
-                    advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId);
+                    advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId, draft.PaymentMode);
                 await OrderPricingRecalculation.ApplyAsync(
                     pricingLookup, settingsStore, priceRounding, draft.TenantId, order, now, cancellationToken);
                 return order;
@@ -250,7 +262,11 @@ public sealed class StoreOrderGateway(
     private static StoreOrderResult Existing(Order order) => ToResult(order, alreadyExisted: true);
 
     private static StoreOrderResult ToResult(Order order, bool alreadyExisted) =>
-        new(order.Id.Value, order.OrderNumber, order.Total, order.Currency, order.ClientId, order.AdvisorId.Value, alreadyExisted);
+        new(
+            order.Id.Value, order.OrderNumber, order.Total, order.Currency, order.ClientId, order.AdvisorId.Value, alreadyExisted,
+            new StoreOrderPayment(
+                order.PaymentMode == PaymentMode.CashOnDelivery, order.PaymentMethod, order.BillingAccount?.CompanyId,
+                order.BillingAccount?.BankName, order.BillingAccount?.AccountNumber));
 
     // El motor rechaza una variante repetida (CreateOrder); el carrito de la tienda las junta antes.
     private static List<OrderItemAddition> MergeRepeated(IReadOnlyList<StoreQuoteLine> lines) =>

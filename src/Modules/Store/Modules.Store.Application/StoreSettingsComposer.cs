@@ -85,6 +85,7 @@ public sealed class StoreSettingsComposer(
             store.PrimaryCurrency,
             store.PricingMode.ToString(),
             store.ShowPrices,
+            new StorePaymentMethodsDto(store.PaymentMethods.CashOnDelivery, store.PaymentMethods.Transfer),
             store.SalesCountries.ToList(),
             featured,
             store.AdvisorMembershipId,

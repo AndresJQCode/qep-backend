@@ -104,6 +104,64 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
         Assert.Null(created.MemberId);
     }
 
+    // Método de pago de la tienda: la transferencia entra como prepago con su medio, y el resultado (y el reintento) lo devuelven con
+    // la cuenta congelada en el pedido.
+    [Fact]
+    public async Task CreateSavesTheTransferPaymentAndReturnsItsAccount()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+        var clientRequestId = Guid.CreateVersion7();
+        var draft = Draft(
+            tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050"),
+            clientRequestId: clientRequestId) with
+        {
+            PaymentMode = PaymentMode.Prepaid,
+            PaymentMethod = "Transferencia",
+        };
+
+        var created = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(draft, TestContext.Current.CancellationToken));
+        var existing = await WithGatewayAsync(factory, gateway => gateway.FindExistingAsync(
+            tenantId, clientRequestId, TestContext.Current.CancellationToken));
+
+        var order = await LoadOrderAsync(factory, tenantId, created.OrderId);
+        Assert.Equal((PaymentMode.Prepaid, "Transferencia"), (order.PaymentMode, order.PaymentMethod));
+        var expected = new StoreOrderPayment(false, "Transferencia", account.CompanyId, account.BankName, account.AccountNumber);
+        Assert.Equal(expected, created.Payment);
+        Assert.NotNull(existing);
+        Assert.Equal(expected, existing.Payment);
+    }
+
+    [Fact]
+    public async Task CreateSavesCashOnDelivery()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+
+        var result = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(
+            Draft(tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050")) with
+            {
+                PaymentMode = PaymentMode.CashOnDelivery,
+            },
+            TestContext.Current.CancellationToken));
+
+        var order = await LoadOrderAsync(factory, tenantId, result.OrderId);
+        Assert.Equal((PaymentMode.CashOnDelivery, (string?)null), (order.PaymentMode, order.PaymentMethod));
+        Assert.True(result.Payment.CashOnDelivery);
+    }
+
     // Pedidos del comprador §4.2(1): el checkout con sesión válida deja la cuenta en el pedido; sin ella queda vacía.
     [Fact]
     public async Task CreateKeepsTheBuyerAccountOfTheDraft()

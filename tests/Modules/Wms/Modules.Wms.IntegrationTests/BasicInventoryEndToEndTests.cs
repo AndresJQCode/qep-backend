@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Tenancy.Domain;
 using Modules.Wms.Application;
@@ -819,9 +820,9 @@ public sealed class BasicInventoryEndToEndTests
             var dbA = scopeA.ServiceProvider.GetRequiredService<WmsDbContext>();
             var dbB = scopeB.ServiceProvider.GetRequiredService<WmsDbContext>();
             var now = DateTimeOffset.UtcNow;
-            var attemptsA = await WmsInboxClaims.TryClaimAsync(dbA, WmsInventoryEventsProcessor.Consumer, row.Id, now, ClaimedOutboxConsumer.ClaimLease, Ct);
+            var attemptsA = await InboxClaims.TryClaimAsync<WmsInboxMessage>(dbA, WmsInventoryEventsProcessor.Consumer, row.Id, now, [ClaimedOutboxConsumer.ClaimLease], Ct);
             await ExecuteAsync(world.Database, "UPDATE wms.inbox_messages SET claimed_until = now() - interval '1 second' WHERE processed_at IS NULL");
-            var attemptsB = await WmsInboxClaims.TryClaimAsync(dbB, WmsInventoryEventsProcessor.Consumer, row.Id, now, ClaimedOutboxConsumer.ClaimLease, Ct);
+            var attemptsB = await InboxClaims.TryClaimAsync<WmsInboxMessage>(dbB, WmsInventoryEventsProcessor.Consumer, row.Id, now, [ClaimedOutboxConsumer.ClaimLease], Ct);
             Assert.Equal(1, attemptsA);
             Assert.Equal(2, attemptsB);
 

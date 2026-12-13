@@ -5,6 +5,7 @@ using Modules.Quotations.Domain;
 using Modules.Store.Application;
 using Modules.Store.Domain;
 using StoreOrderDraft = Modules.Store.Application.StoreOrderDraft;
+using StoreOrderPayment = Modules.Store.Application.StoreOrderPayment;
 
 namespace Bootstrapper;
 
@@ -129,12 +130,17 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             draft.BillingVatSurplus,
             draft.Lines.Select(line => new StoreQuoteLine(line.VariantId, line.Quantity)).ToList(),
             draft.Notes,
-            draft.BuyerAccountId);
+            draft.BuyerAccountId,
+            draft.CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
+            draft.PaymentMethod);
 
     private static StoreOrderCreated ToCreated(StoreOrderResult result) =>
         new(
             result.OrderId, result.OrderNumber, result.Total, result.Currency, result.ClientId, result.AdvisorMembershipId,
-            result.AlreadyExisted);
+            result.AlreadyExisted,
+            new StoreOrderPayment(
+                result.Payment.CashOnDelivery, result.Payment.PaymentMethod, result.Payment.BillingCompanyId,
+                result.Payment.BankName, result.Payment.AccountNumber));
 
     private static StoreOrderParty ToParty(StoreOrderPartyInput party) =>
         new(

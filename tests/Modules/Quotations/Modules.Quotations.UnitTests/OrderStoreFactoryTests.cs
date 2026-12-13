@@ -61,6 +61,23 @@ public sealed class OrderStoreFactoryTests
         Assert.Equal(buyer, order.BuyerAccountId);
     }
 
+    [Fact]
+    public void CreateFromStoreWithCashOnDeliveryIsPendingCashOnDelivery()
+    {
+        var order = Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(), Parties(), Account, [Line()], null, Advisor, Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
+            "store-checkout:abc", paymentMode: PaymentMode.CashOnDelivery);
+
+        Assert.Equal(
+            (PaymentMode.CashOnDelivery, OrderPaymentStatus.PaymentPending, (string?)null),
+            (order.PaymentMode, order.PaymentStatus, order.PaymentMethod));
+    }
+
+    [Fact]
+    public void CreateFromStoreWithoutPaymentModeStaysPrepaid() =>
+        Assert.Equal(PaymentMode.Prepaid, NewStoreOrder(Parties()).PaymentMode);
+
     // Spec 2026-12-05 §3.5 (D-8): la tienda pública no guarda la IP del navegador.
     [Fact]
     public void CreateFromStoreLeavesTheBrowserIpEmpty() =>
