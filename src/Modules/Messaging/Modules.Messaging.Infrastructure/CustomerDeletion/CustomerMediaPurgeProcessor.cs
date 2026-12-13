@@ -1,9 +1,16 @@
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Messaging.Application;
-using Modules.Messaging.Infrastructure.Coexistence;
 using Modules.Messaging.Infrastructure.Persistence;
+using MessagingClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Messaging.Infrastructure.Persistence.MessagingDbContext,
+    Modules.Messaging.Infrastructure.Persistence.MessagingOutboxRecord>;
+using MessagingClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Messaging.Infrastructure.Persistence.MessagingDbContext,
+    Modules.Messaging.Infrastructure.Persistence.MessagingInboxMessage,
+    Modules.Messaging.Infrastructure.Persistence.MessagingOutboxRecord>;
 
 namespace Modules.Messaging.Infrastructure.CustomerDeletion;
 
@@ -31,7 +38,9 @@ internal sealed partial class CustomerMediaPurgeProcessor(IServiceScopeFactory s
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    private readonly ClaimedOutboxConsumer claims = new(scopeFactory, Consumer, [MessagingSubscribedEvents.CustomerMediaReleased], RetryDelays);
+    private readonly MessagingClaimedOutboxConsumer claims = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [MessagingSubscribedEvents.CustomerMediaReleased], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -62,7 +71,7 @@ internal sealed partial class CustomerMediaPurgeProcessor(IServiceScopeFactory s
         return processed;
     }
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task ProcessAsync(MessagingClaimedMessage message, CancellationToken cancellationToken)
     {
         var record = message.Record;
         if (TryReadKeys(record.PayloadJson, out var tenantId, out var storageKeys))
