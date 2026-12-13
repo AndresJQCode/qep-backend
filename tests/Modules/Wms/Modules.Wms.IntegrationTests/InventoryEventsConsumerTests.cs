@@ -2,8 +2,11 @@ using System.Collections.Concurrent;
 using System.Globalization;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Tenancy.Application;
 using Modules.Wms.Application;
+using Modules.Wms.Infrastructure;
 using Modules.Wms.Infrastructure.Messaging;
 using Testcontainers.PostgreSql;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
@@ -497,6 +500,96 @@ public sealed class InventoryEventsConsumerTests
             database, "SELECT extract(epoch FROM (claimed_until - @now))::float8 FROM wms.inbox_messages WHERE message_id = @id", ("id", stuck), ("now", DateTimeOffset.UtcNow));
         Assert.Equal(InventoryRetryCurve.MaxAttempts - 1, applier.Attempts(stuck));
         Assert.InRange(wait, TimeSpan.FromHours(8).TotalSeconds - 60, TimeSpan.FromHours(8).TotalSeconds);
+    }
+
+    [Fact]
+    public async Task AReclaimAfterAFailureHoldsForTheSameTwoMinutes()
+    {
+        var (database, factory, applier, _) = await OpenWithRecorderAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var message = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent());
+        applier.FailOnce(message);
+        double heldSeconds = 0;
+        applier.OnApply = async applying =>
+        {
+            if (applier.Attempts(applying.MessageId) == 2)
+            {
+                heldSeconds = await ScalarAsync<double>(
+                    database,
+                    "SELECT extract(epoch FROM (claimed_until - now()))::float8 FROM wms.inbox_messages WHERE message_id = @id",
+                    ("id", message)) - await ClockSkewSecondsAsync(database);
+            }
+        };
+        var processor = Processor(factory);
+
+        await processor.ProcessBatchAsync(Ct);
+        await ExpireClaimsAsync(database);
+        await processor.ProcessBatchAsync(Ct);
+
+        // El reclamo del reintento dura lo mismo que el primero: la curva de reintento sólo fija la espera tras un fallo.
+        Assert.InRange(heldSeconds, 100, 145);
+        Assert.Equal(
+            "2|true",
+            await ScalarAsync<string>(
+                database,
+                "SELECT attempts || '|' || (processed_at IS NOT NULL)::text FROM wms.inbox_messages WHERE message_id = @id",
+                ("id", message)));
+    }
+
+    [Fact]
+    public async Task TwoReplicasDrainingTogetherApplyEachMessageOnce()
+    {
+        var (database, factory, applier, _) = await OpenWithRecorderAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var messages = new List<Guid>();
+        for (var index = 0; index < 3; index++)
+        {
+            messages.Add(await PublishAsync(database, Guid.CreateVersion7(), 1, Recent(index)));
+        }
+
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var options = factory.Services.GetRequiredService<IOptions<WmsInventoryEventsOptions>>();
+        var metrics = factory.Services.GetRequiredService<WmsMetrics>();
+        var first = new WmsInventoryEventsProcessor(scopes, options, metrics, NullLogger<WmsInventoryEventsProcessor>.Instance);
+        var second = new WmsInventoryEventsProcessor(scopes, options, metrics, NullLogger<WmsInventoryEventsProcessor>.Instance);
+
+        await Task.WhenAll(first.ProcessBatchAsync(Ct), second.ProcessBatchAsync(Ct));
+
+        Assert.Equal(messages.Order(), applier.Applied.Select(applied => applied.MessageId).Order());
+        Assert.Equal(
+            3L,
+            await ScalarAsync<long>(
+                database,
+                "SELECT count(*) FROM wms.inbox_messages WHERE consumer = 'wms.inventory-events' AND processed_at IS NOT NULL AND attempts = 1"));
+    }
+
+    [Fact]
+    public async Task AStoppedMessageIsParkedUntilTheYear9999WithItsTenAttempts()
+    {
+        var (database, factory, applier, _) = await OpenWithRecorderAsync();
+        await using var _db = database;
+        using var _f = factory;
+        var stuck = await PublishAsync(database, Guid.CreateVersion7(), 1, Recent());
+        applier.FailAlways(stuck);
+        var processor = Processor(factory);
+
+        for (var attempt = 0; attempt < 10; attempt++)
+        {
+            await processor.ProcessBatchAsync(Ct);
+            await ExpireClaimsAsync(database);
+        }
+
+        Assert.Equal(
+            "true|10|true",
+            await ScalarAsync<string>(
+                database,
+                """
+                SELECT (claimed_until = '9999-12-31 00:00:00+00'::timestamptz)::text || '|' || attempts || '|' || (processed_at IS NULL)::text
+                FROM wms.inbox_messages WHERE message_id = @id
+                """,
+                ("id", stuck)));
     }
 
     /// <summary>Un directorio de membresías fijo: a quién avisa un documento que se detiene.</summary>
