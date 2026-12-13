@@ -1757,6 +1757,8 @@ Modules.Store.Application.UpdateStoreSettingsValidator | . | currencies[]
 Modules.Store.Application.UpdateStoreSettingsValidator | . | expectedVersion
 Modules.Store.Application.UpdateStoreSettingsValidator | . | featuredCategoryIds
 Modules.Store.Application.UpdateStoreSettingsValidator | . | name
+Modules.Store.Application.UpdateStoreSettingsValidator | . | paymentMethods.cashOnDelivery
+Modules.Store.Application.UpdateStoreSettingsValidator | . | paymentMethods.transfer
 Modules.Store.Application.UpdateStoreSettingsValidator | . | pricingMode
 Modules.Store.Application.UpdateStoreSettingsValidator | . | salesCountries
 Modules.Store.Application.UpdateStoreSettingsValidator | . | schedule

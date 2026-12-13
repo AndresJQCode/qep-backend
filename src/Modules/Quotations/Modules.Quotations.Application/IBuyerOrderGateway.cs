@@ -77,7 +77,8 @@ public sealed record BuyerOrderDetail(
     string BilledTo,
     BuyerOrderBilling? Billing,
     BuyerOrderShipping? Shipping,
-    string? BuyerNotes);
+    string? BuyerNotes,
+    string? PaymentMethodLabel = null);
 
 public sealed record BuyerOrderPage(IReadOnlyList<BuyerOrderSummary> Items, int Page, int PageSize, int Total);
 
@@ -120,6 +121,8 @@ public sealed class BuyerOrderGateway(
     IQuotationProductLookup products)
     : IBuyerOrderGateway
 {
+    private const string CashOnDeliveryLabel = "Contra entrega";
+
     public async Task<BuyerOrderPage> ListAsync(
         Guid tenantId, Guid buyerAccountId, int page, int pageSize, CancellationToken cancellationToken)
     {
@@ -385,7 +388,8 @@ public sealed class BuyerOrderGateway(
                     CountryOf(shippingParty),
                     DepartmentName(shippingParty, departments),
                     CityName(shippingParty, cities)),
-            order.BuyerNotes);
+            order.BuyerNotes,
+            order.PaymentMode == PaymentMode.CashOnDelivery ? CashOnDeliveryLabel : order.PaymentMethod);
     }
 
     private static async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(

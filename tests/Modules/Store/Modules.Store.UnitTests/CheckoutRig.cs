@@ -97,7 +97,10 @@ internal sealed class FakeOrders(CallLog log) : IStoreOrders
 
         Drafts.Add(draft);
         return Task.FromResult(new StoreOrderCreated(
-            OrderId, "PED-0001", 21_000m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted));
+            OrderId, "PED-0001", 21_000m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted,
+            new StoreOrderPayment(
+                draft.CashOnDelivery, draft.PaymentMethod, draft.BillingAccount.CompanyId, draft.BillingAccount.BankName,
+                draft.BillingAccount.AccountNumber)));
     }
 
     public Task<int> CountCreatedSinceAsync(Guid tenantId, DateTimeOffset since, CancellationToken cancellationToken)
@@ -334,6 +337,8 @@ internal sealed class CheckoutRig
 
     public FakeBuyers Buyers { get; }
 
+    public FakeBillingAccounts BillingAccounts { get; } = new();
+
     public StoreOptions Options { get; } = new() { RootDomain = "lulocrm.com" };
 
     public RecordingLogger<SubmitOrderRequestHandler> Logger { get; } = new();
@@ -356,6 +361,7 @@ internal sealed class CheckoutRig
             new PublicOrderRequestBodyValidator(),
             Buyers,
             Outbox,
+            BillingAccounts,
             Logger);
 
     public Task<(PublicOrderRequestReceiptDto Receipt, bool Created)> SubmitAsync(PublicOrderRequestBody body, string? session = null) =>
@@ -370,7 +376,8 @@ internal sealed class CheckoutRig
     public static PublicOrderRequestBody Body(
         string? currency = "COP",
         PublicShippingInput? shipping = null,
-        PublicBuyerSignupInput? createAccount = null) =>
+        PublicBuyerSignupInput? createAccount = null,
+        string? paymentMethod = "CashOnDelivery") =>
         new(
             Guid.Parse("f0000000-0000-0000-0000-000000000001"),
             "turnstile-token",
@@ -380,5 +387,6 @@ internal sealed class CheckoutRig
             "Entregar en portería",
             true,
             [new PublicCartLineRequest(VariantId, 2)],
-            createAccount);
+            createAccount,
+            PaymentMethod: paymentMethod);
 }

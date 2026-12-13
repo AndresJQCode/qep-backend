@@ -29,7 +29,9 @@ public sealed record BuyerOrderShippingDto(
 /// <c>subtotal + taxAmount + freightTotal == total</c>; no hay fila de descuento porque <c>subtotal</c> ya lo incluye (D8).
 /// Con excedente de IVA las líneas van sin IVA para que sumen (D5). <c>billing</c> es <c>null</c> salvo cuando
 /// <c>billedTo == "BillingParty"</c> (D7). <c>buyerNotes</c> es la nota del checkout, nunca la del asesor (D9). El backend manda los
-/// montos aunque la tienda los oculte: los quita el servidor del storefront (D6).
+/// montos aunque la tienda los oculte: los quita el servidor del storefront (D6). <c>paymentMethodLabel</c> es el método de pago ya
+/// escrito («Contra entrega», «Transferencia» o el medio que puso el asesor; <c>null</c> sin ninguno): el storefront lo pinta sin
+/// conocer el enum.
 /// </summary>
 public sealed record BuyerOrderDetailDto(
     Guid Id, string Number, DateTimeOffset CreatedAt, string Status, string PaymentStatus,
@@ -37,7 +39,7 @@ public sealed record BuyerOrderDetailDto(
     decimal Total, string Currency, int LineCount, string FirstLineName,
     IReadOnlyList<BuyerOrderLineDto> Lines, DateTimeOffset? CancelledAt, bool CanCancel,
     decimal Subtotal, decimal TaxAmount, decimal FreightTotal, bool IsStorePickup, string? CarrierName,
-    string BilledTo, BuyerOrderBillingDto? Billing, BuyerOrderShippingDto? Shipping, string? BuyerNotes);
+    string BilledTo, BuyerOrderBillingDto? Billing, BuyerOrderShippingDto? Shipping, string? BuyerNotes, string? PaymentMethodLabel = null);
 
 public sealed record BuyerOrderPageDto(IReadOnlyList<BuyerOrderSummaryDto> Items, int Page, int PageSize, int Total);
 

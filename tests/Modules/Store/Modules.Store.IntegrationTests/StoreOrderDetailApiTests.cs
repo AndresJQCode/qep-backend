@@ -64,6 +64,7 @@ public sealed class StoreOrderDetailApiTests
                 clientRequestId = Guid.CreateVersion7(),
                 turnstileToken = "token",
                 currency = "COP",
+                paymentMethod = "CashOnDelivery",
                 billing = new
                 {
                     name = "Ana Pérez",

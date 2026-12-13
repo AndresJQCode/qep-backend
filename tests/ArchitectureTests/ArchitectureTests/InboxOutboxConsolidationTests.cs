@@ -17,6 +17,7 @@ public sealed class InboxOutboxConsolidationTests
     private static readonly string[] ModulesKeepingTheirConsumer =
     [
         "Modules.Quotations.Infrastructure/ClaimedOutboxConsumer",
+        // Se conserva por diseño (spec 2026-12-12 §2): su lote por documento es regla del inventario, no del mecanismo.
         "Modules.Wms.Infrastructure/ClaimedOutboxConsumer",
     ];
 
@@ -27,7 +28,6 @@ public sealed class InboxOutboxConsolidationTests
         "src/Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs",
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/Persistence/InboxClaims.cs",
         "src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs",
-        "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",
     ];
 
     [Fact]

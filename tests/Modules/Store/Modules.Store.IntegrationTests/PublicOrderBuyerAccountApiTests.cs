@@ -195,6 +195,7 @@ public sealed class PublicOrderBuyerAccountApiTests
             ["clientRequestId"] = Guid.CreateVersion7(),
             ["turnstileToken"] = "token",
             ["currency"] = "COP",
+            ["paymentMethod"] = "CashOnDelivery",
             ["billing"] = Billing(rig),
             ["shipping"] = null,
             ["note"] = null,
@@ -235,7 +236,7 @@ public sealed class PublicOrderBuyerAccountApiTests
     private static void AssertSameReceiptShape(JsonNode expected, JsonNode actual)
     {
         Assert.Equal(
-            ["buyerSessionRejected", "currency", "id", "number", "total"],
+            ["buyerSessionRejected", "currency", "id", "number", "paymentMethod", "total", "transfer"],
             actual.AsObject().Select(property => property.Key).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal((decimal)expected["total"]!, (decimal)actual["total"]!);
         Assert.Equal((string)expected["currency"]!, (string)actual["currency"]!);
