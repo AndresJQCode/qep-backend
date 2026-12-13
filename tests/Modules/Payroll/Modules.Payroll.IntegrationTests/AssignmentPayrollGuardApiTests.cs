@@ -214,7 +214,7 @@ public sealed class AssignmentPayrollGuardApiTests : IClassFixture<PayrollApiFix
         await TransitionAsync(scene, "liquidate", new { confirmNoAbsences = true });
         await TransitionAsync(scene, "approve");
 
-        var later = EmployeeIdOf(await HireAsync(scene.Tenant, scene.Setup, "3003"));
+        var later = EmployeeIdOf(await HireAsync(scene.Tenant, HireBody(scene.Setup, startDate: "2026-11-16", documentNumber: "3003")));
 
         Assert.Empty(await FrozenAsync(scene.Tenant.Id, later));
     }

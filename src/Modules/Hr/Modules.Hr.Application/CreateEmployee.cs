@@ -10,7 +10,8 @@ public sealed record CreateEmployeeCommand(Guid TenantId, CreateEmployeeRequest 
 
 /// <summary>
 /// El alta: el empleado, su pago opcional y su primer contrato con su salario y su cargo, todo o nada. Autoriza los cuatro permisos
-/// de empleados y contratos. Todo lo que se puede rechazar con un error de campo se rechaza antes de tocar el agregado.
+/// de empleados y contratos. Todo lo que se puede rechazar con un error de campo se rechaza antes de tocar el agregado, y también las
+/// fechas de contrato que alcanzan una nómina congelada de la compañía (spec 2026-12-13).
 /// </summary>
 public sealed class CreateEmployeeHandler(
     IExecutionContext executionContext,
@@ -22,6 +23,7 @@ public sealed class CreateEmployeeHandler(
     IHrGeographyLookup geography,
     IHrMemberDirectory members,
     NewContractFactory contractFactory,
+    ContractPayrollGuard payrollGuard,
     ActivityWriter activity,
     IHrUnitOfWork unitOfWork,
     IHrAuditPublisher auditPublisher,
@@ -58,6 +60,9 @@ public sealed class CreateEmployeeHandler(
 
         var (contract, floor) = await contractFactory.BuildAsync(
             tenantId, request.Contract!, "contract.", requireActiveCompany: true, cancellationToken);
+        // A frozen quincena of the company was paid without this person: nothing is created (spec 2026-12-13).
+        await payrollGuard.EnsureExtendingFreeAsync(
+            tenantId, contract.Terms.CompanyId, contract.Terms.StartDate, contract.Terms.EndDate, cancellationToken);
         var profile = EmployeeRules.ToProfile(request, country);
         var payment = EmployeeRules.ToPayment(request.Payment);
         var names = await activity.NamesAsync(tenantId, [contract.Terms.CompanyId], cancellationToken);
