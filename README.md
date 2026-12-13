@@ -3400,7 +3400,7 @@ claimed_until < now`, espera de reintento y marca condicional) y saca la tabla d
 
 | Modo | Reclamo | Tras una falla | Marca de terminado | Quién lo usa |
 | --- | --- | --- | --- | --- |
-| `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama; si otra réplica ya terminó, lanza y la transacción se deshace | nadie todavía en la base genérica; hoy lo hacen a mano Purchases, Quotations y Wms |
+| `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama (sin ella, lanza antes de escribir); si otra réplica ya terminó, lanza y la transacción se deshace | Purchases; hoy lo hacen a mano Quotations y Wms |
 | `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage, Pipeline y Messaging; hoy lo hacen a mano Identity, Shopify y Wholesale |
 
 Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por SQL crudo de Wms,
