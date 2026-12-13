@@ -5,7 +5,7 @@ namespace Modules.Wms.Application;
 public interface IWmsMemberDirectory
 {
     /// <summary>El nombre visible de membresías del tenant, en cualquier estado: la historia de una tarea sigue nombrando a quien ya
-    /// no está. La que no tiene nombre no viene.</summary>
+    /// no está. Sin nombre, su correo; la que no tiene nombre ni correo no viene.</summary>
     Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct);
 
     /// <summary><c>true</c> sólo si la membresía está activa en el tenant y alguno de sus roles concede el permiso.</summary>

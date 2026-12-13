@@ -86,7 +86,7 @@ public sealed partial class SupportFormalReplies(
     /// <summary>
     /// Revisión del Bloque A: el nombre visible del responsable es una foto de su membresía, que no pasó por las reglas del documento. Sin
     /// caracteres de control, con los espacios juntos colapsados, recortado y cortado a <see cref="SupportReplyDocument.SignerNameMaxLength"/>
-    /// (con «…»). Uno que no se resuelve o queda vacío sale «Sin nombre», como en el detalle.
+    /// (con «…»). Uno que no se resuelve o queda vacío sale «Sin nombre», nunca el correo.
     /// </summary>
     public static string SignerName(string? displayName)
     {
@@ -120,8 +120,8 @@ public sealed partial class SupportFormalReplies(
                 SupportErrorCodes.ReplyFormalSignerRequired, "The ticket's assignee signs the formal reply, and it has none.");
         }
 
-        var names = await members.NamesAsync(ticket.TenantId, [signer], cancellationToken);
-        var signerName = SignerName(names.GetValueOrDefault(signer));
+        // Va al cliente: sólo el nombre de la membresía, no el de la consola (que cae al correo).
+        var signerName = SignerName(await members.FindDisplayNameAsync(ticket.TenantId, signer, cancellationToken));
         var head = await letterhead.FindAsync(ticket.TenantId, ticket.FormVersionId, cancellationToken)
             ?? throw new SupportDomainException(
                 SupportErrorCodes.ReplyFormalOrganizationRequired, "No support form chose the company that answers.");

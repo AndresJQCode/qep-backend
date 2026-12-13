@@ -594,6 +594,54 @@ public sealed class SupportBootstrapperAdaptersTests : IAsyncLifetime
         Assert.False(found.Single(member => member.MemberId == removedCashier).CanUseTasks);
     }
 
+    // Spec 2026-12-13, regla interna: en la consola un miembro sin nombre se llama por su correo.
+    [Fact]
+    public async Task AMemberWithoutNameIsNamedByItsEmailInTheConsole()
+    {
+        var tenant = NewTenantId();
+        await SeedTenantAsync(Factory, tenant);
+        var email = $"sin-nombre-{Guid.CreateVersion7():N}@example.com";
+        var unnamed = await SeedMemberAsync(Factory, email, null, "advisor", tenantId: tenant);
+        var named = await SeedMemberAsync(Factory, $"ana-{Guid.CreateVersion7():N}@example.com", "Ana Pérez", "advisor", tenantId: tenant);
+        var tenantId = Guid.Parse(tenant);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ISupportMemberDirectory>();
+        var names = await directory.NamesAsync(tenantId, [unnamed, named], Ct);
+        var found = await directory.FindAsync(tenantId, [unnamed, named], Ct);
+        var managers = await directory.ListManagersAsync(tenantId, Ct);
+
+        Assert.Equal(email, names[unnamed]);
+        Assert.Equal("Ana Pérez", names[named]);
+        Assert.Equal(email, found.Single(member => member.MemberId == unnamed).DisplayName);
+        Assert.Equal("Ana Pérez", found.Single(member => member.MemberId == named).DisplayName);
+        Assert.Equal(email, managers.Single(member => member.MemberId == unnamed).DisplayName);
+        Assert.Equal("Ana Pérez", managers.Single(member => member.MemberId == named).DisplayName);
+    }
+
+    // Spec 2026-12-13, regla hacia el cliente: el nombre que firma lo que sale de la empresa nunca es el correo.
+    [Fact]
+    public async Task FindDisplayNameNeverReturnsTheEmail()
+    {
+        var tenant = NewTenantId();
+        await SeedTenantAsync(Factory, tenant);
+        var unnamed = await SeedMemberAsync(
+            Factory, $"sin-nombre-{Guid.CreateVersion7():N}@example.com", null, "advisor", tenantId: tenant);
+        var named = await SeedMemberAsync(Factory, $"ana-{Guid.CreateVersion7():N}@example.com", "Ana Pérez", "advisor", tenantId: tenant);
+        var other = NewTenantId();
+        await SeedTenantAsync(Factory, other);
+        var foreign = await SeedMemberAsync(
+            Factory, $"otra-{Guid.CreateVersion7():N}@example.com", "De otra empresa", "advisor", tenantId: other);
+        var tenantId = Guid.Parse(tenant);
+
+        await using var scope = Factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<ISupportMemberDirectory>();
+
+        Assert.Null(await directory.FindDisplayNameAsync(tenantId, unnamed, Ct));
+        Assert.Equal("Ana Pérez", await directory.FindDisplayNameAsync(tenantId, named, Ct));
+        Assert.Null(await directory.FindDisplayNameAsync(tenantId, foreign, Ct));
+    }
+
     private async Task<Guid> NewSeededTenantAsync()
     {
         var tenant = NewTenantId();

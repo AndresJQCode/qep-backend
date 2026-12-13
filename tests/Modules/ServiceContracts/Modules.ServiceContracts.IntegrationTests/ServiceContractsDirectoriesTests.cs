@@ -46,7 +46,8 @@ public sealed class ServiceContractsDirectoriesTests
         // Aunque su rol conceda billing.service.manage, una membresía quitada no gestiona.
         Assert.False(removed.CanManage);
         var unnamed = Assert.Single(found, member => member.MemberId == members.Unnamed);
-        Assert.Equal("Sin nombre", unnamed.DisplayName);
+        // Spec 2026-12-13, regla interna: sin nombre se llama por su correo.
+        Assert.Equal("sin-nombre@example.com", unnamed.DisplayName);
         Assert.Equal("sin-nombre@example.com", unnamed.Email);
     }
 
