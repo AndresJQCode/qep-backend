@@ -70,7 +70,8 @@ public sealed record StoreOrderDraft(
     string? Notes,
     Guid? BuyerAccountId = null,
     bool CashOnDelivery = false,
-    string? PaymentMethod = null);
+    string? PaymentMethod = null,
+    StoreOrderFreight? Freight = null);
 
 /// <summary>El pago que quedó guardado en el pedido: los hechos que el recibo necesita. La cuenta es la congelada al crearlo.</summary>
 public sealed record StoreOrderPayment(

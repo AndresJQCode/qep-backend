@@ -223,6 +223,7 @@ public sealed partial class SubmitOrderRequestHandler(
     IStoreBuyerAccounts buyers,
     IStoreOutbox outbox,
     IStoreBillingAccounts billingAccounts,
+    IStoreFreightTaxRate freightTaxRate,
     ILogger<SubmitOrderRequestHandler> logger)
     : ICommandHandler<SubmitOrderRequestCommand, (PublicOrderRequestReceiptDto Receipt, bool Created)>
 {
@@ -304,6 +305,8 @@ public sealed partial class SubmitOrderRequestHandler(
             throw PaymentMethodUnavailable();
         }
 
+        var freight = await RequireFreightAsync(store, currency, cancellationToken);
+
         // La cotización sólo decide si se sigue: el pedido se precia de nuevo en Quotations con el cliente real.
         var (quote, unavailable, _) = await pricing.PriceWithOriginsAsync(
             store.TenantId, currency, store.PricingMode, body.Lines, cancellationToken, nameUnavailable: false);
@@ -337,7 +340,8 @@ public sealed partial class SubmitOrderRequestHandler(
             body.Note,
             buyerAccountId,
             cashOnDelivery,
-            orderPaymentMethod);
+            orderPaymentMethod,
+            freight);
         var order = await orders.CreateAsync(draft, cancellationToken);
         if (order.AlreadyExisted)
         {
@@ -358,6 +362,23 @@ public sealed partial class SubmitOrderRequestHandler(
         }
 
         return (receipt, true);
+    }
+
+    // Precio 0 es envío gratis y no necesita tasa. Con precio, la tasa pudo desactivarse después de guardar los ajustes: el
+    // pedido no se crea, y antes de tocar al cliente.
+    private async Task<StoreOrderFreight> RequireFreightAsync(
+        OnlineStore store, string currency, CancellationToken cancellationToken)
+    {
+        var price = store.ShippingPriceFor(currency)!.Value;
+        if (price == 0m)
+        {
+            return new StoreOrderFreight(0m, 0);
+        }
+
+        var percentage = await freightTaxRate.FindActivePercentageAsync(store.TenantId, cancellationToken)
+            ?? throw new StoreDomainException(
+                StoreErrorCodes.ShippingUnavailable, "El envío no está disponible en este momento. Intenta más tarde.");
+        return new StoreOrderFreight(price, percentage);
     }
 
     // El asesor configurado si sigue activo; si no, el owner del tenant, que no se puede quitar ni suspender mientras lo sea (D2).

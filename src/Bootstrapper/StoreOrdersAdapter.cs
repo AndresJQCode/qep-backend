@@ -136,7 +136,8 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             draft.Notes,
             draft.BuyerAccountId,
             draft.CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
-            draft.PaymentMethod);
+            draft.PaymentMethod,
+            ToGatewayFreight(draft.Freight));
 
     private static Modules.Quotations.Application.StoreOrderFreight? ToGatewayFreight(StoreOrderFreight? freight) =>
         freight is null ? null : new(freight.Amount, freight.TaxPercentage);

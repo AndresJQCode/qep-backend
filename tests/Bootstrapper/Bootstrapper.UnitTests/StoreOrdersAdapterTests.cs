@@ -103,6 +103,20 @@ public sealed class StoreOrdersAdapterTests
         Assert.Equal(12_345m, view.ShippingAmount);
     }
 
+    [Fact]
+    public async Task CreateHandsTheFreightToTheGateway()
+    {
+        var gateway = new RecordingGateway();
+        var adapter = Adapter(gateway, new RecordingLogger());
+
+        await adapter.CreateAsync(Draft() with { Freight = new StoreOrderFreight(12_000m, 19) }, Ct);
+        await adapter.CreateAsync(Draft(), Ct);
+
+        Assert.Equal(
+            [new Modules.Quotations.Application.StoreOrderFreight(12_000m, 19), null],
+            gateway.Drafts.Select(draft => draft.Freight));
+    }
+
     private static Modules.Store.Application.StoreOrderDraft Draft()
     {
         var party = new StoreOrderPartyInput(
