@@ -39,3 +39,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   filas de `storage.file_resources` y los borra `StorageTenantDataPurger`, en cualquier estado, primero de R2, sin preguntar a
   `IHrDocumentReferences` (en la eliminación no queda nadie que los use). Un evento publicado desde el purgador lo consumiría Storage
   sobre filas ya borradas. Fuera de la eliminación, la regla de arriba sigue igual.
+- **Un camino nuevo que agregue días de contrato pasa por `ContractPayrollGuard.EnsureExtendingFreeAsync`, que mira las quincenas
+  congeladas de la compañía con o sin resultado del empleado; uno que quite días o edite registros usa las del empleado
+  (`ListForEmployeeAsync`).** Mezclarlos bloquea de más o deja pasar una quincena pagada sin la persona. Hoy agregan días el alta,
+  la importación (su analizador usa `ListForCompaniesAsync` y `AssignmentPayrollGuard.Reaches`), renovar, convertir a indefinido y
+  reincorporar; miran sólo las quincenas con resultado cerrar el contrato (terminar, convertir de tipo, desactivar) y los registros
+  de salario y cargo. Spec [`2026-12-13-frozen-period-hr-dates-design.md`](../../docs/superpowers/specs/2026-12-13-frozen-period-hr-dates-design.md).
