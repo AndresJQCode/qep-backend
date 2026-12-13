@@ -91,7 +91,9 @@ public sealed record PayrollTotalsDto(
 }
 
 /// <summary>Qué ofrecer: ya cruza el estado, los permisos de quien llama y el doble control.</summary>
-public sealed record PayrollPeriodCanDto(bool Capture, bool Liquidate, bool Approve, bool Close, bool Reopen, bool Export);
+/// <param name="ExportBankFile">Descargar el archivo plano del banco: quincena Aprobada o Cerrada y <c>payroll.period.approve</c>.</param>
+public sealed record PayrollPeriodCanDto(
+    bool Capture, bool Liquidate, bool Approve, bool Close, bool Reopen, bool Export, bool ExportBankFile);
 
 /// <param name="Outdated">Guardado: una captura o la primera quincena cambió después de liquidar.</param>
 /// <param name="SourceChanged">Calculado al leer un Liquidado: Hr o la configuración cambiaron (R-16).</param>
