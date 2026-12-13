@@ -125,8 +125,8 @@ Reglas que fija este diseño:
   gana el catálogo, sin error.
 - **Respuesta:** `bankCode` y `accountType` viajan siempre en el detalle (`null` cuando no hay); `CompanyListBankAccount` y
   `AccountNumbers` no cambian.
-- **Orden de `GET /banks`:** el de `BankCatalog.All`, alfabético por nombre (`StringComparer.Ordinal` sobre el nombre de
-  Banrep), fijo. Respuesta: `Results.Ok(BankCatalog.All)`, como `CurrencyEndpoints` devuelve `Currencies.All`.
+- **Orden de `GET /banks`:** el de `BankCatalog.All`, alfabético por nombre (`StringComparer.OrdinalIgnoreCase` sobre el
+  nombre de Banrep; con `Ordinal`, «Banco de Bogotá» caía después de «Banco Serfinanza»), fijo. Respuesta: `Results.Ok(BankCatalog.All)`, como `CurrencyEndpoints` devuelve `Currencies.All`.
 - **Migración:** el `UPDATE` lleva la lista **congelada como literales** en la migración (no lee `BankCatalog`, que puede
   cambiar después y reescribir el pasado), con `WHERE bank_code IS NULL AND lower(btrim(bank_name)) = lower(v.name)`. Sólo
   escribe la columna nueva, que nace nula: no pisa ningún valor guardado y no toca `bank_name`.

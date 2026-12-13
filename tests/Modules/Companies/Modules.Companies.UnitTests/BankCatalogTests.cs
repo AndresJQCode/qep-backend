@@ -50,10 +50,14 @@ public sealed class BankCatalogTests
     }
 
     [Fact]
-    public void TheCatalogIsSortedByName() =>
-        Assert.Equal(
-            BankCatalog.All.Select(bank => bank.Name).Order(StringComparer.Ordinal),
-            BankCatalog.All.Select(bank => bank.Name));
+    public void TheCatalogIsSortedByName()
+    {
+        var names = BankCatalog.All.Select(bank => bank.Name).ToList();
+
+        Assert.Equal(names.Order(StringComparer.OrdinalIgnoreCase), names);
+        // Sin ignorar la caja, «Banco de Bogotá» caía después de «Banco Serfinanza».
+        Assert.True(names.IndexOf("Banco de Bogotá") < names.IndexOf("Banco Falabella"));
+    }
 
     [Fact]
     public void FindTrimsTheCode() => Assert.Equal("Bancolombia", BankCatalog.Find(" 1007 ")?.Name);

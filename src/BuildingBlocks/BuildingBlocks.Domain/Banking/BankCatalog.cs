@@ -9,19 +9,21 @@ public static class BankCatalog
 {
     public const int BankCodeMaxLength = 4;
 
-    /// <summary>Ordenada por nombre (<see cref="StringComparer.Ordinal"/>): es el orden que ve la pantalla.</summary>
+    /// <summary>Ordenada por nombre (<see cref="StringComparer.OrdinalIgnoreCase"/>): es el orden que ve la pantalla.</summary>
     public static IReadOnlyList<Bank> All { get; } =
     [
         new("1058", "BAN100 S.A"),
         new("1059", "Bancamía"),
-        new("1052", "Banco AV Villas"),
         new("1040", "Banco Agrario de Colombia"),
+        new("1052", "Banco AV Villas"),
+        new("1061", "Banco Bancoomeva"),
         new("1013", "Banco BBVA"),
         new("1032", "Banco BCSC"),
-        new("1061", "Banco Bancoomeva"),
         new("1009", "Banco Citibank"),
         new("1066", "Banco Coopcentral"),
         new("1051", "Banco Davivienda"),
+        new("1001", "Banco de Bogotá"),
+        new("1023", "Banco de Occidente"),
         new("1062", "Banco Falabella"),
         new("1063", "Banco Finandina"),
         new("1012", "Banco GNB Sudameris"),
@@ -31,8 +33,6 @@ public static class BankCatalog
         new("1060", "Banco Pichincha"),
         new("1002", "Banco Popular"),
         new("1069", "Banco Serfinanza"),
-        new("1001", "Banco de Bogotá"),
-        new("1023", "Banco de Occidente"),
         new("1007", "Bancolombia"),
         new("1370", "Coltefinanciera"),
         new("1292", "Confiar Cooperativa Financiera"),
