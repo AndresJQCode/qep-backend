@@ -125,6 +125,68 @@ public sealed class ShopifyCityCorrectionFlowTests
             ("id", messageId)));
     }
 
+    // Una falla deja el mensaje reclamado y sin terminar durante el primer lease de la curva (5 s): antes de que venza nadie lo
+    // vuelve a tomar; vencido (por SQL), la siguiente pasada lo aplica y queda en el segundo intento.
+    [Fact]
+    public async Task AFailedCitySynonymEventStaysClaimedForTheFirstLeaseAndIsRetriedWhenItExpires()
+    {
+        var failNextSave = new System.Runtime.CompilerServices.StrongBox<bool>(false);
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        // Host propio y no uno del pool: reemplaza un servicio del host.
+        await using var factory = new QepApiFactory(connectionString)
+        {
+            ConfigureTestServices = services =>
+            {
+                var real = services.Single(descriptor => descriptor.ServiceType == typeof(IShopifyUnitOfWork));
+                services.Remove(real);
+                services.AddScoped<IShopifyUnitOfWork>(provider => new FailingSaveUnitOfWork(
+                    failNextSave, (IShopifyUnitOfWork)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!)));
+            },
+        };
+        var messageId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            connectionString,
+            messageId,
+            CitySynonymEventsProcessor.ResolvedEvent,
+            $$"""
+            {"synonymId":"{{Guid.CreateVersion7()}}","departmentId":"{{Guid.CreateVersion7()}}","cityId":"{{Guid.CreateVersion7()}}","normalizedText":"CALLI","operatorSubjectId":"{{Guid.CreateVersion7()}}","operatorTenantId":"{{Guid.CreateVersion7()}}",
+             "occurredAt":"2026-10-26T15:00:00+00:00",
+             "occurrences":[{{Occurrence(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), null, true, false)}}]}
+            """);
+        var processor = factory.Services.GetRequiredService<CitySynonymEventsProcessor>();
+        const string jobs = "SELECT count(*) FROM shopify.city_correction_jobs";
+        const string inbox =
+            "FROM shopify.inbox_messages WHERE consumer = 'shopify.city-synonym-events' AND message_id = @id";
+
+        failNextSave.Value = true;
+        var before = DateTime.UtcNow;
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(0L, await ScalarAsync<long>(connectionString, jobs));
+        Assert.Equal("open|1", await ScalarAsync<string>(
+            connectionString,
+            $"SELECT CASE WHEN processed_at IS NULL THEN 'open' ELSE 'done' END || '|' || attempts {inbox}",
+            ("id", messageId)));
+        var claimedUntil = await ScalarAsync<DateTime>(connectionString, $"SELECT claimed_until {inbox}", ("id", messageId));
+        Assert.InRange(claimedUntil, before.AddSeconds(4), before.AddSeconds(15));
+
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(0L, await ScalarAsync<long>(connectionString, jobs));
+        Assert.Equal(1, await ScalarAsync<int>(connectionString, $"SELECT attempts {inbox}", ("id", messageId)));
+
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE shopify.inbox_messages SET claimed_until = now() - interval '1 second' WHERE consumer = 'shopify.city-synonym-events' AND message_id = @id",
+            ("id", messageId));
+        await processor.ProcessBatchAsync(Ct);
+
+        Assert.Equal(1L, await ScalarAsync<long>(connectionString, jobs));
+        Assert.Equal(2, await ScalarAsync<int>(
+            connectionString, $"SELECT attempts {inbox} AND processed_at IS NOT NULL", ("id", messageId)));
+    }
+
     // Un payload que no se puede leer no se arregla reintentando: se marca procesado sin efecto (y se loguea en Warning), en
     // vez de volver cada 5 minutos para siempre.
     [Fact]
@@ -649,6 +711,33 @@ public sealed class ShopifyCityCorrectionFlowTests
         }
 
         Assert.Fail("Nobody waited for the synonym lock.");
+    }
+
+    /// <summary>La unidad de trabajo real, salvo que el primer guardado con <c>failNextSave</c> encendido falla sin guardar.</summary>
+    private sealed class FailingSaveUnitOfWork(
+        System.Runtime.CompilerServices.StrongBox<bool> failNextSave, IShopifyUnitOfWork inner) : IShopifyUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            if (failNextSave.Value)
+            {
+                failNextSave.Value = false;
+                throw new InvalidOperationException("The database did not take the save.");
+            }
+
+            return inner.SaveChangesAsync(cancellationToken);
+        }
+
+        public void DiscardPendingChanges() => inner.DiscardPendingChanges();
+
+        public Task<IShopifyTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            inner.BeginTransactionAsync(cancellationToken);
+
+        public Task LockCitySynonymAsync(Guid synonymId, CancellationToken cancellationToken) =>
+            inner.LockCitySynonymAsync(synonymId, cancellationToken);
+
+        public Task LockProductAsync(Guid connectionId, long shopifyProductId, CancellationToken cancellationToken) =>
+            inner.LockProductAsync(connectionId, shopifyProductId, cancellationToken);
     }
 
     /// <summary>El adaptador real, salvo que la primera escritura con <c>crash</c> encendido cae justo después de que Quotations o
