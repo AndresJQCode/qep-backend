@@ -229,7 +229,86 @@ public sealed class PrivilegeCeilingApiTests(SharedTenancyHost host) : IClassFix
         Assert.Equal(ReadingPermissions, (await trimmed.Content.ReadFromJsonAsync<RolePayload>(Ct))!.Permissions);
     }
 
+    [Fact]
+    public async Task ReactivatingAMemberWithARoleThatGrantsAPermissionTheManagerLacksIs403()
+    {
+        var factory = await SeedTenantAsync();
+        using var admin = Admin(factory);
+        await CreateRoleAsync(admin, "config", ConfigPermissions);
+        var member = await InviteAsync(admin, ConfigRole);
+        await SuspendAsync(factory, member.Id);
+        using var manager = Client(factory, TenancyPermissions.AdvisorshipManage, TenancyPermissions.AdvisorshipRead);
+        var suspendedUrl = $"{MembershipsUrl}?state=suspended";
+        var before = Assert.Single((await manager.GetFromJsonAsync<MembershipListPayload>(suspendedUrl, Ct))!.Items);
+        using var request = new HttpRequestMessage(HttpMethod.Post, ReactivateUrl(member.Id));
+
+        var response = await manager.SendAsync(request, Ct);
+
+        await AssertExceedsAsync(response);
+        var after = Assert.Single((await manager.GetFromJsonAsync<MembershipListPayload>(suspendedUrl, Ct))!.Items);
+        Assert.Equal("Suspended", after.State);
+        Assert.Equal(before.Version, after.Version);
+        await using var connection = new NpgsqlConnection(factory.ConnectionString);
+        await connection.OpenAsync(Ct);
+        Assert.Equal(0, await CountAsync(
+            connection,
+            "SELECT count(*) FROM audit.entries WHERE action = 'tenancy.membership.reactivated' AND resource_id = @value",
+            member.Id.ToString()));
+        Assert.Equal(0, await CountAsync(
+            connection,
+            "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'tenancy.membership-reactivated.v1' AND payload::text LIKE @value",
+            $"%{member.Id}%"));
+        await ApiEvidence.WriteAsync("Techo_reactivar_con_rol_que_excede_403.json", request, null, response);
+    }
+
+    [Fact]
+    public async Task ReactivatingAMemberWhoseRolesTheManagerHoldsIsAllowed()
+    {
+        var factory = await SeedTenantAsync();
+        using var admin = Admin(factory);
+        await CreateRoleAsync(admin, "lectura", ReadingPermissions);
+        var member = await InviteAsync(admin, ReadingRole);
+        await SuspendAsync(factory, member.Id);
+        using var manager = Client(factory, TenancyPermissions.AdvisorshipManage, TenancyPermissions.AdvisorshipRead);
+        using var request = new HttpRequestMessage(HttpMethod.Post, ReactivateUrl(member.Id));
+
+        var response = await manager.SendAsync(request, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("Active", (await response.Content.ReadFromJsonAsync<MembershipPayload>(Ct))!.State);
+        await ApiEvidence.WriteAsync("Techo_reactivar_dentro_del_techo_200.json", request, null, response);
+    }
+
+    [Fact]
+    public async Task ReactivatingAMemberThatIsNotSuspendedKeepsTheNotReactivatable422()
+    {
+        var factory = await SeedTenantAsync();
+        using var admin = Admin(factory);
+        await CreateRoleAsync(admin, "config", ConfigPermissions);
+        var member = await InviteAsync(admin, ConfigRole);
+        using var manager = Client(factory, TenancyPermissions.AdvisorshipManage, TenancyPermissions.AdvisorshipRead);
+
+        var response = await manager.PostAsync(ReactivateUrl(member.Id), null, Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("tenancy.membership.not_reactivatable", problem.GetProperty("code").GetString());
+    }
+
     // ---- helpers ----
+
+    private string ReactivateUrl(Guid membershipId) => $"{MembershipsUrl}/{membershipId}/reactivate";
+
+    // Suspender por SQL: el estado es lo que la reactivación exige, no el camino para llegar a él.
+    private static async Task SuspendAsync(QepApiFactory factory, Guid membershipId)
+    {
+        await using var connection = new NpgsqlConnection(factory.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "UPDATE tenancy.memberships SET state = 'Suspended' WHERE id = @id", connection);
+        command.Parameters.AddWithValue("id", membershipId);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
 
     // El tenant se inserta directo y después del arranque, así que nace sin los roles que el alta le sembraría.
     private async Task<QepApiFactory> SeedTenantAsync()
@@ -307,7 +386,7 @@ public sealed class PrivilegeCeilingApiTests(SharedTenancyHost host) : IClassFix
 
     private static string NewEmail() => $"invitee-{Guid.NewGuid():N}@example.com";
 
-    private sealed record MembershipPayload(Guid Id, IReadOnlyCollection<string> Roles, long Version);
+    private sealed record MembershipPayload(Guid Id, IReadOnlyCollection<string> Roles, long Version, string State);
 
     private sealed record MembershipListPayload(IReadOnlyList<MembershipPayload> Items);
 
