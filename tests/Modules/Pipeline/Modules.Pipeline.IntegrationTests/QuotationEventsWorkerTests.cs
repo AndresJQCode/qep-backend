@@ -1,3 +1,6 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Pipeline.Infrastructure.Messaging;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
 namespace Modules.Pipeline.IntegrationTests;
@@ -171,5 +174,34 @@ public sealed class QuotationEventsWorkerTests
         Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.inbox_messages WHERE processed_at IS NOT NULL"));
         Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals"));
         Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deal_quotations"));
+    }
+
+    // Dos pods leyendo el mismo outbox: el reclamo por consumidor deja un solo ganador.
+    [Fact]
+    public async Task TwoReplicasApplyAMessageOnce()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        var messageId = await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, quotationId, customerId));
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var first = new QuotationEventsProcessor(scopes, NullLogger<QuotationEventsProcessor>.Instance);
+        var second = new QuotationEventsProcessor(scopes, NullLogger<QuotationEventsProcessor>.Instance);
+
+        await Task.WhenAll(
+            first.ProcessBatchAsync(TestContext.Current.CancellationToken),
+            second.ProcessBatchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_quotations WHERE quotation_id = @q", ("q", quotationId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE message_id = @id AND processed_at IS NOT NULL AND attempts = 1",
+            ("id", messageId)));
     }
 }
