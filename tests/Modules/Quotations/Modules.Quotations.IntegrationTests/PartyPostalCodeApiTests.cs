@@ -224,7 +224,7 @@ public sealed class PartyPostalCodeApiTests(SharedQuotationsHost sharedHost) : I
         {
             var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
             Assert.Equal("quotations.party.postal_code_too_long", problem.GetProperty("code").GetString());
-            Assert.True(problem.GetProperty("errors").TryGetProperty("Parties.Shipping.PostalCode", out var _messages));
+            Assert.True(problem.GetProperty("errors").TryGetProperty("parties.shipping.postalCode", out var _messages));
         }
     }
 }

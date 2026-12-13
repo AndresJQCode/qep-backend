@@ -30,10 +30,10 @@ internal sealed class CompanyDefaultTaxRates(
     IClock clock) : ICompanyDefaultTaxRates
 {
     /// <summary>
-    /// Primera clave del candado de dos claves; la segunda es <c>hashtext(tenantId)</c>. No la usa ningún otro candado de
-    /// dos claves (ver la lista en <c>ShopifyTokenLock</c>).
+    /// Primera clave del candado de dos claves; la segunda es <c>hashtext(tenantId)</c>. El valor es propio: ver
+    /// <see cref="AdvisoryLockNamespaces"/>.
     /// </summary>
-    internal const int LockNamespace = 20261117;
+    internal const int LockNamespace = AdvisoryLockNamespaces.CompanyDefaultTaxRates;
 
     public async Task EnsureDefaultVatAsync(
         Guid tenantId, string country, Guid? actorId, CancellationToken cancellationToken)

@@ -40,9 +40,8 @@ public sealed class CreateShopifyCustomLineMappingValidator : AbstractValidator<
     {
         RuleFor(command => command.Title)
             .Must(title => ShopifyCustomLineMapping.NormalizeTitle(title) is { Length: <= ShopifyCustomLineMapping.TitleMaxLength })
-            .WithMessage($"The title is required and cannot exceed {ShopifyCustomLineMapping.TitleMaxLength} characters.")
-            .OverridePropertyName("title");
-        RuleFor(command => command.VariantId).NotEmpty().OverridePropertyName("variantId");
+            .WithMessage($"The title is required and cannot exceed {ShopifyCustomLineMapping.TitleMaxLength} characters.");
+        RuleFor(command => command.VariantId).NotEmpty();
     }
 }
 

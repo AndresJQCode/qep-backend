@@ -114,7 +114,7 @@ public sealed class SupportUnassignedAlertSettingsApiTests(SharedSupportHost sha
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["UnassignedAlert.RecipientIds"], await ErrorKeysAsync(response));
+        Assert.Equal(["unassignedAlert.recipientIds"], await ErrorKeysAsync(response));
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public sealed class SupportUnassignedAlertSettingsApiTests(SharedSupportHost sha
             client, SettingsUrl(tenant), new { dueSoonBusinessDays = 3, unassignedAlert = Alert(true, hours, null, ana) }, version: 1);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(["UnassignedAlert.ThresholdHours"], await ErrorKeysAsync(response));
+        Assert.Equal(["unassignedAlert.thresholdHours"], await ErrorKeysAsync(response));
     }
 
     [Fact]

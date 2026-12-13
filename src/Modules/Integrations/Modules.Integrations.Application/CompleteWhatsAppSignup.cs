@@ -36,8 +36,8 @@ public sealed record CompleteWhatsAppSignupCommand(
 }
 
 /// <summary>Spec §8.1, paso 2. Los dígitos se exigen con regex, nunca con el patrón del catálogo: el
-/// código de error viaja por campo. Cada regla nombra su clave en camelCase, que es la que lee el
-/// formulario en <c>errors</c>.</summary>
+/// código de error viaja por campo. Las claves del mapa <c>errors</c> las normaliza
+/// <c>ApiExceptionHandler</c> a camelCase, que es lo que lee el formulario.</summary>
 public sealed partial class CompleteWhatsAppSignupValidator : AbstractValidator<CompleteWhatsAppSignupCommand>
 {
     public const string DigitsMessage = "Meta devolvió un identificador que no es numérico; vuelve a abrir el flujo.";
@@ -56,32 +56,25 @@ public sealed partial class CompleteWhatsAppSignupValidator : AbstractValidator<
             .Custom((name, context) => ConnectionInputRules.AddTo(context, ConnectionInputRules.CheckName(name)));
         RuleFor(command => command.Path)
             .Must(path => path is CompleteWhatsAppSignupCommand.PathExisting or CompleteWhatsAppSignupCommand.PathNewNumber)
-            .OverridePropertyName("path")
             .WithMessage("Elige cómo conectar el número.");
         RuleFor(command => command.Event)
             .Must(value => value is CompleteWhatsAppSignupCommand.EventFinish or CompleteWhatsAppSignupCommand.EventCoexistence)
-            .OverridePropertyName("event")
             .WithMessage("Meta no terminó el flujo; vuelve a intentarlo.");
         RuleFor(command => command.Code)
             .Must(code => !string.IsNullOrWhiteSpace(code) && code.Length <= 1024 && !code.Any(char.IsControl))
-            .OverridePropertyName("code")
             .WithMessage("Meta no devolvió un código válido; vuelve a abrir el flujo.");
         RuleFor(command => command.WabaId)
             .Must(value => value is not null && Digits().IsMatch(value))
-            .OverridePropertyName("wabaId")
             .WithMessage(DigitsMessage);
         RuleFor(command => command.PhoneNumberId)
             .Must((command, value) => command.IsCoexistence ? value is null || Digits().IsMatch(value) : value is not null && Digits().IsMatch(value))
-            .OverridePropertyName("phoneNumberId")
             .WithMessage(DigitsMessage);
         RuleFor(command => command.BusinessId)
             .Must(value => value is null || Digits().IsMatch(value))
-            .OverridePropertyName("businessId")
             .WithMessage(DigitsMessage);
         // `""` no es «sin PIN»: el formulario manda null cuando el campo queda vacío.
         RuleFor(command => command.Pin)
             .Must(value => value is null || SixDigits().IsMatch(value))
-            .OverridePropertyName("pin")
             .WithMessage(PinMessage);
     }
 }

@@ -44,12 +44,10 @@ public sealed class ListCustomersValidator : AbstractValidator<ListCustomersQuer
     {
         RuleFor(query => query.IsComplete)
             .Must(value => value is null || bool.TryParse(value, out _))
-            .OverridePropertyName("isComplete")
             .WithMessage("isComplete debe ser true o false.");
 
         RuleFor(query => query.Contacts)
             .Must(value => CustomerContactsRule.TryParse(value, out _))
-            .OverridePropertyName(CustomerContactsRule.ParameterName)
             .WithMessage(CustomerContactsRule.Message);
     }
 }

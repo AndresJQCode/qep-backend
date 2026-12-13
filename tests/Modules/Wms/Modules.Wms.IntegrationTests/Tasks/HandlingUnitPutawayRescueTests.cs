@@ -189,8 +189,8 @@ public sealed class HandlingUnitPutawayRescueTests
             var problem = await ProblemAsync(response);
             Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
             var errors = problem.GetProperty("errors");
-            Assert.True(errors.TryGetProperty("Lines", out var linesErrors), errors.ToString());
-            Assert.True(errors.TryGetProperty("HandlingUnitId", out var unitErrors), errors.ToString());
+            Assert.True(errors.TryGetProperty("lines", out var linesErrors), errors.ToString());
+            Assert.True(errors.TryGetProperty("handlingUnitId", out var unitErrors), errors.ToString());
         }
 
         Assert.Equal(0L, await PutawayCountAsync(database));

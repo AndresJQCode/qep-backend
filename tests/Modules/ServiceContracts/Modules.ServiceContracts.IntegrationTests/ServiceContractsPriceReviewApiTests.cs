@@ -9,6 +9,7 @@ using Modules.ServiceContracts.Application;
 using Modules.ServiceContracts.Domain;
 using Modules.ServiceContracts.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.ServiceContracts.IntegrationTests.ServiceContractsApiHarness;
 
@@ -27,7 +28,7 @@ public sealed class ServiceContractsPriceReviewApiTests
 
     private static readonly string[] ScheduledFields = ["newPrice", "effectiveFrom", "reason"];
 
-    private static readonly string[] ReviewFields = ["AdjustmentMode", "IpcExtraPoints", "NextReviewDate"];
+    private static readonly string[] ReviewFields = ["adjustmentMode", "ipcExtraPoints", "nextReviewDate"];
 
     private static readonly string[] ConfirmedFields = ["newPrice", "effectiveFrom", "reason", "ipcYear", "ipcRate", "extraPoints"];
 
@@ -273,16 +274,20 @@ public sealed class ServiceContractsPriceReviewApiTests
         var service = await world.SeedAsync(anchor, anchor, AdjustmentMode.Manual, anchor.AddMonths(12));
         var version = await world.VersionAsync(service);
 
-        var review = await world.ReviewAsync(
-            service, version, new { adjustmentMode = "Manual", ipcExtraPoints = 0m, nextReviewDate = "9999-12-31" });
+        var reviewBody = new { adjustmentMode = "Manual", ipcExtraPoints = 0m, nextReviewDate = "9999-12-31" };
+        using var reviewRequest = WithVersion(HttpMethod.Put, $"{ServiceUrl(service)}/price-review", version, reviewBody);
+        var review = await world.Manager.SendAsync(reviewRequest, Ct);
         var schedule = await world.ScheduleAsync(
             service, version, new { newPrice = 120000m, effectiveFrom = "9999-12-31", reason = "x" });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, review.StatusCode);
-        Assert.True((await ErrorsOfAsync(review)).TryGetProperty("NextReviewDate", out _));
+        Assert.True((await ErrorsOfAsync(review)).TryGetProperty("nextReviewDate", out _));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, schedule.StatusCode);
-        Assert.True((await ErrorsOfAsync(schedule)).TryGetProperty("EffectiveFrom", out _));
+        Assert.True((await ErrorsOfAsync(schedule)).TryGetProperty("effectiveFrom", out _));
         Assert.Equal(version, await world.VersionAsync(service));
+
+        await ApiEvidence.WriteAsync(
+            "service_contracts_price_review_errors_camelcase.json", reviewRequest, reviewBody, review);
     }
 
     // «Mantener precio» repetido puede dejar la revisión guardada más allá del techo: editar los puntos o el modo con esa
@@ -307,7 +312,7 @@ public sealed class ServiceContractsPriceReviewApiTests
         Assert.Equal((stored, 2m), (same.Service.PriceReview.NextReviewDate, same.Service.PriceReview.IpcExtraPoints));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, moved.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(moved));
-        Assert.True((await ErrorsOfAsync(moved)).TryGetProperty("NextReviewDate", out _));
+        Assert.True((await ErrorsOfAsync(moved)).TryGetProperty("nextReviewDate", out _));
         Assert.Equal(same.Service.Version, await world.VersionAsync(service));
     }
 
@@ -600,7 +605,7 @@ public sealed class ServiceContractsPriceReviewApiTests
             service, version, new { adjustmentMode = "Ipc", ipcExtraPoints = 0m, nextReviewDate = Iso(anchor) });
 
         Assert.Equal("validation.failed", await CodeOfAsync(points));
-        Assert.True((await ErrorsOfAsync(points)).TryGetProperty("IpcExtraPoints", out _));
+        Assert.True((await ErrorsOfAsync(points)).TryGetProperty("ipcExtraPoints", out _));
         var errors = await ErrorsOfAsync(empty);
         Assert.All(ReviewFields, field => Assert.True(errors.TryGetProperty(field, out _), field));
         Assert.Equal("billing.service.review_date_invalid", await CodeOfAsync(generated));
@@ -709,8 +714,8 @@ public sealed class ServiceContractsPriceReviewApiTests
         Assert.Equal(HttpStatusCode.Forbidden, save.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, confirm.StatusCode);
         var errors = await ErrorsOfAsync(badState);
-        Assert.True(errors.TryGetProperty("State", out _));
-        Assert.True(errors.TryGetProperty("PageSize", out _));
+        Assert.True(errors.TryGetProperty("state", out _));
+        Assert.True(errors.TryGetProperty("pageSize", out _));
     }
 
     // Un esquema que JsonSchemaExporter no puede armar tumba el documento entero, y expectedRate es un JsonElement.
@@ -1039,10 +1044,10 @@ public sealed class ServiceContractsPriceReviewApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, absent.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(absent));
-        Assert.True((await ErrorsOfAsync(absent)).TryGetProperty("ExpectedRate", out _));
+        Assert.True((await ErrorsOfAsync(absent)).TryGetProperty("expectedRate", out _));
         var errors = await ErrorsOfAsync(outOfRange);
-        Assert.True(errors.TryGetProperty("Year", out _));
-        Assert.True(errors.TryGetProperty("Rate", out _));
+        Assert.True(errors.TryGetProperty("year", out _));
+        Assert.True(errors.TryGetProperty("rate", out _));
         Assert.Empty(await world.RatesAsync());
     }
 

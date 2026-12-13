@@ -66,7 +66,7 @@ public sealed class RenameResolutionReasonValidator : AbstractValidator<RenameRe
     public RenameResolutionReasonValidator() =>
         RuleFor(command => command.Name)
             .Must(name => ResolutionReason.IsValidName(ResolutionReason.TrimName(name)))
-            .OverridePropertyName("name").WithMessage(ResolutionReasonMessages.Name);
+            .WithMessage(ResolutionReasonMessages.Name);
 }
 
 /// <summary>§3.4 <c>GET /resolution-reasons</c>: todo asesor de la caja. D-R10: completa, sin paginar, por nombre.</summary>

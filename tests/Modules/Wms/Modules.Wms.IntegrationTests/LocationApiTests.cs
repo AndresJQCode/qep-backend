@@ -331,8 +331,8 @@ public sealed class LocationApiTests
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         using var document = JsonDocument.Parse(await BodyAsync(response));
         var errors = document.RootElement.GetProperty("errors");
-        Assert.True(errors.TryGetProperty("Code", out var codeErrors), "errors.Code");
-        Assert.True(errors.TryGetProperty("PutawayPriority", out var priorityErrors), "errors.PutawayPriority");
+        Assert.True(errors.TryGetProperty("code", out var codeErrors), "errors.Code");
+        Assert.True(errors.TryGetProperty("putawayPriority", out var priorityErrors), "errors.PutawayPriority");
     }
 
     [Fact]
@@ -348,7 +348,7 @@ public sealed class LocationApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var document = JsonDocument.Parse(await BodyAsync(response));
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("Kind", out var kindErrors));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("kind", out var kindErrors));
     }
 
     [Fact]

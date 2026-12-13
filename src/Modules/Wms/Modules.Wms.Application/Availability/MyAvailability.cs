@@ -162,30 +162,25 @@ public sealed class ChangeMyAvailabilityValidator : AbstractValidator<ChangeMyAv
     {
         RuleFor(command => command.State)
             .Must(state => OperatorAvailabilityStates.TryParse(state, out _))
-            .OverridePropertyName("state")
             .WithMessage("El estado debe ser Available, Paused u OffShift.");
 
         When(command => IsState(command, OperatorAvailabilityState.Paused), () =>
             RuleFor(command => command.PauseReason)
                 .Must(reason => PauseReasons.TryParse(reason, out _))
-                .OverridePropertyName("pauseReason")
                 .WithMessage("Para pausar elige un motivo: Meal, Meeting, Break, Other o Inactivity."));
 
         When(command => IsKnownState(command) && !IsState(command, OperatorAvailabilityState.Paused), () =>
             RuleFor(command => command.PauseReason)
                 .Must(string.IsNullOrWhiteSpace)
-                .OverridePropertyName("pauseReason")
                 .WithMessage("El motivo sólo va con el estado Paused."));
 
         When(command => IsKnownState(command) && !IsState(command, OperatorAvailabilityState.OffShift), () =>
             RuleFor(command => command.WarehouseId)
                 .Must(warehouse => warehouse is { } id && id != Guid.Empty)
-                .OverridePropertyName("warehouseId")
                 .WithMessage("Indica la bodega donde vas a trabajar."));
 
         RuleFor(command => command.DeviceId)
-            .MustBeADeviceId()
-            .OverridePropertyName("deviceId");
+            .MustBeADeviceId();
     }
 
     private static bool IsKnownState(ChangeMyAvailabilityCommand command) => OperatorAvailabilityStates.TryParse(command.State, out _);

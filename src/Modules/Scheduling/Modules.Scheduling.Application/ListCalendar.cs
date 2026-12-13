@@ -12,7 +12,7 @@ namespace Modules.Scheduling.Application;
 /// <param name="ResourceIds">Si vienen, sólo esos recursos; uno fuera del alcance de quien pide responde 403 y uno que no existe, 404.</param>
 public sealed record CalendarRequest(DateOnly? Date, DateOnly? From, DateOnly? To, Guid? LocationId, IReadOnlyList<Guid>? ResourceIds);
 
-public sealed class CalendarRequestValidator : SchedulingValidator<CalendarRequest>
+public sealed class CalendarRequestValidator : AbstractValidator<CalendarRequest>
 {
     /// <summary>El mismo tope de <see cref="AvailabilityRequestValidator.MaxDays"/>: dos meses alcanzan para el calendario y acotan el trabajo
     /// del motor de disponibilidad, que se corre una vez por servicio.</summary>

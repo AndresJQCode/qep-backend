@@ -366,7 +366,7 @@ public sealed class ProductPricingApiTests(SharedCatalogHost sharedHost) : IClas
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Variants[0].Pricing.Prices.XYZ", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("variants[0].pricing.prices.XYZ", out _));
     }
 
     [Fact]

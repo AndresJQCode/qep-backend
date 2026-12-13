@@ -752,6 +752,8 @@ public sealed class OrphanUserCleanupTests
 
         var client = CreateClient(
             factory, Guid.CreateVersion7().ToString(), registered!.TenantId.ToString());
+        // El titular invita: declara los permisos de admin (techo de privilegios).
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
         return (registered.TenantId.ToString(), client);
     }
 

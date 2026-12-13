@@ -148,7 +148,7 @@ public sealed partial class StartShopifyInstallHandlerTests
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             bed.ForTenant().HandleAsync(new StartShopifyInstallForTenantCommand(bed.Integrations.TenantId, Shop, redirectUri), Ct));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "redirectUri");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "RedirectUri");
     }
 
     [Theory]

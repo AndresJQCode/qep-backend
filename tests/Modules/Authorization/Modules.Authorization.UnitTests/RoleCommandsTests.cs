@@ -125,7 +125,7 @@ public sealed class RoleCommandsTests
             repo,
             uow,
             SystemCatalog(),
-            context ?? new Context(Tenant, "advisorship.roles.manage"),
+            context ?? new Context(Tenant, "advisorship.roles.manage", "catalog.product.read"),
             new StubClock(),
             new RecordingVersion(uow.Steps));
 
@@ -300,7 +300,7 @@ public sealed class RoleCommandsTests
             uow,
             SystemCatalog(),
             usage,
-            new Context(Tenant, "advisorship.roles.manage"),
+            new Context(Tenant, "advisorship.roles.manage", "catalog.product.read", "advisorship.manage"),
             new StubClock(),
             new RecordingVersion(uow.Steps));
 

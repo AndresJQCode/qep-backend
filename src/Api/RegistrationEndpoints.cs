@@ -29,7 +29,7 @@ public static class RegistrationEndpoints
 
         // El registro pasa antes de que exista cualquier sesión, directo del bearer token
         // de Google (mismo razonamiento que /auth/session — ver AuthSessionEndpoints
-        // y QepServiceCollectionExtensions.AddAuthentication).
+        // y QepAuthenticationRegistration.AddQepAuthentication).
         var registerTenant = endpoints.MapPost("/api/v1/auth/register-tenant", RegisterAsync);
         registerTenant.RequireGoogleBearerOrDevStub(endpoints.ServiceProvider);
         registerTenant

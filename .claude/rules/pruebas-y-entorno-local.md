@@ -199,7 +199,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   por proyecto del `TestResults\report.md` anterior (o los `.trx`) y mira si la CPU avanza.
 - **Un endpoint anónimo nuevo va con su fila y su motivo en `EndpointAuthorizationTests.AllowList`** (Tenancy.IntegrationTests,
   spec 2026-12-11), y la política de respaldo (`FallbackPolicy` = usuario autenticado) responde `401`, no `404` ni `405`, al
-  anónimo que llama a una ruta inexistente o con método no permitido: una prueba que espere ese `404`/`405` sin sesión espera `401`.
+  anónimo que llama a una ruta inexistente o con método no permitido: una prueba que espere ese `404`/`405` sin sesión espera `401`. Lo mismo con el `415` por `Content-Type` y con una
+  ruta que no casa (`{id:guid}` con texto) aunque mande `X-Qep-Buyer-Session`: esa sesión no es un esquema de autenticación.
   La política acepta el esquema por defecto y el de clave de API: con una clave válida, una ruta `/api/v1/external` inexistente o con
   método no permitido sigue dando `404`/`405` (sin cambio de contrato).
   `Authentication:TestSigningKey` sólo se fija en `Development` o `IntegrationTests`; en otro entorno el host no arranca.

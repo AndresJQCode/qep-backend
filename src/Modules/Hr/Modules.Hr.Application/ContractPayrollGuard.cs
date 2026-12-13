@@ -1,9 +1,11 @@
 namespace Modules.Hr.Application;
 
 /// <summary>
-/// El par que repiten las escrituras de contrato frente a la nómina (spec 2026-12-11 y 2026-12-12): consultar los períodos congelados
-/// del empleado y aplicar <see cref="AssignmentPayrollGuard"/>. Cerrar el contrato (terminar, convertir de tipo, desactivar) quita
-/// días; extenderlo (renovar, convertir a indefinido, reincorporar) los agrega. Ambos se llaman antes de mutar el agregado.
+/// El par que repiten las escrituras de contrato frente a la nómina (spec 2026-12-11, 2026-12-12 y 2026-12-13): consultar los períodos
+/// congelados y aplicar <see cref="AssignmentPayrollGuard"/>. Cerrar el contrato (terminar, convertir de tipo, desactivar) quita
+/// días y mira las nóminas con resultado del empleado; agregarlos (alta, renovar, convertir a indefinido, reincorporar y convertir de
+/// tipo cuando pasa del fin vigente) mira las nóminas de
+/// la compañía, con o sin resultado suyo, porque se pagaron sin la persona. Ambos se llaman antes de mutar el agregado.
 /// </summary>
 public sealed class ContractPayrollGuard(IFrozenPayrollPeriods frozenPayroll)
 {
@@ -15,11 +17,14 @@ public sealed class ContractPayrollGuard(IFrozenPayrollPeriods frozenPayroll)
         AssignmentPayrollGuard.EnsureClosingFree(frozen, companyId, firstDayNotCovered);
     }
 
-    /// <summary>Rechaza extender el contrato si los días agregados (<c>to</c> nulo es abierto) alcanzan una nómina congelada.</summary>
+    /// <summary>
+    /// Rechaza agregar días de contrato (<c>to</c> nulo es abierto) que alcanzan una nómina congelada de la compañía, con o sin
+    /// resultado del empleado.
+    /// </summary>
     public async Task EnsureExtendingFreeAsync(
-        Guid tenantId, Guid employeeId, Guid companyId, DateOnly from, DateOnly? to, CancellationToken cancellationToken)
+        Guid tenantId, Guid companyId, DateOnly from, DateOnly? to, CancellationToken cancellationToken)
     {
-        var frozen = await frozenPayroll.ListForEmployeeAsync(tenantId, employeeId, cancellationToken);
+        var frozen = await frozenPayroll.ListForCompaniesAsync(tenantId, [companyId], cancellationToken);
         AssignmentPayrollGuard.EnsureExtendingFree(frozen, companyId, (from, to));
     }
 }

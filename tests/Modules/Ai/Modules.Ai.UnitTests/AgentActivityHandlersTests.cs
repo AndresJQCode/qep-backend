@@ -154,9 +154,9 @@ public sealed class AgentActivityHandlersTests
         var sameDay = validator.Validate(new ListAgentSessionsQuery(Tenant, null, new DateOnly(2026, 11, 15), new DateOnly(2026, 11, 15), null));
         var forged = validator.Validate(new ListAgentSessionsQuery(Tenant, null, null, null, "no-es-un-cursor"));
 
-        Assert.Equal(["to"], backwards.Errors.Select(error => error.PropertyName));
+        Assert.Equal(["To"], backwards.Errors.Select(error => error.PropertyName));
         Assert.True(sameDay.IsValid);
-        Assert.Equal(["cursor"], forged.Errors.Select(error => error.PropertyName));
+        Assert.Equal(["Cursor"], forged.Errors.Select(error => error.PropertyName));
     }
 
     // Spec 2026-11-17 §7: cada sesión dice de dónde salió; la de un bloque trae su chatbot (con el nombre de ahora) y la salida por la que

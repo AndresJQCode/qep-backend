@@ -115,8 +115,8 @@ public sealed class ChatbotMediaHandlersTests
         var error = await Assert.ThrowsAsync<ValidationException>(() => fixture.SessionHandler().HandleAsync(
             new CreateChatbotMediaSessionCommand(TenantId, fixture.ChatbotId, " ", "image/png", 0), Ct));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "fileName");
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "sizeBytes");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "FileName");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "SizeBytes");
         Assert.Empty(fixture.Store.Opened);
     }
 

@@ -33,7 +33,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var response = await InviteAsync(client, TenantId, email);
@@ -114,7 +114,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email);
@@ -145,7 +145,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         var invited = await InviteAsync(client, TenantId, email);
         var invitedMembership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -181,7 +181,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var live = await InviteAsync(client, TenantId, NewEmail());
         var lapsed = await InviteAsync(client, TenantId, NewEmail());
         var lapsedMembership = await lapsed.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -214,7 +214,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var wanted = NewEmail();
         var invited = await InviteAsync(client, TenantId, wanted);
         var wantedMembership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -247,7 +247,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await client.GetAsync(
             $"/api/v1/tenants/{TenantId}/memberships?state=vencidas",
@@ -266,7 +266,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var advisorEmail = NewEmail();
         var billingEmail = NewEmail();
         await InviteAsync(client, TenantId, advisorEmail, DefaultRoles);
@@ -299,7 +299,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var kept = await InviteAsync(client, TenantId, NewEmail());
         var removed = await InviteAsync(client, TenantId, NewEmail());
         var keptMembership = await kept.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -353,7 +353,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await client.GetAsync(
             $"/api/v1/tenants/{TenantId}/authorization/catalog",
@@ -397,7 +397,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
@@ -419,16 +419,15 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     }
 
     /// <summary>
-    /// Cualquier rol que exista en el catálogo del tenant es invitable, `admin` incluido. La
-    /// única validación de rol al invitar es que el catálogo lo conozca
-    /// (`IRoleReferenceValidator`); no hay allowlist aparte.
+    /// Un admin invita a otro admin: no hay allowlist de roles, sólo el techo de privilegios (spec 2026-12-11), que el admin
+    /// cumple. El 403 de quien no lo es está en <c>PrivilegeCeilingApiTests</c>.
     /// </summary>
     [Fact]
     public async Task InviteWithAdminRoleIsAccepted()
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(client, TenantId, NewEmail(), AdminRoles);
 
@@ -444,7 +443,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(client, TenantId, NewEmail(), BillingRoles);
 
@@ -467,7 +466,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email);
@@ -514,7 +513,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email);
@@ -558,7 +557,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email);
@@ -594,7 +593,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email);
@@ -630,7 +629,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email);
@@ -664,7 +663,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var invited = await InviteAsync(client, TenantId, email);
@@ -694,7 +693,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var invited = await InviteAsync(client, TenantId, NewEmail());
         var membership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -742,7 +741,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var invited = await InviteAsync(client, TenantId, NewEmail());
         var membership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -761,7 +760,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var invited = await InviteAsync(client, TenantId, NewEmail());
         var membership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -785,7 +784,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         using var request = new HttpRequestMessage(
             HttpMethod.Post,
@@ -796,7 +795,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("DisplayName", await ValidationFieldsAsync(response));
+        Assert.Contains("displayName", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -804,13 +803,13 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(
             client, TenantId, NewEmail(), displayName: new string('a', 151));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("DisplayName", await ValidationFieldsAsync(response));
+        Assert.Contains("displayName", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -819,7 +818,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(
             client, TenantId, NewEmail(), displayName: "  Ana Pérez  ");
@@ -845,7 +844,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         await InviteAsync(client, TenantId, email, displayName: "Ana Pérez");
@@ -864,7 +863,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
 
         var first = await InviteAsync(client, TenantId, email, displayName: "Ana Pérez");
@@ -886,7 +885,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var invited = await InviteAsync(
             client, TenantId, NewEmail(), displayName: "Valentina Ríos");
         var membership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -910,7 +909,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var wanted = await InviteAsync(
             client, TenantId, NewEmail(), displayName: "Valentina Ríos");
         var wantedMembership = await wanted.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -936,7 +935,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var invited = await InviteAsync(
             client, TenantId, NewEmail(), displayName: "Valentina Ríos");
         var membership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -957,7 +956,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(client, TenantId, NewEmail(), advisorCode: 12);
 
@@ -981,7 +980,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(client, TenantId, NewEmail());
 
@@ -1003,12 +1002,12 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(client, TenantId, NewEmail(), advisorCode: advisorCode);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("AdvisorCode", await ValidationFieldsAsync(response));
+        Assert.Contains("advisorCode", await ValidationFieldsAsync(response));
     }
 
     // Review Focus 3: las opciones web de System.Text.Json leen números desde string, así que "12"
@@ -1018,7 +1017,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
 
         var response = await InviteAsync(client, TenantId, NewEmail(), advisorCode: "12");
 
@@ -1034,7 +1033,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         await InviteAsync(client, TenantId, NewEmail(), advisorCode: 7);
 
         var response = await InviteAsync(client, TenantId, NewEmail(), advisorCode: 7);
@@ -1053,7 +1052,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         await KeepTheUserAliveElsewhereAsync(factory, email);
         var invited = await InviteAsync(client, TenantId, email, advisorCode: 7);
@@ -1076,7 +1075,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         await KeepTheUserAliveElsewhereAsync(factory, email);
         var invited = await InviteAsync(client, TenantId, email, advisorCode: 7);
@@ -1102,7 +1101,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         await KeepTheUserAliveElsewhereAsync(factory, email);
         var invited = await InviteAsync(client, TenantId, email, advisorCode: 7);
@@ -1130,7 +1129,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         var first = await InviteAsync(client, TenantId, email, advisorCode: 12);
         var invited = await first.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -1154,7 +1153,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var database = host.Database;
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         var first = await InviteAsync(client, TenantId, email);
         var lapsed = await first.Content.ReadFromJsonAsync<MembershipPayload>(
@@ -1186,7 +1185,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var email = NewEmail();
         await InviteAsync(client, TenantId, email);
         await InviteAsync(client, TenantId, NewEmail(), advisorCode: 7);
@@ -1204,7 +1203,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         var factory = host.Factory();
         await SeedSeededTenantAsync(factory);
-        using var client = CreateClient(factory, SubjectId, TenantId);
+        using var client = CreateAdminClient(factory);
         var invited = await InviteAsync(client, TenantId, NewEmail(), advisorCode: 12);
         var membership = await invited.Content.ReadFromJsonAsync<MembershipPayload>(
             TestContext.Current.CancellationToken);
@@ -1318,6 +1317,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
     {
         await SeedSeededTenantAsync(factory, OtherTenantId);
         using var otherClient = CreateClient(factory, OtherSubjectId, OtherTenantId);
+        otherClient.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
         var response = await InviteAsync(otherClient, OtherTenantId, email);
         Assert.Equal(HttpStatusCode.Created, response.StatusCode);
     }
@@ -1394,6 +1394,14 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
 
         var result = await command.ExecuteScalarAsync(TestContext.Current.CancellationToken);
         return Convert.ToInt64(result, CultureInfo.InvariantCulture);
+    }
+
+    // Quien invita tiene que tener lo que concede (techo de privilegios): el titular declara los permisos de admin.
+    private HttpClient CreateAdminClient(QepApiFactory factory)
+    {
+        var client = CreateClient(factory, SubjectId, TenantId);
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
+        return client;
     }
 
     private static HttpClient CreateClient(

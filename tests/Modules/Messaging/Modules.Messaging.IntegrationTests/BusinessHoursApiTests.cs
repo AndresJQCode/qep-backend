@@ -141,13 +141,13 @@ public sealed class BusinessHoursApiTests
         Assert.Equal(HttpStatusCode.Conflict, taken.StatusCode);
         Assert.Equal("messaging.business_hours.name_taken", (await ProblemAsync(taken)).Code);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, sixDays.StatusCode);
-        Assert.Equal(["Weekly"], (await ProblemAsync(sixDays)).ErrorKeys);
+        Assert.Equal(["weekly"], (await ProblemAsync(sixDays)).ErrorKeys);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, overMidnight.StatusCode);
         Assert.Equal("validation.failed", (await ProblemAsync(overMidnight)).Code);
-        Assert.Equal(["Weekly[0].Ranges[0].To"], (await ProblemAsync(overMidnight)).ErrorKeys);
-        Assert.Equal(["HolidayCountry"], (await ProblemAsync(us)).ErrorKeys);
-        Assert.Equal(["Name"], (await ProblemAsync(blank)).ErrorKeys);
-        Assert.Equal(["ConnectionIds", "Exceptions", "Name", "Weekly"], (await ProblemAsync(noBody)).ErrorKeys);
+        Assert.Equal(["weekly[0].ranges[0].to"], (await ProblemAsync(overMidnight)).ErrorKeys);
+        Assert.Equal(["holidayCountry"], (await ProblemAsync(us)).ErrorKeys);
+        Assert.Equal(["name"], (await ProblemAsync(blank)).ErrorKeys);
+        Assert.Equal(["connectionIds", "exceptions", "name", "weekly"], (await ProblemAsync(noBody)).ErrorKeys);
         Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.business_hours_schedules"));
     }
 
@@ -196,7 +196,7 @@ public sealed class BusinessHoursApiTests
         var response = await SendAsync(f.Client, HttpMethod.Post, f.Url, Office(connectionIds: [foreign]));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(["ConnectionIds"], (await ProblemAsync(response)).ErrorKeys);
+        Assert.Equal(["connectionIds"], (await ProblemAsync(response)).ErrorKeys);
         Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.business_hours_schedules"));
     }
 

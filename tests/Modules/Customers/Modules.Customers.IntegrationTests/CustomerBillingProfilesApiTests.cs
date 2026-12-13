@@ -411,7 +411,7 @@ public sealed class CustomerBillingProfilesApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await ProblemCodeAsync(response));
-        Assert.Equal(["IdentificationNumber"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationNumber"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -432,7 +432,7 @@ public sealed class CustomerBillingProfilesApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.billing_profile.region_invalid", await ProblemCodeAsync(response));
-        Assert.Equal(["RegionId"], await ValidationFieldsAsync(response));
+        Assert.Equal(["regionId"], await ValidationFieldsAsync(response));
     }
 
     // Spec 2026-11-29: la region escrita de un pais sin catalogo.
@@ -484,7 +484,7 @@ public sealed class CustomerBillingProfilesApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.billing_profile.region_name_not_allowed", await ProblemCodeAsync(response));
-        Assert.Equal(["RegionName"], await ValidationFieldsAsync(response));
+        Assert.Equal(["regionName"], await ValidationFieldsAsync(response));
     }
 
     private static Dictionary<string, object?> CreateBody(Guid cityId, Guid classificationId, params object[] profiles) => new()

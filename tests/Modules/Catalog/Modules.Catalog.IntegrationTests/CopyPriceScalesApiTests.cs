@@ -275,7 +275,7 @@ public sealed class CopyPriceScalesApiTests(SharedCatalogHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("TargetVariantIds", out var messages));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("targetVariantIds", out var messages));
         Assert.True(messages.GetArrayLength() >= 1);
     }
 

@@ -61,7 +61,7 @@ public sealed class QuickReplyOrderTests
     {
         var failure = Assert.Single(new SaveQuickReplyOrderValidator().Validate(new SaveQuickReplyOrderCommand(TenantId, null)).Errors);
 
-        Assert.Equal("quickReplyIds", failure.PropertyName);
+        Assert.Equal("QuickReplyIds", failure.PropertyName);
     }
 
     [Fact]
@@ -70,7 +70,7 @@ public sealed class QuickReplyOrderTests
         var failure = Assert.Single(new SaveQuickReplyOrderValidator().Validate(
             new SaveQuickReplyOrderCommand(TenantId, Ids(QuickReplyOrder.MaxItems + 1))).Errors);
 
-        Assert.Equal("quickReplyIds", failure.PropertyName);
+        Assert.Equal("QuickReplyIds", failure.PropertyName);
     }
 
     private static Guid[] Ids(int count) => Enumerable.Range(0, count).Select(_ => Guid.CreateVersion7()).ToArray();

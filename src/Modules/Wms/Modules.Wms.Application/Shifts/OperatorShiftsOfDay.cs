@@ -48,7 +48,6 @@ public sealed class ListOperatorShiftsValidator : AbstractValidator<ListOperator
     {
         RuleFor(query => query.Day)
             .Must(day => string.IsNullOrWhiteSpace(day) || ListOperatorShiftsQuery.TryParseDay(day.Trim(), out _))
-            .OverridePropertyName("day")
             .WithMessage("El día debe ser una fecha con el formato yyyy-MM-dd.");
     }
 }

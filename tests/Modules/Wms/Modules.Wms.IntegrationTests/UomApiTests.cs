@@ -95,15 +95,15 @@ public sealed class UomApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         using var document = JsonDocument.Parse(await BodyAsync(response));
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("Precision", out var precisionErrors));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("precision", out var precisionErrors));
         Assert.NotEqual(JsonValueKind.Null, precisionErrors.ValueKind);
     }
 
     [Theory]
-    [InlineData("", "Caja", "Code")]
-    [InlineData("TOOLONGCODE", "Caja", "Code")]
-    [InlineData("CAJA", "", "Name")]
-    [InlineData("CAJA", "0123456789012345678901234567890123456789X", "Name")]
+    [InlineData("", "Caja", "code")]
+    [InlineData("TOOLONGCODE", "Caja", "code")]
+    [InlineData("CAJA", "", "name")]
+    [InlineData("CAJA", "0123456789012345678901234567890123456789X", "name")]
     public async Task ABadCodeOrNameIs422ValidationFailedWithTheField(string code, string name, string field)
     {
         var (database, factory) = await OpenAsync();

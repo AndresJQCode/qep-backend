@@ -11,7 +11,7 @@ namespace Modules.Quotations.Application;
 /// </summary>
 public readonly record struct PaymentModeChoice(PaymentMode? Mode, bool NamesTheField)
 {
-    /// <summary>La clave de <c>errors</c> del campo, en PascalCase como todas las del repo y como la que arma FluentValidation.</summary>
+    /// <summary>La clave de <c>errors</c> del campo, como la arma FluentValidation; <c>ApiExceptionHandler</c> la publica en camelCase (<c>paymentMode</c>).</summary>
     public const string FieldKey = "PaymentMode";
 
     private static readonly string[] Names = Enum.GetNames<PaymentMode>();

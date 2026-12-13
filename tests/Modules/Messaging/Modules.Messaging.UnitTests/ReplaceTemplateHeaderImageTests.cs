@@ -221,6 +221,6 @@ public sealed class ReplaceTemplateHeaderImageTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => rig.ReplaceAsync(template.Id, null));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "headerImageFileId" && failure.ErrorMessage == TemplateMessages.HeaderImage);
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "HeaderImageFileId" && failure.ErrorMessage == TemplateMessages.HeaderImage);
     }
 }

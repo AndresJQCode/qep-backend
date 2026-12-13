@@ -530,7 +530,7 @@ public sealed class PaymentModeApiTests(SharedQuotationsHost sharedHost) : IClas
     private static void AssertFieldError(JsonElement body)
     {
         Assert.True(body.TryGetProperty("errors", out var errors), body.ToString());
-        Assert.True(errors.TryGetProperty("PaymentMode", out var messages), body.ToString());
+        Assert.True(errors.TryGetProperty("paymentMode", out var messages), body.ToString());
         Assert.NotEmpty(messages.EnumerateArray());
     }
 

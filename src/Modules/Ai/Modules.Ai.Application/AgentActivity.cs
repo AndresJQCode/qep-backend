@@ -206,11 +206,9 @@ public sealed class ListAgentSessionsValidator : AbstractValidator<ListAgentSess
         RuleFor(query => query.To)
             .GreaterThanOrEqualTo(query => query.From)
             .When(query => query.From is not null && query.To is not null)
-            .OverridePropertyName("to")
             .WithMessage("to must be on or after from.");
         RuleFor(query => query.Cursor)
             .Must(value => AgentSessionCursor.TryDecode(value, out _)).When(query => query.Cursor is not null)
-            .OverridePropertyName("cursor")
             .WithMessage("cursor is not a cursor issued by this list.");
     }
 }

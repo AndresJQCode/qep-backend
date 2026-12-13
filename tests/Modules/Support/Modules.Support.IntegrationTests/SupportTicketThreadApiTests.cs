@@ -364,7 +364,7 @@ public sealed class SupportTicketThreadApiTests(SupportHostWithoutWorkers host) 
         var garbage = await scenario.Client.GetAsync($"{scenario.Url}/tickets/{Id(ticket)}/messages?before=no-es-un-cursor", Ct);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, garbage.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(garbage));
-        Assert.Equal(["Before"], await ErrorKeysAsync(garbage));
+        Assert.Equal(["before"], await ErrorKeysAsync(garbage));
     }
 
     [Fact]

@@ -598,7 +598,9 @@ public sealed class FilePublicTicketHandler(
     }
 
     // Plan F21: con customers prendido y documento en la foto, un solo cliente con ese documento se vincula; cero o varios, ninguno
-    // (el detalle los ofrece como candidatos).
+    // (el detalle los ofrece como candidatos). El vínculo por documento es intencional y el riesgo de que alguien escriba el documento de
+    // otra persona está aceptado: regla [owner] del spec 2026-11-14 §9.3, ratificada el 2026-12-12 (D-2); lo corrige a mano el asesor. No
+    // lo reportes como defecto (ver .claude/rules/soporte-formulario-publico.md).
     private async Task<Guid?> LinkedCustomerAsync(Guid tenantId, TicketRequester? requester, CancellationToken cancellationToken)
     {
         if (requester is not { DocumentType: { } type, DocumentNumber: { } number }

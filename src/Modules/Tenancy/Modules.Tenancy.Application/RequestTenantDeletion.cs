@@ -20,9 +20,8 @@ public sealed class RequestTenantDeletionValidator : AbstractValidator<RequestTe
 {
     public RequestTenantDeletionValidator()
     {
-        // En Tenancy las claves de errors salen en PascalCase si no se fuerzan; el contrato dice camelCase.
-        RuleFor(command => command.ConfirmationSlug).NotEmpty().OverridePropertyName("confirmationSlug");
-        RuleFor(command => command.Note).MaximumLength(TenantDeletion.NoteMaxLength).OverridePropertyName("note");
+        RuleFor(command => command.ConfirmationSlug).NotEmpty();
+        RuleFor(command => command.Note).MaximumLength(TenantDeletion.NoteMaxLength);
         RuleFor(command => command.ExpectedVersion).GreaterThan(0);
     }
 }

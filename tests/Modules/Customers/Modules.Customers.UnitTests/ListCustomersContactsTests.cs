@@ -183,7 +183,7 @@ public sealed class ListCustomersContactsTests
         var failure = await Assert.ThrowsAsync<ValidationException>(() =>
             bed.Handler().HandleAsync(Query(contacts), TestContext.Current.CancellationToken));
 
-        Assert.Contains(failure.Errors, error => error.PropertyName == "contacts");
+        Assert.Contains(failure.Errors, error => error.PropertyName == "Contacts");
         Assert.Empty(bed.Repository.SearchCalls);
     }
 

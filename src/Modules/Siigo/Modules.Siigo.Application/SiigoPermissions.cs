@@ -2,7 +2,7 @@ namespace Modules.Siigo.Application;
 
 /// <summary>
 /// Spec 2026-11-18 §5.7: permisos de la integración con Siigo. Cada uno necesita además su <c>PermissionDefinition</c> (con
-/// <c>RequiredModules: [siigo]</c>) y su política en <c>QepServiceCollectionExtensions</c>: sin la política el síntoma es 500, no 403.
+/// <c>RequiredModules: [siigo]</c>) y su política en <c>AddSiigoModulePolicies</c> (<c>SiigoRegistration</c>): sin la política el síntoma es 500, no 403.
 /// De fábrica, <c>admin</c> lleva los dos y <c>billing</c> sólo <see cref="InvoiceIssue"/>.
 /// </summary>
 public static class SiigoPermissions

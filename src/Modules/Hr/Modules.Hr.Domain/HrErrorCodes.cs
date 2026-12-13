@@ -57,7 +57,9 @@ public static class HrErrorCodes
     // Salario ya usado por una nómina congelada (spec 2026-11-28). 422, gemelo del anterior.
     public const string SalaryUsedByPayroll = "hr.salary.used_by_payroll";
 
-    // Cerrar un contrato (terminar, convertir, desactivar) quita días que una nómina congelada ya pagó. 422, gemelo de los anteriores.
+    // Cerrar un contrato (terminar, convertir, desactivar) quita días que una nómina congelada ya pagó; agregarlos (alta, renovar,
+    // convertir a indefinido, reincorporar, convertir de tipo pasando el fin) alcanza una quincena de la compañía que ya se pagó sin la persona. 422, gemelo de los
+    // anteriores.
     public const string ContractUsedByPayroll = "hr.contract.used_by_payroll";
 
     public const string SetupIncomplete = "hr.settings.setup_incomplete";
@@ -135,6 +137,7 @@ public static class HrErrorCodes
         public const string DocumentNumberNotNumeric = "hr.import.row.document_number_not_numeric";
         public const string DocumentDuplicatedInFile = "hr.import.row.document_duplicated_in_file";
         public const string DocumentTaken = "hr.import.row.document_taken";
+        public const string ContractUsedByPayroll = "hr.import.row.contract_used_by_payroll";
         public const string CountryInvalid = "hr.import.row.country_invalid";
         public const string CountryDocumentMismatch = "hr.import.row.country_document_mismatch";
         public const string BirthDateInvalid = "hr.import.row.birth_date_invalid";

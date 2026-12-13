@@ -13,6 +13,7 @@ using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Modules.Wms.Application;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 using static Modules.Tenancy.IntegrationTests.TenantModulesApiTests;
 
@@ -686,8 +687,8 @@ public sealed class TenantDeletionApiTests
         var cancellationToken = TestContext.Current.CancellationToken;
         await EnableAsync(factory, tenantId, TenantModuleKey.Parse("developer"));
         await EnableAsync(factory, tenantId, TenantModuleKey.Parse("messaging"));
-        using var owner = StubClient(
-            factory, ownerId, tenantId, "advisorship.invite", "advisorship.roles.manage", "developer.api_key.manage");
+        // Invita y crea un rol: declara los permisos de admin (techo de privilegios).
+        using var owner = StubClient(factory, ownerId, tenantId, [.. StubPermissions.Admin(factory.Services)]);
         await AssertCreatedAsync(await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/memberships",
             new { email = $"invitado-{Guid.CreateVersion7():N}@example.com", displayName = "Invitado", roles = InvitedRoles },

@@ -329,8 +329,8 @@ public sealed class CustomerMergePreviewApiTests
         var none = await client.GetAsync($"{CustomersUrl()}/{arranged.Survivor}/merge-preview", TestContext.Current.CancellationToken);
         var itself = await client.GetAsync(PreviewUrl(arranged.Survivor, [arranged.Survivor]), TestContext.Current.CancellationToken);
 
-        Assert.Equal(["MergedCustomerIds"], await ValidationFieldsAsync(none));
-        Assert.Equal(["MergedCustomerIds"], await ValidationFieldsAsync(itself));
+        Assert.Equal(["mergedCustomerIds"], await ValidationFieldsAsync(none));
+        Assert.Equal(["mergedCustomerIds"], await ValidationFieldsAsync(itself));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, none.StatusCode);
     }
 

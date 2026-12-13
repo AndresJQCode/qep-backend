@@ -107,7 +107,7 @@ public sealed class TemplateHeaderImageSessionTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => rig.OpenAsync(fileName: " "));
 
-        Assert.Equal("fileName", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("FileName", Assert.Single(error.Errors).PropertyName);
         Assert.Empty(rig.Store.Opened);
     }
 

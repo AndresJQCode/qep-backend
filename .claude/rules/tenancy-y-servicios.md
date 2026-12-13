@@ -10,7 +10,12 @@ paths:
   - "tests/Modules/ApiAccess/**"
   - "src/Modules/Authorization/**"
   - "tests/Modules/Authorization/**"
-  - "src/Bootstrapper/QepServiceCollectionExtensions.cs"
+  - "src/Bootstrapper/Registration/AuthorizationRegistration.cs"
+  - "src/Bootstrapper/Registration/TenancyRegistration.cs"
+  - "src/Bootstrapper/Registration/IdentityRegistration.cs"
+  - "src/Bootstrapper/Registration/ServiceContractsRegistration.cs"
+  - "src/Bootstrapper/Registration/ApiAccessRegistration.cs"
+  - "src/Bootstrapper/Authentication/QepAuthenticationRegistration.cs"
 ---
 
 # Tenancy, Identidad, contratos de servicio y API externa
@@ -23,7 +28,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   aprovisiona antes de crear el tenant, en módulos con unidades de trabajo distintas y sin
   compensación.
 - **Sólo `admin` es rol de sistema** (spec 2026-11-25, roles por tenant). `advisor`, `billing`, `cashier`,
-  `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `QepServiceCollectionExtensions`) con las
+  `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `AuthorizationRegistration`) con las
   que `TenantRoleSeeder` crea filas de `authorization.roles` en cada tenant: en el alta (`TenantRolesProvisioning`; si falla,
   queda un log `Error` y el alta sigue) y al arrancar (`SeedTenantRolesAsync`; si falla, el arranque falla). La marca de
   `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Las plantillas
@@ -43,6 +48,16 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   sólo rechaza los roles **agregados**, porque la pantalla reenvía todos al guardar. La regla vive en `RoleAssignability`
   y la comparten `/authorization/catalog` y `RoleReferenceValidator`; no la copies en un handler. Una prueba que invite o
   asigne un rol de módulo prende el módulo antes (`PosApiHarness.InviteCashierAsync` ya lo hace).
+- **Techo de privilegios: nadie concede un permiso que no tiene** (spec 2026-12-11, D-1): invitar, asignar roles, crear y editar un
+  rol responden `403 authorization.role.exceeds_own_permissions`, y el catálogo lo anticipa con `grantable`. Sólo se mide lo que se
+  **agrega**: conservar o quitar un rol o un permiso no se revisa. Quien pide se mide por sus claims; al **invitar o asignar**, el
+  rol se compara por sus permisos **efectivos** (`IRolePermissionChecker.EffectivePermissionsAsync`: máscara de módulos y filtro de
+  `operator.*`, sin eso un admin no podría invitar a otro admin), y al **editar o crear** un rol, por los permisos **crudos** que
+  gana, para que no se guarde uno de un módulo apagado que concedería sin techo al prenderlo. La regla vive en
+  `PrivilegeCeiling` y `EffectivePermissions`; no la copies en un handler. Una prueba que concede declara sus permisos en
+  `X-Permissions` (`StubPermissions.Admin`); **no se cambia el default del stub**. El stub enmascara por módulos: un rol con
+  permisos de un módulo apagado se siembra directo (`TenantModulesApiTests.SeedCustomRoleAsync`). Lo amarran
+  `PrivilegeCeilingApiTests` y `AuthorizationCatalogApiTests.TheCatalogMarksWhatTheCallerCanGrant`.
 - **Un permiso de núcleo (`RequiredModules: []`) cuyo handler revisa una capacidad declara `OfferedWith` con esa clave**
   (spec 2026-12-08), para que el catálogo de roles sólo lo ofrezca con ella prendida; no lo pases a `RequiredModules`, que cambia
   el 403. Lo exige `CompositionRootTests.EveryCorePermissionOutsideThePlatformDeclaresItsCapability`.

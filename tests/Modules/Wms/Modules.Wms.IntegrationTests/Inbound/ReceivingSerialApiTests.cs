@@ -93,7 +93,7 @@ public sealed class ReceivingSerialApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
         Assert.Equal("validation.failed", json.RootElement.GetProperty("code").GetString());
-        Assert.True(json.RootElement.GetProperty("errors").TryGetProperty("Serial", out var serialErrors));
+        Assert.True(json.RootElement.GetProperty("errors").TryGetProperty("serial", out var serialErrors));
         Assert.NotEqual(0, serialErrors.GetArrayLength());
     }
 

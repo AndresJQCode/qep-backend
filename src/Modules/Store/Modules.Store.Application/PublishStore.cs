@@ -11,7 +11,7 @@ public sealed record PublishStoreCommand(Guid TenantId, long ExpectedVersion, bo
 public sealed class PublishStoreValidator : AbstractValidator<PublishStoreCommand>
 {
     public PublishStoreValidator() =>
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
 }
 
 public sealed class PublishStoreHandler(

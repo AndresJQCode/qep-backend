@@ -304,7 +304,7 @@ public sealed class QuotationOneStepCreationApiTests(SharedQuotationsHost shared
         foreach (var response in new[] { create, preview })
         {
             var problem = await AssertCodeAsync(response, "validation.failed");
-            Assert.True(problem.GetProperty("errors").TryGetProperty("Items", out var itemsErrors), problem.ToString());
+            Assert.True(problem.GetProperty("errors").TryGetProperty("items", out var itemsErrors), problem.ToString());
             Assert.NotEqual(0, itemsErrors.GetArrayLength());
         }
     }

@@ -41,7 +41,7 @@ public sealed class QuickReplyValidatorsTests
     public void AnInvalidShortcutFailsOnShortcut(string? shortcut)
     {
         var failure = Assert.Single(Validate(shortcut, "Hola").Errors);
-        Assert.Equal(("shortcut", ShortcutMessage), (failure.PropertyName, failure.ErrorMessage));
+        Assert.Equal(("Shortcut", ShortcutMessage), (failure.PropertyName, failure.ErrorMessage));
     }
 
     [Theory]
@@ -83,11 +83,11 @@ public sealed class QuickReplyValidatorsTests
     public void LooseBracesAreText(string body) => Assert.True(Validate("saludo", body).IsValid);
 
     [Fact]
-    public void BothFieldsFailTogether() => Assert.Equal(["body", "shortcut"], Keys(Validate("/horarios", "   ")));
+    public void BothFieldsFailTogether() => Assert.Equal(["Shortcut", "body"], Keys(Validate("/horarios", "   ")));
 
     [Fact]
     public void TheCreateValidatorUsesTheSharedRules() =>
-        Assert.Equal(["body", "shortcut"], Keys(new CreateQuickReplyValidator().Validate(new CreateQuickReplyCommand(Guid.CreateVersion7(), "/x", ""))));
+        Assert.Equal(["Shortcut", "body"], Keys(new CreateQuickReplyValidator().Validate(new CreateQuickReplyCommand(Guid.CreateVersion7(), "/x", ""))));
 
     [Theory]
     [InlineData(null)]
@@ -100,12 +100,12 @@ public sealed class QuickReplyValidatorsTests
         var delete = Assert.Single(new DeleteQuickReplyValidator().Validate(
             new DeleteQuickReplyCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), version)).Errors);
 
-        Assert.Equal(("version", "Falta la versión de la respuesta que estás viendo."), (update.PropertyName, update.ErrorMessage));
-        Assert.Equal(("version", "Falta la versión de la respuesta que estás viendo."), (delete.PropertyName, delete.ErrorMessage));
+        Assert.Equal(("Version", "Falta la versión de la respuesta que estás viendo."), (update.PropertyName, update.ErrorMessage));
+        Assert.Equal(("Version", "Falta la versión de la respuesta que estás viendo."), (delete.PropertyName, delete.ErrorMessage));
     }
 
     [Fact]
     public void TheUpdateValidatorUsesTheSharedRules() =>
-        Assert.Equal(["body", "shortcut"], Keys(new UpdateQuickReplyValidator().Validate(
+        Assert.Equal(["Shortcut", "body"], Keys(new UpdateQuickReplyValidator().Validate(
             new UpdateQuickReplyCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), "a", "Hola {cliente}", 1))));
 }

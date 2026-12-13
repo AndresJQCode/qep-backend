@@ -26,17 +26,15 @@ public sealed class UpdateSiigoDocumentValidator : AbstractValidator<UpdateSiigo
 {
     public UpdateSiigoDocumentValidator()
     {
-        RuleFor(command => command.DocumentTypeId).NotEmpty().MaximumLength(SiigoSettings.IdMaxLength).OverridePropertyName("documentTypeId");
-        RuleFor(command => command.CostCenterId).MaximumLength(SiigoSettings.IdMaxLength).OverridePropertyName("costCenterId");
-        RuleFor(command => command.WarehouseId).MaximumLength(SiigoSettings.IdMaxLength).OverridePropertyName("warehouseId");
+        RuleFor(command => command.DocumentTypeId).NotEmpty().MaximumLength(SiigoSettings.IdMaxLength);
+        RuleFor(command => command.CostCenterId).MaximumLength(SiigoSettings.IdMaxLength);
+        RuleFor(command => command.WarehouseId).MaximumLength(SiigoSettings.IdMaxLength);
         RuleFor(command => command.FreightProductCode)
-            .MaximumLength(SiigoSettings.FreightProductCodeMaxLength)
-            .OverridePropertyName("freightProductCode");
+            .MaximumLength(SiigoSettings.FreightProductCodeMaxLength);
         // Ausente conserva el guardado; presente debe ser el nombre de un modo (sin distinguir mayúsculas).
         RuleFor(command => command.PriceMode)
-            .Must(value => value is null || SiigoPriceModes.TryParse(value, out _))
-            .OverridePropertyName("priceMode");
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+            .Must(value => value is null || SiigoPriceModes.TryParse(value, out _));
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }
 

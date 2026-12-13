@@ -166,8 +166,8 @@ public sealed class CarrierApiTests(SharedQuotationsHost sharedHost) : IClassFix
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("validation.failed", body.RootElement.GetProperty("code").GetString());
         var errors = body.RootElement.GetProperty("errors");
-        Assert.True(errors.TryGetProperty("Name", out _));
-        Assert.True(errors.TryGetProperty("ExternalNames[1]", out _));
+        Assert.True(errors.TryGetProperty("name", out _));
+        Assert.True(errors.TryGetProperty("externalNames[1]", out _));
     }
 
     [Fact]
@@ -328,7 +328,7 @@ public sealed class CarrierApiTests(SharedQuotationsHost sharedHost) : IClassFix
 
         await AssertCodeAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("EnabledModes[1]", out var modeErrors));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("enabledModes[1]", out var modeErrors));
         Assert.NotEmpty(modeErrors.EnumerateArray());
         Assert.Equal(AllEnabled, (await GetSettingsAsync(client, tenantId)).FreightChargeModes);
     }
@@ -425,7 +425,7 @@ public sealed class CarrierApiTests(SharedQuotationsHost sharedHost) : IClassFix
 
         await AssertCodeAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("DefaultMode", out var modeErrors));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("defaultMode", out var modeErrors));
         Assert.NotEmpty(modeErrors.EnumerateArray());
         var settings = await GetSettingsAsync(client, tenantId);
         Assert.Equal(AllEnabled, settings.FreightChargeModes);
