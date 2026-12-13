@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -112,6 +113,12 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
 
     private static IEnumerable<(string Payer, int Days)> PaidBy(JsonElement absence) =>
         absence.GetProperty("paidBy").EnumerateArray().Select(item => (item.GetProperty("payer").GetString()!, item.GetProperty("days").GetInt32()));
+
+    private static (decimal Ibc, int Days, string Source) BaseOf(JsonElement preview)
+    {
+        var value = preview.GetProperty("base");
+        return (value.GetProperty("ibc").GetDecimal(), value.GetProperty("days").GetInt32(), value.GetProperty("source").GetString()!);
+    }
 
     // --- Reading and preview ---
 
@@ -366,6 +373,42 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         Assert.Equal(
             expected is null ? (decimal?)null : decimal.Parse(expected, CultureInfo.InvariantCulture),
             amount.ValueKind == JsonValueKind.Null ? (decimal?)null : amount.GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // Without a typed IBC nor a month settled in QEP, the base is the salary of the scene, 3,000,000.
+    [Theory]
+    [InlineData("2026-12-10", "2026-12-20", "GeneralIllness", null, "3000000", "Salary")]
+    [InlineData("2026-12-02", "2026-12-04", "GeneralIllness", "2400000", "2400000", "Typed")]
+    [InlineData("2026-12-02", "2026-12-04", "WorkAccident", "2400000", "2400000", "Typed")]
+    [InlineData("2026-12-14", "2026-12-17", "PaidLeave", "2400000", "2400000", "Typed")]
+    public async Task PreviewReturnsTheBaseItUses(
+        string start, string end, string type, string? ibc, string expectedIbc, string expectedSource)
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body(start, end, type: type, ibc: ibc is null ? null : decimal.Parse(ibc, CultureInfo.InvariantCulture)),
+            Ct));
+
+        Assert.Equal((decimal.Parse(expectedIbc, CultureInfo.InvariantCulture), 30, expectedSource), BaseOf(preview));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task PreviewOfAnAbsenceShowsItsBase()
+    {
+        var scene = await NewSceneAsync();
+        var body = Body("2026-12-10", "2026-12-20");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{AbsencesUrl(scene)}/preview") { Content = JsonContent.Create(body) };
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("payroll_absence_preview_base.json", request, body, response);
+        var preview = await OkAsync(response);
+
+        Assert.Equal((3_000_000m, 30, "Salary"), BaseOf(preview));
+        Assert.Equal(733_370m, preview.GetProperty("estimatedAmount").GetDecimal());
         scene.Tenant.Dispose();
     }
 

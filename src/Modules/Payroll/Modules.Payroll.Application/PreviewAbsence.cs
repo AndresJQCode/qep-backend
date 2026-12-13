@@ -61,50 +61,91 @@ public sealed class PreviewAbsenceHandler(
         var quincenas = AbsenceDays.QuincenasOf(all, offsets, employeeVacations, facts.Contracts);
         var (days, paidBy) = AbsenceDays.Of(candidate.Id, start, end, quincenas);
 
+        var firstDayNumber = offsets[candidate.Id] + 1;
+        var contract = facts.Employee.Contracts.First(item =>
+            item.StartDate <= candidate.StartDate && (item.EndedOn is null || item.EndedOn >= candidate.StartDate));
+
+        // The base of the chain, without its cap: the estimate and the response share it.
+        AbsenceBase? previous = null;
+        if (AbsenceSupport.IsLiquidated(type, firstDayNumber) && contract.Salaries.Count > 0)
+        {
+            var headId = AbsenceChain.Heads(all)[candidate.Id];
+            previous = await absenceInputs.BaseAsync(all.First(item => item.Id == headId), contract, cancellationToken);
+        }
+
+        var byStart = (await periods.ListAsync(candidate.TenantId, candidate.CompanyId, cancellationToken))
+            .ToDictionary(period => period.StartDate);
+
         return new AbsencePreviewDto(
             days,
             paidBy,
-            offsets[candidate.Id] + 1,
-            await EstimateAsync(candidate, offsets[candidate.Id] + 1, all, quincenas, facts.Employee, cancellationToken));
+            firstDayNumber,
+            await EstimateAsync(candidate, firstDayNumber, quincenas, contract, previous, byStart, cancellationToken),
+            await ShownBaseAsync(previous, candidate.StartDate, byStart, cancellationToken));
     }
+
+    // The base as the engine uses it, capped with the legal values of the quincena where the absence starts. Without them there is no
+    // cap to apply, and an uncapped figure would be read as the one used.
+    private async Task<AbsenceBaseDto?> ShownBaseAsync(
+        AbsenceBase? previous,
+        DateOnly start,
+        Dictionary<DateOnly, PayrollPeriod> byStart,
+        CancellationToken cancellationToken)
+    {
+        if (previous is null)
+        {
+            return null;
+        }
+
+        try
+        {
+            var legal = await LegalOfQuincenaAsync(QuincenaCalendar.Containing(start).Start, byStart, cancellationToken);
+            var capped = previous.CappedBy(legal);
+            return new AbsenceBaseDto(capped.Ibc, capped.Days, capped.Source.ToString());
+        }
+        catch (PayrollDomainException exception) when (exception.Code == PayrollErrorCodes.LegalParameterMissing)
+        {
+            return null;
+        }
+    }
+
+    // The legal values of a quincena: those of its period (the saved ones once liquidated), else the ones in force at its start.
+    private async Task<LegalValueSet> LegalOfQuincenaAsync(
+        DateOnly quincenaStart, Dictionary<DateOnly, PayrollPeriod> byStart, CancellationToken cancellationToken) =>
+        byStart.GetValueOrDefault(quincenaStart) is { } period
+            ? await PayrollResultMapper.LegalOfAsync(period, legalValues, cancellationToken)
+            : await legalValues.ResolveAsync(quincenaStart, cancellationToken);
 
     // What the quincenas would pay today, with the same rule as the engine. Null when the employee would be blocked for it, or when a
     // quincena has no legal values yet: a partial amount would be read as the whole one.
     private async Task<decimal?> EstimateAsync(
         Absence candidate,
         int firstDayNumber,
-        List<Absence> all,
         IReadOnlyList<AbsenceQuincena> quincenas,
-        HrEmployeeSource employee,
+        HrContractSource contract,
+        AbsenceBase? previous,
+        Dictionary<DateOnly, PayrollPeriod> byStart,
         CancellationToken cancellationToken)
     {
         List<AbsenceDay> DaysOf(AbsenceQuincena quincena) => quincena.Days.Where(day => day.Id == candidate.Id).ToList();
 
         var mine = quincenas.Where(quincena => DaysOf(quincena).Count > 0).ToList();
-        var contract = employee.Contracts.First(item =>
-            item.StartDate <= candidate.StartDate && (item.EndedOn is null || item.EndedOn >= candidate.StartDate));
-        if (contract.Salaries.Count == 0
+        if (previous is null
             || !AbsenceSupport.IsLiquidatedUpTo(candidate.Type, firstDayNumber, candidate.StartDate, candidate.EndDate))
         {
             return null;
         }
 
-        var headId = AbsenceChain.Heads(all)[candidate.Id];
-        var previous = await absenceInputs.BaseAsync(all.First(item => item.Id == headId), contract, cancellationToken);
         var salaries = contract.Salaries
             .Select(salary => new SalarySegmentSource(salary.EffectiveDate, salary.Amount, salary.Teleworker))
             .ToList();
-        var byStart = (await periods.ListAsync(candidate.TenantId, candidate.CompanyId, cancellationToken))
-            .ToDictionary(period => period.StartDate);
 
         try
         {
             var total = 0m;
             foreach (var quincena in mine)
             {
-                var legal = byStart.GetValueOrDefault(quincena.Start) is { } period
-                    ? await PayrollResultMapper.LegalOfAsync(period, legalValues, cancellationToken)
-                    : await legalValues.ResolveAsync(quincena.Start, cancellationToken);
+                var legal = await LegalOfQuincenaAsync(quincena.Start, byStart, cancellationToken);
                 if (candidate.Type == AbsenceType.GeneralIllness)
                 {
                     legal = await IllnessRates.CompleteAsync(legal, legalValues, cancellationToken);
