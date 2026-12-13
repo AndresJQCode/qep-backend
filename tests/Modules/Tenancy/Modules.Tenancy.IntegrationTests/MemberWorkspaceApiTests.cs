@@ -216,7 +216,7 @@ public sealed class MemberWorkspaceApiTests(OwnTenancyHost host) : IClassFixture
         var problem = await empty.Content.ReadFromJsonAsync<JsonElement>(Ct);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
         Assert.Equal(
-            ["DisplayName"],
+            ["displayName"],
             problem.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
 
         foreach (var (body, code) in new (object, string)[]

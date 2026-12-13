@@ -413,7 +413,7 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
 
         foreach (var response in new[] { saved, preview })
         {
-            await AssertFieldErrorAsync(response, "Project");
+            await AssertFieldErrorAsync(response, "project");
         }
 
         Assert.Equal("Standard", standard.Kind);
@@ -487,16 +487,16 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
 
         var standard = await CreateQuotationAsync(setup.Client, setup.TenantId, setup.ClientId);
         await AssertFieldErrorAsync(
-            await PutAsync(setup, standard, Save(null) with { Shipping = invalid }), "Shipping.FreightChargeMode");
+            await PutAsync(setup, standard, Save(null) with { Shipping = invalid }), "shipping.freightChargeMode");
         await AssertFieldErrorAsync(
             await setup.Client.PostAsJsonAsync(
                 $"{QuotationUrl(setup, standard.Id)}/preview",
                 Save(null) with { Shipping = invalid },
                 TestContext.Current.CancellationToken),
-            "Shipping.FreightChargeMode");
+            "shipping.freightChargeMode");
         await AssertFieldErrorAsync(
             await PostAsync(setup, new CreateQuotationRequest(setup.ClientId, null, null, null, null, null, Shipping: invalid)),
-            "Shipping.FreightChargeMode");
+            "shipping.freightChargeMode");
     }
 
     // El precio cabe en la columna tal como se escribió, pero redondeado a pesos ya no: 422 en el campo y no un 500.
@@ -507,9 +507,9 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
         using var _ = setup.Client;
 
         await AssertFieldErrorAsync(
-            await PostAsync(setup, Create(setup, Global(setup.ServiceId, 999_999_999_999.99m))), "Project.GlobalPrice");
+            await PostAsync(setup, Create(setup, Global(setup.ServiceId, 999_999_999_999.99m))), "project.globalPrice");
         await AssertFieldErrorAsync(
-            await PostAsync(setup, Create(setup, PerPhase(setup.ServiceId, 999_999_999_999m, 0.5m))), "Project.Phases");
+            await PostAsync(setup, Create(setup, PerPhase(setup.ServiceId, 999_999_999_999m, 0.5m))), "project.phases");
     }
 
     // El precio cabía con centavos; con la regla nueva del tenant sube a la columna siguiente. Guardar sin `project` aplica
@@ -536,7 +536,7 @@ public sealed class ProjectQuotationsApiTests(SharedQuotationsHost sharedHost) :
 
         foreach (var response in new[] { saved, preview })
         {
-            await AssertFieldErrorAsync(response, "Project.GlobalPrice");
+            await AssertFieldErrorAsync(response, "project.globalPrice");
         }
 
         var current = await GetAsync(setup, created.Id);

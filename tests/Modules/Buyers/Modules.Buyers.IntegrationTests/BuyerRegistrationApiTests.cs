@@ -181,7 +181,7 @@ public sealed class BuyerRegistrationApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var json = await JsonAsync(response);
         Assert.Equal("validation.failed", (string?)json["code"]);
-        Assert.NotNull(json["errors"]!["Password"]);
+        Assert.NotNull(json["errors"]!["password"]);
         Assert.Equal(0, api.Captcha.Calls);
         Assert.Equal(0, await CountAsync(api, "accounts"));
     }
@@ -197,7 +197,7 @@ public sealed class BuyerRegistrationApiTests
         var response = await api.PostAsync("/register", Body(profile: broken));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.NotNull((await JsonAsync(response))["errors"]!["Profile.Billing.Email"]);
+        Assert.NotNull((await JsonAsync(response))["errors"]!["profile.billing.email"]);
         Assert.Equal(0, await CountAsync(api, "accounts"));
     }
 

@@ -17,7 +17,7 @@ public sealed record ListEmployeesQuery(
     public const int MaxPageSize = 100;
 }
 
-public sealed class ListEmployeesQueryValidator : HrValidator<ListEmployeesQuery>
+public sealed class ListEmployeesQueryValidator : AbstractValidator<ListEmployeesQuery>
 {
     public ListEmployeesQueryValidator()
     {

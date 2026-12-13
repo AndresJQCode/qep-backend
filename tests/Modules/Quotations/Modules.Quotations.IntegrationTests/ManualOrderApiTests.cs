@@ -192,7 +192,7 @@ public sealed class ManualOrderApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.True(problem.GetProperty("errors").TryGetProperty("BillingAccount", out var billingErrors));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("billingAccount", out var billingErrors));
         Assert.True(billingErrors.GetArrayLength() > 0);
         var page = await client.GetFromJsonAsync<OrdersPageResponse>(OrdersUrl(tenantId), TestContext.Current.CancellationToken);
         Assert.Empty(page!.Items);
@@ -261,7 +261,7 @@ public sealed class ManualOrderApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.True(problem.GetProperty("errors").TryGetProperty("Items", out var itemsErrors));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("items", out var itemsErrors));
         Assert.True(itemsErrors.GetArrayLength() > 0);
     }
 

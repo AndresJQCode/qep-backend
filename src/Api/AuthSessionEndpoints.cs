@@ -13,7 +13,7 @@ namespace Api;
 /// La API es un resource server: la SPA se autentica con el proveedor OIDC vía
 /// Authorization Code + PKCE y llama a <c>POST /auth/session</c> con el bearer token
 /// del proveedor — el único endpoint de toda la API donde ese esquema se acepta
-/// (ver QepServiceCollectionExtensions.AddAuthentication). Lee los claims validados
+/// (ver QepAuthenticationRegistration.AddQepAuthentication). Lee los claims validados
 /// <c>sub</c>/<c>email</c>/<c>email_verified</c>, orquesta los dos contratos de módulo
 /// —vincular/activar en Identity, después aceptar la membresía en Tenancy— aplicando
 /// las reglas de sólo-por-invitación del ADR 0015, y emite la cookie de sesión de token
@@ -213,6 +213,6 @@ public sealed record SessionPriceRoundingResponse(string Currency, int Decimals,
 /// <summary>
 /// <c>Role</c> es la clave que guarda la membresía; <c>DisplayName</c>, el nombre que ve la
 /// persona. El cliente muestra el nombre tal cual y no traduce la clave
-/// (QepServiceCollectionExtensions.cs:509-513).
+/// (AuthorizationRegistration.AddAuthorizationCapability).
 /// </summary>
 public sealed record SessionRoleResponse(string Role, string DisplayName);

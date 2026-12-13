@@ -675,7 +675,7 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var json = await PublicStoreFixture.JsonAsync(response);
         Assert.Equal("validation.failed", (string)json["code"]!);
-        Assert.NotNull(json["errors"]!["Billing.IdentificationType"]);
+        Assert.NotNull(json["errors"]!["billing.identificationType"]);
         Assert.Equal(0, rig.Captcha.Calls);
         Assert.Equal(0, await OrdersAsync(rig));
         await AssertNextNumberIsFirstAsync(rig);
@@ -691,7 +691,7 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var json = await PublicStoreFixture.JsonAsync(response);
         Assert.Equal("validation.failed", (string)json["code"]!);
-        Assert.NotNull(json["errors"]!["Billing.Email"]);
+        Assert.NotNull(json["errors"]!["billing.email"]);
         Assert.Equal(0, rig.Captcha.Calls);
         Assert.Equal(0, await OrdersAsync(rig));
     }

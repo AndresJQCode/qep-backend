@@ -227,7 +227,7 @@ public sealed class CompanyWriteApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("BankAccounts", await ValidationFieldsAsync(response));
+        Assert.Contains("bankAccounts", await ValidationFieldsAsync(response));
     }
 
     // La contracara, y el cambio de contrato de EMP-08: dos empresas del mismo tenant **si** pueden
@@ -399,7 +399,7 @@ public sealed class CompanyWriteApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("BankAccounts", await ValidationFieldsAsync(response));
+        Assert.Contains("bankAccounts", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -477,9 +477,9 @@ public sealed class CompanyWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Name", fields);
-        Assert.Contains("TaxId", fields);
-        Assert.Contains("Email", fields);
+        Assert.Contains("name", fields);
+        Assert.Contains("taxId", fields);
+        Assert.Contains("email", fields);
     }
 
     /// <summary>
@@ -516,8 +516,8 @@ public sealed class CompanyWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("BankAccounts[1].Currency", fields);
-        Assert.Contains("BankAccounts[2].BankName", fields);
+        Assert.Contains("bankAccounts[1].currency", fields);
+        Assert.Contains("bankAccounts[2].bankName", fields);
     }
 
     // Spec D6: the account currency must be a catalogue code. EUR is in the catalogue, so it is
@@ -571,7 +571,7 @@ public sealed class CompanyWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("BankAccounts[0].Currency", fields);
+        Assert.Contains("bankAccounts[0].currency", fields);
     }
 
     // Vacio es ausente para un campo opcional: el formulario manda "" cuando el usuario borra el
@@ -874,7 +874,7 @@ public sealed class CompanyWriteApiTests
         });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("DocumentType", await ValidationFieldsAsync(response));
+        Assert.Contains("documentType", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -894,7 +894,7 @@ public sealed class CompanyWriteApiTests
         });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("CityId", await ValidationFieldsAsync(response));
+        Assert.Contains("cityId", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -915,7 +915,7 @@ public sealed class CompanyWriteApiTests
         });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("DocumentType", await ValidationFieldsAsync(response));
+        Assert.Contains("documentType", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -935,7 +935,7 @@ public sealed class CompanyWriteApiTests
         });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("CityName", await ValidationFieldsAsync(response));
+        Assert.Contains("cityName", await ValidationFieldsAsync(response));
     }
 
     // La ventana del frontend viejo se cerró el 2026-11-08 (decisión del owner): un cuerpo sin
@@ -959,8 +959,8 @@ public sealed class CompanyWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Country", fields);
-        Assert.Contains("DocumentType", fields);
+        Assert.Contains("country", fields);
+        Assert.Contains("documentType", fields);
     }
 
     [Fact]
@@ -981,8 +981,8 @@ public sealed class CompanyWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Country", fields);
-        Assert.Contains("DocumentType", fields);
+        Assert.Contains("country", fields);
+        Assert.Contains("documentType", fields);
 
         var stored = await client.GetAsync(
             $"{CompaniesUrl()}/{created}", TestContext.Current.CancellationToken);
@@ -1038,7 +1038,7 @@ public sealed class CompanyWriteApiTests
             });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("CityId", await ValidationFieldsAsync(response));
+        Assert.Contains("cityId", await ValidationFieldsAsync(response));
     }
 
     // El pais llega en cualquier caja o con espacios; el validador y el dominio lo normalizan, y la
@@ -1168,7 +1168,7 @@ public sealed class CompanyWriteApiTests
         });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("RegionId", await ValidationFieldsAsync(response));
+        Assert.Contains("regionId", await ValidationFieldsAsync(response));
     }
 
     [Fact]

@@ -5,7 +5,7 @@ namespace Modules.Payroll.Application;
 
 // Los validadores son públicos a propósito: AddValidatorsFromAssembly sólo registra tipos públicos, y uno que no se registra deja
 // pasar el cuerpo sin validar.
-public sealed class PayrollSettingsRequestValidator : PayrollValidator<PayrollSettingsRequest>
+public sealed class PayrollSettingsRequestValidator : AbstractValidator<PayrollSettingsRequest>
 {
     public PayrollSettingsRequestValidator()
     {
@@ -23,7 +23,7 @@ public sealed class PayrollSettingsRequestValidator : PayrollValidator<PayrollSe
     }
 }
 
-public sealed class ConceptRequestValidator : PayrollValidator<ConceptRequest>
+public sealed class ConceptRequestValidator : AbstractValidator<ConceptRequest>
 {
     public const int NameMaxLength = 80;
 

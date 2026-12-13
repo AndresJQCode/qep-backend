@@ -155,7 +155,7 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
         using var body = System.Text.Json.JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("quotations.party.person_type_requires_nit", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Parties.Billing.IdentificationType", out var field));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("parties.billing.identificationType", out var field));
     }
 
     // La regla NIT mira el país de la parte, no el del tenant: con el tenant colombiano de la prueba, una jurídica de Costa
@@ -224,7 +224,7 @@ public sealed class QuotationApiTests(SharedQuotationsHost sharedHost) : IClassF
         using var body = System.Text.Json.JsonDocument.Parse(
             await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
         Assert.Equal("quotation.billing.person_type_required", body.RootElement.GetProperty("code").GetString());
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Parties.Billing.PersonType", out var field));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("parties.billing.personType", out var field));
     }
 
     [Fact]

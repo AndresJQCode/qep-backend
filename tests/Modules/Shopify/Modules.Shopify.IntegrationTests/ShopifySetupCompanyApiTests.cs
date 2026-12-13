@@ -123,7 +123,7 @@ public sealed class ShopifySetupCompanyApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
         Assert.Equal("validation.failed", problem["code"]!.GetValue<string>());
-        Assert.NotNull(problem["errors"]!["CityId"]);
+        Assert.NotNull(problem["errors"]!["cityId"]);
         Assert.Equal(version, await StoreVersionAsync(client, world));
         world.Tenant.Seeder.Dispose();
     }

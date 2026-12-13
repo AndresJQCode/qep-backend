@@ -108,7 +108,7 @@ public sealed class CustomerBulkDeleteApiTests(CustomerBulkDeleteApiDatabase fix
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await ProblemCodeAsync(response));
-        Assert.Contains("CustomerIds", await ValidationFieldsAsync(response));
+        Assert.Contains("customerIds", await ValidationFieldsAsync(response));
     }
 
     [Fact]

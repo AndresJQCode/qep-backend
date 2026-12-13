@@ -3,7 +3,7 @@ namespace Modules.Wholesale.Application;
 /// <summary>
 /// Spec 2026-11-17 (mayorista): permisos de listas de precios y distribuidores. Cada uno necesita además su
 /// <c>PermissionDefinition</c> (con <c>RequiredModules: [wholesale]</c>) y su política en
-/// <c>QepServiceCollectionExtensions</c>: sin la política el síntoma es 500, no 403.
+/// <c>AddWholesaleModulePolicies</c> (<c>WholesaleRegistration</c>): sin la política el síntoma es 500, no 403.
 /// </summary>
 public static class WholesalePermissions
 {

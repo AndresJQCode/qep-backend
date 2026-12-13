@@ -8,7 +8,7 @@ namespace Modules.Payroll.Application;
 /// La forma del cuerpo de vacaciones. Qué se puede hacer con las fechas (festivos, contrato, primera quincena) lo decide
 /// <see cref="VacationRules"/>; acá sólo el campo que falla. Las claves de <c>errors</c> son <c>externalMonths[0].month</c>, etc.
 /// </summary>
-public sealed class VacationRequestValidator : PayrollValidator<VacationRequest>
+public sealed class VacationRequestValidator : AbstractValidator<VacationRequest>
 {
     public VacationRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
@@ -183,7 +183,7 @@ public sealed class VacationRequestValidator : PayrollValidator<VacationRequest>
     }
 }
 
-public sealed class VacationPreviewRequestValidator : PayrollValidator<VacationPreviewRequest>
+public sealed class VacationPreviewRequestValidator : AbstractValidator<VacationPreviewRequest>
 {
     public VacationPreviewRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>

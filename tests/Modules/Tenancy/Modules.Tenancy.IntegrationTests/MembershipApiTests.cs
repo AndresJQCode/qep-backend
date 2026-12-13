@@ -796,7 +796,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("DisplayName", await ValidationFieldsAsync(response));
+        Assert.Contains("displayName", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -810,7 +810,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
             client, TenantId, NewEmail(), displayName: new string('a', 151));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("DisplayName", await ValidationFieldsAsync(response));
+        Assert.Contains("displayName", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1008,7 +1008,7 @@ public sealed class MembershipApiTests(SharedTenancyHost host) : IClassFixture<S
         var response = await InviteAsync(client, TenantId, NewEmail(), advisorCode: advisorCode);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("AdvisorCode", await ValidationFieldsAsync(response));
+        Assert.Contains("advisorCode", await ValidationFieldsAsync(response));
     }
 
     // Review Focus 3: las opciones web de System.Text.Json leen números desde string, así que "12"

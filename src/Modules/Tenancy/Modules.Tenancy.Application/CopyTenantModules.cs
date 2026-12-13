@@ -22,7 +22,7 @@ public sealed class CopyTenantModulesValidator : AbstractValidator<CopyTenantMod
 {
     public CopyTenantModulesValidator()
     {
-        // En Tenancy las claves de errors salen en PascalCase si no se fuerzan; el contrato dice camelCase.
+        // ApiExceptionHandler ya normaliza las claves de errors a camelCase, así que este override es redundante (sale con la tarjeta de los OverridePropertyName); el contrato dice camelCase.
         RuleFor(command => command.SourceTenantId)
             .Cascade(CascadeMode.Stop)
             .NotNull()
