@@ -58,6 +58,20 @@ public sealed class TaskNoticeRecipientsTests
     }
 
     [Fact]
+    public async Task AMemberWithoutNameIsCalledByItsEmailOrMiembro()
+    {
+        var withEmail = Membership.CreateActive(MembershipId.New(), Guid.CreateVersion7(), Tenant, ["advisor"], "signup", Now);
+        var withoutEmail = Membership.CreateActive(MembershipId.New(), Guid.CreateVersion7(), Tenant, ["advisor"], "signup", Now);
+        var recipients = new TaskNoticeRecipients(
+            new InMemoryMembershipRepository(withEmail, withoutEmail),
+            new StubUserDirectory(new Dictionary<Guid, string> { [withEmail.UserId] = "ana@example.com" }),
+            new MembershipPhoneReader(new StubPhoneDirectory(new Dictionary<Guid, string>())));
+
+        Assert.Equal("ana@example.com", (await recipients.FindAsync(Tenant.Value, withEmail.Id.Value, Ct))!.DisplayName);
+        Assert.Equal("Miembro", (await recipients.FindAsync(Tenant.Value, withoutEmail.Id.Value, Ct))!.DisplayName);
+    }
+
+    [Fact]
     public async Task UnknownMembershipIsNull()
     {
         var recipients = Recipients([Active("Ana Gómez")], "ana@example.com", new Dictionary<Guid, string>());
