@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **el inbox simple (Storage ×5, Audit, Tenancy) usa `SimpleInbox` común; inbox/outbox 10/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/inbox-simple-helper`, tarjeta `n8xENJBP`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el 422 `payroll.legal_parameter.missing` de nómina dice en español qué valores legales faltan y quién los carga; código y contrato iguales.**
   Rama `feature/payroll-missing-legal-message`, commit `16e323bc4`, sin tarjeta.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Wms conserva su consumidor por documento y usa `InboxClaims` para el inbox; inbox/outbox 8/11, sin cambio de comportamiento ni migración.**
