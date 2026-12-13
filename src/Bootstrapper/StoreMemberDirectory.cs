@@ -1,16 +1,16 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Identity.Application;
 using Modules.Store.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 
 namespace Bootstrapper;
 
-/// <summary>Tenancy → Store: el nombre, la vigencia y el owner de los miembros que la tienda nombra como asesor.</summary>
-internal sealed class StoreMemberDirectory(TenancyDbContext tenancy) : IStoreMemberDirectory
+/// <summary>Tenancy → Store: el nombre, la vigencia y el owner de los miembros que la tienda nombra como asesor. El nombre sólo se
+/// lee en los ajustes de la consola (la tienda pública no nombra miembros): regla interna de <see cref="MemberDisplayName"/>
+/// (nombre o correo).</summary>
+internal sealed class StoreMemberDirectory(TenancyDbContext tenancy, IUserDirectory users) : IStoreMemberDirectory
 {
-    // El mismo rótulo de LoansMemberDirectory y del panel de Personas.
-    private const string NoName = "Sin nombre";
-
     public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
@@ -24,9 +24,12 @@ internal sealed class StoreMemberDirectory(TenancyDbContext tenancy) : IStoreMem
         var found = await tenancy.Memberships.AsNoTracking()
             .Where(membership => membership.TenantId == tenant && ids.Contains(membership.Id))
             .ToListAsync(cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, found.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
         return found.ToDictionary(
             membership => membership.Id.Value,
-            membership => string.IsNullOrWhiteSpace(membership.DisplayName) ? NoName : membership.DisplayName);
+            membership => MemberDisplayName.ForConsole(
+                membership.DisplayName, emails.GetValueOrDefault(membership.UserId), MemberDisplayName.NoName));
     }
 
     public async Task<bool> IsActiveMemberAsync(Guid tenantId, Guid membershipId, CancellationToken cancellationToken)

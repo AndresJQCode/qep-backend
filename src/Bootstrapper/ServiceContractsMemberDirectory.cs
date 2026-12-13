@@ -13,16 +13,14 @@ namespace Bootstrapper;
 /// <see cref="MessagingAssignees"/>.
 ///
 /// Elegible como encargado es quien tiene la membresía activa y <c>billing.service.manage</c> (owner, 2026-10-29), no
-/// cualquier miembro: el encargado recibe el email diario y es quien cobra.
+/// cualquier miembro: el encargado recibe el email diario y es quien cobra. El nombre sigue la regla interna de
+/// <see cref="MemberDisplayName"/> (nombre o correo): también saluda al propio encargado en su resumen diario.
 /// </summary>
 internal sealed class ServiceContractsMemberDirectory(
     TenancyDbContext tenancy,
     IUserDirectory users,
     IRolePermissionChecker permissions) : IServiceContractsMemberDirectory
 {
-    // El mismo rótulo de MembershipResponse.DisplayName nulo en el panel de Personas (MembershipEndpoints.cs:336).
-    private const string NoName = "Sin nombre";
-
     public async Task<IReadOnlyList<ServiceContractsMemberRef>> FindAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
@@ -85,8 +83,8 @@ internal sealed class ServiceContractsMemberDirectory(
         // aunque su rol lo conceda.
         var canManage = isActive
             && await permissions.AnyGrantsAsync(tenant, membership.Roles, ServiceContractsPermissions.Manage, cancellationToken);
-        var displayName = string.IsNullOrWhiteSpace(membership.DisplayName) ? NoName : membership.DisplayName;
         var email = await users.GetEmailAsync(membership.UserId, cancellationToken);
+        var displayName = MemberDisplayName.ForConsole(membership.DisplayName, email, MemberDisplayName.NoName);
         return new ServiceContractsMemberRef(membership.Id.Value, displayName, email, isActive, canManage);
     }
 }

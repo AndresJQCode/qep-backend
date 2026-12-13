@@ -6,9 +6,9 @@ using Modules.Tenancy.Domain;
 namespace Bootstrapper;
 
 /// <summary>
-/// <c>author.displayName</c> de las notas de un cliente (spec 2026-10-11 §4.2): <c>Membership.DisplayName ?? correo</c>,
-/// de las mismas fuentes que <see cref="MessagingMemberNames"/> y <see cref="PosCashierLookup"/>. A diferencia de
-/// aquellas, la nota guarda el <b>usuario</b> y no la membresía, así que se busca la membresía del usuario en el
+/// <c>author.displayName</c> de las notas de un cliente (spec 2026-10-11 §4.2): la regla interna de
+/// <see cref="MemberDisplayName"/> (nombre o correo), de las mismas fuentes que <see cref="MessagingMemberNames"/>. A diferencia
+/// de aquella, la nota guarda el <b>usuario</b> y no la membresía, así que se busca la membresía del usuario en el
 /// tenant. Quien ya no tiene membresía ni usuario no aparece en el diccionario, y Customers lo muestra como «Usuario
 /// eliminado»: la pantalla nunca recibe <c>null</c>.
 /// </summary>
@@ -26,17 +26,11 @@ internal sealed class CustomersAuthorNames(IMembershipRepository memberships, IU
         }
 
         // Los correos de quienes no tienen nombre, en cambio, van en un solo viaje a Identity.
-        var emails = await users.GetEmailsAsync(
-            found.Where(item => string.IsNullOrWhiteSpace(item.Membership?.DisplayName))
-                .Select(item => item.UserId)
-                .ToList(),
-            cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, found.Select(item => (item.UserId, item.Membership?.DisplayName)), cancellationToken);
         foreach (var (userId, membership) in found)
         {
-            var name = !string.IsNullOrWhiteSpace(membership?.DisplayName)
-                ? membership.DisplayName
-                : emails.GetValueOrDefault(userId);
-            if (!string.IsNullOrWhiteSpace(name))
+            if (MemberDisplayName.ForConsole(membership?.DisplayName, emails.GetValueOrDefault(userId)) is { } name)
             {
                 names[userId] = name;
             }

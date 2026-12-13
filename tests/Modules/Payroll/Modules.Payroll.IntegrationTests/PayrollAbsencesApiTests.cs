@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -112,6 +113,12 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
 
     private static IEnumerable<(string Payer, int Days)> PaidBy(JsonElement absence) =>
         absence.GetProperty("paidBy").EnumerateArray().Select(item => (item.GetProperty("payer").GetString()!, item.GetProperty("days").GetInt32()));
+
+    private static (decimal Ibc, int Days, string Source) BaseOf(JsonElement preview)
+    {
+        var value = preview.GetProperty("base");
+        return (value.GetProperty("ibc").GetDecimal(), value.GetProperty("days").GetInt32(), value.GetProperty("source").GetString()!);
+    }
 
     // --- Reading and preview ---
 
@@ -401,6 +408,114 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         Assert.Equal(
             expected is null ? (decimal?)null : decimal.Parse(expected, CultureInfo.InvariantCulture),
             amount.ValueKind == JsonValueKind.Null ? (decimal?)null : amount.GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // Without a typed IBC nor a month settled in QEP, the base is the salary of the scene, 3,000,000.
+    [Theory]
+    [InlineData("2026-12-10", "2026-12-20", "GeneralIllness", null, "3000000", "Salary")]
+    [InlineData("2026-12-02", "2026-12-04", "GeneralIllness", "2400000", "2400000", "Typed")]
+    [InlineData("2026-12-02", "2026-12-04", "WorkAccident", "2400000", "2400000", "Typed")]
+    [InlineData("2026-12-14", "2026-12-17", "PaidLeave", "2400000", "2400000", "Typed")]
+    public async Task PreviewReturnsTheBaseItUses(
+        string start, string end, string type, string? ibc, string expectedIbc, string expectedSource)
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body(start, end, type: type, ibc: ibc is null ? null : decimal.Parse(ibc, CultureInfo.InvariantCulture)),
+            Ct));
+
+        Assert.Equal((decimal.Parse(expectedIbc, CultureInfo.InvariantCulture), 30, expectedSource), BaseOf(preview));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task PreviewOfAnAbsenceShowsItsBase()
+    {
+        var scene = await NewSceneAsync();
+        var body = Body("2026-12-10", "2026-12-20");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{AbsencesUrl(scene)}/preview") { Content = JsonContent.Create(body) };
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("payroll_absence_preview_base.json", request, body, response);
+        var preview = await OkAsync(response);
+
+        Assert.Equal((3_000_000m, 30, "Salary"), BaseOf(preview));
+        Assert.Equal(733_370m, preview.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // The base belongs to the first link of the chain: what the extension types does not count.
+    [Fact]
+    public async Task PreviewOfAnExtensionShowsTheBaseOfItsChain()
+    {
+        var scene = await NewSceneAsync();
+        var first = Single(await CreateAsync(scene, Body("2026-12-02", "2026-12-04", ibc: 2_400_000m)));
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview",
+            Body("2026-12-05", "2026-12-08", extensionOf: first.GetProperty("id").GetGuid(), ibc: 9_000_000m),
+            Ct));
+
+        Assert.Equal((2_400_000m, 30, "Typed"), BaseOf(preview));
+        scene.Tenant.Dispose();
+    }
+
+    // 25 × 1,750,905 = 43,772,625. Three days of a work accident pay 100 % of it: 43,772,625 × 3 ÷ 30 = 4,377,262.5, to the peso.
+    [Fact]
+    public async Task PreviewShowsTheBaseCappedAtTwentyFiveSmmlv()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2026-12-04", type: "WorkAccident", ibc: 60_000_000m), Ct));
+
+        Assert.Equal((43_772_625m, 30, "Typed"), BaseOf(preview));
+        Assert.Equal(4_377_263m, preview.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    [Theory]
+    [InlineData("UnpaidLeave")]
+    [InlineData("Maternity")]
+    [InlineData("Paternity")]
+    public async Task PreviewOfATypeThePayrollDoesNotLiquidateHasNoBase(string type)
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2026-12-04", type: type), Ct));
+
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("base").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
+    // Days 1 to 180 are liquidated with that base, even if day 181 leaves the whole absence without an estimate.
+    [Fact]
+    public async Task PreviewOfAnIllnessThatReachesDay181KeepsItsBase()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2026-12-02", "2027-05-31"), Ct));
+
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
+        Assert.Equal((3_000_000m, 30, "Salary"), BaseOf(preview));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task PreviewInAYearWithoutLegalValuesHasNoBase()
+    {
+        var scene = await NewSceneAsync();
+
+        var preview = await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{AbsencesUrl(scene)}/preview", Body("2031-03-01", "2031-03-05"), Ct));
+
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("base").ValueKind);
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
         scene.Tenant.Dispose();
     }
 

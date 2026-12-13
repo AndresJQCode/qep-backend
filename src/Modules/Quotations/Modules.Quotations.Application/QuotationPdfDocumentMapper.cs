@@ -48,7 +48,7 @@ public static class QuotationPdfDocumentMapper
             BillingFor(quotation.Parties, quotation.FinalConsumer),
             ShippingFor(quotation.Parties, quotation.IsStorePickup),
             quotation.IsStorePickup,
-            AdvisorLabelFor(quotation.AdvisorName, quotation.AdvisorEmail),
+            AdvisorLabelFor(quotation.AdvisorName),
             quotation.Currency,
             currency.Symbol,
             currency.Decimals,
@@ -111,7 +111,7 @@ public static class QuotationPdfDocumentMapper
             BillingFor(header.Parties, header.FinalConsumer),
             ShippingFor(header.Parties, header.IsStorePickup),
             header.IsStorePickup,
-            AdvisorLabelFor(order.AdvisorName, order.AdvisorEmail),
+            AdvisorLabelFor(order.AdvisorName),
             header.Currency,
             currency.Symbol,
             currency.Decimals,
@@ -273,12 +273,14 @@ public static class QuotationPdfDocumentMapper
             ? new QuotationPdfParty(false, string.Empty, string.Empty, string.Empty)
             : PartyFor(parties, QuotationPartyRole.Shipping);
 
-    /// <summary>La ficha "Asesor" presenta a la persona por su nombre, y cae al correo mientras la
-    /// membresía no tenga uno (filas anteriores al nombre y el owner). Sin ninguno de los dos,
-    /// vacío: <c>quotation.typ</c> ya lo resuelve. Un PDF ya generado conserva lo que imprimió:
-    /// el caché sólo se invalida por <c>Quotation.Version</c> (spec 2026-09-11, D7).</summary>
-    private static string AdvisorLabelFor(string? advisorName, string? advisorEmail) =>
-        advisorName ?? advisorEmail ?? string.Empty;
+    /// <summary>La ficha "Asesor" presenta a la persona sólo por su nombre. El PDF sale de la
+    /// empresa, así que el correo nunca se imprime (decisión del owner, 2026-12-13, que reemplaza a
+    /// D6 del spec 2026-09-11; es la regla al cliente de <c>MemberDisplayName</c>, en Bootstrapper,
+    /// que un módulo no referencia). Sin nombre, vacío: <c>quotation.typ</c> ya lo resuelve. Un PDF
+    /// ya generado conserva lo que imprimió: el caché sólo se invalida por <c>Quotation.Version</c>
+    /// (spec 2026-09-11, D7).</summary>
+    private static string AdvisorLabelFor(string? advisorName) =>
+        string.IsNullOrWhiteSpace(advisorName) ? string.Empty : advisorName;
 
     private static QuotationPdfBillingAccount? BillingAccountFor(QuotationBillingResponse? billingAccount) =>
         billingAccount is { } account

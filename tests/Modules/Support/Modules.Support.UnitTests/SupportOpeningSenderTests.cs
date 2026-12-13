@@ -333,6 +333,9 @@ public sealed class SupportOpeningSenderTests
 
         public void Inactive(Guid memberId) => _known[memberId] = false;
 
+        public Task<string?> FindDisplayNameAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<IReadOnlyList<SupportMemberRef>> FindAsync(
             Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SupportMemberRef>>(memberIds
