@@ -384,4 +384,45 @@ public sealed class PayrollEngineTests
         Assert.Equal(500, results.Count);
         Assert.True(watch.Elapsed < TimeSpan.FromSeconds(10), $"took {watch.Elapsed}");
     }
+
+    // Lo que suma la columna «Novedades» por las horas tiene que ser lo mismo que la liquidación escribe en sus líneas.
+    [Fact]
+    public void ValueOvertimeGivesTheSameAmountAsTheOvertimeLinesOfTheLiquidation()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m) with
+        {
+            Overtime =
+            [
+                EngineTestData.Overtime(SystemConceptKey.ExtraDay, 4.5m),
+                EngineTestData.Overtime(SystemConceptKey.ExtraNight, 3m),
+            ],
+            Incomes = [EngineTestData.Income(SystemConceptKey.Commissions, 500_000m, true)],
+        };
+
+        var liquidated = PayrollEngine.Liquidate(input).Lines
+            .Where(line => line.Code.StartsWith(OvertimeRule.CodePrefix, StringComparison.Ordinal))
+            .ToList();
+
+        Assert.Equal(2, liquidated.Count);
+        Assert.Equal(liquidated.Sum(line => line.Amount), PayrollEngine.ValueOvertime(input).Total);
+    }
+
+    [Fact]
+    public void ValueOvertimeWithTheMonthIncomeBaseCountsTheSalaryIncome()
+    {
+        var plain = EngineTestData.Input(new DateOnly(2026, 11, 1), 2_500_000m);
+        var input = plain with
+        {
+            Settings = plain.Settings with { OvertimeBase = OvertimeBase.SalaryAndMonthSalaryIncome },
+            Overtime = [EngineTestData.Overtime(SystemConceptKey.ExtraDay, 4.5m)],
+            Incomes = [EngineTestData.Income(SystemConceptKey.Commissions, 500_000m, true)],
+        };
+
+        // Base 2 500 000 + 500 000 = 3 000 000; 4,5 × 1,25 × 3 000 000 × 6 ÷ (30 × 42) = 80 357,14.
+        Assert.Equal(80_357m, PayrollEngine.ValueOvertime(input).Total);
+    }
+
+    [Fact]
+    public void ValueOvertimeWithoutHoursIsZero() =>
+        Assert.Equal(0m, PayrollEngine.ValueOvertime(EngineTestData.Input(new DateOnly(2026, 11, 1))).Total);
 }
