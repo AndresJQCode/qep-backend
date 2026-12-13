@@ -40,10 +40,32 @@ public sealed record StoreSettingsRequest(
     Guid? IconFileId,
     // Ausente o null conserva lo guardado, como ShowPrices: el backoffice desplegado no conoce el campo, y un 422 (o un null leído
     // como «todo apagado») trabaría cada guardado.
-    StorePaymentMethodsRequest? PaymentMethods = null);
+    StorePaymentMethodsRequest? PaymentMethods = null,
+    // Ausente o null conserva lo guardado, como PaymentMethods: el backoffice desplegado no conoce estos dos campos (BFF).
+    StoreDeliveryMethodsRequest? DeliveryMethods = null,
+    // Si viene, reemplaza la lista entera: id null es un punto nuevo y un id que no viene se borra.
+    IReadOnlyList<StorePickupPointRequest?>? PickupPoints = null);
 
-/// <summary>Los dos métodos viajan juntos: presente el objeto, a ninguno se le adivina el valor.</summary>
-public sealed record StorePaymentMethodsRequest(bool? CashOnDelivery, bool? Transfer);
+/// <summary>Contra entrega y transferencia viajan juntas: presente el objeto, a ninguna se le adivina el valor.</summary>
+/// <param name="PayInStore">
+/// Ausente o null conserva lo guardado, a diferencia de los otros dos: el backoffice desplegado manda el objeto sin este campo (BFF).
+/// </param>
+public sealed record StorePaymentMethodsRequest(bool? CashOnDelivery, bool? Transfer, bool? PayInStore = null);
+
+/// <summary>Los dos métodos de envío viajan juntos: presente el objeto, a ninguno se le adivina el valor.</summary>
+public sealed record StoreDeliveryMethodsRequest(bool? HomeDelivery, bool? StorePickup);
+
+/// <summary>Un punto de recogida del <c>PUT</c>. En Colombia lleva los ids de DIVIPOLA; fuera, la ciudad escrita.</summary>
+public sealed record StorePickupPointRequest(
+    Guid? Id,
+    string? Name,
+    string? Address,
+    string? Country,
+    Guid? DepartmentId,
+    Guid? CityId,
+    string? CityName,
+    string? Schedule,
+    bool? IsActive);
 
 /// <param name="ShippingPrice">
 /// El precio fijo del envío en esta moneda (0 = gratis). Ausente o null conserva lo guardado, como <c>showPrices</c>: el backoffice
@@ -82,6 +104,10 @@ public sealed record StoreSettingsDto(
     bool ShowPrices,
     // Viaja siempre, incluso en false (BFF): la pantalla pinta los interruptores sin conocer el valor inicial de una tienda.
     StorePaymentMethodsDto PaymentMethods,
+    // Los dos viajan siempre (BFF), como los métodos de pago.
+    StoreDeliveryMethodsDto DeliveryMethods,
+    // Todos los puntos, activos e inactivos, en el orden guardado: la pantalla repinta la lista entera (BFF).
+    IReadOnlyList<StorePickupPointDto> PickupPoints,
     // Si el tenant tiene una tasa activa de IVA del flete: la pantalla pinta el aviso sin consultar Quotations (BFF).
     bool FreightTaxRateConfigured,
     IReadOnlyList<string> SalesCountries,
@@ -93,7 +119,23 @@ public sealed record StoreSettingsDto(
     long Version,
     DateTimeOffset? UpdatedAt);
 
-public sealed record StorePaymentMethodsDto(bool CashOnDelivery, bool Transfer);
+public sealed record StorePaymentMethodsDto(bool CashOnDelivery, bool Transfer, bool PayInStore = false);
+
+public sealed record StoreDeliveryMethodsDto(bool HomeDelivery, bool StorePickup);
+
+/// <param name="DepartmentName">Resuelto junto con <paramref name="CityName"/> para pintar el punto sin consultar la geografía (BFF);
+/// null fuera de Colombia.</param>
+public sealed record StorePickupPointDto(
+    Guid Id,
+    string Name,
+    string Address,
+    string Country,
+    Guid? DepartmentId,
+    string? DepartmentName,
+    Guid? CityId,
+    string CityName,
+    string Schedule,
+    bool IsActive);
 
 public sealed record StoreColorsDto(string Primary, string OnPrimary, string AccentText);
 

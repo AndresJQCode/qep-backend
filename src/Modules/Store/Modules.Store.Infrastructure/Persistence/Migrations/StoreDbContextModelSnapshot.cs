@@ -352,6 +352,29 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("OnlineStoreTenantId");
                         });
 
+                    b.OwnsOne("Modules.Store.Domain.StoreDeliveryMethods", "DeliveryMethods", b1 =>
+                        {
+                            b1.Property<Guid>("OnlineStoreTenantId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool>("HomeDelivery")
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(true)
+                                .HasColumnName("delivery_home");
+
+                            b1.Property<bool>("StorePickup")
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(false)
+                                .HasColumnName("delivery_store_pickup");
+
+                            b1.HasKey("OnlineStoreTenantId");
+
+                            b1.ToTable("stores", "store");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OnlineStoreTenantId");
+                        });
+
                     b.OwnsOne("Modules.Store.Domain.StorePaymentMethods", "PaymentMethods", b1 =>
                         {
                             b1.Property<Guid>("OnlineStoreTenantId")
@@ -361,6 +384,11 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                                 .HasColumnType("boolean")
                                 .HasDefaultValue(true)
                                 .HasColumnName("payment_cash_on_delivery");
+
+                            b1.Property<bool>("PayInStore")
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(false)
+                                .HasColumnName("payment_pay_in_store");
 
                             b1.Property<bool>("Transfer")
                                 .HasColumnType("boolean")
@@ -447,13 +475,89 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                                 .IsRequired();
                         });
 
+                    b.OwnsMany("Modules.Store.Domain.StorePickupPoint", "PickupPoints", b1 =>
+                        {
+                            b1.Property<Guid>("Id")
+                                .HasColumnType("uuid")
+                                .HasColumnName("id");
+
+                            b1.Property<string>("Address")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)")
+                                .HasColumnName("address");
+
+                            b1.Property<Guid?>("CityId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("city_id");
+
+                            b1.Property<string>("CityName")
+                                .IsRequired()
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("city_name");
+
+                            b1.Property<string>("Country")
+                                .IsRequired()
+                                .HasMaxLength(2)
+                                .HasColumnType("character varying(2)")
+                                .HasColumnName("country");
+
+                            b1.Property<Guid?>("DepartmentId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("department_id");
+
+                            b1.Property<string>("DepartmentName")
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("department_name");
+
+                            b1.Property<bool>("IsActive")
+                                .HasColumnType("boolean")
+                                .HasColumnName("is_active");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("name");
+
+                            b1.Property<string>("Schedule")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)")
+                                .HasColumnName("schedule");
+
+                            b1.Property<int>("position")
+                                .HasColumnType("integer")
+                                .HasColumnName("position");
+
+                            b1.Property<Guid>("tenant_id")
+                                .HasColumnType("uuid");
+
+                            b1.HasKey("Id");
+
+                            b1.HasIndex("tenant_id")
+                                .HasDatabaseName("IX_store_pickup_points_tenant");
+
+                            b1.ToTable("store_pickup_points", "store");
+
+                            b1.WithOwner()
+                                .HasForeignKey("tenant_id");
+                        });
+
                     b.Navigation("Contact")
                         .IsRequired();
 
                     b.Navigation("Currencies");
 
+                    b.Navigation("DeliveryMethods")
+                        .IsRequired();
+
                     b.Navigation("PaymentMethods")
                         .IsRequired();
+
+                    b.Navigation("PickupPoints");
                 });
 
             modelBuilder.Entity("Modules.Store.Domain.StoreOrderConsent", b =>

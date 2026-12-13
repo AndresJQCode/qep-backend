@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Modules.Store.Infrastructure.Persistence;
 
 /// <summary>
-/// Spec 2026-12-09 §2.3: la tienda en línea de la empresa, con sus dominios, sus monedas y los consentimientos de los pedidos. Las
+/// Spec 2026-12-09 §2.3: la tienda en línea de la empresa, con sus dominios, sus monedas, sus puntos de recogida y los consentimientos de los pedidos. Las
 /// cuentas de los compradores (<c>buyers.*</c>) no tienen empresa y no se tocan. Los banners y el icono de la tienda son archivos de
 /// Storage y los borra su purgador.
 /// </summary>
@@ -19,6 +19,7 @@ internal sealed class StoreTenantDataPurger(StoreDbContext dbContext) : ITenantD
         new("store", "order_consents"),
         new("store", "store_currencies"),
         new("store", "store_domains"),
+        new("store", "store_pickup_points"),
         new("store", "stores"),
     ];
 
@@ -32,6 +33,8 @@ internal sealed class StoreTenantDataPurger(StoreDbContext dbContext) : ITenantD
             $"DELETE FROM store.store_currencies WHERE tenant_id = {tenantId}", cancellationToken)
         + await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM store.store_domains WHERE tenant_id = {tenantId}", cancellationToken)
+        + await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM store.store_pickup_points WHERE tenant_id = {tenantId}", cancellationToken)
         + await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM store.stores WHERE tenant_id = {tenantId}", cancellationToken);
 }

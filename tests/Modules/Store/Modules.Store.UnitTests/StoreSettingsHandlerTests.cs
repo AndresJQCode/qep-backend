@@ -943,4 +943,90 @@ public sealed class StoreSettingsHandlerTests
         Assert.Null(option.BankName);
         Assert.Null(option.Currency);
     }
+
+    // ----- Envío y puntos de recogida (spec 2026-12-13, rebanada 3)
+
+    private static StorePickupPointRequest MiamiPoint(Guid? id = null) => new(
+        id, "Bodega Centro", "Calle 10 # 5-20", "US", null, null, "Miami", "Lunes a viernes 8:00 a 17:00", true);
+
+    private static StorePickupPointRequest MedellinPoint(Guid departmentId) => new(
+        null, "Bodega Centro", "Calle 10 # 5-20", "co", departmentId, CheckoutRig.CityId, null, "Lunes a viernes 8:00 a 17:00", true);
+
+    private static async Task<IEnumerable<string>> FieldsOfAsync(Func<Task> act)
+    {
+        var error = Assert.IsType<StoreDomainException>(await Record.ExceptionAsync(act));
+        Assert.Equal("validation.failed", error.Code);
+        return error.FieldErrors.Keys;
+    }
+
+    [Fact]
+    public async Task ANewPointGetsAnIdAndAnUnknownIdIsRejected()
+    {
+        var rig = new SettingsRig();
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body() with { PickupPoints = [MiamiPoint()] }), Ct);
+
+        Assert.NotEqual(Guid.Empty, Assert.Single(saved.PickupPoints).Id);
+
+        var other = new SettingsRig();
+        Assert.Equal(
+            ["pickupPoints[0].id"],
+            await FieldsOfAsync(() => other.UpdateHandler().HandleAsync(
+                Update(Body() with { PickupPoints = [MiamiPoint(Guid.NewGuid())] }), Ct)));
+        Assert.Equal(0, other.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AColombianPointFreezesTheNamesAndACityOfAnotherDepartmentIsRejected()
+    {
+        var rig = new SettingsRig();
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body() with { PickupPoints = [MedellinPoint(CheckoutRig.DepartmentId)] }), Ct);
+
+        var point = Assert.Single(saved.PickupPoints);
+        Assert.Equal(("CO", "Antioquia", "Medellín"), (point.Country, point.DepartmentName, point.CityName));
+
+        var other = new SettingsRig();
+        Assert.Equal(
+            ["pickupPoints[0].cityId"],
+            await FieldsOfAsync(() => other.UpdateHandler().HandleAsync(
+                Update(Body() with { PickupPoints = [MedellinPoint(Guid.NewGuid())] }), Ct)));
+        Assert.Equal(0, other.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnUnknownPointCountryIsRejected()
+    {
+        var rig = new SettingsRig();
+
+        Assert.Equal(
+            ["pickupPoints[0].country"],
+            await FieldsOfAsync(() => rig.UpdateHandler().HandleAsync(
+                Update(Body() with { PickupPoints = [MiamiPoint() with { Country = "XX" }] }), Ct)));
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AbsentDeliveryMethodsPointsAndPayInStoreKeepTheSaved()
+    {
+        var point = StorePickupPoint.Create(
+            Guid.NewGuid(), "Bodega Centro", "Calle 10 # 5-20", Colombia(), "Lunes a viernes 8:00 a 17:00", isActive: true);
+        var rig = new SettingsRig(ConfiguredStore(Input() with
+        {
+            DeliveryMethods = new StoreDeliveryMethods(false, true),
+            PaymentMethods = new StorePaymentMethods(false, false, true),
+            PickupPoints = [point],
+        }));
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body() with { PaymentMethods = new StorePaymentMethodsRequest(true, false) }, 1), Ct);
+
+        Assert.Equal(new StoreDeliveryMethodsDto(false, true), saved.DeliveryMethods);
+        Assert.Equal(new StorePaymentMethodsDto(true, false, true), saved.PaymentMethods);
+        Assert.Equal(point.Id, Assert.Single(saved.PickupPoints).Id);
+        var changed = Assert.Single(rig.Audit.Entries).ChangedFields;
+        Assert.DoesNotContain("deliveryMethods", changed);
+        Assert.DoesNotContain("pickupPoints", changed);
+    }
 }

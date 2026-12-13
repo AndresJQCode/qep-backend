@@ -89,7 +89,22 @@ public sealed class StoreSettingsComposer(
             store.PrimaryCurrency,
             store.PricingMode.ToString(),
             store.ShowPrices,
-            new StorePaymentMethodsDto(store.PaymentMethods.CashOnDelivery, store.PaymentMethods.Transfer),
+            new StorePaymentMethodsDto(
+                store.PaymentMethods.CashOnDelivery, store.PaymentMethods.Transfer, store.PaymentMethods.PayInStore),
+            new StoreDeliveryMethodsDto(store.DeliveryMethods.HomeDelivery, store.DeliveryMethods.StorePickup),
+            store.PickupPoints
+                .Select(point => new StorePickupPointDto(
+                    point.Id,
+                    point.Name,
+                    point.Address,
+                    point.Country,
+                    point.DepartmentId,
+                    point.DepartmentName,
+                    point.CityId,
+                    point.CityName,
+                    point.Schedule,
+                    point.IsActive))
+                .ToList(),
             freightTaxRateConfigured,
             store.SalesCountries.ToList(),
             featured,

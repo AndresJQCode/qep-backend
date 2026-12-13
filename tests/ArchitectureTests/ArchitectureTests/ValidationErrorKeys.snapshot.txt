@@ -1752,18 +1752,31 @@ Modules.Store.Application.QuotePublicCartValidator | . | lines[]
 Modules.Store.Application.UpdateStoreSettingsValidator | . | address
 Modules.Store.Application.UpdateStoreSettingsValidator | . | bannerText
 Modules.Store.Application.UpdateStoreSettingsValidator | . | body
+Modules.Store.Application.UpdateStoreSettingsValidator | . | body.pickupPoints
 Modules.Store.Application.UpdateStoreSettingsValidator | . | currencies
 Modules.Store.Application.UpdateStoreSettingsValidator | . | currencies[]
 Modules.Store.Application.UpdateStoreSettingsValidator | . | currencies[]
+Modules.Store.Application.UpdateStoreSettingsValidator | . | deliveryMethods.homeDelivery
+Modules.Store.Application.UpdateStoreSettingsValidator | . | deliveryMethods.storePickup
 Modules.Store.Application.UpdateStoreSettingsValidator | . | expectedVersion
 Modules.Store.Application.UpdateStoreSettingsValidator | . | featuredCategoryIds
 Modules.Store.Application.UpdateStoreSettingsValidator | . | name
 Modules.Store.Application.UpdateStoreSettingsValidator | . | paymentMethods.cashOnDelivery
 Modules.Store.Application.UpdateStoreSettingsValidator | . | paymentMethods.transfer
+Modules.Store.Application.UpdateStoreSettingsValidator | . | pickupPoints
+Modules.Store.Application.UpdateStoreSettingsValidator | . | pickupPoints[]
+Modules.Store.Application.UpdateStoreSettingsValidator | . | pickupPoints[]
 Modules.Store.Application.UpdateStoreSettingsValidator | . | pricingMode
 Modules.Store.Application.UpdateStoreSettingsValidator | . | salesCountries
 Modules.Store.Application.UpdateStoreSettingsValidator | . | schedule
 Modules.Store.Application.UpdateStoreSettingsValidator | . | whatsApp
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | address
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | cityId
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | cityName
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | country
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | isActive
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | name
+Modules.Store.Application.UpdateStoreSettingsValidator | pickupPoints[] ChildRules | schedule
 Modules.Suppliers.Application.CreateSupplierValidator | . | <sin nombre>
 Modules.Suppliers.Application.CreateSupplierValidator | <sin nombre> SupplierWriteRules > bankAccounts[] ChildRules | accountNumber
 Modules.Suppliers.Application.CreateSupplierValidator | <sin nombre> SupplierWriteRules > bankAccounts[] ChildRules | bankName
