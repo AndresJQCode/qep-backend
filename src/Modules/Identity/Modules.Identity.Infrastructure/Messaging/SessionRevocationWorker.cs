@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -7,6 +8,13 @@ using Modules.Audit.Domain;
 using Modules.Identity.Application;
 using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
+using IdentityClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Identity.Infrastructure.Persistence.IdentityDbContext,
+    Modules.Identity.Infrastructure.Persistence.OutboxRecord>;
+using IdentityClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Identity.Infrastructure.Persistence.IdentityDbContext,
+    Modules.Identity.Infrastructure.Persistence.IdentityInboxMessage,
+    Modules.Identity.Infrastructure.Persistence.OutboxRecord>;
 
 namespace Modules.Identity.Infrastructure.Messaging;
 
@@ -31,8 +39,8 @@ namespace Modules.Identity.Infrastructure.Messaging;
 // endpoint del tenant lo rechaza. Lo que la sesión viva todavía permite es lo que no pide un
 // tenant, como /auth/me, y los tenants donde la persona sigue activa.
 //
-// Mismo esqueleto que OrphanUserCleanupWorker, compartido en ClaimedOutboxConsumer (spec
-// 2026-10-02, «Revocación de sesiones»): cada mensaje se reclama antes de procesarlo y corre en
+// Mismo esqueleto que OrphanUserCleanupWorker, el ClaimedOutboxConsumer de BuildingBlocks en modo
+// CurveLease (spec 2026-10-02, «Revocación de sesiones»): cada mensaje se reclama antes de procesarlo y corre en
 // su propio scope con su propio try/catch. Antes el lote compartía un scope y no tenía catch por
 // mensaje: el primero que lanzaba cortaba el lote entero, y como el lote se ordena por llegada,
 // quedaba primero en cada tick y ninguna revocación posterior se hacía nunca. Ahora un mensaje
@@ -78,8 +86,8 @@ internal sealed partial class SessionRevocationWorker(
 
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>
-    internal ClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, Consumer, [SuspendedEvent, RemovedEvent], RetryDelays);
+    internal IdentityClaimedOutboxConsumer Claims { get; } =
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [SuspendedEvent, RemovedEvent], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Session revocation tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -138,7 +146,7 @@ internal sealed partial class SessionRevocationWorker(
 
     // Corre ya reclamado y en su propio scope (ClaimedOutboxConsumer). La hora es la del IClock
     // del reclamo: la misma para el revoked_at, la auditoría y el inbox.
-    private async Task RevokeAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task RevokeAsync(IdentityClaimedMessage message, CancellationToken cancellationToken)
     {
         var dbContext = message.DbContext;
         var record = message.Record;

@@ -174,11 +174,22 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         store.OwnsMany(value => value.Currencies, currency =>
         {
             currency.ToTable("store_currencies", Schema, table =>
-                table.HasCheckConstraint("CK_store_currencies_account_currency", "billing_currency = currency"));
+            {
+                table.HasCheckConstraint("CK_store_currencies_account_currency", "billing_currency = currency");
+                table.HasCheckConstraint("CK_store_currencies_shipping_price", "shipping_price >= 0");
+            });
             currency.WithOwner().HasForeignKey("tenant_id");
             currency.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
             currency.HasKey("tenant_id", nameof(StoreCurrency.Currency));
             currency.Property<int>(CurrencyPositionColumn).HasColumnName(CurrencyPositionColumn);
+            // El default es el valor inicial del contrato para las monedas que ya existen. ValueGeneratedNever, como los métodos de
+            // pago: Configure reemplaza la instancia owned, y con el valor generado por la base EF omite la columna cuyo valor nuevo
+            // es el centinela, así que volver a envío gratis (0) no se guardaría.
+            currency.Property(value => value.ShippingPrice)
+                .HasColumnName("shipping_price")
+                .HasPrecision(14, 2)
+                .HasDefaultValue(0m)
+                .ValueGeneratedNever();
 
             currency.OwnsOne(value => value.BillingAccount, account =>
             {

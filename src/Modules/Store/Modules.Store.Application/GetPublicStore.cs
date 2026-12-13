@@ -41,7 +41,9 @@ public sealed class GetPublicStoreHandler(
             await FeaturedAsync(store, cancellationToken),
             new PublicRegionalFormatDto(
                 regional.TimeZone, regional.DateFormat, regional.NumberFormat, regional.DefaultCurrency, regional.Country),
-            store.PaymentMethods.Enabled().Select(method => method.ToString()).ToList());
+            store.PaymentMethods.Enabled().Select(method => method.ToString()).ToList(),
+            new PublicHomeDeliveryDto(
+                store.Currencies.Select(c => new PublicShippingPriceDto(c.Currency, c.ShippingPrice)).ToList()));
     }
 
     // Una destacada sobrevive si tiene productos (acumulados) en CUALQUIER moneda de la tienda; la app la cruza después con la que el

@@ -181,6 +181,73 @@ public sealed class StoreSettingsHandlerTests
         Assert.Empty(rig.Log.Entries);
     }
 
+    // ----- Precio fijo del envío (spec 2026-12-13, CA-1 y CA-2)
+
+    [Fact]
+    public async Task AnAbsentShippingPriceKeepsTheSavedOneAndANewCurrencyStartsAtZero()
+    {
+        var rig = new SettingsRig(ConfiguredStore(Input(currencies: [Cop with { ShippingPrice = 12000m }])));
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body(currencies: [Entry("cop", "A-111", "COP"), Entry("EUR", "B-222")]), 1), Ct);
+
+        Assert.Equal([12000m, 0m], saved.Currencies.Select(currency => currency.ShippingPrice));
+    }
+
+    [Fact]
+    public async Task APricedShippingWithoutAnActiveRateIsRejectedBeforeSaving()
+    {
+        var rig = new SettingsRig();
+        rig.FreightTaxRate.Percentage = null;
+
+        var code = await CodeOfAsync(() => rig.UpdateHandler().HandleAsync(
+            Update(Body(currencies: [Entry("COP", "A-111", shippingPrice: 12000m)])), Ct));
+
+        Assert.Equal("store.settings.freight_tax_rate_missing", code);
+        Assert.Equal(0, rig.UnitOfWork.Saves);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task ZeroPricesSaveWithoutAnActiveRate()
+    {
+        var rig = new SettingsRig();
+        rig.FreightTaxRate.Percentage = null;
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body(currencies: [Entry("COP", "A-111", shippingPrice: 0m)])), Ct);
+
+        Assert.Equal(0m, Assert.Single(saved.Currencies).ShippingPrice);
+        Assert.Equal(1, rig.UnitOfWork.Saves);
+    }
+
+    [Theory]
+    [InlineData(19, true)]
+    [InlineData(null, false)]
+    public async Task TheSettingsSayWhetherTheFreightTaxRateIsConfigured(int? percentage, bool configured)
+    {
+        var rig = new SettingsRig();
+        rig.FreightTaxRate.Percentage = percentage;
+
+        var settings = await rig.GetHandler().HandleAsync(new GetStoreSettingsQuery(TenantId), Ct);
+
+        Assert.Equal(configured, settings.FreightTaxRateConfigured);
+    }
+
+    [Fact]
+    public async Task ChangingOnlyTheShippingPriceAuditsTheCurrencies()
+    {
+        var rig = new SettingsRig(ConfiguredStore());
+        var handler = rig.UpdateHandler();
+        await handler.HandleAsync(Update(Body(), 1), Ct);
+
+        var saved = await handler.HandleAsync(
+            Update(Body(currencies: [Entry("COP", "A-111", shippingPrice: 9000m)]), 2), Ct);
+
+        Assert.Equal(9000m, Assert.Single(saved.Currencies).ShippingPrice);
+        Assert.Equal(["currencies"], rig.Audit.Entries[^1].ChangedFields);
+    }
+
     [Fact]
     public async Task TogglingOnlyShowPricesAuditsIt()
     {

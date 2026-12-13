@@ -3399,14 +3399,16 @@ claimed_until < now`, espera de reintento y marca condicional) y saca la tabla d
 | Modo | Reclamo | Tras una falla | Marca de terminado | Quién lo usa |
 | --- | --- | --- | --- | --- |
 | `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama (sin ella, lanza antes de escribir); si otra réplica ya terminó, lanza y la transacción se deshace | Purchases y Quotations en la base genérica; Wms con su consumidor propio y las sentencias de `InboxClaims` |
-| `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage, Pipeline, Messaging, Shopify y Wholesale; hoy lo hace a mano Identity |
+| `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage, Pipeline, Messaging, Shopify, Wholesale e Identity |
 
 Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por SQL crudo de Wms,
 `ScheduleRetry` público) y por qué se conserva `FixedLease` están en la tabla de § 2 del spec.
 `SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`. **Los módulos que no
 migraron conservan su copia** (la lista sale de `InboxOutboxConsolidationTests`, que sólo puede
 encoger): se migran de a uno, con su integración filtrada, en las tarjetas que cuelgan de la 381.
-Storage (`HrDocumentReleaseProcessor`) es el piloto.
+Storage (`HrDocumentReleaseProcessor`) es el piloto. Notifications y Buyers usan sólo
+`InboxClaims.TryClaimAsync` (un lease fijo es una curva de un solo elemento), sin el consumidor
+genérico: conservan su lote y su marca de terminado.
 
 **El inbox simple vive en `SimpleInbox`** (spec `docs/superpowers/specs/2026-12-13-inbox-simple-helper-design.md`), en la misma
 carpeta. Es el de los consumidores que no reclaman: `ExcludeProcessed` arma el lote sin los mensajes que ya tienen fila,

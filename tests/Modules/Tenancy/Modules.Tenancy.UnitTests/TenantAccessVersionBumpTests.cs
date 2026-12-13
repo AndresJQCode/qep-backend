@@ -93,7 +93,7 @@ public sealed class TenantAccessVersionBumpTests
         f.Member.PullDomainEvents();
         var handler = new ReactivateMemberHandler(
             f.Memberships, f.Tenants, f.Users, f.UnitOfWork, f.Context, new RecordingAuditRecorder(), new NullOutbox(),
-            new FixedClock(Now), f.Version, new MembershipPhoneReader(new NoHrPhones()));
+            new FixedClock(Now), f.Version, new MembershipPhoneReader(new NoHrPhones()), new NoManagerRoles());
 
         await handler.HandleAsync(new ReactivateMemberCommand(f.Tenant.Id, f.Member.Id, "corr"), Ct);
 
