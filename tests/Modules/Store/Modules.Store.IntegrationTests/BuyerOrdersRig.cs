@@ -47,9 +47,12 @@ internal sealed class BuyerOrdersRig : IAsyncDisposable
 
     public static string NextIp() => $"192.0.2.{(Interlocked.Increment(ref _ipCounter) % 250) + 1}";
 
-    public static async Task<BuyerOrdersRig> OpenAsync(Action<IServiceCollection>? configureServices = null)
+    public static async Task<BuyerOrdersRig> OpenAsync(
+        Action<IServiceCollection>? configureServices = null,
+        Action<StoreSettingsFixture, Dictionary<string, object?>>? tweak = null)
     {
         var fixture = await PublicStoreFixture.OpenAsync(
+            tweak,
             configureServices: services =>
             {
                 services.RemoveAll<ICaptchaVerifier>();
