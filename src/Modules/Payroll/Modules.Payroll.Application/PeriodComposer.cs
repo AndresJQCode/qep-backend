@@ -128,17 +128,19 @@ public sealed class PeriodComposer(
     {
         var stored = await results.ListAsync(period.TenantId, period.Id, cancellationToken);
         var withInputs = period.Inputs.Select(input => input.EmployeeId).ToHashSet();
-        // Valuing the hours is the plan of the liquidation: once per read, and the same plan answers sourceChanged in the header.
-        var plan = valueOvertime
-            && period.Status is not (PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed)
-            && period.Inputs.Any(input => input.Kind == ConceptKind.Overtime)
-                ? await planner.PlanAsync(period, cancellationToken)
-                : null;
+        var frozen = period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed;
+        // Valuing the hours is the plan of the liquidation: once per read, and the same plan answers sourceChanged in the header. A
+        // frozen period reads what it saved, so a later change in Hr or in the settings does not move it.
+        var plan = valueOvertime && !frozen && period.Inputs.Any(input => input.Kind == ConceptKind.Overtime)
+            ? await planner.PlanAsync(period, cancellationToken)
+            : null;
+        var overtime = frozen
+            ? PeriodInputsTotal.FromSaved(stored)
+            : plan is null ? new Dictionary<Guid, decimal>() : PeriodInputsTotal.FromPlan(plan);
         // The captures already came with the aggregate: one pass for the whole list, no query per row.
-        var inputsTotals = PeriodInputsTotal.ByEmployee(
-            period.Inputs, plan is null ? new Dictionary<Guid, decimal>() : PeriodInputsTotal.FromPlan(plan));
+        var inputsTotals = PeriodInputsTotal.ByEmployee(period.Inputs, overtime);
 
-        if (period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed)
+        if (frozen)
         {
             return new View(
                 SortedRows(stored

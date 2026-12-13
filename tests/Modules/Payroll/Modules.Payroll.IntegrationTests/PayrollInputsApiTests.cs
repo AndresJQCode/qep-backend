@@ -157,6 +157,67 @@ public sealed class PayrollInputsApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // Borrador 546 964; liquidar y aprobar no lo mueven, ni un cambio de base después de aprobar; reabrir lo recalcula con la base nueva.
+    [Fact]
+    public async Task TheInputsTotalKeepsItsValueAcrossLiquidatingApprovingAndReopening()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var periodUrl = $"{scene.Tenant.Url}/periods/{scene.PeriodId}";
+        var body = InputsBody(
+            overtime: [new { conceptId = ExtraDay, hours = 4.5m }],
+            incomes: [new { conceptId = Commissions, amount = 500_000m, salaryConstitutive = true }],
+            deductions: [new { conceptId = OtherDeduction, amount = 20_000m }]);
+        await OkAsync(await PutInputsAsync(scene, body, $"\"{await VersionOfAsync(scene)}\""));
+
+        async Task<decimal> TotalAsync()
+        {
+            var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync(periodUrl, Ct));
+            return Assert.Single(detail.GetProperty("employees").EnumerateArray()).GetProperty("inputsTotal").GetDecimal();
+        }
+
+        async Task<string> TransitionAsync(string action, object? requestBody = null)
+        {
+            var moved = await OkAsync(await PostAsync(
+                scene.Tenant.Payroll, $"{periodUrl}/{action}", $"\"{await VersionOfAsync(scene)}\"", requestBody));
+            return moved.GetProperty("period").GetProperty("status").GetString()!;
+        }
+
+        Assert.Equal(546_964m, await TotalAsync());
+
+        Assert.Equal("Liquidated", await TransitionAsync("liquidate", new { confirmNoAbsences = true }));
+        Assert.Equal(546_964m, await TotalAsync());
+
+        Assert.Equal("Approved", await TransitionAsync("approve"));
+        Assert.Equal(546_964m, await TotalAsync());
+
+        // Lo que muestra la columna es lo que quedó guardado: las líneas de horas extra más 500 000 − 20 000.
+        var employee = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.EmployeeUrl(), Ct));
+        var savedOvertime = employee.GetProperty("result").GetProperty("lines").EnumerateArray()
+            .Where(line => line.GetProperty("code").GetString()!.StartsWith("overtime:", StringComparison.Ordinal))
+            .Sum(line => line.GetProperty("amount").GetDecimal());
+        Assert.Equal(546_964m, savedOvertime + 480_000m);
+
+        var settings = await PutAsync(
+            scene.Tenant.Payroll,
+            $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/settings",
+            new
+            {
+                transportFrequency = "Biweekly",
+                transportCapBase = "SalaryOnly",
+                overtimeBase = "SalaryAndMonthSalaryIncome",
+                exonerated = true,
+                dualControl = false,
+            },
+            "\"0\"");
+        Assert.Equal(HttpStatusCode.OK, settings.StatusCode);
+        Assert.Equal(546_964m, await TotalAsync());
+
+        // Base 2 500 000 + 500 000: 4,5 × 1,25 × 3 000 000 × 6 ÷ (30 × 42) = 80 357, más 480 000.
+        Assert.Equal("Reopened", await TransitionAsync("reopen", new { reason = "Cambió la base de las horas extra" }));
+        Assert.Equal(560_357m, await TotalAsync());
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task TheAnswerCarriesTheNewVersion()
     {
