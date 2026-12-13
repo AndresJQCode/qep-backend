@@ -1746,6 +1746,7 @@ Modules.Store.Application.PublicOrderRequestBodyValidator | shipping ShippingVal
 Modules.Store.Application.PublicOrderRequestBodyValidator | shipping ShippingValidator | phone
 Modules.Store.Application.PublicOrderRequestBodyValidator | shipping ShippingValidator | recipientName
 Modules.Store.Application.PublishStoreValidator | . | expectedVersion
+Modules.Store.Application.QuotePublicCartValidator | . | deliveryMethod
 Modules.Store.Application.QuotePublicCartValidator | . | lines
 Modules.Store.Application.QuotePublicCartValidator | . | lines[]
 Modules.Store.Application.UpdateStoreSettingsValidator | . | address
