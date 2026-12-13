@@ -42,6 +42,8 @@ public sealed class CompanyPayrollSettings
 
     public const bool DefaultDualControl = false;
 
+    public const GeneralIllnessTopUp DefaultGeneralIllnessTopUp = GeneralIllnessTopUp.None;
+
     public static CompanyPayrollSettings Create(
         CompanyPayrollSettingsId id,
         Guid tenantId,
