@@ -26,9 +26,9 @@ public sealed class StartConversationValidator : AbstractValidator<StartConversa
 {
     public StartConversationValidator()
     {
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.ConnectionId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("connectionId");
-        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("customerId");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.ConnectionId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty);
         RuleFor(command => command.TemplateName).NotEmpty().MaximumLength(SendTemplateMessageValidator.NameMaxLength).OverridePropertyName("template.name");
         RuleFor(command => command.TemplateLanguage).NotEmpty().MaximumLength(SendTemplateMessageValidator.LanguageMaxLength).OverridePropertyName("template.language");
         RuleFor(command => command.Parameters).Custom((parameters, context) =>

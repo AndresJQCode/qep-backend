@@ -163,7 +163,7 @@ public sealed class ConnectInstagramHandlerTests
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             bed.InstagramHandler().HandleAsync(new ConnectInstagramCommand(bed.TenantId, "Ventas", "AQB", redirectUri), Ct));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "redirectUri");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "RedirectUri");
     }
 
     [Fact]

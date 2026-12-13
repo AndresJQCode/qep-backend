@@ -38,12 +38,10 @@ public sealed class ListShopifyChangesValidator : AbstractValidator<ListShopifyC
             .OverridePropertyName("status");
         RuleFor(query => query.Page)
             .InclusiveBetween(1, ListShopifyOrdersValidator.MaxPage)
-            .When(query => query.Page is not null)
-            .OverridePropertyName("page");
+            .When(query => query.Page is not null);
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, ListShopifyOrdersValidator.MaxPageSize)
-            .When(query => query.PageSize is not null)
-            .OverridePropertyName("pageSize");
+            .When(query => query.PageSize is not null);
     }
 }
 

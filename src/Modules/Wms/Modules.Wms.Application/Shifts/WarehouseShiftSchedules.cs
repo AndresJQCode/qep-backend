@@ -126,7 +126,6 @@ public sealed class ReplaceWarehouseShiftsValidator : AbstractValidator<ReplaceW
         RuleFor(command => command.TimeZone)
             .Must(zone => ShiftTimeZones.TryNormalize(zone, out _))
             .When(command => command.TimeZone is not null)
-            .OverridePropertyName("timeZone")
             .WithMessage("La zona horaria debe ser una zona IANA válida, por ejemplo America/Bogota.");
 
         RuleFor(command => command.Shifts).Custom((items, context) =>

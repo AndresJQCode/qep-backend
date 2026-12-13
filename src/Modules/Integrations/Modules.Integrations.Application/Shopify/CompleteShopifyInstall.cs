@@ -54,19 +54,15 @@ public sealed class CompleteShopifyInstallValidator : AbstractValidator<Complete
     {
         RuleFor(command => command.Code)
             .Must(code => !string.IsNullOrWhiteSpace(code) && code.Length <= CodeMaxLength)
-            .OverridePropertyName("code")
             .WithMessage("Falta el código de autorización de Shopify. Vuelve a instalar la app desde tu tienda.");
         RuleFor(command => command.State)
             .Must(state => !string.IsNullOrWhiteSpace(state) && state.Length <= ShopifyInstall.StateMaxLength)
-            .OverridePropertyName("state")
             .WithMessage("Falta el identificador de la instalación. Vuelve a instalar la app desde tu tienda.");
         RuleFor(command => command.Shop)
             .Must(ShopifyInstallInputRules.IsShopPresent)
-            .OverridePropertyName("shop")
             .WithMessage(ShopifyInstallInputRules.ShopMessage);
         RuleFor(command => command.RedirectUri)
             .Must(ShopifyInstallInputRules.IsRedirectWellFormed)
-            .OverridePropertyName("redirectUri")
             .WithMessage(ConnectInstagramValidator.RedirectUriMessage);
     }
 }

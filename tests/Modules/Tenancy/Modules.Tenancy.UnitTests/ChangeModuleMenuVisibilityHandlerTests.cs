@@ -179,7 +179,7 @@ public sealed class ChangeModuleMenuVisibilityHandlerTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => fixture.SendAsync("catalog", null));
 
-        Assert.Equal("hidden", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("Hidden", Assert.Single(error.Errors).PropertyName);
         Assert.Empty(fixture.Steps);
     }
 

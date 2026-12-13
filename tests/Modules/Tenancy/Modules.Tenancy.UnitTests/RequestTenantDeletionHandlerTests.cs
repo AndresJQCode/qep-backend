@@ -128,16 +128,16 @@ public sealed class RequestTenantDeletionHandlerTests
     }
 
     [Theory]
-    [InlineData("otra")]
-    [InlineData("")]
-    [InlineData(null)]
-    public async Task AWrongSlugIsAValidationErrorOnThatField(string? slug)
+    [InlineData("otra", "confirmationSlug")] // la clave la escribe el handler
+    [InlineData("", "ConfirmationSlug")]
+    [InlineData(null, "ConfirmationSlug")]
+    public async Task AWrongSlugIsAValidationErrorOnThatField(string? slug, string key)
     {
         var fixture = new Fixture();
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => fixture.SendAsync(slug: slug));
 
-        Assert.Equal("confirmationSlug", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal(key, Assert.Single(error.Errors).PropertyName);
         fixture.AssertNothingWasWritten();
     }
 
@@ -158,7 +158,7 @@ public sealed class RequestTenantDeletionHandlerTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => fixture.SendAsync(note: new string('x', 301)));
 
-        Assert.Equal("note", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("Note", Assert.Single(error.Errors).PropertyName);
         fixture.AssertNothingWasWritten();
     }
 

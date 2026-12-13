@@ -34,27 +34,24 @@ public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<Upda
 {
     public UpdateCoordinadoraSettingsValidator()
     {
-        RuleFor(command => command.SenderName).MaximumLength(CoordinadoraSettings.NameMaxLength).OverridePropertyName("senderName");
-        RuleFor(command => command.SenderAddress).MaximumLength(CoordinadoraSettings.AddressMaxLength).OverridePropertyName("senderAddress");
-        RuleFor(command => command.SenderPhone).MaximumLength(CoordinadoraSettings.PhoneMaxLength).OverridePropertyName("senderPhone");
-        RuleFor(command => command.AccountCode).MaximumLength(CoordinadoraSettings.CodeMaxLength).OverridePropertyName("accountCode");
-        RuleFor(command => command.ProductCode).MaximumLength(CoordinadoraSettings.CodeMaxLength).OverridePropertyName("productCode");
-        RuleFor(command => command.Div).MaximumLength(CoordinadoraSettings.CodeMaxLength).OverridePropertyName("div");
-        RuleFor(command => command.LabelFormat).MaximumLength(CoordinadoraSettings.LabelFormatMaxLength).OverridePropertyName("labelFormat");
+        RuleFor(command => command.SenderName).MaximumLength(CoordinadoraSettings.NameMaxLength);
+        RuleFor(command => command.SenderAddress).MaximumLength(CoordinadoraSettings.AddressMaxLength);
+        RuleFor(command => command.SenderPhone).MaximumLength(CoordinadoraSettings.PhoneMaxLength);
+        RuleFor(command => command.AccountCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
+        RuleFor(command => command.ProductCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
+        RuleFor(command => command.Div).MaximumLength(CoordinadoraSettings.CodeMaxLength);
+        RuleFor(command => command.LabelFormat).MaximumLength(CoordinadoraSettings.LabelFormatMaxLength);
         RuleFor(command => command.ServiceLevel)
             .InclusiveBetween(0, CoordinadoraSettings.ServiceLevelMax)
-            .When(command => command.ServiceLevel is not null)
-            .OverridePropertyName("serviceLevel");
+            .When(command => command.ServiceLevel is not null);
         RuleFor(command => command.PackagingType)
             .Must(value => value is CoordinadoraSettings.PackagingAutomatic or CoordinadoraSettings.PackagingGoods)
-            .WithMessage("'packagingType' must be 0 (automatic) or 1 (goods).")
-            .OverridePropertyName("packagingType");
+            .WithMessage("'packagingType' must be 0 (automatic) or 1 (goods).");
         RuleFor(command => command.DeclaredValueMinimum)
             .GreaterThanOrEqualTo(0)
             .Must(value => value == decimal.Truncate(value))
-            .WithMessage("'declaredValueMinimum' must be a whole amount in pesos.")
-            .OverridePropertyName("declaredValueMinimum");
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+            .WithMessage("'declaredValueMinimum' must be a whole amount in pesos.");
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
         When(command => command.DefaultPackage is not null, () =>
             RuleFor(command => command.DefaultPackage!).SetValidator(new CoordinadoraPackageInputValidator("defaultPackage")));
     }

@@ -84,8 +84,8 @@ public sealed class CreateScheduledMessageValidator : AbstractValidator<CreateSc
 {
     public CreateScheduledMessageValidator()
     {
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.ScheduledAt).NotNull().OverridePropertyName("scheduledAt");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.ScheduledAt).NotNull();
         RuleFor(command => command)
             .Must(command => (command.Text is null) != (command.UploadId is null))
             .WithMessage("Escribe un mensaje o adjunta un archivo, no los dos.")
@@ -94,30 +94,25 @@ public sealed class CreateScheduledMessageValidator : AbstractValidator<CreateSc
         RuleFor(command => command.Text)
             .Must(IsAcceptableMeasuredText)
             .When(command => command.Text is not null)
-            .WithMessage("Escribe un mensaje de hasta 4096 caracteres.")
-            .OverridePropertyName("text");
+            .WithMessage("Escribe un mensaje de hasta 4096 caracteres.");
 
-        RuleFor(command => command.UploadId).NotEqual(Guid.Empty).When(command => command.UploadId is not null).OverridePropertyName("uploadId");
+        RuleFor(command => command.UploadId).NotEqual(Guid.Empty).When(command => command.UploadId is not null);
         RuleFor(command => command.FileName)
             .NotEmpty().WithMessage("Escribe el nombre del archivo.")
             .MaximumLength(CreateMediaUploadSessionValidator.MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.")
-            .When(command => command.UploadId is not null)
-            .OverridePropertyName("fileName");
+            .When(command => command.UploadId is not null);
         RuleFor(command => command.Caption)
             .Must(caption => ScheduledText.MeasuredLength(caption!.Trim()) <= SendMediaMessageValidator.MaxCaptionLength)
             .When(command => command.UploadId is not null && command.Caption is not null)
-            .WithMessage("El texto que acompaña al archivo puede tener hasta 1024 caracteres.")
-            .OverridePropertyName("caption");
+            .WithMessage("El texto que acompaña al archivo puede tener hasta 1024 caracteres.");
         RuleFor(command => command.Caption)
             .Must(caption => string.IsNullOrWhiteSpace(caption))
             .When(command => command.UploadId is not null && !string.IsNullOrWhiteSpace(command.FileName) && SendMediaMessageValidator.IsAudio(command.FileName))
-            .WithMessage("Los audios se envían sin texto.")
-            .OverridePropertyName("caption");
+            .WithMessage("Los audios se envían sin texto.");
         RuleFor(command => command.Caption)
             .Must(caption => string.IsNullOrWhiteSpace(caption))
             .When(command => command.UploadId is not null && !string.IsNullOrWhiteSpace(command.FileName) && SendMediaMessageValidator.IsSticker(command.FileName))
-            .WithMessage("Los stickers se envían sin texto.")
-            .OverridePropertyName("caption");
+            .WithMessage("Los stickers se envían sin texto.");
     }
 
     private static bool IsAcceptableMeasuredText(string? text) =>
@@ -373,8 +368,8 @@ public sealed class CreateScheduledVoiceNoteValidator : AbstractValidator<Create
 {
     public CreateScheduledVoiceNoteValidator()
     {
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.ScheduledAt).NotNull().OverridePropertyName("scheduledAt");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.ScheduledAt).NotNull();
         RuleFor(command => command.Audio)
             .Cascade(CascadeMode.Stop)
             .Must(audio => audio is { Length: > 0 and <= SendAudioMessageValidator.MaxAudioBytes }).WithMessage("Graba una nota de voz de hasta 16 MB.")

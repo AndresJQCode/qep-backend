@@ -16,12 +16,12 @@ public sealed class LinkSiigoVariantValidator : AbstractValidator<LinkSiigoVaria
 {
     public LinkSiigoVariantValidator()
     {
-        RuleFor(command => command.VariantId).NotEmpty().OverridePropertyName("variantId");
+        RuleFor(command => command.VariantId).NotEmpty();
         RuleFor(command => command.SiigoProductId)
-            .NotEmpty().MaximumLength(SiigoVariantLink.ProductIdMaxLength).OverridePropertyName("siigoProductId");
-        RuleFor(command => command.Code).NotEmpty().MaximumLength(SiigoVariantLink.CodeMaxLength).OverridePropertyName("code");
+            .NotEmpty().MaximumLength(SiigoVariantLink.ProductIdMaxLength);
+        RuleFor(command => command.Code).NotEmpty().MaximumLength(SiigoVariantLink.CodeMaxLength);
         // El nombre que llegue se ignora: se toma el de Siigo.
-        RuleFor(command => command.Name).MaximumLength(SiigoVariantLink.NameMaxLength).OverridePropertyName("name");
+        RuleFor(command => command.Name).MaximumLength(SiigoVariantLink.NameMaxLength);
     }
 }
 

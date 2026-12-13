@@ -301,7 +301,6 @@ public sealed class UpdateTaskPushSettingValidator : AbstractValidator<UpdateTas
     {
         RuleFor(command => command.UrgentFreeTaskPush)
             .Must(value => UrgentFreeTaskPushModes.TryParse(value, out _))
-            .OverridePropertyName("urgentFreeTaskPush")
             .WithMessage("El valor debe ser Off o WarehouseOperators.");
     }
 }
@@ -428,13 +427,11 @@ public sealed class UpdateAssignmentSettingsValidator : AbstractValidator<Update
         RuleFor(command => command.SignalLostMinutes)
             .InclusiveBetween(WmsSettings.MinSignalLostMinutes, WmsSettings.MaxSignalLostMinutes)
             .When(command => command.SignalLostMinutes is not null)
-            .OverridePropertyName("signalLostMinutes")
             .WithMessage($"Los minutos sin señal van de {WmsSettings.MinSignalLostMinutes} a {WmsSettings.MaxSignalLostMinutes}.");
 
         RuleFor(command => command.InactivityMinutes)
             .InclusiveBetween(WmsSettings.MinInactivityMinutes, WmsSettings.MaxInactivityMinutes)
             .When(command => command.InactivityMinutes is not null)
-            .OverridePropertyName("inactivityMinutes")
             .WithMessage($"Los minutos de inactividad van de {WmsSettings.MinInactivityMinutes} a {WmsSettings.MaxInactivityMinutes}.");
     }
 }

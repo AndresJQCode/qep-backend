@@ -77,7 +77,7 @@ public sealed record PreviewAudienceQuery(Guid TenantId, IReadOnlyList<Guid>? Ta
 
 /// <summary>
 /// Las reglas de <c>CampaignInput</c> (§6.2) con la clave del cuerpo JSON como clave de <c>errors</c> (camelCase, la anidada con punto;
-/// <c>OverridePropertyName</c> como los demás validadores de Messaging): <c>name</c>, <c>connectionId</c>, <c>template.name</c>,
+/// las normaliza <c>ApiExceptionHandler</c>, salvo <c>template.*</c>, que va con <c>OverridePropertyName</c>): <c>name</c>, <c>connectionId</c>, <c>template.name</c>,
 /// <c>template.language</c>, <c>parameters</c> y <c>parameters.&lt;clave&gt;</c>, <c>audience</c>, <c>audience.tagIds</c>,
 /// <c>audience.customerIds</c> y <c>scheduledAt</c>. Que las claves de <c>parameters</c> sean las de la plantilla se comprueba después,
 /// contra el catálogo.
@@ -89,9 +89,9 @@ public abstract class CampaignInputValidator<T> : AbstractValidator<T>
     {
         ArgumentNullException.ThrowIfNull(clock);
         RuleFor(input => input.Name).NotEmpty().MaximumLength(Campaign.NameMaxLength)
-            .OverridePropertyName("name").WithMessage($"Escribe un nombre de 1 a {Campaign.NameMaxLength} caracteres.");
+            .WithMessage($"Escribe un nombre de 1 a {Campaign.NameMaxLength} caracteres.");
         RuleFor(input => input.ConnectionId).NotNull().NotEqual(Guid.Empty)
-            .OverridePropertyName("connectionId").WithMessage("Elige la conexión de WhatsApp.");
+            .WithMessage("Elige la conexión de WhatsApp.");
         RuleFor(input => input.TemplateName).NotEmpty().MaximumLength(SendTemplateMessageValidator.NameMaxLength)
             .OverridePropertyName("template.name").WithMessage("Elige una plantilla.");
         RuleFor(input => input.TemplateLanguage).NotEmpty().MaximumLength(SendTemplateMessageValidator.LanguageMaxLength)
@@ -112,7 +112,7 @@ public abstract class CampaignInputValidator<T> : AbstractValidator<T>
         });
         RuleFor(input => input.ScheduledAt)
             .Must(at => at is null || (at.Value > clock.UtcNow && at.Value <= clock.UtcNow.Add(Campaign.MaxScheduleAhead)))
-            .OverridePropertyName("scheduledAt").WithMessage("La fecha de envío tiene que estar en el futuro y a no más de 30 días.");
+            .WithMessage("La fecha de envío tiene que estar en el futuro y a no más de 30 días.");
     }
 
     internal static IEnumerable<ValidationFailure> ParameterFailures(IReadOnlyDictionary<string, CampaignParameterInput?>? parameters)
@@ -178,26 +178,26 @@ public sealed class UpdateCampaignValidator : CampaignInputValidator<UpdateCampa
     public UpdateCampaignValidator(IClock clock)
         : base(clock)
     {
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás editando.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás editando.");
     }
 }
 
 public sealed class LaunchCampaignValidator : AbstractValidator<LaunchCampaignCommand>
 {
     public LaunchCampaignValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 public sealed class CancelCampaignValidator : AbstractValidator<CancelCampaignCommand>
 {
     public CancelCampaignValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 public sealed class RetryCampaignValidator : AbstractValidator<RetryCampaignCommand>
 {
     public RetryCampaignValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 /// <summary>page ≥ 1, pageSize 1–100.</summary>
@@ -207,8 +207,8 @@ public sealed class ListCampaignsValidator : AbstractValidator<ListCampaignsQuer
 
     public ListCampaignsValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null).OverridePropertyName("page");
-        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize).When(query => query.PageSize is not null).OverridePropertyName("pageSize");
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, MaxPageSize).When(query => query.PageSize is not null);
     }
 }
 
@@ -219,9 +219,9 @@ public sealed class ListCampaignRecipientsValidator : AbstractValidator<ListCamp
     {
         RuleFor(query => query.Status)
             .Must(status => status is null || Enum.TryParse<CampaignRecipientStatus>(status, ignoreCase: false, out _))
-            .OverridePropertyName("status").WithMessage("status must be Pending, Sending, Sent, Failed or Skipped.");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null).OverridePropertyName("page");
-        RuleFor(query => query.PageSize).InclusiveBetween(1, ListCampaignsValidator.MaxPageSize).When(query => query.PageSize is not null).OverridePropertyName("pageSize");
+            .WithMessage("status must be Pending, Sending, Sent, Failed or Skipped.");
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null);
+        RuleFor(query => query.PageSize).InclusiveBetween(1, ListCampaignsValidator.MaxPageSize).When(query => query.PageSize is not null);
     }
 }
 
@@ -230,11 +230,10 @@ public sealed class PreviewAudienceValidator : AbstractValidator<PreviewAudience
 {
     public PreviewAudienceValidator()
     {
-        RuleFor(query => query.TagIds).Must(ids => ids is null || !ids.Contains(Guid.Empty)).OverridePropertyName("tagIds");
+        RuleFor(query => query.TagIds).Must(ids => ids is null || !ids.Contains(Guid.Empty));
         RuleFor(query => query.CustomerIds)
-            .Must(ids => ids is null || (!ids.Contains(Guid.Empty) && ids.Distinct().Count() <= Campaign.MaxLooseCustomers))
-            .OverridePropertyName("customerIds");
-        RuleFor(query => query.TemplateCategory).NotEmpty().MaximumLength(32).OverridePropertyName("templateCategory");
+            .Must(ids => ids is null || (!ids.Contains(Guid.Empty) && ids.Distinct().Count() <= Campaign.MaxLooseCustomers));
+        RuleFor(query => query.TemplateCategory).NotEmpty().MaximumLength(32);
     }
 }
 

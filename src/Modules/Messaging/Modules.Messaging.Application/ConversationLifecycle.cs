@@ -27,7 +27,7 @@ public sealed class ResolveConversationValidator : AbstractValidator<ResolveConv
     {
         RuleFor(command => command.ReasonName)
             .Must(name => ResolutionReason.TrimName(name).Length <= ResolutionReason.NameMaxLength)
-            .OverridePropertyName("reasonName").WithMessage(ResolutionReasonMessages.NameTooLong);
+            .WithMessage(ResolutionReasonMessages.NameTooLong);
         RuleFor(command => command)
             .Must(command => command.ReasonId is null || string.IsNullOrWhiteSpace(command.ReasonName))
             .OverridePropertyName("reasonName").WithMessage(ResolutionReasonMessages.Both);

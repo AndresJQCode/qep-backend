@@ -21,33 +21,33 @@ public sealed class MessagingReportQueryTests
     [Fact]
     public void FromAndToAreRequired()
     {
-        Assert.Contains("from", ErrorKeys(Query(noFrom: true)));
-        Assert.Contains("to", ErrorKeys(Query(noTo: true)));
+        Assert.Contains("From", ErrorKeys(Query(noFrom: true)));
+        Assert.Contains("To", ErrorKeys(Query(noTo: true)));
     }
 
     [Fact]
-    public void FromCannotBeAfterTo() => Assert.Contains("from", ErrorKeys(Query(from: From.AddDays(3), to: From)));
+    public void FromCannotBeAfterTo() => Assert.Contains("From", ErrorKeys(Query(from: From.AddDays(3), to: From)));
 
     [Theory]
     [InlineData(null)]
     [InlineData("")]
     [InlineData("year")]
-    public void GroupByMustBeDayWeekOrMonth(string? groupBy) => Assert.Contains("groupBy", ErrorKeys(Query(groupBy: groupBy)));
+    public void GroupByMustBeDayWeekOrMonth(string? groupBy) => Assert.Contains("GroupBy", ErrorKeys(Query(groupBy: groupBy)));
 
     [Theory]
     [InlineData("day")]
     [InlineData("week")]
     [InlineData("month")]
-    public void KnownGroupingsPass(string groupBy) => Assert.DoesNotContain("groupBy", ErrorKeys(Query(groupBy: groupBy)));
+    public void KnownGroupingsPass(string groupBy) => Assert.DoesNotContain("GroupBy", ErrorKeys(Query(groupBy: groupBy)));
 
     [Theory]
     [InlineData("WhatsApp")]
     [InlineData("Instagram")]
     [InlineData(null)]
-    public void KnownChannelsPass(string? channel) => Assert.DoesNotContain("channel", ErrorKeys(Query(channel: channel)));
+    public void KnownChannelsPass(string? channel) => Assert.DoesNotContain("Channel", ErrorKeys(Query(channel: channel)));
 
     [Fact]
-    public void AnUnknownChannelIsRejected() => Assert.Contains("channel", ErrorKeys(Query(channel: "Telegram")));
+    public void AnUnknownChannelIsRejected() => Assert.Contains("Channel", ErrorKeys(Query(channel: "Telegram")));
 
     [Theory]
     [InlineData(ReportGrouping.Day, 92, true)]
