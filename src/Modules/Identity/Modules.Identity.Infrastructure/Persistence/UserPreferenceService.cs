@@ -82,7 +82,7 @@ internal sealed class UserPreferenceService(IdentityDbContext dbContext, IClock 
         }
         else
         {
-            existing.Change(effectiveScheme, effectiveMode, effectiveSound, clock.UtcNow, effectiveLanguage);
+            existing.Change(effectiveScheme, effectiveMode, effectiveSound, clock.UtcNow, effectiveLanguage, existing.CustomColors);
             preferenceToSave = existing;
         }
 
