@@ -119,7 +119,9 @@ public sealed class StoreOrdersAdapterTests
         {
             Drafts.Add(draft);
             return Task.FromResult(new StoreOrderResult(
-                Guid.CreateVersion7(), "PED-0001", 1m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted: false));
+                Guid.CreateVersion7(), "PED-0001", 1m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted: false,
+                new Modules.Quotations.Application.StoreOrderPayment(
+                    CashOnDelivery: false, PaymentMethod: null, BillingCompanyId: null, BankName: null, AccountNumber: null)));
         }
 
         public Task<StoreOrderResult?> FindExistingAsync(Guid tenantId, Guid clientRequestId, CancellationToken cancellationToken) =>
