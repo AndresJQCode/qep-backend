@@ -7,6 +7,8 @@
   <ItemGroup>
     <!-- RequestFailureCaptureTests: la excepción del webhook en el log de fallas (spec 2026-10-09 §11). -->
     <InternalsVisibleTo Include="Modules.Messaging.IntegrationTests" />
+    <!-- ValidationErrorKeyTests: la guarda compara las claves con el mismo ErrorKeyCasing que las escribe. -->
+    <InternalsVisibleTo Include="ArchitectureTests" />
   </ItemGroup>
 
   <ItemGroup>
