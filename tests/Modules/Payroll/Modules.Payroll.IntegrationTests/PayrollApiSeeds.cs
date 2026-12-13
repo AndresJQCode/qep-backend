@@ -88,6 +88,10 @@ public class PayrollApiFixture : IAsyncLifetime
                         })
                     .ToList();
         }
+
+        public Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken) =>
+            inner.ListPaymentsAsync(tenantId, employeeIds, cancellationToken);
     }
 }
 

@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain.Engine;
@@ -109,6 +110,39 @@ public sealed class PayrollHrDirectoryTests : IClassFixture<PayrollApiFixture>
 
         Assert.Empty(employees);
         Assert.Null(company);
+    }
+
+    [Fact]
+    public async Task ListsThePaymentsOfTheRequestedEmployees()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var body = HireBody(setup, documentNumber: "1001", firstName: "Ana", lastName: "Alvarez");
+        body["payment"] = new { paymentMethod = "BankTransfer", bankCode = "1007", bankAccountType = "Savings", bankAccountNumber = "40512345678" };
+        var paid = EmployeeIdOf(await HireAsync(tenant, body));
+        var unpaid = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, documentNumber: "1002", firstName: "Beto", lastName: "Benitez")));
+
+        var payments = await WithDirectoryAsync(directory => directory.ListPaymentsAsync(tenant.Id, [paid, unpaid], Ct));
+
+        Assert.Equal(2, payments.Count);
+        Assert.Equal(
+            new HrPaymentSource(paid, "Ana", "Alvarez", "CC", "1001", "BankTransfer", "1007", BankAccountType.Savings, "40512345678"),
+            payments.Single(payment => payment.EmployeeId == paid));
+        Assert.Equal(
+            new HrPaymentSource(unpaid, "Beto", "Benitez", "CC", "1002", null, null, null, null),
+            payments.Single(payment => payment.EmployeeId == unpaid));
+    }
+
+    [Fact]
+    public async Task AnotherTenantSeesNoPayment()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var employee = EmployeeIdOf(await HireAsync(tenant, setup));
+
+        var payments = await WithDirectoryAsync(directory => directory.ListPaymentsAsync(Guid.NewGuid(), [employee], Ct));
+
+        Assert.Empty(payments);
     }
 
     [Fact]
