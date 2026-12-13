@@ -25,6 +25,10 @@ public sealed record PayrollConceptDto(
 
 /// <param name="Version">0 = nunca guardada: son los valores por defecto (R-17).</param>
 /// <param name="Concepts">El catálogo: los del sistema primero en el orden de la tabla, luego los propios por tipo y nombre.</param>
+/// <param name="GeneralIllnessTopUp">
+/// <c>None</c> o <c>FirstTwoDays</c>, siempre presente (también con versión 0): la pantalla pinta la opción sin conocer el valor por
+/// defecto.
+/// </param>
 public sealed record PayrollSettingsDto(
     PayrollCompanyDto Company,
     string TransportFrequency,
@@ -32,6 +36,7 @@ public sealed record PayrollSettingsDto(
     string OvertimeBase,
     bool Exonerated,
     bool DualControl,
+    string GeneralIllnessTopUp,
     long Version,
     IReadOnlyList<PayrollConceptDto> Concepts);
 

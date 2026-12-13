@@ -1,4 +1,5 @@
 using System.Text.RegularExpressions;
+using BuildingBlocks.Domain.Banking;
 using FluentValidation;
 using Modules.Hr.Domain;
 

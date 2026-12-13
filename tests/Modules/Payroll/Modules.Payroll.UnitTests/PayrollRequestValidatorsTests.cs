@@ -101,4 +101,22 @@ public sealed class PayrollRequestValidatorsTests
             ["DualControl", "Exonerated", "OvertimeBase", "TransportCapBase", "TransportFrequency"],
             Failed(validator, new PayrollSettingsRequest("Weekly", "Other", "3", null, null)));
     }
+
+    // Spec 2026-12-13: the setting may be left out (it keeps the saved one); otherwise it travels by the exact name of a member.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("None", true)]
+    [InlineData("FirstTwoDays", true)]
+    [InlineData("AllDays", false)]
+    [InlineData("firstTwoDays", false)]
+    [InlineData("1", false)]
+    public void TheTopUpIsOptionalButMustBeAKnownName(string? topUp, bool valid)
+    {
+        var failed = Failed(
+            new PayrollSettingsRequestValidator(),
+            new PayrollSettingsRequest("Biweekly", "SalaryOnly", "SalaryOnly", true, false, topUp));
+
+        string[] expected = valid ? [] : ["GeneralIllnessTopUp"];
+        Assert.Equal(expected, failed);
+    }
 }

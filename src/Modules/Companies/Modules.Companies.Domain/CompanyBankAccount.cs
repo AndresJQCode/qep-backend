@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Banking;
+
 namespace Modules.Companies.Domain;
 
 /// <summary>
@@ -25,6 +27,17 @@ public sealed record CompanyBankAccount
     /// <summary>Codigo ISO 4217 de tres letras, en mayusculas.</summary>
     public required string Currency { get; init; }
 
+    /// <summary>Código de compensación del <see cref="BankCatalog"/>; null = cuenta sin enlazar, con el nombre libre.</summary>
+    public string? BankCode { get; init; }
+
+    /// <summary>Null = sin definir (cuentas anteriores al catálogo, o un cliente que no lo manda).</summary>
+    public BankAccountType? AccountType { get; init; }
+
+    public const int BankCodeMaxLength = BankCatalog.BankCodeMaxLength;
+
+    /// <summary>Ancho de la columna que guarda <see cref="AccountType"/> por nombre.</summary>
+    public const int AccountTypeMaxLength = 16;
+
     // Espejan los anchos de columna de companies.company_bank_accounts, con el mismo criterio que
     // el resto del modulo: un valor demasiado largo falla como 422 con codigo de dominio en vez de
     // llegar a PostgreSQL y volver como 500 server.unexpected.
@@ -50,15 +63,23 @@ public sealed record CompanyBankAccount
     /// es punto de entrada publico, del mismo modo que <c>Company.Create</c> es el unico que
     /// construye el agregado.
     /// </summary>
-    internal CompanyBankAccount Normalized() => new()
+    /// <param name="index">Posición de la cuenta en la lista: el error de un código desconocido marca esa fila.</param>
+    internal CompanyBankAccount Normalized(int index) => new()
     {
-        BankName = NormalizeRequired(
-            BankName,
-            BankNameMaxLength,
-            "companies.company.bank_name_required",
-            "The bank name is required.",
-            "companies.company.bank_name_too_long",
-            $"The bank name cannot exceed {BankNameMaxLength} characters."),
+        // Con código, el nombre lo pone el catálogo y el que venga se ignora.
+        BankName = BankCode is null
+            ? NormalizeRequired(
+                BankName,
+                BankNameMaxLength,
+                "companies.company.bank_name_required",
+                "The bank name is required.",
+                "companies.company.bank_name_too_long",
+                $"The bank name cannot exceed {BankNameMaxLength} characters.")
+            : FindBank(BankCode, index).Name,
+
+        BankCode = BankCode is null ? null : FindBank(BankCode, index).Code,
+
+        AccountType = AccountType,
 
         // Se recorta pero **no** se pasa a mayusculas, que es exactamente lo que hacia
         // Company.AccountNumber antes de este slice. Seria defendible, pero nada en el frontend ni
@@ -89,6 +110,20 @@ public sealed record CompanyBankAccount
     /// </summary>
     internal (string Bank, string Number, string Currency) DeduplicationKey() =>
         (BankName.ToLowerInvariant(), AccountNumber, Currency);
+
+    private static Bank FindBank(string bankCode, int index)
+    {
+        const string message = "The bank code is not in the bank catalog.";
+
+        return BankCatalog.Find(bankCode)
+            ?? throw new CompaniesDomainException(
+                "companies.company.bank_code_unknown",
+                message,
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    [$"BankAccounts[{index}].BankCode"] = [message]
+                });
+    }
 
     private static string NormalizeRequired(
         string value,

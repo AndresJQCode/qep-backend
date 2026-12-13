@@ -13,8 +13,9 @@ public sealed record QuotationAdvisor(string? Email, string? DisplayName, int? A
 {
     /// <summary>Cómo presentar a la asesora donde se la muestra por nombre —el listado de
     /// cotizaciones y su Excel—: el nombre o, mientras la membresía no tenga uno, el correo
-    /// (spec 2026-09-11, D1, nota del 2026-09-14). Es el mismo respaldo que aplica el PDF sobre
-    /// <c>QuotationResponse</c> (D6). Null sólo si no hay ninguno de los dos.</summary>
+    /// (spec 2026-09-11, D1, nota del 2026-09-14). Es la regla de la consola: el PDF, que sale de la
+    /// empresa, no cae al correo (decisión del owner, 2026-12-13). Null sólo si no hay ninguno de los
+    /// dos.</summary>
     public string? Label => DisplayName ?? Email;
 }
 

@@ -23,9 +23,9 @@ namespace Modules.Wholesale.Infrastructure.Messaging;
 /// sin link, para drenar los pendientes.
 /// <para>Por mensaje: un payload malformado se marca procesado sin efecto; un aviso que ya no es vigente (distribuidor borrado,
 /// aceptado o con otra <c>generation</c>, D-4) se marca procesado sin mandar. Si no, se manda con el id del mensaje como
-/// <c>clientId</c> (D-5), se registra <c>Sent</c> o <c>Failed</c> con su código y el inbox se marca, todo en un solo
-/// <c>SaveChanges</c>. Un fallo del envío es un resultado, no una excepción: no se reintenta.</para>
-/// <para>Una excepción no marca nada: el mensaje vuelve cuando su reclamo venza (el aviso sigue <c>Pending</c>) y el reintento
+/// <c>clientId</c> (D-5), se registra <c>Sent</c> o <c>Failed</c> con su código y el inbox se marca, todo en una sola
+/// transacción que se abre después del envío. Un fallo del envío es un resultado, no una excepción: no se reintenta.</para>
+/// <para>Una excepción no marca nada: el mensaje vuelve tras la espera de la curva (el aviso sigue <c>Pending</c>) y el reintento
 /// usa el mismo <c>clientId</c>, así que una fila que ya salió no se manda dos veces. Los logs llevan sólo ids, nunca el
 /// teléfono. Singleton: el estado es del proceso. La curva es la de Pipeline y Compras (5 s, 30 s, 5 minutos).</para>
 /// </summary>
@@ -47,7 +47,7 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
 
     private readonly WholesaleClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [NoticeEvent, LinkEvent], RetryDelays, ClaimMode.CurveLease));
+        new ClaimedOutboxOptions(Consumer, [NoticeEvent, LinkEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -118,10 +118,13 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
         await FinishAsync(message, unitOfWork, cancellationToken);
     }
 
+    // La transacción va sólo alrededor de la marca y el guardado: el envío por WhatsApp ya pasó y no se deshace con ella.
     private async Task FinishAsync(WholesaleClaimedMessage message, IWholesaleUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         await claims.MarkProcessedAsync(message, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>El payload que escribe <see cref="WholesaleEventPublisher"/>, con sus nombres en minúscula. Falta algo o sobra un

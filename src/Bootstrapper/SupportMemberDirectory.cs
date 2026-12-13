@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Identity.Application;
 using Modules.Support.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -12,14 +13,15 @@ namespace Bootstrapper;
 ///
 /// Elegible como responsable es quien tiene la membresía activa y <c>support.ticket.manage</c>, no cualquier miembro: el
 /// responsable es quien gestiona el ticket.
+///
+/// Los nombres son de la consola (regla interna de <see cref="MemberDisplayName"/>: nombre, o correo); lo único que sale al cliente
+/// es la firma de la respuesta formal, por <see cref="FindDisplayNameAsync"/>.
 /// </summary>
 internal sealed class SupportMemberDirectory(
     TenancyDbContext tenancy,
+    IUserDirectory users,
     IRolePermissionChecker permissions) : ISupportMemberDirectory
 {
-    // El mismo rótulo de MembershipResponse.DisplayName nulo en el panel de Personas (MembershipEndpoints.cs:336).
-    private const string NoName = "Sin nombre";
-
     public async Task<IReadOnlyList<SupportMemberRef>> FindAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
@@ -34,10 +36,11 @@ internal sealed class SupportMemberDirectory(
             .Where(membership => membership.TenantId == tenant && ids.Contains(membership.Id))
             .ToListAsync(cancellationToken);
 
+        var emails = await EmailsOfUnnamedAsync(memberships, cancellationToken);
         var result = new List<SupportMemberRef>(memberships.Count);
         foreach (var membership in memberships)
         {
-            result.Add(await ToRefAsync(tenant, membership, cancellationToken));
+            result.Add(await ToRefAsync(tenant, membership, emails, cancellationToken));
         }
 
         return result;
@@ -55,11 +58,26 @@ internal sealed class SupportMemberDirectory(
         var tenant = new TenantId(tenantId);
         var memberships = await tenancy.Memberships.AsNoTracking()
             .Where(membership => membership.TenantId == tenant && ids.Contains(membership.Id))
-            .Select(membership => new { membership.Id, membership.DisplayName })
+            .Select(membership => new { membership.Id, membership.UserId, membership.DisplayName })
             .ToListAsync(cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, memberships.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
         return memberships.ToDictionary(
             membership => membership.Id.Value,
-            membership => DisplayNameOf(membership.DisplayName));
+            membership => MemberDisplayName.ForConsole(
+                membership.DisplayName, emails.GetValueOrDefault(membership.UserId), MemberDisplayName.NoName));
+    }
+
+    public async Task<string?> FindDisplayNameAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        var tenant = new TenantId(tenantId);
+        var id = new MembershipId(memberId);
+        var displayName = await tenancy.Memberships.AsNoTracking()
+            .Where(membership => membership.TenantId == tenant && membership.Id == id)
+            .Select(membership => membership.DisplayName)
+            .SingleOrDefaultAsync(cancellationToken);
+        // Regla hacia el cliente: este nombre firma el documento que sale de la empresa, así que nunca es el correo.
+        return MemberDisplayName.ForCustomer(displayName);
     }
 
     public async Task<IReadOnlyList<SupportMemberRef>> ListManagersAsync(Guid tenantId, CancellationToken cancellationToken)
@@ -69,10 +87,11 @@ internal sealed class SupportMemberDirectory(
             .Where(membership => membership.TenantId == tenant && membership.State == MembershipState.Active)
             .ToListAsync(cancellationToken);
 
+        var emails = await EmailsOfUnnamedAsync(active, cancellationToken);
         var managers = new List<SupportMemberRef>();
         foreach (var membership in active)
         {
-            var member = await ToRefAsync(tenant, membership, cancellationToken);
+            var member = await ToRefAsync(tenant, membership, emails, cancellationToken);
             if (member.CanManage)
             {
                 managers.Add(member);
@@ -90,10 +109,11 @@ internal sealed class SupportMemberDirectory(
             .Where(membership => membership.TenantId == tenant && membership.State == MembershipState.Active)
             .ToListAsync(cancellationToken);
 
+        var emails = await EmailsOfUnnamedAsync(active, cancellationToken);
         var members = new List<SupportMemberRef>();
         foreach (var membership in active)
         {
-            var member = await ToRefAsync(tenant, membership, cancellationToken);
+            var member = await ToRefAsync(tenant, membership, emails, cancellationToken);
             if (member.CanManage || member.CanUseTasks)
             {
                 members.Add(member);
@@ -104,7 +124,13 @@ internal sealed class SupportMemberDirectory(
         return members;
     }
 
-    private async Task<SupportMemberRef> ToRefAsync(TenantId tenant, Membership membership, CancellationToken cancellationToken)
+    private Task<IReadOnlyDictionary<Guid, string>> EmailsOfUnnamedAsync(
+        IEnumerable<Membership> memberships, CancellationToken cancellationToken) =>
+        MemberDisplayName.EmailsOfUnnamedAsync(
+            users, memberships.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
+
+    private async Task<SupportMemberRef> ToRefAsync(
+        TenantId tenant, Membership membership, IReadOnlyDictionary<Guid, string> emails, CancellationToken cancellationToken)
     {
         var isActive = membership.State == MembershipState.Active;
         // Sólo se consulta a Authorization por quien está activo: una membresía suspendida o quitada no gestiona nada,
@@ -113,9 +139,8 @@ internal sealed class SupportMemberDirectory(
             && await permissions.AnyGrantsAsync(tenant, membership.Roles, SupportPermissions.Manage, cancellationToken);
         var canUseTasks = isActive
             && await permissions.AnyGrantsAsync(tenant, membership.Roles, SupportPermissions.TaskUse, cancellationToken);
-        return new SupportMemberRef(membership.Id.Value, DisplayNameOf(membership.DisplayName), isActive, canManage, canUseTasks);
+        var name = MemberDisplayName.ForConsole(
+            membership.DisplayName, emails.GetValueOrDefault(membership.UserId), MemberDisplayName.NoName);
+        return new SupportMemberRef(membership.Id.Value, name, isActive, canManage, canUseTasks);
     }
-
-    private static string DisplayNameOf(string? displayName) =>
-        string.IsNullOrWhiteSpace(displayName) ? NoName : displayName;
 }

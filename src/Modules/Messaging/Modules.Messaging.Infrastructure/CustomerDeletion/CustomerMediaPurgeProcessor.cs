@@ -23,7 +23,7 @@ internal interface ICustomerMediaPurgeProcessor
 /// <summary>
 /// Spec 2026-11-10 (borrar clientes) A-9: consume <c>customers.customer.media-released.v1</c> del outbox de plataforma y borra de R2 las
 /// claves que el cliente borrado dejó sin dueño. El borrado del cliente ya confirmó, así que una falla de R2 no deshace nada: el mensaje
-/// queda sin marcar y vuelve cuando vence su reclamo, hasta que R2 responda. Borrar una clave que ya no existe no es un error (el
+/// queda sin marcar y vuelve tras la espera de la curva de reintento, hasta que R2 responda. Borrar una clave que ya no existe no es un error (el
 /// borrado de R2 es idempotente), así que reintentar un aviso a medias es seguro. Messaging no referencia Customers: el nombre del evento
 /// y el payload (camelCase) son contrato y se leen por nombre. Singleton: el estado es del proceso.
 /// </summary>
@@ -40,7 +40,7 @@ internal sealed partial class CustomerMediaPurgeProcessor(IServiceScopeFactory s
 
     private readonly MessagingClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [MessagingSubscribedEvents.CustomerMediaReleased], RetryDelays, ClaimMode.CurveLease));
+        new ClaimedOutboxOptions(Consumer, [MessagingSubscribedEvents.CustomerMediaReleased], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -97,8 +97,12 @@ internal sealed partial class CustomerMediaPurgeProcessor(IServiceScopeFactory s
             LogMalformed(logger, record.Id, record.EventName);
         }
 
+        // La transacción se abre después de los borrados (nunca se sostiene durante una llamada a R2): sólo cubre la marca y el
+        // guardado. Sin Commit, el Dispose la deshace.
+        await using var transaction = await message.DbContext.Database.BeginTransactionAsync(cancellationToken);
         await claims.MarkProcessedAsync(message, cancellationToken);
         await MessagingSaveChanges.SaveAsync(message.DbContext, cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     // Los dos prefijos de MessagingMediaKeys que guardan medios de un mensaje (For y Scheduled). El staging no entra: lo que queda

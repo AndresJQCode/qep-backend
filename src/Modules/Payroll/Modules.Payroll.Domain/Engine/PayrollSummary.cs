@@ -60,7 +60,7 @@ public sealed record PayrollSummary(
         var overtime = earnings.Where(line => line.Code.StartsWith(OvertimeRule.CodePrefix, StringComparison.Ordinal)).Sum(line => line.Amount);
         var salaryIncome = earnings.Where(line => IsCaptured(line) && line.SalaryConstitutive == true).Sum(line => line.Amount);
         var nonSalaryIncome = earnings.Where(line => IsCaptured(line) && line.SalaryConstitutive != true).Sum(line => line.Amount);
-        var absencePay = earnings.Where(line => line.Code.StartsWith(AbsencePayRule.CodePrefix, StringComparison.Ordinal)).Sum(line => line.Amount);
+        var absencePay = PrefixSum(earnings, AbsencePayRule.CodePrefix) + PrefixSum(earnings, AbsencePayRule.TopUpCodePrefix);
         var compensatedVacationPay = PrefixSum(earnings, CompensatedVacationRule.CodePrefix);
         var severancePayment = PrefixSum(earnings, IncomeRule.SeverancePaymentPrefix + ":");
         var severanceInterestPayment = PrefixSum(earnings, IncomeRule.SeveranceInterestPaymentPrefix + ":");

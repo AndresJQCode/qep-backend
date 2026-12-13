@@ -215,6 +215,94 @@ public sealed class SessionRevocationTests
             "SELECT COUNT(*) FROM audit.entries WHERE resource_id = @id AND action = 'identity.session.revoked'",
             ("id", sessionId.ToString()));
 
+    // Mientras se revoca, el reclamo es el fijo de 2 minutos: un proceso lento no deja que otra réplica tome el mensaje.
+    [Fact]
+    public async Task TheClaimLastsTheFixedLeaseWhileSessionsAreRevoked()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var cache = new HookedSessionCache();
+        using var factory = HookedCacheFactory(connectionString, cache);
+        var (tenantId, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
+        var member = await InviteAsync(ownerClient, tenantId, NewEmail());
+        await ActivateMembershipAsync(connectionString, member.Id);
+        var sessionId = await SeedSessionAsync(connectionString, member.UserId);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var message = await InsertSuspendedEventAsync(
+            connection, $$"""{"userId": "{{member.UserId}}"}""", DateTimeOffset.UtcNow);
+        DateTimeOffset? claimedUntil = null;
+        cache.WhileRemoving = async () => claimedUntil ??= await ClaimedUntilAsync(connection, message);
+        var startedAt = DateTimeOffset.UtcNow;
+
+        using var replica = NewReplica(factory);
+        await replica.TickAsync(TestContext.Current.CancellationToken);
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+        Assert.True(await IsRevokedAsync(connection, sessionId));
+        Assert.Equal(1, await CountProcessedAsync(connection, message));
+    }
+
+    // El reclamo venció a mitad y otra réplica ya terminó el mensaje: la marca condicional lanza y la auditoría se deshace.
+    [Fact]
+    public async Task ARevocationFinishedByAnotherReplicaMidwayRollsBackItsAudit()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var cache = new HookedSessionCache();
+        using var factory = HookedCacheFactory(connectionString, cache);
+        var (tenantId, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
+        var member = await InviteAsync(ownerClient, tenantId, NewEmail());
+        await ActivateMembershipAsync(connectionString, member.Id);
+        var sessionId = await SeedSessionAsync(connectionString, member.UserId);
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        var message = await InsertSuspendedEventAsync(
+            connection, $$"""{"userId": "{{member.UserId}}"}""", DateTimeOffset.UtcNow);
+        cache.WhileRemoving = () => ExecuteAsync(
+            connectionString,
+            "UPDATE identity.inbox_messages SET processed_at = now() WHERE message_id = @id",
+            ("id", message));
+
+        using var replica = NewReplica(factory);
+        await replica.TickAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, await CountRevocationAuditsAsync(connection, sessionId));
+        Assert.False(await IsRevokedAsync(connection, sessionId));
+        Assert.Equal(1, await CountProcessedAsync(connection, message));
+        Assert.Equal(1, await AttemptsAsync(connection, message));
+    }
+
+    // La caché de la prueba y sin el worker del host: el único que procesa es la réplica que la prueba corre.
+    private static QepApiFactory HookedCacheFactory(string connectionString, HookedSessionCache cache) =>
+        new(connectionString, services =>
+        {
+            services.RemoveAll<ISessionCache>();
+            services.AddSingleton<ISessionCache>(cache);
+            foreach (var worker in services
+                .Where(descriptor => descriptor.ImplementationType == typeof(SessionRevocationWorker))
+                .ToList())
+            {
+                services.Remove(worker);
+            }
+        });
+
+    // Valkey de mentira que corre <see cref="WhileRemoving"/> con el mensaje ya reclamado.
+    private sealed class HookedSessionCache : ISessionCache
+    {
+        public Func<Task>? WhileRemoving { get; set; }
+
+        public Task<CachedSession?> GetAsync(string tokenHash, CancellationToken cancellationToken) =>
+            Task.FromResult<CachedSession?>(null);
+
+        public Task SetAsync(string tokenHash, CachedSession session, CancellationToken cancellationToken) => Task.CompletedTask;
+
+        public Task RemoveAsync(IReadOnlyCollection<RevokedSession> sessions, CancellationToken cancellationToken) =>
+            WhileRemoving?.Invoke() ?? Task.CompletedTask;
+    }
+
     private static string NewSlug() => $"org-{Guid.NewGuid():N}"[..12];
 
     // Misma receta que OrphanUserCleanupTests: un owner Active y un cliente acotado a su tenant por

@@ -11,6 +11,10 @@ namespace Modules.Storage.Infrastructure.HrDocuments;
 /// </summary>
 internal interface IHrDocumentPurgeStore
 {
+    /// <summary>Abre la transacción si no hay una; <see cref="LockAsync"/> la reusa y <see cref="SaveAsync"/> o
+    /// <see cref="AbandonAsync"/> la cierran.</summary>
+    Task BeginAsync(CancellationToken ct);
+
     /// <summary>Bloquea la fila por id <b>y</b> tenant con <c>FOR UPDATE</c> y la carga con sus variantes; <c>null</c> si no existe en ese
     /// tenant. No filtra dueño ni estado: quien llama decide, y así puede registrar el id de otro dueño.</summary>
     Task<FileResource?> LockAsync(Guid tenantId, FileResourceId id, CancellationToken ct);
@@ -29,12 +33,17 @@ internal sealed class HrDocumentPurgeStore(StorageDbContext dbContext) : IHrDocu
 {
     private IDbContextTransaction? _transaction;
 
-    public async Task<FileResource?> LockAsync(Guid tenantId, FileResourceId id, CancellationToken ct)
+    public async Task BeginAsync(CancellationToken ct)
     {
         if (dbContext.Database.CurrentTransaction is null)
         {
             _transaction = await dbContext.Database.BeginTransactionAsync(ct);
         }
+    }
+
+    public async Task<FileResource?> LockAsync(Guid tenantId, FileResourceId id, CancellationToken ct)
+    {
+        await BeginAsync(ct);
 
         var locked = await dbContext.Database.SqlQuery<Guid>($"""
             SELECT id AS "Value"

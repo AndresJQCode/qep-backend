@@ -38,13 +38,13 @@ public sealed class InboxClaimsCurveTests
         IReadOnlyList<string> events = eventName is null ? [] : [eventName];
         IReadOnlyList<TimeSpan> curve = delaySeconds is { } seconds ? [TimeSpan.FromSeconds(seconds)] : [];
 
-        Assert.ThrowsAny<ArgumentException>(() => new ClaimedOutboxOptions(consumer, events, curve, ClaimMode.CurveLease));
+        Assert.ThrowsAny<ArgumentException>(() => new ClaimedOutboxOptions(consumer, events, curve));
     }
 
     [Fact]
     public void ACurveWithANonPositiveValueAmongPositiveOnesIsRejected() =>
         Assert.ThrowsAny<ArgumentException>(() => new ClaimedOutboxOptions(
-            "a.consumer", ["an.event"], [TimeSpan.FromSeconds(5), TimeSpan.Zero], ClaimMode.CurveLease));
+            "a.consumer", ["an.event"], [TimeSpan.FromSeconds(5), TimeSpan.Zero]));
 
     [Fact]
     public void TheDefaultClaimLeaseIsTwoMinutes()
@@ -52,6 +52,6 @@ public sealed class InboxClaimsCurveTests
         Assert.Equal(TimeSpan.FromMinutes(2), ClaimedOutboxOptions.DefaultClaimLease);
         Assert.Equal(
             TimeSpan.FromMinutes(2),
-            new ClaimedOutboxOptions("a.consumer", ["an.event"], Curve, ClaimMode.FixedLease).ClaimLease);
+            new ClaimedOutboxOptions("a.consumer", ["an.event"], Curve).ClaimLease);
     }
 }

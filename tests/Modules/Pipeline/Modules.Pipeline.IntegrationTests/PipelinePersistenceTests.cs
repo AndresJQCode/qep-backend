@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Pipeline.Application;
 using Modules.Pipeline.Domain;
+using Modules.Pipeline.Infrastructure.Persistence;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
 namespace Modules.Pipeline.IntegrationTests;
@@ -62,6 +63,27 @@ public sealed class PipelinePersistenceTests
         Assert.Equal(6L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.stages WHERE pipeline_id = @p", ("p", ids[0])));
         Assert.Equal(5L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.reasons WHERE tenant_id = @t AND kind = 'Loss'", ("t", tenantId)));
         Assert.Equal(5L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.reasons WHERE tenant_id = @t AND kind = 'Dismiss'", ("t", tenantId)));
+    }
+
+    // El consumidor de eventos aprovisiona dentro de su transacción: si el mensaje falla, el embudo se deshace con él.
+    [Fact]
+    public async Task ProvisioningInsideTheCallersTransactionIsUndoneWithIt()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenantId = Guid.CreateVersion7();
+
+        using (var scope = factory.Services.CreateScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<PipelineDbContext>();
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(Ct);
+            await scope.ServiceProvider.GetRequiredService<IPipelineProvisioner>().EnsureAsync(tenantId, Ct);
+            await transaction.RollbackAsync(Ct);
+        }
+
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.pipelines WHERE tenant_id = @t", ("t", tenantId)));
     }
 
     // P4: la fila de historial viaja en el mismo SaveChanges que el negocio, y la última abierta sale de la fila de cierre. Mover

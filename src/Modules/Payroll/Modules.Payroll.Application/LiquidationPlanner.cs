@@ -62,6 +62,7 @@ public sealed class LiquidationPlanner(
 
         var saved = await settings.FindAsync(period.TenantId, period.CompanyId, cancellationToken);
         var engineSettings = saved?.ToEngine() ?? CompanyPayrollSettings.DefaultsFor();
+        var topUp = saved?.GeneralIllnessTopUp ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp;
         var concepts = await catalog.LoadAsync(period.TenantId, period.CompanyId, cancellationToken);
 
         // An archived concept's recurring stop the period after the archive day, counted in the tenant's day (decision 5).
@@ -146,7 +147,8 @@ public sealed class LiquidationPlanner(
             payingStarts.UnionWith(vacationPlan.PaidElsewhere);
 
             var absencePlan = await absenceInputs.BuildAsync(
-                period, employee.EmployeeId, eligibility.Contract!, absencesByEmployee[employee.EmployeeId].ToList(), legal, cancellationToken);
+                period, employee.EmployeeId, eligibility.Contract!, absencesByEmployee[employee.EmployeeId].ToList(), legal, topUp,
+                cancellationToken);
             var input = EngineInputFactory.Build(
                 employee, eligibility, info, engineSettings, legal, concepts, captured, own, applied, retired, prior, vacationPlan.Inputs,
                 absencePlan, vacationPlan.Compensated);

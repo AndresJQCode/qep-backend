@@ -27,20 +27,13 @@ internal sealed class MessagingAssignees(IMembershipRepository memberships, IUse
             }
         }
 
-        // Un solo viaje a Identity por los correos de quienes no tienen nombre, como MessagingMemberNames.
-        var emails = await users.GetEmailsAsync(
-            eligible.Where(membership => string.IsNullOrWhiteSpace(membership.DisplayName))
-                .Select(membership => membership.UserId)
-                .ToList(),
-            cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, eligible.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
         var result = new List<AssigneeDto>();
         foreach (var membership in eligible)
         {
-            // P17: como MessagingMemberNames, el nombre o el correo.
-            var name = !string.IsNullOrWhiteSpace(membership.DisplayName)
-                ? membership.DisplayName
-                : emails.GetValueOrDefault(membership.UserId);
-            if (!string.IsNullOrWhiteSpace(name))
+            // P17: lista de la consola, regla interna de MemberDisplayName (nombre o correo).
+            if (MemberDisplayName.ForConsole(membership.DisplayName, emails.GetValueOrDefault(membership.UserId)) is { } name)
             {
                 result.Add(new AssigneeDto(membership.Id.Value, name));
             }

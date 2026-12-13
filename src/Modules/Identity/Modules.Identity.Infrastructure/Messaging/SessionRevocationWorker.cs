@@ -39,9 +39,10 @@ namespace Modules.Identity.Infrastructure.Messaging;
 // endpoint del tenant lo rechaza. Lo que la sesión viva todavía permite es lo que no pide un
 // tenant, como /auth/me, y los tenants donde la persona sigue activa.
 //
-// Mismo esqueleto que OrphanUserCleanupWorker, el ClaimedOutboxConsumer de BuildingBlocks en modo
-// CurveLease (spec 2026-10-02, «Revocación de sesiones»): cada mensaje se reclama antes de procesarlo y corre en
-// su propio scope con su propio try/catch. Antes el lote compartía un scope y no tenía catch por
+// Mismo esqueleto que OrphanUserCleanupWorker, el ClaimedOutboxConsumer de BuildingBlocks
+// (spec 2026-10-02, «Revocación de sesiones»): cada mensaje se reclama antes de procesarlo y corre en
+// su propio scope con su propio try/catch, y la revocación, la auditoría y la marca del inbox se confirman en una
+// sola transacción. Antes el lote compartía un scope y no tenía catch por
 // mensaje: el primero que lanzaba cortaba el lote entero, y como el lote se ordena por llegada,
 // quedaba primero en cada tick y ninguna revocación posterior se hacía nunca. Ahora un mensaje
 // que falla espera su reintento sin quitarle lugar a nadie, y nunca se abandona: una revocación
@@ -87,7 +88,7 @@ internal sealed partial class SessionRevocationWorker(
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>
     internal IdentityClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [SuspendedEvent, RemovedEvent], RetryDelays, ClaimMode.CurveLease));
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [SuspendedEvent, RemovedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Session revocation tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);
@@ -156,6 +157,8 @@ internal sealed partial class SessionRevocationWorker(
             : "membership_removed";
         var now = message.Now;
 
+        // El reclamo ya se commiteó solo; desde acá todo va en una transacción. Sin Commit, el Dispose la deshace.
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         var activeSessions = await dbContext.Sessions
             .Where(session => session.UserId == new UserId(userId) && session.RevokedAt == null)
             .ToListAsync(cancellationToken);
@@ -187,6 +190,7 @@ internal sealed partial class SessionRevocationWorker(
 
         await Claims.MarkProcessedAsync(message, cancellationToken);
         await dbContext.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
         if (revoked.Length > 0)
         {
             await sessionCache.RemoveAsync(revoked, cancellationToken);
@@ -194,7 +198,7 @@ internal sealed partial class SessionRevocationWorker(
     }
 
     // Sin intento (attempts en null) es que falló el reclamo mismo: no se contó nada y el mensaje
-    // vuelve en el tick siguiente. Con intento, vuelve cuando su reclamo venza; desde
+    // vuelve en el tick siguiente. Con intento, vuelve tras la espera de la curva; desde
     // ErrorAfterAttempts en Error.
     private void LogFailure(Exception exception, OutboxRecord record, int? attempts)
     {

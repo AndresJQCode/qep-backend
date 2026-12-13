@@ -3,6 +3,18 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **todos los consumidores del outbox reclaman con lease fijo de 2 min y `CurveLease`/`ClaimMode` ya no existen; si el proceso muere a mitad, el reintento tarda 2 min.**
+  Rama `feature/fixed-lease-convergence`, tarjeta Trello `rBWESCcE`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **catálogo fijo de bancos (`GET /banks`) y `bankCode`/`accountType` en las cuentas de la compañía, base del archivo plano de Bancolombia; migración aditiva.**
+  Rama `feature/bank-catalog`, tarjeta Trello `JXBqljVd`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la empresa puede completar al 100 % los días 1 y 2 de la incapacidad común (`generalIllnessTopUp`, línea `absence_complement`); motor `2026.12.6`, migración aditiva.**
+  Rama `feature/sick-leave-top-up`, tarjeta Trello `yLNT6Kmz`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el preview de ausencias devuelve `base` (IBC, días y fuente `Qep`/`Typed`/`Salary`), ya topada a 25 SMMLV, para que el diálogo muestre sobre qué se calcula; sin migración.**
+  Rama `feature/absence-preview-base`, tarjeta Trello `zQIiaSOf`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **dos reglas para el nombre de un miembro: en la consola, nombre → correo; hacia el cliente, sólo nombre (el ticket POS y los PDF de cotización y pedido ya no muestran el correo).**
+  Rama `feature/member-name-rules`, tarjeta Trello `Pe33Ln1e`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **nadie crea una clave de API con scopes cuyos permisos de consola no tiene (403 `authorization.role.exceeds_own_permissions`); `GET /api-keys/scopes` suma `grantable`.**
+  Rama `feature/api-key-scope-ceiling`, tarjeta Trello `oa9z2qEN`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Notifications y Buyers reclaman el inbox con `InboxClaims` de BuildingBlocks; se borran sus dos copias; inbox/outbox 9/11, sin cambio de comportamiento ni migración.**
   Rama `feature/inbox-claims-notifications-buyers`, tarjeta Trello `6GpnutDj`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **la tienda cobra un precio fijo del envío por moneda, en `cart/quote` y como flete del pedido; migración aditiva `AddStoreShippingPrice`.**

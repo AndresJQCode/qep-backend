@@ -8,11 +8,18 @@ namespace Modules.Companies.Application;
 /// Posicional, a diferencia de <c>CompanyBankAccount</c> en el dominio: aca no hay riesgo de
 /// intercambiar argumentos sin querer porque nadie lo construye a mano — lo deserializa
 /// System.Text.Json por nombre de propiedad.
+///
+/// BFF: <c>BankCode</c> y <c>AccountType</c> viajan siempre en la respuesta, con <c>null</c> explícito cuando no hay (la
+/// pantalla distingue «sin enlazar» y «sin definir»). Son opcionales en la petición para no romper a un cliente que no los
+/// manda. Con <c>BankCode</c>, <c>BankName</c> lo pone el catálogo; <c>AccountType</c> viaja por nombre
+/// (<c>Savings</c> | <c>Checking</c>) porque el diccionario lo tiene el frontend.
 /// </summary>
 public sealed record CompanyBankAccountPayload(
     string BankName,
     string AccountNumber,
-    string Currency);
+    string Currency,
+    string? BankCode = null,
+    string? AccountType = null);
 
 public sealed record CompanyCityDto(Guid Id, string DivipolaCode, string Name);
 

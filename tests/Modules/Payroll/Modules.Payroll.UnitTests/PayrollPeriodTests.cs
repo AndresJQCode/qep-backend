@@ -47,6 +47,24 @@ public sealed class PayrollPeriodTests
     private static string CodeOf(Action action) => Assert.Throws<PayrollDomainException>(action).Code;
 
     [Fact]
+    public void AnActorNameLongerThanItsColumnsIsCutInEverySnapshot()
+    {
+        // Un miembro sin nombre se nombra por su correo, que puede medir hasta 254; las fotos del período son varchar(200).
+        var email = new string('a', 225) + "@example.com";
+        var actor = new PayrollActor(Ana.SubjectId, email);
+        var period = Liquidated(actor);
+        period.Approve(Context(actor), T0.AddMinutes(2));
+        period.Close(actor, T0.AddMinutes(3));
+
+        var cut = email[..200];
+        Assert.Equal(cut, period.LastLiquidatedByName);
+        Assert.Equal(cut, period.ApprovedByName);
+        Assert.Equal(cut, period.ClosedByName);
+        Assert.All(period.Events.Where(evt => evt.ActorSubjectId == actor.SubjectId && evt.Action != PeriodAction.Created),
+            evt => Assert.Equal(cut, evt.ActorName));
+    }
+
+    [Fact]
     public void OpeningStartsInDraftAtVersionOne()
     {
         var period = Open();
