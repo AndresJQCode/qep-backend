@@ -35,14 +35,6 @@ public sealed class InboxOutboxConsolidationTests
 
     private const string ProcessedRowInsert = @"\.Add\(new \w*InboxMessage\b";
 
-    // Archivos de src/ fuera de BuildingBlocks que todavía insertan su propia fila de inbox ya terminada. Ya migró Storage; la lista
-    // sólo puede encoger.
-    private static readonly string[] FilesKeepingTheirOwnSimpleInbox =
-    [
-        "src/Modules/Audit/Modules.Audit.Infrastructure/Messaging/AuditProjectionWorker.cs",
-        "src/Modules/Tenancy/Modules.Tenancy.Infrastructure/Messaging/IntegrationEventDispatcher.cs",
-    ];
-
     [Fact]
     public void OnlyModulesNotYetMigratedKeepTheirOwnClaimedOutboxConsumer()
     {
@@ -73,7 +65,8 @@ public sealed class InboxOutboxConsolidationTests
         Assert.Equal(FilesKeepingTheirInboxClaim.Order(StringComparer.Ordinal).ToArray(), found);
     }
 
-    // Spec 2026-12-13: el inbox simple (sin reclamo) vive en SimpleInbox. Nadie arma su propia fila ya terminada.
+    // Spec 2026-12-13: el inbox simple (sin reclamo) vive en SimpleInbox. Ya no queda ninguna copia fuera de BuildingBlocks: nadie
+    // arma su propia fila ya terminada.
     [Fact]
     public void OnlyFilesNotYetMigratedInsertTheirOwnProcessedInboxRow()
     {
@@ -87,7 +80,7 @@ public sealed class InboxOutboxConsolidationTests
             .Order(StringComparer.Ordinal)
             .ToArray();
 
-        Assert.Equal(FilesKeepingTheirOwnSimpleInbox.Order(StringComparer.Ordinal).ToArray(), found);
+        Assert.Empty(found);
     }
 
     // BuildingBlocks es la base de todos los módulos: si referenciara uno, el ciclo aparecería al migrar el primero.
