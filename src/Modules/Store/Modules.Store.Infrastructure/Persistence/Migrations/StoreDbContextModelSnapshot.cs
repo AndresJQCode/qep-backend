@@ -385,6 +385,12 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                                 .HasColumnType("character varying(3)")
                                 .HasColumnName("currency");
 
+                            b1.Property<decimal>("ShippingPrice")
+                                .HasPrecision(14, 2)
+                                .HasColumnType("numeric(14,2)")
+                                .HasDefaultValue(0m)
+                                .HasColumnName("shipping_price");
+
                             b1.Property<int>("position")
                                 .HasColumnType("integer")
                                 .HasColumnName("position");
@@ -394,6 +400,8 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                             b1.ToTable("store_currencies", "store", t =>
                                 {
                                     t.HasCheckConstraint("CK_store_currencies_account_currency", "billing_currency = currency");
+
+                                    t.HasCheckConstraint("CK_store_currencies_shipping_price", "shipping_price >= 0");
                                 });
 
                             b1.WithOwner()
