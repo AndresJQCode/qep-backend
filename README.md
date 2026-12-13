@@ -783,8 +783,6 @@ Decisiones aceptadas al cerrar el trabajo; ninguna se arregla sola.
 - **Reintento tras un commit entre módulos.** El worker escribe en Quotations y Customers en su propia unidad de trabajo y
   después guarda su fila. Si muere en medio, el reintento puede encontrar el pedido ya no editable y terminar
   `Skipped` con `order_not_pending` aunque la ciudad ya esté escrita. Es no atomicidad inherente a que sean módulos distintos.
-- **`ShopifyClaimedOutboxConsumer` y `ShopifyInbox` son copia literal de las de Pipeline.** Un arreglo a la lógica de reclamo
-  va en los dos sitios.
 - **Impacto sin tope.** `POST synonyms/{id}/impact` lee todas las huellas del sinónimo, y la vista previa de `resolve` y su
   evento leen todas las ocurrencias de la fila, porque el contrato exige la lista completa de `ordersNotPending`. Es un límite
   conocido al volumen de hoy.
@@ -3401,7 +3399,7 @@ claimed_until < now`, espera de reintento y marca condicional) y saca la tabla d
 | Modo | Reclamo | Tras una falla | Marca de terminado | Quién lo usa |
 | --- | --- | --- | --- | --- |
 | `FixedLease` (**el canónico**, el de todo consumidor nuevo) | `ClaimLease`, 2 min: más que cualquier transacción | `ScheduleRetryAsync` mueve el reclamo a `curva[min(n, largo)-1]` | condicional (`UPDATE … WHERE processed_at IS NULL`), dentro de la transacción de quien llama; si otra réplica ya terminó, lanza y la transacción se deshace | nadie todavía en la base genérica; hoy lo hacen a mano Purchases, Quotations y Wms |
-| `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage; hoy lo hacen a mano Identity, Messaging, Pipeline, Shopify y Wholesale |
+| `CurveLease` (sólo para migrar sin cambiar el comportamiento) | `curva[min(n, largo)-1]` | nada: vuelve al vencer el reclamo | la entidad rastreada con `ProcessedAt = ahora`, que guarda quien llama con su `SaveChanges` | Storage y Shopify; hoy lo hacen a mano Identity, Messaging, Pipeline y Wholesale |
 
 Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por SQL crudo de Wms,
 `ScheduleRetry` público) y por qué se conserva `FixedLease` están en la tabla de § 2 del spec.
