@@ -54,6 +54,16 @@ public static class BankCatalog
             : All.FirstOrDefault(bank => string.Equals(bank.Code, trimmed, StringComparison.Ordinal));
     }
 
+    /// <summary>Busca el banco por su nombre exacto, sin distinguir mayúsculas ni espacios de borde (el criterio de las
+    /// migraciones que enlazan texto libre). Las tildes sí cuentan.</summary>
+    public static Bank? FindByName(string? name)
+    {
+        var trimmed = name?.Trim();
+        return string.IsNullOrEmpty(trimmed)
+            ? null
+            : All.FirstOrDefault(bank => string.Equals(bank.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+    }
+
     /// <summary>Si el código es el de un banco del catálogo.</summary>
     public static bool IsKnown(string? code) => Find(code) is not null;
 }

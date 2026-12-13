@@ -12,8 +12,18 @@ public sealed record MemberRefDto(Guid MemberId, string DisplayName, bool IsActi
 
 public sealed record FileRefDto(Guid FileId, string FileName);
 
-/// <summary>Con <c>Other</c> los tres campos del banco van en null.</summary>
-public sealed record PaymentDto(string PaymentMethod, string? BankName, string? BankAccountType, string? BankAccountNumber);
+/// <summary>Con <c>Other</c> los campos del banco van en null.</summary>
+/// <param name="BankCode">
+/// Código del catálogo de bancos, o <c>null</c> explícito si el banco no está enlazado. El archivo plano de pagos y el
+/// selector de la pantalla trabajan con el código; <paramref name="BankName"/> viaja igual para dibujar sin cruzar con
+/// <c>/banks</c>.
+/// </param>
+public sealed record PaymentDto(
+    string PaymentMethod,
+    string? BankName,
+    string? BankAccountType,
+    string? BankAccountNumber,
+    string? BankCode);
 
 /// <param name="Country">La nacionalidad (ISO 3166-1 alfa-2): siempre presente, nunca nula.</param>
 /// <param name="Payment">Nulo sin <c>hr.contract.read</c> o si nunca se cargó.</param>

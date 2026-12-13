@@ -160,6 +160,34 @@ public sealed class HrRequestValidatorsTests
     public void AllNullPaymentClearsAndPasses() =>
         Assert.Empty(Failed(new PaymentRequestValidator(), new PaymentRequest(null, null, null, null)));
 
+    private static string[] FailedPayment(PaymentRequest request) => Failed(new PaymentRequestValidator(), request);
+
+    [Fact]
+    public void AnUnknownBankCodeFailsOnBankCode() =>
+        Assert.Equal(["BankCode"], FailedPayment(new PaymentRequest("BankTransfer", null, "Savings", "123", "9999")));
+
+    [Fact]
+    public void ABankCodeNeedsNoBankName() =>
+        Assert.Empty(FailedPayment(new PaymentRequest("BankTransfer", null, "Savings", "123", "1007")));
+
+    [Fact]
+    public void WithoutABankCodeTheBankNameIsStillRequired() =>
+        Assert.Equal(["BankName"], FailedPayment(new PaymentRequest("BankTransfer", null, "Savings", "123")));
+
+    [Fact]
+    public void OtherRejectsABankCode() =>
+        Assert.Equal(["BankCode"], FailedPayment(new PaymentRequest("Other", null, null, null, "1007")));
+
+    [Fact]
+    public void NoMethodRejectsABankCode() =>
+        Assert.Equal(["PaymentMethod"], FailedPayment(new PaymentRequest(null, null, null, null, "1007")));
+
+    [Fact]
+    public void AnUnknownBankCodeFailsOnTheHire() =>
+        Assert.Equal(
+            ["Payment.BankCode"],
+            FailedHire(Hire(payment: new PaymentRequest("BankTransfer", null, "Savings", "123", "9999"))));
+
     [Fact]
     public void AnEnumNumberIsNotAName() =>
         Assert.Equal(["Contract.Contract.ContractType"], FailedHire(Hire(Contract(Terms() with { ContractType = "1" }))));

@@ -168,7 +168,12 @@ public sealed class EmployeeDetailComposer(
         employee.ForeignPensionExempt,
         employee.RestDays.OrderBy(day => ((int)day + 6) % 7).Select(day => day.ToString()).ToList(),
         canReadContract && employee.Payment is { } payment
-            ? new PaymentDto(payment.Method.ToString(), payment.BankName, payment.BankAccountType?.ToString(), payment.BankAccountNumber)
+            ? new PaymentDto(
+                payment.Method.ToString(),
+                payment.BankName,
+                payment.BankAccountType?.ToString(),
+                payment.BankAccountNumber,
+                payment.BankCode)
             : null,
         employee.Status.ToString(),
         employee.Version,

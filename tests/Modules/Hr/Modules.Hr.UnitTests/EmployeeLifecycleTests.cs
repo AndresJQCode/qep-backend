@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Hr.Domain;
 using static Modules.Hr.UnitTests.HrTestData;
 
@@ -39,6 +40,21 @@ public sealed class EmployeeLifecycleTests
         var exception = Rejects(() => Hire(Contract(amount: 1_750_904m)));
 
         Assert.Equal("hr.salary.below_minimum_unacknowledged", exception.Code);
+    }
+
+    [Fact]
+    public void SetPaymentKeepsTheBankCode()
+    {
+        var employee = Hire();
+
+        employee.SetPayment(PaymentDetails.BankTransfer("1051", null, BankAccountType.Checking, "987"), Later);
+
+        Assert.Equal("1051", employee.BankCode);
+        Assert.Equal("1051", employee.Payment!.BankCode);
+
+        employee.SetPayment(new PaymentDetails(PaymentMethod.Other, null, null, null), Later);
+
+        Assert.Null(employee.BankCode);
     }
 
     [Fact]
