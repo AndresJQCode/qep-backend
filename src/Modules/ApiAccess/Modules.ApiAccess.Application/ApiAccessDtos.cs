@@ -32,7 +32,11 @@ public sealed record CreatedApiKeyDto(ApiKeyDto Key, string Secret)
     public override string ToString() => $"CreatedApiKeyDto {{ Key = {Key.Id} }}";
 }
 
-public sealed record ApiScopeDto(string Key, string Name, string Description, bool RestrictableByConnection);
+/// <summary><c>Grantable</c> (spec 2026-12-13): false si quien pregunta no tiene todos los permisos de consola del scope. La
+/// pantalla lo muestra deshabilitado en vez de ofrecer lo que la API rechaza con 403
+/// <c>authorization.role.exceeds_own_permissions</c>; sin el campo tendría que conocer el mapa scope → permisos, que vive en el
+/// backend. Se lista igual, para que se entienda por qué no se puede marcar.</summary>
+public sealed record ApiScopeDto(string Key, string Name, string Description, bool RestrictableByConnection, bool Grantable);
 
 public sealed record ApiScopeCategoryDto(string Category, IReadOnlyList<ApiScopeDto> Scopes);
 

@@ -32,7 +32,8 @@ public sealed class ListApiScopesHandler(
                         definition.Key,
                         definition.Name,
                         definition.Description,
-                        definition.RestrictableByConnection))
+                        definition.RestrictableByConnection,
+                        PrivilegeCeiling.IsWithin(executionContext, definition.ConsolePermissions)))
                     .ToArray()))
             .ToArray();
 

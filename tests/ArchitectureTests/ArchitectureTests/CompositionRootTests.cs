@@ -2482,6 +2482,52 @@ public sealed class CompositionRootTests
         Assert.True(scope.RestrictableByConnection);
     }
 
+    /// <summary>Spec 2026-12-13: cada scope dice a qué permisos de la consola equivale, y sobre esos se aplica el techo de privilegios
+    /// al crear la clave. Una lista vacía, un permiso que no existe o uno de operador dejarían el techo sin efecto o imposible de
+    /// cumplir, y en silencio.</summary>
+    [Fact]
+    public void EveryApiScopeDeclaresRegisteredConsolePermissions()
+    {
+        var registered = RegisteredPermissionDefinitions()
+            .Select(definition => definition.Permission)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.All(
+            RegisteredApiScopes(),
+            scope =>
+            {
+                Assert.NotEmpty(scope.ConsolePermissions);
+                Assert.All(scope.ConsolePermissions, permission =>
+                {
+                    Assert.Contains(permission, registered);
+                    Assert.False(OperatorPermissionFilter.IsOperatorPermission(permission));
+                });
+                Assert.Equal(scope.ConsolePermissions.Count, scope.ConsolePermissions.Distinct(StringComparer.Ordinal).Count());
+            });
+    }
+
+    [Fact]
+    public void TheTemplatesSendScopeEquatesToReadingAndAnsweringTheInbox()
+    {
+        var scope = Assert.Single(RegisteredApiScopes(), candidate => candidate.Key == MessagingScopes.TemplatesSend);
+
+        Assert.Equal(
+            ["messaging.conversation.manage", "messaging.conversation.read"],
+            scope.ConsolePermissions.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>Quien tiene de fábrica <c>developer.api_key.manage</c> es <c>admin</c>, y con eso puede conceder todo scope.</summary>
+    [Fact]
+    public void AdminHoldsTheConsolePermissionsOfEveryApiScope()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var admin = FactoryPermissions(provider, "admin");
+
+        Assert.All(
+            RegisteredApiScopes().SelectMany(scope => scope.ConsolePermissions),
+            permission => Assert.Contains(permission, admin));
+    }
+
     /// <summary>Lo que concede un rol de fábrica: <c>admin</c> sale del catálogo de sistema y los demás de la plantilla con la que se
     /// siembra cada tenant.</summary>
     private static IReadOnlyCollection<string> FactoryPermissions(IServiceProvider provider, string role) =>

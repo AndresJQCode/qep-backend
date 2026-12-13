@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **nadie crea una clave de API con scopes cuyos permisos de consola no tiene (403 `authorization.role.exceeds_own_permissions`); `GET /api-keys/scopes` suma `grantable`.**
+  Rama `feature/api-key-scope-ceiling`, tarjeta Trello `oa9z2qEN`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Notifications y Buyers reclaman el inbox con `InboxClaims` de BuildingBlocks; se borran sus dos copias; inbox/outbox 9/11, sin cambio de comportamiento ni migración.**
   Rama `feature/inbox-claims-notifications-buyers`, tarjeta Trello `6GpnutDj`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **la tienda cobra un precio fijo del envío por moneda, en `cart/quote` y como flete del pedido; migración aditiva `AddStoreShippingPrice`.**
