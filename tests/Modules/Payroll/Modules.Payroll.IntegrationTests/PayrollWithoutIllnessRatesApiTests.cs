@@ -68,4 +68,22 @@ public sealed class PayrollWithoutIllnessRatesApiTests(PayrollApiFixture fixture
         Assert.Equal(JsonValueKind.Null, (await JsonOfAsync(preview)).GetProperty("estimatedAmount").ValueKind);
         scene.Tenant.Dispose();
     }
+
+    // The cap only reads Smmlv and IbcCapSmmlv, so the base does not depend on the illness rates. The salary of the scene is the minimum wage.
+    [Fact]
+    public async Task ThePreviewOfAGeneralIllnessKeepsItsBaseWithoutItsRates()
+    {
+        var scene = await NewSceneAsync(fixture);
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync($"{AbsencesUrl(scene)}/preview", Body("GeneralIllness"), Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+        var preview = await JsonOfAsync(response);
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("estimatedAmount").ValueKind);
+        var value = preview.GetProperty("base");
+        Assert.Equal(1_750_905m, value.GetProperty("ibc").GetDecimal());
+        Assert.Equal(30, value.GetProperty("days").GetInt32());
+        Assert.Equal("Salary", value.GetProperty("source").GetString());
+        scene.Tenant.Dispose();
+    }
 }

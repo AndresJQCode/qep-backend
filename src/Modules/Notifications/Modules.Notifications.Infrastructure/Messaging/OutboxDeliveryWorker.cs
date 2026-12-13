@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Localization;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -247,7 +248,7 @@ internal abstract partial class OutboxDeliveryWorker(
         OutboxRecord record,
         CancellationToken stoppingToken)
     {
-        var attempts = await InboxClaims.TryClaimAsync(
+        var attempts = await InboxClaims.TryClaimAsync<NotificationInboxMessage>(
             dbContext, Consumer, record.Id, context.Clock.UtcNow, Leases, stoppingToken);
         if (attempts is null)
         {

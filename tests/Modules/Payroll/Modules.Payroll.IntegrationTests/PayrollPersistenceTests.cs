@@ -325,7 +325,8 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
     {
         var settings = CompanyPayrollSettings.Create(
             CompanyPayrollSettingsId.New(), Guid.NewGuid(), Guid.NewGuid(),
-            TransportFrequency.Biweekly, TransportCapBase.SalaryOnly, OvertimeBase.SalaryOnly, true, false, Now);
+            TransportFrequency.Biweekly, TransportCapBase.SalaryOnly, OvertimeBase.SalaryOnly, true, false, GeneralIllnessTopUp.None,
+            Now);
 
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => InScopeAsync(async provider =>
         {

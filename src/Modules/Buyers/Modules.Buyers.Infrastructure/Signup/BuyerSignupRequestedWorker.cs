@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -134,7 +135,7 @@ internal sealed partial class BuyerSignupRequestedWorker(
         OutboxRecord record,
         CancellationToken stoppingToken)
     {
-        var attempts = await BuyersInboxClaims.TryClaimAsync(dbContext, Consumer, record.Id, clock.UtcNow, Lease, stoppingToken);
+        var attempts = await InboxClaims.TryClaimAsync<BuyerInboxMessage>(dbContext, Consumer, record.Id, clock.UtcNow, [Lease], stoppingToken);
         if (attempts is null)
         {
             // Otra réplica lo tiene, o ya se procesó.

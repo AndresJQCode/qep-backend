@@ -984,6 +984,7 @@ Modules.Payroll.Application.ConceptRequestValidator | . | name
 Modules.Payroll.Application.EmployeeInputsRequestValidator | . | <sin nombre>
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | dualControl
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | exonerated
+Modules.Payroll.Application.PayrollSettingsRequestValidator | . | generalIllnessTopUp
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | overtimeBase
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | transportCapBase
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | transportFrequency
@@ -1746,6 +1747,7 @@ Modules.Store.Application.PublicOrderRequestBodyValidator | shipping ShippingVal
 Modules.Store.Application.PublicOrderRequestBodyValidator | shipping ShippingValidator | phone
 Modules.Store.Application.PublicOrderRequestBodyValidator | shipping ShippingValidator | recipientName
 Modules.Store.Application.PublishStoreValidator | . | expectedVersion
+Modules.Store.Application.QuotePublicCartValidator | . | deliveryMethod
 Modules.Store.Application.QuotePublicCartValidator | . | lines
 Modules.Store.Application.QuotePublicCartValidator | . | lines[]
 Modules.Store.Application.UpdateStoreSettingsValidator | . | address

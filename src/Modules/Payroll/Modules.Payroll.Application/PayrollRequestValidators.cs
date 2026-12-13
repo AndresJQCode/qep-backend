@@ -20,6 +20,9 @@ public sealed class PayrollSettingsRequestValidator : AbstractValidator<PayrollS
             .WithMessage("Elige una base válida para las horas extras.");
         RuleFor(request => request.Exonerated).NotNull().WithMessage("Indica si la empresa está exonerada.");
         RuleFor(request => request.DualControl).NotNull().WithMessage("Indica si usa doble control.");
+        RuleFor(request => request.GeneralIllnessTopUp)
+            .Must(value => value is null || EnumNames.TryParse<GeneralIllnessTopUp>(value, out _))
+            .WithMessage("Elige una opción válida para completar la incapacidad (None o FirstTwoDays).");
     }
 }
 

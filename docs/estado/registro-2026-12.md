@@ -3,13 +3,24 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **la empresa puede completar al 100 % los días 1 y 2 de la incapacidad común (`generalIllnessTopUp`, línea `absence_complement`); motor `2026.12.6`, migración aditiva.**
+  Rama `feature/sick-leave-top-up`, tarjeta Trello `yLNT6Kmz`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el preview de ausencias devuelve `base` (IBC, días y fuente `Qep`/`Typed`/`Salary`), ya topada a 25 SMMLV, para que el diálogo muestre sobre qué se calcula; sin migración.**
+  Rama `feature/absence-preview-base`, tarjeta Trello `zQIiaSOf`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **dos reglas para el nombre de un miembro: en la consola, nombre → correo; hacia el cliente, sólo nombre (el ticket POS y los PDF de cotización y pedido ya no muestran el correo).**
+  Rama `feature/member-name-rules`, tarjeta Trello `Pe33Ln1e`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **nadie crea una clave de API con scopes cuyos permisos de consola no tiene (403 `authorization.role.exceeds_own_permissions`); `GET /api-keys/scopes` suma `grantable`.**
+  Rama `feature/api-key-scope-ceiling`, tarjeta Trello `oa9z2qEN`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Notifications y Buyers reclaman el inbox con `InboxClaims` de BuildingBlocks; se borran sus dos copias; inbox/outbox 9/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/inbox-claims-notifications-buyers`, tarjeta Trello `6GpnutDj`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda cobra un precio fijo del envío por moneda, en `cart/quote` y como flete del pedido; migración aditiva `AddStoreShippingPrice`.**
+  Rama `feature/store-shipping-price`, tarjeta Trello `bWtp1KYN`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **reactivar un miembro aplica el techo de privilegios (403 `authorization.role.exceeds_own_permissions`), así nadie devuelve permisos que no tiene.**
   Rama `feature/reactivate-member-ceiling`, tarjeta Trello `FErGZzoG`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Identity (revocación de sesiones y purga de huérfanos) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 4/11, sin cambio de comportamiento ni migración.**
   Rama `feature/identity-claimed-consumer`, tarjeta Trello `g1cPhGLo`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el login del comprador bloquea por correo + IP (5 en 15 min) con tope de 50/hora por correo, así un tercero ya no bloquea al dueño con 5 intentos; mismo contrato `429`.**
-  Rama `feature/buyer-login-lockout-ip`, tarjeta Trello `GU6Gp5AW`.
-- 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/buyer-login-lockout-ip`, tarjeta Trello `GU6Gp5AW`.- 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
   Rama `feature/quotations-claimed-consumer`, tarjeta Trello `hrHmricd`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el inbox simple (Storage ×5, Audit, Tenancy) usa `SimpleInbox` común; inbox/outbox 10/11, sin cambio de comportamiento ni migración.**
   Rama `feature/inbox-simple-helper`, tarjeta `n8xENJBP`.

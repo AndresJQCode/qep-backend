@@ -97,6 +97,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
             table.HasCheckConstraint("CK_company_settings_transport_frequency", In<TransportFrequency>("transport_frequency"));
             table.HasCheckConstraint("CK_company_settings_transport_cap_base", In<TransportCapBase>("transport_cap_base"));
             table.HasCheckConstraint("CK_company_settings_overtime_base", In<OvertimeBase>("overtime_base"));
+            table.HasCheckConstraint(
+                "CK_company_settings_general_illness_top_up", In<GeneralIllnessTopUp>("general_illness_top_up"));
         });
         settings.HasKey(value => value.Id);
         settings.Property(value => value.Id).HasColumnName("id").HasConversion(SettingsIdConverter).ValueGeneratedNever();
@@ -108,6 +110,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         settings.Property(value => value.OvertimeBase).HasColumnName("overtime_base").HasConversion<string>().HasMaxLength(32);
         settings.Property(value => value.Exonerated).HasColumnName("exonerated");
         settings.Property(value => value.DualControl).HasColumnName("dual_control");
+        // Additive (expand/contract): a pod from the previous version does not name the column and the default fills it.
+        settings.Property(value => value.GeneralIllnessTopUp).HasColumnName("general_illness_top_up").HasConversion<string>()
+            .HasMaxLength(32).HasDefaultValue(GeneralIllnessTopUp.None);
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         settings.Property(value => value.CreatedAt).HasColumnName("created_at");
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");

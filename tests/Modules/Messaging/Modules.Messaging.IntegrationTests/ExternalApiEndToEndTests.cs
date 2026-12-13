@@ -59,7 +59,9 @@ public sealed class ExternalApiEndToEndTests
         var connectionId = await SeedWhatsAppConnectionAsync(host, tenant.TenantId, "Ventas", "111", "222");
         factory.MetaHandler.Respond("/222/message_templates", HttpStatusCode.OK, Catalog);
         factory.MetaHandler.Respond("/111/messages$", HttpStatusCode.OK, MetaOk);
-        var admin = CreateClient(host, tenant.OwnerUserId, tenant.TenantId, ApiAccessPermissions.ApiKeyManage);
+        var admin = CreateClient(
+            host, tenant.OwnerUserId, tenant.TenantId,
+            ApiAccessPermissions.ApiKeyManage, MessagingPermissions.ConversationRead, MessagingPermissions.ConversationManage);
         return new Fixture(host, factory.MetaHandler, connectionString, tenant, connectionId, admin, logs);
     }
 

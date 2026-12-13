@@ -45,7 +45,12 @@ public sealed record StoreSettingsRequest(
 /// <summary>Los dos métodos viajan juntos: presente el objeto, a ninguno se le adivina el valor.</summary>
 public sealed record StorePaymentMethodsRequest(bool? CashOnDelivery, bool? Transfer);
 
-public sealed record StoreCurrencyRequest(string? Currency, StoreBillingAccountRequest? BillingAccount);
+/// <param name="ShippingPrice">
+/// El precio fijo del envío en esta moneda (0 = gratis). Ausente o null conserva lo guardado, como <c>showPrices</c>: el backoffice
+/// desplegado no conoce el campo (BFF).
+/// </param>
+public sealed record StoreCurrencyRequest(
+    string? Currency, StoreBillingAccountRequest? BillingAccount, decimal? ShippingPrice = null);
 
 public sealed record StoreBillingAccountRequest(Guid? CompanyId, string? BankName, string? AccountNumber, string? Currency);
 
@@ -77,6 +82,8 @@ public sealed record StoreSettingsDto(
     bool ShowPrices,
     // Viaja siempre, incluso en false (BFF): la pantalla pinta los interruptores sin conocer el valor inicial de una tienda.
     StorePaymentMethodsDto PaymentMethods,
+    // Si el tenant tiene una tasa activa de IVA del flete: la pantalla pinta el aviso sin consultar Quotations (BFF).
+    bool FreightTaxRateConfigured,
     IReadOnlyList<string> SalesCountries,
     IReadOnlyList<StoreFeaturedCategoryDto> FeaturedCategories,
     Guid? AdvisorMembershipId,
@@ -124,7 +131,7 @@ public sealed record StoreContactDto(
     string? FacebookUrl,
     string? TiktokUrl);
 
-public sealed record StoreCurrencyDto(string Currency, StoreBillingAccountDto BillingAccount);
+public sealed record StoreCurrencyDto(string Currency, StoreBillingAccountDto BillingAccount, decimal ShippingPrice);
 
 /// <summary>Banco y número en null es una empresa sin cuenta (spec 2026-11-17 §4.3).</summary>
 public sealed record StoreBillingAccountDto(Guid CompanyId, string? BankName, string? AccountNumber, string Currency);

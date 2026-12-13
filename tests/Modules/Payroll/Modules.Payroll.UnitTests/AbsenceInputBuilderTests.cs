@@ -48,8 +48,42 @@ public sealed class AbsenceInputBuilderTests
     }
 
     private Task<IReadOnlyList<AbsenceInput>> BuildAsync(string periodDay, HrContractSource contract, params Absence[] absences) =>
+        BuildAsync(periodDay, contract, GeneralIllnessTopUp.None, absences);
+
+    private Task<IReadOnlyList<AbsenceInput>> BuildAsync(
+        string periodDay, HrContractSource contract, GeneralIllnessTopUp topUp, params Absence[] absences) =>
         new AbsenceInputBuilder(_periods, _results).BuildAsync(
-            Period(periodDay), Employee, contract, absences, EngineTestData.ForDate(D(periodDay)), TestContext.Current.CancellationToken);
+            Period(periodDay), Employee, contract, absences, EngineTestData.ForDate(D(periodDay)), topUp,
+            TestContext.Current.CancellationToken);
+
+    // Spec 2026-12-13: only a general illness with day 1 or 2 of its chain inside this quincena carries the company's setting, so the
+    // fingerprint of everyone else stays as it was.
+    [Theory]
+    [InlineData("first day inside", GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUp.FirstTwoDays)]
+    [InlineData("extension", GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUp.None)]
+    [InlineData("days one and two in the first half", GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUp.None)]
+    [InlineData("starts on the fifteenth", GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUp.FirstTwoDays)]
+    [InlineData("another type", GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUp.None)]
+    [InlineData("first day inside", GeneralIllnessTopUp.None, GeneralIllnessTopUp.None)]
+    public async Task TheTopUpReachesOnlyAGeneralIllnessWithDayOneOrTwoInTheQuincena(
+        string scenario, GeneralIllnessTopUp setting, GeneralIllnessTopUp expected)
+    {
+        var head = Make("2026-11-06", "2026-11-15");
+        var (day, absences) = scenario switch
+        {
+            "first day inside" => ("2026-11-01", new[] { head }),
+            "extension" => ("2026-11-16", new[] { head, Make("2026-11-16", "2026-11-20", extensionOf: head) }),
+            "days one and two in the first half" => ("2026-11-16", new[] { Make("2026-11-14", "2026-11-18") }),
+            "starts on the fifteenth" => ("2026-11-16", new[] { Make("2026-11-15", "2026-11-18") }),
+            _ => ("2026-11-01", new[] { Make("2026-11-06", "2026-11-15", type: AbsenceType.WorkAccident) }),
+        };
+
+        var inputs = await BuildAsync(day, Contract(), setting, absences);
+
+        // The one under test is the last one: the extension, when there is a chain.
+        var input = inputs.Single(item => item.AbsenceId == absences[^1].Id.Value);
+        Assert.Equal(expected, input.TopUp);
+    }
 
     [Fact]
     public async Task TheDatesAreClippedToTheMonthAndTheQuincenaWithTheirOrdinal()

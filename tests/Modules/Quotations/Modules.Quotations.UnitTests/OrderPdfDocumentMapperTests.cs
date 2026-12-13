@@ -114,6 +114,15 @@ public sealed class OrderPdfDocumentMapperTests
         Assert.Equal("Transferencia", document.PaymentMethod);
     }
 
+    // Igual que en el PDF de cotización: sin nombre, el correo del asesor no sale de la empresa (decisión del owner, 2026-12-13).
+    [Fact]
+    public void TheOrderAdvisorLabelIsEmptyWhenTheAdvisorHasNoNameEvenWithAnEmail()
+    {
+        var document = Map(Detail() with { AdvisorName = null, AdvisorEmail = "ana@qep.co" });
+
+        Assert.Equal(string.Empty, document.AdvisorLabel);
+    }
+
     [Fact]
     public void MapsTheLinesAndTheTotalsOfTheOrder()
     {

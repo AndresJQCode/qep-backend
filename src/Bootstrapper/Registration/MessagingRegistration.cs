@@ -361,7 +361,10 @@ internal static class MessagingRegistration
             "Incluye consultar las plantillas aprobadas.",
             "WhatsApp",
             ModuleKeys.Messaging.Value,
-            RestrictableByConnection: true));
+            RestrictableByConnection: true,
+            // Spec 2026-12-13: en la consola, listar números y plantillas pide ConversationRead, y enviar una plantilla o abrir una
+            // conversación pide ConversationManage. TemplateManage no: la clave no crea ni aprovisiona plantillas.
+            ConsolePermissions: [MessagingPermissions.ConversationRead, MessagingPermissions.ConversationManage]));
         return services;
     }
 }

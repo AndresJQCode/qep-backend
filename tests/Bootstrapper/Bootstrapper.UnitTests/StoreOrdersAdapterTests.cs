@@ -5,6 +5,7 @@ using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Store.Application;
 using Modules.Store.Domain;
+using StoreOrderFreight = Modules.Store.Application.StoreOrderFreight;
 
 namespace Bootstrapper.UnitTests;
 
@@ -26,7 +27,7 @@ public sealed class StoreOrdersAdapterTests
         var adapter = Adapter(new ThrowingGateway(original), logger);
 
         var error = await Assert.ThrowsAsync<StoreDomainException>(
-            () => adapter.QuoteAsync(TenantId, "COP", StorePricingMode.RetailOnly, [(Guid.NewGuid(), 2)], Ct));
+            () => adapter.QuoteAsync(TenantId, "COP", StorePricingMode.RetailOnly, [(Guid.NewGuid(), 2)], null, Ct));
 
         Assert.Equal(StoreErrorCodes.LineUnavailable, error.Code);
         Assert.Same(original, error.InnerException);
@@ -88,6 +89,34 @@ public sealed class StoreOrdersAdapterTests
             created.Payment);
     }
 
+    [Fact]
+    public async Task TheQuoteHandsTheFreightToTheGatewayAndReturnsTheShippingAmount()
+    {
+        var gateway = new RecordingGateway();
+        var adapter = Adapter(gateway, new RecordingLogger());
+
+        var view = await adapter.QuoteAsync(
+            TenantId, "COP", StorePricingMode.RetailOnly, [(Guid.NewGuid(), 2)], new StoreOrderFreight(12_000m, 0), Ct);
+
+        Assert.Equal(
+            new Modules.Quotations.Application.StoreOrderFreight(12_000m, 0), Assert.Single(gateway.Quotes).Freight);
+        Assert.Equal(12_345m, view.ShippingAmount);
+    }
+
+    [Fact]
+    public async Task CreateHandsTheFreightToTheGateway()
+    {
+        var gateway = new RecordingGateway();
+        var adapter = Adapter(gateway, new RecordingLogger());
+
+        await adapter.CreateAsync(Draft() with { Freight = new StoreOrderFreight(12_000m, 19) }, Ct);
+        await adapter.CreateAsync(Draft(), Ct);
+
+        Assert.Equal(
+            [new Modules.Quotations.Application.StoreOrderFreight(12_000m, 19), null],
+            gateway.Drafts.Select(draft => draft.Freight));
+    }
+
     private static Modules.Store.Application.StoreOrderDraft Draft()
     {
         var party = new StoreOrderPartyInput(
@@ -131,8 +160,14 @@ public sealed class StoreOrdersAdapterTests
     {
         public List<Modules.Quotations.Application.StoreOrderDraft> Drafts { get; } = [];
 
-        public Task<StoreQuote> QuoteAsync(StoreQuoteRequest request, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+        public List<StoreQuoteRequest> Quotes { get; } = [];
+
+        // El flete que devuelve el motor no es el pedido: la tienda muestra el del motor.
+        public Task<StoreQuote> QuoteAsync(StoreQuoteRequest request, CancellationToken cancellationToken)
+        {
+            Quotes.Add(request);
+            return Task.FromResult(new StoreQuote(request.Currency, [], 0m, 0m, 0m, 12_345m, FreightAmount: 12_345m));
+        }
 
         public Task<StoreOrderResult> CreateAsync(Modules.Quotations.Application.StoreOrderDraft draft, CancellationToken cancellationToken)
         {

@@ -167,18 +167,10 @@ public sealed class ShippingResolver(
     public async Task<int> FreightTaxPercentageAsync(
         Guid tenantId, string errorPrefix, CancellationToken cancellationToken)
     {
-        var rateId = await settingsStore.GetFreightTaxRateIdAsync(tenantId, cancellationToken);
-        var rate = rateId is { } value
-            ? await taxRates.FindAsync(tenantId, value, cancellationToken)
-            : null;
-        if (rate is null || !rate.IsActive)
-        {
-            throw new QuotationsDomainException(
+        return await FreightTaxRates.FindActivePercentageAsync(settingsStore, taxRates, tenantId, cancellationToken)
+            ?? throw new QuotationsDomainException(
                 $"{errorPrefix}.freight_tax_rate_missing",
                 "The tenant has no active freight tax rate configured.");
-        }
-
-        return rate.Percentage;
     }
 }
 

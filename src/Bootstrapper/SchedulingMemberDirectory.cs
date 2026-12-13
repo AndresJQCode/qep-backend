@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Identity.Application;
 using Modules.Scheduling.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
@@ -9,13 +10,11 @@ namespace Bootstrapper;
 /// <summary>
 /// Las membresías que la Agenda puede nombrar: el miembro vinculado a un recurso y, por el usuario de la sesión, el alcance de quien no
 /// tiene «ver todas las agendas». Calco de <see cref="HrMemberDirectory"/>. Sin caché; toda lectura va acotada al tenant, así que una
-/// membresía de otro tenant no aparece.
+/// membresía de otro tenant no aparece. Los nombres son de la consola: regla interna de <see cref="MemberDisplayName"/> (nombre o
+/// correo).
 /// </summary>
-internal sealed class SchedulingMemberDirectory(TenancyDbContext tenancy) : ISchedulingMemberDirectory
+internal sealed class SchedulingMemberDirectory(TenancyDbContext tenancy, IUserDirectory users) : ISchedulingMemberDirectory
 {
-    // El mismo rótulo de MembershipResponse.DisplayName nulo en el panel de Personas.
-    private const string NoName = "Sin nombre";
-
     public async Task<IReadOnlyList<SchedulingMemberRef>> FindAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken)
     {
@@ -29,7 +28,7 @@ internal sealed class SchedulingMemberDirectory(TenancyDbContext tenancy) : ISch
         var memberships = await tenancy.Memberships.AsNoTracking()
             .Where(membership => membership.TenantId == tenant && ids.Contains(membership.Id))
             .ToListAsync(cancellationToken);
-        return [.. memberships.Select(ToRef)];
+        return await ToRefsAsync(memberships, cancellationToken);
     }
 
     public async Task<SchedulingMemberRef?> FindBySubjectAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken)
@@ -39,13 +38,20 @@ internal sealed class SchedulingMemberDirectory(TenancyDbContext tenancy) : ISch
             .Where(candidate => candidate.TenantId == tenant && candidate.UserId == subjectId)
             .OrderBy(candidate => candidate.State)
             .FirstOrDefaultAsync(cancellationToken);
-        return membership is null ? null : ToRef(membership);
+        return membership is null ? null : (await ToRefsAsync([membership], cancellationToken))[0];
     }
 
-    private static SchedulingMemberRef ToRef(Membership membership) => new(
-        membership.Id.Value,
-        string.IsNullOrWhiteSpace(membership.DisplayName) ? NoName : membership.DisplayName,
-        membership.State == MembershipState.Active);
+    private async Task<List<SchedulingMemberRef>> ToRefsAsync(
+        IReadOnlyList<Membership> memberships, CancellationToken cancellationToken)
+    {
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, memberships.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
+        return memberships.Select(membership => new SchedulingMemberRef(
+            membership.Id.Value,
+            MemberDisplayName.ForConsole(
+                membership.DisplayName, emails.GetValueOrDefault(membership.UserId), MemberDisplayName.NoName),
+            membership.State == MembershipState.Active)).ToList();
+    }
 }
 
 /// <summary>El nombre visible del tenant: la sede principal que aprovisiona el primer acceso se llama como él (plan, corrección 12).</summary>

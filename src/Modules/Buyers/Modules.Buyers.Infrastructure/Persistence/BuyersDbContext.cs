@@ -155,7 +155,7 @@ public sealed class BuyersDbContext(DbContextOptions<BuyersDbContext> options) :
         var inbox = modelBuilder.Entity<BuyerInboxMessage>();
         inbox.ToTable("inbox_messages", Schema);
         inbox.HasKey(value => new { value.Consumer, value.MessageId });
-        // Los nombres van a mano porque BuyersInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(100);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");

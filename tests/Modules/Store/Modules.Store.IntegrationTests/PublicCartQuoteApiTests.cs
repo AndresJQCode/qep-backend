@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.PublicStoreFixture;
 
 namespace Modules.Store.IntegrationTests;
@@ -16,6 +18,80 @@ public sealed class PublicCartQuoteApiTests
             Assert.Equal("NotAvailable", (string)item!["reason"]!);
             return (Guid)item["variantId"]!;
         }).ToArray();
+
+    // Spec 2026-12-13 (precio fijo del envío), CA-3: el envío sale de la moneda del carrito y el total lo incluye.
+    [Fact]
+    public async Task TheQuoteAddsTheShippingPriceOfTheCartCurrency()
+    {
+        await using var fixture = await OpenAsync(Shipping(cop: 12_000m, eur: 5.5m));
+        var (_, shirt) = await fixture.CreateProductAsync("Camiseta", "CAM-002", Prices(50_000m, 12m));
+
+        var body = Cart("COP", (shirt, 1));
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/cart/quote"))
+        {
+            Content = JsonContent.Create(body),
+        };
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("cart_quote_includes_shipping_amount.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((12_000m, 62_000m), Amounts(await JsonAsync(response)));
+        Assert.Equal((5.5m, 17.5m), Amounts(await JsonAsync(await fixture.QuoteAsync(Cart("EUR", (shirt, 1))))));
+
+        await using var free = await OpenAsync();
+        var (_, freeShirt) = await free.CreateProductAsync("Camiseta", "CAM-002", Prices(50_000m, 12m));
+        Assert.Equal((0m, 50_000m), Amounts(await JsonAsync(await free.QuoteAsync(Cart("COP", (freeShirt, 1))))));
+    }
+
+    [Fact]
+    public async Task AnAbsentDeliveryMethodIsHomeDeliveryAndAnUnknownOneIs422()
+    {
+        await using var fixture = await OpenAsync(Shipping(cop: 12_000m));
+        var (_, variant) = await fixture.CreateProductAsync("Polo", "P-1", Prices(10_000m));
+        object Request(string? deliveryMethod) =>
+            new { currency = "COP", deliveryMethod, lines = new[] { new { variantId = variant, quantity = 1 } } };
+
+        var absent = await JsonAsync(await fixture.QuoteAsync(Cart("COP", (variant, 1))));
+        var home = await JsonAsync(await fixture.QuoteAsync(Request("HomeDelivery")));
+        var unknown = await fixture.QuoteAsync(Request("StorePickup"));
+
+        Assert.Equal(12_000m, (decimal)absent["shippingAmount"]!);
+        Assert.Equal(12_000m, (decimal)home["shippingAmount"]!);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
+        var problem = await JsonAsync(unknown);
+        Assert.Equal("validation.failed", (string)problem["code"]!);
+        Assert.Equal(["deliveryMethod"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    [Fact]
+    public async Task ACartWithNoSellableLineStillShowsTheShipping()
+    {
+        await using var fixture = await OpenAsync(Shipping(cop: 12_000m));
+
+        var quote = await JsonAsync(await fixture.QuoteAsync(Cart("COP", (Guid.CreateVersion7(), 1))));
+
+        Assert.Empty(quote["lines"]!.AsArray());
+        Assert.Equal((12_000m, 12_000m), Amounts(quote));
+    }
+
+    private static (decimal Shipping, decimal Total) Amounts(JsonNode quote) =>
+        ((decimal)quote["shippingAmount"]!, (decimal)quote["total"]!);
+
+    /// <summary>La tienda con el precio de envío por moneda; con <paramref name="eur"/> también vende en EUR.</summary>
+    private static Action<StoreSettingsFixture, Dictionary<string, object?>> Shipping(decimal cop, decimal? eur = null) =>
+        (settings, body) =>
+        {
+            object Entry(string currency, string bank, string account, decimal shippingPrice) => new
+            {
+                currency,
+                billingAccount = new { companyId = settings.Company.Id, bankName = bank, accountNumber = account, currency },
+                shippingPrice,
+            };
+            var copEntry = Entry("COP", "Bancolombia", "A-COP-1", cop);
+            body["currencies"] = eur is null
+                ? new[] { copEntry }
+                : new[] { copEntry, Entry("EUR", "Davivienda", "B-EUR-1", eur.Value) };
+        };
 
     [Fact]
     public async Task TheQuoteMatchesTheOrderEngineIncludingGrouping()

@@ -441,6 +441,83 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(0, await OrdersAsync(rig));
     }
 
+    private static Action<StoreSettingsFixture, Dictionary<string, object?>> ShippingPrice(decimal price) =>
+        (settings, body) => body["currencies"] = new[]
+        {
+            new
+            {
+                currency = "COP",
+                billingAccount = new
+                {
+                    companyId = settings.Company.Id,
+                    bankName = "Bancolombia",
+                    accountNumber = "A-COP-1",
+                    currency = "COP",
+                },
+                shippingPrice = price,
+            },
+        };
+
+    // Cinco camisetas de 10.000: 50.000 de productos.
+    private static Dictionary<string, object?> FiveShirts(Rig rig) =>
+        Body(rig, b => b["lines"] = new[] { new { variantId = rig.Variant, quantity = 5 } });
+
+    private static async Task<object> FreightTaxRateIdAsync(Rig rig) =>
+        (await rig.Fixture.ScalarAsync(
+            "SELECT freight_tax_rate_id FROM quotations.tenant_quotation_settings WHERE tenant_id = @id", Tenant))!;
+
+    // Spec 2026-12-13 (precio fijo del envío), CA-4: el pedido lleva el flete cobrado con la tasa del tenant, sin transportadora,
+    // y el total del recibo lo incluye.
+    [Fact]
+    public async Task AHomeDeliveryOrderCarriesTheChargedFreightAndTheReceiptTotalIncludesIt()
+    {
+        await using var rig = await OpenRigAsync(tweak: ShippingPrice(12_000m));
+        var percentage = (decimal)(await rig.Fixture.ScalarAsync(
+            "SELECT percentage FROM catalog.tax_rates WHERE id = @id", (Guid)await FreightTaxRateIdAsync(rig)))!;
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(
+            rig, "order_request_charged_freight_receipt.json", FiveShirts(rig)));
+
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal(
+            (Modules.Quotations.Domain.FreightChargeMode.Charged, 12_000m, (int)percentage, (Guid?)null),
+            (order.FreightChargeMode, order.FreightAmount, order.FreightTaxPercentage, order.CarrierId));
+        Assert.Equal((62_000m, 62_000m), ((decimal)receipt["total"]!, order.Total));
+    }
+
+    // CA-4.
+    [Fact]
+    public async Task AZeroShippingPriceOrderIsFree()
+    {
+        await using var rig = await OpenRigAsync(tweak: ShippingPrice(0m));
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, FiveShirts(rig)));
+
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal((Modules.Quotations.Domain.FreightChargeMode.Free, 0m), (order.FreightChargeMode, order.FreightAmount));
+        Assert.Equal(50_000m, (decimal)receipt["total"]!);
+    }
+
+    // CA-5: la tasa se desactivó después de guardar los ajustes.
+    [Fact]
+    public async Task ADeactivatedFreightTaxRateIs422ShippingUnavailableAndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync(tweak: ShippingPrice(12_000m));
+        var rateId = await FreightTaxRateIdAsync(rig);
+        var deactivated = await rig.Fixture.Settings.Admin.PostAsync(
+            $"/api/v1/tenants/{Tenant}/catalog/tax-rates/{rateId}/deactivate", null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        var rows = (await OrdersAsync(rig), await rig.Fixture.CustomerRowsAsync());
+
+        var response = await SubmitWithEvidenceAsync(rig, "order_request_shipping_unavailable.json", FiveShirts(rig));
+
+        var problem = await PublicStoreFixture.JsonAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("store.order.shipping_unavailable", (string)problem["code"]!);
+        Assert.False(problem.AsObject().ContainsKey("errors"));
+        Assert.Equal(rows, (await OrdersAsync(rig), await rig.Fixture.CustomerRowsAsync()));
+    }
+
     [Fact]
     public async Task ATransferRetryReturnsTheSameReceipt()
     {

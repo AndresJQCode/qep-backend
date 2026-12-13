@@ -9,6 +9,25 @@ public sealed class WmsMemberDirectoryAdapterTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Spec 2026-12-13, regla interna: sin nombre se llama por su correo; en otro tenant el id no viene.
+    [Fact]
+    public async Task FindNamesOfAMemberWithoutNameReturnsItsEmail()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedCallerMembershipAsync(factory);
+        await ExecuteAsync(database, "UPDATE tenancy.memberships SET display_name = NULL WHERE id = @id", ("id", member));
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<IWmsMemberDirectory>();
+        var names = await directory.FindNamesAsync(Guid.Parse(TenantId), [member], Ct);
+        var ofAnotherTenant = await directory.FindNamesAsync(Guid.Parse(OtherTenantId), [member], Ct);
+
+        Assert.Equal("caller-0002-01@example.com", names[member]);
+        Assert.Empty(ofAnotherTenant);
+    }
+
     // Spec 2026-12-07 (perfil operativo) §3.4 y M-16: sólo cuentan las membresías activas del tenant; una suspendida, una retirada y
     // un id inventado no vienen, y las de otro tenant tampoco.
     [Fact]

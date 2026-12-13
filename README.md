@@ -3406,9 +3406,10 @@ La usan Storage (`HrDocumentReleaseProcessor`), Pipeline (`QuotationEventsProces
 (`CoexistenceEventsProcessor`, `CustomerMediaPurgeProcessor`), Shopify (`CitySynonymEventsProcessor`,
 `QuotationOrderEventsProcessor`), Identity (`SessionRevocationWorker`, `OrphanUserCleanupWorker`), Wholesale
 (`InvitationNoticeProcessor`), Purchases (`WholesaleOrderEventsProcessor`, `WmsInboundEventsProcessor`) y Quotations
-(`QuotationsWmsEventsProcessor`). `SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`. Conservan
-lo suyo Wms (su consumidor, con las sentencias de `InboxClaims`; es por diseño) y la sentencia de reclamo de Buyers y
-Notifications; la lista sale de `InboxOutboxConsolidationTests`, que sólo puede encoger.
+(`QuotationsWmsEventsProcessor`). `SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`.
+Conserva lo suyo Wms (su consumidor, con las sentencias de `InboxClaims`; es por diseño). Notifications y Buyers usan
+sólo `InboxClaims.TryClaimAsync` (un lease fijo es una curva de un solo elemento), sin el consumidor genérico:
+conservan su lote y su marca de terminado. La lista sale de `InboxOutboxConsolidationTests`, que sólo puede encoger.
 
 **El inbox simple vive en `SimpleInbox`** (spec `docs/superpowers/specs/2026-12-13-inbox-simple-helper-design.md`), en la misma
 carpeta. Es el de los consumidores que no reclaman: `ExcludeProcessed` arma el lote sin los mensajes que ya tienen fila,

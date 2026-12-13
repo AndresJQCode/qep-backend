@@ -1,7 +1,9 @@
+using BuildingBlocks.Infrastructure.Messaging;
+
 namespace Modules.Buyers.Infrastructure.Persistence;
 
-/// <summary>El reclamo de un mensaje del outbox de plataforma por un consumidor de Buyers (copia de la de Notifications).</summary>
-internal sealed class BuyerInboxMessage
+/// <summary>El reclamo de un mensaje del outbox de plataforma por un consumidor de Buyers (InboxClaims de BuildingBlocks).</summary>
+internal sealed class BuyerInboxMessage : IInboxEntry
 {
     public string Consumer { get; init; } = string.Empty;
 
