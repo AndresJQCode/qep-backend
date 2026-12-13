@@ -163,8 +163,7 @@ internal sealed class CompanyWriteRules : AbstractValidator<ICompanyWriteCommand
             // el tipo de cuenta sea válido no se comprueban aquí: saldrían como validation.failed y no con sus códigos.
             account.RuleFor(value => value.BankName)
                 .NotEmpty()
-                .When(value => value.BankCode is null);
-            account.RuleFor(value => value.BankName)
+                .When(value => value.BankCode is null, ApplyConditionTo.CurrentValidator)
                 .MaximumLength(CompanyBankAccount.BankNameMaxLength);
             account.RuleFor(value => value.AccountNumber)
                 .NotEmpty()
