@@ -17,24 +17,24 @@ public sealed class ListSessionsRequestValidatorTests
     [Fact]
     public void BothEndsAreRequired()
     {
-        Assert.Equal(["from", "to"], FailedFields(new ListSessionsRequest(null, null, null)));
-        Assert.Equal(["to"], FailedFields(new ListSessionsRequest(Monday, null, null)));
-        Assert.Equal(["from"], FailedFields(new ListSessionsRequest(null, Monday, null)));
+        Assert.Equal(["From", "To"], FailedFields(new ListSessionsRequest(null, null, null)));
+        Assert.Equal(["To"], FailedFields(new ListSessionsRequest(Monday, null, null)));
+        Assert.Equal(["From"], FailedFields(new ListSessionsRequest(null, Monday, null)));
     }
 
     [Fact]
     public void ABackwardsRangeMarksTheEnd() =>
-        Assert.Equal(["to"], FailedFields(new ListSessionsRequest(Monday, Monday.AddDays(-1), null)));
+        Assert.Equal(["To"], FailedFields(new ListSessionsRequest(Monday, Monday.AddDays(-1), null)));
 
     [Fact]
     public void TheRangeIsLimitedLikeTheCalendar() =>
         Assert.Equal(
-            ["to"],
+            ["To"],
             FailedFields(new ListSessionsRequest(Monday, Monday.AddDays(CalendarRequestValidator.MaxDays + 1), null)));
 
     [Fact]
     public void AnEmptyResourceIdMarksThatField() =>
-        Assert.Equal(["resourceId"], FailedFields(new ListSessionsRequest(Monday, Monday, Guid.Empty)));
+        Assert.Equal(["ResourceId"], FailedFields(new ListSessionsRequest(Monday, Monday, Guid.Empty)));
 
     [Fact]
     public void ASingleDayAndTheLongestRangeAreAccepted()

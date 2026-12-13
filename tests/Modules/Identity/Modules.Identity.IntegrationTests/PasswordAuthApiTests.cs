@@ -107,9 +107,9 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await ProblemAsync(response);
         Assert.Equal("validation.failed", problem.Code);
-        // ApiExceptionHandler.cs:66 agrupa por PropertyName de FluentValidation: llega "Password", no "password".
+        // ApiExceptionHandler pasa cada clave a camelCase por segmento: el PropertyName "Password" llega como "password".
         // El frontend lee esa clave; no cambiar la política de nombres sin tocar los dos lados.
-        Assert.True(problem.Errors!.ContainsKey("Password"));
+        Assert.True(problem.Errors!.ContainsKey("password"));
     }
 
     [Fact]
@@ -147,7 +147,7 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await ProblemAsync(response);
         Assert.Equal("validation.failed", problem.Code);
-        Assert.Single(problem.Errors!["Password"]);
+        Assert.Single(problem.Errors!["password"]);
     }
 
     [Fact]
@@ -164,7 +164,7 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await ProblemAsync(response);
         Assert.Equal("validation.failed", problem.Code);
-        Assert.True(problem.Errors!.ContainsKey("Email"));
+        Assert.True(problem.Errors!.ContainsKey("email"));
         Assert.Equal(0, await CountTenantsWithSlugAsync(cs, slug));
     }
 
@@ -730,7 +730,7 @@ public sealed class PasswordAuthApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, shortReset.StatusCode);
         var problem = await ProblemAsync(shortReset);
         Assert.Equal("validation.failed", problem.Code);
-        Assert.True(problem.Errors!.ContainsKey("Password"));
+        Assert.True(problem.Errors!.ContainsKey("password"));
         Assert.Equal(
             HttpStatusCode.NoContent,
             (await ResetAsync(client, token, "a long enough password")).StatusCode);

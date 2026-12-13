@@ -170,7 +170,7 @@ public sealed class AgentsApiTests
         var (code, root) = await ProblemAsync(response);
         Assert.Equal("validation.failed", code);
         Assert.Equal(
-            ["Config.Handoff.MaxRepliesWithoutHuman", "Config.Tone"],
+            ["config.handoff.maxRepliesWithoutHuman", "config.tone"],
             root.GetProperty("errors").EnumerateObject().Select(error => error.Name).Order(StringComparer.Ordinal));
     }
 

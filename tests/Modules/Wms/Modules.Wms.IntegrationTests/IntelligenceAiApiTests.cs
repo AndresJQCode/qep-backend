@@ -369,7 +369,7 @@ public sealed class IntelligenceAiApiTests
                 await AskAsync(world.Client, world.Site.Warehouse, question), HttpStatusCode.UnprocessableEntity);
 
             Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-            Assert.Equal(["Question"], OperatingProfileTestSupport.ErrorKeysOf(problem));
+            Assert.Equal(["question"], OperatingProfileTestSupport.ErrorKeysOf(problem));
         }
 
         Assert.Empty(world.Ai.Asks);
@@ -402,6 +402,6 @@ public sealed class IntelligenceAiApiTests
         var last = Assert.Single(second.GetProperty("items").EnumerateArray().ToList());
         Assert.Equal("anterior 50", last.GetProperty("question").GetString());
         Assert.Equal(JsonValueKind.Null, second.GetProperty("nextCursor").ValueKind);
-        Assert.Equal(["Cursor"], OperatingProfileTestSupport.ErrorKeysOf(invalid));
+        Assert.Equal(["cursor"], OperatingProfileTestSupport.ErrorKeysOf(invalid));
     }
 }

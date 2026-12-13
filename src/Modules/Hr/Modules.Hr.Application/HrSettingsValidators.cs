@@ -15,7 +15,7 @@ internal static class HrSettingsRules
 
 // Los validadores son públicos a propósito: AddValidatorsFromAssembly sólo registra tipos públicos, y uno que no se registra deja
 // pasar el cuerpo sin validar.
-public sealed class SiteRequestValidator : HrValidator<SiteRequest>
+public sealed class SiteRequestValidator : AbstractValidator<SiteRequest>
 {
     public SiteRequestValidator()
     {
@@ -29,7 +29,7 @@ public sealed class SiteRequestValidator : HrValidator<SiteRequest>
     }
 }
 
-public sealed class WorkplaceRequestValidator : HrValidator<WorkplaceRequest>
+public sealed class WorkplaceRequestValidator : AbstractValidator<WorkplaceRequest>
 {
     public WorkplaceRequestValidator()
     {
@@ -45,7 +45,7 @@ public sealed class WorkplaceRequestValidator : HrValidator<WorkplaceRequest>
     }
 }
 
-public sealed class NamedSettingRequestValidator : HrValidator<NamedSettingRequest>
+public sealed class NamedSettingRequestValidator : AbstractValidator<NamedSettingRequest>
 {
     public NamedSettingRequestValidator() => RuleFor(request => request.Name).MustBeASettingName();
 }

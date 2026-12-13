@@ -86,10 +86,10 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `BatchQuotationItemAdditionRequest`, `QuotationEditItemRequest`, `OrderItemAdditionRequest`, `OrderEditItemRequest`,
   `PosSaleLineRequest`, `PosPreviewLineRequest`) llevan `variantId`, y la copia de escalas `sourceVariantId` /
   `targetVariantIds`. Un objeto anónimo con `productId` se deserializa con `VariantId = Guid.Empty` y responde `422
-validation.failed` por el `VariantId` vacío, con la clave según la ruta: `VariantId` en `POST /quotations/{id}/items`,
-  `ToAdd[i].VariantId` en el batch y en `POST /orders/{id}/items`, `Items[i].VariantId` en las listas completas
-  (alta, guardado y preview de cotización y pedido) y `Lines[i].VariantId` en el POS. Una variante repetida en una lista
-  completa sale en `errors.Items`, sin posición. El síntoma es una prueba que esperaba `Created`, no un error de nombre
+validation.failed` por el `VariantId` vacío, con la clave según la ruta: `variantId` en `POST /quotations/{id}/items`,
+  `toAdd[i].variantId` en el batch y en `POST /orders/{id}/items`, `items[i].variantId` en las listas completas
+  (alta, guardado y preview de cotización y pedido) y `lines[i].variantId` en el POS. Una variante repetida en una lista
+  completa sale en `errors.items`, sin posición. El síntoma es una prueba que esperaba `Created`, no un error de nombre
   de campo. Los records tipados se arreglan solos; el barrido es por `new { productId` y por JSON literal.
 - **Borrar una variante es explícito: `deletedVariantIds`. Omitirla del `PUT` responde `catalog.variant.missing_in_request`.**
   No lo «simplifiques» a «la que no viene se borra» (era lo que pedía el plan, y el spec §6 lo corrigió): la tabla de

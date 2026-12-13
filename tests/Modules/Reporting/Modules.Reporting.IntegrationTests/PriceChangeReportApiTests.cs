@@ -142,7 +142,7 @@ public sealed class PriceChangeReportApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Field", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("field", out _));
     }
 
     [Fact]
@@ -209,7 +209,7 @@ public sealed class PriceChangeReportApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Currency", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("currency", out _));
     }
 
     [Fact]

@@ -2,7 +2,7 @@ using FluentValidation;
 
 namespace Modules.Scheduling.Application;
 
-public sealed class AvailabilityRequestValidator : SchedulingValidator<AvailabilityRequest>
+public sealed class AvailabilityRequestValidator : AbstractValidator<AvailabilityRequest>
 {
     /// <summary>El rango más largo que se calcula de una vez: dos meses alcanzan para el calendario y acotan el trabajo del motor.</summary>
     public const int MaxDays = 62;
@@ -23,7 +23,7 @@ public sealed class AvailabilityRequestValidator : SchedulingValidator<Availabil
     }
 }
 
-public sealed class NewCustomerRequestValidator : SchedulingValidator<NewCustomerRequest>
+public sealed class NewCustomerRequestValidator : AbstractValidator<NewCustomerRequest>
 {
     /// <summary>El mismo tope de teléfono de Clientes: un valor más largo allá se rechaza con su propio código.</summary>
     public const int PhoneMaxLength = 32;
@@ -37,7 +37,7 @@ public sealed class NewCustomerRequestValidator : SchedulingValidator<NewCustome
     }
 }
 
-public sealed class BookAppointmentRequestValidator : SchedulingValidator<BookAppointmentRequest>
+public sealed class BookAppointmentRequestValidator : AbstractValidator<BookAppointmentRequest>
 {
     public const int NoteMaxLength = 1000;
 
@@ -66,7 +66,7 @@ public sealed class BookAppointmentRequestValidator : SchedulingValidator<BookAp
     }
 }
 
-public sealed class CancelAppointmentRequestValidator : SchedulingValidator<CancelAppointmentRequest>
+public sealed class CancelAppointmentRequestValidator : AbstractValidator<CancelAppointmentRequest>
 {
     public const int ReasonMaxLength = 500;
 
@@ -81,7 +81,7 @@ public sealed class CancelAppointmentRequestValidator : SchedulingValidator<Canc
     }
 }
 
-public sealed class RescheduleAppointmentRequestValidator : SchedulingValidator<RescheduleAppointmentRequest>
+public sealed class RescheduleAppointmentRequestValidator : AbstractValidator<RescheduleAppointmentRequest>
 {
     public RescheduleAppointmentRequestValidator()
     {

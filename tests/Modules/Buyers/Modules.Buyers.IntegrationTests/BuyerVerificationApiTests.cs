@@ -123,7 +123,7 @@ public sealed class BuyerVerificationApiTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             var body = await JsonAsync(response);
             Assert.Equal("validation.failed", (string?)body["code"]);
-            Assert.NotNull(body["errors"]!["Token"]);
+            Assert.NotNull(body["errors"]!["token"]);
         }
     }
 
@@ -141,7 +141,7 @@ public sealed class BuyerVerificationApiTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             var json = await JsonAsync(response);
             Assert.Equal("validation.failed", (string?)json["code"]);
-            Assert.NotNull(json["errors"]!["Password"]);
+            Assert.NotNull(json["errors"]!["password"]);
         }
 
         Assert.False(await IsVerifiedAsync(api));
@@ -159,7 +159,7 @@ public sealed class BuyerVerificationApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrong.StatusCode);
         var json = await JsonAsync(wrong);
         Assert.Equal("store.buyer.password_incorrect", (string?)json["code"]);
-        Assert.NotNull(json["errors"]!["Password"]);
+        Assert.NotNull(json["errors"]!["password"]);
         Assert.False(await IsVerifiedAsync(api));
 
         Assert.Equal(HttpStatusCode.NoContent, (await VerifyAsync(api, token)).StatusCode);
@@ -342,7 +342,7 @@ public sealed class BuyerVerificationApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var errors = (await JsonAsync(response))["errors"]!;
-        Assert.NotNull(errors["Email"]);
-        Assert.NotNull(errors["TurnstileToken"]);
+        Assert.NotNull(errors["email"]);
+        Assert.NotNull(errors["turnstileToken"]);
     }
 }

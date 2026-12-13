@@ -94,7 +94,7 @@ public sealed class PriceListExclusionsApiTests(SharedWholesaleHost host) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var body = JsonDocument.Parse(await WholesaleApiHarness.BodyAsync(response));
-        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("Exclusions[0]", out _));
+        Assert.True(body.RootElement.GetProperty("errors").TryGetProperty("exclusions[0]", out _));
     }
 
     [Fact]
@@ -298,8 +298,8 @@ public sealed class PriceListExclusionsApiTests(SharedWholesaleHost host) : ICla
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             using var body = JsonDocument.Parse(await WholesaleApiHarness.BodyAsync(response));
             var errors = body.RootElement.GetProperty("errors");
-            Assert.True(errors.TryGetProperty("Exclusions[0]", out _));
-            Assert.True(errors.TryGetProperty("Exclusions[1]", out _));
+            Assert.True(errors.TryGetProperty("exclusions[0]", out _));
+            Assert.True(errors.TryGetProperty("exclusions[1]", out _));
         }
 
         var detail = (await manager.GetFromJsonAsync<PriceListDetailDto>(

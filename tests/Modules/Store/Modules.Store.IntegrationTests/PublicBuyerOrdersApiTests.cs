@@ -351,11 +351,11 @@ public sealed class PublicBuyerOrdersApiTests
         var tooBigJson = await JsonAsync(tooBig);
         Assert.True(tooBig.StatusCode == HttpStatusCode.UnprocessableEntity, tooBigJson.ToJsonString());
         Assert.Equal("validation.failed", (string)tooBigJson["code"]!);
-        Assert.True(tooBigJson["errors"]!.AsObject().ContainsKey("PageSize"), tooBigJson.ToJsonString());
+        Assert.True(tooBigJson["errors"]!.AsObject().ContainsKey("pageSize"), tooBigJson.ToJsonString());
         var pageZeroJson = await JsonAsync(pageZero);
         Assert.True(pageZero.StatusCode == HttpStatusCode.UnprocessableEntity, pageZeroJson.ToJsonString());
         Assert.Equal("validation.failed", (string)pageZeroJson["code"]!);
-        Assert.True(pageZeroJson["errors"]!.AsObject().ContainsKey("Page"), pageZeroJson.ToJsonString());
+        Assert.True(pageZeroJson["errors"]!.AsObject().ContainsKey("page"), pageZeroJson.ToJsonString());
     }
 
     // ---- Detalle ------------------------------------------------------------------------------------------------------------

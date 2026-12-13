@@ -97,7 +97,7 @@ public sealed class SupportTicketTypesApiTests(SharedSupportHost sharedHost) : I
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await JsonAsync(response);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.Equal(["TermIsLegal"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name));
+        Assert.Equal(["termIsLegal"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name));
     }
 
     [Fact]
@@ -178,7 +178,7 @@ public sealed class SupportTicketTypesApiTests(SharedSupportHost sharedHost) : I
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["FormalNextStep"], await ErrorKeysAsync(response));
+        Assert.Equal(["formalNextStep"], await ErrorKeysAsync(response));
     }
 
     private static object BodyWithoutNextStep() => new

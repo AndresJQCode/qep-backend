@@ -186,9 +186,9 @@ public sealed class SupportTicketNoteFilesApiTests(SupportPublicAttachmentsHost 
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, exe.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(exe));
-        Assert.Contains("Name", await ErrorKeysAsync(exe));
+        Assert.Contains("name", await ErrorKeysAsync(exe));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLarge.StatusCode);
-        Assert.Equal(["SizeBytes"], await ErrorKeysAsync(tooLarge));
+        Assert.Equal(["sizeBytes"], await ErrorKeysAsync(tooLarge));
     }
 
     [Fact]

@@ -23,7 +23,7 @@ public sealed class BirthdayNoticeValidatorTests
     [InlineData(-1)]
     [InlineData(8)]
     public async Task LeadDaysOutOfRangeFails(int leadDays) =>
-        Assert.Equal(["leadDays"], await FailedFieldsAsync(Request(leadDays: leadDays)));
+        Assert.Equal(["LeadDays"], await FailedFieldsAsync(Request(leadDays: leadDays)));
 
     [Theory]
     [InlineData(0)]
@@ -36,7 +36,7 @@ public sealed class BirthdayNoticeValidatorTests
     {
         var managers = Enumerable.Range(0, 21).Select(_ => Guid.NewGuid()).ToList();
 
-        Assert.Equal(["managerMemberIds"], await FailedFieldsAsync(Request(managers: managers)));
+        Assert.Equal(["ManagerMemberIds"], await FailedFieldsAsync(Request(managers: managers)));
     }
 
     [Fact]
@@ -51,5 +51,5 @@ public sealed class BirthdayNoticeValidatorTests
 
     [Fact]
     public async Task NullListIsRequired() =>
-        Assert.Equal(["managerMemberIds"], await FailedFieldsAsync(Request() with { ManagerMemberIds = null }));
+        Assert.Equal(["ManagerMemberIds"], await FailedFieldsAsync(Request() with { ManagerMemberIds = null }));
 }

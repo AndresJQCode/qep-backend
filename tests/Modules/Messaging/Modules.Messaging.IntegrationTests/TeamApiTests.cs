@@ -140,11 +140,11 @@ public sealed class TeamApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, blank.StatusCode);
         var blankProblem = await ProblemAsync(blank);
         Assert.Equal("validation.failed", blankProblem.Code);
-        Assert.Equal(["Name"], blankProblem.ErrorKeys);
-        Assert.Equal(["Name"], (await ProblemAsync(tooLong)).ErrorKeys);
-        Assert.Equal(["MemberIds"], (await ProblemAsync(nullMembers)).ErrorKeys);
-        Assert.Equal(["MemberIds"], (await ProblemAsync(repeated)).ErrorKeys);
-        Assert.Equal(["MemberIds", "Name"], (await ProblemAsync(empty)).ErrorKeys);
+        Assert.Equal(["name"], blankProblem.ErrorKeys);
+        Assert.Equal(["name"], (await ProblemAsync(tooLong)).ErrorKeys);
+        Assert.Equal(["memberIds"], (await ProblemAsync(nullMembers)).ErrorKeys);
+        Assert.Equal(["memberIds"], (await ProblemAsync(repeated)).ErrorKeys);
+        Assert.Equal(["memberIds", "name"], (await ProblemAsync(empty)).ErrorKeys);
         Assert.Equal(1L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.teams"));
     }
 
@@ -164,7 +164,7 @@ public sealed class TeamApiTests
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
             var problem = await ProblemAsync(response);
             Assert.Equal("validation.failed", problem.Code);
-            Assert.Equal(["MemberIds"], problem.ErrorKeys);
+            Assert.Equal(["memberIds"], problem.ErrorKeys);
         }
 
         Assert.Equal(0L, await CountAsync(f.ConnectionString, "SELECT count(*) FROM messaging.teams"));

@@ -266,7 +266,7 @@ public sealed class OrderGiftApiTests(SharedQuotationsHost sharedHost) : OrderAp
         var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(
             TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.True(problem.GetProperty("errors").TryGetProperty("Gifts", out var errors));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("gifts", out var errors));
         Assert.True(errors.GetArrayLength() > 0);
         var page = await setup.Client.GetFromJsonAsync<OrdersPageResponse>(
             OrdersUrl(setup.TenantId), TestContext.Current.CancellationToken);

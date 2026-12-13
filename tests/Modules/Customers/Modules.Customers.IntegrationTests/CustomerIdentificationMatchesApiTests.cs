@@ -85,13 +85,13 @@ public sealed class CustomerIdentificationMatchesApiTests(SharedCustomersHost sh
         var unknownType = await client.GetAsync(MatchesUrl("?number=123&type=RUT"), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, empty.StatusCode);
-        Assert.Contains("Number", await ValidationFieldsAsync(empty));
+        Assert.Contains("number", await ValidationFieldsAsync(empty));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
-        Assert.Contains("Number", await ValidationFieldsAsync(missing));
+        Assert.Contains("number", await ValidationFieldsAsync(missing));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
-        Assert.Contains("Number", await ValidationFieldsAsync(tooLong));
+        Assert.Contains("number", await ValidationFieldsAsync(tooLong));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknownType.StatusCode);
-        Assert.Contains("Type", await ValidationFieldsAsync(unknownType));
+        Assert.Contains("type", await ValidationFieldsAsync(unknownType));
     }
 
     [Fact]
