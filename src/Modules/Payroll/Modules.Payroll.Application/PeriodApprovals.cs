@@ -17,7 +17,13 @@ public sealed class PeriodApprovals(
     ICompanyPayrollSettingsRepository settings, IPayrollPeriodRepository periods, LiquidationPlanner planner)
 {
     /// <param name="withSource">Calcular <c>SourceChanged</c> lee todo Hr otra vez: liquidar no lo necesita.</param>
-    public async Task<PeriodApprovalState> StateAsync(PayrollPeriod period, bool withSource, CancellationToken cancellationToken)
+    public Task<PeriodApprovalState> StateAsync(PayrollPeriod period, bool withSource, CancellationToken cancellationToken) =>
+        StateAsync(period, withSource, plan: null, cancellationToken);
+
+    /// <param name="withSource">Calcular <c>SourceChanged</c> lee todo Hr otra vez: liquidar no lo necesita.</param>
+    /// <param name="plan">El plan de hoy del mismo período, si quien llama ya lo armó: así no se planea dos veces en una lectura.</param>
+    public async Task<PeriodApprovalState> StateAsync(
+        PayrollPeriod period, bool withSource, LiquidationPlan? plan, CancellationToken cancellationToken)
     {
         var dualControl = (await settings.FindAsync(period.TenantId, period.CompanyId, cancellationToken))?.DualControl
             ?? CompanyPayrollSettings.DefaultDualControl;
@@ -36,7 +42,7 @@ public sealed class PeriodApprovals(
         var sourceChanged = withSource
             && period.Status == PayrollPeriodStatus.Liquidated
             && period.Fingerprint is { } stored
-            && (await planner.PlanAsync(period, cancellationToken)).Fingerprint != stored;
+            && (plan ?? await planner.PlanAsync(period, cancellationToken)).Fingerprint != stored;
 
         return new PeriodApprovalState(dualControl, firstLiquidated, firstApproved, sourceChanged);
     }

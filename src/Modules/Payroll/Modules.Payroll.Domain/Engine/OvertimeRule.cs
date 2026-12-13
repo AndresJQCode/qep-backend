@@ -5,6 +5,9 @@ public sealed record OvertimeOutcome(IReadOnlyList<PayrollLine> Lines, decimal T
 /// <summary>Paso 5: el valor hora (sin redondear, M-5) por las horas y el factor de cada captura; sólo la línea se redondea.</summary>
 public static class OvertimeRule
 {
+    /// <summary>Con esto empieza el código de cada línea de horas extra: quien lee un resultado guardado filtra por él.</summary>
+    public const string CodePrefix = "overtime:";
+
     private const string Formula = "redondeo al peso(horas × valor hora × factor); valor hora = base ÷ 30 ÷ (jornada semanal ÷ 6)";
 
     public static OvertimeOutcome Compute(EngineInput input, decimal salaryInForce, decimal salaryIncomeMonth)
@@ -25,7 +28,7 @@ public static class OvertimeRule
             var amount = PayrollRounding.ToPeso(capture.Hours * factor * baseValue * 6m / (30m * weeklyHours.Value));
             total += amount;
             lines.Add(new PayrollLine(
-                $"overtime:{capture.ConceptId}",
+                $"{CodePrefix}{capture.ConceptId}",
                 PayrollLineGroup.Earning,
                 capture.ConceptName,
                 amount,
