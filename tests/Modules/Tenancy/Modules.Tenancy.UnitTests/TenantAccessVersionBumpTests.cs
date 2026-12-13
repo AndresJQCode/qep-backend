@@ -163,6 +163,10 @@ public sealed class TenantAccessVersionBumpTests
         public Task<bool> AnyGrantsAsync(
             TenantId tenantId, IReadOnlyCollection<string> roles, string permission, CancellationToken cancellationToken) =>
             Task.FromResult(false);
+
+        public Task<IReadOnlyCollection<string>> EffectivePermissionsAsync(
+            TenantId tenantId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<string>>([]);
     }
 
     private sealed class KnownRoles : IRoleReferenceValidator

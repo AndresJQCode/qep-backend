@@ -42,7 +42,8 @@ public sealed class InviteMemberHandler(
     IAuditRecorder auditRecorder,
     IOutboxWriter outboxWriter,
     IClock clock,
-    IValidator<InviteMemberCommand> validator)
+    IValidator<InviteMemberCommand> validator,
+    IRolePermissionChecker rolePermissionChecker)
     : ICommandHandler<InviteMemberCommand, MembershipDto>
 {
     private const string Origin = "invitation";
@@ -53,10 +54,15 @@ public sealed class InviteMemberHandler(
     {
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         EnsureAuthorized(command.TenantId);
-        // Cualquier rol del catálogo del tenant es invitable, incluido admin y los roles
-        // definidos por el tenant, siempre que conceda algo en el tenant (spec 2026-11-15:
-        // Cajero sin pos no). No hay allowlist aparte.
-        await EnsureKnownRolesAsync(command.TenantId, command.Roles, cancellationToken);
+        // No hay allowlist de roles: sirve cualquiera del catálogo del tenant que conceda algo en él
+        // (spec 2026-11-15: Cajero sin pos no) y que quien invita pueda conceder entero (spec 2026-12-11:
+        // admin sólo lo invita quien tiene todos sus permisos).
+        var roles = await EnsureKnownRolesAsync(command.TenantId, command.Roles, cancellationToken);
+
+        // Antes de aprovisionar al invitado y de abrir el scope: un rechazo no deja ningún efecto.
+        PrivilegeCeiling.EnsureWithin(
+            executionContext,
+            await rolePermissionChecker.EffectivePermissionsAsync(command.TenantId, roles, cancellationToken));
 
         // Desde acá hasta el commit se corre serializado con el borrado de usuarios huérfanos
         // de Identity; ver ITenancyUnitOfWork.BeginUserLifecycleScopeAsync.
@@ -207,7 +213,7 @@ public sealed class InviteMemberHandler(
         return existing.ToDto();
     }
 
-    private async Task EnsureKnownRolesAsync(
+    private async Task<IReadOnlyCollection<string>> EnsureKnownRolesAsync(
         TenantId tenantId,
         IReadOnlyCollection<string> roles,
         CancellationToken cancellationToken)
@@ -242,6 +248,8 @@ public sealed class InviteMemberHandler(
                     $"The role '{role}' grants nothing in this tenant: its module is not enabled.");
             }
         }
+
+        return normalizedRoles;
     }
 
     private void EnsureAuthorized(TenantId tenantId)
