@@ -154,7 +154,7 @@ public sealed class UserPreference
         if (normalizedScheme == CustomColorScheme && customColors is null)
         {
             throw new IdentityDomainException(
-                "identity.preference.custom_colors.required",
+                CustomColors.RequiredCode,
                 "The custom color scheme needs custom colors, sent or already saved.");
         }
     }

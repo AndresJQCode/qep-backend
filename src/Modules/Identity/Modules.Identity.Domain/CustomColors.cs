@@ -10,6 +10,9 @@ public sealed record CustomColors(string BrandColor, string ActionColor)
 {
     public const string InvalidCode = "identity.preference.custom_colors.invalid";
 
+    /// <summary>Código de «custom» sin Colores personalizados que usar (ni enviados ni guardados).</summary>
+    public const string RequiredCode = "identity.preference.custom_colors.required";
+
     /// <summary>Normaliza los dos colores. Falta uno o alguno no tiene la forma <c>#RRGGBB</c>: <see cref="InvalidCode"/>.</summary>
     public static CustomColors From(string? brandColor, string? actionColor)
     {

@@ -302,6 +302,85 @@ public sealed class UserPreferenceApiTests
         AssertCustomColors(saved, "#123ABC", "#ABC123");
     }
 
+    // Un PUT sólo con `customColors` no es un PUT vacío (identity.preference.empty): guarda los colores.
+    [Fact]
+    public async Task APutWithOnlyCustomColorsSavesThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        // Sin fila previa.
+        var first = await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstBody = await ReadJsonAsync(first);
+        Assert.Equal("company", firstBody.GetProperty("colorScheme").GetString());
+        AssertCustomColors(firstBody, "#123ABC", "#ABC123");
+        var firstRead = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("company", firstRead.GetProperty("colorScheme").GetString());
+        AssertCustomColors(firstRead, "#123ABC", "#ABC123");
+    }
+
+    [Fact]
+    public async Task APutWithOnlyCustomColorsKeepsTheRestOfAnExistingPreference()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        (await client.PutAsJsonAsync(Endpoint, new { mode = "dark" }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        var response = await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal("dark", body.GetProperty("mode").GetString());
+        AssertCustomColors(body, "#123ABC", "#ABC123");
+        var read = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("dark", read.GetProperty("mode").GetString());
+        AssertCustomColors(read, "#123ABC", "#ABC123");
+    }
+
+    // El camino de actualizar una fila que ya existe: se lee con un GET (la base), no con la respuesta del PUT.
+    [Fact]
+    public async Task CustomColorsAreUpdatedOnAnExistingPreference()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        (await client.PutAsJsonAsync(Endpoint, new { mode = "dark" }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+        var empty = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("customColors").ValueKind);
+
+        (await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var afterFirst = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        AssertCustomColors(afterFirst, "#123ABC", "#ABC123");
+
+        (await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#0A0B0C", actionColor = "#C0B0A0" } },
+            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var afterSecond = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        AssertCustomColors(afterSecond, "#0A0B0C", "#C0B0A0");
+        Assert.Equal("dark", afterSecond.GetProperty("mode").GetString());
+    }
+
     [Fact]
     public async Task PutPersistsAndGetReadsItBack()
     {
