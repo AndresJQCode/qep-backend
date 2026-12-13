@@ -16,8 +16,8 @@ namespace Modules.Shopify.Infrastructure.Messaging;
 
 /// <summary>
 /// Spec 2026-11-24 §11.1.1: consume del outbox de plataforma los eventos de pedido que publica Quotations y delega en
-/// <see cref="ShopifyShippingPartyChangedApplier"/>, que encola el envío. El envío y el inbox se guardan en el mismo SaveChanges:
-/// un mensaje procesado nunca queda sin su envío, ni uno con envío sin marcar. Si otro guardado movió el envío abierto o la fila a
+/// <see cref="ShopifyShippingPartyChangedApplier"/>, que encola el envío. El envío y la marca del inbox se confirman en la misma
+/// transacción: un mensaje procesado nunca queda sin su envío, ni uno con envío sin marcar. Si otro guardado movió el envío abierto o la fila a
 /// la vez, el guardado choca y el mensaje vuelve. Singleton: el estado es del proceso. La curva es la de
 /// <see cref="CitySynonymEventsProcessor"/> (5 s, 30 s, 5 minutos).
 /// </summary>

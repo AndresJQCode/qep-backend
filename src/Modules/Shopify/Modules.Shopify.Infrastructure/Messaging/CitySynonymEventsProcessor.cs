@@ -15,8 +15,8 @@ namespace Modules.Shopify.Infrastructure.Messaging;
 
 /// <summary>
 /// Spec 2026-10-26 D-C6: consume del outbox de plataforma los eventos de los sinónimos de ciudad que publica Geography y delega en
-/// <see cref="ShopifyCitySynonymEventApplier"/>, que siembra los trabajos. Los trabajos y el inbox se guardan en el mismo
-/// SaveChanges: un mensaje procesado nunca queda sin sus trabajos, ni uno con trabajos sin marcar. Singleton: el estado es del
+/// <see cref="ShopifyCitySynonymEventApplier"/>, que siembra los trabajos. Los trabajos y la marca del inbox se confirman en la misma
+/// transacción: un mensaje procesado nunca queda sin sus trabajos, ni uno con trabajos sin marcar. Singleton: el estado es del
 /// proceso. La curva es la de <c>QuotationEventsProcessor</c> (5 s, 30 s, 5 minutos).
 /// </summary>
 internal sealed partial class CitySynonymEventsProcessor(IServiceScopeFactory scopeFactory, ILogger<CitySynonymEventsProcessor> logger)
