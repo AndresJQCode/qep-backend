@@ -411,6 +411,19 @@ internal static class StorePricingModeNames
     }
 }
 
+internal static class StorePaymentMethodNames
+{
+    // Como StorePricingModeNames: el contrato viaja por nombre, así que un número no es un método.
+    public static bool TryParse(string? value, out StorePaymentMethod method)
+    {
+        method = default;
+        return !string.IsNullOrWhiteSpace(value)
+            && !char.IsDigit(value.Trim()[0])
+            && Enum.TryParse(value.Trim(), ignoreCase: true, out method)
+            && Enum.IsDefined(method);
+    }
+}
+
 internal static class StoreUrls
 {
     public const int MaxLength = 500;

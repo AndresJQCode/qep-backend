@@ -85,6 +85,10 @@ public sealed record PublicStoreDto(
     PublicRegionalFormatDto RegionalFormat,
     IReadOnlyList<string> PaymentMethods);
 
+/// <summary>La cuenta a la que el comprador transfiere. <c>HolderName</c> es la empresa dueña de la cuenta (vacío si ya no existe) y
+/// <c>Amount</c> el total del pedido: viaja todo junto para que la confirmación no arme nada (BFF).</summary>
+public sealed record PublicTransferDto(string BankName, string AccountNumber, string HolderName, decimal Amount, string Currency);
+
 /// <param name="ProductCount">Acumulado: los productos de la categoría y los de todas sus descendientes, en la moneda pedida.</param>
 public sealed record PublicCategoryDto(Guid Id, string Name, Guid? ParentId, int ProductCount);
 

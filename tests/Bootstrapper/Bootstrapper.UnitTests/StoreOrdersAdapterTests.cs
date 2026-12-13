@@ -69,6 +69,25 @@ public sealed class StoreOrdersAdapterTests
         Assert.Equal([account, null], gateway.Drafts.Select(draft => draft.BuyerAccountId));
     }
 
+    [Fact]
+    public async Task CreateHandsThePaymentToTheGatewayAndReturnsIt()
+    {
+        var gateway = new RecordingGateway();
+        var adapter = Adapter(gateway, new RecordingLogger());
+        var cashOnDelivery = Draft() with { CashOnDelivery = true };
+
+        var created = await adapter.CreateAsync(cashOnDelivery, Ct);
+        await adapter.CreateAsync(Draft() with { PaymentMethod = "Transferencia" }, Ct);
+
+        Assert.Equal(
+            [(PaymentMode.CashOnDelivery, null), (PaymentMode.Prepaid, "Transferencia")],
+            gateway.Drafts.Select(draft => (draft.PaymentMode, draft.PaymentMethod)));
+        Assert.Equal(
+            new Modules.Store.Application.StoreOrderPayment(
+                true, null, cashOnDelivery.BillingAccount.CompanyId, "Bancolombia", "7542"),
+            created.Payment);
+    }
+
     private static Modules.Store.Application.StoreOrderDraft Draft()
     {
         var party = new StoreOrderPartyInput(
@@ -121,7 +140,8 @@ public sealed class StoreOrdersAdapterTests
             return Task.FromResult(new StoreOrderResult(
                 Guid.CreateVersion7(), "PED-0001", 1m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted: false,
                 new Modules.Quotations.Application.StoreOrderPayment(
-                    CashOnDelivery: false, PaymentMethod: null, BillingCompanyId: null, BankName: null, AccountNumber: null)));
+                    draft.PaymentMode == PaymentMode.CashOnDelivery, draft.PaymentMethod, draft.BillingAccount.CompanyId,
+                    draft.BillingAccount.BankName, draft.BillingAccount.AccountNumber)));
         }
 
         public Task<StoreOrderResult?> FindExistingAsync(Guid tenantId, Guid clientRequestId, CancellationToken cancellationToken) =>

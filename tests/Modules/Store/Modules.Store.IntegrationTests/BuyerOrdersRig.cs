@@ -97,6 +97,7 @@ internal sealed class BuyerOrdersRig : IAsyncDisposable
             ["clientRequestId"] = Guid.CreateVersion7(),
             ["turnstileToken"] = "token",
             ["currency"] = "COP",
+            ["paymentMethod"] = "CashOnDelivery",
             ["billing"] = new Dictionary<string, object?>
             {
                 ["name"] = "Ana Pérez",

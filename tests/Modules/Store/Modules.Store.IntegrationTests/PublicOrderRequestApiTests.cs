@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Modules.Store.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.PublicStoreFixture;
 
 namespace Modules.Store.IntegrationTests;
@@ -118,6 +119,7 @@ public sealed class PublicOrderRequestApiTests
             ["clientRequestId"] = Guid.CreateVersion7(),
             ["turnstileToken"] = "token",
             ["currency"] = "COP",
+            ["paymentMethod"] = "CashOnDelivery",
             ["billing"] = Billing(rig),
             ["shipping"] = null,
             ["note"] = "Entregar en portería",
@@ -364,6 +366,95 @@ public sealed class PublicOrderRequestApiTests
 
         await AssertRejectedAsync(response, HttpStatusCode.UnprocessableEntity, "store.order_request.consent_required");
         Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    private static Task<Rig> OpenRigWithTransferAsync() =>
+        OpenRigAsync(tweak: (_, body) => body["paymentMethods"] = new { cashOnDelivery = true, transfer = true });
+
+    private static async Task<HttpResponseMessage> SubmitWithEvidenceAsync(Rig rig, string evidence, Dictionary<string, object?> body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/order-requests")) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Qep-Visitor-Ip", NextIp());
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(evidence, request, body, response);
+        return response;
+    }
+
+    private static void AssertTransfer(JsonNode receipt)
+    {
+        var transfer = Assert.IsType<JsonObject>(receipt["transfer"]);
+        Assert.Equal(
+            ("Bancolombia", "A-COP-1", "Origen Botánico SAS", "COP"),
+            ((string)transfer["bankName"]!, (string)transfer["accountNumber"]!, (string)transfer["holderName"]!,
+                (string)transfer["currency"]!));
+        Assert.Equal((decimal)receipt["total"]!, (decimal)transfer["amount"]!);
+    }
+
+    // CA-4.
+    [Fact]
+    public async Task ACashOnDeliverySubmissionCreatesACashOnDeliveryOrder()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(rig, "order_request_cash_on_delivery_receipt.json", Body(rig)));
+
+        Assert.Equal("CashOnDelivery", (string)receipt["paymentMethod"]!);
+        Assert.True(receipt.AsObject().ContainsKey("transfer"));
+        Assert.Null(receipt["transfer"]);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal((Modules.Quotations.Domain.PaymentMode.CashOnDelivery, (string?)null), (order.PaymentMode, order.PaymentMethod));
+    }
+
+    // CA-4.
+    [Fact]
+    public async Task ATransferSubmissionCreatesAPrepaidTransferenciaOrderAndTheReceiptCarriesTheAccount()
+    {
+        await using var rig = await OpenRigWithTransferAsync();
+        var body = Body(rig, b => b["paymentMethod"] = "Transfer");
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(rig, "order_request_transfer_receipt.json", body));
+
+        Assert.Equal("Transfer", (string)receipt["paymentMethod"]!);
+        AssertTransfer(receipt);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal((Modules.Quotations.Domain.PaymentMode.Prepaid, "Transferencia"), (order.PaymentMode, order.PaymentMethod));
+    }
+
+    // CA-5.
+    [Fact]
+    public async Task ADisabledOrMissingPaymentMethodIs422AndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var disabled = await SubmitWithEvidenceAsync(
+            rig, "order_request_payment_method_unavailable.json", Body(rig, b => b["paymentMethod"] = "Transfer"));
+        var missing = await SubmitAsync(rig, Body(rig, b => b.Remove("paymentMethod")));
+
+        foreach (var response in new[] { disabled, missing })
+        {
+            var problem = await PublicStoreFixture.JsonAsync(response);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("store.order.payment_method_unavailable", (string)problem["code"]!);
+            Assert.NotNull(problem["errors"]!["paymentMethod"]);
+        }
+
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    [Fact]
+    public async Task ATransferRetryReturnsTheSameReceipt()
+    {
+        await using var rig = await OpenRigWithTransferAsync();
+        var body = Body(rig, b => b["paymentMethod"] = "Transfer");
+
+        var first = await CreatedAsync(await SubmitAsync(rig, body));
+        var retry = await SubmitAsync(rig, body);
+        var second = await PublicStoreFixture.JsonAsync(retry);
+
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal(((Guid)first["id"]!, "Transfer"), ((Guid)second["id"]!, (string)second["paymentMethod"]!));
+        AssertTransfer(second);
+        Assert.Equal(1, await OrdersAsync(rig));
     }
 
     [Fact]
