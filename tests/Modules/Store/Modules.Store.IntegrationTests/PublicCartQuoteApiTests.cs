@@ -53,7 +53,7 @@ public sealed class PublicCartQuoteApiTests
 
         var absent = await JsonAsync(await fixture.QuoteAsync(Cart("COP", (variant, 1))));
         var home = await JsonAsync(await fixture.QuoteAsync(Request("HomeDelivery")));
-        var unknown = await fixture.QuoteAsync(Request("StorePickup"));
+        var unknown = await fixture.QuoteAsync(Request("Teleport"));
 
         Assert.Equal(12_000m, (decimal)absent["shippingAmount"]!);
         Assert.Equal(12_000m, (decimal)home["shippingAmount"]!);
@@ -61,6 +61,27 @@ public sealed class PublicCartQuoteApiTests
         var problem = await JsonAsync(unknown);
         Assert.Equal("validation.failed", (string)problem["code"]!);
         Assert.Equal(["deliveryMethod"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    // Spec 2026-12-13 (recoger en tienda): la recogida no lleva flete.
+    [Fact]
+    public async Task AStorePickupQuoteHasNoShipping()
+    {
+        await using var fixture = await OpenAsync(Shipping(cop: 12_000m));
+        var (_, shirt) = await fixture.CreateProductAsync("Camiseta", "CAM-002", Prices(50_000m));
+
+        var body = new { currency = "COP", deliveryMethod = "StorePickup", lines = new[] { new { variantId = shirt, quantity = 1 } } };
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/cart/quote"))
+        {
+            Content = JsonContent.Create(body),
+        };
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("cart_quote_store_pickup_without_shipping.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal((0m, 50_000m), Amounts(await JsonAsync(response)));
+        var home = await JsonAsync(await fixture.QuoteAsync(Cart("COP", (shirt, 1))));
+        Assert.Equal(12_000m, (decimal)home["shippingAmount"]!);
     }
 
     [Fact]

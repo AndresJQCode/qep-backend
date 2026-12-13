@@ -44,9 +44,13 @@ public sealed class QuotePublicCartHandler(
         var currency = StorefrontResolver.RequireCurrency(store, query.Currency);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
-        // Hoy sólo hay envío a domicilio. La tasa va en 0: el total no depende de ella porque el precio lleva el IVA adentro y la
-        // cotización no muestra el IVA del flete; la tasa se resuelve al crear el pedido.
-        var freight = new StoreOrderFreight(store.ShippingPriceFor(currency)!.Value, TaxPercentage: 0);
+        // La recogida no lleva flete (ausente = envío a domicilio). La tasa va en 0: el total no depende de ella porque el precio
+        // lleva el IVA adentro y la cotización no muestra el IVA del flete; la tasa se resuelve al crear el pedido.
+        var isPickup = StoreEnumNames.TryParse(query.DeliveryMethod, out StoreDeliveryMethod delivery)
+            && delivery == StoreDeliveryMethod.StorePickup;
+        var freight = isPickup
+            ? null
+            : new StoreOrderFreight(store.ShippingPriceFor(currency)!.Value, TaxPercentage: 0);
         var (quote, _) = await pricing.PriceAsync(
             store.TenantId, currency, store.PricingMode, query.Lines, cancellationToken, freight);
         return quote;
