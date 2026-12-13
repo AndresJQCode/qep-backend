@@ -18,7 +18,7 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("payroll")
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -191,6 +191,14 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("boolean")
                         .HasColumnName("exonerated");
 
+                    b.Property<string>("GeneralIllnessTopUp")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("None")
+                        .HasColumnName("general_illness_top_up");
+
                     b.Property<string>("OvertimeBase")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -230,6 +238,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.ToTable("company_settings", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_company_settings_general_illness_top_up", "general_illness_top_up IN ('None','FirstTwoDays')");
+
                             t.HasCheckConstraint("CK_company_settings_overtime_base", "overtime_base IN ('SalaryOnly','SalaryAndMonthSalaryIncome')");
 
                             t.HasCheckConstraint("CK_company_settings_transport_cap_base", "transport_cap_base IN ('SalaryOnly','SalaryAndSalaryIncome','SalaryAndPaidAbsences')");

@@ -62,7 +62,7 @@ public sealed class LiquidationPlanner(
 
         var saved = await settings.FindAsync(period.TenantId, period.CompanyId, cancellationToken);
         var engineSettings = saved?.ToEngine() ?? CompanyPayrollSettings.DefaultsFor();
-        var topUp = CompanyPayrollSettings.DefaultGeneralIllnessTopUp;
+        var topUp = saved?.GeneralIllnessTopUp ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp;
         var concepts = await catalog.LoadAsync(period.TenantId, period.CompanyId, cancellationToken);
 
         // An archived concept's recurring stop the period after the archive day, counted in the tenant's day (decision 5).
