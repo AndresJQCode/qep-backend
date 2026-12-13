@@ -1,3 +1,4 @@
+using System.Globalization;
 using Modules.Payroll.Domain;
 using Modules.Payroll.Domain.Engine;
 
@@ -28,6 +29,9 @@ internal static class IllnessRates
             ? completed
             : throw new PayrollDomainException(
                 PayrollErrorCodes.LegalParameterMissing,
-                $"Missing general illness rates in force on {legal.ResolvedAt:yyyy-MM-dd}.");
+                string.Create(
+                    CultureInfo.InvariantCulture,
+                    $"Faltan los porcentajes de incapacidad común (días 1 a 90 y días 91 a 180) vigentes al {legal.ResolvedAt:dd/MM/yyyy}. ") +
+                "El operador de la plataforma debe cargarlos en Valores legales.");
     }
 }
