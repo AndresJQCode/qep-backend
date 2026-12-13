@@ -167,6 +167,13 @@ public sealed class CompaniesDbContext(DbContextOptions<CompaniesDbContext> opti
                 // una comparacion contra "COP" dependeria de que el driver recorte. El dominio ya
                 // garantiza que siempre son tres letras exactas.
                 .HasMaxLength(CompanyBankAccount.CurrencyLength);
+            account.Property(value => value.BankCode)
+                .HasColumnName("bank_code")
+                .HasMaxLength(CompanyBankAccount.BankCodeMaxLength);
+            account.Property(value => value.AccountType)
+                .HasColumnName("account_type")
+                .HasConversion<string>()
+                .HasMaxLength(CompanyBankAccount.AccountTypeMaxLength);
 
             // Buscar por numero de cuenta es lo que hace el listado (CompanyRepository.SearchAsync)
             // con `ILIKE '%termino%'` (comodin a ambos lados) — GIN trigram, no el btree que tenia

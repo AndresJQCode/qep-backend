@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Companies.Domain;
 
 namespace Modules.Companies.Application;
@@ -23,7 +24,9 @@ internal static class CompanyMapping
             .Select(account => new CompanyBankAccountPayload(
                 account.BankName,
                 account.AccountNumber,
-                account.Currency))
+                account.Currency,
+                account.BankCode,
+                account.AccountType?.ToString()))
             .ToArray(),
         company.TaxId,
         company.Country,
@@ -139,11 +142,37 @@ internal static class CompanyMapping
     public static IReadOnlyCollection<CompanyBankAccount> ToDomain(
         this IReadOnlyList<CompanyBankAccountPayload>? payloads) =>
         (payloads ?? [])
-            .Select(payload => new CompanyBankAccount
+            .Select((payload, index) => new CompanyBankAccount
             {
                 BankName = payload.BankName,
                 AccountNumber = payload.AccountNumber,
-                Currency = payload.Currency
+                Currency = payload.Currency,
+                BankCode = payload.BankCode,
+                AccountType = ParseAccountType(payload.AccountType, index)
             })
             .ToArray();
+
+    // El enum llega como texto: aquí, con la fila a la que pertenece, es donde se puede rechazar con su código.
+    private static BankAccountType? ParseAccountType(string? text, int index)
+    {
+        if (text is null)
+        {
+            return null;
+        }
+
+        if (BankAccountTypes.TryParse(text, out var type))
+        {
+            return type;
+        }
+
+        const string message = "The account type must be Savings or Checking.";
+
+        throw new CompaniesDomainException(
+            "companies.company.account_type_invalid",
+            message,
+            new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                [$"BankAccounts[{index}].AccountType"] = [message]
+            });
+    }
 }
