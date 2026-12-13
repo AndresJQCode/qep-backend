@@ -12,25 +12,23 @@ public sealed class InboxOutboxConsolidationTests
 {
     private const string ClaimStatement = "ON CONFLICT (consumer, message_id)";
 
-    // (ensamblado, tipo) de cada ClaimedOutboxConsumer propio que queda. Ya migraron Storage, Pipeline, Messaging y Quotations.
+    // (ensamblado, tipo) de cada ClaimedOutboxConsumer propio que queda. Ya migraron Storage, Pipeline, Messaging, Shopify,
+    // Wholesale y Quotations.
     private static readonly string[] ModulesKeepingTheirConsumer =
     [
         "Modules.Identity.Infrastructure/ClaimedOutboxConsumer",
         "Modules.Purchases.Infrastructure/ClaimedOutboxConsumer",
-        "Modules.Shopify.Infrastructure/ShopifyClaimedOutboxConsumer",
-        "Modules.Wholesale.Infrastructure/ClaimedOutboxConsumer",
         "Modules.Wms.Infrastructure/ClaimedOutboxConsumer",
     ];
 
-    // Archivos de src/ fuera de BuildingBlocks con la sentencia de reclamo copiada. Ya migraron Storage, Pipeline, Messaging y Quotations.
+    // Archivos de src/ fuera de BuildingBlocks con la sentencia de reclamo copiada. Ya migraron Storage, Pipeline, Messaging,
+    // Shopify, Wholesale y Quotations.
     private static readonly string[] FilesKeepingTheirInboxClaim =
     [
         "src/Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs",
         "src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs",
         "src/Modules/Notifications/Modules.Notifications.Infrastructure/Persistence/InboxClaims.cs",
         "src/Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs",
-        "src/Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyInbox.cs",
-        "src/Modules/Wholesale/Modules.Wholesale.Infrastructure/Persistence/WholesaleInbox.cs",
         "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",
     ];
 
