@@ -68,7 +68,7 @@ public sealed class SessionRevocationTests
 
     /// <summary>
     /// Un mensaje que falla siempre queda reclamado hasta su próximo intento, con esperas que crecen
-    /// (<see cref="ClaimedOutboxConsumer.LeaseFor"/>) hasta la última y se quedan ahí. Nunca se
+    /// (<see cref="BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer{TContext, TInbox, TRecord}.LeaseFor"/>) hasta la última y se quedan ahí. Nunca se
     /// abandona: cuando la causa se arregla —acá, el payload—, el reintento siguiente revoca. El reloj
     /// es de la prueba, así que vencer una espera no cuesta minutos.
     /// </summary>

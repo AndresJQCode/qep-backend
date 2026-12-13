@@ -630,7 +630,7 @@ public sealed class OrphanUserCleanupTests
 
     /// <summary>
     /// Un mensaje que falla siempre no se reintenta en cada tick: queda reclamado hasta su próximo
-    /// intento, con esperas que crecen (<see cref="ClaimedOutboxConsumer.LeaseFor"/>) hasta la
+    /// intento, con esperas que crecen (<see cref="BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer{TContext, TInbox, TRecord}.LeaseFor"/>) hasta la
     /// última y se quedan ahí. Nunca se abandona: cuando la falla se arregla, el reintento siguiente
     /// borra al usuario. El reloj es de la prueba: avanzarlo es lo que vence cada espera, así que la
     /// prueba no duerme minutos.
