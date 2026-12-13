@@ -14,6 +14,7 @@ public interface IStoreOrders
         string currency,
         StorePricingMode mode,
         IReadOnlyList<(Guid VariantId, int Quantity)> lines,
+        StoreOrderFreight? freight,
         CancellationToken cancellationToken);
 
     /// <summary>
@@ -47,6 +48,10 @@ public sealed record StoreOrderPartyInput(
 
 public sealed record StoreOrderLineInput(Guid VariantId, decimal Quantity);
 
+/// <summary>El envío del pedido: valor con IVA incluido y la tasa del flete. <c>Amount</c> 0 es gratis; sin envío no se manda
+/// ninguno (<c>null</c>).</summary>
+public sealed record StoreOrderFreight(decimal Amount, int TaxPercentage);
+
 /// <summary><c>ClientRequestId</c> es el id que el navegador genera por checkout: hace idempotente el pedido. No hay persona detrás:
 /// el pedido lo crea el sistema. <c>BuyerAccountId</c> es la cuenta de comprador de una sesión válida en el checkout; null =
 /// invitado. <c>CashOnDelivery</c> y <c>PaymentMethod</c> salen del método de pago que eligió el comprador
@@ -65,7 +70,8 @@ public sealed record StoreOrderDraft(
     string? Notes,
     Guid? BuyerAccountId = null,
     bool CashOnDelivery = false,
-    string? PaymentMethod = null);
+    string? PaymentMethod = null,
+    StoreOrderFreight? Freight = null);
 
 /// <summary>El pago que quedó guardado en el pedido: los hechos que el recibo necesita. La cuenta es la congelada al crearlo.</summary>
 public sealed record StoreOrderPayment(
@@ -103,4 +109,5 @@ public sealed record StoreQuoteView(
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,
-    decimal Total);
+    decimal Total,
+    decimal ShippingAmount = 0m);

@@ -6,7 +6,16 @@ namespace Modules.Quotations.Application;
 
 public sealed record StoreQuoteLine(Guid VariantId, decimal Quantity);
 
-public sealed record StoreQuoteRequest(Guid TenantId, string Currency, bool IsRetail, IReadOnlyList<StoreQuoteLine> Lines);
+/// <summary>El envío a domicilio que la tienda le entrega al motor: valor con IVA incluido y la tasa con la que se
+/// descompone. <c>Amount</c> 0 es envío gratis; sin envío no se manda ninguno (<c>null</c>).</summary>
+public sealed record StoreOrderFreight(decimal Amount, int TaxPercentage);
+
+public sealed record StoreQuoteRequest(
+    Guid TenantId,
+    string Currency,
+    bool IsRetail,
+    IReadOnlyList<StoreQuoteLine> Lines,
+    StoreOrderFreight? Freight = null);
 
 /// <summary>Una línea del carrito ya preciada por el motor de pedidos. <c>LineTotal</c> es
 /// <c>Subtotal + TaxAmount</c> de la línea: el precio de lista lleva el IVA adentro, así que es lo que la línea
@@ -28,7 +37,8 @@ public sealed record StoreQuote(
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,
-    decimal Total);
+    decimal Total,
+    decimal FreightAmount = 0m);
 
 /// <summary>Una parte del pedido de la tienda. La identificación va sólo en facturación; <c>Email</c> es el de
 /// facturación en las dos. Ciudad por carril: Colombia con <c>DepartmentId</c> + <c>CityId</c>, otro país con
@@ -65,7 +75,8 @@ public sealed record StoreOrderDraft(
     string? Notes,
     Guid? BuyerAccountId = null,
     PaymentMode PaymentMode = PaymentMode.Prepaid,
-    string? PaymentMethod = null);
+    string? PaymentMethod = null,
+    StoreOrderFreight? Freight = null);
 
 /// <summary>El pago que quedó guardado en el pedido. La cuenta es la que se congeló al crearlo.</summary>
 public sealed record StoreOrderPayment(
@@ -139,7 +150,8 @@ public sealed class StoreOrderGateway(
 
         // Un cálculo en memoria: el pedido tiene número de relleno y cliente vacío, así que nada de esto toca el
         // repositorio ni el unit of work.
-        var order = Order.QuoteForStore(request.TenantId, currency, request.IsRetail, lines, now, calendar.Today);
+        var order = Order.QuoteForStore(
+            request.TenantId, currency, request.IsRetail, lines, now, calendar.Today, ShippingFor(request.Freight));
         await OrderPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, request.TenantId, order, now, cancellationToken);
 
@@ -162,7 +174,8 @@ public sealed class StoreOrderGateway(
                 item.Subtotal + item.TaxAmount))
             .ToArray();
         return new StoreQuote(
-            order.Currency, quoted, order.Subtotal, order.DiscountAmount, order.TaxAmount, order.Total);
+            order.Currency, quoted, order.Subtotal, order.DiscountAmount, order.TaxAmount, order.Total,
+            order.FreightSubtotal + order.FreightTaxAmount);
     }
 
     public async Task<StoreOrderResult> CreateAsync(StoreOrderDraft draft, CancellationToken cancellationToken)
@@ -219,7 +232,8 @@ public sealed class StoreOrderGateway(
             {
                 var order = Order.CreateFromStore(
                     OrderId.New(), draft.TenantId, orderNumber, header, parties, billingAccount, lines, draft.Notes,
-                    advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId, draft.PaymentMode);
+                    advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId, draft.PaymentMode,
+                    ShippingFor(draft.Freight));
                 await OrderPricingRecalculation.ApplyAsync(
                     pricingLookup, settingsStore, priceRounding, draft.TenantId, order, now, cancellationToken);
                 return order;
@@ -258,6 +272,14 @@ public sealed class StoreOrderGateway(
 
     public Task<int> CountStoreOrdersSinceAsync(Guid tenantId, DateTimeOffset since, CancellationToken cancellationToken) =>
         orderRepository.CountBySourceSinceAsync(tenantId, OrderSource.Store, since, cancellationToken);
+
+    // El único lugar que traduce el envío de la tienda al flete del pedido. Sin transportadora: la elige el asesor.
+    private static ShippingDetails ShippingFor(StoreOrderFreight? freight) => freight switch
+    {
+        null => ShippingDetails.None,
+        { Amount: 0 } => new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0),
+        _ => new ShippingDetails(null, null, FreightChargeMode.Charged, freight.Amount, freight.TaxPercentage),
+    };
 
     private static StoreOrderResult Existing(Order order) => ToResult(order, alreadyExisted: true);
 

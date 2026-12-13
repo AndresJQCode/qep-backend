@@ -129,6 +129,7 @@ public sealed class UpdateStoreSettingsHandler(
     IStoreDomainRepository domains,
     IStoreCatalogReader catalog,
     IStoreBillingAccounts billingAccounts,
+    IStoreFreightTaxRate freightTaxRate,
     IStoreFileLookup files,
     IStoreMemberDirectory members,
     IStoreCountries countries,
@@ -162,13 +163,15 @@ public sealed class UpdateStoreSettingsHandler(
                     // En blanco los dos es «empresa sin cuenta», y se guarda en null, no en " ".
                     BlankToNull(entry.BillingAccount.BankName),
                     BlankToNull(entry.BillingAccount.AccountNumber),
-                    entry.BillingAccount.Currency ?? string.Empty)))
+                    entry.BillingAccount.Currency ?? string.Empty),
+                entry.ShippingPrice ?? 0m))
             .ToList();
         var salesCountries = body.SalesCountries!.Select(country => country ?? string.Empty).ToList();
 
         // R8: el predicado del dominio es la regla de «país real» del normalizador de teléfonos.
         OnlineStore.ValidateCurrencies(entries, body.PrimaryCurrency);
         OnlineStore.ValidateSalesCountries(salesCountries, countries.IsKnown);
+        OnlineStore.ValidateShippingPrices(entries);
 
         var existing = await stores.FindAsync(command.TenantId, cancellationToken);
         var store = existing ?? OnlineStore.CreateEmpty(command.TenantId, clock.UtcNow);
@@ -182,6 +185,18 @@ public sealed class UpdateStoreSettingsHandler(
             ? new StorePaymentMethods(requested.CashOnDelivery!.Value, requested.Transfer!.Value)
             : store.PaymentMethods;
         OnlineStore.ValidatePaymentMethods(paymentMethods, entries);
+
+        // Ausente conserva lo guardado de esa moneda; una moneda nueva arranca en 0.
+        entries = entries
+            .Zip(body.Currencies!, (entry, requested) => requested!.ShippingPrice is null
+                ? entry with { ShippingPrice = store.ShippingPriceFor(entry.Currency.Trim()) ?? 0m }
+                : entry)
+            .ToList();
+        if (entries.Any(entry => entry.ShippingPrice > 0))
+        {
+            var rate = await freightTaxRate.FindActivePercentageAsync(command.TenantId, cancellationToken);
+            OnlineStore.EnsureFreightTaxRateFor(entries, rate is not null);
+        }
 
         if (slug is not null && await stores.SlugTakenByAnotherAsync(command.TenantId, slug, cancellationToken))
         {
@@ -308,7 +323,7 @@ public sealed class UpdateStoreSettingsHandler(
             var account = entry.BillingAccount;
             var validated = await billingAccounts.ValidateAsync(
                 tenantId, account.CompanyId, account.BankName, account.AccountNumber, entry.Currency.Trim(), cancellationToken);
-            resolved.Add(new StoreCurrency(entry.Currency, validated));
+            resolved.Add(entry with { BillingAccount = validated });
         }
 
         return resolved;
@@ -385,7 +400,7 @@ public sealed class UpdateStoreSettingsHandler(
         ["currencies"] = string.Join(
             '|',
             store.Currencies.Select(currency =>
-                $"{currency.Currency}:{currency.BillingAccount.CompanyId}:{currency.BillingAccount.BankName}:{currency.BillingAccount.AccountNumber}")),
+                $"{currency.Currency}:{currency.BillingAccount.CompanyId}:{currency.BillingAccount.BankName}:{currency.BillingAccount.AccountNumber}:{currency.ShippingPrice}")),
         ["primaryCurrency"] = store.PrimaryCurrency,
         ["salesCountries"] = string.Join('|', store.SalesCountries),
         ["featuredCategoryIds"] = string.Join('|', store.FeaturedCategoryIds),
@@ -411,23 +426,24 @@ internal static class StorePricingModeNames
     }
 }
 
-internal static class StorePaymentMethodNames
+internal static class StoreEnumNames
 {
     // Sólo los nombres del enum, sin distinguir mayúsculas. No Enum.TryParse: también lee números («+1») y listas
     // («CashOnDelivery,Transfer»), y el contrato viaja por un solo nombre.
-    public static bool TryParse(string? value, out StorePaymentMethod method)
+    public static bool TryParse<TEnum>(string? value, out TEnum result)
+        where TEnum : struct, Enum
     {
         var name = value?.Trim();
-        foreach (var candidate in Enum.GetValues<StorePaymentMethod>())
+        foreach (var candidate in Enum.GetValues<TEnum>())
         {
             if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
             {
-                method = candidate;
+                result = candidate;
                 return true;
             }
         }
 
-        method = default;
+        result = default;
         return false;
     }
 }

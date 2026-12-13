@@ -71,6 +71,7 @@ internal sealed class FakeOrders(CallLog log) : IStoreOrders
         string currency,
         StorePricingMode mode,
         IReadOnlyList<(Guid VariantId, int Quantity)> lines,
+        StoreOrderFreight? freight,
         CancellationToken cancellationToken)
     {
         log.Entries.Add("orders.quote");
@@ -339,6 +340,8 @@ internal sealed class CheckoutRig
 
     public FakeBillingAccounts BillingAccounts { get; } = new();
 
+    public FakeFreightTaxRate FreightTaxRate { get; } = new();
+
     public StoreOptions Options { get; } = new() { RootDomain = "lulocrm.com" };
 
     public RecordingLogger<SubmitOrderRequestHandler> Logger { get; } = new();
@@ -362,6 +365,7 @@ internal sealed class CheckoutRig
             Buyers,
             Outbox,
             BillingAccounts,
+            FreightTaxRate,
             Logger);
 
     public Task<(PublicOrderRequestReceiptDto Receipt, bool Created)> SubmitAsync(PublicOrderRequestBody body, string? session = null) =>

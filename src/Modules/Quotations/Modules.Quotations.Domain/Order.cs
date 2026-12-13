@@ -767,7 +767,8 @@ public sealed class Order
     /// <summary>
     /// El pedido que nace directo del checkout de la tienda pública (spec 2026-11-09). Se guarda con el cliente
     /// ya resuelto en <paramref name="header"/>, entregado (nunca recogida), con las dos partes, pago pendiente
-    /// y sin comprobantes. Pasa por <see cref="EnsureCreatable"/> sin cambios: el correo de la tienda es
+    /// y sin comprobantes. El flete es el que arma la tienda (<paramref name="shipping"/>, sin transportadora);
+    /// <c>null</c> es sin envío. Pasa por <see cref="EnsureCreatable"/> sin cambios: el correo de la tienda es
     /// obligatorio, así que la regla completa de partes aplica tal cual. No hay solicitud detrás, así que no
     /// lleva referencia externa; la clave sale del <c>clientRequestId</c> del checkout y hace idempotente el
     /// reintento del navegador.
@@ -786,13 +787,14 @@ public sealed class Order
         DateOnly orderDate,
         string externalKey,
         Guid? buyerAccountId = null,
-        PaymentMode paymentMode = PaymentMode.Prepaid)
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        ShippingDetails? shipping = null)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
         var key = NormalizeExternalKey(externalKey);
         var order = Build(
             id, tenantId, orderNumber, OrderSource.Store, externalReference: null, header, parties, billingAccount,
-            ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, notes, createdBy, [], occurredAt, orderDate,
+            shipping ?? ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, notes, createdBy, [], occurredAt, orderDate,
             OrderLineCosts.None, paymentMode: paymentMode);
         order.ExternalKey = key;
         order.BuyerAccountId = buyerAccountId;
@@ -854,14 +856,15 @@ public sealed class Order
         bool isRetail,
         IReadOnlyCollection<OrderLineInput> lines,
         DateTimeOffset occurredAt,
-        DateOnly orderDate)
+        DateOnly orderDate,
+        ShippingDetails? shipping = null)
     {
         var nobody = new MemberId(Guid.Empty);
         var header = new OrderHeader(Guid.Empty, nobody, currency, null, isRetail, null, false, []);
         return Build(
             OrderId.New(), tenantId, "STORE-QUOTE", OrderSource.Store, null, header, QuotationParties.Empty, null,
-            ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, null, nobody, [], occurredAt, orderDate,
-            OrderLineCosts.None, allowNoClient: true);
+            shipping ?? ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, null, nobody, [], occurredAt,
+            orderDate, OrderLineCosts.None, allowNoClient: true);
     }
 
     private static Order Build(

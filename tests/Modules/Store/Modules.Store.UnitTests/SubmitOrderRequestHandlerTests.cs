@@ -535,4 +535,60 @@ public sealed class SubmitOrderRequestHandlerTests
         Assert.Equal(
             new PublicTransferDto("Banco de Bogotá", "999-000", "Origen Botánico SAS", 15_000m, "COP"), receipt.Transfer);
     }
+
+    private static CheckoutRig StoreWithShippingPrice(decimal price) =>
+        new(ConfiguredStore(Input(currencies: [Cop with { ShippingPrice = price }])));
+
+    // Precio fijo del envío (spec 2026-12-13): el pedido lleva el precio de su moneda con la tasa de IVA del flete del tenant.
+    [Fact]
+    public async Task AHomeDeliveryOrderCarriesTheShippingPriceAndTheTenantRate()
+    {
+        var rig = StoreWithShippingPrice(12_000m);
+
+        await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.Equal(new StoreOrderFreight(12_000m, 19), Assert.Single(rig.Orders.Drafts).Freight);
+    }
+
+    [Fact]
+    public async Task AZeroShippingPriceGoesFreeWithoutAskingTheRate()
+    {
+        var rig = StoreWithShippingPrice(0m);
+        rig.FreightTaxRate.Percentage = null;
+
+        await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.Equal(new StoreOrderFreight(0m, 0), Assert.Single(rig.Orders.Drafts).Freight);
+    }
+
+    [Fact]
+    public async Task WithoutAnActiveRateAPricedShippingIs422AndWritesNothing()
+    {
+        var rig = StoreWithShippingPrice(12_000m);
+        rig.FreightTaxRate.Percentage = null;
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => rig.SubmitAsync(CheckoutRig.Body()));
+
+        Assert.Equal(StoreErrorCodes.ShippingUnavailable, error.Code);
+        Assert.Empty(error.FieldErrors);
+        Assert.Empty(rig.Orders.Drafts);
+        Assert.Empty(rig.Customers.CreateCalls);
+        Assert.Empty(rig.Customers.IncompleteCalls);
+        Assert.Empty(rig.Consents.Added);
+    }
+
+    [Fact]
+    public async Task ARetryReturnsTheExistingOrderEvenIfTheRateIsGone()
+    {
+        var rig = StoreWithShippingPrice(12_000m);
+        rig.FreightTaxRate.Percentage = null;
+        var existingId = Guid.Parse("88888888-8888-8888-8888-888888888888");
+        rig.Orders.Existing = new StoreOrderCreated(
+            existingId, "PED-0042", 62_000m, "COP", ExistingCustomerId, Member, true,
+            new StoreOrderPayment(true, null, null, null, null));
+
+        var (receipt, created) = await rig.SubmitAsync(CheckoutRig.Body());
+
+        Assert.Equal((existingId, 62_000m, false), (receipt.Id, receipt.Total, created));
+    }
 }

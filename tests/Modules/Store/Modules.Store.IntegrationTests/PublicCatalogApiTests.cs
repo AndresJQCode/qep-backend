@@ -93,6 +93,39 @@ public sealed class PublicCatalogApiTests
         Assert.Equal(["Transfer"], Strings((await PublicStoreFixture.JsonAsync(response))["paymentMethods"]));
     }
 
+    // Spec 2026-12-13: el checkout pinta el envío de la moneda elegida sin otra llamada.
+    [Fact]
+    public async Task ThePublicStoreListsTheHomeDeliveryPricePerCurrency()
+    {
+        await using var initial = await OpenAsync();
+        Assert.Equal([("COP", 0m)], HomeDeliveryPrices(await initial.GetJsonAsync("/")));
+
+        await using var fixture = await OpenAsync((settings, body) => body["currencies"] = new[]
+        {
+            Priced(settings, "COP", "Bancolombia", "A-COP-1", 12000m),
+            Priced(settings, "EUR", "Davivienda", "B-EUR-1", 5.5m),
+        });
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/"));
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("public_store_home_delivery_prices.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal([("COP", 12000m), ("EUR", 5.5m)], HomeDeliveryPrices(await PublicStoreFixture.JsonAsync(response)));
+    }
+
+    private static object Priced(
+        StoreSettingsFixture settings, string currency, string bank, string account, decimal shippingPrice) => new
+        {
+            currency,
+            billingAccount = new { companyId = settings.Company.Id, bankName = bank, accountNumber = account, currency },
+            shippingPrice,
+        };
+
+    private static (string Currency, decimal Price)[] HomeDeliveryPrices(JsonNode store) =>
+        store["homeDelivery"]!["prices"]!.AsArray()
+            .Select(item => ((string)item!["currency"]!, (decimal)item["price"]!))
+            .ToArray();
+
     [Fact]
     public async Task ThePublicStoreShowsPricesByDefault()
     {

@@ -22,8 +22,14 @@ Borrado irreversible de una **Empresa**, distinto de inactivarla.
 **Empresa** (`Tenant`):
 Espacio de trabajo con sus propios datos y usuarios.
 
+**Envío a domicilio** (`HomeDelivery`):
+Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
+
 **Método de pago**:
 Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferencia** o **Pago en tienda**.
+
+**Precio fijo del envío** (`shippingPrice`):
+Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del tenant; 0 es envío gratis.
 
 **Transferencia** (`Transfer`):
 Método de pago en que el comprador paga a la cuenta de la moneda del pedido (`StoreCurrency.BillingAccount`).

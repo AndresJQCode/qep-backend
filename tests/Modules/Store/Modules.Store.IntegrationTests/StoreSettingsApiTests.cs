@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Domain;
+using Npgsql;
 using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
@@ -128,6 +131,108 @@ public sealed class StoreSettingsApiTests
         var problem = await StoreSettingsFixture.JsonAsync(response);
         Assert.Equal("store.settings.payment_method_required", (string)problem["code"]!);
         Assert.Equal(["paymentMethods"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    // ----- Precio fijo del envío (spec 2026-12-13)
+
+    // CA-1.
+    [Fact]
+    public async Task ShippingPricesRoundTripAndAnAbsentPriceKeepsThem()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.True((bool)never["freightTaxRateConfigured"]!);
+        var body = fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 12000m) });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_shipping_price_saved.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(12000m, ShippingPriceOf(await StoreSettingsFixture.JsonAsync(response)));
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        Assert.Equal(12000m, ShippingPriceOf(await StoreSettingsFixture.JsonAsync(absent)));
+        // Releído de la base trae dos decimales: el mismo precio no es un cambio.
+        var again = await StoreSettingsFixture.JsonAsync(await fixture.PutAsync(body, ifMatch: "1"));
+        Assert.Equal(1, (int)again["version"]!);
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.Equal(12000m, ShippingPriceOf(read));
+        Assert.True((bool)read["freightTaxRateConfigured"]!);
+
+        // Volver a envío gratis sobre una fila que ya tenía precio también se guarda.
+        var free = await fixture.PutAsync(fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 0m) }), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, free.StatusCode);
+        Assert.Equal(0m, ShippingPriceOf(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync())));
+    }
+
+    // CA-1.
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(12000.5)]
+    public async Task AnInvalidShippingPriceIs422InThatCurrency(decimal price)
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await fixture.SaveAsync(fixture.Body());
+        var body = fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, price) });
+
+        var response = price == 12000.5m
+            ? await PutWithEvidenceAsync(fixture, body, "1", "store_settings_shipping_price_invalid.json")
+            : await fixture.PutAsync(body, ifMatch: "1");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.shipping_price_invalid", (string)problem["code"]!);
+        Assert.Equal(["currencies[0].shippingPrice"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.Equal(0m, ShippingPriceOf(read));
+        Assert.Equal(1, (int)read["version"]!);
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task WithoutAnActiveFreightTaxRateAPricedShippingIs422AndZeroSaves()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await ClearFreightTaxRateAsync(fixture);
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.False((bool)read["freightTaxRateConfigured"]!);
+        var body = fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 12000m) });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_freight_tax_rate_missing.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.freight_tax_rate_missing", (string)problem["code"]!);
+        Assert.Equal(["currencies[0].shippingPrice"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        var free = await fixture.PutAsync(fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 0m) }));
+        Assert.Equal(HttpStatusCode.OK, free.StatusCode);
+    }
+
+    private static object PricedCop(StoreSettingsFixture fixture, decimal shippingPrice) => new
+    {
+        currency = "COP",
+        billingAccount = new
+        {
+            companyId = fixture.Company.Id,
+            bankName = "Bancolombia",
+            accountNumber = "A-COP-1",
+            currency = "COP",
+        },
+        shippingPrice,
+    };
+
+    private static decimal ShippingPriceOf(JsonNode settings) => (decimal)settings["currencies"]![0]!["shippingPrice"]!;
+
+    // Como QuotationsApiHarness.ClearFreightTaxRateAsync: la API no permite dejar al tenant sin tasa del flete.
+    private static async Task ClearFreightTaxRateAsync(StoreSettingsFixture fixture)
+    {
+        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "UPDATE quotations.tenant_quotation_settings SET freight_tax_rate_id = NULL WHERE tenant_id = @tenant", connection);
+        command.Parameters.AddWithValue("tenant", Tenant);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
     }
 
     private static void AssertPaymentMethods(JsonNode settings, bool cashOnDelivery, bool transfer)

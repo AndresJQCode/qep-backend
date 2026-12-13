@@ -28,9 +28,14 @@ public static class StoreErrorCodes
     public const string AdvisorNotFound = "store.settings.advisor_not_found";
     public const string PaymentMethodRequired = "store.settings.payment_method_required";
     public const string TransferAccountMissing = "store.settings.transfer_account_missing";
+    public const string ShippingPriceInvalid = "store.settings.shipping_price_invalid";
+    public const string FreightTaxRateMissing = "store.settings.freight_tax_rate_missing";
 
     // Es el literal del contrato aprobado, aunque el resto del checkout usa el prefijo store.order_request.*.
     public const string PaymentMethodUnavailable = "store.order.payment_method_unavailable";
+
+    // La tasa de IVA del flete se desactivó después de guardar los precios: el pedido no se puede armar.
+    public const string ShippingUnavailable = "store.order.shipping_unavailable";
 
     public const string PublicClientUnauthorized = "store.public.client_unauthorized";
     public const string PublicVisitorIpRequired = "store.public.visitor_ip_required";

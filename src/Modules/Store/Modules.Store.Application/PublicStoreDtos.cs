@@ -56,6 +56,11 @@ public sealed record PublicStoreContactDto(
     }
 }
 
+/// <summary>El precio fijo del envío a domicilio en una moneda, IVA incluido; 0 es envío gratis.</summary>
+public sealed record PublicShippingPriceDto(string Currency, decimal Price);
+
+public sealed record PublicHomeDeliveryDto(IReadOnlyList<PublicShippingPriceDto> Prices);
+
 /// <param name="Colors">Sólo los colores ya resueltos; los contrastes y los overrides son del backoffice.</param>
 /// <param name="Currencies">Los códigos en el orden guardado; la principal se informa aparte y la tienda decide cuál muestra primero.</param>
 /// <param name="ShowPrices">Sólo visual: los montos siguen viajando en /products, /products/{id}, /cart/quote, el recibo y buyer/orders.</param>
@@ -67,6 +72,9 @@ public sealed record PublicStoreContactDto(
 /// <param name="PaymentMethods">
 /// Sólo los métodos prendidos, por nombre (<c>CashOnDelivery</c>, <c>Transfer</c>): el checkout pinta las opciones que puede ofrecer sin
 /// conocer los que el tenant apagó (BFF).
+/// </param>
+/// <param name="HomeDelivery">
+/// Los precios del envío de todas las monedas, en el orden guardado: el checkout pinta el de la moneda elegida sin otra llamada (BFF).
 /// </param>
 public sealed record PublicStoreDto(
     string Name,
@@ -83,7 +91,8 @@ public sealed record PublicStoreDto(
     IReadOnlyList<string> SalesCountries,
     IReadOnlyList<StoreFeaturedCategoryDto> FeaturedCategories,
     PublicRegionalFormatDto RegionalFormat,
-    IReadOnlyList<string> PaymentMethods);
+    IReadOnlyList<string> PaymentMethods,
+    PublicHomeDeliveryDto HomeDelivery);
 
 /// <summary>La cuenta a la que el comprador transfiere. <c>HolderName</c> es la empresa dueña de la cuenta (vacío si ya no existe) y
 /// <c>Amount</c> el total del pedido: viaja todo junto para que la confirmación no arme nada (BFF).</summary>
@@ -143,7 +152,9 @@ public sealed record PublicGeoItemDto(Guid Id, string Name);
 public sealed record PublicGeoListDto(IReadOnlyList<PublicGeoItemDto> Items);
 
 /// <summary>El cuerpo de <c>POST /cart/quote</c>. Todo anulable en el binding: un campo ausente es un 422 y no un 400 del deserializador.</summary>
-public sealed record PublicCartRequest(string? Currency, IReadOnlyList<PublicCartLineRequest?>? Lines);
+/// <param name="DeliveryMethod">Un nombre de <see cref="StoreDeliveryMethod"/>; ausente es <c>HomeDelivery</c>.</param>
+public sealed record PublicCartRequest(
+    string? Currency, IReadOnlyList<PublicCartLineRequest?>? Lines, string? DeliveryMethod = null);
 
 public sealed record PublicCartLineRequest(Guid VariantId, int Quantity);
 
@@ -160,6 +171,7 @@ public sealed record PublicCartQuoteLineDto(
     decimal LineTotal);
 
 /// <param name="Unavailable">Las variantes del carrito que la tienda ya no vende en esa moneda. Se reportan y no se cobran.</param>
+/// <param name="ShippingAmount">El envío, para que el resumen lo muestre aparte; <c>Total</c> ya lo incluye.</param>
 public sealed record PublicCartQuoteDto(
     string Currency,
     IReadOnlyList<PublicCartQuoteLineDto> Lines,
@@ -167,6 +179,7 @@ public sealed record PublicCartQuoteDto(
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,
+    decimal ShippingAmount,
     decimal Total);
 
 /// <param name="Reason">Hoy siempre <see cref="NotAvailable"/>; es texto para que un motivo nuevo no rompa al storefront.</param>
