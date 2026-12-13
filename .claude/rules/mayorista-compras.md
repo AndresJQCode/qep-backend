@@ -157,7 +157,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   el `CatalogDbContext` en la conexión y la transacción de `PurchasesDbContext` (calca `ShopifyCatalogWriter`) y abre un punto de
   guardado por producto: en Postgres una sentencia fallida aborta la transacción entera, así que sin el punto de guardado un
   alta fallida dejaría la confirmación sin guardar y el evento reintentando para siempre (ruling X2). Un evento que encuentra la
-  orden todavía en borrador (`RetryLater`) no se marca: vuelve cuando vence su reclamo.
+  orden todavía en borrador (`RetryLater`) no se marca: se reprograma con la curva (`ScheduleRetryAsync`) en vez de esperar a que
+  venza el reclamo largo.
 - **Un producto creado por Compras no tiene precio de venta (`AllowsNoPrice`) ni origen externo** (D-16, D-17). Nace sin
   `ExternalSource` para que el distribuidor lo edite como cualquier otro, sin precio, y con costo sólo si es mayor que 0. No sale
   en tienda, POS ni cotizaciones hasta que alguien le ponga precio; guardar el producto desde el formulario exige precio.
