@@ -22,10 +22,9 @@ public sealed class InboxOutboxConsolidationTests
     ];
 
     // Archivos de src/ fuera de BuildingBlocks con la sentencia de reclamo copiada. Ya migraron Storage, Pipeline, Messaging,
-    // Shopify, Wholesale y Purchases.
+    // Shopify, Wholesale, Purchases y, sólo el reclamo, Notifications y Buyers.
     private static readonly string[] FilesKeepingTheirInboxClaim =
     [
-        "src/Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs",
         "src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs",
         "src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs",
         "src/Modules/Wms/Modules.Wms.Infrastructure/Persistence/WmsInbox.cs",

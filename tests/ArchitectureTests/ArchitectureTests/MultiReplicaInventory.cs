@@ -120,7 +120,7 @@ public static class MultiReplicaInventory
         new("Modules.Loans.Infrastructure.Generation.LoansGenerationWorker", WorkerClassification.Claimed,
             "Modules/Loans/Modules.Loans.Infrastructure/Generation/TenantRunStore.cs:24-27 — reclamo por (tenant, día) con claimed_until"),
         new("Modules.Buyers.Infrastructure.Signup.BuyerSignupRequestedWorker", WorkerClassification.Claimed,
-            "Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyersInboxClaims.cs:27-31 — reclamo en el inbox con claimed_until"),
+            "Modules/Buyers/Modules.Buyers.Infrastructure/Signup/BuyerSignupRequestedWorker.cs:138 — reclamo en el inbox con claimed_until, lease fijo de 2 min como curva de un elemento (InboxClaims de BuildingBlocks, InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); alta idempotente por PK_processed_signups"),
         new("Modules.Shopify.Infrastructure.Workers.ShopifyCityCorrectionWorker", WorkerClassification.Claimed,
             "Modules/Shopify/Modules.Shopify.Infrastructure/Persistence/ShopifyCityCorrectionRepositories.cs:135 — FOR UPDATE SKIP LOCKED con lease por intento"),
         new("Modules.Tenancy.Infrastructure.TenantDeletionWorker", WorkerClassification.Claimed,

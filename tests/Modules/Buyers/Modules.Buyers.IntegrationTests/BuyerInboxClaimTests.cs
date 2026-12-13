@@ -1,7 +1,7 @@
 using System.Globalization;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Buyers.Infrastructure.Persistence;
-using Modules.Buyers.Infrastructure.Signup;
 
 namespace Modules.Buyers.IntegrationTests;
 
@@ -82,7 +82,7 @@ public sealed class BuyerInboxClaimTests
     {
         await using var scope = api.Factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<BuyersDbContext>();
-        return await BuyersInboxClaims.TryClaimAsync(dbContext, Consumer, messageId, now, lease, Ct);
+        return await InboxClaims.TryClaimAsync<BuyerInboxMessage>(dbContext, Consumer, messageId, now, [lease], Ct);
     }
 
     private static Task<int> AttemptsAsync(BuyersApiHarness.BuyersApi api, Guid messageId) =>

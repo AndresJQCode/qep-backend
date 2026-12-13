@@ -4,6 +4,7 @@
     <ProjectReference Include="..\Modules.Buyers.Application\Modules.Buyers.Application.csproj" />
     <ProjectReference Include="..\Modules.Buyers.Domain\Modules.Buyers.Domain.csproj" />
     <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.Application\BuildingBlocks.Application.csproj" />
+    <ProjectReference Include="..\..\..\BuildingBlocks\BuildingBlocks.Infrastructure\BuildingBlocks.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore" />
