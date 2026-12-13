@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **el preview de ausencias devuelve `base` (IBC, días y fuente `Qep`/`Typed`/`Salary`), ya topada a 25 SMMLV, para que el diálogo muestre sobre qué se calcula; sin migración.**
+  Rama `feature/absence-preview-base`, tarjeta Trello `zQIiaSOf`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **dos reglas para el nombre de un miembro: en la consola, nombre → correo; hacia el cliente, sólo nombre (el ticket POS y los PDF de cotización y pedido ya no muestran el correo).**
   Rama `feature/member-name-rules`, tarjeta Trello `Pe33Ln1e`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **nadie crea una clave de API con scopes cuyos permisos de consola no tiene (403 `authorization.role.exceeds_own_permissions`); `GET /api-keys/scopes` suma `grantable`.**
