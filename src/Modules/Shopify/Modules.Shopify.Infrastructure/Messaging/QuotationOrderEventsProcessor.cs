@@ -34,7 +34,7 @@ internal sealed partial class QuotationOrderEventsProcessor(IServiceScopeFactory
 
     private readonly ShopifyClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [ShippingPartyChangedEvent], RetryDelays, ClaimMode.CurveLease));
+        new ClaimedOutboxOptions(Consumer, [ShippingPartyChangedEvent], RetryDelays, ClaimMode.FixedLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -54,6 +54,10 @@ internal sealed partial class QuotationOrderEventsProcessor(IServiceScopeFactory
     private async Task ProcessAsync(ShopifyClaimedMessage message, CancellationToken cancellationToken)
     {
         var record = message.Record;
+        var unitOfWork = message.Services.GetRequiredService<IShopifyUnitOfWork>();
+
+        // El reclamo ya se commiteó solo; desde acá todo va en una transacción. Sin Commit, el Dispose la deshace.
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         if (QuotationOrderEventPayloads.TryReadShippingPartyChanged(record.PayloadJson, out var fact))
         {
             // Spec 2026-12-09 §2.6 (Q2): el evento de una empresa con la eliminación pedida se consume sin encolar el envío a Shopify.
@@ -68,7 +72,8 @@ internal sealed partial class QuotationOrderEventsProcessor(IServiceScopeFactory
         }
 
         await claims.MarkProcessedAsync(message, cancellationToken);
-        await message.Services.GetRequiredService<IShopifyUnitOfWork>().SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.
