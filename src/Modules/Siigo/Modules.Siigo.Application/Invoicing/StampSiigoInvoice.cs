@@ -13,7 +13,7 @@ public sealed record StampSiigoInvoiceCommand(Guid TenantId, Guid OrderId, strin
 public sealed class StampSiigoInvoiceValidator : AbstractValidator<StampSiigoInvoiceCommand>
 {
     public StampSiigoInvoiceValidator() =>
-        RuleFor(command => command.Kind).Must(SiigoInvoiceSupport.IsKind).OverridePropertyName("kind");
+        RuleFor(command => command.Kind).Must(SiigoInvoiceSupport.IsKind);
 }
 
 /// <summary>
