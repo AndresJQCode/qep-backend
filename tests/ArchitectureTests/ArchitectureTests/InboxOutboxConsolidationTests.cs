@@ -14,20 +14,16 @@ public sealed class InboxOutboxConsolidationTests
     private const string ClaimStatement = "ON CONFLICT (consumer, message_id)";
 
     // (ensamblado, tipo) de cada ClaimedOutboxConsumer propio que queda. Ya migraron Storage, Pipeline, Messaging, Shopify,
-    // Wholesale, Purchases y Quotations.
+    // Wholesale, Purchases, Quotations e Identity.
     private static readonly string[] ModulesKeepingTheirConsumer =
     [
-        "Modules.Identity.Infrastructure/ClaimedOutboxConsumer",
         // Se conserva por diseño (spec 2026-12-12 §2): su lote por documento es regla del inventario, no del mecanismo.
         "Modules.Wms.Infrastructure/ClaimedOutboxConsumer",
     ];
 
     // Archivos de src/ fuera de BuildingBlocks con la sentencia de reclamo copiada. Ya migraron Storage, Pipeline, Messaging,
-    // Shopify, Wholesale, Purchases, Quotations y Wms y, sólo el reclamo, Notifications y Buyers.
-    private static readonly string[] FilesKeepingTheirInboxClaim =
-    [
-        "src/Modules/Identity/Modules.Identity.Infrastructure/Persistence/IdentityInboxClaims.cs",
-    ];
+    // Shopify, Wholesale, Purchases, Quotations, Wms e Identity y, sólo el reclamo, Notifications y Buyers: no queda ninguna copia.
+    private static readonly string[] FilesKeepingTheirInboxClaim = [];
 
     private const string ProcessedRowInsert = @"\.Add\(new \w*InboxMessage\b";
 

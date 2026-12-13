@@ -9,6 +9,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Catalog.Domain;
 using Modules.Catalog.Infrastructure.Persistence;
 using Modules.Identity.Infrastructure.Messaging;
@@ -494,6 +495,35 @@ public sealed class OrphanUserCleanupTests
     }
 
     /// <summary>
+    /// Dos réplicas sobre el mismo mensaje: el reclamo deja pasar a una sola, así que el usuario se borra y se audita una vez. El
+    /// worker del host puede ganar la carrera: es el mismo caso de tres réplicas.
+    /// </summary>
+    [Fact]
+    public async Task TwoReplicasDeleteTheOrphanOnce()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var (tenantId, ownerClient) = await RegisterTenantWithOwnerAsync(factory);
+        var member = await InviteAsync(ownerClient, tenantId, NewEmail());
+        await ActivateMembershipAsync(connectionString, member.Id);
+
+        Assert.Equal(HttpStatusCode.OK, (await RemoveAsync(ownerClient, tenantId, member.Id)).StatusCode);
+        using var first = NewReplica(factory);
+        using var second = NewReplica(factory);
+        await Task.WhenAll(
+            first.TickAsync(TestContext.Current.CancellationToken),
+            second.TickAsync(TestContext.Current.CancellationToken));
+
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await WaitUntilAsync(async () => await CountInboxAsync(connection, member.Id) == 1);
+        Assert.Equal(0, await CountUsersAsync(connection, member.UserId));
+        Assert.Equal(1, await CountAuditAsync(connection, member.UserId, "identity.user.deleted"));
+        Assert.Equal(1, await InboxAttemptsAsync(connection, member.Id));
+    }
+
+    /// <summary>
     /// Carrera con una invitación concurrente: sin serialización, Tenancy responde "sin huella",
     /// la invitación inserta su membresía y el DELETE la deja apuntando a un usuario borrado.
     /// Se reproduce sosteniendo desde afuera el advisory lock de <c>UserLifecycleLockKey</c>,
@@ -600,7 +630,7 @@ public sealed class OrphanUserCleanupTests
 
     /// <summary>
     /// Un mensaje que falla siempre no se reintenta en cada tick: queda reclamado hasta su próximo
-    /// intento, con esperas que crecen (<see cref="ClaimedOutboxConsumer.LeaseFor"/>) hasta la
+    /// intento, con esperas que crecen (<see cref="BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer{TContext, TInbox, TRecord}.LeaseFor"/>) hasta la
     /// última y se quedan ahí. Nunca se abandona: cuando la falla se arregla, el reintento siguiente
     /// borra al usuario. El reloj es de la prueba: avanzarlo es lo que vence cada espera, así que la
     /// prueba no duerme minutos.
@@ -1108,6 +1138,13 @@ public sealed class OrphanUserCleanupTests
 
         await transaction.CommitAsync(TestContext.Current.CancellationToken);
     }
+
+    // Otra réplica: un worker más, sobre los mismos servicios del host.
+    private static OrphanUserCleanupWorker NewReplica(QepApiFactory factory) =>
+        new(
+            factory.Services.GetRequiredService<IQueueDoorbell>(),
+            factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<OrphanUserCleanupWorker>.Instance);
 
     // La instancia que corre en la aplicación de la prueba: su curva es la que se ejerce.
     private static OrphanUserCleanupWorker Worker(QepApiFactory factory) =>
