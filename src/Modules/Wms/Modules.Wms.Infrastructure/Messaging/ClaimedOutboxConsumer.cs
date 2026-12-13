@@ -1,4 +1,5 @@
 ﻿using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Wms.Infrastructure.Persistence;
@@ -7,9 +8,8 @@ using Npgsql;
 namespace Modules.Wms.Infrastructure.Messaging;
 
 /// <summary>
-/// Copia de <c>ClaimedOutboxConsumer</c> de Purchases (ningún módulo referencia la infraestructura de otro), con el orden que pide el
-/// inventario básico (spec §5.2): armar el lote, reclamar cada mensaje, procesarlo en su propio scope y no dejar que una falla corte el
-/// lote.
+/// El consumidor de inventario, propio de Wms (spec 2026-12-12 §2), con el orden que pide el inventario básico (spec §5.2): armar el
+/// lote, reclamar cada mensaje, procesarlo en su propio scope y no dejar que una falla corte el lote.
 /// </summary>
 /// <remarks>
 /// <para><b>Lote.</b> Los mensajes de sus eventos posteriores a la marca de arranque, sin fila terminada en el inbox ni reclamo
@@ -17,8 +17,8 @@ namespace Modules.Wms.Infrastructure.Messaging;
 /// viejo del mismo documento</b> (misma <c>correlation_id</c>) sin procesar, y dentro de un documento manda la <b>versión</b>
 /// (<c>version</c>, <c>OccurredAt</c>, <c>Id</c>): un reloj atrasado no puede dejar la versión 5 detrás de la 6. Un reintento o un
 /// lease vencido no puede invertir <c>prepared</c> y <c>edited</c>. Documentos distintos avanzan en el mismo lote.</para>
-/// <para><b>Reclamo.</b> <see cref="WmsInboxClaims"/> antes de procesar: una sentencia que se commitea sola y suma el intento. Nunca se
-/// abandona un mensaje.</para>
+/// <para><b>Reclamo.</b> <see cref="InboxClaims"/> antes de procesar, con un lease fijo (<see cref="ClaimLease"/>): una sentencia que
+/// se commitea sola y suma el intento. Nunca se abandona un mensaje.</para>
 /// <para><b>Un scope por mensaje.</b> Con su propio <see cref="WmsDbContext"/>: lo que dejó rastreado un mensaje que falla muere con
 /// su scope.</para>
 /// </remarks>
@@ -33,6 +33,9 @@ internal sealed class ClaimedOutboxConsumer(
     /// <summary>Cuánto dura un reclamo mientras el mensaje se procesa: más que cualquier transacción normal (que puede aprovisionar una
     /// bodega). Es distinto de la espera de reintento tras un fallo, que fija <c>leases</c> (<see cref="InventoryRetryCurve"/>).</summary>
     public static readonly TimeSpan ClaimLease = TimeSpan.FromMinutes(2);
+
+    // La curva del reclamo, de un solo elemento: todo intento dura lo mismo.
+    private static readonly TimeSpan[] ClaimLeaseCurve = [ClaimLease];
 
     // La versión del payload como número; un payload sin ella (o con otra cosa) cuenta como 0 y no tumba la consulta del lote.
     private static string VersionOf(string alias) =>
@@ -71,7 +74,8 @@ internal sealed class ClaimedOutboxConsumer(
             {
                 var dbContext = services.GetRequiredService<WmsDbContext>();
                 var now = services.GetRequiredService<IClock>().UtcNow;
-                attempts = await WmsInboxClaims.TryClaimAsync(dbContext, consumer, record.Id, now, ClaimLease, cancellationToken);
+                attempts = await InboxClaims.TryClaimAsync<WmsInboxMessage>(
+                    dbContext, consumer, record.Id, now, ClaimLeaseCurve, cancellationToken);
                 if (attempts is null)
                 {
                     // Otra réplica lo tiene, o ya se terminó desde que se armó el lote.
@@ -109,7 +113,8 @@ internal sealed class ClaimedOutboxConsumer(
     public async Task MarkProcessedAsync(ClaimedMessage message, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(message);
-        if (!await WmsInboxClaims.TryMarkProcessedAsync(message.DbContext, consumer, message.Record.Id, message.Now, cancellationToken))
+        if (!await InboxClaims.TryMarkProcessedAsync<WmsInboxMessage>(
+                message.DbContext, consumer, message.Record.Id, message.Now, cancellationToken))
         {
             throw new InvalidOperationException($"Inventory message '{message.Record.Id}' was already processed by another replica.");
         }
@@ -123,7 +128,7 @@ internal sealed class ClaimedOutboxConsumer(
             var dbContext = scope.ServiceProvider.GetRequiredService<WmsDbContext>();
             var now = scope.ServiceProvider.GetRequiredService<IClock>().UtcNow;
             var delay = leases[attempt - 1];
-            await WmsInboxClaims.ScheduleRetryAsync(dbContext, consumer, record.Id, now, delay, cancellationToken);
+            await InboxClaims.ScheduleRetryAsync<WmsInboxMessage>(dbContext, consumer, record.Id, now, delay, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

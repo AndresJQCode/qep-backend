@@ -171,6 +171,12 @@ internal sealed class FakeBillingAccounts : IStoreBillingAccounts
 
     public string? LastListedCurrency { get; private set; }
 
+    /// <summary>El nombre de la «empresa» de cualquier cuenta; null = la empresa ya no existe.</summary>
+    public string? CompanyName { get; set; } = "Origen Botánico SAS";
+
+    public Task<string?> FindCompanyNameAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        Task.FromResult(CompanyName);
+
     public Task<IReadOnlyList<StoreBillingAccountOption>> ListAsync(
         Guid tenantId, string? currency, CancellationToken cancellationToken)
     {

@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Buyers.Application;
 using Modules.Quotations.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.PublicStoreFixture;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
@@ -25,7 +26,8 @@ public sealed class PublicBuyerOrdersApiTests
 
     private static readonly string[] DetailKeys = [
         "billedTo", "billing", "buyerNotes", "canCancel", "cancelledAt", "carrierName", "createdAt", "currency", "firstLineName",
-        "freightTotal", "fulfillmentStatus", "id", "invoiced", "isStorePickup", "lineCount", "lines", "number", "paymentStatus", "shipping",
+        "freightTotal", "fulfillmentStatus", "id", "invoiced", "isStorePickup", "lineCount", "lines", "number", "paymentMethodLabel",
+        "paymentStatus", "shipping",
         "status", "subtotal",
         "taxAmount", "total"];
 
@@ -237,6 +239,27 @@ public sealed class PublicBuyerOrdersApiTests
         Assert.Contains("no-store", response.Headers.CacheControl?.ToString() ?? string.Empty, StringComparison.Ordinal);
 
     // ---- Lista --------------------------------------------------------------------------------------------------------------
+
+    // CA-6.
+    [Fact]
+    public async Task TheDetailCarriesThePaymentMethodLabel()
+    {
+        await using var rig = await BuyerOrdersRig.OpenAsync(
+            tweak: (_, body) => body["paymentMethods"] = new { cashOnDelivery = true, transfer = true });
+        var (accountId, session) = await SignInAsync(rig, "ana@test.co");
+        var transfer = await SeedBuyerOrderAsync(rig, accountId, body => body["paymentMethod"] = "Transfer");
+        var cashOnDelivery = await SeedBuyerOrderAsync(rig, accountId);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url($"/buyer/orders/{transfer}"));
+        request.Headers.Add("X-Qep-Visitor-Ip", BuyerOrdersRig.NextIp());
+        request.Headers.Add("X-Qep-Buyer-Session", session);
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("buyer_order_detail_payment_method_label.json", request, null, response);
+
+        Assert.Equal("Transferencia", (string)(await OkAsync(response))["paymentMethodLabel"]!);
+        var other = await OkAsync(await BuyerGetAsync(rig, $"/orders/{cashOnDelivery}", session));
+        Assert.Equal("Contra entrega", (string)other["paymentMethodLabel"]!);
+    }
 
     [Fact]
     public async Task WithoutASessionTheListIs401SessionInvalid()
