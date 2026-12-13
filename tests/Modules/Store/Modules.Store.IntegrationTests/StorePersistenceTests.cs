@@ -163,6 +163,37 @@ public sealed class StorePersistenceTests
         Assert.Equal(new StorePaymentMethods(false, true), (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
     }
 
+    // Configure reemplaza la instancia owned: el valor nuevo que coincide con el default o el centinela también debe guardarse.
+    [Theory]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, true)]
+    public async Task ChangingThePaymentMethodsOfASavedStoreIsSaved(
+        bool cashOnDelivery, bool transfer, bool newCashOnDelivery, bool newTransfer)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(
+                Tenant, currencies: [], primaryCurrency: null,
+                paymentMethods: new StorePaymentMethods(cashOnDelivery, transfer)));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
+            Configure(
+                store!, currencies: [], primaryCurrency: null,
+                paymentMethods: new StorePaymentMethods(newCashOnDelivery, newTransfer));
+            await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(
+            new StorePaymentMethods(newCashOnDelivery, newTransfer),
+            (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
+    }
+
     // Las tiendas que ya existen al migrar quedan con el valor inicial del contrato: contra entrega sí, transferencia no.
     [Fact]
     public async Task APreExistingStoreRowAcceptsCashOnDeliveryOnly()

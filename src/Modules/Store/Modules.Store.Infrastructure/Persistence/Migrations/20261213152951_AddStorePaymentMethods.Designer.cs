@@ -361,13 +361,11 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                                 .HasColumnType("uuid");
 
                             b1.Property<bool>("CashOnDelivery")
-                                .ValueGeneratedOnAdd()
                                 .HasColumnType("boolean")
                                 .HasDefaultValue(true)
                                 .HasColumnName("payment_cash_on_delivery");
 
                             b1.Property<bool>("Transfer")
-                                .ValueGeneratedOnAdd()
                                 .HasColumnType("boolean")
                                 .HasDefaultValue(false)
                                 .HasColumnName("payment_transfer");
