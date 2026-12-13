@@ -8,7 +8,7 @@ namespace Modules.Payroll.Domain.Engine;
 /// </summary>
 public static class PayrollEngine
 {
-    public const string Version = "2026.12.4";
+    public const string Version = "2026.12.5";
 
     /// <summary>
     /// Sólo las horas extra de la quincena, con el mismo tramo inicial de <see cref="Liquidate"/> (salario vigente e ingresos del mes):

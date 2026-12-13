@@ -271,3 +271,9 @@ posición.
 
 Risk: medio. No cambia fórmulas, huellas ni filas, y una empresa con homónimos liquida igual. Lo delicado es volver atrás con conceptos
 nuevos en uso y que una sugerencia legalmente discutible se use en masa.
+
+## Cierre de D-5 sin el contador (2026-12-13)
+
+Decisión del owner: el catálogo se acepta como está y no espera la revisión del contador antes de producción
+([spec](2026-12-13-payroll-work-accident-floor-design.md), tarjeta <https://trello.com/c/4nHtSCxZ>). El aviso de arriba queda como
+nota, no como bloqueo.
