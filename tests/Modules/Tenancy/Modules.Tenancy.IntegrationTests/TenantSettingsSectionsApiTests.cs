@@ -778,6 +778,40 @@ public sealed class TenantSettingsSectionsApiTests(SharedTenancyHost host) : ICl
             language,
         };
 
+    // Spec 2026-12-12 (rebanada 2): los colores llegan a /auth/preferences por el puerto de lectura, sin tenancy.settings.read.
+    [Fact]
+    public async Task TheRegionalSettingsCarryTheCompanyColors()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory);
+        await SaveColorsAsync(client, "#1A7F5A", "#FF6600");
+
+        var regional = await RegionalSettingsAsync(factory);
+
+        Assert.Equal(new CompanyColors("#1A7F5A", "#FF6600"), regional.CompanyColors);
+    }
+
+    [Fact]
+    public async Task TheRegionalSettingsOfATenantWithoutColorsHaveNone()
+    {
+        var factory = host.Factory();
+        await SeedTenantAsync(factory);
+
+        var regional = await RegionalSettingsAsync(factory);
+
+        Assert.Null(regional.CompanyColors);
+    }
+
+    private async Task<Modules.Tenancy.Application.TenantRegionalSettings> RegionalSettingsAsync(QepApiFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<Modules.Tenancy.Application.ITenantDirectory>();
+        var regional = await directory.GetRegionalSettingsAsync(
+            new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId)), TestContext.Current.CancellationToken);
+        return regional!;
+    }
+
     private HttpRequestMessage AppearanceRequest(string? ifMatch, object body)
     {
         var request = new HttpRequestMessage(HttpMethod.Put, $"/api/v1/tenants/{TenantId}/settings/appearance")
