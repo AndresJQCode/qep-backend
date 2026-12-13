@@ -188,4 +188,48 @@ public sealed class OrderStoreFactoryTests
 
         Assert.Equal(ExternalOrderErrors.ShippingPartyIncomplete, error.Code);
     }
+
+    // Precio fijo del envío de la tienda (spec 2026-12-13): el flete llega armado, sin transportadora, y suma al total.
+    [Fact]
+    public void CreateFromStoreWithAChargedFreightAddsItToTheTotal()
+    {
+        var order = NewStoreOrderShipped(new ShippingDetails(null, null, FreightChargeMode.Charged, 12_000m, 19));
+        var withoutFreight = NewStoreOrderShipped(null);
+
+        Assert.Equal(
+            (FreightChargeMode.Charged, 12_000m, 19, (Guid?)null),
+            (order.FreightChargeMode, order.FreightAmount, order.FreightTaxPercentage, order.CarrierId));
+        Assert.True(order.FreightTaxAmount > 0);
+        Assert.Equal(withoutFreight.Total + 12_000m, order.Total);
+    }
+
+    [Fact]
+    public void CreateFromStoreWithAFreeFreightIsFreeWithZero()
+    {
+        var order = NewStoreOrderShipped(new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0));
+
+        Assert.Equal((FreightChargeMode.Free, 0m), (order.FreightChargeMode, order.FreightAmount));
+        Assert.Equal(NewStoreOrderShipped(null).Total, order.Total);
+    }
+
+    [Fact]
+    public void CreateFromStoreWithoutShippingHasNone() =>
+        Assert.Equal(ShippingDetails.None, NewStoreOrderShipped(null).ShippingDetails);
+
+    [Fact]
+    public void QuoteForStoreWithAFreightAddsItToTheTotal()
+    {
+        var quote = Order.QuoteForStore(TenantId, "COP", isRetail: true, [Line()], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
+            shipping: new ShippingDetails(null, null, FreightChargeMode.Charged, 12_000m, 0));
+        var withoutFreight = Order.QuoteForStore(TenantId, "COP", isRetail: true, [Line()], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        Assert.Equal(withoutFreight.Total + 12_000m, quote.Total);
+    }
+
+    private static Order NewStoreOrderShipped(ShippingDetails? shipping) =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(), Parties(), Account with { Country = "CO" }, [Line()], null,
+            Advisor, Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc", shipping: shipping);
 }

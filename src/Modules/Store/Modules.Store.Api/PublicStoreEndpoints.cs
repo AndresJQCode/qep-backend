@@ -244,7 +244,7 @@ public static class PublicStoreEndpoints
         var lines = (request.Lines ?? [])
             .Select(line => line ?? new PublicCartLineRequest(Guid.Empty, 0))
             .ToList();
-        return Results.Ok(await dispatcher.QueryAsync(new QuotePublicCartQuery(host, request.Currency, lines), cancellationToken));
+        return Results.Ok(await dispatcher.QueryAsync(new QuotePublicCartQuery(host, request.Currency, lines, request.DeliveryMethod), cancellationToken));
     }
 
     private static async Task<IResult> ListDepartmentsAsync(

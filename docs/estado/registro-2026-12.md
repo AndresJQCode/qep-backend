@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-13 — Mergeado a `develop`, sin push: **Notifications y Buyers reclaman el inbox con `InboxClaims` de BuildingBlocks; se borran sus dos copias; inbox/outbox 9/11, sin cambio de comportamiento ni migración.**
   Rama `feature/inbox-claims-notifications-buyers`, tarjeta Trello `6GpnutDj`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda cobra un precio fijo del envío por moneda, en `cart/quote` y como flete del pedido; migración aditiva `AddStoreShippingPrice`.**
+  Rama `feature/store-shipping-price`, tarjeta Trello `bWtp1KYN`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **reactivar un miembro aplica el techo de privilegios (403 `authorization.role.exceeds_own_permissions`), así nadie devuelve permisos que no tiene.**
   Rama `feature/reactivate-member-ceiling`, tarjeta Trello `FErGZzoG`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Identity (revocación de sesiones y purga de huérfanos) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 4/11, sin cambio de comportamiento ni migración.**
