@@ -284,6 +284,66 @@ public sealed class WmsInboundClosedConsumerTests : IAsyncLifetime
         Assert.Equal(1, Interlocked.Read(ref failures));
     }
 
+    [Fact]
+    public async Task WhileAMessageIsProcessedItsClaimLastsTwoMinutes()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var confirmed = await ConfirmedOrderAsync(scenario);
+        var messageId = Guid.CreateVersion7();
+        await PublishClosedAsync(scenario.TenantId, confirmed.Id, scenario.Tenant.MemberId, messageId);
+        var processor = Factory.Services.GetRequiredService<WmsInboundEventsProcessor>();
+        InboxRow? claimed = null;
+        var before = DateTimeOffset.UtcNow;
+
+        await processor.Claims.ProcessBatchAsync(
+            async (_, _) => claimed = await InboxRowAsync(Factory, "purchases.wms-inbound-events", messageId),
+            processor.LogFailure,
+            Ct);
+
+        Assert.NotNull(claimed);
+        Assert.Equal(1, claimed.Attempts);
+        Assert.Null(claimed.ProcessedAt);
+        Assert.InRange(claimed.ClaimedUntil!.Value, before.AddSeconds(119), DateTimeOffset.UtcNow.AddSeconds(121));
+    }
+
+    [Fact]
+    public async Task AFailedAttemptReturnsAfterFiveSecondsNotAfterTheClaim()
+    {
+        using var scenario = await NewScenarioAsync(Factory);
+        var confirmed = await ConfirmedOrderAsync(scenario);
+        var messageId = Guid.CreateVersion7();
+        await PublishClosedAsync(scenario.TenantId, confirmed.Id, scenario.Tenant.MemberId, messageId);
+        Factory.Services.GetRequiredService<ThrowOnceSwitch>().Armed = true;
+        var before = DateTimeOffset.UtcNow;
+
+        await DrainAsync();
+
+        var row = await InboxRowAsync(Factory, "purchases.wms-inbound-events", messageId);
+        Assert.Equal(1, row.Attempts);
+        Assert.Null(row.ProcessedAt);
+        Assert.InRange(row.ClaimedUntil!.Value, before.AddSeconds(4), DateTimeOffset.UtcNow.AddSeconds(6));
+        Assert.Equal("Confirmed", (await GetOrderAsync(scenario.Manager, scenario.TenantId, confirmed.Id)).Status);
+    }
+
+    internal sealed class InboxRow
+    {
+        public int Attempts { get; init; }
+
+        public DateTimeOffset? ProcessedAt { get; init; }
+
+        public DateTimeOffset? ClaimedUntil { get; init; }
+    }
+
+    /// <summary>La fila del inbox de un consumidor de Compras; lo que distingue al reclamo fijo sólo se ve ahí.</summary>
+    internal static async Task<InboxRow> InboxRowAsync(QepApiFactory factory, string consumer, Guid messageId) =>
+        Assert.Single(await RowsAsync<InboxRow>(
+            factory,
+            $"""
+            SELECT attempts AS "Attempts", processed_at AS "ProcessedAt", claimed_until AS "ClaimedUntil"
+            FROM purchases.inbox_messages
+            WHERE consumer = {consumer} AND message_id = {messageId}
+            """));
+
     /// <summary>Interruptor de la prueba: con <see cref="Armed"/>, la próxima auditoría lanza una vez.</summary>
     internal sealed class ThrowOnceSwitch
     {
