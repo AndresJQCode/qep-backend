@@ -134,4 +134,41 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Equal("Cancelled", (await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, toCancel.Id)).Status);
         Assert.Equal("Received", (await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, toReceive.Id)).Status);
     }
+
+    // Ruling X8b: la orden sigue en borrador porque el envío no terminó de guardarse. No se marca: vuelve tras la espera de la curva
+    // (5 s el primer intento), no cuando venza el reclamo largo.
+    [Fact]
+    public async Task ACancellationForAnUnsentDraftIsRetriedWithTheCurveAndChangesNothing()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var draft = await world.CreateDraftAsync((world.VariantA, 2m));
+        var messageId = Guid.CreateVersion7();
+        var payload = JsonSerializer.Serialize(new
+        {
+            tenantId = world.WholesalerTenant.TenantId,
+            orderId = Guid.CreateVersion7(),
+            buyerTenantId = world.BuyerTenant.TenantId,
+            purchaseOrderId = draft.Id,
+        });
+        await PurchasesApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            INSERT INTO platform.outbox_messages (id, event_name, payload, correlation_id, occurred_at, attempts)
+            VALUES ({messageId}, 'quotations.order.wholesale-cancelled.v1', CAST({payload} AS jsonb), {draft.Id.ToString("D")}, now(), 0)
+            """);
+        var before = DateTimeOffset.UtcNow;
+
+        await world.ProcessEventsAsync();
+
+        var row = await WmsInboundClosedConsumerTests.InboxRowAsync(Factory, "purchases.wholesale-order-events", messageId);
+        Assert.Null(row.ProcessedAt);
+        Assert.Equal(1, row.Attempts);
+        Assert.InRange(row.ClaimedUntil!.Value, before.AddSeconds(4), DateTimeOffset.UtcNow.AddSeconds(6));
+        var order = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, draft.Id);
+        Assert.Equal(("Draft", draft.Version), (order.Status, order.Version));
+
+        await world.ProcessEventsAsync();
+
+        Assert.Equal(1, (await WmsInboundClosedConsumerTests.InboxRowAsync(Factory, "purchases.wholesale-order-events", messageId)).Attempts);
+    }
 }

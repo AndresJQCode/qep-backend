@@ -1,7 +1,15 @@
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Shopify.Application;
 using Modules.Shopify.Infrastructure.Persistence;
+using ShopifyClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Shopify.Infrastructure.Persistence.ShopifyDbContext,
+    Modules.Shopify.Infrastructure.Persistence.ShopifyOutboxRecord>;
+using ShopifyClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Shopify.Infrastructure.Persistence.ShopifyDbContext,
+    Modules.Shopify.Infrastructure.Persistence.ShopifyInboxMessage,
+    Modules.Shopify.Infrastructure.Persistence.ShopifyOutboxRecord>;
 
 namespace Modules.Shopify.Infrastructure.Messaging;
 
@@ -23,8 +31,9 @@ internal sealed partial class CitySynonymEventsProcessor(IServiceScopeFactory sc
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    internal ShopifyClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, Consumer, [ResolvedEvent, CorrectedEvent], RetryDelays);
+    private readonly ShopifyClaimedOutboxConsumer claims = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [ResolvedEvent, CorrectedEvent], RetryDelays, ClaimMode.CurveLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -39,7 +48,7 @@ internal sealed partial class CitySynonymEventsProcessor(IServiceScopeFactory sc
     private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, string eventName, int attempt);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
-        Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
+        claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
     // En una transacción: el evento corrected lista las huellas bajo el candado del sinónimo, y el candado tiene que durar hasta
     // que los trabajos sembrados se guarden (si no, una huella escrita entre la lista y el guardado quedaría sin recorregir).
@@ -68,7 +77,7 @@ internal sealed partial class CitySynonymEventsProcessor(IServiceScopeFactory sc
             LogMalformed(logger, record.Id, record.EventName);
         }
 
-        await Claims.MarkProcessedAsync(message, cancellationToken);
+        await claims.MarkProcessedAsync(message, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
