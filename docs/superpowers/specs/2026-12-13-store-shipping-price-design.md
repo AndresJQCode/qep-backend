@@ -431,7 +431,7 @@ y `CreateAsync`.
   `CAM-001` en COP → `shippingAmount == 12000` y `total == 62000`; en EUR → `shippingAmount == 5.5` y `total == 17.5`; con
   precio 0, `shippingAmount == 0` y `total == 50000`. Evidencia (el de COP): `cart_quote_includes_shipping_amount.json`.
 - `PublicCartQuoteApiTests.AnAbsentDeliveryMethodIsHomeDeliveryAndAnUnknownOneIs422`: sin `deliveryMethod` y con
-  `"HomeDelivery"` dan el mismo `shippingAmount`; con `"StorePickup"` → 422 `validation.failed` con el campo `DeliveryMethod`.
+  `"HomeDelivery"` dan el mismo `shippingAmount`; con `"StorePickup"` → 422 `validation.failed` con el campo `deliveryMethod`.
 - `PublicCartQuoteApiTests.ACartWithNoSellableLineStillShowsTheShipping`: todas las líneas no disponibles → `lines` vacío,
   `shippingAmount == 12000`, `total == 12000`.
 
@@ -502,7 +502,7 @@ Cobertura: CA-1 → 1.1/1.3; CA-2 → 1.1/1.3; CA-3 → 2.1/2.2; CA-4 → 2.1/2.
   y el porcentaje de la tasa del flete (`ScalarAsync`).
 - Notas para el cierre (no son desviaciones, se mencionan en el comentario de cierre y en el handoff): `shipping_price_invalid`
   también rechaza más de dos decimales fuera de COP (tope de `numeric(14,2)`, precedente `ShippingRequestValidator`); un
-  `deliveryMethod` desconocido es `422 validation.failed` (código existente) con el campo `DeliveryMethod`; `freight_tax_rate_missing`
+  `deliveryMethod` desconocido es `422 validation.failed` (código existente) con el campo `deliveryMethod`; `freight_tax_rate_missing`
   aplica a cualquier moneda con precio > 0, aunque en una moneda que no discrimina IVA el pedido guarde la tasa en 0
   (`ShippingDetails.Validated`), porque P17 lo pide así; con excedente de IVA del cliente (`BillingVatSurplus`) el total del pedido
   descuenta el IVA del flete y de las líneas, igual que hoy con las líneas, así que puede quedar por debajo de la cotización;
