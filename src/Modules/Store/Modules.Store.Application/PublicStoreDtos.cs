@@ -64,6 +64,10 @@ public sealed record PublicStoreContactDto(
 /// El icono para instalar la tienda como app, con sus tres tamaños ya resueltos (manifest y <c>apple-touch-icon</c>, BFF). null es «sin
 /// icono»: no hay, o el guardado ya no es un icono publicado con sus tres variantes.
 /// </param>
+/// <param name="PaymentMethods">
+/// Sólo los métodos prendidos, por nombre (<c>CashOnDelivery</c>, <c>Transfer</c>): el checkout pinta las opciones que puede ofrecer sin
+/// conocer los que el tenant apagó (BFF).
+/// </param>
 public sealed record PublicStoreDto(
     string Name,
     string? LogoUrl,
@@ -78,7 +82,8 @@ public sealed record PublicStoreDto(
     string? PrimaryCurrency,
     IReadOnlyList<string> SalesCountries,
     IReadOnlyList<StoreFeaturedCategoryDto> FeaturedCategories,
-    PublicRegionalFormatDto RegionalFormat);
+    PublicRegionalFormatDto RegionalFormat,
+    IReadOnlyList<string> PaymentMethods);
 
 /// <param name="ProductCount">Acumulado: los productos de la categoría y los de todas sus descendientes, en la moneda pedida.</param>
 public sealed record PublicCategoryDto(Guid Id, string Name, Guid? ParentId, int ProductCount);
