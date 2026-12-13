@@ -272,15 +272,27 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
     private enum InterferenceMode
     {
         FailFirstSave,
+        FinishElsewhereOnBegin,
     }
 
-    /// <summary>Lo que hace el decorador de la unidad de trabajo, una sola vez: hacer fallar el primer guardado, anotando hasta cuándo
-    /// estaba reclamado el mensaje mientras se procesaba. Lee en un scope aparte, con su propia conexión.</summary>
+    /// <summary>Lo que hace el decorador de la unidad de trabajo, una sola vez: hacer fallar el primer guardado (anotando hasta cuándo
+    /// estaba reclamado el mensaje mientras se procesaba) o terminar el mensaje «desde otra réplica» justo después de abrir la
+    /// transacción. Lee y escribe en un scope aparte, con su propia conexión.</summary>
     private sealed class Interference(InterferenceMode mode, QepApiFactory factory, Guid orderId)
     {
         private int fired;
 
         public DateTimeOffset? ClaimedUntilWhileProcessing { get; private set; }
+
+        public async Task AfterBeginAsync()
+        {
+            if (mode != InterferenceMode.FinishElsewhereOnBegin || Interlocked.Exchange(ref fired, 1) != 0)
+            {
+                return;
+            }
+
+            await ExecuteOnInboxAsync(factory, orderId, "processed_at = now()");
+        }
 
         public async Task BeforeSaveAsync()
         {
@@ -302,8 +314,12 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
             return await inner.SaveChangesAsync(cancellationToken);
         }
 
-        public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
-            inner.BeginTransactionAsync(cancellationToken);
+        public async Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
+        {
+            var transaction = await inner.BeginTransactionAsync(cancellationToken);
+            await interference.AfterBeginAsync();
+            return transaction;
+        }
 
         public void DiscardPendingChanges() => inner.DiscardPendingChanges();
     }
@@ -365,6 +381,42 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
         var applied = await InboxRowAsync(factory, order.Id);
         Assert.NotNull(applied.ProcessedAt);
         Assert.Equal(2, applied.Attempts);
+    }
+
+    [Fact]
+    public async Task APackedEventFinishedByAnotherReplicaMidwayRollsBackItsEffect()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder (WithInterference), y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, AllPermissions);
+        using var _ = client;
+        var order = await CreateOrderAsync(client, factory, tenantId);
+        await PublishPackedAsync(factory, tenantId, order.Id, Guid.CreateVersion7());
+        using var interfered = WithInterference(
+            factory, new Interference(InterferenceMode.FinishElsewhereOnBegin, factory, order.Id));
+
+        await ProcessOnceAsync(interfered);
+
+        Assert.Equal("NotPrepared", (await GetOrderAsync(client, tenantId, order.Id)).FulfillmentStatus);
+        Assert.Empty(await PreparedOriginsAsync(factory, order.Id));
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+            var orderId = new Modules.Quotations.Domain.OrderId(order.Id);
+            Assert.DoesNotContain(
+                await db.OrderHistoryEntries.AsNoTracking().Where(entry => entry.OrderId == orderId).ToListAsync(Ct),
+                entry => entry.EventType == Modules.Quotations.Domain.OrderHistoryEventType.Prepared);
+        }
+
+        var finished = await InboxRowAsync(factory, order.Id);
+        Assert.NotNull(finished.ProcessedAt);
+        Assert.Equal(1, finished.Attempts);
+
+        await ProcessOnceAsync(interfered);
+
+        Assert.Equal(1, (await InboxRowAsync(factory, order.Id)).Attempts);
+        Assert.Equal("NotPrepared", (await GetOrderAsync(client, tenantId, order.Id)).FulfillmentStatus);
     }
 
     [Fact]
