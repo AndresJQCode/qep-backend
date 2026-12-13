@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Modules.Payroll.Domain;
 using Modules.Payroll.Domain.Engine;
 
 namespace Modules.Payroll.Application;
@@ -36,6 +37,23 @@ public static class InputFingerprint
         if (node["absences"] is JsonArray { Count: 0 })
         {
             node.Remove("absences");
+        }
+
+        // And for the top-up (spec 2026-12-13): an absence without it, and a first half that paid none, hash as before it existed.
+        foreach (var absence in node["absences"]?.AsArray() ?? [])
+        {
+            if (absence!["topUp"]!.GetValue<string>() == nameof(GeneralIllnessTopUp.None))
+            {
+                absence.AsObject().Remove("topUp");
+            }
+        }
+
+        foreach (var absence in node["prior"]!["absences"]?.AsArray() ?? [])
+        {
+            if (absence!["topUp"]!.GetValue<decimal>() == 0m)
+            {
+                absence.AsObject().Remove("topUp");
+            }
         }
 
         // The same for the compensated vacations (spec 2026-12-03): without any, no fingerprint saved before them changes.
