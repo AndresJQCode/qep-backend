@@ -413,10 +413,10 @@ public static partial class EmployeeImportRowParser
         private PaymentDetails? Payment()
         {
             var methodText = Cell(HrImportColumns.PaymentMethod);
-            var bank = Cell(HrImportColumns.BankName);
+            var bankText = Cell(HrImportColumns.BankName);
             var typeText = Cell(HrImportColumns.BankAccountType);
             var numberText = Cell(HrImportColumns.BankAccountNumber);
-            var anyBankData = bank is not null || typeText is not null || numberText is not null;
+            var anyBankData = bankText is not null || typeText is not null || numberText is not null;
 
             PaymentMethod method;
             if (methodText is null)
@@ -446,14 +446,20 @@ public static partial class EmployeeImportRowParser
                 return new PaymentDetails(PaymentMethod.Other, null, null, null);
             }
 
-            string? bankName = null;
-            if (bank is null)
+            Bank? bank = null;
+            if (bankText is null)
             {
                 Error(HrErrorCodes.ImportRow.BankIncomplete, "bankName", "Escribe el banco.");
             }
-            else if (!TooLong(bank, "bankName", 80, "El banco"))
+            else
             {
-                bankName = bank;
+                // Como las demás listas de la hoja: sin distinguir mayúsculas ni tildes.
+                var folded = HrText.Fold(bankText);
+                bank = BankCatalog.All.FirstOrDefault(candidate => HrText.Fold(candidate.Name) == folded);
+                if (bank is null)
+                {
+                    Error(HrErrorCodes.ImportRow.BankUnknown, "bankName", "Elige un banco de la lista.");
+                }
             }
 
             BankAccountType? accountType = null;
@@ -476,9 +482,9 @@ public static partial class EmployeeImportRowParser
                 Error(HrErrorCodes.ImportRow.BankAccountNumberInvalid, "bankAccountNumber", "El número de cuenta tiene de 1 a 17 dígitos.");
             }
 
-            return bankName is null || accountType is null || number is null
+            return bank is null || accountType is null || number is null
                 ? null
-                : new PaymentDetails(PaymentMethod.BankTransfer, bankName, accountType, number);
+                : PaymentDetails.BankTransfer(bank.Code, null, accountType, number);
         }
 
         private HrCompanyRef? Company()
