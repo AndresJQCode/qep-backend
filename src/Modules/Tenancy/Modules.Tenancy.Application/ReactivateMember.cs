@@ -24,6 +24,9 @@ public sealed record ReactivateMemberCommand(
 /// puede llegar a este endpoint de todos modos — sus claims de permiso se resuelven desde
 /// una membresía activa. Tampoco hay guarda `last_active_manager`: agregar un manager nunca
 /// deja al tenant sin ninguno.
+///
+/// Sí hay techo de privilegios: reactivar devuelve todos los roles guardados, así que quien reactiva debe tener cada
+/// permiso efectivo que conceden (<see cref="PrivilegeCeiling"/>).
 /// </remarks>
 public sealed class ReactivateMemberHandler(
     IMembershipRepository membershipRepository,
@@ -35,7 +38,8 @@ public sealed class ReactivateMemberHandler(
     IOutboxWriter outboxWriter,
     IClock clock,
     ITenantAccessVersion tenantAccessVersion,
-    MembershipPhoneReader phones)
+    MembershipPhoneReader phones,
+    IRolePermissionChecker rolePermissionChecker)
     : ICommandHandler<ReactivateMemberCommand, MembershipListItemDto>
 {
     public async Task<MembershipListItemDto> HandleAsync(
@@ -48,6 +52,16 @@ public sealed class ReactivateMemberHandler(
             tenantRepository, command.TenantId, cancellationToken);
         var membership = await MembershipLoader.LoadAsync(
             membershipRepository, command.MembershipId, command.TenantId, cancellationToken);
+
+        // Spec 2026-12-13: reactivar devuelve todos los roles guardados, así que el techo los mide enteros, con sus permisos
+        // efectivos de hoy (como invitar). Sólo sobre una suspendida: cualquier otro estado sigue siendo el 422
+        // tenancy.membership.not_reactivatable del dominio, que la pantalla lee como fila desactualizada.
+        if (membership.State == MembershipState.Suspended)
+        {
+            PrivilegeCeiling.EnsureWithin(
+                executionContext,
+                await rolePermissionChecker.EffectivePermissionsAsync(command.TenantId, membership.Roles, cancellationToken));
+        }
 
         var now = clock.UtcNow;
         membership.Reactivate(now);
