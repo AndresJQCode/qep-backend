@@ -667,3 +667,11 @@ Risk: alto en R2, también después de investigar, porque toca días, IBC, aport
 cotiza mal. Medio en R1: no cambia cifras, pero frena la liquidación. Los puntos delicados son un pod viejo o una
 vuelta atrás con ausencias guardadas, el bloqueo sobre quincenas aprobadas, las cadenas de prórroga y los datos de
 salud.
+
+## Cierre de A-2 y A-4 sin el contador (2026-12-13)
+
+Decisión del owner: las consultas al contador se cierran con las fuentes públicas
+([spec](2026-12-13-payroll-work-accident-floor-design.md), tarjeta <https://trello.com/c/4nHtSCxZ>). **R-4 y A-4:** `WorkAccident` sí
+tiene piso de SMMLV ÷ 30 por día (Ley 776/2002 art. 3 y Sentencia C-543 de 2007); motor `2026.12.5`. **A-2:** el aporte negativo de
+`PaidLeave` en la segunda quincena se queda como está, sin consulta. Las menciones de «se consulta con el contador» de arriba quedan
+reemplazadas por esto.
