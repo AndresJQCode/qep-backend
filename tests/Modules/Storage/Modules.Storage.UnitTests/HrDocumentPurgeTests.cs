@@ -75,6 +75,7 @@ public sealed class HrDocumentPurgeTests
         {
             Marks++;
             SavesAtMark = Store.Saves;
+            Store.TransactionOpenWhenMarked = Store.TransactionOpen;
             return Task.CompletedTask;
         }
     }
@@ -278,6 +279,28 @@ public sealed class HrDocumentPurgeTests
         Assert.Equal(1, world.Store.Saves);
     }
 
+    // La marca del inbox es condicional y exige la transacción de quien llama: en los tres finales tiene que haber una abierta.
+    [Theory]
+    [InlineData("empty list")]
+    [InlineData("last file skipped")]
+    [InlineData("last file purged")]
+    public async Task TheMarkAlwaysRunsInsideAnOpenTransaction(string ending)
+    {
+        var world = new World();
+        IReadOnlyList<Guid> fileIds = ending switch
+        {
+            "empty list" => [],
+            "last file skipped" => [Guid.CreateVersion7()],
+            _ => [world.Store.Add(NewFile(TenantId)).Id.Value],
+        };
+
+        await world.Purge.PurgeAsync(TenantId, fileIds, world.MarkProcessed, Ct);
+
+        Assert.Equal(1, world.Marks);
+        Assert.True(world.Store.TransactionOpenWhenMarked);
+        Assert.False(world.Store.TransactionOpen);
+    }
+
     [Fact]
     public async Task AFailingR2OrReferenceQueryMarksNothing()
     {
@@ -344,6 +367,10 @@ public sealed class HrDocumentPurgeTests
 
         public int LocksHeld => _locked.Count;
 
+        public bool TransactionOpen { get; private set; }
+
+        public bool TransactionOpenWhenMarked { get; set; }
+
         public Func<FileResource, bool>? FailSaveWhen { get; set; }
 
         public Action<int>? BeforeLock { get; set; }
@@ -356,8 +383,15 @@ public sealed class HrDocumentPurgeTests
             return file;
         }
 
+        public Task BeginAsync(CancellationToken ct)
+        {
+            TransactionOpen = true;
+            return Task.CompletedTask;
+        }
+
         public Task<FileResource?> LockAsync(Guid tenantId, FileResourceId id, CancellationToken ct)
         {
+            TransactionOpen = true;
             BeforeLock?.Invoke(++_lockCalls);
             var file = _files.SingleOrDefault(candidate => candidate.Id == id && candidate.TenantId == tenantId);
             if (file is not null)
@@ -388,12 +422,14 @@ public sealed class HrDocumentPurgeTests
             }
 
             _locked.Clear();
+            TransactionOpen = false;
             return Task.CompletedTask;
         }
 
         public Task AbandonAsync()
         {
             Abandons++;
+            TransactionOpen = false;
             _locked.Clear();
             return Task.CompletedTask;
         }

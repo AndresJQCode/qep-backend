@@ -89,6 +89,23 @@ public sealed class InboxOutboxConsolidationTests
         Assert.Empty(modules);
     }
 
+    // Spec 2026-12-13 (11/11): la base tiene una sola semántica de reclamo (la de duración fija, con marca condicional). Sin selector:
+    // ni un enum en el espacio de nombres del mecanismo ni una propiedad de modo en sus opciones.
+    [Fact]
+    public void BuildingBlocksHasASingleClaimSemantics()
+    {
+        var assembly = Assembly.LoadFrom(Path.Combine(AppContext.BaseDirectory, "BuildingBlocks.Infrastructure.dll"));
+
+        var selectors = assembly.GetTypes()
+            .Where(type => type.IsEnum && type.Namespace == "BuildingBlocks.Infrastructure.Messaging")
+            .Select(type => type.Name)
+            .ToArray();
+        var options = assembly.GetType("BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxOptions", throwOnError: true)!;
+
+        Assert.Empty(selectors);
+        Assert.Null(options.GetProperty("Mode"));
+    }
+
     private static bool IsBuildOutput(string path) =>
         path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
         || path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal);

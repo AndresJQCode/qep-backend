@@ -7,8 +7,8 @@ using static Modules.Storage.IntegrationTests.PaymentProofStorageHarness;
 namespace Modules.Storage.IntegrationTests;
 
 /// <summary>
-/// El consumidor reclamado genérico de <c>BuildingBlocks.Infrastructure.Messaging</c> (spec 2026-12-12, paso 3) en sus dos modos, contra
-/// Storage real. Lo que entra es lo que usa un módulo: el lote, el <c>process</c> y el <c>onFailure</c>. Los eventos se insertan en
+/// El consumidor reclamado genérico de <c>BuildingBlocks.Infrastructure.Messaging</c> (spec 2026-12-12, paso 3), contra Storage
+/// real. Lo que entra es lo que usa un módulo: el lote, el <c>process</c> y el <c>onFailure</c>. Los eventos se insertan en
 /// <c>platform.outbox_messages</c> con nombres propios de la prueba, así que ningún consumidor de Storage los toca.
 /// </summary>
 public sealed class GenericClaimedOutboxConsumerTests
@@ -34,7 +34,7 @@ public sealed class GenericClaimedOutboxConsumerTests
         await FinishAsync(factory, finished);
         var seen = new List<Guid>();
 
-        await ConsumerFor(factory, ClaimMode.CurveLease).ProcessBatchAsync(
+        await ConsumerFor(factory).ProcessBatchAsync(
             (message, _) =>
             {
                 seen.Add(message.Record.Id);
@@ -56,7 +56,7 @@ public sealed class GenericClaimedOutboxConsumerTests
         var processed = new List<Guid>();
         var failures = new List<(string Message, Guid Id, int? Attempts)>();
 
-        await ConsumerFor(factory, ClaimMode.CurveLease).ProcessBatchAsync(
+        await ConsumerFor(factory).ProcessBatchAsync(
             (message, _) =>
             {
                 if (message.Record.Id == failing)
@@ -75,31 +75,14 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
-    public async Task InCurveLeaseModeAFailedMessageReturnsWhenItsClaimExpires()
+    public async Task AFailedMessageIsRescheduledWithTheCurve()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new StorageApiFactory(database.GetConnectionString());
         var messageId = await AddEventAsync(factory, EventName, 1);
         var before = DateTimeOffset.UtcNow;
 
-        await ConsumerFor(factory, ClaimMode.CurveLease).ProcessBatchAsync(
-            (_, _) => throw new InvalidOperationException("boom"), (_, _, _) => { }, Ct);
-
-        // Nada se reprograma: queda el reclamo del primer intento, 5 s desde que se tomó.
-        var row = await FindAsync(database.GetConnectionString(), messageId);
-        Assert.Equal(1, row.Attempts);
-        Assert.InRange(row.ClaimedUntil!.Value, before.AddSeconds(4), DateTimeOffset.UtcNow.AddSeconds(6));
-    }
-
-    [Fact]
-    public async Task InFixedLeaseModeAFailedMessageIsRescheduledWithTheCurve()
-    {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new StorageApiFactory(database.GetConnectionString());
-        var messageId = await AddEventAsync(factory, EventName, 1);
-        var before = DateTimeOffset.UtcNow;
-
-        await ConsumerFor(factory, ClaimMode.FixedLease).ProcessBatchAsync(
+        await ConsumerFor(factory).ProcessBatchAsync(
             (_, _) => throw new InvalidOperationException("boom"), (_, _, _) => { }, Ct);
 
         // El reclamo largo de 2 min se acorta a la espera de la curva: 5 s tras el primer intento, no 2 min.
@@ -109,13 +92,13 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
-    public async Task InFixedLeaseModeAMessageThatAsksToRetryLaterReturnsWithTheCurve()
+    public async Task AMessageThatAsksToRetryLaterReturnsWithTheCurve()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new StorageApiFactory(database.GetConnectionString());
         var messageId = await AddEventAsync(factory, EventName, 1);
         var before = DateTimeOffset.UtcNow;
-        var consumer = ConsumerFor(factory, ClaimMode.FixedLease);
+        var consumer = ConsumerFor(factory);
 
         await consumer.ProcessBatchAsync(
             (message, token) => consumer.ScheduleRetryAsync(message, token), (_, _, _) => { }, Ct);
@@ -126,37 +109,12 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
-    public async Task InCurveLeaseModeTheMarkIsSavedOnlyWithTheCallersSaveChanges()
-    {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new StorageApiFactory(database.GetConnectionString());
-        var unsaved = await AddEventAsync(factory, EventName, 1);
-        var saved = await AddEventAsync(factory, EventName, 2);
-        var consumer = ConsumerFor(factory, ClaimMode.CurveLease);
-
-        await consumer.ProcessBatchAsync(
-            async (message, token) =>
-            {
-                await consumer.MarkProcessedAsync(message, token);
-                if (message.Record.Id == saved)
-                {
-                    await message.DbContext.SaveChangesAsync(token);
-                }
-            },
-            (_, _, _) => { },
-            Ct);
-
-        Assert.Null((await FindAsync(database.GetConnectionString(), unsaved)).ProcessedAt);
-        Assert.NotNull((await FindAsync(database.GetConnectionString(), saved)).ProcessedAt);
-    }
-
-    [Fact]
-    public async Task InFixedLeaseModeTheMarkThrowsWhenAnotherReplicaAlreadyFinished()
+    public async Task TheMarkThrowsWhenAnotherReplicaAlreadyFinished()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new StorageApiFactory(database.GetConnectionString());
         var messageId = await AddEventAsync(factory, EventName, 1);
-        var consumer = ConsumerFor(factory, ClaimMode.FixedLease);
+        var consumer = ConsumerFor(factory);
         var failures = new List<Exception>();
 
         await consumer.ProcessBatchAsync(
@@ -181,12 +139,12 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
-    public async Task InFixedLeaseModeTheMarkWithoutTheCallersTransactionThrowsAndMarksNothing()
+    public async Task TheMarkWithoutTheCallersTransactionThrowsAndMarksNothing()
     {
         await using var database = await StartDatabaseAsync();
         using var factory = new StorageApiFactory(database.GetConnectionString());
         var messageId = await AddEventAsync(factory, EventName, 1);
-        var consumer = ConsumerFor(factory, ClaimMode.FixedLease);
+        var consumer = ConsumerFor(factory);
         var failures = new List<Exception>();
 
         await consumer.ProcessBatchAsync(
@@ -201,22 +159,6 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     [Fact]
-    public async Task ScheduleRetryIsOnlyForFixedLease()
-    {
-        await using var database = await StartDatabaseAsync();
-        using var factory = new StorageApiFactory(database.GetConnectionString());
-        var messageId = await AddEventAsync(factory, EventName, 1);
-        await using var scope = factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<StorageDbContext>();
-        var record = new StorageOutboxMessage { Id = messageId, EventName = EventName };
-        var message = new ClaimedMessage<StorageDbContext, StorageOutboxMessage>(
-            scope.ServiceProvider, dbContext, record, DateTimeOffset.UtcNow, 1);
-
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => ConsumerFor(factory, ClaimMode.CurveLease).ScheduleRetryAsync(message, Ct));
-    }
-
-    [Fact]
     public async Task AFullBatchReportsThatThereIsMore()
     {
         await using var database = await StartDatabaseAsync();
@@ -226,12 +168,13 @@ public sealed class GenericClaimedOutboxConsumerTests
             await AddEventAsync(factory, EventName, index);
         }
 
-        var consumer = ConsumerFor(factory, ClaimMode.CurveLease);
+        var consumer = ConsumerFor(factory);
         var processed = 0;
         async Task FinishEachAsync(ClaimedMessage<StorageDbContext, StorageOutboxMessage> message, CancellationToken token)
         {
+            await using var transaction = await message.DbContext.Database.BeginTransactionAsync(token);
             await consumer.MarkProcessedAsync(message, token);
-            await message.DbContext.SaveChangesAsync(token);
+            await transaction.CommitAsync(token);
             processed++;
         }
 
@@ -243,8 +186,8 @@ public sealed class GenericClaimedOutboxConsumerTests
     }
 
     private static ClaimedOutboxConsumer<StorageDbContext, StorageInboxMessage, StorageOutboxMessage> ConsumerFor(
-        StorageApiFactory factory, ClaimMode mode) =>
-        new(factory.Services.GetRequiredService<IServiceScopeFactory>(), new ClaimedOutboxOptions(Consumer, [EventName], Curve, mode));
+        StorageApiFactory factory) =>
+        new(factory.Services.GetRequiredService<IServiceScopeFactory>(), new ClaimedOutboxOptions(Consumer, [EventName], Curve));
 
     private static StorageOutboxMessage NewOutboxMessage(string eventName, DateTimeOffset occurredAt)
     {

@@ -46,7 +46,7 @@ internal sealed partial class WholesaleOrderEventsProcessor(IServiceScopeFactory
 
     internal PurchasesClaimedOutboxConsumer Claims { get; } = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [ApprovedEvent, CancelledEvent], RetryDelays, ClaimMode.FixedLease));
+        new ClaimedOutboxOptions(Consumer, [ApprovedEvent, CancelledEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

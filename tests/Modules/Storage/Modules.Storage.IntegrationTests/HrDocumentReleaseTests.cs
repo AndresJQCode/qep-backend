@@ -66,8 +66,52 @@ public sealed class HrDocumentReleaseTests
         Assert.DoesNotContain(await AuditEventsAsync(factory), entry => entry.Action == "storage.file.purged");
     }
 
+    // Mientras se purga, el reclamo es el fijo de 2 minutos: un borrado lento en R2 no deja que otra réplica tome el mensaje.
     [Fact]
-    public async Task AnR2FailureIsRetriedWithItsClaim()
+    public async Task TheClaimLastsTheFixedLeaseWhileTheFilesArePurged()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new StorageApiFactory(connectionString);
+        var fileId = await AvailableHrDocumentAsync(factory, connectionString);
+        var messageId = await AddReleasedEventAsync(factory, TenantId, fileId);
+        DateTimeOffset? claimedUntil = null;
+        var references = new FixedReferences([])
+        {
+            WhileAsked = async () => claimedUntil = (await InboxAsync(connectionString, messageId)).ClaimedUntil,
+        };
+        var startedAt = DateTimeOffset.UtcNow;
+
+        Assert.Equal(1, await RunAsync(factory, references));
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+    }
+
+    // Un aviso que no dice cuáles son sus archivos se marca sin borrar nada: reintentarlo no lo arregla.
+    [Fact]
+    public async Task AMalformedReleaseIsMarkedProcessedWithoutDeletingAnything()
+    {
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new StorageApiFactory(connectionString);
+        var fileId = await AvailableHrDocumentAsync(factory, connectionString);
+        var storageKey = (await ReadFileAsync(connectionString, fileId)).StorageKey;
+        var messageId = await AddReleasedPayloadAsync(
+            factory, JsonSerializer.Serialize(new { tenantId = TenantId, fileIds = new[] { fileId.ToString(), "not-a-guid" } }));
+        var references = new FixedReferences([]);
+
+        Assert.Equal(1, await RunAsync(factory, references));
+
+        var inbox = await InboxAsync(connectionString, messageId);
+        Assert.True(inbox.Processed);
+        Assert.Equal(1, inbox.Attempts);
+        Assert.Empty(references.Asked);
+        Assert.Equal("Available", (await ReadFileAsync(connectionString, fileId)).Status);
+        Assert.True(factory.ObjectStorage.Exists(storageKey));
+    }
+
+    [Fact]
+    public async Task AnR2FailureWaitsForTheRetryCurveAndIsRetried()
     {
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
@@ -81,11 +125,13 @@ public sealed class HrDocumentReleaseTests
 
         Assert.Equal(0, await RunAsync(factory, references));
 
-        // El primer reclamo dura 5 s desde que se tomó: la espera antes del reintento.
+        // Mientras borraba, el reclamo era de 2 min; tras la falla, el mensaje espera los 5 s de la curva, no el reclamo largo.
+        var afterFailure = DateTimeOffset.UtcNow;
         var claimed = await InboxAsync(connectionString, messageId);
         Assert.False(claimed.Processed);
         Assert.Equal(1, claimed.Attempts);
         Assert.True(claimed.ClaimedUntil >= beforeClaim.AddSeconds(4), $"claimed_until {claimed.ClaimedUntil:O}, before {beforeClaim:O}");
+        Assert.True(claimed.ClaimedUntil <= afterFailure.AddSeconds(5 + 5), $"claimed_until {claimed.ClaimedUntil:O}, after {afterFailure:O}");
         // La marca quedó confirmada: la fila es Deleted (nunca Available sin objeto) y, entretanto, un adjunto de Hr no la encuentra.
         Assert.Equal("Deleted", (await ReadFileAsync(connectionString, fileId)).Status);
         Assert.True(factory.ObjectStorage.Exists(storageKey));
@@ -174,7 +220,10 @@ public sealed class HrDocumentReleaseTests
     }
 
     /// <summary>El aviso que Hr escribe (<c>HrDocumentReleasePublisher</c>), con el nombre y los campos del contrato escritos a mano.</summary>
-    private static async Task<Guid> AddReleasedEventAsync(StorageApiFactory factory, Guid tenantId, params Guid[] fileIds)
+    private static Task<Guid> AddReleasedEventAsync(StorageApiFactory factory, Guid tenantId, params Guid[] fileIds) =>
+        AddReleasedPayloadAsync(factory, JsonSerializer.Serialize(new { tenantId, fileIds }));
+
+    private static async Task<Guid> AddReleasedPayloadAsync(StorageApiFactory factory, string payloadJson)
     {
         var id = Guid.CreateVersion7();
         await using var scope = factory.Services.CreateAsyncScope();
@@ -183,7 +232,7 @@ public sealed class HrDocumentReleaseTests
         {
             Id = id,
             EventName = "hr.employee.documents-released.v1",
-            PayloadJson = JsonSerializer.Serialize(new { tenantId, fileIds }),
+            PayloadJson = payloadJson,
             CorrelationId = id.ToString(),
             OccurredAt = DateTimeOffset.UtcNow,
         });
@@ -256,7 +305,10 @@ public sealed class HrDocumentReleaseTests
     {
         public List<IReadOnlyCollection<Guid>> Asked { get; } = [];
 
-        public Task<IReadOnlySet<Guid>> FindReferencedAsync(
+        /// <summary>Corre en cada pregunta, con el mensaje todavía en proceso.</summary>
+        public Func<Task>? WhileAsked { get; init; }
+
+        public async Task<IReadOnlySet<Guid>> FindReferencedAsync(
             Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken)
         {
             lock (Asked)
@@ -264,7 +316,12 @@ public sealed class HrDocumentReleaseTests
                 Asked.Add(fileIds.ToList());
             }
 
-            return Task.FromResult<IReadOnlySet<Guid>>(fileIds.Where(referenced.Contains).ToHashSet());
+            if (WhileAsked is not null)
+            {
+                await WhileAsked();
+            }
+
+            return fileIds.Where(referenced.Contains).ToHashSet();
         }
     }
 }

@@ -101,6 +101,27 @@ public sealed class ShopifyDeliveryEditPushTests
         Assert.Equal("1", await ProcessedAsync(flow, messageId));
     }
 
+    // Mientras se encola, el reclamo es el fijo de 2 minutos: un proceso lento no deja que otra réplica tome el mensaje.
+    [Fact]
+    public async Task TheClaimLastsTheFixedLeaseWhileAShippingPartyChangeIsQueued()
+    {
+        DateTime? claimedUntil = null;
+        Func<Task> observe = () => Task.CompletedTask;
+        await using var flow = await Flow.StartAsync(services =>
+            ShopifyCityCorrectionFlowTests.HookUnitOfWork(services, beforeSave: () => observe()));
+        await flow.DeliverAsync("orders/create", "wh-1", Fixture());
+        await InsertEventAsync(flow, await ImportedOrderIdAsync(flow));
+        observe = async () => claimedUntil = await ScalarAsync<DateTime>(
+            flow.ConnectionString,
+            "SELECT claimed_until AT TIME ZONE 'UTC' FROM shopify.inbox_messages WHERE consumer = 'shopify.quotation-order-events'");
+        var startedAt = DateTime.UtcNow;
+
+        await ConsumeAsync(flow);
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+        Assert.Equal("1|Pending|none|{ShippingAddress}", await PushesAsync(flow));
+    }
+
     [Fact]
     public async Task AnOpenPushIsMergedNotDuplicated()
     {
