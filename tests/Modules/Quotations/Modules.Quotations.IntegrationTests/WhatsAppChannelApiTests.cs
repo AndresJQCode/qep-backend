@@ -555,12 +555,14 @@ public sealed class WhatsAppChannelApiTests(SharedQuotationsHost sharedHost) : I
         return (tenantId, await CreateSendableQuotationAsync(client, tenantId, clientId), client);
     }
 
-    // Otro miembro activo del mismo tenant: se invita con el set por defecto del stub (que trae los permisos de Tenancy)
+    // Otro miembro activo del mismo tenant: se invita como admin
     // y se activa por SQL, que se salta el login de Google que pide aceptar la invitación.
     private static async Task<HttpClient> AddMemberClientAsync(
         QepApiFactory factory, PooledDatabase database, Guid tenantId, Guid ownerUserId)
     {
-        using var admin = CreateClient(factory, ownerUserId.ToString(), tenantId.ToString());
+        // Quien invita tiene que tener lo que concede (techo de privilegios).
+        using var admin = CreateClient(
+            factory, ownerUserId.ToString(), tenantId.ToString(), [.. Qep.Testing.StubPermissions.Admin(factory.Services)]);
         using var invited = await admin.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/memberships",
             new

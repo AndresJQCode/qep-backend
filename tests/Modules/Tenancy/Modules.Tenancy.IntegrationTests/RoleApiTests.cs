@@ -293,13 +293,16 @@ public sealed class RoleApiTests(SharedTenancyHost host) : IClassFixture<SharedT
     private HttpClient Reader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, TenancyPermissions.AdvisorshipRead);
 
+    // Con los dos permisos de productos que las pruebas conceden (techo de privilegios).
     private HttpClient Manager(QepApiFactory factory) =>
         CreateClient(
             factory,
             SubjectId,
             TenantId,
             TenancyPermissions.AdvisorshipRead,
-            TenancyPermissions.AdvisorshipRolesManage);
+            TenancyPermissions.AdvisorshipRolesManage,
+            "catalog.product.read",
+            "catalog.product.manage");
 
     private Task<HttpResponseMessage> CreateAsync(
         HttpClient client,

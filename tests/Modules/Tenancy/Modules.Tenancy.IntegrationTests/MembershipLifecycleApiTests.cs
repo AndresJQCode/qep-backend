@@ -774,6 +774,8 @@ public sealed class MembershipLifecycleApiTests(SharedTenancyHost host) : IClass
                 factory,
                 Guid.CreateVersion7().ToString(),
                 registered!.TenantId.ToString());
+            // El titular invita y asigna roles: declara los permisos de admin (techo de privilegios).
+            client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
 
             var ownerMembershipId = await FindMembershipIdAsync(
                 factory.ConnectionString, registered.TenantId, registered.OwnerUserId);

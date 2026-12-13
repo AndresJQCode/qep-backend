@@ -8,6 +8,7 @@ using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
 namespace Modules.Tenancy.IntegrationTests;
@@ -319,7 +320,8 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
     private async Task<Guid> AddActiveMemberAsync(
         WebApplicationFactory<Program> factory, Registered tenant, IReadOnlyCollection<string> roles)
     {
-        using var owner = StubClient(factory, Guid.CreateVersion7(), tenant.TenantId, ManagerPermissions);
+        using var owner = StubClient(
+            factory, Guid.CreateVersion7(), tenant.TenantId, [.. StubPermissions.Admin(factory.Services)]);
         var response = await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenant.TenantId}/memberships",
             new { email = $"member-{Guid.NewGuid():N}@example.com", displayName = "Ana Pérez", roles, advisorCode = (int?)null },

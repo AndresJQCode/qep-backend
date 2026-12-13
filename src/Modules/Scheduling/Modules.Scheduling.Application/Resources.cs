@@ -123,8 +123,9 @@ public sealed class CreateResourceHandler(
 }
 
 /// <summary>
-/// El nombre y el vínculo de un recurso los edita quien administra la estructura (<c>settings.manage</c>) o el dueño de <b>ese</b> recurso
-/// (<c>availability.manage</c> dentro de su alcance). Un recurso ajeno responde 403, nunca 404.
+/// El nombre de un recurso lo edita quien administra la estructura (<c>settings.manage</c>) o el dueño de <b>ese</b> recurso
+/// (<c>availability.manage</c> dentro de su alcance); el vínculo con un miembro decide de quién es la agenda y es estructura: sólo
+/// <c>settings.manage</c>. Un recurso ajeno responde 403, nunca 404.
 /// </summary>
 public sealed class UpdateResourceHandler(
     IExecutionContext executionContext,
@@ -160,8 +161,15 @@ public sealed class UpdateResourceHandler(
             throw SchedulingAuthorization.Denied();
         }
 
-        SchedulingIfMatch.EnsureVersion(resource.Version, expectedVersion);
+        // Antes del If-Match y de revalidar el miembro: quien no puede re-vincular tampoco se entera de si ese miembro existe o ya atiende.
         var request = command.Request;
+        var relinks = resource.MemberId != request.MemberId;
+        if (!structural && relinks)
+        {
+            throw SchedulingAuthorization.Denied();
+        }
+
+        SchedulingIfMatch.EnsureVersion(resource.Version, expectedVersion);
         if (request.LocationId is { } locationId && locationId != resource.LocationId.Value)
         {
             SchedulingFieldErrors.Throw("locationId", "La sede de un recurso no cambia.");
@@ -177,7 +185,7 @@ public sealed class UpdateResourceHandler(
             changed.Add("displayName");
         }
 
-        if (resource.MemberId != request.MemberId)
+        if (relinks)
         {
             changed.Add("memberId");
         }
