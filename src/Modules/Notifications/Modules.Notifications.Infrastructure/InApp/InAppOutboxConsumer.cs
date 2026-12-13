@@ -1,6 +1,7 @@
 using System.Text.Json;
 using BuildingBlocks.Application;
 using BuildingBlocks.Application.Realtime;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -136,7 +137,7 @@ internal abstract partial class InAppOutboxConsumer(IServiceScopeFactory scopeFa
         CancellationToken cancellationToken)
     {
         var now = context.Clock.UtcNow;
-        var attempts = await InboxClaims.TryClaimAsync(dbContext, Consumer, record.Id, now, Lease, cancellationToken);
+        var attempts = await InboxClaims.TryClaimAsync<NotificationInboxMessage>(dbContext, Consumer, record.Id, now, [Lease], cancellationToken);
         if (attempts is null)
         {
             // Another replica has it, or it is already processed.

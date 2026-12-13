@@ -3406,7 +3406,9 @@ Las diferencias entre las nueve copias (modo, `Attempts` en el mensaje, lote por
 `SKIP LOCKED` no se usa: el ganador único lo da la PK `(consumer, message_id)`. **Los módulos que no
 migraron conservan su copia** (la lista sale de `InboxOutboxConsolidationTests`, que sólo puede
 encoger): se migran de a uno, con su integración filtrada, en las tarjetas que cuelgan de la 381.
-Storage (`HrDocumentReleaseProcessor`) es el piloto.
+Storage (`HrDocumentReleaseProcessor`) es el piloto. Notifications y Buyers usan sólo
+`InboxClaims.TryClaimAsync` (un lease fijo es una curva de un solo elemento), sin el consumidor
+genérico: conservan su lote y su marca de terminado.
 
 **El inbox simple vive en `SimpleInbox`** (spec `docs/superpowers/specs/2026-12-13-inbox-simple-helper-design.md`), en la misma
 carpeta. Es el de los consumidores que no reclaman: `ExcludeProcessed` arma el lote sin los mensajes que ya tienen fila,
