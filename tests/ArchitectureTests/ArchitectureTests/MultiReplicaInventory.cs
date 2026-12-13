@@ -87,9 +87,9 @@ public static class MultiReplicaInventory
         new("Modules.Pipeline.Infrastructure.Messaging.QuotationEventsWorker", WorkerClassification.Claimed,
             "Modules/Pipeline/Modules.Pipeline.Infrastructure/Messaging/QuotationEventsProcessor.cs:38 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo CurveLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-12); consumidor pipeline.quotation-events"),
         new("Modules.Purchases.Infrastructure.Messaging.WholesaleOrderEventsWorker", WorkerClassification.Claimed,
-            "Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs:49-54 — ClaimedOutboxConsumer, reclamo en el inbox con claimed_until"),
+            "Modules/Purchases/Modules.Purchases.Infrastructure/Messaging/WholesaleOrderEventsProcessor.cs:47 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo FixedLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), marca condicional dentro de la transacción del procesador, spec 2026-12-12); consumidor purchases.wholesale-order-events"),
         new("Modules.Purchases.Infrastructure.Messaging.WmsInboundEventsWorker", WorkerClassification.Claimed,
-            "Modules/Purchases/Modules.Purchases.Infrastructure/Persistence/PurchasesInbox.cs:49-54 — ClaimedOutboxConsumer (WmsInboundEventsProcessor.cs:28), reclamo en el inbox con claimed_until; consumidor purchases.wms-inbound-events"),
+            "Modules/Purchases/Modules.Purchases.Infrastructure/Messaging/WmsInboundEventsProcessor.cs:36 — ClaimedOutboxConsumer genérico de BuildingBlocks, modo FixedLease (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), marca condicional dentro de la transacción del procesador, spec 2026-12-12); consumidor purchases.wms-inbound-events"),
         // Spec WMS T7 §5.6 y §11.8 (autorizado por el owner, 2026-12-02): el primer consumidor del outbox de Quotations.
         new("Modules.Quotations.Infrastructure.Messaging.QuotationsWmsEventsWorker", WorkerClassification.Claimed,
             "Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsInbox.cs:34-43 — ClaimedOutboxConsumer (QuotationsWmsEventsProcessor.cs:26), reclamo en el inbox con claimed_until; consumidor quotations.wms-events"),
