@@ -17,7 +17,7 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -352,6 +352,31 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("OnlineStoreTenantId");
                         });
 
+                    b.OwnsOne("Modules.Store.Domain.StorePaymentMethods", "PaymentMethods", b1 =>
+                        {
+                            b1.Property<Guid>("OnlineStoreTenantId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<bool>("CashOnDelivery")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(true)
+                                .HasColumnName("payment_cash_on_delivery");
+
+                            b1.Property<bool>("Transfer")
+                                .ValueGeneratedOnAdd()
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(false)
+                                .HasColumnName("payment_transfer");
+
+                            b1.HasKey("OnlineStoreTenantId");
+
+                            b1.ToTable("stores", "store");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OnlineStoreTenantId");
+                        });
+
                     b.OwnsMany("Modules.Store.Domain.StoreCurrency", "Currencies", b1 =>
                         {
                             b1.Property<Guid>("tenant_id")
@@ -420,6 +445,9 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                         .IsRequired();
 
                     b.Navigation("Currencies");
+
+                    b.Navigation("PaymentMethods")
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Store.Domain.StoreOrderConsent", b =>

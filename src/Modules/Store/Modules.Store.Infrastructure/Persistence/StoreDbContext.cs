@@ -107,6 +107,18 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         });
         store.Navigation(value => value.Contact).IsRequired();
 
+        // Los dos default son el valor inicial del contrato (las tiendas existentes quedan con contra entrega y sin transferencia).
+        // Contra entrega lleva centinela true, como show_prices: sin él EF omitiría del INSERT un false y la base pondría true.
+        store.OwnsOne(value => value.PaymentMethods, methods =>
+        {
+            methods.Property(value => value.CashOnDelivery)
+                .HasColumnName("payment_cash_on_delivery")
+                .HasDefaultValue(true)
+                .HasSentinel(true);
+            methods.Property(value => value.Transfer).HasColumnName("payment_transfer").HasDefaultValue(false);
+        });
+        store.Navigation(value => value.PaymentMethods).IsRequired();
+
         store.Property(value => value.DataPolicyUrl).HasColumnName("data_policy_url").HasMaxLength(500);
         store.Property(value => value.DataPolicySetAt).HasColumnName("data_policy_set_at");
         store.Property(value => value.PricingMode)

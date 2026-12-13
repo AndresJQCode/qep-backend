@@ -39,11 +39,13 @@ public sealed class StorePersistenceTests
         bool showPrices = true,
         Guid? iconFileId = null,
         Guid? desktopBannerFileId = null,
-        Guid? mobileBannerFileId = null)
+        Guid? mobileBannerFileId = null,
+        StorePaymentMethods? paymentMethods = null)
     {
         var store = OnlineStore.CreateEmpty(tenant, Now);
         Configure(
-            store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId, desktopBannerFileId, mobileBannerFileId);
+            store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId, desktopBannerFileId, mobileBannerFileId,
+            paymentMethods);
         return store;
     }
 
@@ -57,7 +59,8 @@ public sealed class StorePersistenceTests
         bool showPrices = true,
         Guid? iconFileId = null,
         Guid? desktopBannerFileId = null,
-        Guid? mobileBannerFileId = null) =>
+        Guid? mobileBannerFileId = null,
+        StorePaymentMethods? paymentMethods = null) =>
         store.Configure(
             new StoreSettingsInput(
                 slug,
@@ -77,7 +80,8 @@ public sealed class StorePersistenceTests
                 SalesCountries: countries ?? ["CO"],
                 FeaturedCategoryIds: featured ?? [],
                 AdvisorMembershipId: null,
-                ShowPrices: showPrices),
+                ShowPrices: showPrices,
+                PaymentMethods: paymentMethods),
             KnowsSomeCountries,
             Caller,
             Now);
@@ -141,6 +145,35 @@ public sealed class StorePersistenceTests
             """);
 
         Assert.Equal("NO|true", column);
+    }
+
+    // El false de contra entrega de una tienda nueva no puede perderse por el default de la base (mismo caso que show_prices).
+    [Fact]
+    public async Task PaymentMethodsRoundTripAndANewStoreSavesFalse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        // Sin monedas: la prueba mira las columnas de los métodos, no las cuentas (cuya empresa tendría que existir).
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(Tenant, currencies: [], primaryCurrency: null, paymentMethods: new StorePaymentMethods(false, true)));
+
+        Assert.Equal(new StorePaymentMethods(false, true), (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
+    }
+
+    // Las tiendas que ya existen al migrar quedan con el valor inicial del contrato: contra entrega sí, transferencia no.
+    [Fact]
+    public async Task APreExistingStoreRowAcceptsCashOnDeliveryOnly()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await InsertBareStoreAsync(factory, Tenant);
+
+        Assert.Equal(new StorePaymentMethods(true, false), (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
     }
 
     [Fact]
