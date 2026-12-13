@@ -89,6 +89,17 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
                 .Must(list => list is null || list.Count <= MaxFeaturedCategories)
                 .Must(list => list is null || list.Distinct().Count() == list.Count)
                 .OverridePropertyName("featuredCategoryIds");
+
+            // Ausente conserva; presente, los dos interruptores vienen.
+            When(command => command.Body.PaymentMethods is not null, () =>
+            {
+                RuleFor(command => command.Body.PaymentMethods!.CashOnDelivery)
+                    .NotNull()
+                    .OverridePropertyName("paymentMethods.cashOnDelivery");
+                RuleFor(command => command.Body.PaymentMethods!.Transfer)
+                    .NotNull()
+                    .OverridePropertyName("paymentMethods.transfer");
+            });
         });
     }
 
@@ -166,6 +177,12 @@ public sealed class UpdateStoreSettingsHandler(
             throw new RequestConcurrencyException("concurrency.conflict", "The store settings changed after they were loaded.");
         }
 
+        // El validador ya garantizó que, si viene el objeto, vienen los dos interruptores.
+        var paymentMethods = body.PaymentMethods is { } requested
+            ? new StorePaymentMethods(requested.CashOnDelivery!.Value, requested.Transfer!.Value)
+            : store.PaymentMethods;
+        OnlineStore.ValidatePaymentMethods(paymentMethods, entries);
+
         if (slug is not null && await stores.SlugTakenByAnotherAsync(command.TenantId, slug, cancellationToken))
         {
             throw new ResourceConflictException(StoreErrorCodes.SlugTaken, "The store address is already in use.");
@@ -204,7 +221,8 @@ public sealed class UpdateStoreSettingsHandler(
             salesCountries,
             body.FeaturedCategoryIds!,
             body.AdvisorMembershipId,
-            body.ShowPrices ?? store.ShowPrices);
+            body.ShowPrices ?? store.ShowPrices,
+            paymentMethods);
 
         var previousSlug = store.Slug;
         var before = Snapshot(store);
@@ -363,6 +381,7 @@ public sealed class UpdateStoreSettingsHandler(
         ["dataPolicyUrl"] = store.DataPolicyUrl,
         ["pricingMode"] = store.PricingMode.ToString(),
         ["showPrices"] = store.ShowPrices.ToString(),
+        ["paymentMethods"] = store.PaymentMethods.ToString(),
         ["currencies"] = string.Join(
             '|',
             store.Currencies.Select(currency =>
@@ -389,6 +408,27 @@ internal static class StorePricingModeNames
             && !char.IsDigit(value.Trim()[0])
             && Enum.TryParse(value.Trim(), ignoreCase: true, out mode)
             && Enum.IsDefined(mode);
+    }
+}
+
+internal static class StorePaymentMethodNames
+{
+    // Sólo los nombres del enum, sin distinguir mayúsculas. No Enum.TryParse: también lee números («+1») y listas
+    // («CashOnDelivery,Transfer»), y el contrato viaja por un solo nombre.
+    public static bool TryParse(string? value, out StorePaymentMethod method)
+    {
+        var name = value?.Trim();
+        foreach (var candidate in Enum.GetValues<StorePaymentMethod>())
+        {
+            if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                method = candidate;
+                return true;
+            }
+        }
+
+        method = default;
+        return false;
     }
 }
 

@@ -22,4 +22,6 @@ public sealed record StoreSettingsInput(
     IReadOnlyList<string> SalesCountries,
     IReadOnlyList<Guid> FeaturedCategoryIds,
     Guid? AdvisorMembershipId,
-    bool ShowPrices);
+    bool ShowPrices,
+    // Null = conservar los métodos guardados (como el campo ausente del PUT).
+    StorePaymentMethods? PaymentMethods = null);

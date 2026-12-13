@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
   Rama `feature/quotations-claimed-consumer`, tarjeta Trello `hrHmricd`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda tiene métodos de pago (contra entrega y transferencia); el checkout exige `paymentMethod` y el recibo de transferencia trae la cuenta; migración aditiva.**
+  Rama `feature/store-payment-methods`, tarjeta Trello `qTZ99K0I`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Purchases usa el `ClaimedOutboxConsumer` genérico (`FixedLease`) y la marca exige la transacción de quien llama; inbox/outbox 6/11, sin migración.**
   Rama `feature/purchases-claimed-consumer`, tarjeta Trello `bQIXq9oy`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **Wholesale (aviso de WhatsApp de invitaciones) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 5/11, sin cambio de comportamiento ni migración.**
