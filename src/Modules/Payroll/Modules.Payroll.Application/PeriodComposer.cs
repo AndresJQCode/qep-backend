@@ -20,13 +20,15 @@ public sealed class PeriodComposer(
     IVacationRepository vacations,
     IAbsenceRepository absences,
     VacationComposer vacationComposer,
-    AbsenceComposer absenceComposer)
+    AbsenceComposer absenceComposer,
+    LiquidationPlanner planner)
 {
     private sealed record View(
         IReadOnlyList<PayrollEmployeeRowDto> Rows,
         IReadOnlyList<ExcludedEmployeeDto> Excluded,
         IReadOnlyList<BlockedEmployeeDto> Blocked,
-        IReadOnlyList<EmployeeResult> Results);
+        IReadOnlyList<EmployeeResult> Results,
+        LiquidationPlan? Plan);
 
     public async Task<PayrollPeriodDetailDto> ComposeAsync(
         PayrollPeriod period,
@@ -34,7 +36,7 @@ public sealed class PeriodComposer(
         IReadOnlySet<string> callerPermissions,
         CancellationToken cancellationToken)
     {
-        var view = await BuildViewAsync(period, cancellationToken);
+        var view = await BuildViewAsync(period, valueOvertime: true, cancellationToken);
         var header = await HeaderAsync(period, view, caller, callerPermissions, cancellationToken);
         var history = period.Events
             .OrderByDescending(evt => evt.OccurredAt)
@@ -59,7 +61,7 @@ public sealed class PeriodComposer(
         IReadOnlySet<string> callerPermissions,
         CancellationToken cancellationToken)
     {
-        var view = await BuildViewAsync(period, cancellationToken);
+        var view = await BuildViewAsync(period, valueOvertime: true, cancellationToken);
         var header = await HeaderAsync(period, view, caller, callerPermissions, cancellationToken);
 
         var row = view.Rows.FirstOrDefault(candidate => candidate.EmployeeId == employeeId);
@@ -118,14 +120,23 @@ public sealed class PeriodComposer(
         PayrollActor caller,
         IReadOnlySet<string> callerPermissions,
         CancellationToken cancellationToken) =>
-        await HeaderAsync(period, await BuildViewAsync(period, cancellationToken), caller, callerPermissions, cancellationToken);
+        await HeaderAsync(
+            period, await BuildViewAsync(period, valueOvertime: false, cancellationToken), caller, callerPermissions, cancellationToken);
 
-    private async Task<View> BuildViewAsync(PayrollPeriod period, CancellationToken cancellationToken)
+    // El encabezado no muestra inputsTotal: sólo el detalle pide valorar las horas, y así la lista de períodos no planea de más.
+    private async Task<View> BuildViewAsync(PayrollPeriod period, bool valueOvertime, CancellationToken cancellationToken)
     {
         var stored = await results.ListAsync(period.TenantId, period.Id, cancellationToken);
         var withInputs = period.Inputs.Select(input => input.EmployeeId).ToHashSet();
+        // Valuing the hours is the plan of the liquidation: once per read, and the same plan answers sourceChanged in the header.
+        var plan = valueOvertime
+            && period.Status is not (PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed)
+            && period.Inputs.Any(input => input.Kind == ConceptKind.Overtime)
+                ? await planner.PlanAsync(period, cancellationToken)
+                : null;
         // The captures already came with the aggregate: one pass for the whole list, no query per row.
-        var inputsTotals = PeriodInputsTotal.ByEmployee(period.Inputs, new Dictionary<Guid, decimal>());
+        var inputsTotals = PeriodInputsTotal.ByEmployee(
+            period.Inputs, plan is null ? new Dictionary<Guid, decimal>() : PeriodInputsTotal.FromPlan(plan));
 
         if (period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed)
         {
@@ -139,7 +150,8 @@ public sealed class PeriodComposer(
                     .ThenBy(entry => entry.EmployeeId)
                     .ToList(),
                 [],
-                stored);
+                stored,
+                null);
         }
 
         var smmlv = (await PayrollResultMapper.LegalOfAsync(period, legalValues, cancellationToken)).Smmlv.Value;
@@ -209,7 +221,8 @@ public sealed class PeriodComposer(
             SortedRows(rows),
             excluded.OrderBy(entry => entry.FullName, StringComparer.CurrentCultureIgnoreCase).ThenBy(entry => entry.EmployeeId).ToList(),
             blocked,
-            stored);
+            stored,
+            plan);
     }
 
     // The vacations that touch the quincena, for the dialog of liquidating: the days are the payroll days in THIS quincena. The names come from
@@ -281,7 +294,7 @@ public sealed class PeriodComposer(
         CancellationToken cancellationToken)
     {
         var company = await companies.RequireAsync(period.TenantId, period.CompanyId, cancellationToken);
-        var state = await approvals.StateAsync(period, withSource: true, cancellationToken);
+        var state = await approvals.StateAsync(period, withSource: true, view.Plan, cancellationToken);
         var sourceChanged = state.SourceChanged;
         var blockers = period.ApproveBlockers(state.ContextFor(caller, view.Results.Any(result => result.Liquidation.NegativeNet)));
 

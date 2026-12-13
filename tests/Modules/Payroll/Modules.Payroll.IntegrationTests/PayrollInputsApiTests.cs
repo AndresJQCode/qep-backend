@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Modules.Payroll.Application;
+using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -122,13 +123,37 @@ public sealed class PayrollInputsApiTests : IClassFixture<PayrollApiFixture>
             deductions: [new { conceptId = OtherDeduction, amount = 20_000m }]);
         await OkAsync(await PutInputsAsync(scene, body, $"\"{await VersionOfAsync(scene)}\""));
 
-        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{scene.PeriodId}", Ct));
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{scene.Tenant.Url}/periods/{scene.PeriodId}");
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("payroll_period_inputs_total_with_overtime.json", request, null, response);
+        var detail = await OkAsync(response);
 
         Assert.Equal(JsonValueKind.Null, detail.GetProperty("period").GetProperty("totals").ValueKind);
         var rows = detail.GetProperty("employees").EnumerateArray().ToDictionary(row => row.GetProperty("employeeId").GetGuid());
-        Assert.Equal(480_000m, rows[scene.EmployeeId].GetProperty("inputsTotal").GetDecimal());
+        // 500 000 de comisión − 20 000 de deducción + 4,5 h extra diurnas: 4,5 × 1,25 × 2 500 000 × 6 ÷ (30 × 42) = 66 964.
+        Assert.Equal(546_964m, rows[scene.EmployeeId].GetProperty("inputsTotal").GetDecimal());
         Assert.False(rows[withoutInputs].GetProperty("hasInputs").GetBoolean());
         Assert.Equal(JsonValueKind.Null, rows[withoutInputs].GetProperty("inputsTotal").ValueKind);
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AnEmployeeWithOnlyHoursHasTheirValueAsTotal()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var body = InputsBody(overtime: [new { conceptId = ExtraDay, hours = 4.5m }]);
+
+        var captured = await OkAsync(await PutInputsAsync(scene, body, $"\"{await VersionOfAsync(scene)}\""));
+        var read = await OkAsync(await scene.Tenant.Payroll.GetAsync(scene.EmployeeUrl(), Ct));
+        var detail = await OkAsync(await scene.Tenant.Payroll.GetAsync($"{scene.Tenant.Url}/periods/{scene.PeriodId}", Ct));
+        var row = Assert.Single(detail.GetProperty("employees").EnumerateArray());
+
+        foreach (var employee in new[] { row, read.GetProperty("employee"), captured.GetProperty("employee") })
+        {
+            Assert.True(employee.GetProperty("hasInputs").GetBoolean());
+            Assert.Equal(66_964m, employee.GetProperty("inputsTotal").GetDecimal());
+        }
+
         scene.Tenant.Dispose();
     }
 
