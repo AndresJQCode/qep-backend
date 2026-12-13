@@ -7,7 +7,7 @@ namespace Modules.Pipeline.Infrastructure.Persistence;
 
 /// <summary>
 /// Spec 2026-10-13 D4 y D31: Tenancy no avisa cuando se activa un módulo (H1), así que el embudo se crea en el primer acceso. Una
-/// transacción propia con <c>INSERT … ON CONFLICT (tenant_id) DO NOTHING RETURNING id</c>: dos peticiones a la vez esperan el
+/// transacción (la del llamador si ya hay una) con <c>INSERT … ON CONFLICT (tenant_id) DO NOTHING RETURNING id</c>: dos peticiones a la vez esperan el
 /// índice único, una gana y la otra no inserta nada; las etapas y los motivos sólo se siembran si esta llamada creó el embudo.
 /// SQL crudo y no <c>SaveChanges</c> para no arrastrar cambios ajenos que el contexto ya tuviera rastreados.
 /// </summary>
@@ -22,7 +22,11 @@ internal sealed class PipelineProvisioner(PipelineDbContext dbContext, IClock cl
 
         var now = clock.UtcNow;
         var seed = SalesPipeline.CreateDefault(tenantId, now);
-        await using (var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken))
+        // Si el llamador ya tiene una transacción (el consumidor de eventos), se reusa y la confirma él; si no, se abre y se confirma
+        // la propia. El ON CONFLICT no aborta la transacción en un choque.
+        await using (var own = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null)
         {
             var inserted = await dbContext.Database.SqlQuery<Guid>($"""
                 INSERT INTO pipeline.pipelines (id, tenant_id, name, version, created_at, updated_at)
@@ -44,7 +48,10 @@ internal sealed class PipelineProvisioner(PipelineDbContext dbContext, IClock cl
                 await SeedReasonsAsync(tenantId, ReasonKind.Dismiss, PipelineSeed.DismissReasons, now, cancellationToken);
             }
 
-            await transaction.CommitAsync(cancellationToken);
+            if (own is not null)
+            {
+                await own.CommitAsync(cancellationToken);
+            }
         }
 
         return await LoadAsync(tenantId, cancellationToken)
