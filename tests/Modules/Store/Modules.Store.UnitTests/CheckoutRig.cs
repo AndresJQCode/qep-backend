@@ -101,7 +101,8 @@ internal sealed class FakeOrders(CallLog log) : IStoreOrders
             OrderId, "PED-0001", 21_000m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted,
             new StoreOrderPayment(
                 draft.CashOnDelivery, draft.PaymentMethod, draft.BillingAccount.CompanyId, draft.BillingAccount.BankName,
-                draft.BillingAccount.AccountNumber)));
+                draft.BillingAccount.AccountNumber),
+            draft.PickupPoint));
     }
 
     public Task<int> CountCreatedSinceAsync(Guid tenantId, DateTimeOffset since, CancellationToken cancellationToken)
@@ -381,7 +382,9 @@ internal sealed class CheckoutRig
         string? currency = "COP",
         PublicShippingInput? shipping = null,
         PublicBuyerSignupInput? createAccount = null,
-        string? paymentMethod = "CashOnDelivery") =>
+        string? paymentMethod = "CashOnDelivery",
+        string? deliveryMethod = null,
+        Guid? pickupPointId = null) =>
         new(
             Guid.Parse("f0000000-0000-0000-0000-000000000001"),
             "turnstile-token",
@@ -392,5 +395,7 @@ internal sealed class CheckoutRig
             true,
             [new PublicCartLineRequest(VariantId, 2)],
             createAccount,
-            PaymentMethod: paymentMethod);
+            PaymentMethod: paymentMethod,
+            DeliveryMethod: deliveryMethod,
+            PickupPointId: pickupPointId);
 }

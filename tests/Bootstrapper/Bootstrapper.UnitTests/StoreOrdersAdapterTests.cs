@@ -117,6 +117,28 @@ public sealed class StoreOrdersAdapterTests
             gateway.Drafts.Select(draft => draft.Freight));
     }
 
+    [Fact]
+    public async Task CreateHandsThePickupToTheGatewayAndReturnsTheCopy()
+    {
+        var gateway = new RecordingGateway();
+        var adapter = Adapter(gateway, new RecordingLogger());
+        var point = new Modules.Store.Application.StoreOrderPickupPoint(
+            "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+
+        var created = await adapter.CreateAsync(Draft() with { IsStorePickup = true, PickupPoint = point }, Ct);
+        var home = await adapter.CreateAsync(Draft(), Ct);
+
+        Assert.Equal(
+            [
+                (true, new Modules.Quotations.Application.StoreOrderPickupPoint(
+                    "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00")),
+                (false, null),
+            ],
+            gateway.Drafts.Select(draft => (draft.IsStorePickup, draft.PickupPoint)));
+        Assert.Equal(point, created.PickupPoint);
+        Assert.Null(home.PickupPoint);
+    }
+
     private static Modules.Store.Application.StoreOrderDraft Draft()
     {
         var party = new StoreOrderPartyInput(
@@ -176,7 +198,8 @@ public sealed class StoreOrdersAdapterTests
                 Guid.CreateVersion7(), "PED-0001", 1m, "COP", draft.ClientId, draft.AdvisorMembershipId, AlreadyExisted: false,
                 new Modules.Quotations.Application.StoreOrderPayment(
                     draft.PaymentMode == PaymentMode.CashOnDelivery, draft.PaymentMethod, draft.BillingAccount.CompanyId,
-                    draft.BillingAccount.BankName, draft.BillingAccount.AccountNumber)));
+                    draft.BillingAccount.BankName, draft.BillingAccount.AccountNumber),
+                PickupPoint: draft.PickupPoint));
         }
 
         public Task<StoreOrderResult?> FindExistingAsync(Guid tenantId, Guid clientRequestId, CancellationToken cancellationToken) =>
