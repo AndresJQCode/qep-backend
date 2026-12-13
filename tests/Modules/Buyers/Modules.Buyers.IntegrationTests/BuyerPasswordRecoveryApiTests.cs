@@ -20,8 +20,9 @@ public sealed class BuyerPasswordRecoveryApiTests
         BuyersApi api, string email = Email, string turnstile = "token-ok", string? visitorIp = BuyersApi.AutoIp) =>
         api.PostAsync("/password/forgot", new { email, turnstileToken = turnstile }, visitorIp: visitorIp);
 
-    private static Task<HttpResponseMessage> ResetAsync(BuyersApi api, string token, string newPassword = NewPassword) =>
-        api.PostAsync("/password/reset", new { token, newPassword });
+    private static Task<HttpResponseMessage> ResetAsync(
+        BuyersApi api, string token, string newPassword = NewPassword, string? visitorIp = BuyersApi.AutoIp) =>
+        api.PostAsync("/password/reset", new { token, newPassword }, visitorIp: visitorIp);
 
     private static Task<HttpResponseMessage> RegisterUnverifiedAsync(BuyersApi api) =>
         api.PostAsync(
@@ -157,17 +158,55 @@ public sealed class BuyerPasswordRecoveryApiTests
     {
         await using var api = await OpenAsync();
         await api.RegisterVerifiedAsync();
+        const string visitorIp = "203.0.113.30";
         for (var attempt = 0; attempt < 5; attempt++)
         {
-            await api.PostAsync("/session", new { email = Email, password = "mala-contrasena-larga" });
+            await api.PostAsync("/session", new { email = Email, password = "mala-contrasena-larga" }, visitorIp: visitorIp);
         }
 
         Assert.Equal(
-            HttpStatusCode.TooManyRequests, (await api.PostAsync("/session", new { email = Email, password = NewPassword })).StatusCode);
+            HttpStatusCode.TooManyRequests,
+            (await api.PostAsync("/session", new { email = Email, password = NewPassword }, visitorIp: visitorIp)).StatusCode);
+        await ForgotAsync(api);
+        Assert.Equal(
+            HttpStatusCode.NoContent,
+            (await ResetAsync(api, await LatestResetTokenAsync(api), visitorIp: visitorIp)).StatusCode);
+
+        Assert.Equal(
+            HttpStatusCode.OK,
+            (await api.PostAsync("/session", new { email = Email, password = NewPassword }, visitorIp: visitorIp)).StatusCode);
+    }
+
+    [Fact]
+    public async Task ResettingThePasswordLiftsTheEmailCap()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            Assert.Equal(
+                HttpStatusCode.Unauthorized,
+                (await api.PostAsync("/session", new { email = Email, password = "mala-contrasena-larga" })).StatusCode);
+        }
+
+        Assert.Equal(
+            HttpStatusCode.TooManyRequests, (await api.PostAsync("/session", new { email = Email, password = OldPassword })).StatusCode);
         await ForgotAsync(api);
         Assert.Equal(HttpStatusCode.NoContent, (await ResetAsync(api, await LatestResetTokenAsync(api))).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await api.PostAsync("/session", new { email = Email, password = NewPassword })).StatusCode);
+    }
+
+    [Fact]
+    public async Task ResetWithoutAVisitorIpIsStill204()
+    {
+        await using var api = await OpenAsync();
+        await api.RegisterVerifiedAsync();
+        await ForgotAsync(api);
+
+        var response = await ResetAsync(api, await LatestResetTokenAsync(api), visitorIp: null);
+
+        Assert.Equal(HttpStatusCode.NoContent, response.StatusCode);
     }
 
     [Fact]
