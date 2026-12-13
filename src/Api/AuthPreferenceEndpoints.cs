@@ -170,7 +170,8 @@ public static class AuthPreferenceEndpoints
         return Results.Ok(await ToResponseAsync(saved, tenantId, tenantDirectory, cancellationToken));
     }
 
-    /// <summary>El idioma efectivo se resuelve acá porque es la primera capa que ve Identity y Tenancy.</summary>
+    /// <summary>El idioma efectivo y los colores de la empresa se resuelven acá porque es la primera capa que ve Identity y
+    /// Tenancy, con una sola lectura.</summary>
     private static async Task<UserPreferenceResponse> ToResponseAsync(
         UserPreferenceDto preference,
         Guid tenantId,
@@ -183,7 +184,10 @@ public static class AuthPreferenceEndpoints
             preference.Mode,
             preference.MessageSound,
             preference.Language,
-            SupportedLanguages.Effective(preference.Language, regional?.Language));
+            SupportedLanguages.Effective(preference.Language, regional?.Language),
+            regional?.CompanyColors is { } colors
+                ? new CompanyColorsResponse(colors.BrandColor, colors.ActionColor)
+                : null);
     }
 
     private static bool TryResolveScope(
@@ -249,6 +253,19 @@ public sealed record UserTablePreferenceResponse(IReadOnlyList<TableColumnRespon
 /// selector del perfil. <c>EffectiveLanguage</c> viaja resuelto (regla BFF): es el diccionario que la
 /// pantalla tiene que cargar, y sin él el cliente tendría que pedir también el idioma del tenant, que
 /// <c>/settings</c> no le muestra a todo rol.
+///
+/// <para><c>CompanyColors</c> son los Colores de la empresa, resueltos por el backend. Viajan siempre, con cualquier
+/// <c>ColorScheme</c>: así el perfil puede mostrar la muestra de «Colores de la empresa» sin pedir otra cosa. Es
+/// <c>null</c> cuando la empresa no configuró colores (o el tenant no tiene fila en Tenancy). Van por acá y no por
+/// <c>/settings</c> porque un cajero no tiene <c>tenancy.settings.read</c>.</para>
 /// </summary>
 public sealed record UserPreferenceResponse(
-    string ColorScheme, string Mode, bool MessageSound, string? Language, string EffectiveLanguage);
+    string ColorScheme,
+    string Mode,
+    bool MessageSound,
+    string? Language,
+    string EffectiveLanguage,
+    CompanyColorsResponse? CompanyColors);
+
+/// <summary>Color de marca (sidebar) y Color de acción (botones, enlaces y activos) de la empresa.</summary>
+public sealed record CompanyColorsResponse(string BrandColor, string ActionColor);

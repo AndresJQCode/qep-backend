@@ -56,6 +56,9 @@ internal sealed class TenantDirectory(TenancyDbContext dbContext) : ITenantDirec
                 tenant.PersonTypeRequirement,
                 tenant.CustomerFieldPolicy,
                 tenant.Language,
-                tenant.AllowMemberWorkspaceCreation))
+                tenant.AllowMemberWorkspaceCreation,
+                tenant.BrandColor != null && tenant.ActionColor != null
+                    ? new CompanyColors(tenant.BrandColor, tenant.ActionColor)
+                    : null))
             .SingleOrDefaultAsync(cancellationToken);
 }

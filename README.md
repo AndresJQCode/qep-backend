@@ -1677,6 +1677,13 @@ o ninguno: los dos `null` (o el cuerpo `{}`) dejan a la empresa sin colores. El 
 `tenancy.appearance.colors_incomplete` (uno con valor y el otro `null`, sin mapa `errors`). La forma de `brandColor` se
 revisa primero, luego la de `actionColor` y por último que vengan los dos.
 
+Los miembros heredan esos colores por `GET` y `PUT /api/v1/auth/preferences` (spec
+`docs/superpowers/specs/2026-12-12-company-colors-preferences-design.md`), para todo miembro y sin permiso extra: la
+respuesta trae `companyColors: { "brandColor", "actionColor" }`, o `null` si la empresa no configuró colores, con
+cualquier `colorScheme`. `colorScheme` vale `company` por defecto (heredar los Colores de la empresa); el backend sigue
+validando la forma, no un catálogo. La migración `MigrateBotanicalColorSchemeToCompany` pasó a `company` las
+preferencias guardadas como `botanical`.
+
 El logo se sube primero por la biblioteca de archivos (`POST /files` con
 `ownerType: "Tenant"`, `PUT` a la URL firmada, `POST /files/{id}/complete` — ver
 "Biblioteca de archivos" más abajo) y recién después se asigna con `PUT .../settings/logo`,
