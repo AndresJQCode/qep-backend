@@ -12,16 +12,16 @@ public sealed class MessagingValidatorsTests
     [InlineData("Open", null, null, 30, new string[0])]
     [InlineData(null, null, null, null, new string[0])]
     [InlineData("Resolved", "laura", null, 50, new string[0])]
-    [InlineData("Archived", null, null, 30, new[] { "status" })]
-    [InlineData("open", null, null, 30, new[] { "status" })]
-    [InlineData("Open", null, null, 0, new[] { "pageSize" })]
-    [InlineData("Open", null, null, 51, new[] { "pageSize" })]
+    [InlineData("Archived", null, null, 30, new[] { "Status" })]
+    [InlineData("open", null, null, 30, new[] { "Status" })]
+    [InlineData("Open", null, null, 0, new[] { "PageSize" })]
+    [InlineData("Open", null, null, 51, new[] { "PageSize" })]
     public void ListConversationsNamesTheField(string? status, string? search, string? cursor, int? pageSize, string[] expected) =>
         Assert.Equal(expected, Keys(new ListConversationsValidator(), new ListConversationsQuery(Guid.CreateVersion7(), status, search, cursor, pageSize)));
 
     [Fact]
     public void ListConversationsRejectsASearchOver100Characters() =>
-        Assert.Equal(["search"], Keys(new ListConversationsValidator(), new ListConversationsQuery(Guid.CreateVersion7(), "Open", new string('x', 101), null, 30)));
+        Assert.Equal(["Search"], Keys(new ListConversationsValidator(), new ListConversationsQuery(Guid.CreateVersion7(), "Open", new string('x', 101), null, 30)));
 
     // El cursor es opaco: lo que no salió de ConversationCursor.Encode es validation.failed con la clave «cursor».
     [Theory]
@@ -29,7 +29,7 @@ public sealed class MessagingValidatorsTests
     [InlineData("no-es-un-cursor")]
     [InlineData("MTIz")]
     public void ListConversationsRejectsACursorItDidNotIssue(string cursor) =>
-        Assert.Equal(["cursor"], Keys(new ListConversationsValidator(), new ListConversationsQuery(Guid.CreateVersion7(), null, null, cursor, null)));
+        Assert.Equal(["Cursor"], Keys(new ListConversationsValidator(), new ListConversationsQuery(Guid.CreateVersion7(), null, null, cursor, null)));
 
     [Fact]
     public void ListConversationsAcceptsAnIssuedCursor()
@@ -55,9 +55,9 @@ public sealed class MessagingValidatorsTests
     [InlineData("me", new string[0])]
     [InlineData("none", new string[0])]
     [InlineData("all", new string[0])]
-    [InlineData("mine", new[] { "assigned" })]
-    [InlineData("ME", new[] { "assigned" })]
-    [InlineData("", new[] { "assigned" })]
+    [InlineData("mine", new[] { "Assigned" })]
+    [InlineData("ME", new[] { "Assigned" })]
+    [InlineData("", new[] { "Assigned" })]
     public void ListConversationsNamesTheAssigned(string? assigned, string[] expected) =>
         Assert.Equal(expected, Keys(new ListConversationsValidator(), new ListConversationsQuery(Guid.CreateVersion7(), null, null, null, null, assigned)));
 
@@ -65,21 +65,21 @@ public sealed class MessagingValidatorsTests
     [InlineData(null, new string[0])]
     [InlineData(1, new string[0])]
     [InlineData(100, new string[0])]
-    [InlineData(0, new[] { "limit" })]
-    [InlineData(101, new[] { "limit" })]
+    [InlineData(0, new[] { "Limit" })]
+    [InlineData(101, new[] { "Limit" })]
     public void ListMessagesNamesTheLimit(int? limit, string[] expected) =>
         Assert.Equal(expected, Keys(new ListMessagesValidator(), new ListMessagesQuery(Guid.CreateVersion7(), Guid.CreateVersion7(), limit, null)));
 
     [Fact]
     public void ListMessagesRejectsAnEmptyBefore() =>
-        Assert.Equal(["before"], Keys(new ListMessagesValidator(), new ListMessagesQuery(Guid.CreateVersion7(), Guid.CreateVersion7(), 50, Guid.Empty)));
+        Assert.Equal(["Before"], Keys(new ListMessagesValidator(), new ListMessagesQuery(Guid.CreateVersion7(), Guid.CreateVersion7(), 50, Guid.Empty)));
 
     // Spec 2026-10-10 §5.1: transferir exige a quién, con la clave «memberId».
     [Fact]
     public void TransferNamesAMissingOrEmptyMemberId()
     {
-        Assert.Equal(["memberId"], Keys(new TransferConversationValidator(), new TransferConversationCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), null, 1)));
-        Assert.Equal(["memberId"], Keys(new TransferConversationValidator(), new TransferConversationCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.Empty, 1)));
+        Assert.Equal(["MemberId"], Keys(new TransferConversationValidator(), new TransferConversationCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), null, 1)));
+        Assert.Equal(["MemberId"], Keys(new TransferConversationValidator(), new TransferConversationCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.Empty, 1)));
         Assert.Empty(Keys(new TransferConversationValidator(), new TransferConversationCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), 1)));
     }
 }

@@ -49,8 +49,7 @@ public sealed class StartShopifyProductImportValidator : AbstractValidator<Start
     {
         RuleFor(command => command.Mode)
             .Must(mode => ShopifyProductImportModes.TryParse(mode, out _))
-            .WithMessage("The mode must be All or Missing.")
-            .OverridePropertyName("mode");
+            .WithMessage("The mode must be All or Missing.");
     }
 }
 

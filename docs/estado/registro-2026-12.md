@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-12 — Mergeado a `develop`, sin push: **salen 274 `OverridePropertyName` redundantes; las claves HTTP de `errors` no cambian y una guarda impide reintroducirlos.**
+  Rama `refactor/redundant-override-property-name`, tarjeta Trello `sKEMSdb7`. Snapshot de claves en `ArchitectureTests`.
 - 2026-12-12 — Mergeado a `develop`, sin push: **las dos pruebas rojas de `develop` esperan el 401 de la política de respaldo; el producto no cambia.**
   Rama `fix/anon-401-integration-tests`, tarjeta Trello `CjVdx6ac`. Sólo pruebas y la regla `pruebas-y-entorno-local`.
 - 2026-12-12 — Mergeado a `develop`, sin push: **la columna «Novedades» de nómina suma el valor de las horas extra; antes mostraba $0 aunque hubiera horas.**

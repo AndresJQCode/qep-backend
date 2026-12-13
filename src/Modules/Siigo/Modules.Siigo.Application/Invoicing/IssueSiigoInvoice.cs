@@ -22,10 +22,10 @@ internal static class SiigoPaymentChoiceRules
 {
     public static void Configure(InlineValidator<SiigoPaymentChoice> payment)
     {
-        payment.RuleFor(value => value.Kind).Must(SiigoInvoiceSupport.IsKind).OverridePropertyName("kind");
-        payment.RuleFor(value => value.ProofId).NotEmpty().OverridePropertyName("proofId");
+        payment.RuleFor(value => value.Kind).Must(SiigoInvoiceSupport.IsKind);
+        payment.RuleFor(value => value.ProofId).NotEmpty();
         payment.RuleFor(value => value.SiigoPaymentTypeId)
-            .NotEmpty().MaximumLength(SiigoSettings.IdMaxLength).OverridePropertyName("siigoPaymentTypeId");
+            .NotEmpty().MaximumLength(SiigoSettings.IdMaxLength);
     }
 }
 

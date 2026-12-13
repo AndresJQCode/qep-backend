@@ -323,7 +323,7 @@ public sealed class CopilotThreadsHandlersTests
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             Enabled().List().HandleAsync(new ListCopilotThreadsQuery(Tenant, "no-es-un-cursor"), Ct));
 
-        Assert.Contains(error.Errors, failure => failure.PropertyName == "cursor");
+        Assert.Contains(error.Errors, failure => failure.PropertyName == "Cursor");
     }
 
     private static readonly Guid Member = Guid.Parse("01900000-0000-7000-8000-000000000002");

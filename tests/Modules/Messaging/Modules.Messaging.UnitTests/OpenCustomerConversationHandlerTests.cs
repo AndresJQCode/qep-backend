@@ -140,7 +140,7 @@ public sealed class OpenCustomerConversationHandlerTests
         var failure = await Assert.ThrowsAsync<FluentValidation.ValidationException>(
             () => _fixture.Handler().HandleAsync(new OpenCustomerConversationCommand(_bed.TenantId, null, null), Ct));
 
-        Assert.Contains(failure.Errors, error => error.PropertyName == "customerId");
+        Assert.Contains(failure.Errors, error => error.PropertyName == "CustomerId");
         Assert.Empty(_bed.Opener.Calls);
     }
 

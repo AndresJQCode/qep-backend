@@ -12,13 +12,13 @@ namespace Modules.Messaging.Application;
 public sealed record ReplaceTemplateHeaderImageCommand(Guid TenantId, Guid ConnectionId, Guid TemplateId, Guid? HeaderImageFileId)
     : ICommand<ManagedTemplateDto>;
 
-/// <summary>Forma del cuerpo, con la clave del JSON en <c>errors</c> (<c>OverridePropertyName</c>), igual que al crear.</summary>
+/// <summary>Forma del cuerpo, con la clave del JSON en <c>errors</c> (la normaliza <c>ApiExceptionHandler</c>), igual que al crear.</summary>
 public sealed class ReplaceTemplateHeaderImageCommandValidator : AbstractValidator<ReplaceTemplateHeaderImageCommand>
 {
     public ReplaceTemplateHeaderImageCommandValidator() =>
         RuleFor(command => command.HeaderImageFileId)
             .Must(fileId => fileId is { } id && id != Guid.Empty)
-            .OverridePropertyName("headerImageFileId").WithMessage(TemplateMessages.HeaderImage);
+            .WithMessage(TemplateMessages.HeaderImage);
 }
 
 /// <summary>Spec 2026-11-20. Orden: autorización, validador, conexión (422 <c>connection_unavailable</c>), plantilla (404), formato del

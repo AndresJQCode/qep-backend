@@ -82,7 +82,7 @@ public sealed class UpdateStoreSettingsValidatorTests
         var empty = Body() with { Currencies = null, SalesCountries = null, FeaturedCategoryIds = null };
         Assert.Equal(["currencies", "salesCountries", "featuredCategoryIds"], FailedProperties(empty));
 
-        Assert.Equal(["body"], Validator.Validate(new UpdateStoreSettingsCommand(TenantId, 0, null!)).Errors.Select(e => e.PropertyName));
+        Assert.Equal(["Body"], Validator.Validate(new UpdateStoreSettingsCommand(TenantId, 0, null!)).Errors.Select(e => e.PropertyName));
     }
 
     [Theory]

@@ -46,11 +46,9 @@ public sealed class StartShopifyInstallForTenantValidator : AbstractValidator<St
     {
         RuleFor(command => command.Shop)
             .Must(ShopifyInstallInputRules.IsShopPresent)
-            .OverridePropertyName("shop")
             .WithMessage(ShopifyInstallInputRules.ShopMessage);
         RuleFor(command => command.RedirectUri)
             .Must(ShopifyInstallInputRules.IsRedirectWellFormed)
-            .OverridePropertyName("redirectUri")
             .WithMessage(ConnectInstagramValidator.RedirectUriMessage);
     }
 }
@@ -61,11 +59,9 @@ public sealed class StartShopifyInstallValidator : AbstractValidator<StartShopif
     {
         RuleFor(command => command.Shop)
             .Must(ShopifyInstallInputRules.IsShopPresent)
-            .OverridePropertyName("shop")
             .WithMessage(ShopifyInstallInputRules.ShopMessage);
         RuleFor(command => command.RedirectUri)
             .Must(ShopifyInstallInputRules.IsRedirectWellFormed)
-            .OverridePropertyName("redirectUri")
             .WithMessage(ConnectInstagramValidator.RedirectUriMessage);
     }
 }

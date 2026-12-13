@@ -24,8 +24,8 @@ public sealed class SendAudioMessageValidatorTests
     {
         var validator = new SendAudioMessageValidator();
 
-        Assert.Equal(["clientId"], validator.Validate(Command(OggOpusFixture.VoiceNote(), null)).Errors.Select(failure => failure.PropertyName));
-        Assert.Equal(["clientId"], validator.Validate(Command(OggOpusFixture.VoiceNote(), Guid.Empty)).Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["ClientId"], validator.Validate(Command(OggOpusFixture.VoiceNote(), null)).Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["ClientId"], validator.Validate(Command(OggOpusFixture.VoiceNote(), Guid.Empty)).Errors.Select(failure => failure.PropertyName));
     }
 
     [Fact]
@@ -71,7 +71,7 @@ public sealed class SendAudioMessageValidatorTests
     {
         var validator = new SendAudioMessageValidator();
 
-        Assert.Equal(["replyTo"], validator.Validate(Command(OggOpusFixture.VoiceNote(), ClientId, Guid.Empty)).Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["ReplyTo"], validator.Validate(Command(OggOpusFixture.VoiceNote(), ClientId, Guid.Empty)).Errors.Select(failure => failure.PropertyName));
         Assert.True(validator.Validate(Command(OggOpusFixture.VoiceNote(), ClientId, Guid.CreateVersion7())).IsValid);
     }
 }

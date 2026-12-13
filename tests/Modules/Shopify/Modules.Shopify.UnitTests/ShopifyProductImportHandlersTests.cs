@@ -73,7 +73,7 @@ public sealed class ShopifyProductImportHandlersTests
 
         var exception = await Assert.ThrowsAsync<ValidationException>(() => bed.StartAsync("Everything", null));
 
-        Assert.Contains(exception.Errors, error => error.PropertyName == "mode");
+        Assert.Contains(exception.Errors, error => error.PropertyName == "Mode");
         Assert.Empty(bed.Imports.Rows);
     }
 

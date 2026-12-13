@@ -17,8 +17,7 @@ public sealed class GetModuleCopyPreviewValidator : AbstractValidator<GetModuleC
             .Cascade(CascadeMode.Stop)
             .NotNull()
             .Must((query, source) => source != query.TargetTenantId.Value)
-            .WithMessage("The source tenant must be different from the target.")
-            .OverridePropertyName("sourceTenantId");
+            .WithMessage("The source tenant must be different from the target.");
     }
 }
 

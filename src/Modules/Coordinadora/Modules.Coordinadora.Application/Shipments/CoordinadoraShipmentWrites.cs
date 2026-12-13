@@ -98,14 +98,12 @@ public sealed class ResolveCoordinadoraShipmentValidator : AbstractValidator<Res
         RuleFor(command => command.Outcome)
             .NotEmpty()
             .Must(value => value is Exists or Missing)
-            .WithMessage("'outcome' must be 'exists' or 'missing'.")
-            .OverridePropertyName("outcome");
+            .WithMessage("'outcome' must be 'exists' or 'missing'.");
         RuleFor(command => command.GuideNumber)
             .NotEmpty()
             .MaximumLength(CoordinadoraShipment.GuideNumberMaxLength)
             .Matches("^[0-9A-Za-z-]+$")
-            .When(command => command.Outcome == Exists)
-            .OverridePropertyName("guideNumber");
+            .When(command => command.Outcome == Exists);
     }
 }
 

@@ -116,11 +116,11 @@ public sealed class CopyTenantModulesHandlerTests
 
     // El contrato pide errors.sourceTenantId, errors.activationReason, errors.deactivationReason y errors.note.
     [Theory]
-    [InlineData("missing-source", "contract", "cancellation", null, "sourceTenantId")]
-    [InlineData("same-as-target", "contract", "cancellation", null, "sourceTenantId")]
-    [InlineData("ok", "refund", "cancellation", null, "activationReason")]
-    [InlineData("ok", "contract", "", null, "deactivationReason")]
-    [InlineData("ok", "contract", "cancellation", "long", "note")]
+    [InlineData("missing-source", "contract", "cancellation", null, "SourceTenantId")]
+    [InlineData("same-as-target", "contract", "cancellation", null, "SourceTenantId")]
+    [InlineData("ok", "refund", "cancellation", null, "ActivationReason")]
+    [InlineData("ok", "contract", "", null, "DeactivationReason")]
+    [InlineData("ok", "contract", "cancellation", "long", "Note")]
     public async Task AnInvalidShapeIsAValidationErrorOnTheContractField(
         string source, string? activationReason, string? deactivationReason, string? note, string field)
     {

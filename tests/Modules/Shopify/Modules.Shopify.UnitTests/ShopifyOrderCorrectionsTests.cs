@@ -228,11 +228,11 @@ public sealed class ShopifyOrderCorrectionsTests
         Assert.Equal(
             new HashSet<string>(StringComparer.Ordinal)
             {
-                "shippingParty.name", "shippingParty.phone", "shippingParty.email", "shippingParty.address", "shippingParty.departmentId",
-                "shippingParty.cityId", "attributes[0].key", "attributes[1].value", "attributes", "buyerNotes",
+                "ShippingParty.Name", "ShippingParty.Phone", "ShippingParty.Email", "ShippingParty.Address", "ShippingParty.DepartmentId",
+                "ShippingParty.CityId", "Attributes[0].Key", "Attributes[1].Value", "Attributes", "BuyerNotes",
             },
             keys);
-        Assert.Equal(new HashSet<string>(StringComparer.Ordinal) { "attributes" }, nullAttributes);
+        Assert.Equal(new HashSet<string>(StringComparer.Ordinal) { "Attributes" }, nullAttributes);
     }
 
     // Review Minor 4: un elemento null en la lista era un 500 (ChildRules salta los null y el handler los desreferenciaba).
@@ -244,7 +244,7 @@ public sealed class ShopifyOrderCorrectionsTests
 
         var keys = new CorrectShopifyOrderValidator().Validate(command).Errors.Select(error => error.PropertyName).ToArray();
 
-        Assert.Equal(["attributes[1]"], keys);
+        Assert.Equal(["Attributes[1]"], keys);
     }
 
     [Fact]
