@@ -22,8 +22,8 @@ internal interface IHrDocumentReleaseProcessor
 
 /// <summary>
 /// Spec 2026-11-26 («PDF del registro eliminado», «Consumidor»): consume <c>hr.employee.documents-released.v1</c> del outbox de plataforma,
-/// calco de <c>CustomerMediaPurgeProcessor</c> de Messaging. Cada mensaje se reclama (<see cref="StorageClaimedOutboxConsumer"/>, en modo <see cref="ClaimMode.CurveLease"/>) y se procesa en
-/// su propio scope con <see cref="HrDocumentPurge"/>. Una falla deja el mensaje sin marcar y vuelve cuando vence su reclamo: 5 s, 30 s y
+/// calco de <c>CustomerMediaPurgeProcessor</c> de Messaging. Cada mensaje se reclama (<see cref="StorageClaimedOutboxConsumer"/>, en modo <see cref="ClaimMode.FixedLease"/>) y se procesa en
+/// su propio scope con <see cref="HrDocumentPurge"/>. Una falla deja el mensaje sin marcar y vuelve tras la espera de la curva: 5 s, 30 s y
 /// 5 min, y desde ahí 5 min; nunca se abandona. Storage no referencia Hr: el nombre del evento y el payload (camelCase) son contrato y se
 /// leen por nombre. Singleton: el estado es del proceso.
 /// </summary>
@@ -40,7 +40,7 @@ internal sealed partial class HrDocumentReleaseProcessor(IServiceScopeFactory sc
 
     private readonly StorageClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [StorageSubscribedEvents.HrDocumentsReleased], RetryDelays, ClaimMode.CurveLease));
+        new ClaimedOutboxOptions(Consumer, [StorageSubscribedEvents.HrDocumentsReleased], RetryDelays, ClaimMode.FixedLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -75,8 +75,12 @@ internal sealed partial class HrDocumentReleaseProcessor(IServiceScopeFactory sc
         {
             // Un payload roto es determinista: reintentarlo no lo arregla. Nada se borra.
             LogMalformed(logger, record.Id, record.EventName);
+
+            // El reclamo ya se commiteó solo; la marca condicional exige una transacción. Sin Commit, el Dispose la deshace.
+            await using var transaction = await message.DbContext.Database.BeginTransactionAsync(cancellationToken);
             await claims.MarkProcessedAsync(message, cancellationToken);
             await message.DbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
             return;
         }
 
