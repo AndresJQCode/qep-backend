@@ -3,6 +3,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Quotations.Application;
 using Modules.Quotations.Infrastructure;
 using Modules.Quotations.Infrastructure.Messaging;
@@ -224,6 +225,46 @@ public sealed class WmsOrderPackedConsumerTests(SharedQuotationsHost sharedHost)
                 """)
             .ToListAsync(Ct);
         Assert.Equal(0, pending.Single());
+    }
+
+    private sealed record InboxRow(DateTimeOffset? ProcessedAt, DateTimeOffset? ClaimedUntil, int Attempts);
+
+    private static async Task<InboxRow> InboxRowAsync(QepApiFactory factory, Guid orderId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var rows = await db.Database
+            .SqlQuery<InboxRow>($"""
+                SELECT i.processed_at AS "ProcessedAt", i.claimed_until AS "ClaimedUntil", i.attempts AS "Attempts"
+                FROM quotations.inbox_messages i JOIN platform.outbox_messages m ON m.id = i.message_id
+                WHERE i.consumer = 'quotations.wms-events' AND m.correlation_id = {orderId.ToString("D")}
+                """)
+            .ToListAsync(Ct);
+        return Assert.Single(rows);
+    }
+
+    // Dos réplicas sobre el mismo mensaje: el reclamo del inbox deja que sólo una prepare el pedido.
+    [Fact]
+    public async Task TwoReplicasPrepareAnOrderOnce()
+    {
+        await using var lease = await RentAsync();
+        var factory = lease.Factory;
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, AllPermissions);
+        using var _ = client;
+        var order = await CreateOrderAsync(client, factory, tenantId);
+        await PublishPackedAsync(factory, tenantId, order.Id, Guid.CreateVersion7());
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var metrics = factory.Services.GetRequiredService<QuotationsMetrics>();
+        var first = new QuotationsWmsEventsProcessor(scopes, metrics, NullLogger<QuotationsWmsEventsProcessor>.Instance);
+        var second = new QuotationsWmsEventsProcessor(scopes, metrics, NullLogger<QuotationsWmsEventsProcessor>.Instance);
+
+        await Task.WhenAll(first.ProcessBatchAsync(Ct), second.ProcessBatchAsync(Ct));
+
+        Assert.Equal("Prepared", (await GetOrderAsync(client, tenantId, order.Id)).FulfillmentStatus);
+        Assert.Equal([OrderEventOrigins.WmsPacking], await PreparedOriginsAsync(factory, order.Id));
+        var row = await InboxRowAsync(factory, order.Id);
+        Assert.NotNull(row.ProcessedAt);
+        Assert.Equal(1, row.Attempts);
     }
 
     [Fact]
