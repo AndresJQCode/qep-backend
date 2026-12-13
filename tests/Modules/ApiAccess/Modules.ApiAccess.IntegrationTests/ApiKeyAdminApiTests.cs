@@ -5,12 +5,19 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.ApiAccess.Application;
+using Qep.Testing;
 
 namespace Modules.ApiAccess.IntegrationTests;
 
 public sealed class ApiKeyAdminApiTests
 {
     private const string TemplatesSend = "whatsapp.templates.send";
+
+    // Los permisos de consola del scope de plantillas: quien crea la clave tiene que tenerlos (spec 2026-12-13).
+    private const string ConversationRead = "messaging.conversation.read";
+    private const string ConversationManage = "messaging.conversation.manage";
+
+    private const string ExceedsOwnPermissions = "authorization.role.exceeds_own_permissions";
 
     private static readonly Guid OwnConnectionA = Guid.CreateVersion7();
     private static readonly Guid OwnConnectionB = Guid.CreateVersion7();
@@ -71,7 +78,8 @@ public sealed class ApiKeyAdminApiTests
         }
 
         var admin = ApiAccessApiHarness.CreateClient(
-            factory, tenant.OwnerUserId, tenant.TenantId, ApiAccessPermissions.ApiKeyManage);
+            factory, tenant.OwnerUserId, tenant.TenantId,
+            ApiAccessPermissions.ApiKeyManage, ConversationRead, ConversationManage);
         return (database, factory, connectionString, tenant, admin);
     }
 
@@ -113,6 +121,12 @@ public sealed class ApiKeyAdminApiTests
         return body.GetProperty("errors").EnumerateObject().Select(property => property.Name).Order().ToArray();
     }
 
+    private static Task<long> KeyCountAsync(string connectionString, Guid tenantId) =>
+        ApiAccessApiHarness.ScalarAsync<long>(
+            connectionString,
+            "SELECT count(*) FROM api_access.api_keys WHERE tenant_id = @tenantId",
+            ("tenantId", tenantId));
+
     private static Task<long> AuditCountAsync(string connectionString, Guid tenantId, string action) =>
         ApiAccessApiHarness.ScalarAsync<long>(
             connectionString,
@@ -147,6 +161,68 @@ public sealed class ApiKeyAdminApiTests
         var text = await list.Content.ReadAsStringAsync(Token);
         Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
         Assert.DoesNotContain("secret", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task CreatingAKeyWithAScopeBeyondTheCreatorsPermissionsIs403()
+    {
+        var (database, factory, connectionString, tenant, _) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        // Le falta ConversationManage: en la consola no podría enviar una plantilla.
+        using var reader = ApiAccessApiHarness.CreateClient(
+            factory, tenant.OwnerUserId, tenant.TenantId, ApiAccessPermissions.ApiKeyManage, ConversationRead);
+        var body = new
+        {
+            name = "ERP",
+            scopes = new[] { TemplatesSend },
+            connectionIds = (Guid[]?)null,
+            expiresAt = (DateTimeOffset?)null,
+        };
+        using var request = new HttpRequestMessage(HttpMethod.Post, Route(tenant.TenantId))
+        {
+            Content = JsonContent.Create(body),
+        };
+
+        var response = await reader.SendAsync(request, Token);
+        await ApiEvidence.WriteAsync("ApiKey_crear_scope_que_excede_403.json", request, body, response);
+
+        await AssertProblemAsync(response, HttpStatusCode.Forbidden, ExceedsOwnPermissions);
+        Assert.Equal(0, await KeyCountAsync(connectionString, tenant.TenantId));
+        Assert.Equal(0, await AuditCountAsync(connectionString, tenant.TenantId, ApiKeyAuditActions.Created));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(ConversationManage)]
+    public async Task CreatingAKeyIs403WhenTheCreatorLacksAnyEquivalentPermission(string? onlyConsolePermission)
+    {
+        var (database, factory, connectionString, tenant, _) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        string[] permissions = onlyConsolePermission is null
+            ? [ApiAccessPermissions.ApiKeyManage]
+            : [ApiAccessPermissions.ApiKeyManage, onlyConsolePermission];
+        using var creator = ApiAccessApiHarness.CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, permissions);
+
+        var response = await CreateAsync(creator, tenant.TenantId, "ERP");
+
+        await AssertProblemAsync(response, HttpStatusCode.Forbidden, ExceedsOwnPermissions);
+        Assert.Equal(0, await KeyCountAsync(connectionString, tenant.TenantId));
+    }
+
+    [Fact]
+    public async Task ACreatorWithTheEquivalentPermissionsCreatesTheKey()
+    {
+        var (database, factory, _, tenant, admin) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var response = await CreateAsync(admin, tenant.TenantId, "ERP");
+
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+        var scope = Assert.Single((await JsonAsync(response)).GetProperty("key").GetProperty("scopes").EnumerateArray());
+        Assert.Equal(TemplatesSend, scope.GetProperty("key").GetString());
     }
 
     [Fact]

@@ -43,7 +43,9 @@ public sealed class ServerErrorDetailApiTests
             services.AddScoped<IApiKeyRepository>(provider => new CountActiveThrowsRepository(
                 (IApiKeyRepository)ActivatorUtilities.CreateInstance(provider, descriptor.ImplementationType!)));
         }));
-        using var admin = CreateClient(failing, tenant.OwnerUserId, tenant.TenantId, ApiAccessPermissions.ApiKeyManage);
+        using var admin = CreateClient(
+            failing, tenant.OwnerUserId, tenant.TenantId,
+            ApiAccessPermissions.ApiKeyManage, MessagingPermissions.ConversationRead, MessagingPermissions.ConversationManage);
         var path = $"/api/v1/tenants/{tenant.TenantId}/api-keys";
         var body = new { name = "ERP Contable", scopes = new[] { MessagingScopes.TemplatesSend }, connectionIds = (Guid[]?)null, expiresAt = (DateTimeOffset?)null };
         using var request = new HttpRequestMessage(HttpMethod.Post, path) { Content = JsonContent.Create(body) };

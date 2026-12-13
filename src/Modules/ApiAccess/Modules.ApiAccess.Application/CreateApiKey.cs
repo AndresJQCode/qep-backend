@@ -95,6 +95,10 @@ public sealed class CreateApiKeyHandler(
             throw Invalid("scopes", "Alguno de los permisos elegidos no está disponible para tu empresa.");
         }
 
+        // Spec 2026-12-13 (techo de privilegios): una clave no puede hacer lo que quien la crea no podría hacer en la consola.
+        // Va después de saber que los scopes existen y están disponibles: sólo así se sabe a qué permisos equivalen.
+        PrivilegeCeiling.EnsureWithin(executionContext, scopes.SelectMany(scope => available[scope].ConsolePermissions));
+
         IReadOnlyDictionary<Guid, string> names = new Dictionary<Guid, string>();
         if (command.ConnectionIds is not null)
         {
