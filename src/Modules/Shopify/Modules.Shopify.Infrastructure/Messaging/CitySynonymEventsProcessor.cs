@@ -33,7 +33,7 @@ internal sealed partial class CitySynonymEventsProcessor(IServiceScopeFactory sc
 
     private readonly ShopifyClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [ResolvedEvent, CorrectedEvent], RetryDelays, ClaimMode.CurveLease));
+        new ClaimedOutboxOptions(Consumer, [ResolvedEvent, CorrectedEvent], RetryDelays, ClaimMode.FixedLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
