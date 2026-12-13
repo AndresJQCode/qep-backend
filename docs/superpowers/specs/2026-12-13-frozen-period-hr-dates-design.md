@@ -344,3 +344,23 @@ Evidencia (la escribe `ApiEvidence.WriteAsync` desde la prueba, en `TestResults/
   tablas.
 - El texto en inglés del mensaje de la excepción del alta (hoy lo da `AssignmentPayrollGuard.EnsureFree`), los nombres exactos de las
   pruebas si dicen qué pasa y no cómo, y la mutación de la caracterización del paso 3 si es del código de producción y se revierte.
+
+## Desviaciones
+
+- **Cambiar de tipo sí puede agregar días (corrección tras la revisión).** La sección 2 decía que `ChangeContractType` no agrega
+  días, CA-6 y los atajos prohibidos pedían no tocar `ChangeContractTypeHandler`, porque Payroll lee abierto el contrato activo. La
+  revisión mostró el hueco: un término fijo que llega a su fin (2026-11-10), excluido de la quincena 2026-11-01..15 ya aprobada, se
+  convertía con inicio 2026-11-11 y respondía 200, con días pagados sin la persona. Lo cubre la decisión del owner. Ahora, además de
+  `EnsureClosingFreeAsync`, cuando el contrato vigente tiene fin y el nuevo pasa de él, el handler llama
+  `EnsureExtendingFreeAsync` desde el día siguiente al fin vigente hasta el fin nuevo (o abierto) y responde
+  `422 hr.contract.used_by_payroll`. Sin fin vigente, o sin pasarlo, cambiar de tipo se comporta como antes.
+- **Paso 3, mutación de la caracterización.** Quitar sólo el filtro de compañía de `AssignmentPayrollGuard.Reaches` no hace fallar
+  la prueba, porque la consulta del puerto ya filtra por compañía. La mutación quitó los dos filtros (la sección 8 la deja al
+  criterio del implementador).
+- **Paso 4, número de pruebas en rojo.** El paso dice que «las cuatro primeras fallan con 201»; sólo tres esperan 422. La cuarta
+  (`HiringAfterTheApprovedPeriodWorks`) espera 201.
+- **`PayrollLiquidationApiTests` fuera de «Archivos».** `ApprovedPeriodsAreReadFromTheSnapshot` venía roja desde `develop`
+  (terminaba el contrato dentro de la quincena aprobada). Ahora comprueba la foto renombrando al empleado después de aprobar.
+- **Mensaje de la fila importada.** Dice «de la compañía», no «de la empresa» como en la sección 2: en el glosario, Empresa es el
+  tenant.
+
