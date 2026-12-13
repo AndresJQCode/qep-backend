@@ -22,23 +22,19 @@ public sealed class CopyTenantModulesValidator : AbstractValidator<CopyTenantMod
 {
     public CopyTenantModulesValidator()
     {
-        // ApiExceptionHandler ya normaliza las claves de errors a camelCase, así que este override es redundante (sale con la tarjeta de los OverridePropertyName); el contrato dice camelCase.
         RuleFor(command => command.SourceTenantId)
             .Cascade(CascadeMode.Stop)
             .NotNull()
             .Must((command, source) => source != command.TargetTenantId.Value)
-            .WithMessage("The source tenant must be different from the target.")
-            .OverridePropertyName("sourceTenantId");
+            .WithMessage("The source tenant must be different from the target.");
         // Que falte un motivo sólo es error si hay cambios en esa dirección: eso lo sabe el handler.
         RuleFor(command => command.ActivationReason)
             .Must(reason => reason is null || OperatorInput.IsReason(reason))
-            .WithMessage("Unknown reason.")
-            .OverridePropertyName("activationReason");
+            .WithMessage("Unknown reason.");
         RuleFor(command => command.DeactivationReason)
             .Must(reason => reason is null || OperatorInput.IsReason(reason))
-            .WithMessage("Unknown reason.")
-            .OverridePropertyName("deactivationReason");
-        RuleFor(command => command.Note).MaximumLength(TenantChange.NoteMaxLength).OverridePropertyName("note");
+            .WithMessage("Unknown reason.");
+        RuleFor(command => command.Note).MaximumLength(TenantChange.NoteMaxLength);
     }
 }
 
