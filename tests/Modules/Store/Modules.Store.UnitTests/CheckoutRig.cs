@@ -71,6 +71,7 @@ internal sealed class FakeOrders(CallLog log) : IStoreOrders
         string currency,
         StorePricingMode mode,
         IReadOnlyList<(Guid VariantId, int Quantity)> lines,
+        StoreOrderFreight? freight,
         CancellationToken cancellationToken)
     {
         log.Entries.Add("orders.quote");

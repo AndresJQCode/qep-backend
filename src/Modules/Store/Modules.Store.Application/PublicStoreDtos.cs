@@ -152,7 +152,9 @@ public sealed record PublicGeoItemDto(Guid Id, string Name);
 public sealed record PublicGeoListDto(IReadOnlyList<PublicGeoItemDto> Items);
 
 /// <summary>El cuerpo de <c>POST /cart/quote</c>. Todo anulable en el binding: un campo ausente es un 422 y no un 400 del deserializador.</summary>
-public sealed record PublicCartRequest(string? Currency, IReadOnlyList<PublicCartLineRequest?>? Lines);
+/// <param name="DeliveryMethod">Un nombre de <see cref="StoreDeliveryMethod"/>; ausente es <c>HomeDelivery</c>.</param>
+public sealed record PublicCartRequest(
+    string? Currency, IReadOnlyList<PublicCartLineRequest?>? Lines, string? DeliveryMethod = null);
 
 public sealed record PublicCartLineRequest(Guid VariantId, int Quantity);
 
@@ -169,6 +171,7 @@ public sealed record PublicCartQuoteLineDto(
     decimal LineTotal);
 
 /// <param name="Unavailable">Las variantes del carrito que la tienda ya no vende en esa moneda. Se reportan y no se cobran.</param>
+/// <param name="ShippingAmount">El envío, para que el resumen lo muestre aparte; <c>Total</c> ya lo incluye.</param>
 public sealed record PublicCartQuoteDto(
     string Currency,
     IReadOnlyList<PublicCartQuoteLineDto> Lines,
@@ -176,6 +179,7 @@ public sealed record PublicCartQuoteDto(
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,
+    decimal ShippingAmount,
     decimal Total);
 
 /// <param name="Reason">Hoy siempre <see cref="NotAvailable"/>; es texto para que un motivo nuevo no rompa al storefront.</param>

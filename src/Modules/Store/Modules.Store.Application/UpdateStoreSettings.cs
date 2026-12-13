@@ -426,6 +426,26 @@ internal static class StorePricingModeNames
     }
 }
 
+internal static class StoreDeliveryMethodNames
+{
+    // Como StorePaymentMethodNames: sólo los nombres del enum, nunca números ni listas.
+    public static bool TryParse(string? value, out StoreDeliveryMethod method)
+    {
+        var name = value?.Trim();
+        foreach (var candidate in Enum.GetValues<StoreDeliveryMethod>())
+        {
+            if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                method = candidate;
+                return true;
+            }
+        }
+
+        method = default;
+        return false;
+    }
+}
+
 internal static class StorePaymentMethodNames
 {
     // Sólo los nombres del enum, sin distinguir mayúsculas. No Enum.TryParse: también lee números («+1») y listas
