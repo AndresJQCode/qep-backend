@@ -58,7 +58,7 @@ public static class HrErrorCodes
     public const string SalaryUsedByPayroll = "hr.salary.used_by_payroll";
 
     // Cerrar un contrato (terminar, convertir, desactivar) quita días que una nómina congelada ya pagó; agregarlos (alta, renovar,
-    // convertir a indefinido, reincorporar) alcanza una quincena de la compañía que ya se pagó sin la persona. 422, gemelo de los
+    // convertir a indefinido, reincorporar, convertir de tipo pasando el fin) alcanza una quincena de la compañía que ya se pagó sin la persona. 422, gemelo de los
     // anteriores.
     public const string ContractUsedByPayroll = "hr.contract.used_by_payroll";
 

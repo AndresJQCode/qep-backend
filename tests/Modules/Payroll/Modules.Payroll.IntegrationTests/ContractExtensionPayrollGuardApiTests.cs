@@ -9,7 +9,7 @@ using static Modules.Payroll.IntegrationTests.PayrollExportApiTests;
 namespace Modules.Payroll.IntegrationTests;
 
 /// <summary>
-/// Extender un contrato (renovar, convertir a indefinido, reincorporar) frente a la nómina congelada (spec 2026-12-12): un período
+/// Extender un contrato (renovar, convertir a indefinido, reincorporar, o convertir de tipo cuando agrega días) frente a la nómina congelada (spec 2026-12-12): un período
 /// <c>Approved</c> o <c>Closed</c> de la compañía, con o sin resultado guardado del empleado (spec 2026-12-13), bloquea la extensión
 /// cuyos días agregados caen dentro de su rango o antes de su fin. Reloj del harness: 2026-11-10, quincena 2026-11-01..15.
 /// </summary>
@@ -124,6 +124,13 @@ public sealed class ContractExtensionPayrollGuardApiTests : IClassFixture<Payrol
             $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/reincorporate",
             HireBody(scene.Setup, startDate: startDate, amount: 1_750_905m)["contract"],
             evidence);
+
+    private static Task<HttpResponseMessage> ChangeTypeAsync(
+        Scene scene, string contractUrl, string startDate, string duration = "Indefinite", string? endDate = null) =>
+        SendAsync(
+            scene,
+            $"{contractUrl}/conversion",
+            HireBody(scene.Setup, duration: duration, startDate: startDate, endDate: endDate, amount: 1_750_905m)["contract"]);
 
     private static async Task AssertRejectedAsync(HttpResponseMessage response)
     {
@@ -258,5 +265,29 @@ public sealed class ContractExtensionPayrollGuardApiTests : IClassFixture<Payrol
             Setup = scene.Setup with { Company = other.Company, SiteId = other.SiteId, WorkplaceId = other.WorkplaceId },
         };
         await AssertOkAsync(await ReincorporateAsync(elsewhere, "2026-11-12"));
+    }
+
+    // Cambiar de tipo también agrega días cuando el contrato nuevo pasa del fin del vigente (revisión de la rama).
+    [Fact]
+    public async Task AnApprovedPeriodWithoutTheEmployeeBlocksChangingTypePastTheCurrentEnd()
+    {
+        var scene = await ExcludedFixedTermSceneAsync();
+        await ApproveAsync(scene);
+
+        await AssertRejectedAsync(await ChangeTypeAsync(scene, await ContractUrlAsync(scene), "2026-11-11"));
+
+        var contract = (await DetailAsync(scene)).GetProperty("contract");
+        Assert.Equal("Active", contract.GetProperty("status").GetString());
+        Assert.Equal("2026-11-10", contract.GetProperty("endDate").GetString());
+    }
+
+    [Fact]
+    public async Task ChangingTypeWithoutAddingDaysWorks()
+    {
+        var scene = await ExcludedFixedTermSceneAsync();
+        await ApproveAsync(scene);
+
+        await AssertOkAsync(await ChangeTypeAsync(
+            scene, await ContractUrlAsync(scene), "2026-11-05", duration: "FixedTerm", endDate: "2026-11-10"));
     }
 }

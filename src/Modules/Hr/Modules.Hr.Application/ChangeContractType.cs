@@ -45,6 +45,15 @@ public sealed class ChangeContractTypeHandler(
         await payrollGuard.EnsureClosingFreeAsync(
             command.TenantId, employee.Id.Value, current.CompanyId, next.Terms.StartDate, cancellationToken);
 
+        // Past the current end the conversion adds days, covered by the old contract up to the new start and by the new one from
+        // there: a frozen payroll of the company rejects them like a renewal, with or without a result of the employee (spec
+        // 2026-12-13). Without a current end, or with a new end up to it, there is nothing to add.
+        if (current.EndDate is { } currentEnd && (next.Terms.EndDate is not { } newEnd || newEnd > currentEnd))
+        {
+            await payrollGuard.EnsureExtendingFreeAsync(
+                command.TenantId, current.CompanyId, currentEnd.AddDays(1), next.Terms.EndDate, cancellationToken);
+        }
+
         var names = await writes.NamesAsync(command.TenantId, [current.CompanyId], cancellationToken);
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);
 

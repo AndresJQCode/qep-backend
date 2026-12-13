@@ -3132,15 +3132,18 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una fecha posterior al fin del período congelado.
 - **Fechas que agregan días frente a la nómina** (specs 2026-12-12 y 2026-12-13): el alta (`POST …/hr/employees`), la importación
   (`POST …/hr/employees/import/preview` y `…/import`), `POST …/contracts/{contractId}/renewals`,
-  `POST …/contracts/{contractId}/convert-to-indefinite` y `POST …/hr/employees/{employeeId}/reincorporate` **agregan** días (el
-  contrato nuevo de `startDate` a `endDate`, o abierto; al extender, los posteriores al fin vigente hasta el nuevo fin, o abiertos).
+  `POST …/contracts/{contractId}/convert-to-indefinite`, `POST …/hr/employees/{employeeId}/reincorporate` y
+  `POST …/contracts/{contractId}/conversion` cuando el contrato nuevo pasa del fin del vigente **agregan** días (el contrato nuevo de
+  `startDate` a `endDate`, o abierto; al extender o convertir de tipo, los posteriores al fin vigente hasta el nuevo fin, o
+  abiertos).
   Miran **toda** quincena `Approved` o `Closed` de la compañía del contrato, **con o sin** resultado guardado del empleado, porque
   esa quincena ya se pagó sin la persona. Si los días agregados la alcanzan, responden `422 hr.contract.used_by_payroll` y no cambian
   ni crean nada: reabre el período primero. En la importación la fila queda con el error `hr.import.row.contract_used_by_payroll`
   en `startDate` (su rango termina en la fecha de retiro si la trae) y `…/import` responde `422 hr.import.rows_invalid` sin
   escribir nada. Un período `Draft`, `Liquidated` o `Reopened` no bloquea, ni una compañía sin período en esas fechas, ni un
-  contrato que empieza después del fin de la quincena o termina antes de su inicio. Cerrar un contrato y los registros de salario y
-  cargo, en cambio, miran sólo las quincenas **con resultado** del empleado.
+  contrato que empieza después del fin de la quincena o termina antes de su inicio, ni una conversión de tipo que no agrega días
+  (contrato vigente sin fin, o fin nuevo que no pasa del vigente). Cerrar un contrato y los registros de salario y cargo, en cambio,
+  miran sólo las quincenas **con resultado** del empleado.
 
 | Código                         | Estado | Cuándo                                                                                    |
 | ------------------------------ | ------ | ----------------------------------------------------------------------------------------- |
