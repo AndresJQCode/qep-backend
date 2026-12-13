@@ -223,7 +223,7 @@ public sealed class CompleteWhatsAppSignupHandlerTests
         Assert.True((await validator.ValidateAsync(Coexistence(tenant, phoneNumberId: "371881597446121"), Ct)).IsValid);
         Assert.True((await validator.ValidateAsync(Coexistence(tenant), Ct)).IsValid);
         var bad = await validator.ValidateAsync(Coexistence(tenant, phoneNumberId: "abc"), Ct);
-        Assert.Contains(bad.Errors, failure => failure.PropertyName == "phoneNumberId");
+        Assert.Contains(bad.Errors, failure => failure.PropertyName == "PhoneNumberId");
     }
 
     [Theory]
@@ -300,16 +300,16 @@ public sealed class CompleteWhatsAppSignupHandlerTests
     }
 
     [Theory]
-    [InlineData("event", "FINISH_OTHER", "event")]
-    [InlineData("path", "something", "path")]
-    [InlineData("phoneNumberId", null, "phoneNumberId")]
-    [InlineData("phoneNumberId", "abc", "phoneNumberId")]
-    [InlineData("wabaId", "", "wabaId")]
-    [InlineData("code", "", "code")]
+    [InlineData("event", "FINISH_OTHER", "Event")]
+    [InlineData("path", "something", "Path")]
+    [InlineData("phoneNumberId", null, "PhoneNumberId")]
+    [InlineData("phoneNumberId", "abc", "PhoneNumberId")]
+    [InlineData("wabaId", "", "WabaId")]
+    [InlineData("code", "", "Code")]
     [InlineData("name", "", "name")]
-    [InlineData("pin", "12345", "pin")]
-    [InlineData("pin", "abcdef", "pin")]
-    [InlineData("pin", "", "pin")]
+    [InlineData("pin", "12345", "Pin")]
+    [InlineData("pin", "abcdef", "Pin")]
+    [InlineData("pin", "", "Pin")]
     public async Task TheValidatorNamesTheField(string property, string? value, string expectedKey)
     {
         var bed = new IntegrationsTestBed();

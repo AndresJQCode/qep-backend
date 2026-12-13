@@ -33,11 +33,9 @@ public sealed class ConnectInstagramValidator : AbstractValidator<ConnectInstagr
             .Custom((name, context) => ConnectionInputRules.AddTo(context, ConnectionInputRules.CheckName(name)));
         RuleFor(command => command.Code)
             .Must(code => !string.IsNullOrWhiteSpace(code) && code.Length <= 1024 && !code.Any(char.IsControl))
-            .OverridePropertyName("code")
             .WithMessage("Meta no devolvió un código válido; vuelve a abrir el flujo.");
         RuleFor(command => command.RedirectUri)
             .Must(value => TryParse(value, out _))
-            .OverridePropertyName("redirectUri")
             .WithMessage(RedirectUriMessage);
     }
 

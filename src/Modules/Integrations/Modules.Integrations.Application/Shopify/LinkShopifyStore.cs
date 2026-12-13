@@ -18,7 +18,6 @@ public sealed class LinkShopifyStoreValidator : AbstractValidator<LinkShopifySto
     {
         RuleFor(command => command.InstallId)
             .NotEqual(Guid.Empty)
-            .OverridePropertyName("installId")
             .WithMessage("Falta la instalación de Shopify. Vuelve a instalar la app desde tu tienda.");
         RuleFor(command => command.Name)
             .Custom((name, context) => ConnectionInputRules.AddTo(context, ConnectionInputRules.CheckName(name)))

@@ -170,7 +170,7 @@ public sealed class CompleteShopifyInstallHandlerTests
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             bed.Handler().HandleAsync(bed.Command() with { Code = " " }, Ct));
 
-        Assert.Contains("code", error.Errors.Select(failure => failure.PropertyName));
+        Assert.Contains("Code", error.Errors.Select(failure => failure.PropertyName));
     }
 
     [Fact]
