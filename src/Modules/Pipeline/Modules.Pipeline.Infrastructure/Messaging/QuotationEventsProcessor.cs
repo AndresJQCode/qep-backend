@@ -16,8 +16,8 @@ namespace Modules.Pipeline.Infrastructure.Messaging;
 /// <summary>
 /// Spec 2026-10-13 D6: consume del outbox de plataforma los eventos del ciclo de una cotización y de un pedido (spec 2026-10-15
 /// §7: <c>order.created</c>) y delega en
-/// <see cref="QuotationEventApplier"/>. El efecto (negocio, foto, historial y auditoría) y el inbox se guardan en el mismo
-/// SaveChanges: un mensaje procesado nunca queda sin marcar, ni uno marcado sin su efecto. Singleton: el estado es del proceso.
+/// <see cref="QuotationEventApplier"/>. El efecto (negocio, foto, historial y auditoría) y la marca del inbox se confirman en la
+/// misma transacción: un mensaje procesado nunca queda sin marcar, ni uno marcado sin su efecto. Singleton: el estado es del proceso.
 /// La curva es la de <c>SessionRevocationWorker</c> (5 s, 30 s, 5 minutos): la falla más probable es una carrera de versión con
 /// una edición del asesor, que se resuelve en el reintento.
 /// </summary>
@@ -37,7 +37,7 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
 
     private readonly PipelineClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays, ClaimMode.CurveLease));
+        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays, ClaimMode.FixedLease));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -59,6 +59,9 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
         var applier = message.Services.GetRequiredService<QuotationEventApplier>();
         var record = message.Record;
         var readable = true;
+
+        // El reclamo ya se commiteó solo; desde acá todo va en una transacción. Sin Commit, el Dispose la deshace.
+        await using var transaction = await message.DbContext.Database.BeginTransactionAsync(cancellationToken);
         switch (record.EventName)
         {
             case OrderCreatedEvent when QuotationEventPayloads.TryReadOrderCreated(record.PayloadJson, out var created):
@@ -85,6 +88,7 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
 
         await claims.MarkProcessedAsync(message, cancellationToken);
         await message.Services.GetRequiredService<IPipelineUnitOfWork>().SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     // Sin intento (null) falló el reclamo mismo: no se contó nada y el mensaje vuelve en el tick siguiente.

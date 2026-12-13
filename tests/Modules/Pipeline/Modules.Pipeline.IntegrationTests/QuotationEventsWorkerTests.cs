@@ -1,7 +1,9 @@
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Pipeline.Application;
+using Modules.Pipeline.Domain;
 using Modules.Pipeline.Infrastructure.Messaging;
 using Modules.Pipeline.Infrastructure.Persistence;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
@@ -208,8 +210,74 @@ public sealed class QuotationEventsWorkerTests
             ("id", messageId)));
     }
 
+    // Mientras se aplica, el reclamo es el fijo de 2 minutos: un proceso lento no deja que otra réplica tome el mensaje.
     [Fact]
-    public async Task AFailedMessageStaysClaimedForTheFirstLeaseAndIsRetriedWhenItExpires()
+    public async Task TheClaimLastsTheFixedLeaseWhileAMessageIsApplied()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString, hostedServices: false);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, Guid.CreateVersion7(), customerId));
+        DateTime? claimedUntil = null;
+        await using var hooked = WithProvisionerHook(factory, async () => claimedUntil = await ScalarAsync<DateTime>(connectionString,
+            "SELECT claimed_until AT TIME ZONE 'UTC' FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events'"));
+        _ = hooked.Services;
+        var startedAt = DateTime.UtcNow;
+
+        await DrainQuotationEventsAsync(hooked);
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+    }
+
+    // El reclamo venció a mitad y otra réplica ya terminó el mensaje: la marca condicional lanza y el negocio se deshace.
+    [Fact]
+    public async Task AMessageFinishedByAnotherReplicaMidwayRollsBackItsDeal()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString, hostedServices: false);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        var messageId = await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, Guid.CreateVersion7(), customerId));
+        await using var hooked = WithProvisionerHook(factory, async () => Assert.Equal(1, await ExecuteAsync(connectionString,
+            "UPDATE pipeline.inbox_messages SET processed_at = now() WHERE message_id = @id", ("id", messageId))));
+
+        await DrainQuotationEventsAsync(hooked);
+
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE message_id = @id AND processed_at IS NOT NULL AND attempts = 1",
+            ("id", messageId)));
+    }
+
+    // El aprovisionador es lo primero que el aplicador llama: corre <paramref name="whileProcessing"/> con el mensaje ya reclamado.
+    private static WebApplicationFactory<Program> WithProvisionerHook(QepApiFactory factory, Func<Task> whileProcessing) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            var real = services.Single(descriptor => descriptor.ServiceType == typeof(IPipelineProvisioner));
+            services.Remove(real);
+            services.AddScoped<IPipelineProvisioner>(provider => new HookedProvisioner(
+                whileProcessing, (IPipelineProvisioner)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!)));
+        }));
+
+    private sealed class HookedProvisioner(Func<Task> whileProcessing, IPipelineProvisioner inner) : IPipelineProvisioner
+    {
+        public async Task<SalesPipeline> EnsureAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            await whileProcessing();
+            return await inner.EnsureAsync(tenantId, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task AFailedMessageWaitsForTheRetryCurveAndIsRetriedWhenItExpires()
     {
         // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
         await using var database = await StartDatabaseAsync();
@@ -235,7 +303,7 @@ public sealed class QuotationEventsWorkerTests
         Assert.Equal(1L, await CountAsync(connectionString, pending, ("id", messageId)));
         var claimedUntil = await ScalarAsync<DateTime>(connectionString,
             "SELECT claimed_until FROM pipeline.inbox_messages WHERE message_id = @id", ("id", messageId));
-        // Primer reclamo: 5 s. El margen cubre lo que tarda la pasada y sigue lejos de los 30 s del segundo.
+        // Espera tras la primera falla: 5 s. El margen cubre lo que tarda la pasada y sigue lejos de los 30 s de la segunda.
         Assert.InRange(claimedUntil, before + TimeSpan.FromSeconds(4), before + TimeSpan.FromSeconds(5) + TimeSpan.FromSeconds(10));
 
         await DrainQuotationEventsAsync(failing);
