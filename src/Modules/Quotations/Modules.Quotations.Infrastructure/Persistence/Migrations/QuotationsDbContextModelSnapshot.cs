@@ -2016,8 +2016,47 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("OrderId");
                         });
 
+                    b.OwnsOne("Modules.Quotations.Domain.OrderPickupPoint", "PickupPoint", b1 =>
+                        {
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Address")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)")
+                                .HasColumnName("pickup_point_address");
+
+                            b1.Property<string>("CityName")
+                                .IsRequired()
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("pickup_point_city_name");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("pickup_point_name");
+
+                            b1.Property<string>("Schedule")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)")
+                                .HasColumnName("pickup_point_schedule");
+
+                            b1.HasKey("OrderId");
+
+                            b1.ToTable("orders", "quotations");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.Navigation("BillingAccount")
                         .IsRequired();
+
+                    b.Navigation("PickupPoint");
 
                     b.Navigation("Withholdings");
                 });

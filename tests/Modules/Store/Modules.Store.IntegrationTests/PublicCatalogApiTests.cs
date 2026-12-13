@@ -126,6 +126,57 @@ public sealed class PublicCatalogApiTests
             .Select(item => ((string)item!["currency"]!, (decimal)item["price"]!))
             .ToArray();
 
+    // CA-3 (spec 2026-12-13, recoger en tienda): sólo viajan los puntos activos, y un método apagado es null.
+    [Fact]
+    public async Task ThePublicStoreListsOnlyActivePointsAndHidesTheOffMethods()
+    {
+        await using var initial = await OpenAsync();
+        var byDefault = (await initial.GetJsonAsync("/")).AsObject();
+        Assert.NotNull(byDefault["homeDelivery"]);
+        Assert.True(byDefault.ContainsKey("storePickup"));
+        Assert.Null(byDefault["storePickup"]);
+
+        await using var fixture = await OpenAsync((_, body) =>
+        {
+            body["deliveryMethods"] = new { homeDelivery = false, storePickup = true };
+            body["paymentMethods"] = new { cashOnDelivery = false, transfer = true, payInStore = true };
+            body["pickupPoints"] = new[]
+            {
+                AbroadPoint("Bodega Centro", isActive: true),
+                AbroadPoint("Bodega Cerrada", isActive: false),
+            };
+        });
+        var saved = await StoreSettingsFixture.JsonAsync(await fixture.Settings.GetAsync());
+        var activeId = (Guid)saved["pickupPoints"]![0]!["id"]!;
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url("/"));
+        var response = await fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("public_store_pickup_points_active_only.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var store = (await PublicStoreFixture.JsonAsync(response)).AsObject();
+        Assert.True(store.ContainsKey("homeDelivery"));
+        Assert.Null(store["homeDelivery"]);
+        var point = Assert.Single(store["storePickup"]!["points"]!.AsArray())!.AsObject();
+        Assert.Equal(["id", "name", "address", "cityName", "schedule"], point.Select(pair => pair.Key));
+        Assert.Equal(activeId, (Guid)point["id"]!);
+        Assert.Equal("Bodega Centro", (string)point["name"]!);
+        Assert.Equal("100 Biscayne Blvd", (string)point["address"]!);
+        Assert.Equal("Miami", (string)point["cityName"]!);
+        Assert.Equal("Lunes a viernes 8:00 a 17:00", (string)point["schedule"]!);
+        Assert.Equal(["Transfer", "PayInStore"], Strings(store["paymentMethods"]));
+    }
+
+    private static object AbroadPoint(string name, bool isActive) => new
+    {
+        name,
+        address = "100 Biscayne Blvd",
+        country = "US",
+        cityName = "Miami",
+        schedule = "Lunes a viernes 8:00 a 17:00",
+        isActive,
+    };
+
     [Fact]
     public async Task ThePublicStoreShowsPricesByDefault()
     {

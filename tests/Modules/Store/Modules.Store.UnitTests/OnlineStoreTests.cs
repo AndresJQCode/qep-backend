@@ -553,4 +553,134 @@ public sealed class OnlineStoreTests
         Assert.Equal(12000m, store.ShippingPriceFor("cop"));
         Assert.Null(store.ShippingPriceFor("USD"));
     }
+
+    // ----- Envío, pago en tienda y puntos de recogida (spec 2026-12-13, rebanada 3)
+
+    private static StorePickupPoint Point(string name = "Bodega Centro", bool isActive = true) =>
+        StorePickupPoint.Create(
+            Guid.NewGuid(), name, "Calle 10 # 5-20", Colombia(), "Lunes a viernes 8:00 a 17:00", isActive);
+
+    [Fact]
+    public void ANewStoreDeliversHomeOnlyWithoutPointsNorPayInStore()
+    {
+        var store = Empty();
+
+        Assert.Equal(new StoreDeliveryMethods(true, false), store.DeliveryMethods);
+        Assert.Empty(store.PickupPoints);
+        Assert.Equal(new StorePaymentMethods(true, false, false), store.PaymentMethods);
+    }
+
+    [Fact]
+    public void BothDeliveryMethodsOffFailsWithDeliveryMethodRequired()
+    {
+        var error = Assert.Throws<StoreDomainException>(() => OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(false, false), StorePaymentMethods.Default, []));
+
+        Assert.Equal("store.settings.delivery_method_required", error.Code);
+        Assert.Equal(["deliveryMethods"], error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void StorePickupWithoutAnActivePointFailsWithPickupPointRequired()
+    {
+        var error = Assert.Throws<StoreDomainException>(() => OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(true, true), new StorePaymentMethods(true, false, true), [Point(isActive: false)]));
+
+        Assert.Equal("store.settings.pickup_point_required", error.Code);
+        Assert.Equal(["pickupPoints"], error.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(true, false, false, false, true)]
+    public void ADeliveryMethodWithoutACompatiblePaymentFailsWithPaymentMethodRequired(
+        bool home, bool pickup, bool cashOnDelivery, bool transfer, bool payInStore)
+    {
+        var error = Assert.Throws<StoreDomainException>(() => OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(home, pickup), new StorePaymentMethods(cashOnDelivery, transfer, payInStore), [Point()]));
+
+        Assert.Equal("store.settings.payment_method_required", error.Code);
+        Assert.Equal(["paymentMethods"], error.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, true, false)]
+    [InlineData(true, true, true, false, true)]
+    public void CompatiblePaymentsAreValid(bool home, bool pickup, bool cashOnDelivery, bool transfer, bool payInStore) =>
+        OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(home, pickup), new StorePaymentMethods(cashOnDelivery, transfer, payInStore), [Point()]);
+
+    [Theory]
+    [InlineData(StoreDeliveryMethod.HomeDelivery, StorePaymentMethod.CashOnDelivery, true)]
+    [InlineData(StoreDeliveryMethod.HomeDelivery, StorePaymentMethod.Transfer, true)]
+    [InlineData(StoreDeliveryMethod.HomeDelivery, StorePaymentMethod.PayInStore, false)]
+    [InlineData(StoreDeliveryMethod.StorePickup, StorePaymentMethod.CashOnDelivery, false)]
+    [InlineData(StoreDeliveryMethod.StorePickup, StorePaymentMethod.Transfer, true)]
+    [InlineData(StoreDeliveryMethod.StorePickup, StorePaymentMethod.PayInStore, true)]
+    public void PaymentFitsDeliveryOnlyAsTheContractSays(
+        StoreDeliveryMethod delivery, StorePaymentMethod payment, bool allowed) =>
+        Assert.Equal(allowed, StoreDeliveryPaymentRules.Allows(delivery, payment));
+
+    [Fact]
+    public void PayInStoreGoesToTheOrderAsPagoEnTienda()
+    {
+        Assert.Equal((false, "Pago en tienda"), StoreOrderPaymentTerms.For(StorePaymentMethod.PayInStore));
+
+        var recognized = StoreOrderPaymentTerms.TryRecognize(
+            cashOnDelivery: false, paymentMethod: "Pago en tienda", out var method);
+
+        Assert.True(recognized);
+        Assert.Equal(StorePaymentMethod.PayInStore, method);
+    }
+
+    [Fact]
+    public void ConfigureReplacesThePointsInOrderAndAChangeBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var first = Point("A");
+        var second = Point("B", isActive: false);
+        var input = Input() with
+        {
+            DeliveryMethods = new StoreDeliveryMethods(true, true),
+            PaymentMethods = new StorePaymentMethods(true, false, true),
+            PickupPoints = [first, second],
+        };
+
+        Assert.True(store.Configure(input, KnowsCoAndEs, Member, Now));
+
+        Assert.Equal(new StoreDeliveryMethods(true, true), store.DeliveryMethods);
+        Assert.Equal([first, second], store.PickupPoints);
+        Assert.False(store.Configure(input, KnowsCoAndEs, Member, Now));
+        Assert.True(store.Configure(
+            input with { PickupPoints = [first, second with { Name = "C" }] }, KnowsCoAndEs, Member, Now));
+    }
+
+    [Fact]
+    public void ConfigureWithNullDeliveryAndPointsKeepsTheSaved()
+    {
+        var point = Point();
+        var store = ConfiguredStore(Input() with
+        {
+            DeliveryMethods = new StoreDeliveryMethods(true, true),
+            PaymentMethods = new StorePaymentMethods(true, false, true),
+            PickupPoints = [point],
+        });
+
+        store.Configure(Input(), KnowsCoAndEs, Member, Now);
+
+        Assert.Equal(new StoreDeliveryMethods(true, true), store.DeliveryMethods);
+        Assert.Equal([point], store.PickupPoints);
+    }
+
+    [Fact]
+    public void ActivePickupPointIgnoresInactiveAndUnknown()
+    {
+        var first = Point("A");
+        var second = Point("B", isActive: false);
+        var store = ConfiguredStore(Input() with { PickupPoints = [first, second] });
+
+        Assert.Equal(first, store.ActivePickupPoint(first.Id));
+        Assert.Null(store.ActivePickupPoint(second.Id));
+        Assert.Null(store.ActivePickupPoint(Guid.NewGuid()));
+    }
 }

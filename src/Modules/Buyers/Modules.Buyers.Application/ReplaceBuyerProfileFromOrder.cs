@@ -16,8 +16,9 @@ public sealed class ReplaceBuyerProfileFromOrder(
     IClock clock)
 {
     /// <param name="host">El host de la tienda ya normalizado: la sesión tiene que ser de ese host.</param>
+    /// <param name="keepSavedShipping">El pedido no lleva envío (recoger en tienda): el guardado no se toca.</param>
     public async Task<bool> ReplaceAsync(
-        string host, string? sessionToken, BuyerProfileDto profile, CancellationToken cancellationToken)
+        string host, string? sessionToken, BuyerProfileDto profile, bool keepSavedShipping, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -33,7 +34,15 @@ public sealed class ReplaceBuyerProfileFromOrder(
             return false;
         }
 
-        await writer.UpsertAsync(account.Id, profile, clock.UtcNow, cancellationToken);
+        if (keepSavedShipping)
+        {
+            await writer.UpsertKeepingSavedShippingAsync(account.Id, profile, clock.UtcNow, cancellationToken);
+        }
+        else
+        {
+            await writer.UpsertAsync(account.Id, profile, clock.UtcNow, cancellationToken);
+        }
+
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return true;
     }

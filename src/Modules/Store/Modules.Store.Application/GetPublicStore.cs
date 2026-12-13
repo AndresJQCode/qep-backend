@@ -42,9 +42,24 @@ public sealed class GetPublicStoreHandler(
             new PublicRegionalFormatDto(
                 regional.TimeZone, regional.DateFormat, regional.NumberFormat, regional.DefaultCurrency, regional.Country),
             store.PaymentMethods.Enabled().Select(method => method.ToString()).ToList(),
-            new PublicHomeDeliveryDto(
-                store.Currencies.Select(c => new PublicShippingPriceDto(c.Currency, c.ShippingPrice)).ToList()));
+            HomeDeliveryOf(store),
+            StorePickupOf(store));
     }
+
+    private static PublicHomeDeliveryDto? HomeDeliveryOf(Domain.OnlineStore store) =>
+        store.DeliveryMethods.Accepts(Domain.StoreDeliveryMethod.HomeDelivery)
+            ? new PublicHomeDeliveryDto(
+                store.Currencies.Select(c => new PublicShippingPriceDto(c.Currency, c.ShippingPrice)).ToList())
+            : null;
+
+    private static PublicStorePickupDto? StorePickupOf(Domain.OnlineStore store) =>
+        store.DeliveryMethods.Accepts(Domain.StoreDeliveryMethod.StorePickup)
+            ? new PublicStorePickupDto(store.PickupPoints
+                .Where(point => point.IsActive)
+                .Select(point => new PublicPickupPointDto(
+                    point.Id, point.Name, point.Address, point.CityName, point.Schedule))
+                .ToList())
+            : null;
 
     // Una destacada sobrevive si tiene productos (acumulados) en CUALQUIER moneda de la tienda; la app la cruza después con la que el
     // visitante eligió. Las borradas se descartan sin avisar y el orden guardado manda.

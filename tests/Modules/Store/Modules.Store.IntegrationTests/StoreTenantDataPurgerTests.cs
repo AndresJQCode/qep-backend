@@ -10,7 +10,7 @@ using static Modules.Store.IntegrationTests.StoreApiHarness;
 namespace Modules.Store.IntegrationTests;
 
 /// <summary>
-/// Spec 2026-12-09 §2.3: el purgador de Store deja sin filas la tienda de la empresa que se elimina (dominio, moneda y los
+/// Spec 2026-12-09 §2.3: el purgador de Store deja sin filas la tienda de la empresa que se elimina (dominio, moneda, puntos de recogida y los
 /// consentimientos de sus pedidos) y no toca la de la otra. Se siembra por la API de ajustes de la tienda y el servicio de
 /// consentimientos, y se mira la base.
 /// </summary>
@@ -18,11 +18,24 @@ public sealed class StoreTenantDataPurgerTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    private static readonly object[] PickupPoints =
+    [
+        new
+        {
+            name = "Bodega Centro",
+            address = "100 Biscayne Blvd",
+            country = "US",
+            cityName = "Miami",
+            schedule = "Lunes a viernes 8:00 a 17:00",
+            isActive = true,
+        },
+    ];
+
     [Fact]
     public async Task ThePurgeLeavesNoStoreRowOfTheTenant()
     {
         await using var fixture = await StoreSettingsFixture.OpenAsync();
-        await fixture.SaveAsync(fixture.Body());
+        await fixture.SaveAsync(fixture.Body(values => values["pickupPoints"] = PickupPoints));
         var witness = await OpenAnotherStoreAsync(fixture);
         await AddConsentAsync(fixture, StoreSettingsFixture.Tenant);
         await AddConsentAsync(fixture, witness);
@@ -54,6 +67,7 @@ public sealed class StoreTenantDataPurgerTests
         {
             values["slug"] = "otra-tienda";
             values["currencies"] = new[] { fixture.CurrencyEntry("COP", "Bancolombia", "Z-COP-9", companyId: otherCompany.Id) };
+            values["pickupPoints"] = PickupPoints;
         });
         var saved = await fixture.PutAsync(body, ifMatch: "0", client: other, tenantId: OtherTenantId);
         Assert.Equal(HttpStatusCode.OK, saved.StatusCode);

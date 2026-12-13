@@ -321,6 +321,7 @@ internal sealed class SettingsRig
             Files,
             Members,
             new KnownCountries(),
+            new FakeGeography(),
             UnitOfWork,
             Audit,
             new FixedClock(Now),

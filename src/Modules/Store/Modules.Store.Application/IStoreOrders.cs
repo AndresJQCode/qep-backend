@@ -52,10 +52,14 @@ public sealed record StoreOrderLineInput(Guid VariantId, decimal Quantity);
 /// ninguno (<c>null</c>).</summary>
 public sealed record StoreOrderFreight(decimal Amount, int TaxPercentage);
 
+/// <summary>La copia del punto de recogida que guarda el pedido: editar el punto después no la cambia.</summary>
+public sealed record StoreOrderPickupPoint(string Name, string Address, string CityName, string Schedule);
+
 /// <summary><c>ClientRequestId</c> es el id que el navegador genera por checkout: hace idempotente el pedido. No hay persona detrás:
 /// el pedido lo crea el sistema. <c>BuyerAccountId</c> es la cuenta de comprador de una sesión válida en el checkout; null =
 /// invitado. <c>CashOnDelivery</c> y <c>PaymentMethod</c> salen del método de pago que eligió el comprador
-/// (<see cref="StoreOrderPaymentTerms.For"/>).</summary>
+/// (<see cref="StoreOrderPaymentTerms.For"/>). Con <c>IsStorePickup</c> el pedido no lleva entrega ni flete y guarda
+/// <c>PickupPoint</c>.</summary>
 public sealed record StoreOrderDraft(
     Guid TenantId,
     Guid ClientRequestId,
@@ -71,7 +75,9 @@ public sealed record StoreOrderDraft(
     Guid? BuyerAccountId = null,
     bool CashOnDelivery = false,
     string? PaymentMethod = null,
-    StoreOrderFreight? Freight = null);
+    StoreOrderFreight? Freight = null,
+    bool IsStorePickup = false,
+    StoreOrderPickupPoint? PickupPoint = null);
 
 /// <summary>El pago que quedó guardado en el pedido: los hechos que el recibo necesita. La cuenta es la congelada al crearlo.</summary>
 public sealed record StoreOrderPayment(
@@ -90,7 +96,8 @@ public sealed record StoreOrderCreated(
     Guid ClientId,
     Guid AdvisorMembershipId,
     bool AlreadyExisted,
-    StoreOrderPayment Payment);
+    StoreOrderPayment Payment,
+    StoreOrderPickupPoint? PickupPoint = null);
 
 public sealed record StoreQuoteLineView(
     Guid VariantId,

@@ -257,6 +257,7 @@ public static class OrderResponses
             Kind: order.Kind,
             Project: order.Project,
             PaymentMode: order.PaymentMode,
-            ItemizesTax: order.ItemizesTax);
+            ItemizesTax: order.ItemizesTax,
+            PickupPoint: order.PickupPoint);
     }
 }

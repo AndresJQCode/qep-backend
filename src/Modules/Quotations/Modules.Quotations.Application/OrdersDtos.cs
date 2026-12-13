@@ -6,6 +6,10 @@ namespace Modules.Quotations.Application;
 public sealed record OrderPaymentProofDto(
     Guid Id, Guid FileId, decimal Amount, DateTimeOffset UploadedAt, DateOnly? PaidOn);
 
+/// <summary>La copia del punto de recogida que guarda el pedido (spec 2026-12-13). BFF: la pantalla pinta el punto sin buscarlo
+/// en los ajustes de la tienda, que pueden haber cambiado después; la ciudad viaja con su nombre.</summary>
+public sealed record OrderPickupPointDto(string Name, string Address, string CityName, string Schedule);
+
 /// <summary>
 /// Una entrada de la cronología del pedido. Un guardado de productos (<c>ItemsChanged</c>) se une en una sola entrada
 /// (spec 2026-12-03, cronología agrupada): <c>Details</c> trae un renglón por cambio separado con <c>\n</c>, y puede
@@ -142,7 +146,9 @@ public sealed record OrderDto(
     string PaymentMode = "Prepaid",
     /// <summary>Ver <see cref="OrderResponse.ItemizesTax"/>: <see cref="Order.ItemizesTax"/> del pedido. Con default sólo
     /// porque va después de los opcionales: el mapeo lo escribe siempre.</summary>
-    bool ItemizesTax = false);
+    bool ItemizesTax = false,
+    /// <summary>Ver <see cref="OrderResponse.PickupPoint"/>.</summary>
+    OrderPickupPointDto? PickupPoint = null);
 
 /// <summary>Los dos valores de la aprobación mayorista (D-1), por nombre en el JSON.</summary>
 public static class WholesaleApprovals
@@ -583,7 +589,11 @@ public sealed record OrderResponse(
     /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel… Con default sólo porque va después
     /// de los opcionales: el compositor lo escribe siempre.
     /// </summary>
-    bool ItemizesTax = false);
+    bool ItemizesTax = false,
+    /// <summary>La copia del punto de un pedido de la tienda que se recoge; null en el resto, también en uno que un asesor pasó a
+    /// recoger. BFF: la pantalla pinta el punto sin buscarlo en la tienda. Viaja acá y no en la raíz de
+    /// <see cref="OrderDetailResponse"/>, para que también lo traigan /approve, /cancel…</summary>
+    OrderPickupPointDto? PickupPoint = null);
 
 /// <summary>Fila de la lista de pedidos. <c>QuotationId</c> y <c>QuotationNumber</c> son opcionales
 /// desde el spec 2026-10-15: un pedido manual o externo no tiene cotización. <c>Source</c> y

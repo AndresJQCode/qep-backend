@@ -141,4 +141,66 @@ public sealed class UpdateStoreSettingsValidatorTests
         Assert.Equal(["currencies[0]"], FailedProperties(Body(currencies: [onlyBank])));
         Assert.Equal(["currencies[0]"], FailedProperties(Body(currencies: [onlyNumber])));
     }
+
+    // ----- Envío y puntos de recogida (spec 2026-12-13, rebanada 3)
+
+    private static StorePickupPointRequest PickupPoint() => new(
+        null, "Bodega Centro", "Calle 10 # 5-20", "CO", Guid.NewGuid(), Guid.NewGuid(), null, "Lunes a viernes 8:00 a 17:00", true);
+
+    // Las claves de las reglas hijas llegan con el nombre de la propiedad; el 422 las baja a camelCase (lo afirma la integración).
+    [Theory]
+    [InlineData("emptyName", "pickupPoints[0].Name")]
+    [InlineData("longName", "pickupPoints[0].Name")]
+    [InlineData("longAddress", "pickupPoints[0].Address")]
+    [InlineData("emptySchedule", "pickupPoints[0].Schedule")]
+    [InlineData("colombiaWithoutCityId", "pickupPoints[0].CityId")]
+    [InlineData("abroadWithoutCityName", "pickupPoints[0].CityName")]
+    [InlineData("withoutIsActive", "pickupPoints[0].IsActive")]
+    public void APickupPointFieldOutOfShapeIsAValidationErrorOnThatPoint(string broken, string field)
+    {
+        var point = broken switch
+        {
+            "emptyName" => PickupPoint() with { Name = " " },
+            "longName" => PickupPoint() with { Name = new string('a', 121) },
+            "longAddress" => PickupPoint() with { Address = new string('a', 201) },
+            "emptySchedule" => PickupPoint() with { Schedule = "" },
+            "colombiaWithoutCityId" => PickupPoint() with { CityId = null },
+            "abroadWithoutCityName" => PickupPoint() with { Country = "US", DepartmentId = null, CityId = null },
+            _ => PickupPoint() with { IsActive = null },
+        };
+
+        Assert.Equal([field], FailedProperties(Body() with { PickupPoints = [point] }));
+    }
+
+    [Fact]
+    public void WellShapedPickupPointsAndNoPointsAtAllAreValid()
+    {
+        var abroad = PickupPoint() with { Country = "US", DepartmentId = null, CityId = null, CityName = "Miami" };
+
+        Assert.Empty(FailedProperties(Body() with { PickupPoints = [PickupPoint(), abroad] }));
+        Assert.Empty(FailedProperties(Body() with { PickupPoints = null }));
+    }
+
+    [Fact]
+    public void ARepeatedIdOrATooLongPickupPointListIsAValidationError()
+    {
+        var saved = PickupPoint() with { Id = Guid.NewGuid() };
+        var many = Enumerable.Range(0, 51).Select(_ => (StorePickupPointRequest?)PickupPoint()).ToList();
+
+        Assert.Equal(["pickupPoints[1].id"], FailedProperties(Body() with { PickupPoints = [saved, saved] }));
+        Assert.Empty(FailedProperties(Body() with { PickupPoints = many.Take(50).ToList() }));
+        Assert.Equal(["pickupPoints"], FailedProperties(Body() with { PickupPoints = many }));
+    }
+
+    [Fact]
+    public void ADeliveryMethodsObjectWithAMissingFlagIsAValidationError()
+    {
+        Assert.Equal(
+            ["deliveryMethods.storePickup"],
+            FailedProperties(Body() with { DeliveryMethods = new StoreDeliveryMethodsRequest(true, null) }));
+        Assert.Equal(
+            ["deliveryMethods.homeDelivery"],
+            FailedProperties(Body() with { DeliveryMethods = new StoreDeliveryMethodsRequest(null, true) }));
+        Assert.Empty(FailedProperties(Body() with { DeliveryMethods = null }));
+    }
 }

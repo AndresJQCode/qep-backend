@@ -147,6 +147,45 @@ public sealed class OrderDeliveryTests
         Assert.Equal(Now, order.UpdatedAt);
     }
 
+    // Recoger en tienda (spec 2026-12-13): la copia del punto sólo acompaña a un pedido que se recoge.
+    [Fact]
+    public void MovingAPickupOrderToDeliveryClearsThePickupPoint()
+    {
+        var order = NewPickupStoreOrder();
+
+        Assert.True(order.SetDelivery(false, null, Advisor, Now.AddHours(1)));
+
+        Assert.False(order.IsStorePickup);
+        Assert.Null(order.PickupPoint);
+    }
+
+    [Fact]
+    public void AnUnchangedPickupKeepsThePickupPoint()
+    {
+        var order = NewPickupStoreOrder();
+
+        Assert.False(order.SetDelivery(true, null, Advisor, Now.AddHours(1)));
+
+        Assert.Equal(PickupPoint, order.PickupPoint);
+    }
+
+    private static OrderPickupPoint PickupPoint =>
+        new("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+
+    private static Order NewPickupStoreOrder() =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header,
+            new QuotationParties(
+                Party with
+                {
+                    IdentificationNumber = "1020304050",
+                    IdentificationType = PartyIdentificationType.Cc,
+                    PersonType = PartyPersonType.Natural,
+                },
+                null, IsStorePickup: true, BillingVatSurplus: false),
+            Account, [Line], null, Advisor, Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc",
+            pickupPoint: PickupPoint);
+
     [Fact]
     public void EditingThePartyModifiesTheExistingRow()
     {

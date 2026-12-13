@@ -35,6 +35,8 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
 
     public const int AccountNumberMaxLength = 32;
 
+    public const int MaxPickupPoints = 50;
+
     public UpdateStoreSettingsValidator()
     {
         RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
@@ -100,8 +102,78 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
                     .NotNull()
                     .OverridePropertyName("paymentMethods.transfer");
             });
+
+            When(command => command.Body.DeliveryMethods is not null, () =>
+            {
+                RuleFor(command => command.Body.DeliveryMethods!.HomeDelivery)
+                    .NotNull()
+                    .OverridePropertyName("deliveryMethods.homeDelivery");
+                RuleFor(command => command.Body.DeliveryMethods!.StorePickup)
+                    .NotNull()
+                    .OverridePropertyName("deliveryMethods.storePickup");
+            });
+
+            When(command => command.Body.PickupPoints is not null, PickupPointRules);
         });
     }
+
+    private void PickupPointRules()
+    {
+        RuleFor(command => command.Body.PickupPoints)
+            .Must(list => list!.Count <= MaxPickupPoints)
+            .WithMessage($"La tienda admite hasta {MaxPickupPoints} puntos de recogida.")
+            .OverridePropertyName("pickupPoints");
+        // El id repetido se marca en la segunda aparición: la primera es la que se queda.
+        RuleFor(command => command.Body.PickupPoints)
+            .Custom((list, context) =>
+            {
+                var seen = new HashSet<Guid>();
+                for (var index = 0; index < list!.Count; index++)
+                {
+                    if (list[index]?.Id is { } id && !seen.Add(id))
+                    {
+                        context.AddFailure($"pickupPoints[{index}].id", "Un punto de recogida no puede repetirse.");
+                    }
+                }
+            });
+        RuleForEach(command => command.Body.PickupPoints)
+            .NotNull()
+            .WithMessage("El punto de recogida no puede venir vacío.")
+            .OverridePropertyName("pickupPoints");
+        // Las reglas hijas conservan el nombre de la propiedad: ApiExceptionHandler lo baja a camelCase (pickupPoints[0].name).
+        RuleForEach(command => command.Body.PickupPoints)
+            .ChildRules(point =>
+            {
+                point.RuleFor(p => p!.Name)
+                    .Must(value => HasText(value, StorePickupPoint.NameMaxLength))
+                    .WithMessage($"El nombre es obligatorio y admite hasta {StorePickupPoint.NameMaxLength} caracteres.");
+                point.RuleFor(p => p!.Address)
+                    .Must(value => HasText(value, StorePickupPoint.AddressMaxLength))
+                    .WithMessage($"La dirección es obligatoria y admite hasta {StorePickupPoint.AddressMaxLength} caracteres.");
+                point.RuleFor(p => p!.Schedule)
+                    .Must(value => HasText(value, StorePickupPoint.ScheduleMaxLength))
+                    .WithMessage($"El horario es obligatorio y admite hasta {StorePickupPoint.ScheduleMaxLength} caracteres.");
+                point.RuleFor(p => p!.Country)
+                    .Must(value => StoreCountry.IsShapeValid(value?.Trim()))
+                    .WithMessage("El país debe ser un código de 2 letras.");
+                // Los dos carriles de ciudad (StorePlace): en Colombia los ids de DIVIPOLA; fuera, la ciudad escrita.
+                point.RuleFor(p => p!.CityId)
+                    .Must((p, _) => p!.DepartmentId is { } department && department != Guid.Empty
+                        && p.CityId is { } city && city != Guid.Empty
+                        && string.IsNullOrWhiteSpace(p.CityName))
+                    .When(p => IsColombianPoint(p!.Country))
+                    .WithMessage("En Colombia el punto lleva departamento y ciudad.");
+                point.RuleFor(p => p!.CityName)
+                    .Must((p, name) => HasText(name, StorePlace.NameMaxLength) && p!.DepartmentId is null && p.CityId is null)
+                    .When(p => StoreCountry.IsShapeValid(p!.Country?.Trim()) && !IsColombianPoint(p.Country))
+                    .WithMessage("Fuera de Colombia la ciudad se escribe.");
+                point.RuleFor(p => p!.IsActive)
+                    .NotNull();
+            })
+            .OverridePropertyName("pickupPoints");
+    }
+
+    private static bool IsColombianPoint(string? country) => StoreCountry.IsColombia(country?.Trim() ?? string.Empty);
 
     private static bool IsWithoutAccount(StoreBillingAccountRequest account) =>
         string.IsNullOrWhiteSpace(account.BankName) && string.IsNullOrWhiteSpace(account.AccountNumber);
@@ -133,6 +205,7 @@ public sealed class UpdateStoreSettingsHandler(
     IStoreFileLookup files,
     IStoreMemberDirectory members,
     IStoreCountries countries,
+    IStoreGeography geography,
     IStoreUnitOfWork unitOfWork,
     IStoreAuditPublisher auditPublisher,
     IClock clock,
@@ -180,10 +253,20 @@ public sealed class UpdateStoreSettingsHandler(
             throw new RequestConcurrencyException("concurrency.conflict", "The store settings changed after they were loaded.");
         }
 
-        // El validador ya garantizó que, si viene el objeto, vienen los dos interruptores.
+        // El validador ya garantizó que, si vienen los objetos, vienen sus interruptores obligatorios.
+        var deliveryMethods = body.DeliveryMethods is { } delivery
+            ? new StoreDeliveryMethods(delivery.HomeDelivery!.Value, delivery.StorePickup!.Value)
+            : store.DeliveryMethods;
         var paymentMethods = body.PaymentMethods is { } requested
-            ? new StorePaymentMethods(requested.CashOnDelivery!.Value, requested.Transfer!.Value)
+            ? new StorePaymentMethods(
+                requested.CashOnDelivery!.Value,
+                requested.Transfer!.Value,
+                requested.PayInStore ?? store.PaymentMethods.PayInStore)
             : store.PaymentMethods;
+        var pickupPoints = body.PickupPoints is null
+            ? store.PickupPoints
+            : await ResolvePickupPointsAsync(store, body.PickupPoints, cancellationToken);
+        OnlineStore.ValidateDeliveryMethods(deliveryMethods, paymentMethods, pickupPoints);
         OnlineStore.ValidatePaymentMethods(paymentMethods, entries);
 
         // Ausente conserva lo guardado de esa moneda; una moneda nueva arranca en 0.
@@ -237,7 +320,9 @@ public sealed class UpdateStoreSettingsHandler(
             body.FeaturedCategoryIds!,
             body.AdvisorMembershipId,
             body.ShowPrices ?? store.ShowPrices,
-            paymentMethods);
+            paymentMethods,
+            deliveryMethods,
+            pickupPoints);
 
         var previousSlug = store.Slug;
         var before = Snapshot(store);
@@ -274,6 +359,55 @@ public sealed class UpdateStoreSettingsHandler(
 
         return await composer.ComposeAsync(store, cancellationToken);
     }
+
+    // La forma ya la validó el validador; acá lo que necesita la tienda guardada o la geografía.
+    private async Task<List<StorePickupPoint>> ResolvePickupPointsAsync(
+        OnlineStore store, IReadOnlyList<StorePickupPointRequest?> requested, CancellationToken cancellationToken)
+    {
+        var saved = store.PickupPoints.Select(point => point.Id).ToHashSet();
+        var resolved = new List<StorePickupPoint>(requested.Count);
+        for (var index = 0; index < requested.Count; index++)
+        {
+            var point = requested[index]!;
+            if (point.Id is { } id && !saved.Contains(id))
+            {
+                throw InvalidPointField(index, "id", "Ese punto de recogida no es de la tienda.");
+            }
+
+            var country = StoreCountry.Normalize(point.Country!);
+            if (!countries.IsKnown(country))
+            {
+                throw InvalidPointField(index, "country", "El país no es válido.");
+            }
+
+            StorePlace place;
+            if (StoreCountry.IsColombia(country))
+            {
+                var city = await geography.FindCityAsync(point.CityId!.Value, cancellationToken);
+                if (city is null || city.DepartmentId != point.DepartmentId!.Value)
+                {
+                    throw InvalidPointField(index, "cityId", "La ciudad no pertenece al departamento.");
+                }
+
+                place = new StorePlace(country, city.DepartmentId, city.DepartmentName, city.CityId, city.CityName);
+            }
+            else
+            {
+                place = new StorePlace(country, null, null, null, point.CityName!);
+            }
+
+            resolved.Add(StorePickupPoint.Create(
+                point.Id ?? Guid.NewGuid(), point.Name!, point.Address!, place, point.Schedule!, point.IsActive!.Value));
+        }
+
+        return resolved;
+    }
+
+    private static StoreDomainException InvalidPointField(int index, string field, string message) =>
+        new(
+            StoreErrorCodes.ValidationFailed,
+            message,
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { [$"pickupPoints[{index}].{field}"] = [message] });
 
     private static string? NormalizeSlug(string? raw)
     {
@@ -397,6 +531,8 @@ public sealed class UpdateStoreSettingsHandler(
         ["pricingMode"] = store.PricingMode.ToString(),
         ["showPrices"] = store.ShowPrices.ToString(),
         ["paymentMethods"] = store.PaymentMethods.ToString(),
+        ["deliveryMethods"] = store.DeliveryMethods.ToString(),
+        ["pickupPoints"] = string.Join('|', store.PickupPoints),
         ["currencies"] = string.Join(
             '|',
             store.Currencies.Select(currency =>
