@@ -17,7 +17,11 @@ public sealed record EmployeeActivityEntry(
     HrActivityAction Action,
     HrActivityCategory Category,
     Guid? ContractId,
-    IReadOnlyList<ActivityChange> Changes);
+    IReadOnlyList<ActivityChange> Changes)
+{
+    /// <summary>El largo de <c>hr.employee_activity.actor_name</c>.</summary>
+    public const int ActorNameMaxLength = 200;
+}
 
 /// <summary>
 /// El historial de acciones del empleado (<c>hr.employee_activity</c>): el antes y el después que <c>audit.entries</c> no

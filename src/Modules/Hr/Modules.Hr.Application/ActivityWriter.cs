@@ -35,12 +35,18 @@ public sealed class ActivityWriter(
             employee.Id,
             clock.UtcNow,
             executionContext.SubjectId,
-            string.IsNullOrWhiteSpace(actor?.DisplayName) ? NoName : actor.DisplayName,
+            ActorNameSnapshot(actor?.DisplayName),
             action,
             category,
             contractId,
             changes));
     }
+
+    // Quien no tiene nombre se nombra por su correo, que llega a 254: la foto se corta a lo que cabe en la columna.
+    private static string ActorNameSnapshot(string? name) =>
+        string.IsNullOrWhiteSpace(name) ? NoName
+        : name.Length <= EmployeeActivityEntry.ActorNameMaxLength ? name
+        : name[..EmployeeActivityEntry.ActorNameMaxLength];
 
     /// <summary>
     /// Los nombres de toda la configuración del tenant y de las empresas pedidas, por id: lo que las referencias del historial

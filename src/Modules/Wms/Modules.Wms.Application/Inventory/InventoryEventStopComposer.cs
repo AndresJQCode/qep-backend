@@ -92,7 +92,7 @@ public sealed class InventoryEventStopComposer(
         return new InventoryEventNotAppliedDto(detail.DocumentType, detail.DocumentId, detail.EventName, detail.Lines);
     }
 
-    // Una sola lectura del directorio; sin nadie que nombrar no lo toca. La membresía sin nombre no viene y queda en null.
+    // Una sola lectura del directorio; sin nadie que nombrar no lo toca. La membresía sin nombre ni correo no viene y queda en null.
     private async Task<IReadOnlyDictionary<Guid, string>> ResolverNamesAsync(
         Guid? tenantId, IEnumerable<Guid?> memberIds, CancellationToken cancellationToken)
     {
