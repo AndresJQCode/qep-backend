@@ -474,8 +474,9 @@ internal static class ShopifyApiHarness
     /// <summary>Copia de <c>ReportingApiHarness.InviteActiveAdvisorAsync</c>: la membresía activa a cuyo nombre entran los pedidos.</summary>
     public static async Task<Guid> InviteActiveAdvisorAsync(WebApplicationFactory<Program> factory, string connectionString, RegisteredTenant tenant)
     {
-        // Sin X-Permissions el stub concede los de tenancy, que traen advisorship.invite.
-        using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId);
+        // Quien invita tiene que tener lo que concede (techo de privilegios): el dueño declara los permisos de admin.
+        using var owner = CreateClient(
+            factory, tenant.OwnerUserId, tenant.TenantId, [.. StubPermissions.Admin(factory.Services)]);
         var invited = await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenant.TenantId}/memberships",
             new { email = $"advisor-{Guid.CreateVersion7():N}@example.com", displayName = "Asesora Shopify", roles = AdvisorRole },

@@ -343,8 +343,9 @@ internal static class PosApiHarness
         QepApiFactory factory, PostgreSqlContainer database, PosTenant tenant, params string[] permissions)
     {
         await EnablePosAsync(database, tenant.TenantId);
-        // Sin X-Permissions el stub concede los de tenancy, que traen advisorship.invite.
-        using var owner = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId);
+        // Quien invita tiene que tener lo que concede (techo de privilegios): el dueño declara los permisos de admin.
+        using var owner = CreateClient(
+            factory, tenant.OwnerUserId, tenant.TenantId, [.. StubPermissions.Admin(factory.Services)]);
         var email = $"cashier-{Guid.CreateVersion7():N}@example.com";
         var invited = await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenant.TenantId}/memberships",
