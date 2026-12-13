@@ -21,13 +21,13 @@ public sealed class ConvertContractToIndefiniteHandler(ContractWrites writes, Co
         ContractRules.EnsureActive(contract);
         var previousEnd = contract.EndDate;
 
-        // Going indefinite adds every day after the current end: if a frozen payroll already calculated the employee as retired on
-        // any of them, it is rejected before the aggregate changes (spec 2026-12-12). Without an end there is nothing to add and the
-        // domain rejects it.
+        // Going indefinite adds every day after the current end: if a frozen payroll of the company, with or without a result of the
+        // employee, reaches any of them, it is rejected before the aggregate changes (specs 2026-12-12 and 2026-12-13). Without an end
+        // there is nothing to add and the domain rejects it.
         if (previousEnd is { } currentEnd)
         {
             await payrollGuard.EnsureExtendingFreeAsync(
-                command.TenantId, employee.Id.Value, contract.CompanyId, currentEnd.AddDays(1), null, cancellationToken);
+                command.TenantId, contract.CompanyId, currentEnd.AddDays(1), null, cancellationToken);
         }
 
         var calendar = await writes.CalendarAsync(command.TenantId, cancellationToken);
