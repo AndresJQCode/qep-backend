@@ -264,6 +264,14 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Archivo plano del banco: la política pide `period.approve`; el handler exige además `period.read`.
+        group.MapGet("/periods/{periodId:guid}/bank-file/preview", PreviewBankFileAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodApprove)
+            .Produces<PayrollBankFilePreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Importación de novedades: las tres rutas van antes de `{p}/employees/{employeeId:guid}`. Antiforgery apagado como en Hr: el
         // CSRF lo frena X-Qep-Client, no el token de formulario.
         group.MapGet("/periods/{periodId:guid}/inputs/template", GetInputsTemplateAsync)
@@ -375,6 +383,10 @@ public static class PayrollEndpoints
 
         return Results.File(file.Content, ExcelContentType, file.FileName);
     }
+
+    private static async Task<IResult> PreviewBankFileAsync(
+        Guid tenantId, Guid periodId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewBankFileQuery(tenantId, periodId), cancellationToken));
 
     private static async Task<IResult> GetInputsTemplateAsync(
         Guid tenantId, Guid periodId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
