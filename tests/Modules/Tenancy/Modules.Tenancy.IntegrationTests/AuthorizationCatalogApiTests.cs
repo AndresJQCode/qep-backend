@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Qep.Testing;
 using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
@@ -233,6 +235,22 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
     public async Task TheCatalogMarksWhatTheCallerCanGrant()
     {
         var factory = host.Factory();
+        // Con la fila del tenant, para que la máscara por módulos sea la del camino real.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            dbContext.Tenants.Add(Tenant.Create(
+                new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId)),
+                $"t-{Guid.NewGuid():N}",
+                "QCode Demo",
+                "es-CO",
+                "America/Bogota",
+                "yyyy-MM-dd",
+                MembershipId.New(),
+                DateTimeOffset.UtcNow));
+            await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
         await SeedRolesAsync(factory);
         using var admin = CreateClient(factory, SubjectId, TenantId);
         admin.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
