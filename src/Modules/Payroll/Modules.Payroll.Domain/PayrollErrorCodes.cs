@@ -56,6 +56,13 @@ public static class PayrollErrorCodes
     public const string AbsenceOutsideContract = "payroll.absence.outside_contract";
     public const string AbsenceExtensionInvalid = "payroll.absence.extension_invalid";
 
+    // 422 del archivo plano del banco (Trello HOO55Edx): account_invalid marca el campo accountNumber.
+    public const string BankFilePeriodNotApproved = "payroll.bank_file.period_not_approved";
+    public const string BankFileAccountInvalid = "payroll.bank_file.account_invalid";
+    public const string BankFileMissingData = "payroll.bank_file.missing_data";
+    public const string BankFileNobodyToPay = "payroll.bank_file.nobody_to_pay";
+    public const string BankFileCompanyDataInvalid = "payroll.bank_file.company_data_invalid";
+
     // Interno: el índice único de períodos lo traduce `PayrollUnitOfWork` y `EnsureCurrentPeriods` lo atrapa; nunca sale por HTTP.
     public const string PeriodAlreadyExists = "payroll.period.already_exists";
 
