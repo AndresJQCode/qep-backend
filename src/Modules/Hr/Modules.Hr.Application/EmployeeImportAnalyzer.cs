@@ -39,7 +39,8 @@ public sealed record EmployeeImportAnalysis(
 
 /// <summary>
 /// El camino compartido de la vista previa y la confirmación: configuración lista → archivo → filas → reglas de fila → documentos
-/// repetidos en el archivo → documentos que ya existen. No escribe. Como no hay staging, la confirmación vuelve a correr todo sobre
+/// repetidos en el archivo → documentos que ya existen → contratos que alcanzan una nómina congelada de su compañía (spec 2026-12-13).
+/// No escribe. Como no hay staging, la confirmación vuelve a correr todo sobre
 /// el mismo archivo: lo que cambió entre las dos (un empleado creado a mano con un documento del Excel) sale como error de esa fila.
 /// </summary>
 public sealed class EmployeeImportAnalyzer(
@@ -50,7 +51,8 @@ public sealed class EmployeeImportAnalyzer(
     ITenantDirectory tenantDirectory,
     ILegalParameterSource legalParameters,
     IHrPhoneNormalizer phones,
-    IEmployeeRepository employees)
+    IEmployeeRepository employees,
+    IFrozenPayrollPeriods frozenPayroll)
 {
     public async Task<EmployeeImportAnalysis> AnalyzeAsync(
         Guid tenantId, string? fileName, long sizeInBytes, Stream content, CancellationToken cancellationToken)
@@ -128,6 +130,26 @@ public sealed class EmployeeImportAnalyzer(
             {
                 errors.Add(new EmployeeImportRowIssueDto(
                     row.RowNumber, HrErrorCodes.ImportRow.DocumentTaken, "Ya hay un empleado con ese documento.", "documentNumber"));
+                valid.Remove(row.RowNumber);
+            }
+        }
+
+        // La quincena congelada de la compañía ya se pagó sin la persona. La fila con retiro termina ese día, porque la importación
+        // termina el contrato; las demás llegan hasta su fecha de fin, o quedan abiertas.
+        if (valid.Count > 0)
+        {
+            var frozen = await frozenPayroll.ListForCompaniesAsync(
+                tenantId, valid.Values.Select(row => row.Terms.CompanyId).Distinct().ToList(), cancellationToken);
+            foreach (var row in valid.Values
+                         .Where(row => AssignmentPayrollGuard.Reaches(
+                             frozen, row.Terms.CompanyId, row.Terms.StartDate, row.RetirementDate ?? row.Terms.EndDate))
+                         .ToList())
+            {
+                errors.Add(new EmployeeImportRowIssueDto(
+                    row.RowNumber,
+                    HrErrorCodes.ImportRow.ContractUsedByPayroll,
+                    "El contrato alcanza una nómina aprobada o cerrada de la empresa en la que esta persona no está; reabre el período o cambia las fechas.",
+                    "startDate"));
                 valid.Remove(row.RowNumber);
             }
         }
