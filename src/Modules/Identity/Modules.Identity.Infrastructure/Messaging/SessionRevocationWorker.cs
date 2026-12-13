@@ -39,8 +39,8 @@ namespace Modules.Identity.Infrastructure.Messaging;
 // endpoint del tenant lo rechaza. Lo que la sesión viva todavía permite es lo que no pide un
 // tenant, como /auth/me, y los tenants donde la persona sigue activa.
 //
-// Mismo esqueleto que OrphanUserCleanupWorker, el ClaimedOutboxConsumer de BuildingBlocks en modo
-// FixedLease (spec 2026-10-02, «Revocación de sesiones»): cada mensaje se reclama antes de procesarlo y corre en
+// Mismo esqueleto que OrphanUserCleanupWorker, el ClaimedOutboxConsumer de BuildingBlocks
+// (spec 2026-10-02, «Revocación de sesiones»): cada mensaje se reclama antes de procesarlo y corre en
 // su propio scope con su propio try/catch, y la revocación, la auditoría y la marca del inbox se confirman en una
 // sola transacción. Antes el lote compartía un scope y no tenía catch por
 // mensaje: el primero que lanzaba cortaba el lote entero, y como el lote se ordena por llegada,
@@ -88,7 +88,7 @@ internal sealed partial class SessionRevocationWorker(
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>
     internal IdentityClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [SuspendedEvent, RemovedEvent], RetryDelays, ClaimMode.FixedLease));
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [SuspendedEvent, RemovedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Session revocation tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);

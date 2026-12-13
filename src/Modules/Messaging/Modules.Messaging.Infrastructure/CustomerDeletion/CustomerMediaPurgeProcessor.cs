@@ -40,7 +40,7 @@ internal sealed partial class CustomerMediaPurgeProcessor(IServiceScopeFactory s
 
     private readonly MessagingClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [MessagingSubscribedEvents.CustomerMediaReleased], RetryDelays, ClaimMode.FixedLease));
+        new ClaimedOutboxOptions(Consumer, [MessagingSubscribedEvents.CustomerMediaReleased], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

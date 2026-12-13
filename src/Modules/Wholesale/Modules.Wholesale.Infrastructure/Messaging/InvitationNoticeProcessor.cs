@@ -47,7 +47,7 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
 
     private readonly WholesaleClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [NoticeEvent, LinkEvent], RetryDelays, ClaimMode.FixedLease));
+        new ClaimedOutboxOptions(Consumer, [NoticeEvent, LinkEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

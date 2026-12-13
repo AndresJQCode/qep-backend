@@ -20,7 +20,7 @@ namespace Modules.Identity.Infrastructure.Messaging;
 
 // Consume del Outbox de plataforma el evento de membresía quitada y, si el usuario ya no deja
 // huella en ningún módulo, lo borra físicamente. Mismo esqueleto que SessionRevocationWorker,
-// el ClaimedOutboxConsumer de BuildingBlocks en modo FixedLease: proyección de sólo lectura del
+// el ClaimedOutboxConsumer de BuildingBlocks: proyección de sólo lectura del
 // outbox, reclamo en el inbox propio con clave (consumidor, id de mensaje), un scope por mensaje, y
 // auditoría + inbox en la misma transacción que el efecto.
 //
@@ -113,7 +113,7 @@ internal sealed partial class OrphanUserCleanupWorker(
     /// <summary>El esqueleto compartido, con la curva de este worker. Interno para que las pruebas
     /// lean la curva de la instancia que corre.</summary>
     internal IdentityClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [RemovedEvent], RetryDelays, ClaimMode.FixedLease));
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [RemovedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Orphan user cleanup tick failed.")]
     private static partial void LogTickFailed(ILogger logger, Exception exception);

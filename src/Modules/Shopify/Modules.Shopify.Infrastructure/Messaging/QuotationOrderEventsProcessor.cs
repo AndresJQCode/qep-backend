@@ -34,7 +34,7 @@ internal sealed partial class QuotationOrderEventsProcessor(IServiceScopeFactory
 
     private readonly ShopifyClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [ShippingPartyChangedEvent], RetryDelays, ClaimMode.FixedLease));
+        new ClaimedOutboxOptions(Consumer, [ShippingPartyChangedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

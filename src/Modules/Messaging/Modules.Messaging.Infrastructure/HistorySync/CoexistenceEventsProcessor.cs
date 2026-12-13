@@ -36,7 +36,7 @@ internal sealed partial class CoexistenceEventsProcessor(IServiceScopeFactory sc
 
     private readonly MessagingClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [ConnectedEvent], RetryDelays, ClaimMode.FixedLease));
+        new ClaimedOutboxOptions(Consumer, [ConnectedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

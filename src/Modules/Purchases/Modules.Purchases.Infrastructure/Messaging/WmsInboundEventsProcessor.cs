@@ -34,7 +34,7 @@ internal sealed partial class WmsInboundEventsProcessor(
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
     internal PurchasesClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [ClosedEvent], RetryDelays, ClaimMode.FixedLease));
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [ClosedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);

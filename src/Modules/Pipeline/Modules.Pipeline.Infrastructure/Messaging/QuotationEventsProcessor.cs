@@ -37,7 +37,7 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
 
     private readonly PipelineClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays, ClaimMode.FixedLease));
+        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
