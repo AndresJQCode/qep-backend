@@ -363,6 +363,7 @@ app.MapPasswordAuthEndpoints();
 app.MapAuthorizationCatalogEndpoints();
 app.MapWebTelemetryEndpoints();
 app.MapTenantModulesEndpoints();
+app.MapBankCatalogEndpoints();
 app.MapRoleEndpoints();
 app.MapTenantSettingsEndpoints();
 app.MapCurrencyEndpoints();

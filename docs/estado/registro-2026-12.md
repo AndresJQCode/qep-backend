@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-13 — Mergeado a `develop`, sin push: **todos los consumidores del outbox reclaman con lease fijo de 2 min y `CurveLease`/`ClaimMode` ya no existen; si el proceso muere a mitad, el reintento tarda 2 min.**
   Rama `feature/fixed-lease-convergence`, tarjeta Trello `rBWESCcE`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **catálogo fijo de bancos (`GET /banks`) y `bankCode`/`accountType` en las cuentas de la compañía, base del archivo plano de Bancolombia; migración aditiva.**
+  Rama `feature/bank-catalog`, tarjeta Trello `JXBqljVd`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **la empresa puede completar al 100 % los días 1 y 2 de la incapacidad común (`generalIllnessTopUp`, línea `absence_complement`); motor `2026.12.6`, migración aditiva.**
   Rama `feature/sick-leave-top-up`, tarjeta Trello `yLNT6Kmz`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el preview de ausencias devuelve `base` (IBC, días y fuente `Qep`/`Typed`/`Salary`), ya topada a 25 SMMLV, para que el diálogo muestre sobre qué se calcula; sin migración.**

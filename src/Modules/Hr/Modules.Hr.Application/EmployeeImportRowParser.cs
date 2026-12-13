@@ -1,6 +1,7 @@
 using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Text.RegularExpressions;
+using BuildingBlocks.Domain.Banking;
 using Modules.Hr.Domain;
 
 namespace Modules.Hr.Application;

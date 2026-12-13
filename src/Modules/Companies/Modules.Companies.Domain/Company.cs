@@ -389,7 +389,7 @@ public sealed class Company
         var normalized = new List<CompanyBankAccount>(bankAccounts.Count);
         var seen = new HashSet<(string, string, string)>();
 
-        foreach (var account in bankAccounts.Select(account => account.Normalized()))
+        foreach (var account in bankAccounts.Select((account, index) => account.Normalized(index)))
         {
             if (!seen.Add(account.DeduplicationKey()))
             {

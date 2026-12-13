@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using ClosedXML.Excel;
 using Modules.Hr.Application;
 using Modules.Hr.Domain;

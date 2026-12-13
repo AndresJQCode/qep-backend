@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Banking;
+
 namespace Modules.Hr.Domain;
 
 public sealed record PaymentDetails(
