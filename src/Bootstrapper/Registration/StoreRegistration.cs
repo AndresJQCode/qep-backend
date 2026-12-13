@@ -72,6 +72,7 @@ internal static class StoreRegistration
         services.AddScoped<Modules.Store.Application.IStoreFileLookup, StoreFileLookup>();
         services.AddScoped<Modules.Store.Application.IStoreCatalogReader, StoreCatalogReader>();
         services.AddScoped<Modules.Store.Application.IStoreBillingAccounts, StoreBillingAccounts>();
+        services.AddScoped<Modules.Store.Application.IStoreFreightTaxRate, StoreFreightTaxRate>();
         services.AddScoped<Modules.Store.Application.IStoreCountries, StorePhoneNormalizer>();
         services.AddScoped<Modules.Store.Application.IStorePhoneNormalizer, StorePhoneNormalizer>();
         services.AddScoped<Modules.Store.Application.StoreSettingsComposer>();
