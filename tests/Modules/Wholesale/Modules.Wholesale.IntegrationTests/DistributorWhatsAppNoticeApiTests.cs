@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Wholesale.Application;
 using Modules.Wholesale.Infrastructure.Messaging;
 using Testcontainers.PostgreSql;
@@ -306,6 +307,27 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
         Assert.Equal(HttpStatusCode.Created, chosen.StatusCode);
     }
 
+    // Dos réplicas leen el mismo lote: el reclamo del inbox deja un solo ganador y el aviso sale una vez.
+    [Fact]
+    public async Task TwoReplicasSendANoticeOnce()
+    {
+        var world = await ArrangeAsync(connections: 1);
+        var created = await InviteCreatedAsync(world);
+        var (noticeId, _) = await NoticeAsync(created.Id);
+        var scopes = Factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var first = new InvitationNoticeProcessor(scopes, NullLogger<InvitationNoticeProcessor>.Instance);
+        var second = new InvitationNoticeProcessor(scopes, NullLogger<InvitationNoticeProcessor>.Instance);
+
+        await Task.WhenAll(first.ProcessBatchAsync(Ct), second.ProcessBatchAsync(Ct));
+
+        Assert.Single(host.Sender.CallsFor(world.Tenant.TenantId));
+        var detail = await WholesaleApiHarness.EventuallyAsync(
+            () => DetailAsync(world, created.Id), read => read.Invitation.WhatsAppNotice?.Status == "Sent");
+        Assert.Equal("Sent", detail.Invitation.WhatsAppNotice?.Status);
+        Assert.True(await ProcessedAsync(noticeId));
+        Assert.Equal(1, await AttemptsAsync(noticeId));
+    }
+
     private sealed record World(
         WholesaleTestTenant Tenant, HttpClient Manager, Guid PriceListId, Guid CompanyId, IReadOnlyList<WholesaleWhatsAppConnection> Connections);
 
@@ -433,6 +455,15 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
             SELECT count(*)::int AS "Value" FROM wholesale.inbox_messages
             WHERE consumer = {InvitationNoticeProcessor.Consumer} AND message_id = {messageId} AND processed_at IS NOT NULL
             """))[0] == 1;
+
+    /// <summary>Cuántas veces se reclamó el mensaje en el inbox del consumidor del aviso.</summary>
+    private async Task<int> AttemptsAsync(Guid messageId) =>
+        Assert.Single(await WholesaleApiHarness.RowsAsync<int>(
+            Factory,
+            $"""
+            SELECT attempts AS "Value" FROM wholesale.inbox_messages
+            WHERE consumer = {InvitationNoticeProcessor.Consumer} AND message_id = {messageId}
+            """));
 
     /// <summary>Host propio de la clase: reemplaza las conexiones y el envío por fakes y saca el worker del aviso. Las pruebas
     /// lo comparten con un tenant cada una; los fakes responden por tenant.</summary>
