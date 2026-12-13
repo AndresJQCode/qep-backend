@@ -123,6 +123,21 @@ internal sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeRepos
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
 
+    public async Task<IReadOnlyList<Employee>> ListByIdsAsync(
+        Guid tenantId, IReadOnlyCollection<EmployeeId> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var wanted = ids.ToArray();
+        return await dbContext.Employees
+            .AsNoTracking()
+            .Where(employee => employee.TenantId == tenantId && wanted.Contains(employee.Id))
+            .ToListAsync(cancellationToken);
+    }
+
     private static IQueryable<Employee> WithHistories(IQueryable<Employee> employees) => employees
         .Include(employee => employee.Contracts).ThenInclude(contract => contract.Salaries)
         .Include(employee => employee.Contracts).ThenInclude(contract => contract.Assignments)
