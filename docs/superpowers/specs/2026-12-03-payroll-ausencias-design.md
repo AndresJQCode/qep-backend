@@ -388,9 +388,10 @@ El `PUT` reemplaza todo: `notes` nulo o vacío la borra. Es un recurso nuevo, si
 `paidBy` suma los días de nómina de toda la ausencia: es el mínimo que deja a la pantalla decir «2 la empresa, 8 la
 EPS». `can` es conservador, como en vacaciones; el handler puede aceptar algo más.
 
-**Preview:** `{ quincenas, paidBy, firstDayNumber, estimatedAmount }`. `firstDayNumber` es el ordinal del primer día
+**Preview:** `{ quincenas, paidBy, firstDayNumber, estimatedAmount, base }`. `firstDayNumber` es el ordinal del primer día
 en la cadena; `estimatedAmount` es `null` en R1 y mientras el tipo no esté abierto; después, lo que pagarían las
-quincenas hoy.
+quincenas hoy. `base` es `{ ibc, days, source }` (ya capada con el tope de 25 SMMLV) o `null`: ver
+[`2026-12-13-absence-preview-base-design.md`](2026-12-13-absence-preview-base-design.md).
 
 **Cambios en DTO de hoy:** `PayrollEmployeeDetailDto.absences: AbsenceDto[]` (las que tocan la quincena) y
 `PayrollPeriodDetailDto.absences: [{ employeeId, fullName, type, startDate, endDate, days }]`. En R2, además, la fila
