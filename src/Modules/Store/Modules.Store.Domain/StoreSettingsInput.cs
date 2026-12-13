@@ -24,4 +24,7 @@ public sealed record StoreSettingsInput(
     Guid? AdvisorMembershipId,
     bool ShowPrices,
     // Null = conservar los métodos guardados (como el campo ausente del PUT).
-    StorePaymentMethods? PaymentMethods = null);
+    StorePaymentMethods? PaymentMethods = null,
+    // Null = conservar lo guardado, como PaymentMethods.
+    StoreDeliveryMethods? DeliveryMethods = null,
+    IReadOnlyList<StorePickupPoint>? PickupPoints = null);
