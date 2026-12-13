@@ -17,7 +17,7 @@ public sealed record ChangeConversationCustomerCommand(Guid TenantId, Guid Conve
 public sealed class TransferConversationValidator : AbstractValidator<TransferConversationCommand>
 {
     public TransferConversationValidator() =>
-        RuleFor(command => command.MemberId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("memberId")
+        RuleFor(command => command.MemberId).NotNull().NotEqual(Guid.Empty)
             .WithMessage("Elige a quién transferir la conversación.");
 }
 
@@ -175,7 +175,7 @@ public sealed class ReleaseConversationHandler(ConversationAssignmentSteps steps
 public sealed class ChangeConversationCustomerValidator : AbstractValidator<ChangeConversationCustomerCommand>
 {
     public ChangeConversationCustomerValidator() =>
-        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("customerId")
+        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty)
             .WithMessage("Elige el cliente de la conversación.");
 }
 

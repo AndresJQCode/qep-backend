@@ -11,7 +11,7 @@ namespace Modules.Messaging.Application;
 public sealed record SendMediaMessageCommand(
     Guid TenantId, Guid ConversationId, Guid? ClientId, Guid? UploadId, string? FileName, string? Caption, Guid? ReplyTo = null) : ICommand<MessageDto>;
 
-/// <summary>R11 y R17: forma del cuerpo. Las claves de <c>errors</c> son las del JSON (<c>OverridePropertyName</c>). Si el tipo es
+/// <summary>R11 y R17: forma del cuerpo. Las claves de <c>errors</c> son las del JSON (las normaliza <c>ApiExceptionHandler</c>). Si el tipo es
 /// permitido y cuánto pesa lo decide el handler, con códigos de dominio.</summary>
 public sealed class SendMediaMessageValidator : AbstractValidator<SendMediaMessageCommand>
 {
@@ -26,31 +26,27 @@ public sealed class SendMediaMessageValidator : AbstractValidator<SendMediaMessa
 
     public SendMediaMessageValidator()
     {
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.UploadId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("uploadId");
-        RuleFor(command => command.ReplyTo).NotEqual(Guid.Empty).When(command => command.ReplyTo is not null).OverridePropertyName("replyTo");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.UploadId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.ReplyTo).NotEqual(Guid.Empty).When(command => command.ReplyTo is not null);
         RuleFor(command => command.FileName)
             .NotEmpty().WithMessage("Escribe el nombre del archivo.")
-            .MaximumLength(CreateMediaUploadSessionValidator.MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.")
-            .OverridePropertyName("fileName");
+            .MaximumLength(CreateMediaUploadSessionValidator.MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.");
         RuleFor(command => command.Caption)
-            .MaximumLength(MaxCaptionLength).WithMessage("El texto que acompaña al archivo puede tener hasta 1024 caracteres.")
-            .OverridePropertyName("caption");
+            .MaximumLength(MaxCaptionLength).WithMessage("El texto que acompaña al archivo puede tener hasta 1024 caracteres.");
 
         // Spec 2026-10-20 D7: WhatsApp no admite texto en un audio e Instagram tampoco lo manda; guardarlo mostraría en QEP un texto
         // que el contacto nunca recibió. Un texto en blanco no cuenta: el handler lo guarda como null.
         RuleFor(command => command.Caption)
             .Must(caption => string.IsNullOrWhiteSpace(caption))
             .When(command => !string.IsNullOrWhiteSpace(command.FileName) && IsAudio(command.FileName))
-            .WithMessage("Los audios se envían sin texto.")
-            .OverridePropertyName("caption");
+            .WithMessage("Los audios se envían sin texto.");
 
         // 2026-11-22: un sticker tampoco lleva texto en WhatsApp.
         RuleFor(command => command.Caption)
             .Must(caption => string.IsNullOrWhiteSpace(caption))
             .When(command => !string.IsNullOrWhiteSpace(command.FileName) && IsSticker(command.FileName))
-            .WithMessage("Los stickers se envían sin texto.")
-            .OverridePropertyName("caption");
+            .WithMessage("Los stickers se envían sin texto.");
     }
 }
 

@@ -11,7 +11,7 @@ public sealed record SendMessageCommand(Guid TenantId, Guid ConversationId, Guid
 /// <summary>§6.4: <c>text</c> no vacío tras <c>Trim</c>, ≤ 4096, sin <c>\0</c> ni otros caracteres de control
 /// (salto de línea, retorno y tabulador sí: un mensaje de WhatsApp los lleva); <c>clientId</c> GUID no vacío;
 /// <c>replyTo</c>, si viene, GUID no vacío (spec 2026-10-10 §5.1). Las claves de <c>errors</c> son las del cuerpo JSON
-/// (<c>OverridePropertyName</c>).</summary>
+/// (las normaliza <c>ApiExceptionHandler</c>).</summary>
 public sealed class SendMessageValidator : AbstractValidator<SendMessageCommand>
 {
     public const int TextMaxLength = 4096;
@@ -24,9 +24,9 @@ public sealed class SendMessageValidator : AbstractValidator<SendMessageCommand>
     {
         RuleFor(command => command.Text)
             .Must(IsAcceptableText)
-            .OverridePropertyName("text").WithMessage("Escribe un mensaje de hasta 4096 caracteres.");
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.ReplyTo).NotEqual(Guid.Empty).When(command => command.ReplyTo is not null).OverridePropertyName("replyTo");
+            .WithMessage("Escribe un mensaje de hasta 4096 caracteres.");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.ReplyTo).NotEqual(Guid.Empty).When(command => command.ReplyTo is not null);
     }
 
     /// <summary>La regla del texto de un asesor; el bot (<c>BotOutbound</c>) la reusa para no mandarle a Meta lo que a una persona se

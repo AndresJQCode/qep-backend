@@ -34,12 +34,11 @@ public sealed class SendExternalTemplateValidator : AbstractValidator<SendExtern
     public SendExternalTemplateValidator(IDialablePhoneNumbers phones)
     {
         ArgumentNullException.ThrowIfNull(phones);
-        RuleFor(command => command.IdempotencyKey).Must(IsUuid).WithMessage("Envía un UUID.").OverridePropertyName("idempotencyKey");
-        RuleFor(command => command.ConnectionId).Must(IsUuid).WithMessage("Envía un UUID.").OverridePropertyName("connectionId");
+        RuleFor(command => command.IdempotencyKey).Must(IsUuid).WithMessage("Envía un UUID.");
+        RuleFor(command => command.ConnectionId).Must(IsUuid).WithMessage("Envía un UUID.");
         RuleFor(command => command.To)
             .Must(to => ExternalPhoneNumber.TryNormalize(to, out var waId) && phones.IsDialable(waId))
-            .WithMessage("Envía el número con indicativo de país, por ejemplo 573001234567.")
-            .OverridePropertyName("to");
+            .WithMessage("Envía el número con indicativo de país, por ejemplo 573001234567.");
         RuleFor(command => command.TemplateName)
             .NotEmpty().MaximumLength(SendTemplateMessageValidator.NameMaxLength).OverridePropertyName(TemplatePrefix + "name");
         RuleFor(command => command.TemplateLanguage)
