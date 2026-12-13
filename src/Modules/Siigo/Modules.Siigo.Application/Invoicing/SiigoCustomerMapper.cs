@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Identification;
+
 namespace Modules.Siigo.Application.Invoicing;
 
 /// <summary>
@@ -14,9 +16,6 @@ public static class SiigoCustomerMapper
 
     /// <summary>El máximo de dígitos del indicativo y del número en la documentación de Siigo (crear cliente).</summary>
     private const int PhonePartMaxLength = 10;
-
-    /// <summary>Los pesos del dígito de verificación de la DIAN, desde la cifra de la derecha del número.</summary>
-    private static readonly int[] CheckDigitWeights = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
 
     /// <summary><c>null</c> si no se puede armar: sin identificación, con un tipo sin código de Siigo o sin ciudad con código DANE. Quien
     /// llama ya reportó cada caso como faltante.</summary>
@@ -68,7 +67,7 @@ public static class SiigoCustomerMapper
 
     /// <summary>
     /// El documento tal como se busca, se crea y se factura en Siigo; lo guardado en QEP no cambia (spec 2026-11-25). CC: sólo dígitos.
-    /// NIT: sólo dígitos y sin el de verificación (<see cref="NitWithoutCheckDigit"/>). CE y pasaporte: sólo letras y dígitos ASCII, con
+    /// NIT: sólo dígitos y sin el de verificación (<see cref="ColombianNit.WithoutCheckDigit"/>). CE y pasaporte: sólo letras y dígitos ASCII, con
     /// las mayúsculas como se escribieron; NIF, NIE y Tax ID viajan igual (spec 2026-11-26), y los tres de Costa Rica también (spec 2026-11-28). Sin tipo: sin espacios en los bordes. Consumidor final: el documento genérico.
     /// <c>null</c> si queda vacío.
     /// </summary>
@@ -84,7 +83,7 @@ public static class SiigoCustomerMapper
         var sent = party.IdentificationType switch
         {
             SiigoIdentificationKind.Cc => Digits(raw),
-            SiigoIdentificationKind.Nit => NitWithoutCheckDigit(raw),
+            SiigoIdentificationKind.Nit => ColombianNit.WithoutCheckDigit(raw),
             SiigoIdentificationKind.Ce or SiigoIdentificationKind.Pasaporte or SiigoIdentificationKind.Nif
                 or SiigoIdentificationKind.Nie or SiigoIdentificationKind.TaxId or SiigoIdentificationKind.CedFis
                 or SiigoIdentificationKind.Dimex or SiigoIdentificationKind.CedJur =>
@@ -93,35 +92,6 @@ public static class SiigoCustomerMapper
         };
 
         return sent.Length == 0 ? null : sent;
-    }
-
-    // Un guion seguido de un solo dígito al final es el de verificación. Sin él, sólo se quita el décimo dígito de un número que empieza
-    // por 8 o 9 (el rango de los NIT de empresa) y cuyo último dígito cuadra con los nueve primeros; una cédula usada como NIT no se toca.
-    private static string NitWithoutCheckDigit(string raw)
-    {
-        var dash = raw.LastIndexOf('-');
-        if (dash >= 0 && raw[(dash + 1)..].TrimStart() is [var suffix] && char.IsAsciiDigit(suffix))
-        {
-            return Digits(raw[..dash]);
-        }
-
-        var digits = Digits(raw);
-        return digits is ['8' or '9', _, _, _, _, _, _, _, _, var last] && last - '0' == CheckDigit(digits[..^1])
-            ? digits[..^1]
-            : digits;
-    }
-
-    // El algoritmo de la DIAN: la suma ponderada módulo 11; si el residuo pasa de 1, el dígito es 11 menos el residuo.
-    private static int CheckDigit(string number)
-    {
-        var sum = 0;
-        for (var position = 0; position < number.Length; position++)
-        {
-            sum += (number[^(position + 1)] - '0') * CheckDigitWeights[position];
-        }
-
-        var remainder = sum % 11;
-        return remainder > 1 ? 11 - remainder : remainder;
     }
 
     private static string Digits(string value) => new(value.Where(char.IsAsciiDigit).ToArray());
