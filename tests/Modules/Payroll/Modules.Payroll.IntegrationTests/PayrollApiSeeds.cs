@@ -137,6 +137,22 @@ internal sealed class PayrollTenant(PayrollApiFixture fixture, string idText, Ht
     }
 }
 
+/// <summary>
+/// La escena de las solicitudes del empleado: una empleada vinculada a su membresía y contratada en la compañía del setup, con el
+/// reloj en el 2026-12-13 (domingo, 10:00 en Bogotá). <see cref="Employee"/> sólo tiene <c>payroll.request.own</c>.
+/// </summary>
+internal sealed record LeaveScene(PayrollTenant Tenant, SeededSetup Setup, Guid EmployeeId, Guid ContractId, HttpClient Employee)
+    : IDisposable
+{
+    public string Url => $"{Tenant.Url}/my/requests";
+
+    public void Dispose()
+    {
+        Employee.Dispose();
+        Tenant.Dispose();
+    }
+}
+
 /// <summary>Una empresa con su sede y su centro de trabajo, dados de alta por la API de Hr.</summary>
 internal sealed record SeededCompany(CompanyRef Company, Guid SiteId, Guid WorkplaceId);
 
@@ -149,6 +165,22 @@ internal static class PayrollApiSeeds
     // quedaba con un dígito de más. Arranca en 0x1000 para no chocar con los ids fijos del harness
     // (…01, …02, …f0, …fe, …ff). El slug del tenant sale de ese grupo.
     private static int _tenantCounter = 0x1000;
+
+    public static readonly DateTimeOffset ThirteenthOfDecember = new(2026, 12, 13, 15, 0, 0, TimeSpan.Zero);
+
+    public static async Task<LeaveScene> NewLeaveSceneAsync(
+        PayrollApiFixture fixture, string startDate = "2025-06-13", string contractType = "Employee")
+    {
+        var tenant = await NewTenantAsync(fixture);
+        var setup = await SeedSetupAsync(tenant);
+        fixture.Clock.UtcNow = ThirteenthOfDecember;
+        var linked = await HireLinkedAsync(
+            tenant,
+            HireBody(setup, contractType: contractType, startDate: startDate, restDays: ["Saturday", "Sunday"]));
+        return new LeaveScene(
+            tenant, setup, linked.EmployeeId, linked.ContractId,
+            CreateClient(fixture.Factory, linked.SubjectId, tenant.IdText, PayrollPermissions.RequestOwn));
+    }
 
     public static readonly string[] AllPermissions =
     [
