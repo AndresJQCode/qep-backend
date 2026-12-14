@@ -110,8 +110,22 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         Assert.False(created.GetProperty("isExtension").GetBoolean());
         Assert.False(created.GetProperty("exceedsBalance").GetBoolean());
         Assert.Equal(1, created.GetProperty("version").GetInt64());
+        Assert.Equal(0m, PendingDaysOf(mine));
         Assert.Equal(1, await CountAuditEntriesAsync(
             _fixture.Factory, "payroll.leave_request.created", created.GetProperty("id").GetGuid().ToString()));
+    }
+
+    [Fact]
+    public async Task APendingIllnessDoesNotCountAsPendingVacation()
+    {
+        using var scene = await NewSceneAsync();
+        await CreatedMineAsync(await ReportAsync(scene, ReportBody("Vacation", "2026-12-21", "2026-12-22")));
+
+        var mine = await CreatedMineAsync(
+            await ReportAsync(scene, ReportBody("GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene))));
+
+        Assert.Equal(2, RequestsOf(mine).Count);
+        Assert.Equal(2m, PendingDaysOf(mine));
     }
 
     [Theory]
