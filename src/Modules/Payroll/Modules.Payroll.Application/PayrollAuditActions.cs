@@ -32,6 +32,7 @@ public static class PayrollAuditActions
     public const string VacationBalanceUpdated = "payroll.vacation_balance.updated";
     public const string LeaveRequestCreated = "payroll.leave_request.created";
     public const string LeaveRequestCancelled = "payroll.leave_request.cancelled";
+    public const string LeaveRequestApproved = "payroll.leave_request.approved";
 
     public static class Resources
     {

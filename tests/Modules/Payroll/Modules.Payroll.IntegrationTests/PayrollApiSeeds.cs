@@ -370,12 +370,13 @@ internal static class PayrollApiSeeds
 
     public static Guid EmployeeIdOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("id").GetGuid();
 
-    /// <summary>Un miembro del tenant «Ana Pérez», sin ficha. Devuelve la membresía y el sujeto con el que llama.</summary>
+    /// <summary>Un miembro del tenant, sin ficha («Ana Pérez» si no se dice otro nombre). Devuelve la membresía y el sujeto con el
+    /// que llama.</summary>
     public static async Task<(Guid MemberId, string SubjectId)> SeedEmployeeMemberAsync(
-        PayrollApiFixture fixture, PayrollTenant tenant, string alias)
+        PayrollApiFixture fixture, PayrollTenant tenant, string alias, string displayName = "Ana Pérez")
     {
         var memberId = await SeedMemberAsync(
-            fixture.Factory, $"{alias}-{tenant.IdText[^12..]}@example.com", "Ana Pérez", "admin", tenantId: tenant.IdText);
+            fixture.Factory, $"{alias}-{tenant.IdText[^12..]}@example.com", displayName, "admin", tenantId: tenant.IdText);
         await using var scope = fixture.Factory.Services.CreateAsyncScope();
         var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
         var userId = await tenancy.Memberships

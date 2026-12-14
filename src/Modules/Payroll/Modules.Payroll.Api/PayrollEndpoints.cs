@@ -46,7 +46,26 @@ public static class PayrollEndpoints
             .Produces<LeaveRequestDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/requests/{requestId:guid}/approve", ApproveLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> ApproveLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ApproveLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
 
     private static async Task<IResult> GetLeaveRequestAsync(
         Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
