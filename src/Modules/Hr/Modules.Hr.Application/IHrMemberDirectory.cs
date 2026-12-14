@@ -1,6 +1,15 @@
 namespace Modules.Hr.Application;
 
-public sealed record HrMemberRef(Guid MemberId, string DisplayName, bool IsActive);
+/// <summary>El estado de una membresía como lo necesita Hr; una invitación vencida cuenta como pendiente.</summary>
+public enum HrMemberStatus
+{
+    Active,
+    Pending,
+    Suspended,
+    Removed,
+}
+
+public sealed record HrMemberRef(Guid MemberId, string DisplayName, bool IsActive, HrMemberStatus Status);
 
 /// <summary>Puerto hacia las membresías del tenant (Tenancy); el adaptador vive en Bootstrapper.</summary>
 public interface IHrMemberDirectory

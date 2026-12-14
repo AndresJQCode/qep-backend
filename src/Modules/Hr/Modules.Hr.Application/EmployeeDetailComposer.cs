@@ -37,8 +37,9 @@ public sealed class EmployeeDetailComposer(
         if (employee.MemberId is { } memberId)
         {
             member = await members.FindAsync(tenantId, [memberId], cancellationToken) is [var resolved, ..]
-                ? new MemberRefDto(resolved.MemberId, resolved.DisplayName, resolved.IsActive)
-                : new MemberRefDto(memberId, UnknownMemberName, false);
+                ? new MemberRefDto(
+                    resolved.MemberId, resolved.DisplayName, resolved.IsActive, resolved.Status == HrMemberStatus.Pending)
+                : new MemberRefDto(memberId, UnknownMemberName, false, false);
         }
 
         ContractDto? current = null;

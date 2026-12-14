@@ -130,7 +130,7 @@ public sealed class LegalParameterWriterTests
         public Task<HrMemberRef?> FindBySubjectAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken) =>
             Task.FromResult(
                 tenantId == OperatorTenant && subjectId == Operator && world.ActorName is not null
-                    ? new HrMemberRef(Guid.NewGuid(), world.ActorName, true)
+                    ? new HrMemberRef(Guid.NewGuid(), world.ActorName, true, HrMemberStatus.Active)
                     : null);
     }
 

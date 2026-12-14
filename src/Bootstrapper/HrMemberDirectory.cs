@@ -89,6 +89,16 @@ internal sealed class HrMemberDirectory(TenancyDbContext tenancy, IUserDirectory
             membership.Id.Value,
             MemberDisplayName.ForConsole(
                 membership.DisplayName, emails.GetValueOrDefault(membership.UserId), MemberDisplayName.NoName),
-            membership.State == MembershipState.Active)).ToList();
+            membership.State == MembershipState.Active,
+            StatusOf(membership.State))).ToList();
     }
+
+    private static HrMemberStatus StatusOf(MembershipState state) => state switch
+    {
+        MembershipState.Active => HrMemberStatus.Active,
+        MembershipState.Invited or MembershipState.Expired => HrMemberStatus.Pending,
+        MembershipState.Suspended => HrMemberStatus.Suspended,
+        MembershipState.Removed => HrMemberStatus.Removed,
+        _ => throw new ArgumentOutOfRangeException(nameof(state), state, "Unknown membership state."),
+    };
 }
