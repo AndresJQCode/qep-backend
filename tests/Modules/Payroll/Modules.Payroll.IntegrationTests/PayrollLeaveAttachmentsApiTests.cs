@@ -1,7 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
+using Npgsql;
 using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
@@ -789,6 +792,59 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         Assert.Equal("Annulled", detail.GetProperty("status").GetString());
         // La única es la del borrado de RRHH: anular no escribe otra.
         Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "payroll.absence.deleted", absenceId));
+    }
+
+    private async Task<List<string>> TenantTextsAsync(string sql, Guid tenantId)
+    {
+        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        var texts = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            texts.Add(reader.GetString(0));
+        }
+
+        return texts;
+    }
+
+    [Fact]
+    public async Task TheAuditAndTheFailuresNeverCarryTheTypeTheNotesOrTheFile()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), notes: "Reposo indicado");
+        var missing = await ProblemAsync(
+            await ReportAsync(scene, ReportBody("Maternity", "2026-12-21", "2026-12-23", notes: "Reposo indicado")),
+            HttpStatusCode.UnprocessableEntity);
+        var overlapping = await ProblemAsync(
+            await ReportAsync(
+                scene, ReportBody("GeneralIllness", "2026-12-15", "2026-12-15", SeedFile(scene), notes: "Reposo indicado")),
+            HttpStatusCode.Conflict);
+        await OkAsync(await ApproveAsync(reviewer, scene, requestId));
+
+        var audit = await TenantTextsAsync(
+            "SELECT changed_fields::text || ' ' || outcome FROM audit.entries WHERE tenant_id = @tenant", scene.Tenant.Id);
+        var failures = await TenantTextsAsync(
+            "SELECT row_to_json(f)::text FROM platform.request_failures f WHERE tenant_id = @tenant", scene.Tenant.Id);
+
+        Assert.NotEmpty(audit);
+        Assert.Equal(2, failures.Count);
+        string[] secrets = ["GeneralIllness", "Maternity", "Reposo indicado", "incapacidad-eps.pdf"];
+        string[] fields = ["\"type\"", "\"notes\"", "\"isExtension\"", "\"fileId\""];
+        var written = audit.Concat(failures).Append(missing.GetProperty("detail").GetString()!)
+            .Append(overlapping.GetProperty("detail").GetString()!).ToList();
+        foreach (var text in written)
+        {
+            foreach (var secret in secrets.Concat(fields))
+            {
+                Assert.DoesNotContain(secret, text, StringComparison.OrdinalIgnoreCase);
+            }
+        }
     }
 
     [Fact]
