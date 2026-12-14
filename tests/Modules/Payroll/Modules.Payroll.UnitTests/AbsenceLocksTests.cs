@@ -106,4 +106,59 @@ public sealed class AbsenceLocksTests
 
         Assert.True(tracked.Outdated);
     }
+
+    private sealed class ByStartPeriods(params PayrollPeriod[] items) : IPayrollPeriodRepository
+    {
+        public Task<PayrollPeriod?> FindByStartAsync(Guid tenantId, Guid companyId, DateOnly start, CancellationToken cancellationToken) =>
+            Task.FromResult(items.FirstOrDefault(item => item.StartDate == start));
+
+        public Task<PayrollPeriod?> FindTrackedByStartAsync(Guid tenantId, Guid companyId, DateOnly start, CancellationToken cancellationToken) =>
+            Task.FromResult(items.FirstOrDefault(item => item.StartDate == start));
+
+        public Task<PayrollPeriod?> FindAsync(Guid tenantId, PayrollPeriodId id, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<PayrollPeriod>> ListAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<PeriodInput>> ListInputsAsync(Guid tenantId, PayrollPeriodId periodId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public void Add(PayrollPeriod period) => throw new NotSupportedException();
+
+        public Task<IReadOnlyList<Guid>> ListCompanyIdsAsync(Guid tenantId, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
+
+    [Theory]
+    [InlineData(PayrollPeriodStatus.Approved)]
+    [InlineData(PayrollPeriodStatus.Closed)]
+    public async Task AChoiceChangeOnAnApprovedQuincenaOfDayOneIsNotEditable(PayrollPeriodStatus status)
+    {
+        var before = Make("2026-12-14", "2026-12-18");
+        var withChoice = Make("2026-12-14", "2026-12-18", id: before.Id, topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Política interna de prueba");
+        var withOtherReason = Make("2026-12-14", "2026-12-18", id: before.Id, topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Otro motivo de prueba");
+        var locks = new AbsenceLocks(new ByStartPeriods(Period(status)));
+
+        var failure = await Assert.ThrowsAsync<PayrollDomainException>(
+            () => locks.EnsureUnlockedAsync(Tenant, Company, [before], [withChoice], TestContext.Current.CancellationToken));
+        Assert.Equal(PayrollErrorCodes.PeriodNotEditable, failure.Code);
+
+        // Only the reason changed: nothing a quincena reads.
+        await locks.EnsureUnlockedAsync(Tenant, Company, [withChoice], [withOtherReason], TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task AChoiceChangeOutdatesOnlyTheLiquidatedQuincenaOfDaysOneAndTwo()
+    {
+        var first = Period(PayrollPeriodStatus.Liquidated);
+        var second = PayrollPeriod.Open(
+            PayrollPeriodId.New(), Tenant, Company, (D("2026-12-16"), D("2026-12-31"), PayrollHalf.Second), Ana, T0);
+        second.RecordLiquidation(Ana, true, "{\"a\":1}", D("2026-12-16"), "2026.12.1", "fp-2", "[]", T0.AddMinutes(1));
+        var head = Make("2026-12-14", "2026-12-15");
+        var extension = Make("2026-12-16", "2026-12-18", extensionOf: head);
+        var changed = Make("2026-12-14", "2026-12-15", id: head.Id, topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Política interna de prueba");
+
+        await new AbsenceLocks(new ByStartPeriods(first, second)).MarkReachedOutdatedAsync(
+            Tenant, Company, [head, extension], [changed, extension], Ana, T0.AddMinutes(10), TestContext.Current.CancellationToken);
+
+        Assert.True(first.Outdated);
+        Assert.False(second.Outdated);
+    }
 }
