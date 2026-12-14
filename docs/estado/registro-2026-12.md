@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **las sondas `/health/live` y `/health/ready` cortan el pipeline (`ShortCircuit`) y un request sin `X-Api-Key` ya no escribe «API key rejected: Missing» en Information; la consola del pod deja de llenarse con cada sonda.**
+  Merge `c7cd81348`, rama `fix/health-probes-sin-auth`, tarjeta Trello `CitSMLz7`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **una incapacidad común puede apartarse del complemento de la compañía en sus días 1 y 2, con motivo que nunca va a auditoría; migración aditiva.**
   Rama `feature/payroll-sick-leave-top-up-exception`, tarjeta Trello `RiYwbSSD`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **quien aprueba recibe correo y campana al llegar una solicitud, y el empleado al aprobarla, rechazarla o anularla; ningún aviso dice el tipo de incapacidad.**
