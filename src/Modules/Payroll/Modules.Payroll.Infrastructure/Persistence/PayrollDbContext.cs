@@ -175,6 +175,16 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
                 "CK_leave_requests_reviewed", "(status IN ('Pending','Cancelled')) = (reviewed_at IS NULL)");
             table.HasCheckConstraint(
                 "CK_leave_requests_annulled", "(status = 'Annulled') = (annulled_at IS NOT NULL)");
+            table.HasCheckConstraint("CK_leave_requests_absence", "absence_id IS NULL OR status = 'Approved'");
+            table.HasCheckConstraint(
+                "CK_leave_requests_attachment", "(attachment_file_id IS NULL) = (attachment_file_name IS NULL)");
+            table.HasCheckConstraint(
+                "CK_leave_requests_attachment_type", "attachment_file_id IS NULL OR type <> 'Vacation'");
+            table.HasCheckConstraint(
+                "CK_leave_requests_attachment_required",
+                "type NOT IN ('GeneralIllness','WorkAccident','Maternity','Paternity') OR attachment_file_id IS NOT NULL");
+            table.HasCheckConstraint(
+                "CK_leave_requests_extension", "NOT is_extension OR type IN ('GeneralIllness','WorkAccident')");
         });
         request.HasKey(value => value.Id);
         request.Property(value => value.Id).HasColumnName("id").HasConversion(LeaveRequestIdConverter).ValueGeneratedNever();
@@ -201,6 +211,18 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         request.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         request.Property(value => value.CreatedAt).HasColumnName("created_at");
         request.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        // Additive (expand/contract): a pod from the previous version does not name these columns and the default fills is_extension.
+        request.Property(value => value.IsExtension).HasColumnName("is_extension").HasDefaultValue(false);
+        request.Property(value => value.AttachmentFileId).HasColumnName("attachment_file_id");
+        request.Property(value => value.AttachmentFileName).HasColumnName("attachment_file_name")
+            .HasMaxLength(LeaveRequest.MaxAttachmentFileNameLength);
+        // No FK to storage.file_resources (another module): the sweep and the tenant purger keep it consistent.
+        request.Property(value => value.AbsenceId).HasColumnName("absence_id").HasConversion(AbsenceIdConverter);
+        // SET NULL: HR can still delete the absence through its own route, the request is left without the link.
+        request.HasOne<Absence>().WithMany().HasForeignKey(value => value.AbsenceId).OnDelete(DeleteBehavior.SetNull);
+        request.HasIndex(value => value.AbsenceId)
+            .IsUnique()
+            .HasDatabaseName("IX_leave_requests_absence_id");
         // SET NULL: HR can still delete that vacation through its own route, the request is left without the link.
         request.HasOne<Vacation>().WithMany().HasForeignKey(value => value.VacationId).OnDelete(DeleteBehavior.SetNull);
         request.HasIndex(value => value.VacationId)

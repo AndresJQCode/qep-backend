@@ -1080,4 +1080,141 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal(0m, read.Liquidation.Summary.VacationPay);
         Assert.Equal((0, 0m), (read.Liquidation.AbsenceDays, read.Liquidation.Summary.AbsencePay));
     }
+
+    // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad y la ausencia que crea la aprobación.
+    private LeaveRequest NewIllness(
+        Guid tenantId, Guid employeeId, Guid fileId, DateOnly start, DateOnly end, bool isExtension = false) =>
+        LeaveRequest.CreateAbsence(
+            LeaveRequestId.New(), tenantId, _world.CompanyId, employeeId, LeaveRequestType.GeneralIllness, start, end, isExtension,
+            new LeaveAttachment(fileId, "incapacidad-eps.pdf"), null, Now);
+
+    private static Absence NewAbsenceOf(LeaveRequest request) =>
+        Absence.Create(
+            AbsenceId.New(), request.TenantId, request.CompanyId, request.EmployeeId, AbsenceType.GeneralIllness, request.StartDate,
+            request.EndDate, null, null, null, Now);
+
+    private async Task AddAsync(Absence absence) =>
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IAbsenceRepository>().Add(absence);
+            await SaveAsync(provider);
+        });
+
+    [Fact]
+    public async Task AnIllnessRoundTripsItsAttachmentAndExtension()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var fileId = Guid.CreateVersion7();
+        var request = NewIllness(tenant, employee, fileId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16), isExtension: true);
+        await AddAsync(request);
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        var absence = NewAbsenceOf(request);
+        await AddAsync(absence);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.ApproveAbsence(absence.Id, Ana, null, Now));
+        var approved = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestType.GeneralIllness, found.Type);
+        Assert.Equal(3, found.Days);
+        Assert.True(found.IsExtension);
+        Assert.Equal(fileId, found.AttachmentFileId);
+        Assert.Equal("incapacidad-eps.pdf", found.AttachmentFileName);
+        Assert.Null(found.AbsenceId);
+        Assert.NotNull(approved);
+        Assert.Equal(absence.Id, approved.AbsenceId);
+    }
+
+    [Fact]
+    public async Task DeletingTheAbsenceOfAnApprovedIllnessLeavesItWithoutAbsence()
+    {
+        var tenant = Guid.NewGuid();
+        var request = NewIllness(tenant, Guid.NewGuid(), Guid.CreateVersion7(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16));
+        await AddAsync(request);
+        var absence = NewAbsenceOf(request);
+        await AddAsync(absence);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.ApproveAbsence(absence.Id, Ana, null, Now));
+
+        await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IAbsenceRepository>();
+            repository.Remove((await repository.FindAsync(tenant, absence.Id, Ct))!);
+            await SaveAsync(provider);
+        });
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestStatus.Approved, found.Status);
+        Assert.Null(found.AbsenceId);
+    }
+
+    private async Task<string?> ViolatedByAnAbsenceRowAsync(
+        string type, Guid? fileId = null, string? fileName = null, bool isExtension = false, Guid? absenceId = null)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days, exceeds_balance, version,
+                     created_at, updated_at, attachment_file_id, attachment_file_name, is_extension, absence_id)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, {type}, 'Pending',
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 16)}, 3, false, 1, now(), now(), {fileId}::uuid,
+                    {fileName}::varchar, {isExtension}, {absenceId}::uuid)
+                """,
+                Ct)));
+        return exception.ConstraintName;
+    }
+
+    [Fact]
+    public async Task AnIllnessWithoutAttachmentViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_attachment_required", await ViolatedByAnAbsenceRowAsync("GeneralIllness"));
+
+    [Fact]
+    public async Task AHalfAttachmentViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_attachment", await ViolatedByAnAbsenceRowAsync("PaidLeave", fileId: Guid.CreateVersion7()));
+
+    [Fact]
+    public async Task AVacationWithAttachmentViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_attachment_type",
+            await ViolatedByAnAbsenceRowAsync("Vacation", fileId: Guid.CreateVersion7(), fileName: "incapacidad-eps.pdf"));
+
+    [Fact]
+    public async Task AnExtensionOfAPaidLeaveViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_extension", await ViolatedByAnAbsenceRowAsync("PaidLeave", isExtension: true));
+
+    [Fact]
+    public async Task AnAbsenceOnAPendingRequestViolatesTheCheck()
+    {
+        var illness = NewIllness(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.CreateVersion7(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16));
+        var absence = NewAbsenceOf(illness);
+        await AddAsync(absence);
+
+        Assert.Equal(
+            "CK_leave_requests_absence",
+            await ViolatedByAnAbsenceRowAsync(
+                "GeneralIllness", Guid.CreateVersion7(), "incapacidad-eps.pdf", absenceId: absence.Id.Value));
+    }
+
+    [Fact]
+    public async Task FindNamedAttachmentsGivesOnlyThoseOfTheTenant()
+    {
+        var tenant = Guid.NewGuid();
+        var pendingFile = Guid.CreateVersion7();
+        var rejectedFile = Guid.CreateVersion7();
+        var foreignFile = Guid.CreateVersion7();
+        await AddAsync(NewIllness(tenant, Guid.NewGuid(), pendingFile, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16)));
+        var rejected = NewIllness(tenant, Guid.NewGuid(), rejectedFile, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16));
+        await AddAsync(rejected);
+        await ReviewAsync(tenant, rejected.Id, tracked => tracked.Reject("No corresponde", Ana, Now));
+        await AddAsync(NewIllness(Guid.NewGuid(), Guid.NewGuid(), foreignFile, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16)));
+
+        var named = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .FindNamedAttachmentsAsync(tenant, [pendingFile, rejectedFile, foreignFile, Guid.CreateVersion7()], Ct));
+
+        Assert.Equal(new[] { pendingFile, rejectedFile }.OrderBy(id => id), named.OrderBy(id => id));
+    }
 }

@@ -45,5 +45,18 @@ internal sealed class LeaveRequestRepository(PayrollDbContext dbContext) : ILeav
             .Select(group => new { Status = group.Key, Count = group.Count() })
             .ToDictionaryAsync(row => row.Status, row => row.Count, cancellationToken);
 
+    public async Task<IReadOnlySet<Guid>> FindNamedAttachmentsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken)
+    {
+        var named = await dbContext.LeaveRequests
+            .AsNoTracking()
+            .Where(request => request.TenantId == tenantId
+                && request.AttachmentFileId != null
+                && fileIds.Contains(request.AttachmentFileId.Value))
+            .Select(request => request.AttachmentFileId!.Value)
+            .ToListAsync(cancellationToken);
+        return named.ToHashSet();
+    }
+
     public void Add(LeaveRequest request) => dbContext.LeaveRequests.Add(request);
 }
