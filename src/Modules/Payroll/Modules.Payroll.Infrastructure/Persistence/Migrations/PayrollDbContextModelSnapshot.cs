@@ -254,6 +254,10 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<Guid?>("AbsenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("absence_id");
+
                     b.Property<DateTimeOffset?>("AnnulledAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("annulled_at");
@@ -266,6 +270,15 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("character varying(200)")
                         .HasColumnName("annulled_by_name");
+
+                    b.Property<Guid?>("AttachmentFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attachment_file_id");
+
+                    b.Property<string>("AttachmentFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("attachment_file_name");
 
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
@@ -290,6 +303,12 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.Property<bool>("ExceedsBalance")
                         .HasColumnType("boolean")
                         .HasColumnName("exceeds_balance");
+
+                    b.Property<bool>("IsExtension")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_extension");
 
                     b.Property<string>("Notes")
                         .HasMaxLength(500)
@@ -349,6 +368,10 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("AbsenceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_leave_requests_absence_id");
+
                     b.HasIndex("VacationId")
                         .IsUnique()
                         .HasDatabaseName("IX_leave_requests_vacation_id");
@@ -361,11 +384,21 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.ToTable("leave_requests", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_leave_requests_absence", "absence_id IS NULL OR status = 'Approved'");
+
                             t.HasCheckConstraint("CK_leave_requests_annulled", "(status = 'Annulled') = (annulled_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_leave_requests_attachment", "(attachment_file_id IS NULL) = (attachment_file_name IS NULL)");
+
+                            t.HasCheckConstraint("CK_leave_requests_attachment_required", "type NOT IN ('GeneralIllness','WorkAccident','Maternity','Paternity') OR attachment_file_id IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_leave_requests_attachment_type", "attachment_file_id IS NULL OR type <> 'Vacation'");
 
                             t.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
 
                             t.HasCheckConstraint("CK_leave_requests_days", "days >= 1");
+
+                            t.HasCheckConstraint("CK_leave_requests_extension", "NOT is_extension OR type IN ('GeneralIllness','WorkAccident')");
 
                             t.HasCheckConstraint("CK_leave_requests_rejected_reason", "status <> 'Rejected' OR rejection_reason IS NOT NULL");
 
@@ -375,7 +408,7 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_leave_requests_status", "status IN ('Pending','Approved','Rejected','Cancelled','Annulled')");
 
-                            t.HasCheckConstraint("CK_leave_requests_type", "type IN ('Vacation')");
+                            t.HasCheckConstraint("CK_leave_requests_type", "type IN ('Vacation','GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave')");
 
                             t.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
                         });
@@ -1088,6 +1121,11 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Modules.Payroll.Domain.LeaveRequest", b =>
                 {
+                    b.HasOne("Modules.Payroll.Domain.Absence", null)
+                        .WithMany()
+                        .HasForeignKey("AbsenceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("Modules.Payroll.Domain.Vacation", null)
                         .WithMany()
                         .HasForeignKey("VacationId")

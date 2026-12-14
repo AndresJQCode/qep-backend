@@ -38,14 +38,20 @@ public class PayrollApiFixture : IAsyncLifetime
     /// <summary>El empleado al que el directorio le quita los cargos; nulo = ninguno.</summary>
     internal Guid? StripAssignmentsOf { get; set; }
 
+    /// <summary>El puerto del Soporte de la incapacidad en memoria: estas pruebas no dependen de Storage.</summary>
+    internal FakeLeaveAttachmentStore Attachments { get; } = new();
+
     public async ValueTask InitializeAsync()
     {
         _database = await StartDatabaseAsync();
         var clock = Clock;
+        var attachments = Attachments;
         Factory = new QepApiFactory(_database.GetConnectionString(), services =>
         {
             services.RemoveAll<ITenantClock>();
             services.AddSingleton<ITenantClock>(clock);
+            services.RemoveAll<ILeaveAttachmentStore>();
+            services.AddSingleton<ILeaveAttachmentStore>(attachments);
 
             // Decora el adaptador real: la prueba de un bloqueado quita los cargos de un empleado sin tocar Hr.
             var original = services.Single(descriptor => descriptor.ServiceType == typeof(IPayrollHrDirectory));

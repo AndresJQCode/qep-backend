@@ -22,7 +22,8 @@ public sealed class VacationBalanceComposer(
             .Union(saved.Select(balance => balance.CompanyId))
             .ToList();
         var pending = (await leaveRequests.ListByEmployeeAsync(tenantId, employee.EmployeeId, cancellationToken))
-            .Where(request => request.Status == LeaveRequestStatus.Pending)
+            // Sólo vacaciones: una incapacidad o una licencia pendiente no gasta saldo.
+            .Where(request => request.Status == LeaveRequestStatus.Pending && request.Type == LeaveRequestType.Vacation)
             .ToList();
 
         var result = new List<VacationBalanceDto>(companyIds.Count);

@@ -47,8 +47,15 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        group.MapGet("/requests/{requestId:guid}/attachment", GetLeaveAttachmentAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveAttachmentDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         group.MapPost("/requests/{requestId:guid}/approve", ApproveLeaveRequestAsync)
             .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<LeaveRequestApproveRequest>("application/json")
             .Produces<LeaveRequestDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -101,11 +108,14 @@ public static class PayrollEndpoints
     private static async Task<IResult> ApproveLeaveRequestAsync(
         Guid tenantId,
         Guid requestId,
+        LeaveRequestApproveRequest? request,
         HttpContext httpContext,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new ApproveLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
+            new ApproveLeaveRequestCommand(
+                tenantId, requestId, request ?? new LeaveRequestApproveRequest(null), IfMatchOf(httpContext)),
+            cancellationToken));
 
     private static async Task<IResult> GetLeaveRequestAsync(
         Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
@@ -175,7 +185,36 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/my/requests/{requestId:guid}/attachment", GetMyLeaveAttachmentAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Produces<LeaveAttachmentDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/my/requests/upload-session", OpenLeaveAttachmentUploadAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Accepts<LeaveAttachmentUploadRequest>("application/json")
+            .Produces<LeaveAttachmentUploadSessionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> GetMyLeaveAttachmentAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetMyLeaveAttachmentQuery(tenantId, requestId), cancellationToken));
+
+    private static async Task<IResult> GetLeaveAttachmentAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetLeaveAttachmentQuery(tenantId, requestId), cancellationToken));
+
+    private static async Task<IResult> OpenLeaveAttachmentUploadAsync(
+        Guid tenantId,
+        LeaveAttachmentUploadRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new OpenLeaveAttachmentUploadCommand(tenantId, request), cancellationToken));
 
     private static async Task<IResult> CancelLeaveRequestAsync(
         Guid tenantId,

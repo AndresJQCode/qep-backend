@@ -234,6 +234,132 @@ public sealed class LeaveRequestTests
         Assert.False(request.CanBeApprovedBy(other));
     }
 
+    private static readonly Guid AttachmentId = Guid.CreateVersion7();
+
+    private static LeaveRequest CreateAbsence(
+        LeaveRequestType type = LeaveRequestType.GeneralIllness,
+        LeaveAttachment? attachment = null,
+        bool isExtension = false,
+        bool withoutAttachment = false) =>
+        LeaveRequest.CreateAbsence(
+            LeaveRequestId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), type,
+            new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16), isExtension,
+            withoutAttachment ? null : attachment ?? new LeaveAttachment(AttachmentId, "incapacidad-eps.pdf"),
+            null, Created);
+
+    [Fact]
+    public void CreatingAnIllnessWithItsAttachmentLeavesItPending()
+    {
+        var request = CreateAbsence();
+
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Equal(LeaveRequestType.GeneralIllness, request.Type);
+        Assert.Equal(3, request.Days);
+        Assert.False(request.ExceedsBalance);
+        Assert.Equal(AttachmentId, request.AttachmentFileId);
+        Assert.Equal("incapacidad-eps.pdf", request.AttachmentFileName);
+        Assert.False(request.IsExtension);
+        Assert.Null(request.AbsenceId);
+        Assert.Equal(1L, request.Version);
+    }
+
+    [Theory]
+    [InlineData(LeaveRequestType.GeneralIllness)]
+    [InlineData(LeaveRequestType.WorkAccident)]
+    [InlineData(LeaveRequestType.Maternity)]
+    [InlineData(LeaveRequestType.Paternity)]
+    public void CreatingWithoutTheRequiredAttachmentThrowsAttachmentRequired(LeaveRequestType type)
+    {
+        var exception = Assert.Throws<PayrollDomainException>(() => CreateAbsence(type, withoutAttachment: true));
+
+        Assert.Equal("payroll.request.attachment_required", exception.Code);
+        Assert.Equal(["fileId"], exception.FieldErrors.Keys);
+        Assert.DoesNotContain(type.ToString(), exception.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(LeaveRequestType.PaidLeave)]
+    [InlineData(LeaveRequestType.UnpaidLeave)]
+    public void ALeaveWithoutAttachmentIsAllowed(LeaveRequestType type)
+    {
+        var request = CreateAbsence(type, withoutAttachment: true);
+
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Null(request.AttachmentFileId);
+        Assert.Null(request.AttachmentFileName);
+    }
+
+    [Fact]
+    public void AnExtensionOfAPaidLeaveIsRejected() =>
+        Assert.Throws<ArgumentException>(() => CreateAbsence(LeaveRequestType.PaidLeave, isExtension: true));
+
+    [Fact]
+    public void CreateAbsenceRejectsAVacation() =>
+        Assert.Throws<ArgumentException>(() => CreateAbsence(LeaveRequestType.Vacation));
+
+    [Fact]
+    public void ALongerFileNameThanStorageAllowsIsRejected() =>
+        Assert.Throws<ArgumentException>(() => new LeaveAttachment(AttachmentId, new string('a', 261)));
+
+    [Fact]
+    public void ApprovingAnIllnessSetsItsAbsence()
+    {
+        var request = CreateAbsence();
+        var absenceId = AbsenceId.New();
+
+        request.ApproveAbsence(absenceId, Reviewer, Guid.CreateVersion7(), Reviewed);
+
+        Assert.Equal(LeaveRequestStatus.Approved, request.Status);
+        Assert.Equal(absenceId, request.AbsenceId);
+        Assert.Null(request.VacationId);
+        Assert.Equal(Reviewer.SubjectId, request.ReviewedBy);
+        Assert.Equal("Laura Gómez", request.ReviewedByName);
+        Assert.Equal(Reviewed, request.ReviewedAt);
+        Assert.Equal(2L, request.Version);
+    }
+
+    [Fact]
+    public void ApprovingYourOwnIllnessThrowsSelfApproval()
+    {
+        var request = CreateAbsence();
+
+        var exception = Assert.Throws<PayrollDomainException>(
+            () => request.ApproveAbsence(AbsenceId.New(), Reviewer, request.EmployeeId, Reviewed));
+
+        Assert.Equal("payroll.request.self_approval", exception.Code);
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Null(request.AbsenceId);
+        Assert.Equal(1L, request.Version);
+    }
+
+    [Fact]
+    public void ApprovingAVacationAsAnAbsenceOrTheOtherWayThrows()
+    {
+        var vacation = Create();
+        var illness = CreateAbsence();
+
+        Assert.Throws<InvalidOperationException>(
+            () => vacation.ApproveAbsence(AbsenceId.New(), Reviewer, null, Reviewed));
+        Assert.Throws<InvalidOperationException>(
+            () => illness.Approve(VacationId.New(), Reviewer, null, Reviewed));
+
+        Assert.Equal(LeaveRequestStatus.Pending, vacation.Status);
+        Assert.Equal(LeaveRequestStatus.Pending, illness.Status);
+    }
+
+    [Fact]
+    public void AnnullingAnApprovedIllnessClearsItsAbsence()
+    {
+        var request = CreateAbsence();
+        request.ApproveAbsence(AbsenceId.New(), Reviewer, null, Reviewed);
+
+        request.Annul(Reviewer, Reviewed.AddDays(1));
+
+        Assert.Equal(LeaveRequestStatus.Annulled, request.Status);
+        Assert.Null(request.AbsenceId);
+        Assert.Equal(3L, request.Version);
+    }
+
     private static LeaveRequest InStatus(LeaveRequestStatus status)
     {
         var request = Create();

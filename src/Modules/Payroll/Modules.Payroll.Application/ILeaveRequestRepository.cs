@@ -18,6 +18,11 @@ public interface ILeaveRequestRepository
     /// <summary>Cuántas hay en cada estado; un estado sin ninguna no sale.</summary>
     Task<IReadOnlyDictionary<LeaveRequestStatus, int>> CountByStatusAsync(Guid tenantId, CancellationToken cancellationToken);
 
+    /// <summary>Los ids de <paramref name="fileIds"/> que alguna Solicitud del tenant nombra como Soporte, en cualquier estado: una
+    /// rechazada o anulada conserva su soporte como registro.</summary>
+    Task<IReadOnlySet<Guid>> FindNamedAttachmentsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> fileIds, CancellationToken cancellationToken);
+
     void Add(LeaveRequest request);
 }
 

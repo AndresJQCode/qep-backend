@@ -358,6 +358,30 @@ public sealed class FileResource
         UpdatedAt = occurredAt;
     }
 
+    // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad que ninguna Solicitud nombra se purga. Lo llama el barrido
+    // diario bajo candado; quien llama borra antes los objetos. Vale para cualquier estado vivo (sin subir, a medio revisar, en
+    // cuarentena o disponible): es dato de salud.
+    public void PurgeUnreferencedLeaveAttachment(DateTimeOffset occurredAt)
+    {
+        if (OwnerType is not FileOwnerType.LeaveAttachment)
+        {
+            throw new StorageDomainException(
+                "storage.file.invalid_state",
+                $"Expected a {FileOwnerType.LeaveAttachment} resource but it was {OwnerType}.");
+        }
+
+        if (Status is FileResourceStatus.Deleted or FileResourceStatus.Purged)
+        {
+            throw new StorageDomainException(
+                "storage.file.invalid_state",
+                "The resource is already deleted.");
+        }
+
+        Status = FileResourceStatus.Purged;
+        DeletedAt = occurredAt;
+        UpdatedAt = occurredAt;
+    }
+
     public void UpdateMetadata(
         string? category,
         IEnumerable<string>? tags,

@@ -108,11 +108,22 @@ internal static class PayrollRegistration
             Modules.Payroll.Application.GetMyRequestsHandler>();
         // Solicitudes del empleado (spec 2026-12-14): la ficha de quien llama, las reglas y el compositor las comparten sus casos de uso.
         services.AddScoped<Modules.Payroll.Application.PayrollLinkedEmployees>();
+        // El Soporte de la incapacidad sobre Storage (spec 2026-12-14): Payroll no referencia Storage.
+        services.AddScoped<Modules.Payroll.Application.ILeaveAttachmentStore, LeaveAttachmentStore>();
         services.AddScoped<Modules.Payroll.Application.LeaveRequestRules>();
         services.AddScoped<Modules.Payroll.Application.MyRequestsComposer>();
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.CreateLeaveRequestCommand, Modules.Payroll.Application.MyRequestsDto>,
             Modules.Payroll.Application.CreateLeaveRequestHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.OpenLeaveAttachmentUploadCommand, Modules.Payroll.Application.LeaveAttachmentUploadSessionDto>,
+            Modules.Payroll.Application.OpenLeaveAttachmentUploadHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetMyLeaveAttachmentQuery, Modules.Payroll.Application.LeaveAttachmentDownloadDto>,
+            Modules.Payroll.Application.GetMyLeaveAttachmentHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetLeaveAttachmentQuery, Modules.Payroll.Application.LeaveAttachmentDownloadDto>,
+            Modules.Payroll.Application.GetLeaveAttachmentHandler>();
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewLeaveRequestQuery, Modules.Payroll.Application.LeaveRequestPreviewDto>,
             Modules.Payroll.Application.PreviewLeaveRequestHandler>();
@@ -140,6 +151,7 @@ internal static class PayrollRegistration
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();
         services.AddScoped<Modules.Payroll.Application.AbsenceComposer>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceRegistrar>();
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.CreateAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
             Modules.Payroll.Application.CreateAbsenceHandler>();

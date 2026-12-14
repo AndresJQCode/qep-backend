@@ -13,11 +13,9 @@ public sealed class DeleteAbsenceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
-    PayrollCompanies companies,
     IAbsenceRepository absences,
-    AbsenceLocks locks,
+    AbsenceRegistrar registrar,
     AbsenceComposer composer,
-    PeriodActors actors,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher)
     : ICommandHandler<DeleteAbsenceCommand, IReadOnlyList<AbsenceDto>>
@@ -37,20 +35,8 @@ public sealed class DeleteAbsenceHandler(
         }
 
         PayrollSupport.EnsureVersion(found.Version, expectedVersion);
-        PayrollCompanies.EnsureActive(
-            await companies.RequireAsync(command.TenantId, command.CompanyId, cancellationToken),
-            "An inactive company cannot change its absences.");
-
-        var today = await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        AbsenceRules.EnsureNoExtension(today, found.Id);
-        var after = today.Where(item => item.Id != found.Id).ToList();
-        await locks.EnsureUnlockedAsync(command.TenantId, command.CompanyId, today, after, cancellationToken);
-
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        absences.Remove(found);
-        await locks.MarkReachedOutdatedAsync(
-            command.TenantId, command.CompanyId, today, after,
-            await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);
+        await registrar.RemoveAsync(found, now, cancellationToken);
 
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.AbsenceDeleted,

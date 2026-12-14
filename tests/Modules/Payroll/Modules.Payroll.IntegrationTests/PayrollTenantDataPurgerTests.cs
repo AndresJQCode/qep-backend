@@ -13,8 +13,8 @@ namespace Modules.Payroll.IntegrationTests;
 /// <summary>
 /// Spec 2026-12-10 §2.3 (rebanada 4, tarea 1): el purgador de nómina deja sin filas lo de la empresa que se elimina y no toca nada de
 /// la otra. Cada empresa tiene, sembrado por las API de Empresas, Hr y Nómina: los ajustes de nómina de su empresa, un concepto propio,
-/// un concepto recurrente, la quincena de noviembre con novedad, nota y liquidación, unas vacaciones, una solicitud del empleado y una
-/// ausencia con su prórroga.
+/// un concepto recurrente, la quincena de noviembre con novedad, nota y liquidación, unas vacaciones, una solicitud del empleado, una
+/// ausencia con su prórroga y una incapacidad reportada y aprobada.
 /// </summary>
 public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixture>
 {
@@ -42,7 +42,7 @@ public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixtu
         var before = await TenantDataPurgerRows.OfAsync(ConnectionString, purger, tenant.Id);
         // Sin esto la prueba afirmaría ceros sobre tablas que nunca tuvieron filas.
         Assert.All(before, row => Assert.True(row.Value > 0, $"{row.Key} was not seeded"));
-        Assert.Equal(2L, before["absences"]);
+        Assert.Equal(3L, before["absences"]);
 
         var purged = await purger.PurgeAsync(tenant.Id, Ct);
 
@@ -191,6 +191,19 @@ public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixtu
         var approved = await PostAsync(
             tenant.Client("payroll.request.manage"), $"{tenant.Url}/requests/{requestId}/approve", "\"1\"");
         Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
+
+        // Una incapacidad con su soporte, aprobada: la solicitud apunta a su ausencia (FK interna con SET NULL).
+        var fileId = _fixture.Attachments.Seed(tenant.Id, employeeId, _fixture.Clock.UtcNow);
+        var reported = await employee.PostAsJsonAsync(
+            $"{tenant.Url}/my/requests",
+            new { type = "GeneralIllness", startDate = "2026-12-21", endDate = "2026-12-22", fileId }, Ct);
+        Assert.True(reported.StatusCode == HttpStatusCode.Created, await BodyAsync(reported));
+        var illnessId = (await JsonOfAsync(reported)).GetProperty("requests").EnumerateArray()
+            .Single(item => item.GetProperty("type").GetString() == "GeneralIllness")
+            .GetProperty("id").GetGuid();
+        var illnessApproved = await PostAsync(
+            tenant.Client("payroll.request.manage"), $"{tenant.Url}/requests/{illnessId}/approve", "\"1\"");
+        Assert.True(illnessApproved.StatusCode == HttpStatusCode.OK, await BodyAsync(illnessApproved));
 
         // Saldo inicial de vacaciones.
         var balance = await PutAsync(

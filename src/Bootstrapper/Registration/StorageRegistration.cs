@@ -60,6 +60,8 @@ internal static class StorageRegistration
         // Y los PDF de empleados (spec 2026-11-26): en uso mientras los nombre una de las cinco tablas de Hr del tenant. Es obligatorio
         // para la purga de Storage (HrDocumentPurge): sin él, el contenedor no se arma y nada se borra.
         services.AddScoped<IHrDocumentReferences, HrDocumentReferences>();
+        // Spec 2026-12-14: qué Soportes de la incapacidad siguen nombrados por una Solicitud.
+        services.AddScoped<ILeaveAttachmentReferences, LeaveAttachmentReferences>();
         return services;
     }
 

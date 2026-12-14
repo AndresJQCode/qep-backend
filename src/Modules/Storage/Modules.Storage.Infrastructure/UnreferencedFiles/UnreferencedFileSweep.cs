@@ -42,8 +42,11 @@ internal abstract partial class UnreferencedFileSweep(
 
     public abstract FileOwnerType OwnerType { get; }
 
-    /// <summary>El motivo de la auditoría <c>storage.file.deleted</c>.</summary>
+    /// <summary>El motivo de la auditoría <c>storage.file.deleted</c> (o <c>storage.file.purged</c>).</summary>
     protected abstract string Reason { get; }
+
+    /// <summary>Con <c>true</c> el huérfano se purga (R2 y <c>Purged</c>) en vez de quedar borrado lógico.</summary>
+    protected virtual bool PurgesObjects => false;
 
     /// <summary>El subconjunto de <paramref name="fileIds"/> que el tenant todavía usa.</summary>
     protected abstract Task<IReadOnlySet<Guid>> FindReferencedAsync(
@@ -112,14 +115,11 @@ internal abstract partial class UnreferencedFileSweep(
     {
         try
         {
-            return await releaser.ReleaseAsync(
-                OwnerType,
-                tenantId,
-                id,
-                Reason,
-                async () => (await FindReferencedAsync(tenantId, [id.Value], cancellationToken)).Contains(id.Value),
-                now,
-                cancellationToken);
+            Func<Task<bool>> stillReferenced =
+                async () => (await FindReferencedAsync(tenantId, [id.Value], cancellationToken)).Contains(id.Value);
+            return PurgesObjects
+                ? await releaser.PurgeAsync(OwnerType, tenantId, id, Reason, stillReferenced, now, cancellationToken)
+                : await releaser.ReleaseAsync(OwnerType, tenantId, id, Reason, stillReferenced, now, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

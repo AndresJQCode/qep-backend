@@ -22,7 +22,7 @@ public sealed class LeaveRequestValidatorsTests
         }
     }
 
-    private static LeaveRequestCreateRequest Valid() => new("Vacation", null, Start, End, null);
+    private static LeaveRequestCreateRequest Valid() => new("Vacation", null, Start, End, null, null, null);
 
     private static string[] FailedCreate(LeaveRequestCreateRequest request) =>
         Failed(new LeaveRequestCreateRequestValidator(), request);
@@ -51,6 +51,78 @@ public sealed class LeaveRequestValidatorsTests
         Assert.Equal(["Type"], FailedCreate(Valid() with { Type = type }));
         Assert.Equal(["Type"], FailedPreview(Valid() with { Type = type }));
     }
+
+    [Theory]
+    [InlineData("Vacation")]
+    [InlineData("GeneralIllness")]
+    [InlineData("WorkAccident")]
+    [InlineData("Maternity")]
+    [InlineData("Paternity")]
+    [InlineData("PaidLeave")]
+    [InlineData("UnpaidLeave")]
+    public void AnyOfTheSevenTypesIsValid(string type) =>
+        Assert.Empty(FailedCreate(Valid() with { Type = type }));
+
+    [Fact]
+    public void AnUnknownTypeFailsOnType() =>
+        Assert.Equal(["Type"], FailedCreate(Valid() with { Type = "Sick", IsExtension = true, FileId = Guid.CreateVersion7() }));
+
+    [Fact]
+    public void OnlyAnIllnessCanBeAnExtension()
+    {
+        Assert.Equal(["IsExtension"], FailedCreate(Valid() with { Type = "PaidLeave", IsExtension = true }));
+        Assert.Empty(FailedCreate(Valid() with { Type = "PaidLeave", IsExtension = false }));
+        Assert.Empty(FailedCreate(Valid() with { Type = "GeneralIllness", IsExtension = true }));
+    }
+
+    [Fact]
+    public void AVacationCannotCarryAnAttachment()
+    {
+        Assert.Equal(["FileId"], FailedCreate(Valid() with { FileId = Guid.CreateVersion7() }));
+        Assert.Empty(FailedCreate(Valid() with { Type = "PaidLeave", FileId = Guid.CreateVersion7() }));
+    }
+
+    [Fact]
+    public void ThePreviewOnlyTakesVacations() =>
+        Assert.Equal(["Type"], FailedPreview(Valid() with { Type = "GeneralIllness" }));
+
+    private static string[] FailedUpload(string? fileName, string? mimeType, long? sizeBytes) =>
+        Failed(new LeaveAttachmentUploadRequestValidator(), new LeaveAttachmentUploadRequest(fileName, mimeType, sizeBytes));
+
+    [Theory]
+    [InlineData("a.pdf", "application/pdf", 10_485_760)]
+    [InlineData("b.jpg", "image/jpeg", 1)]
+    [InlineData("c.png", "image/png", 182_044)]
+    [InlineData("d.webp", "image/webp", 182_044)]
+    public void TheUploadSessionAcceptsAPdfOrAnImageUpToTenMegabytes(string fileName, string mimeType, long sizeBytes) =>
+        Assert.Empty(FailedUpload(fileName, mimeType, sizeBytes));
+
+    [Theory]
+    [InlineData("a.docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document", 100L, "FileName")]
+    [InlineData("a.pdf", "image/png", 100L, "FileName")]
+    [InlineData("", "application/pdf", 100L, "FileName")]
+    [InlineData("../a.pdf", "application/pdf", 100L, "FileName")]
+    [InlineData("a.pdf", "application/pdf", 10_485_761L, "SizeBytes")]
+    [InlineData("a.pdf", "application/pdf", 0L, "SizeBytes")]
+    [InlineData("a.pdf", "application/pdf", null, "SizeBytes")]
+    public void TheUploadSessionRejectsTheRest(string fileName, string mimeType, long? sizeBytes, string field) =>
+        Assert.Equal([field], FailedUpload(fileName, mimeType, sizeBytes));
+
+    [Fact]
+    public void TheUploadedNameGoesUpTo260CharactersWithoutControlCharacters()
+    {
+        Assert.Empty(FailedUpload(new string('a', 256) + ".pdf", "application/pdf", 100));
+        Assert.Equal(["FileName"], FailedUpload(new string('a', 257) + ".pdf", "application/pdf", 100));
+        Assert.Equal(["FileName"], FailedUpload("a\0.pdf", "application/pdf", 100));
+    }
+
+    // El nombre vuelve en el Content-Disposition de la descarga: un salto de línea lo parte y un override bidi lo disfraza.
+    [Theory]
+    [InlineData("a\r\n.pdf")]
+    [InlineData("a\u202Egpj.pdf")]
+    [InlineData("a\U000E0001.pdf")]
+    public void TheUploadedNameRejectsControlAndFormatCharacters(string fileName) =>
+        Assert.Equal(["FileName"], FailedUpload(fileName, "application/pdf", 100));
 
     [Fact]
     public void BothDatesAreRequired()

@@ -41,12 +41,8 @@ public sealed class CreateAbsenceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
-    AbsenceRules rules,
-    IAbsenceRepository absences,
-    IVacationRepository vacations,
-    AbsenceLocks locks,
+    AbsenceRegistrar registrar,
     AbsenceComposer composer,
-    PeriodActors actors,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher,
     IValidator<AbsenceRequest> validator)
@@ -60,28 +56,13 @@ public sealed class CreateAbsenceHandler(
         await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
 
         var request = command.Request;
-        var type = Enum.Parse<AbsenceType>(request.Type!);
-        var start = request.StartDate!.Value;
-        var end = request.EndDate!.Value;
-        await rules.CheckAsync(command.TenantId, command.CompanyId, command.EmployeeId, start, end, cancellationToken);
-
-        var today = await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        AbsenceWrites.EnsureNoOverlap(
-            today, await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken),
-            null, start, end);
-
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var created = Absence.Create(
-            AbsenceId.New(), command.TenantId, command.CompanyId, command.EmployeeId, type, start, end,
-            request.ExtensionOf is { } extension ? new AbsenceId(extension) : null, request.PreviousMonthIbc, request.Notes, now);
-        AbsenceRules.EnsureChain(today, created);
-
-        IReadOnlyList<Absence> after = [.. today, created];
-        await locks.EnsureUnlockedAsync(command.TenantId, command.CompanyId, today, after, cancellationToken);
-        absences.Add(created);
-        await locks.MarkReachedOutdatedAsync(
-            command.TenantId, command.CompanyId, today, after,
-            await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);
+        var created = await registrar.RegisterAsync(
+            new AbsenceDraft(
+                command.TenantId, command.CompanyId, command.EmployeeId, AbsenceId.New(),
+                Enum.Parse<AbsenceType>(request.Type!), request.StartDate!.Value, request.EndDate!.Value,
+                request.ExtensionOf is { } extension ? new AbsenceId(extension) : null, request.PreviousMonthIbc, request.Notes),
+            now, cancellationToken);
 
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.AbsenceCreated,

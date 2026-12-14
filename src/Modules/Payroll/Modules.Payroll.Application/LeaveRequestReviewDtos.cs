@@ -7,6 +7,12 @@ namespace Modules.Payroll.Application;
 public sealed record LeaveRequestRejectRequest(string? RejectionReason);
 
 /// <summary>
+/// El cuerpo, opcional, de la aprobación. BFF: <see cref="ExtensionOf"/> es la incapacidad que se prorroga, elegida entre las
+/// <c>extensionCandidates</c> del detalle; sólo va, y es obligatoria, en una solicitud marcada como prórroga.
+/// </summary>
+public sealed record LeaveRequestApproveRequest(Guid? ExtensionOf);
+
+/// <summary>
 /// La bandeja de revisión. BFF: <see cref="Counts"/> lleva las cuatro pestañas siempre, también en cero, para que cada pestaña
 /// pinte su número sin otra consulta; <see cref="Total"/> es el de la vista pedida.
 /// </summary>
@@ -18,9 +24,9 @@ public sealed record LeaveRequestInboxCountsDto(int Pending, int Approved, int R
 
 /// <summary>
 /// Una fila de la bandeja. BFF: <see cref="EmployeeName"/> y <see cref="CompanyName"/> evitan cruzar ids con otras pantallas;
-/// <see cref="ExceedsBalance"/> es la marca fijada al pedir (el saldo vivo va en el detalle); <see cref="HasAttachment"/> es
-/// siempre <c>false</c> hasta que las solicitudes lleven soporte, y viaja ya porque la bandeja dibuja la marca;
-/// <see cref="Can"/> evita ofrecer lo que el backend rechaza.
+/// <see cref="ExceedsBalance"/> es la marca fijada al pedir (el saldo vivo va en el detalle); <see cref="HasAttachment"/> dibuja la
+/// marca de soporte y <see cref="IsExtension"/> avisa que quien aprueba debe elegir de cuál incapacidad; <see cref="Can"/> evita
+/// ofrecer lo que el backend rechaza.
 /// </summary>
 public sealed record LeaveRequestInboxItemDto(
     Guid Id,
@@ -36,6 +42,7 @@ public sealed record LeaveRequestInboxItemDto(
     DateTimeOffset CreatedAt,
     bool ExceedsBalance,
     bool HasAttachment,
+    bool IsExtension,
     long Version,
     LeaveRequestReviewCanDto Can);
 
@@ -44,7 +51,10 @@ public sealed record LeaveRequestInboxItemDto(
 /// <see cref="ReturnDate"/> es la de las vacaciones registradas o, sin ellas, la que daría hoy (nula si Hr ya no tiene al empleado
 /// en esas fechas); <see cref="AvailableDays"/> es el disponible hoy en la compañía y <see cref="AvailableAfterDays"/> cómo quedaría
 /// al aprobar, sólo en una pendiente (en una aprobada el disponible ya lo descuenta). Ambos nulos si la compañía ya no está en los
-/// saldos del empleado.
+/// saldos del empleado. En una ausencia los tres van nulos (el saldo y el regreso son de vacaciones) y <see cref="Days"/> son días
+/// calendario. <see cref="AttachmentFileName"/> es el nombre que Storage verificó, para el botón de descarga.
+/// <see cref="ExtensionCandidates"/> sólo trae algo en una prórroga pendiente: quien aprueba no tiene <c>period.read</c> para listar
+/// ausencias y la pantalla no conoce la regla de la cadena.
 /// </summary>
 public sealed record LeaveRequestDetailDto(
     Guid Id,
@@ -60,8 +70,11 @@ public sealed record LeaveRequestDetailDto(
     DateTimeOffset CreatedAt,
     bool ExceedsBalance,
     bool HasAttachment,
+    bool IsExtension,
     long Version,
     LeaveRequestReviewCanDto Can,
+    string? AttachmentFileName,
+    IReadOnlyList<LeaveRequestExtensionCandidateDto> ExtensionCandidates,
     string? Notes,
     string? RejectionReason,
     DateOnly? ReturnDate,
@@ -71,6 +84,9 @@ public sealed record LeaveRequestDetailDto(
     DateTimeOffset? ReviewedAt,
     ActorDto? AnnulledBy,
     DateTimeOffset? AnnulledAt);
+
+/// <summary>Una incapacidad de la que la solicitud puede ser prórroga. BFF: la pantalla la pinta y manda su id al aprobar.</summary>
+public sealed record LeaveRequestExtensionCandidateDto(Guid AbsenceId, DateOnly StartDate, DateOnly EndDate, int Days);
 
 /// <summary>Lo que quien revisa puede hacer hoy: aprobar la propia no.</summary>
 public sealed record LeaveRequestReviewCanDto(bool Approve, bool Reject, bool Annul);

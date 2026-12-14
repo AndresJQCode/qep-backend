@@ -10,6 +10,7 @@ public sealed class LeaveRequestReviewComposer(
     VacationRules rules,
     IVacationRepository vacations,
     VacationBalanceComposer balanceComposer,
+    IAbsenceRepository absences,
     ITenantClock tenantClock)
 {
     /// <param name="callerEmployeeId">La ficha de quien llama, nula sin ficha: decide <c>can.approve</c>.</param>
@@ -17,7 +18,11 @@ public sealed class LeaveRequestReviewComposer(
         Guid tenantId, LeaveRequest request, Guid? callerEmployeeId, CancellationToken cancellationToken)
     {
         var item = (await ItemsAsync(tenantId, [request], callerEmployeeId, cancellationToken))[0];
-        var available = await AvailableDaysAsync(tenantId, request, cancellationToken);
+
+        // El saldo y el día de regreso son de vacaciones: una ausencia no los lleva.
+        var isAbsence = LeaveRequestTypes.IsAbsence(request.Type);
+        var available = isAbsence ? null : await AvailableDaysAsync(tenantId, request, cancellationToken);
+        var returnDate = isAbsence ? null : await ReturnDateAsync(tenantId, request, cancellationToken);
         return new LeaveRequestDetailDto(
             item.Id,
             item.Type,
@@ -32,11 +37,14 @@ public sealed class LeaveRequestReviewComposer(
             item.CreatedAt,
             item.ExceedsBalance,
             item.HasAttachment,
+            item.IsExtension,
             item.Version,
             item.Can,
+            request.AttachmentFileName,
+            await ExtensionCandidatesAsync(tenantId, request, cancellationToken),
             request.Notes,
             request.RejectionReason,
-            await ReturnDateAsync(tenantId, request, cancellationToken),
+            returnDate,
             available,
             request.Status == LeaveRequestStatus.Pending ? available - request.Days : null,
             ActorOf(request.ReviewedBy, request.ReviewedByName),
@@ -73,7 +81,8 @@ public sealed class LeaveRequestReviewComposer(
                 request.Days,
                 request.CreatedAt,
                 request.ExceedsBalance,
-                HasAttachment: false,
+                HasAttachment: request.AttachmentFileId is not null,
+                request.IsExtension,
                 request.Version,
                 CanOf(request, callerEmployeeId)));
         }
@@ -87,6 +96,26 @@ public sealed class LeaveRequestReviewComposer(
             counts.GetValueOrDefault(LeaveRequestStatus.Approved),
             counts.GetValueOrDefault(LeaveRequestStatus.Rejected),
             counts.GetValueOrDefault(LeaveRequestStatus.Cancelled) + counts.GetValueOrDefault(LeaveRequestStatus.Annulled));
+
+    // Sólo en una prórroga pendiente: las ausencias del empleado en la compañía que la cadena admite como anterior y que ninguna otra
+    // prorroga ya, la más reciente primero (el orden del repositorio).
+    private async Task<IReadOnlyList<LeaveRequestExtensionCandidateDto>> ExtensionCandidatesAsync(
+        Guid tenantId, LeaveRequest request, CancellationToken cancellationToken)
+    {
+        if (request.Status != LeaveRequestStatus.Pending || !request.IsExtension)
+        {
+            return [];
+        }
+
+        var registered = await absences.ListByEmployeeAsync(tenantId, request.CompanyId, request.EmployeeId, cancellationToken);
+        var type = LeaveRequestTypes.AbsenceTypeOf(request.Type);
+        return registered
+            .Where(candidate => AbsenceChain.ExtensionProblem(type, request.StartDate, candidate) is null
+                && registered.All(other => other.ExtensionOf != candidate.Id))
+            .Select(candidate => new LeaveRequestExtensionCandidateDto(
+                candidate.Id.Value, candidate.StartDate, candidate.EndDate, candidate.Days))
+            .ToList();
+    }
 
     private async Task<DateOnly?> ReturnDateAsync(Guid tenantId, LeaveRequest request, CancellationToken cancellationToken)
     {
