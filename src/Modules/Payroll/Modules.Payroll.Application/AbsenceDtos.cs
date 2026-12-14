@@ -14,7 +14,9 @@ public sealed record AbsenceRequest(
     DateOnly? EndDate,
     Guid? ExtensionOf,
     decimal? PreviousMonthIbc,
-    string? Notes);
+    string? Notes,
+    string? TopUpChoice = null,
+    string? TopUpReason = null);
 
 /// <summary><c>POST …/absences/preview</c>: el mismo cuerpo, sin escribir; <c>Notes</c> se ignora.</summary>
 /// <param name="AbsenceId">
@@ -28,7 +30,8 @@ public sealed record AbsencePreviewRequest(
     Guid? ExtensionOf,
     decimal? PreviousMonthIbc,
     string? Notes,
-    Guid? AbsenceId = null);
+    Guid? AbsenceId = null,
+    string? TopUpChoice = null);
 
 /// <param name="Days">Los días de nómina de esta ausencia en la quincena.</param>
 public sealed record AbsenceQuincenaDto(DateOnly StartDate, DateOnly EndDate, int Days);

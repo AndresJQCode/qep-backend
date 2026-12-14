@@ -26,14 +26,16 @@ public sealed class AbsenceValidatorsTests
         string? end = "2026-12-15",
         decimal? previousIbc = null,
         string? notes = null,
-        Guid? extensionOf = null) =>
-        new(type, start is null ? null : D(start), end is null ? null : D(end), extensionOf, previousIbc, notes);
+        Guid? extensionOf = null,
+        string? topUpChoice = null,
+        string? topUpReason = null) =>
+        new(type, start is null ? null : D(start), end is null ? null : D(end), extensionOf, previousIbc, notes, topUpChoice, topUpReason);
 
     private static string[] FailedWrite(AbsenceRequest request) => Failed(new AbsenceRequestValidator(), request);
 
     private static string[] FailedPreview(AbsenceRequest request) => Failed(
         new AbsencePreviewRequestValidator(),
-        new AbsencePreviewRequest(request.Type, request.StartDate, request.EndDate, request.ExtensionOf, request.PreviousMonthIbc, request.Notes));
+        new AbsencePreviewRequest(request.Type, request.StartDate, request.EndDate, request.ExtensionOf, request.PreviousMonthIbc, request.Notes, TopUpChoice: request.TopUpChoice));
 
     [Fact]
     public void AValidRequestPasses()
@@ -112,6 +114,61 @@ public sealed class AbsenceValidatorsTests
     {
         Assert.Empty(FailedPreview(Request(notes: new string('a', 501))));
         Assert.Empty(FailedPreview(Request(notes: "uno\u0000dos")));
+    }
+
+    private static string[] Expected(bool fails, string field) => fails ? [field] : [];
+
+    private const string Reason = "Política interna de prueba";
+
+    // Spec 2026-12-14: the choice is a member name of the enum and only an initial general illness admits an explicit one.
+    [Theory]
+    [InlineData(null, "GeneralIllness", false, null, false)]
+    [InlineData("CompanyPolicy", "WorkAccident", true, null, false)]
+    [InlineData("CompanyPolicy", "GeneralIllness", false, null, false)]
+    [InlineData("FirstTwoDays", "GeneralIllness", false, Reason, false)]
+    [InlineData("None", "GeneralIllness", false, Reason, false)]
+    [InlineData("Always", "GeneralIllness", false, Reason, true)]
+    [InlineData("firstTwoDays", "GeneralIllness", false, Reason, true)]
+    [InlineData("FirstTwoDays", "WorkAccident", false, Reason, true)]
+    [InlineData("None", "GeneralIllness", true, Reason, true)]
+    public void TheChoiceMustBeAKnownNameAndOnlyFitsAnInitialGeneralIllness(
+        string? choice, string type, bool extension, string? reason, bool fails)
+    {
+        var request = Request(type: type, extensionOf: extension ? Guid.NewGuid() : null, topUpChoice: choice, topUpReason: reason);
+
+        Assert.Equal(Expected(fails, "TopUpChoice"), FailedWrite(request));
+        Assert.Equal(Expected(fails, "TopUpChoice"), FailedPreview(request));
+    }
+
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("   ", true)]
+    [InlineData("a\0b", true)]
+    [InlineData("201", true)]
+    [InlineData("200", false)]
+    public void AnExplicitChoiceNeedsAReasonOfAtMost200Characters(string? reason, bool fails)
+    {
+        reason = reason switch { "201" => new string('a', 201), "200" => new string('a', 200), _ => reason };
+
+        Assert.Equal(Expected(fails, "TopUpReason"), FailedWrite(Request(topUpChoice: "FirstTwoDays", topUpReason: reason)));
+        Assert.Empty(FailedWrite(Request(topUpChoice: "CompanyPolicy")));
+    }
+
+    [Fact]
+    public void TheMessagesNeverRepeatTheReasonNorNameTheType()
+    {
+        var request = Request(type: "WorkAccident", topUpChoice: "FirstTwoDays", topUpReason: "Motivo reservado de prueba" + new string('a', 201));
+
+        var messages = new AbsenceRequestValidator().Validate(request).Errors.Select(failure => failure.ErrorMessage).ToList();
+
+        Assert.NotEmpty(messages);
+        Assert.All(messages, message =>
+        {
+            Assert.DoesNotContain("Motivo reservado", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("incapacidad", message, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("GeneralIllness", message, StringComparison.Ordinal);
+            Assert.DoesNotContain("WorkAccident", message, StringComparison.Ordinal);
+        });
     }
 
     [Fact]
