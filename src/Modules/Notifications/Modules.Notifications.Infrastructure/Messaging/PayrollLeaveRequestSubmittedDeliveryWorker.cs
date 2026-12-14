@@ -21,7 +21,7 @@ internal sealed class PayrollLeaveRequestSubmittedDeliveryWorker(
 {
     protected override string Consumer => "notifications.payroll-leave-request-submitted-email";
 
-    protected override string EventName => "payroll.leave-request.submitted.v1";
+    protected override string EventName => PayrollLeaveRequestEvents.Submitted;
 
     protected override string TemplateRef => PayrollLeaveRequestSubmittedEmailTemplate.TemplateRef;
 

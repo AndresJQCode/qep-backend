@@ -138,6 +138,14 @@ public sealed class PayrollLeaveRequestEmailTemplatesTests
         }
     }
 
+    // The names are the contract with Payroll, which Notifications does not reference: they live in one place.
+    [Fact]
+    public void TheEventNamesAreTheOnesPayrollWrites()
+    {
+        Assert.Equal("payroll.leave-request.submitted.v1", PayrollLeaveRequestEvents.Submitted);
+        Assert.Equal("payroll.leave-request.reviewed.v1", PayrollLeaveRequestEvents.Reviewed);
+    }
+
     [Fact]
     public void TheTemplateRefsAreVersioned()
     {

@@ -20,7 +20,7 @@ internal sealed class PayrollLeaveRequestReviewedDeliveryWorker(
 {
     protected override string Consumer => "notifications.payroll-leave-request-reviewed-email";
 
-    protected override string EventName => "payroll.leave-request.reviewed.v1";
+    protected override string EventName => PayrollLeaveRequestEvents.Reviewed;
 
     protected override string TemplateRef => PayrollLeaveRequestReviewedEmailTemplate.TemplateRef;
 

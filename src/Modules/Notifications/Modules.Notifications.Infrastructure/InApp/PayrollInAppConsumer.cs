@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
 
@@ -20,15 +21,11 @@ namespace Modules.Notifications.Infrastructure.InApp;
 internal sealed partial class PayrollInAppConsumer(IServiceScopeFactory scopeFactory, ILogger<PayrollInAppConsumer> logger)
     : InAppOutboxConsumer(scopeFactory, logger)
 {
-    internal const string SubmittedEvent = "payroll.leave-request.submitted.v1";
-
-    internal const string ReviewedEvent = "payroll.leave-request.reviewed.v1";
-
     private readonly ILogger<PayrollInAppConsumer> _logger = logger;
 
     protected override string Consumer => "notifications.in-app.payroll";
 
-    protected override IReadOnlyCollection<string> EventNames => [SubmittedEvent, ReviewedEvent];
+    protected override IReadOnlyCollection<string> EventNames => [PayrollLeaveRequestEvents.Submitted, PayrollLeaveRequestEvents.Reviewed];
 
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Outbox message {MessageId} of {Consumer}: the recipient has no active membership in the tenant, so no entry is created.")]
@@ -50,7 +47,7 @@ internal sealed partial class PayrollInAppConsumer(IServiceScopeFactory scopeFac
             return [];
         }
 
-        var (kind, suffix, data) = record.EventName == SubmittedEvent ? Submitted(root, requestId) : Reviewed(root, requestId);
+        var (kind, suffix, data) = record.EventName == PayrollLeaveRequestEvents.Submitted ? Submitted(root, requestId) : Reviewed(root, requestId);
         return
         [
             InAppNotification.Create(
@@ -85,11 +82,17 @@ internal sealed partial class PayrollInAppConsumer(IServiceScopeFactory scopeFac
         var startDate = root.GetProperty("startDate").GetString();
         var endDate = root.GetProperty("endDate").GetString();
         var compensatedDays = CompensatedDays(root);
-        return root.GetProperty("outcome").GetString() switch
+        var outcome = root.GetProperty("outcome").GetString();
+        if (!Enum.TryParse<PayrollLeaveRequestOutcome>(outcome, ignoreCase: false, out var parsed))
         {
-            "Approved" => (InAppNotificationKind.PayrollLeaveRequestApproved, "approved",
+            throw new InvalidOperationException($"Unknown leave request outcome '{outcome}'.");
+        }
+
+        return parsed switch
+        {
+            PayrollLeaveRequestOutcome.Approved => (InAppNotificationKind.PayrollLeaveRequestApproved, "approved",
                 JsonSerializer.Serialize(new { requestId, startDate, endDate, compensatedDays })),
-            "Rejected" => (InAppNotificationKind.PayrollLeaveRequestRejected, "rejected",
+            PayrollLeaveRequestOutcome.Rejected => (InAppNotificationKind.PayrollLeaveRequestRejected, "rejected",
                 JsonSerializer.Serialize(new
                 {
                     requestId,
@@ -100,9 +103,9 @@ internal sealed partial class PayrollInAppConsumer(IServiceScopeFactory scopeFac
                         ? reason.GetString()
                         : null,
                 })),
-            "Annulled" => (InAppNotificationKind.PayrollLeaveRequestAnnulled, "annulled",
+            PayrollLeaveRequestOutcome.Annulled => (InAppNotificationKind.PayrollLeaveRequestAnnulled, "annulled",
                 JsonSerializer.Serialize(new { requestId, startDate, endDate, compensatedDays })),
-            var other => throw new InvalidOperationException($"Unknown leave request outcome '{other}'."),
+            _ => throw new InvalidOperationException($"Unknown leave request outcome '{outcome}'."),
         };
     }
 }
