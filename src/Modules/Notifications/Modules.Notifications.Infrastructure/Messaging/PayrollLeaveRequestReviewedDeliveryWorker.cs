@@ -42,7 +42,8 @@ internal sealed class PayrollLeaveRequestReviewedDeliveryWorker(
             context,
             notification,
             () => PayrollLeaveRequestReviewedEmailTemplate.Render(
-                recipient, review.Outcome, review.StartDate, review.EndDate, review.RejectionReason, link, format),
+                recipient, review.Outcome, review.StartDate, review.EndDate, review.RejectionReason, link, format,
+                review.CompensatedDays),
             stoppingToken);
         return notification;
     }
@@ -60,9 +61,12 @@ internal sealed class PayrollLeaveRequestReviewedDeliveryWorker(
                 : throw new InvalidOperationException($"Unknown leave request outcome '{outcome}'."),
             DateOnly.ParseExact(root.GetProperty("startDate").GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
             DateOnly.ParseExact(root.GetProperty("endDate").GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
-            root.TryGetProperty("rejectionReason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null);
+            root.TryGetProperty("rejectionReason", out var reason) && reason.ValueKind == JsonValueKind.String ? reason.GetString() : null,
+            // A message written before the key existed has none: it is a request with dates.
+            root.TryGetProperty("compensatedDays", out var days) && days.ValueKind == JsonValueKind.Number ? days.GetDecimal() : null);
     }
 
     private sealed record ReviewedPayload(
-        Guid TenantId, Guid SubjectId, PayrollLeaveRequestOutcome Outcome, DateOnly StartDate, DateOnly EndDate, string? RejectionReason);
+        Guid TenantId, Guid SubjectId, PayrollLeaveRequestOutcome Outcome, DateOnly StartDate, DateOnly EndDate, string? RejectionReason,
+        decimal? CompensatedDays);
 }

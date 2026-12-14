@@ -73,28 +73,35 @@ internal sealed partial class PayrollInAppConsumer(IServiceScopeFactory scopeFac
             employeeName = root.GetProperty("employeeName").GetString(),
             startDate = root.GetProperty("startDate").GetString(),
             endDate = root.GetProperty("endDate").GetString(),
+            compensatedDays = CompensatedDays(root),
         }));
+
+    // Only a request to be paid in money carries it (it has no dates of its own); a message without the key is one with dates.
+    private static decimal? CompensatedDays(JsonElement root) =>
+        root.TryGetProperty("compensatedDays", out var days) && days.ValueKind == JsonValueKind.Number ? days.GetDecimal() : null;
 
     private static (InAppNotificationKind Kind, string Suffix, string Data) Reviewed(JsonElement root, Guid requestId)
     {
         var startDate = root.GetProperty("startDate").GetString();
         var endDate = root.GetProperty("endDate").GetString();
+        var compensatedDays = CompensatedDays(root);
         return root.GetProperty("outcome").GetString() switch
         {
             "Approved" => (InAppNotificationKind.PayrollLeaveRequestApproved, "approved",
-                JsonSerializer.Serialize(new { requestId, startDate, endDate })),
+                JsonSerializer.Serialize(new { requestId, startDate, endDate, compensatedDays })),
             "Rejected" => (InAppNotificationKind.PayrollLeaveRequestRejected, "rejected",
                 JsonSerializer.Serialize(new
                 {
                     requestId,
                     startDate,
                     endDate,
+                    compensatedDays,
                     rejectionReason = root.TryGetProperty("rejectionReason", out var reason) && reason.ValueKind == JsonValueKind.String
                         ? reason.GetString()
                         : null,
                 })),
             "Annulled" => (InAppNotificationKind.PayrollLeaveRequestAnnulled, "annulled",
-                JsonSerializer.Serialize(new { requestId, startDate, endDate })),
+                JsonSerializer.Serialize(new { requestId, startDate, endDate, compensatedDays })),
             var other => throw new InvalidOperationException($"Unknown leave request outcome '{other}'."),
         };
     }

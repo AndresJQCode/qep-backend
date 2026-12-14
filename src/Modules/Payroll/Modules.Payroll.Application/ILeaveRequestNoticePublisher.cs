@@ -10,7 +10,8 @@ public enum LeaveRequestNoticeOutcome
 
 /// <summary>
 /// Una solicitud nueva para un aprobador. Sólo lo que el aviso necesita: nunca el tipo, las notas ni el soporte, que pueden ser datos
-/// de salud.
+/// de salud. <paramref name="CompensatedDays"/> sólo lo lleva una compensada en dinero, que no tiene fechas propias (guarda la del
+/// pedido): el aviso nombra sus días en vez del rango.
 /// </summary>
 public sealed record LeaveRequestSubmittedNotice(
     Guid TenantId,
@@ -20,9 +21,13 @@ public sealed record LeaveRequestSubmittedNotice(
     string EmployeeName,
     DateOnly StartDate,
     DateOnly EndDate,
+    decimal? CompensatedDays,
     DateTimeOffset OccurredAt);
 
-/// <summary>Una solicitud revisada, para el empleado. El motivo sólo viaja en un rechazo.</summary>
+/// <summary>
+/// Una solicitud revisada, para el empleado. El motivo sólo viaja en un rechazo y <paramref name="CompensatedDays"/> sólo en una
+/// compensada en dinero.
+/// </summary>
 public sealed record LeaveRequestReviewedNotice(
     Guid TenantId,
     Guid RecipientUserId,
@@ -31,6 +36,7 @@ public sealed record LeaveRequestReviewedNotice(
     DateOnly StartDate,
     DateOnly EndDate,
     string? RejectionReason,
+    decimal? CompensatedDays,
     DateTimeOffset OccurredAt);
 
 /// <summary>

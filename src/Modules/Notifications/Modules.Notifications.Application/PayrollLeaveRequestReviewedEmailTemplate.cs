@@ -28,16 +28,19 @@ public static class PayrollLeaveRequestReviewedEmailTemplate
         DateOnly endDate,
         string? rejectionReason,
         string link,
-        EmailRegionalFormat format)
+        EmailRegionalFormat format,
+        decimal? compensatedDays = null)
     {
-        var from = format.Date(startDate);
-        var to = format.Date(endDate);
+        // A request to be paid in money keeps the day it was asked as its dates, not a range: it names the days instead.
+        var what = compensatedDays is { } days
+            ? $"para compensar en dinero {days.ToString("0.##", format.Numbers)} días de vacaciones"
+            : $"del {format.Date(startDate)} al {format.Date(endDate)}";
         var (subject, lead) = outcome switch
         {
-            PayrollLeaveRequestOutcome.Approved => ("Aprobaron tu solicitud", $"Tu solicitud del {from} al {to} fue aprobada."),
-            PayrollLeaveRequestOutcome.Rejected => ("Rechazaron tu solicitud", $"Tu solicitud del {from} al {to} fue rechazada."),
+            PayrollLeaveRequestOutcome.Approved => ("Aprobaron tu solicitud", $"Tu solicitud {what} fue aprobada."),
+            PayrollLeaveRequestOutcome.Rejected => ("Rechazaron tu solicitud", $"Tu solicitud {what} fue rechazada."),
             PayrollLeaveRequestOutcome.Annulled =>
-                ("Anularon tu solicitud", $"Tu solicitud del {from} al {to}, que estaba aprobada, fue anulada."),
+                ("Anularon tu solicitud", $"Tu solicitud {what}, que estaba aprobada, fue anulada."),
             _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome, "Unknown leave request outcome."),
         };
 

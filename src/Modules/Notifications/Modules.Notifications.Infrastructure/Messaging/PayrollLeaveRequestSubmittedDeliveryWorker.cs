@@ -45,7 +45,7 @@ internal sealed class PayrollLeaveRequestSubmittedDeliveryWorker(
             context,
             notification,
             () => PayrollLeaveRequestSubmittedEmailTemplate.Render(
-                recipient, request.EmployeeName, request.StartDate, request.EndDate, link, format),
+                recipient, request.EmployeeName, request.StartDate, request.EndDate, link, format, request.CompensatedDays),
             stoppingToken);
         return notification;
     }
@@ -60,9 +60,11 @@ internal sealed class PayrollLeaveRequestSubmittedDeliveryWorker(
             root.GetProperty("requestId").GetGuid(),
             root.GetProperty("employeeName").GetString() ?? string.Empty,
             DateOnly.ParseExact(root.GetProperty("startDate").GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
-            DateOnly.ParseExact(root.GetProperty("endDate").GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture));
+            DateOnly.ParseExact(root.GetProperty("endDate").GetString()!, "yyyy-MM-dd", CultureInfo.InvariantCulture),
+            // A message written before the key existed has none: it is a request with dates.
+            root.TryGetProperty("compensatedDays", out var days) && days.ValueKind == JsonValueKind.Number ? days.GetDecimal() : null);
     }
 
     private sealed record SubmittedPayload(
-        Guid TenantId, Guid SubjectId, Guid RequestId, string EmployeeName, DateOnly StartDate, DateOnly EndDate);
+        Guid TenantId, Guid SubjectId, Guid RequestId, string EmployeeName, DateOnly StartDate, DateOnly EndDate, decimal? CompensatedDays);
 }

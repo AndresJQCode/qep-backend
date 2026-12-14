@@ -76,6 +76,35 @@ public sealed class PayrollLeaveRequestEmailTemplatesTests
         Assert.DoesNotContain("Motivo", rejected.TextBody, StringComparison.Ordinal);
     }
 
+    // Una compensada guarda la fecha del pedido, no un rango: el correo nombra los días y nunca las fechas.
+    [Fact]
+    public void ASubmittedCompensationNamesTheDaysAndNotTheRange()
+    {
+        var message = PayrollLeaveRequestSubmittedEmailTemplate.Render(
+            "jefe@example.com", "Ana <b>Pérez</b>", Start, Start, "https://app.qep.co/x", Format, compensatedDays: 4.5m);
+
+        Assert.Contains("Ana <b>Pérez</b> envió una solicitud para compensar en dinero 4.5 días de vacaciones.", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("Ana &lt;b&gt;P", message.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("compensar en dinero 4.5 días de vacaciones.", message.HtmlBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("2027-01-04", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("2027-01-04", message.HtmlBody, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(PayrollLeaveRequestOutcome.Approved, " fue aprobada.")]
+    [InlineData(PayrollLeaveRequestOutcome.Rejected, " fue rechazada.")]
+    [InlineData(PayrollLeaveRequestOutcome.Annulled, ", que estaba aprobada, fue anulada.")]
+    public void AReviewedCompensationNamesTheDaysAndNotTheRange(PayrollLeaveRequestOutcome outcome, string tail)
+    {
+        var message = PayrollLeaveRequestReviewedEmailTemplate.Render(
+            "ana@example.com", outcome, Start, Start, null, Link, Format, compensatedDays: 5m);
+
+        Assert.Contains($"Tu solicitud para compensar en dinero 5 días de vacaciones{tail}", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains($"Tu solicitud para compensar en dinero 5 días de vacaciones{tail}", message.HtmlBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("2027-01-04", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("2027-01-04", message.HtmlBody, StringComparison.Ordinal);
+    }
+
     [Fact]
     public void TheEmployeeNameIsEncodedInHtml()
     {

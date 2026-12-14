@@ -19,7 +19,8 @@ public sealed class InAppPayrollTests
     private const string ReviewedEvent = "payroll.leave-request.reviewed.v1";
 
     // With <paramref name="extra"/> the payload also carries a type, notes and a file, which Payroll never sends: the consumer must not copy them.
-    private static string SubmittedPayload(Guid tenantId, Guid subjectId, Guid requestId, string? extra = null)
+    private static string SubmittedPayload(
+        Guid tenantId, Guid subjectId, Guid requestId, string? extra = null, decimal? compensatedDays = null)
     {
         var payload = new Dictionary<string, object?>
         {
@@ -30,6 +31,7 @@ public sealed class InAppPayrollTests
             ["employeeName"] = "Ana Pérez",
             ["startDate"] = "2027-01-04",
             ["endDate"] = "2027-01-08",
+            ["compensatedDays"] = compensatedDays,
             ["occurredAt"] = DateTimeOffset.UtcNow,
         };
         if (extra is not null)
@@ -42,7 +44,8 @@ public sealed class InAppPayrollTests
         return JsonSerializer.Serialize(payload);
     }
 
-    private static string ReviewedPayload(Guid tenantId, Guid subjectId, Guid requestId, string outcome, string? reason = null) =>
+    private static string ReviewedPayload(
+        Guid tenantId, Guid subjectId, Guid requestId, string outcome, string? reason = null, decimal? compensatedDays = null) =>
         JsonSerializer.Serialize(new
         {
             tenantId,
@@ -52,6 +55,7 @@ public sealed class InAppPayrollTests
             startDate = "2027-01-04",
             endDate = "2027-01-08",
             rejectionReason = reason,
+            compensatedDays,
             occurredAt = DateTimeOffset.UtcNow,
         });
 
@@ -76,7 +80,8 @@ public sealed class InAppPayrollTests
         Assert.Equal(owner, entry.MemberId);
         Assert.Equal(nameof(InAppNotificationKind.PayrollLeaveRequestSubmitted), entry.Kind);
         Assert.Equal(requestId, entry.ResourceId);
-        Assert.Equal(["employeeId", "employeeName", "endDate", "requestId", "startDate"], KeysOf(entry.Data));
+        Assert.Equal(["compensatedDays", "employeeId", "employeeName", "endDate", "requestId", "startDate"], KeysOf(entry.Data));
+        Assert.Equal(JsonValueKind.Null, entry.Data.GetProperty("compensatedDays").ValueKind);
         Assert.Equal(requestId, entry.Data.GetProperty("requestId").GetGuid());
         Assert.Equal("Ana Pérez", entry.Data.GetProperty("employeeName").GetString());
         Assert.Equal("2027-01-04", entry.Data.GetProperty("startDate").GetString());
@@ -111,13 +116,35 @@ public sealed class InAppPayrollTests
         Assert.Equal("2027-01-04", entry.Data.GetProperty("startDate").GetString());
         if (outcome == "Rejected")
         {
-            Assert.Equal(["endDate", "rejectionReason", "requestId", "startDate"], KeysOf(entry.Data));
+            Assert.Equal(["compensatedDays", "endDate", "rejectionReason", "requestId", "startDate"], KeysOf(entry.Data));
             Assert.Equal(reason, entry.Data.GetProperty("rejectionReason").GetString());
         }
         else
         {
-            Assert.Equal(["endDate", "requestId", "startDate"], KeysOf(entry.Data));
+            Assert.Equal(["compensatedDays", "endDate", "requestId", "startDate"], KeysOf(entry.Data));
         }
+
+        Assert.Equal(JsonValueKind.Null, entry.Data.GetProperty("compensatedDays").ValueKind);
+    }
+
+    [Fact]
+    public async Task TheCompensatedDaysReachTheEntryOfBothEvents()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        await InsertOutboxAsync(
+            database.GetConnectionString(), SubmittedEvent,
+            SubmittedPayload(tenantId, ownerUserId, Guid.CreateVersion7(), compensatedDays: 4.5m));
+        await InsertOutboxAsync(
+            database.GetConnectionString(), ReviewedEvent,
+            ReviewedPayload(tenantId, ownerUserId, Guid.CreateVersion7(), "Approved", compensatedDays: 4.5m));
+
+        await DrainAsync(factory, Consumer);
+
+        var entries = await EntriesAsync(database.GetConnectionString(), tenantId);
+        Assert.Equal(2, entries.Count);
+        Assert.All(entries, entry => Assert.Equal(4.5m, entry.Data.GetProperty("compensatedDays").GetDecimal()));
     }
 
     [Fact]
@@ -186,7 +213,7 @@ public sealed class InAppPayrollTests
         await DrainAsync(factory, Consumer);
 
         var entry = Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId));
-        Assert.Equal(["employeeId", "employeeName", "endDate", "requestId", "startDate"], KeysOf(entry.Data));
+        Assert.Equal(["compensatedDays", "employeeId", "employeeName", "endDate", "requestId", "startDate"], KeysOf(entry.Data));
         Assert.DoesNotContain("GeneralIllness", entry.Data.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("fileId", entry.Data.GetRawText(), StringComparison.Ordinal);
         Assert.DoesNotContain("subjectId", entry.Data.GetRawText(), StringComparison.Ordinal);
@@ -227,10 +254,10 @@ public sealed class InAppPayrollTests
                 nameof(InAppNotificationKind.PayrollLeaveRequestSubmitted),
             ],
             items.Keys.Order(StringComparer.Ordinal));
-        Assert.Equal(["employeeId", "employeeName", "endDate", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestSubmitted"]));
-        Assert.Equal(["endDate", "rejectionReason", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestRejected"]));
+        Assert.Equal(["compensatedDays", "employeeId", "employeeName", "endDate", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestSubmitted"]));
+        Assert.Equal(["compensatedDays", "endDate", "rejectionReason", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestRejected"]));
         Assert.Equal("No hay cupo en esas fechas", items["PayrollLeaveRequestRejected"].GetProperty("rejectionReason").GetString());
-        Assert.Equal(["endDate", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestApproved"]));
-        Assert.Equal(["endDate", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestAnnulled"]));
+        Assert.Equal(["compensatedDays", "endDate", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestApproved"]));
+        Assert.Equal(["compensatedDays", "endDate", "requestId", "startDate"], KeysOf(items["PayrollLeaveRequestAnnulled"]));
     }
 }

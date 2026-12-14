@@ -37,7 +37,8 @@ public sealed class LeaveRequestNotices(
         foreach (var approver in approvers)
         {
             publisher.AddSubmitted(new LeaveRequestSubmittedNotice(
-                request.TenantId, approver, request.Id.Value, request.EmployeeId, name, request.StartDate, request.EndDate, now));
+                request.TenantId, approver, request.Id.Value, request.EmployeeId, name, request.StartDate, request.EndDate,
+                request.CompensatedDays, now));
         }
     }
 
@@ -62,6 +63,6 @@ public sealed class LeaveRequestNotices(
 
         publisher.AddReviewed(new LeaveRequestReviewedNotice(
             request.TenantId, userId, request.Id.Value, outcome, request.StartDate, request.EndDate,
-            outcome == LeaveRequestNoticeOutcome.Rejected ? request.RejectionReason : null, now));
+            outcome == LeaveRequestNoticeOutcome.Rejected ? request.RejectionReason : null, request.CompensatedDays, now));
     }
 }

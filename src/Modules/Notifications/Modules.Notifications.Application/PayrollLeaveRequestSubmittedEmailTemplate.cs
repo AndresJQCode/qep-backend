@@ -11,17 +11,26 @@ public static class PayrollLeaveRequestSubmittedEmailTemplate
 {
     public const string TemplateRef = "payroll.leave-request-submitted.v1";
 
+    /// <param name="compensatedDays">Only a request to be paid in money carries it. It has no dates of its own (the ones it keeps are
+    /// the day it was asked), so the email names the days and never the range.</param>
     public static EmailMessage Render(
-        string recipientAddress, string employeeName, DateOnly startDate, DateOnly endDate, string link, EmailRegionalFormat format)
+        string recipientAddress,
+        string employeeName,
+        DateOnly startDate,
+        DateOnly endDate,
+        string link,
+        EmailRegionalFormat format,
+        decimal? compensatedDays = null)
     {
-        var from = format.Date(startDate);
-        var to = format.Date(endDate);
         var subject = $"Nueva solicitud de {employeeName}";
+        var what = compensatedDays is { } days
+            ? $"para compensar en dinero {days.ToString("0.##", format.Numbers)} días de vacaciones"
+            : $"del {format.Date(startDate)} al {format.Date(endDate)}";
 
-        var textBody = $"Hola,\n\n{employeeName} envió una solicitud del {from} al {to}. Revísala en QEP: {link}\n";
+        var textBody = $"Hola,\n\n{employeeName} envió una solicitud {what}. Revísala en QEP: {link}\n";
         var htmlBody =
             "<p>Hola,</p>" +
-            $"<p>{Html(employeeName)} envió una solicitud del {from} al {to}.</p>" +
+            $"<p>{Html(employeeName)} envió una solicitud {what}.</p>" +
             $"<p>Revísala en QEP: <a href=\"{Html(link)}\">{Html(link)}</a></p>";
 
         return new EmailMessage(recipientAddress, subject, htmlBody, textBody);

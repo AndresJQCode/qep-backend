@@ -82,13 +82,13 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
             await scene.Employee.PostAsJsonAsync(scene.Url, new { type = "Vacation", startDate, endDate }, Ct), startDate);
 
     private static readonly string[] SubmittedKeys =
-        ["employeeId", "employeeName", "endDate", "occurredAt", "requestId", "startDate", "subjectId", "tenantId"];
+        ["compensatedDays", "employeeId", "employeeName", "endDate", "occurredAt", "requestId", "startDate", "subjectId", "tenantId"];
 
     private static IEnumerable<string> KeysOf(Notice notice) =>
         notice.Root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
 
     private static readonly string[] ReviewedKeys =
-        ["endDate", "occurredAt", "outcome", "rejectionReason", "requestId", "startDate", "subjectId", "tenantId"];
+        ["compensatedDays", "endDate", "occurredAt", "outcome", "rejectionReason", "requestId", "startDate", "subjectId", "tenantId"];
 
     // Quien llama como empleada: su usuario es el destinatario de lo que se le avisa.
     private static Guid EmployeeUserId(LeaveScene scene) =>
@@ -116,6 +116,7 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
         Assert.Equal(requestId, root.GetProperty("requestId").GetGuid());
         Assert.Equal("Approved", root.GetProperty("outcome").GetString());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("rejectionReason").ValueKind);
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("compensatedDays").ValueKind);
         Assert.Equal("2026-12-14", root.GetProperty("startDate").GetString());
         Assert.Equal("2026-12-18", root.GetProperty("endDate").GetString());
         Assert.Equal(ThirteenthOfDecember, root.GetProperty("occurredAt").GetDateTimeOffset());
@@ -179,6 +180,7 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
 
         var notice = Assert.Single(await NoticesAsync(scene, ReviewedEvent));
         Assert.Equal(ReviewedKeys, KeysOf(notice));
+        Assert.Equal(JsonValueKind.Null, notice.Root.GetProperty("compensatedDays").ValueKind);
         foreach (var forbidden in new[] { "GeneralIllness", notes, fileId.ToString(), "soporte-clinica-cardiologia.pdf" })
         {
             Assert.DoesNotContain(forbidden, notice.Payload, StringComparison.OrdinalIgnoreCase);
@@ -295,6 +297,7 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
             Assert.Equal("Ana Pérez", root.GetProperty("employeeName").GetString());
             Assert.Equal("2026-12-14", root.GetProperty("startDate").GetString());
             Assert.Equal("2026-12-18", root.GetProperty("endDate").GetString());
+            Assert.Equal(JsonValueKind.Null, root.GetProperty("compensatedDays").ValueKind);
             Assert.Equal(ThirteenthOfDecember, root.GetProperty("occurredAt").GetDateTimeOffset());
             Assert.Equal(ThirteenthOfDecember, notice.OccurredAt);
             Assert.Equal(SubmittedKeys, KeysOf(notice));
@@ -320,10 +323,36 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
         await RequestIdOfAsync(response, "2026-12-14");
         var notice = Assert.Single(await NoticesAsync(scene, SubmittedEvent));
         Assert.Equal(SubmittedKeys, KeysOf(notice));
+        Assert.Equal(JsonValueKind.Null, notice.Root.GetProperty("compensatedDays").ValueKind);
         foreach (var forbidden in new[] { "GeneralIllness", notes, fileId.ToString(), "soporte-clinica-cardiologia.pdf" })
         {
             Assert.DoesNotContain(forbidden, notice.Payload, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    // Una compensada no lleva fechas propias (guarda la del pedido): el aviso nombra sus días en los dos eventos.
+    [Fact]
+    public async Task ACompensationNoticesItsDaysOnBothEvents()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        await SeedApproverAsync(scene, "admin1", "Admin Uno");
+
+        var response = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "CompensatedVacation", compensatedDays = 4.5m }, Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var requestId = Assert.Single((await JsonOfAsync(response)).GetProperty("requests").EnumerateArray())
+            .GetProperty("id").GetGuid();
+        var submitted = Assert.Single(await NoticesAsync(scene, SubmittedEvent));
+        Assert.Equal(SubmittedKeys, KeysOf(submitted));
+        Assert.Equal(4.5m, submitted.Root.GetProperty("compensatedDays").GetDecimal());
+
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"1\""));
+
+        var reviewed = Assert.Single(await NoticesAsync(scene, ReviewedEvent));
+        Assert.Equal(ReviewedKeys, KeysOf(reviewed));
+        Assert.Equal(4.5m, reviewed.Root.GetProperty("compensatedDays").GetDecimal());
     }
 
     [Fact]
