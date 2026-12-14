@@ -85,8 +85,7 @@ public sealed class AbsenceInputBuilder(IPayrollPeriodRepository periods, IPayro
             // Only where days 1 or 2 of the chain fall in this quincena: for anyone else the fingerprint does not change (spec 2026-12-13).
             var first = Max(from, period.StartDate);
             var toppedUp = absence.Type == AbsenceType.GeneralIllness
-                && first <= to
-                && offsets[absence.Id] + (first.DayNumber - absence.StartDate.DayNumber) + 1 <= 2;
+                && AbsenceChain.HasDayOneOrTwo(absence, offsets[absence.Id], first, to);
             inputs.Add(new AbsenceInput(
                 absence.Id.Value,
                 absence.Type,

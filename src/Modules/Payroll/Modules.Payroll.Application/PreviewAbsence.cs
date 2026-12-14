@@ -69,10 +69,10 @@ public sealed class PreviewAbsenceHandler(
             item.StartDate <= candidate.StartDate && (item.EndedOn is null || item.EndedOn >= candidate.StartDate));
 
         // The base of the chain, without its cap: the estimate and the response share it.
+        var headId = AbsenceChain.Heads(all)[candidate.Id];
         AbsenceBase? previous = null;
         if (AbsenceSupport.IsLiquidated(type, firstDayNumber) && contract.Salaries.Count > 0)
         {
-            var headId = AbsenceChain.Heads(all)[candidate.Id];
             previous = await absenceInputs.BaseAsync(all.First(item => item.Id == headId), contract, cancellationToken);
         }
 
@@ -85,7 +85,7 @@ public sealed class PreviewAbsenceHandler(
             ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp;
         var applies = Absence.TopUpApplies(type, extensionOf);
         var choice = extensionOf is not null
-            ? all.First(item => item.Id == AbsenceChain.Heads(all)[candidate.Id]).TopUpChoice
+            ? all.First(item => item.Id == headId).TopUpChoice
             : request.TopUpChoice is { } named
                 ? Enum.Parse<GeneralIllnessTopUpChoice>(named)
                 : applies && saved is not null ? saved.TopUpChoice : GeneralIllnessTopUpChoice.CompanyPolicy;

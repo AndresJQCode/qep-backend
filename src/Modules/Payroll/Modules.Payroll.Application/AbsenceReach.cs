@@ -84,8 +84,7 @@ public static class AbsenceReach
                 // The same count as the input builder: day 1 or 2 of the chain falls inside the quincena.
                 var first = from > periodStart ? from : periodStart;
                 var choice = absence.Type == AbsenceType.GeneralIllness
-                    && first <= to
-                    && offsets[absence.Id] + (first.DayNumber - absence.StartDate.DayNumber) + 1 <= 2
+                    && AbsenceChain.HasDayOneOrTwo(absence, offsets[absence.Id], first, to)
                         ? head.TopUpChoice
                         : (GeneralIllnessTopUpChoice?)null;
                 return new AbsenceReading(absence.Type, from, to, firstDay, head.PreviousMonthIbc, head.StartDate, choice);
@@ -148,15 +147,18 @@ public static class AbsenceReach
             foreach (var id in AbsenceChain.WithDescendants(list, changed))
             {
                 var link = list.FirstOrDefault(absence => absence.Id == id);
-                if (link is null || link.Type != AbsenceType.GeneralIllness || offsets[id] >= 2)
+                if (link is null || link.Type != AbsenceType.GeneralIllness)
                 {
                     continue;
                 }
 
-                // The days of this link that are day 1 or 2 of the chain.
-                for (var day = 0; day < Math.Min(link.Days, 2 - offsets[id]); day++)
+                // Only the first two days of the link can be day 1 or 2 of the chain.
+                for (var day = link.StartDate; day <= link.EndDate && day <= link.StartDate.AddDays(1); day = day.AddDays(1))
                 {
-                    starts.Add(QuincenaCalendar.Containing(link.StartDate.AddDays(day)).Start);
+                    if (AbsenceChain.HasDayOneOrTwo(link, offsets[id], day, day))
+                    {
+                        starts.Add(QuincenaCalendar.Containing(day).Start);
+                    }
                 }
             }
         }

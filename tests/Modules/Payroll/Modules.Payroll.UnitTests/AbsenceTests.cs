@@ -110,6 +110,17 @@ public sealed class AbsenceTests
         Assert.Equal(3, absence.Version);
     }
 
+    [Theory]
+    [InlineData(0, "2026-12-14", "2026-12-18", true)]
+    [InlineData(0, "2026-12-15", "2026-12-18", true)]
+    [InlineData(0, "2026-12-16", "2026-12-18", false)]
+    [InlineData(1, "2026-12-14", "2026-12-14", true)]
+    [InlineData(1, "2026-12-15", "2026-12-18", false)]
+    [InlineData(2, "2026-12-14", "2026-12-18", false)]
+    [InlineData(0, "2026-12-18", "2026-12-14", false)]
+    public void TheCountOfDaysOneAndTwoOfAChain(int offset, string from, string to, bool expected) =>
+        Assert.Equal(expected, AbsenceChain.HasDayOneOrTwo(Make("2026-12-14", "2026-12-18"), offset, D(from), D(to)));
+
     [Fact]
     public void ADayCountIsInclusive() => Assert.Equal(3, Make("2026-12-10", "2026-12-12").Days);
 }
