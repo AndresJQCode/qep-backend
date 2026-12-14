@@ -140,6 +140,7 @@ internal static class PayrollRegistration
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();
         services.AddScoped<Modules.Payroll.Application.AbsenceComposer>();
+        services.AddScoped<Modules.Payroll.Application.AbsenceRegistrar>();
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.CreateAbsenceCommand, IReadOnlyList<Modules.Payroll.Application.AbsenceDto>>,
             Modules.Payroll.Application.CreateAbsenceHandler>();
