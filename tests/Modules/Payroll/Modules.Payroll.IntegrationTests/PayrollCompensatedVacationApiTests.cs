@@ -443,6 +443,56 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
         Assert.Empty(await VacationsOfAsync(scene));
     }
 
+    // Disfrutadas largas: más días que el saldo de 22,5 (salen con exceedsBalance y se aceptan, criterio 2 de la rebanada 3).
+    private static async Task<(Guid Id, JsonElement Item)> RequestedLongEnjoyedAsync(LeaveScene scene)
+    {
+        var response = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "Vacation", startDate = "2026-12-14", endDate = "2027-01-29" }, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var item = (await JsonOfAsync(response)).GetProperty("requests").EnumerateArray()
+            .Single(request => request.GetProperty("type").GetString() == "Vacation");
+        return (item.GetProperty("id").GetGuid(), item);
+    }
+
+    [Fact]
+    public async Task ApprovingACompensationAfterTheEnjoyedOnesIs422AndStaysPending()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var compensationId = await RequestedAsync(scene, 11.25m);
+        var (enjoyedId, enjoyed) = await RequestedLongEnjoyedAsync(scene);
+        Assert.Equal(32, enjoyed.GetProperty("days").GetInt32());
+        await OkAsync(await ApproveAsync(reviewer, scene, enjoyedId, "\"1\""));
+
+        var response = await ApproveAsync(reviewer, scene, compensationId, "\"1\"");
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_aprobar_sin_saldo_422.json", response.RequestMessage!, null, response);
+        Assert.Equal("payroll.request.compensation_exceeds_half", CodeOf(problem));
+        await AssertStillPendingAsync(reviewer, scene, compensationId);
+        var vacation = Assert.Single(await VacationsOfAsync(scene));
+        Assert.Equal("Enjoyed", vacation.GetProperty("kind").GetString());
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.approved", enjoyedId.ToString()));
+        Assert.Equal(0, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.approved", compensationId.ToString()));
+    }
+
+    [Fact]
+    public async Task ApprovingAnEnjoyedVacationOverTheBalanceStillWorks()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var (enjoyedId, enjoyed) = await RequestedLongEnjoyedAsync(scene);
+        Assert.True(enjoyed.GetProperty("exceedsBalance").GetBoolean());
+
+        var detail = await OkAsync(await ApproveAsync(reviewer, scene, enjoyedId, "\"1\""));
+
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        Assert.Equal("Enjoyed", Assert.Single(await VacationsOfAsync(scene)).GetProperty("kind").GetString());
+    }
+
     [Fact]
     public async Task ApprovingAnEnjoyedVacationStillRegistersItEnjoyed()
     {
