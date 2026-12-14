@@ -147,6 +147,24 @@ public sealed class PayrollHrDirectoryTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
+    public async Task ListEmployeeNamesGivesOnlyThoseOfTheTenant()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        using var other = await NewTenantAsync(_fixture);
+        var otherSetup = await SeedSetupAsync(other);
+        var ana = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, documentNumber: "1001", firstName: "Ana", lastName: "Alvarez")));
+        var beto = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, documentNumber: "1002", firstName: "Beto", lastName: "Benitez")));
+        var foreign = EmployeeIdOf(await HireAsync(other, HireBody(otherSetup, documentNumber: "1003")));
+
+        var names = await WithDirectoryAsync(directory => directory.ListEmployeeNamesAsync(tenant.Id, [ana, beto, foreign], Ct));
+
+        Assert.Equal(2, names.Count);
+        Assert.Equal(new HrEmployeeName(ana, "Ana", "Alvarez"), names.Single(name => name.EmployeeId == ana));
+        Assert.Equal(new HrEmployeeName(beto, "Beto", "Benitez"), names.Single(name => name.EmployeeId == beto));
+    }
+
+    [Fact]
     public async Task FindEmployeeContractsListsEveryContractWithItsCompany()
     {
         using var tenant = await NewTenantAsync(_fixture);

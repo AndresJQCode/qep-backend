@@ -54,6 +54,9 @@ public sealed record HrPaymentSource(
     BankAccountType? BankAccountType,
     string? BankAccountNumber);
 
+/// <summary>Sólo el nombre: para las pantallas que no deben traer datos bancarios ni documentos.</summary>
+public sealed record HrEmployeeName(Guid EmployeeId, string FirstName, string LastName);
+
 /// <summary>Un tramo de contrato sin su historial: lo que el saldo de vacaciones necesita para saber cuánto causa.</summary>
 public sealed record HrEmploymentSpan(Guid CompanyId, string ContractType, DateOnly StartDate, DateOnly? EndedOn);
 
@@ -80,6 +83,10 @@ public interface IPayrollHrDirectory
 
     /// <summary>Los contratos del empleado vinculado a la membresía; nulo si ninguna ficha del tenant la tiene.</summary>
     Task<HrEmployeeContracts?> FindEmployeeContractsByMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Los nombres de los empleados pedidos; un id de otro tenant o inexistente no sale.</summary>
+    Task<IReadOnlyList<HrEmployeeName>> ListEmployeeNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken);
 
     /// <summary>Identidad y pago actuales de los empleados pedidos; un id de otro tenant o inexistente no sale.</summary>
     Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
