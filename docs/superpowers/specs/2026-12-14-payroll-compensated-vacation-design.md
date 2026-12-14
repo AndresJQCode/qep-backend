@@ -413,7 +413,7 @@ GREEN: DTO y `LeaveRequestReviewComposer`.
 **B4. Aprobar (criterio 2).**
 RED: `ApprovingRegistersTheCompensationAndLowersTheBalance` — pedida 11.25; `approve` con `If-Match: "1"` sin cuerpo → 200 `status
 "Approved"`, `version 2`, `can.annul true`; RRHH `GET …/vacations` → una con `kind "Compensated"`, `origin "Qep"`, `startDate
-"2026-12-13"`, `endDate "2026-12-13"`, `businessDays 0`, `compensatedDays 11.25`; Mis solicitudes → `takenDays 11.25`,
+"2026-12-13"`, `endDate "2026-12-13"`, `compensatedDays 11.25`; Mis solicitudes → `takenDays 11.25`,
 `availableDays 11.25`, `pendingDays 0`, `compensableDays 5.62`; auditoría `payroll.leave_request.approved` = 1 y
 `payroll.vacation.created` = 1. Evidencia `PayrollCompensatedVacation_aprueba.json`. Compila y falla (registra disfrutadas, salida
 literal). GREEN: rama de compensada en `ApproveLeaveRequestHandler`.
