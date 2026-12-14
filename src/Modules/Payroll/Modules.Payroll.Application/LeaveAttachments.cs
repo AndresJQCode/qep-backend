@@ -35,5 +35,21 @@ internal static class LeaveAttachments
         };
     }
 
+    /// <summary>
+    /// La URL firmada del soporte de la solicitud, con el empleado de la solicitud como dueño. 404 si no tiene soporte o el archivo ya
+    /// no está disponible: no se responde «la solicitud no existe».
+    /// </summary>
+    public static async Task<LeaveAttachmentDownloadDto> DownloadAsync(
+        ILeaveAttachmentStore store, LeaveRequest request, CancellationToken cancellationToken)
+    {
+        var url = request.AttachmentFileId is { } fileId
+            ? await store.CreateDownloadUrlAsync(request.TenantId, request.EmployeeId, fileId, cancellationToken)
+            : null;
+
+        return url is null
+            ? throw PayrollNotFound.RequestAttachment(request.Id.Value)
+            : new LeaveAttachmentDownloadDto(url.AbsoluteUri);
+    }
+
     private static ValidationException Invalid(string message) => new([new ValidationFailure("fileId", message)]);
 }

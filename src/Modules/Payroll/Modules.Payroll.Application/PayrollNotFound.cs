@@ -22,6 +22,9 @@ internal static class PayrollNotFound
     public static ResourceNotFoundException Request(Guid id) =>
         new(PayrollErrorCodes.RequestNotFound, $"Request '{id}' was not found.");
 
+    public static ResourceNotFoundException RequestAttachment(Guid requestId) =>
+        new(PayrollErrorCodes.RequestAttachmentNotFound, $"Request '{requestId}' has no available attachment.");
+
     public static ResourceNotFoundException EmployeeNotInPeriod(Guid id) =>
         new(PayrollErrorCodes.EmployeeNotInPeriod, $"Employee '{id}' is not part of this payroll period.");
 

@@ -293,6 +293,135 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         Assert.Empty(RequestsOf(await MineAsync(scene)));
     }
 
+    // Reporta por la API y devuelve el id de la solicitud nueva.
+    private static async Task<Guid> ReportedAsync(
+        LeaveScene scene, string type, string startDate, string endDate, Guid? fileId = null, bool isExtension = false,
+        string? notes = null)
+    {
+        var mine = await CreatedMineAsync(
+            await ReportAsync(scene, ReportBody(type, startDate, endDate, fileId, isExtension, notes)));
+        return RequestsOf(mine)
+            .Single(item => item.GetProperty("startDate").GetString() == startDate
+                && item.GetProperty("status").GetString() == "Pending")
+            .GetProperty("id").GetGuid();
+    }
+
+    private static HttpClient Reviewer(LeaveScene scene) => scene.Tenant.Client(Manage);
+
+    private static string ReviewUrl(LeaveScene scene, Guid requestId) => $"{scene.Tenant.Url}/requests/{requestId}";
+
+    private static string OwnAttachmentUrl(LeaveScene scene, Guid requestId) => $"{scene.Url}/{requestId}/attachment";
+
+    [Fact]
+    public async Task TheOwnerDownloadsTheAttachment()
+    {
+        using var scene = await NewSceneAsync();
+        var fileId = SeedFile(scene);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", fileId);
+
+        var response = await scene.Employee.GetAsync(OwnAttachmentUrl(scene, requestId), Ct);
+
+        var download = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_descarga_empleado.json", response.RequestMessage!, null, response);
+        Assert.Equal($"https://files.test/{fileId}", download.GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task TheReviewerDownloadsTheAttachment()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var fileId = SeedFile(scene);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", fileId);
+
+        var response = await reviewer.GetAsync($"{ReviewUrl(scene, requestId)}/attachment", Ct);
+
+        var download = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_descarga_revisor.json", response.RequestMessage!, null, response);
+        Assert.Equal($"https://files.test/{fileId}", download.GetProperty("url").GetString());
+    }
+
+    [Fact]
+    public async Task AnotherEmployeeCannotDownloadIt()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+        var other = await HireLinkedAsync(
+            scene.Tenant,
+            HireBody(scene.Setup, documentNumber: "1020304051", firstName: "Luis", startDate: "2025-06-13"),
+            alias: "otro");
+        using var colleague = CreateClient(_fixture.Factory, other.SubjectId, scene.Tenant.IdText, Own);
+
+        var response = await colleague.GetAsync(OwnAttachmentUrl(scene, requestId), Ct);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.NotFound);
+        await ApiEvidence.WriteAsync(
+            "PayrollLeaveAttachments_descarga_otro_miembro_404.json", response.RequestMessage!, null, response);
+        Assert.Equal("payroll.request.not_found", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task AMemberWithoutTheReviewPermissionCannotUseTheReviewRoute()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+
+        var response = await scene.Employee.GetAsync($"{ReviewUrl(scene, requestId)}/attachment", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnotherTenantIs403()
+    {
+        using var scene = await NewSceneAsync();
+        using var other = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(other, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(other));
+
+        var review = await reviewer.GetAsync($"{ReviewUrl(other, requestId)}/attachment", Ct);
+        var own = await scene.Employee.GetAsync(OwnAttachmentUrl(other, requestId), Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, review.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, own.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("PaidLeave")]
+    [InlineData("Vacation")]
+    public async Task ARequestWithoutAttachmentIs404AttachmentNotFound(string type)
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(scene, type, "2026-12-14", "2026-12-15");
+
+        var own = await ProblemAsync(
+            await scene.Employee.GetAsync(OwnAttachmentUrl(scene, requestId), Ct), HttpStatusCode.NotFound);
+        var review = await ProblemAsync(
+            await reviewer.GetAsync($"{ReviewUrl(scene, requestId)}/attachment", Ct), HttpStatusCode.NotFound);
+
+        Assert.Equal("payroll.request.attachment_not_found", CodeOf(own));
+        Assert.Equal("payroll.request.attachment_not_found", CodeOf(review));
+    }
+
+    [Fact]
+    public async Task AnAttachmentNoLongerAvailableIs404AttachmentNotFound()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var fileId = SeedFile(scene);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", fileId);
+        _fixture.Attachments.Forget(fileId);
+
+        var own = await ProblemAsync(
+            await scene.Employee.GetAsync(OwnAttachmentUrl(scene, requestId), Ct), HttpStatusCode.NotFound);
+        var review = await ProblemAsync(
+            await reviewer.GetAsync($"{ReviewUrl(scene, requestId)}/attachment", Ct), HttpStatusCode.NotFound);
+
+        Assert.Equal("payroll.request.attachment_not_found", CodeOf(own));
+        Assert.Equal("payroll.request.attachment_not_found", CodeOf(review));
+    }
+
     [Fact]
     public async Task OpensAnUploadSessionForTheLinkedEmployee()
     {
