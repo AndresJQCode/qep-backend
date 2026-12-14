@@ -54,8 +54,9 @@ public sealed class RejectLeaveRequestHandler(
 public sealed record AnnulLeaveRequestCommand(Guid TenantId, Guid RequestId, string? IfMatch) : ICommand<LeaveRequestDetailDto>;
 
 /// <summary>
-/// Anula una solicitud aprobada y quita sus vacaciones de nómina, con el mismo bloqueo del borrado directo: si la quincena ya no
-/// lo permite, no cambia nada. Si RRHH ya había borrado las vacaciones, sólo cambia el estado.
+/// Anula una solicitud aprobada y quita de nómina lo que registró (vacaciones o ausencia), con las mismas reglas y el mismo
+/// bloqueo del borrado directo: si la quincena ya no lo permite, o si otra ausencia la prorroga, no cambia nada. Si RRHH ya lo había
+/// borrado, sólo cambia el estado.
 /// </summary>
 public sealed class AnnulLeaveRequestHandler(
     IExecutionContext executionContext,
@@ -65,7 +66,9 @@ public sealed class AnnulLeaveRequestHandler(
     PeriodActors actors,
     ILeaveRequestRepository requests,
     IVacationRepository vacations,
+    IAbsenceRepository absences,
     VacationRegistrar registrar,
+    AbsenceRegistrar absenceRegistrar,
     LeaveRequestReviewComposer composer,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher)
@@ -83,6 +86,7 @@ public sealed class AnnulLeaveRequestHandler(
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         var vacationId = found.VacationId;
+        var absenceId = found.AbsenceId;
         found.Annul(actor, now);
 
         var vacation = vacationId is { } id ? await vacations.FindAsync(command.TenantId, id, cancellationToken) : null;
@@ -94,9 +98,21 @@ public sealed class AnnulLeaveRequestHandler(
                 PayrollAuditActions.Resources.Vacation, vacation.Id.ToString(), [], now);
         }
 
+        var absence = absenceId is { } registeredId
+            ? await absences.FindAsync(command.TenantId, registeredId, cancellationToken)
+            : null;
+        if (absence is not null)
+        {
+            await absenceRegistrar.RemoveAsync(absence, now, cancellationToken);
+            PayrollSupport.PublishAudit(
+                auditPublisher, executionContext, command.TenantId, PayrollAuditActions.AbsenceDeleted,
+                PayrollAuditActions.Resources.Absence, absence.Id.ToString(), [], now);
+        }
+
+        string[] fields = ["status", LeaveRequestTypes.IsAbsence(found.Type) ? "absenceId" : "vacationId"];
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestAnnulled,
-            PayrollAuditActions.Resources.LeaveRequest, found.Id.ToString(), ["status", "vacationId"], now);
+            PayrollAuditActions.Resources.LeaveRequest, found.Id.ToString(), fields, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         var caller = await linkedEmployees.FindAsync(command.TenantId, executionContext.SubjectId, cancellationToken);

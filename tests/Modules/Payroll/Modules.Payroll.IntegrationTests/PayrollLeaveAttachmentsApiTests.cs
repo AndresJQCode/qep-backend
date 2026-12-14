@@ -697,6 +697,100 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         Assert.Empty(await AbsencesOfAsync(scene));
     }
 
+    private static Task<HttpResponseMessage> AnnulAsync(HttpClient reviewer, LeaveScene scene, Guid requestId) =>
+        PostAsync(reviewer, $"{ReviewUrl(scene, requestId)}/annul", "\"2\"");
+
+    // Reporta una incapacidad del 14 al 16 y la aprueba: queda en la versión 2, con su ausencia en nómina.
+    private async Task<Guid> ApprovedIllnessAsync(HttpClient reviewer, LeaveScene scene)
+    {
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+        await OkAsync(await ApproveAsync(reviewer, scene, requestId));
+        return requestId;
+    }
+
+    private static async Task AssertStillApprovedAsync(HttpClient reviewer, LeaveScene scene, Guid requestId)
+    {
+        var detail = await DetailAsync(reviewer, scene, requestId);
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        Assert.Equal(2, detail.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task AnnullingAnApprovedIllnessRemovesTheAbsence()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedIllnessAsync(reviewer, scene);
+        var absenceId = Assert.Single(await AbsencesOfAsync(scene)).GetProperty("id").GetGuid().ToString();
+
+        var response = await AnnulAsync(reviewer, scene, requestId);
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_anula_incapacidad.json", response.RequestMessage!, null, response);
+        Assert.Equal("Annulled", detail.GetProperty("status").GetString());
+        Assert.Equal(3, detail.GetProperty("version").GetInt64());
+        Assert.Empty(await AbsencesOfAsync(scene));
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "payroll.absence.deleted", absenceId));
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.annulled", requestId.ToString()));
+    }
+
+    [Fact]
+    public async Task AnnullingAnIllnessThatAnotherExtendsIs422ExtensionInvalid()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedIllnessAsync(reviewer, scene);
+        var absenceId = Assert.Single(await AbsencesOfAsync(scene)).GetProperty("id").GetGuid();
+        await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-21", "2026-12-22", extensionOf: absenceId);
+
+        var problem = await ProblemAsync(
+            await AnnulAsync(reviewer, scene, requestId), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.absence.extension_invalid", CodeOf(problem));
+        await AssertStillApprovedAsync(reviewer, scene, requestId);
+        Assert.Equal(2, (await AbsencesOfAsync(scene)).Count);
+    }
+
+    [Fact]
+    public async Task AnnullingInAnApprovedQuincenaIs422AndChangesNothing()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedIllnessAsync(reviewer, scene);
+        await SeedIllnessRatesAsync(_fixture);
+        await LiquidateAndApproveTheQuincenaAsync(scene);
+
+        var problem = await ProblemAsync(
+            await AnnulAsync(reviewer, scene, requestId), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.period.not_editable", CodeOf(problem));
+        await AssertStillApprovedAsync(reviewer, scene, requestId);
+        Assert.Single(await AbsencesOfAsync(scene));
+        Assert.Equal(0, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.annulled", requestId.ToString()));
+    }
+
+    [Fact]
+    public async Task AnnullingAfterHrDeletedTheAbsenceOnlyAnnuls()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedIllnessAsync(reviewer, scene);
+        var absence = Assert.Single(await AbsencesOfAsync(scene));
+        var absenceId = absence.GetProperty("id").GetGuid().ToString();
+        using var delete = new HttpRequestMessage(HttpMethod.Delete, $"{AbsencesUrl(scene)}/{absenceId}");
+        delete.Headers.TryAddWithoutValidation("If-Match", $"\"{absence.GetProperty("version").GetInt64()}\"");
+        await OkAsync(await scene.Tenant.Payroll.SendAsync(delete, Ct));
+        await AssertStillApprovedAsync(reviewer, scene, requestId);
+
+        var detail = await OkAsync(await AnnulAsync(reviewer, scene, requestId));
+
+        Assert.Equal("Annulled", detail.GetProperty("status").GetString());
+        // La única es la del borrado de RRHH: anular no escribe otra.
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "payroll.absence.deleted", absenceId));
+    }
+
     [Fact]
     public async Task OpensAnUploadSessionForTheLinkedEmployee()
     {
