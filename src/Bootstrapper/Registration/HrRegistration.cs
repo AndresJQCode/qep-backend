@@ -254,6 +254,8 @@ internal static class HrRegistration
         services.AddScoped<Modules.Hr.Application.IHrGeographyLookup, HrGeographyLookup>();
         // Hr: las membresías (la persona de un empleado y el actor del historial) por su propio puerto.
         services.AddScoped<Modules.Hr.Application.IHrMemberDirectory, HrMemberDirectory>();
+        // Hr, spec 2026-12-13: «Dar acceso» invita por el caso de uso de Tenancy.
+        services.AddScoped<Modules.Hr.Application.IHrMemberInvitations, HrMemberInvitations>();
         // Hr, birthday notices: the WhatsApp connections of the tenant and whether a manager has phone and email, by their own ports.
         services.AddScoped<Modules.Hr.Application.BirthdayNotices.IHrWhatsAppConnections, HrWhatsAppConnections>();
         services.AddScoped<Modules.Hr.Application.BirthdayNotices.IHrMemberContacts, HrMemberContacts>();
