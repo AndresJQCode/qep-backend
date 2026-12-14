@@ -54,6 +54,12 @@ public sealed record InAppNotificationReadDto(InAppNotificationDto Notification,
 
 public sealed record MarkAllReadResultDto(int UnreadCount);
 
+/// <summary>
+/// What <c>delete-read</c> answers. <c>UnreadCount</c> travels with it (BFF) so the screen updates the badge without asking again, as
+/// with <see cref="MarkAllReadResultDto"/>.
+/// </summary>
+public sealed record DeleteReadResultDto(int Deleted, int UnreadCount);
+
 /// <summary>What <c>read-by-resource</c> answers: how many entries it marked and the new badge count.</summary>
 public sealed record MarkResourceReadResultDto(int Marked, int UnreadCount);
 

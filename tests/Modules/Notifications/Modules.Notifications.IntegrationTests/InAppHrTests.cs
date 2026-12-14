@@ -1,3 +1,4 @@
+using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Notifications.Domain;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
@@ -93,6 +94,34 @@ public sealed class InAppHrTests
         await InsertOutboxAsync(database.GetConnectionString(), DigestEvent, DigestPayload(tenantId, owner, "2026-11-21", 5));
         await DrainAsync(factory, Consumer);
         Assert.Equal(2, (await EntriesAsync(database.GetConnectionString(), tenantId)).Count);
+    }
+
+    // Spec 2026-12-14: Hr can publish the same day twice. The deleted entry keeps its row, so the dedupe key still blocks the republication.
+    [Fact]
+    public async Task ADeletedDigestDoesNotComeBackWhenRepublished()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var token = TestContext.Current.CancellationToken;
+        await InsertOutboxAsync(database.GetConnectionString(), DigestEvent, DigestPayload(tenantId, owner, "2026-11-20", 7));
+        await DrainAsync(factory, Consumer);
+        using var client = ClientFor(factory, tenantId, ownerUserId);
+        var bell = $"/api/v1/tenants/{tenantId}/notifications";
+        (await client.PostAsync($"{bell}/read-all", null, token)).EnsureSuccessStatusCode();
+        var deleted = await client.PostAsync($"{bell}/delete-read", null, token);
+        Assert.Equal(1, (await deleted.Content.ReadFromJsonAsync<JsonElement>(token)).GetProperty("deleted").GetInt32());
+
+        var republished = await InsertOutboxAsync(database.GetConnectionString(), DigestEvent, DigestPayload(tenantId, owner, "2026-11-20", 7));
+        await DrainAsync(factory, Consumer);
+
+        Assert.NotNull((await FindInboxAsync(database.GetConnectionString(), Consumer, republished))!.ProcessedAt);
+        var page = await client.GetFromJsonAsync<JsonElement>(bell, token);
+        Assert.Empty(page.GetProperty("items").EnumerateArray());
+        var count = await client.GetFromJsonAsync<JsonElement>($"{bell}/unread-count", token);
+        Assert.Equal(0, count.GetProperty("count").GetInt32());
+        Assert.NotNull(Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId)).DismissedAt);
     }
 
     [Fact]

@@ -135,7 +135,7 @@ internal static class InAppTestSupport
         await connection.OpenAsync(TestContext.Current.CancellationToken);
         await using var command = new NpgsqlCommand(
             """
-            SELECT id, member_id, kind, resource_id, data::text, dedupe_key, source_message_id, created_at, read_at, resolved_at
+            SELECT id, member_id, kind, resource_id, data::text, dedupe_key, source_message_id, created_at, read_at, resolved_at, dismissed_at
             FROM notifications.in_app_notifications WHERE tenant_id = @tenant ORDER BY created_at, id
             """,
             connection);
@@ -154,7 +154,8 @@ internal static class InAppTestSupport
                 reader.IsDBNull(6) ? null : reader.GetGuid(6),
                 reader.GetFieldValue<DateTimeOffset>(7),
                 reader.IsDBNull(8) ? null : reader.GetFieldValue<DateTimeOffset>(8),
-                reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9)));
+                reader.IsDBNull(9) ? null : reader.GetFieldValue<DateTimeOffset>(9),
+                reader.IsDBNull(10) ? null : reader.GetFieldValue<DateTimeOffset>(10)));
         }
 
         return rows;
@@ -171,7 +172,8 @@ internal sealed record InAppRow(
     Guid? SourceMessageId,
     DateTimeOffset CreatedAt,
     DateTimeOffset? ReadAt,
-    DateTimeOffset? ResolvedAt);
+    DateTimeOffset? ResolvedAt,
+    DateTimeOffset? DismissedAt);
 
 /// <summary>Records what would go to the member's group, and fails nothing: the real publisher never throws either.</summary>
 internal sealed class RecordingMemberPublisher : IRealtimeMemberPublisher
