@@ -282,6 +282,24 @@ public sealed class LeaveRequest
         UpdatedAt = now;
     }
 
+    /// <summary>
+    /// Al aprobar una compensada se vuelve a mirar el tope de la mitad (art. 189 CST) con el disponible de ese momento, que sólo
+    /// cuenta lo aprobado: unas disfrutadas aprobadas entre tanto pudieron dejar el saldo sin lo causado. Usa la misma
+    /// <see cref="CompensableDays"/> y no resta pendientes. No cambia nada: el 422 deja la solicitud pendiente.
+    /// </summary>
+    public void EnsureCompensableOnApproval(decimal availableDays)
+    {
+        var compensable = CompensableDays(availableDays, 0m, 0m);
+        if (CompensatedDays > compensable)
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestCompensationExceedsHalf,
+                string.Create(
+                    System.Globalization.CultureInfo.GetCultureInfo("es-CO"),
+                    $"El saldo ya no alcanza para pagar estos días: hoy se puede compensar hasta {compensable:0.##} días."));
+        }
+    }
+
     /// <summary>La regla que también decide <c>can.approve</c>: pendiente y no es la propia.</summary>
     public bool CanBeApprovedBy(Guid? reviewerEmployeeId) =>
         Status == LeaveRequestStatus.Pending && reviewerEmployeeId != EmployeeId;
