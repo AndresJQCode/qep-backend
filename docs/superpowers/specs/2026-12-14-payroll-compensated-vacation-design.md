@@ -234,6 +234,13 @@ módulos y sin referencia nueva entre módulos.
    decimales menos las compensadas pendientes; `pendingDays` suma también las compensadas pendientes; al aprobar no se vuelve a mirar la
    mitad; `returnDate` nulo y `availableAfterDays` resta `compensatedDays` en el detalle; la auditoría del alta nombra `type`,
    `companyId`, `compensatedDays` y `notes`.
+4. **Candado contra altas simultáneas** (agregado en la implementación, commit `00abd7d30`): una revisión de seguridad halló que dos
+   `POST /my/requests` simultáneos del mismo empleado podían pasar los dos el tope de la mitad (leer saldo e insertar no eran
+   atómicos). El alta de una compensada abre una transacción y toma `pg_advisory_xact_lock` por tenant, compañía y empleado antes de
+   leer el saldo; `SaveChangesAsync` confirma y suelta el candado. Archivos fuera de § 5: `IPayrollUnitOfWork.cs`
+   (`BeginTransactionAsync`, `LockCompensationRequestsAsync`), `PayrollUnitOfWork.cs` y
+   `src/BuildingBlocks/BuildingBlocks.Application/AdvisoryLockNamespaces.cs` (`PayrollCompensationRequest`). Prueba
+   `PayrollCompensatedVacationApiTests.TwoSimultaneousCompensationsCannotAddUpPastHalf`.
 
 Decisiones del owner abiertas: ninguna que frene (la fecha de pago se toma en el spec y se informa en el cierre). Ningún `Up` borra
 datos.

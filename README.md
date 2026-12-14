@@ -3357,7 +3357,8 @@ empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request
 | `payroll.absence.extension_invalid`    | 422    | `approve` con un `extensionOf` que no cumple la cadena; `annul` de una que otra prorroga |
 | `payroll.request.self_approval`        | 422    | `approve` de la solicitud propia                                                        |
 | `payroll.request.not_pending`          | 422    | `approve` o `reject` de una que no está `Pending`                                       |
-| `payroll.request.not_approved`         | 422    | `annul` de una que no está `Approved`                                                   || `payroll.vacation.outside_contract`    | 422    | `approve`: las fechas ya no caben en el contrato                                        |
+| `payroll.request.not_approved`         | 422    | `annul` de una que no está `Approved`                                                   |
+| `payroll.vacation.outside_contract`    | 422    | `approve`: las fechas ya no caben en el contrato                                        |
 | `payroll.vacation.before_first_period` | 422    | `approve`: empiezan antes de la primera quincena de la compañía en QEP                  |
 | `payroll.vacation.starts_on_rest_day`  | 422    | `approve`: el primer día ahora es de descanso o festivo                                 |
 | `payroll.vacation.overlap`             | 409    | `approve`: se cruza con vacaciones o ausencias ya registradas                           |
