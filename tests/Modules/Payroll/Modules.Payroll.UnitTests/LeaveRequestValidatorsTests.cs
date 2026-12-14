@@ -116,6 +116,14 @@ public sealed class LeaveRequestValidatorsTests
         Assert.Equal(["FileName"], FailedUpload("a\0.pdf", "application/pdf", 100));
     }
 
+    // El nombre vuelve en el Content-Disposition de la descarga: un salto de línea lo parte y un override bidi lo disfraza.
+    [Theory]
+    [InlineData("a\r\n.pdf")]
+    [InlineData("a\u202Egpj.pdf")]
+    [InlineData("a\U000E0001.pdf")]
+    public void TheUploadedNameRejectsControlAndFormatCharacters(string fileName) =>
+        Assert.Equal(["FileName"], FailedUpload(fileName, "application/pdf", 100));
+
     [Fact]
     public void BothDatesAreRequired()
     {

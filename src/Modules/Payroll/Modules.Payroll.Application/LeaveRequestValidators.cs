@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using FluentValidation;
 using Modules.Payroll.Domain;
 
@@ -58,8 +60,9 @@ public sealed class LeaveAttachmentUploadRequestValidator : AbstractValidator<Le
         {
             var name = request.FileName?.Trim();
 
-            // El carácter nulo no lo guarda PostgreSQL, y una ruta la rechazaría Storage.
-            if (string.IsNullOrEmpty(name) || name.Length > MaxFileNameLength || name.IndexOfAny(['/', '\\', '\0']) >= 0)
+            // Una ruta la rechazaría Storage; los de control y de formato romperían o disfrazarían el nombre en la descarga.
+            if (string.IsNullOrEmpty(name) || name.Length > MaxFileNameLength || name.IndexOfAny(['/', '\\']) >= 0
+                || HasControlOrFormatCharacters(name))
             {
                 context.AddFailure("FileName", "Escribe un nombre de archivo válido.");
             }
@@ -73,6 +76,10 @@ public sealed class LeaveAttachmentUploadRequestValidator : AbstractValidator<Le
                 context.AddFailure("SizeBytes", "El soporte puede pesar hasta 10 MB.");
             }
         });
+
+    // Por runas y no por char: un carácter de formato fuera del plano básico llega como dos sustitutos.
+    private static bool HasControlOrFormatCharacters(string name) =>
+        name.EnumerateRunes().Any(rune => Rune.IsControl(rune) || Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format);
 }
 
 public sealed class LeaveRequestRejectRequestValidator : AbstractValidator<LeaveRequestRejectRequest>
