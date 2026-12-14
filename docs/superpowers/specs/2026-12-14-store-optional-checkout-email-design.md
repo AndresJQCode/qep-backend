@@ -53,11 +53,16 @@ Lo que depende hoy de que el correo exista, recorrido de punta a punta (rutas de
 | `src/Modules/Store/Modules.Store.Domain/StoreRequestBilling.cs` | `Email = StoreText.Required(email, 254, "El correo")` | Lanza `StoreDomainException(validation.failed)` sin mapa `errors`. |
 | `StoreCheckoutParties.BillingData` / `BillingParty` / `ShippingParty` | Pasan `billing.Email` a `StoreNewCustomer.Email` (Customers) y a `StoreOrderPartyInput.Email` de las dos partes (Quotations) | Tipos `string`, no anulables. |
 | Customers: `CustomerProvisioning.CreateCompleteAsync` y `CompleteFromStoreAsync` (`src/Modules/Customers/Modules.Customers.Application/CustomerProvisioning.cs`) | `CompleteCustomerData.Email` es `string?`; `CustomerWriteRules` valida el correo sólo si viene (`.When(!IsNullOrWhiteSpace)`); `CustomerFieldPolicy` (`src/Modules/Tenancy/Modules.Tenancy.Domain/CustomerFieldPolicy.cs`) sólo cubre `Document` y `City` | **Un cliente sin correo y con documento ya queda `Complete`.** CA-1 del lado del cliente no pide cambios en Customers. `MergeForStore` usa `Keep(customer.Email, data.Email)`: un `null` no pisa nada. |
-| Quotations: `OrderParty.IsComplete` (`src/Modules/Quotations/Modules.Quotations.Domain/OrderParty.cs`, línea 66) | Exige `Email` no vacío | `Order.CreateFromStore` → `Build` → `EnsureCreatable` → `EnsureBillingRules` lanza `order.billing.party_incomplete` (y la de envío `ExternalOrderErrors.ShippingPartyIncomplete`). **El pedido no entra.** El comentario de `CreateFromStore` lo dice: «el correo de la tienda es obligatorio, así que la regla completa de partes aplica tal cual». `OrderStoreFactoryTests.AStoreOrderWithoutAPartyEmailIsRejected` lo fija. Ver «Decisión abierta D1». |
+| Quotations: `OrderParty.IsComplete` (`src/Modules/Quotations/Modules.Quotations.Domain/OrderParty.cs`, línea 66) | Exige `Email` no vacío | `Order.CreateFromStore` → `Build` → `EnsureCreatable` → `EnsureBillingRules` lanza `order.billing.party_incomplete` (y la de envío `ExternalOrderErrors.ShippingPartyIncomplete`). **El pedido no entra.** El comentario de `CreateFromStore` lo dice: «el correo de la tienda es obligatorio, así que la regla completa de partes aplica tal cual». `OrderStoreFactoryTests.AStoreOrderWithoutAPartyEmailIsRejected` lo fija. Lo mismo exigen `SetBilling` (vía `EnsureBillingRules`) y `SetDelivery` (`candidate is { IsComplete: false }`) al guardar una edición del asesor. Los usos en `Order.cs` líneas ~2401, ~2442 y ~2541 son sólo de pedidos externos (`IsExternal`; un pedido `Store` no lo es, `OrderStoreFactoryTests.AStoreOrderIsNotExternal`). Ver «Decisión D1». |
+| Quotations: validadores de la edición (`OrderEditsValidator.AddBillingRules` en `OrderEdits.cs`) y normalización (`QuotationPartyDetails.Normalized`) | `AddBillingRules` valida documento, tipo y país, **no el correo**; `Normalized` sólo recorta el correo a 254 (`quotation.party.email_too_long`) | Ningún validador de la edición exige el correo: la única exigencia es la de `OrderParty.IsComplete` en el dominio. |
+| Quotations: marcar pagado (`MarkOrderPaid` → `Order.EnsureCanMarkPaid`/`MarkPaid`) y facturar (`InvoiceOrder` → `Order.EnsureCanInvoice`/`Invoice`) | Las dos pasan por `BilledCustomerFieldsRequired.EnsureSatisfiedAsync`, que mira **documento y ciudad** de la ficha del cliente según `CustomerFieldPolicy`; el agregado mira abierto, pagado, comprobante | **No miran el correo**: un pedido sin correo se marca pagado y se factura igual. Sin cambio. |
+| Siigo: `ExternalOrderInvoicingService.ToParty` (línea ~339, `FirstNonBlank(billing?.Email, customer?.Email)`) → `SiigoOrderSource` → `SiigoCustomerMapper.Map` (`Clean(party.Email)`) → `SiigoJson` (`contacts[].email`) | El correo es `string?` en toda la cadena | Ya viaja `null` hoy, con cualquier cliente sin correo (Customers no lo exige): el pedido de la tienda sin correo no abre un camino nuevo. El rechazo de Siigo, si lo hubiera, sale en `error_detail` del lote, no en silencio. No se probó contra el Siigo real (regla `siigo.md`: contrato externo). |
+| Exportación de pedidos (`OrdersExportProcessor`, líneas 390-606) | `billing.Email ?? string.Empty`, `shipping.Email ?? string.Empty`, `customer?.Email ?? string.Empty` | Celda vacía. Sin cambio. |
+| Notificaciones | `Modules.Notifications` no tiene plantilla de pedido al comprador; el evento `order created` (`QuotationLifecycleEventPublisher`) no lleva correos; Coordinadora no usa correo | Sin cambio. |
 | `StoreOrderParty.Email` (`src/Modules/Quotations/Modules.Quotations.Application/IStoreOrderGateway.cs`) y `StoreOrdersAdapter.ToParty` (`src/Bootstrapper/StoreOrdersAdapter.cs`) | `string` | `QuotationPartyRequest.Email` ya es `string?`; la columna `quotations.order_parties.email` es nula (`QuotationsDbContext`, sin `IsRequired`). |
 | `SubmitOrderRequestHandler.ResolveBuyerAccountAsync` → `IStoreBuyerAccounts.FindVerifiedAccountIdAsync(string email)` (`src/Bootstrapper/StoreBuyerAccounts.cs`) | Sin sesión, enlaza el pedido a la cuenta verificada del correo de facturación | Con `null` el adaptador ya devuelve `null` (`BuyerEmail.TryNormalize` falla), pero el puerto es `string`: se corta antes, en Store. |
 | `PrepareSignup` (`createAccount`) | `StoreBuyerSignup.TryNormalizeEmail(body.Billing.Email)`; si no normaliza, **registra y sigue sin alta** | Por eso CA-3 tiene que ser una regla del validador: si no, un `createAccount` sin correo crearía el pedido en silencio sin cuenta. |
-| `ProfileUpdateRejectedAsync` → `StoreBuyerAccounts.ReplaceProfileAsync` → `ReplaceBuyerProfileFromOrder` → `BuyerProfileWriter.UpsertAsync` (Buyers) | Copia `billing.Email` al perfil guardado; `BuyerBillingDto.Email` es `string`, y `BuyerProfileWriter` no valida | Con `updateProfile` y sin correo, el perfil de «Mi cuenta» quedaría con correo vacío, que su `PUT /profile` rechaza (`BuyerProfileValidator`, `NotEmpty`). El contrato dice que el perfil no cambia. Ver «Decisión abierta D2». |
+| `ProfileUpdateRejectedAsync` → `StoreBuyerAccounts.ReplaceProfileAsync` → `ReplaceBuyerProfileFromOrder` → `BuyerProfileWriter.UpsertAsync` (Buyers) | Copia `billing.Email` al perfil guardado; `BuyerBillingDto.Email` es `string`, y `BuyerProfileWriter` no valida | Con `updateProfile` y sin correo, el perfil de «Mi cuenta» quedaría con correo vacío, que su `PUT /profile` rechaza (`BuyerProfileValidator`, `NotEmpty`). El contrato dice que el perfil no cambia. Ver «Decisión D2». |
 | `Quotations.OrderRepository.LinkStoreOrdersByBillingEmailAsync` (SQL, `lower(trim(p.email)) = {normalizedEmail}`) | Enlaza pedidos `Store` a la cuenta al iniciar sesión | Un `email` nulo nunca coincide: el pedido sin correo sólo se enlaza por sesión. Correcto, sin cambio. |
 | `BuyerOrdersAdapter` (detalle del pedido del comprador) | `BuyerOrderBillingDto.Email` ya es `string?` | Sin cambio. |
 | Siigo: `SiigoCustomerMapper` | `Clean(party.Email)`, opcional | Sin cambio. |
@@ -136,19 +141,19 @@ checkout»). Se nombran con el nombre del contrato.
   cuenta verificada (`FindVerifiedAccountAsync` sólo con correo no vacío). `CreateIncompleteAsync` ya acepta `email` nulo.
 - `StoreNewCustomer.Email` y `StoreOrderPartyInput.Email` pasan a `string?`; `StoreCheckoutParties` no cambia de lógica.
 
-**Quotations** (`Modules.Quotations.Domain` y `.Application`) — sujeto a la decisión abierta D1, con la recomendación tomada
+**Quotations** (`Modules.Quotations.Domain` y `.Application`) — decisión D1 (abajo)
 
 - `OrderParty.IsCompleteWithoutEmail` (nuevo): todo lo de `IsComplete` menos el correo; `IsComplete` pasa a ser
   `IsCompleteWithoutEmail && !string.IsNullOrWhiteSpace(Email)`. Ningún llamador de `IsComplete` cambia.
-- `Order.Build(…, bool partyEmailOptional = false)` → `EnsureCreatable(bool partyEmailOptional)` →
-  `EnsureBillingRules(OrderParty? billing, bool? partyVatSurplus, bool partyEmailOptional = false)`: con el flag, la facturación y
-  la entrega se juzgan con `IsCompleteWithoutEmail`. **Sólo `CreateFromStore` pasa `true`**: el correo de la tienda lo decide la
-  tienda (Store ya lo validó con su ajuste) y Quotations no lee ajustes de Store. Manual, cotización, Shopify y mayorista quedan
-  exactamente igual. Se corrige el comentario de `CreateFromStore`.
-- `SetBilling` y `SetDelivery` (edición del asesor) **no cambian**: guardar una facturación o una entrega editada de un pedido de
-  la tienda sigue exigiendo correo. El frontend sólo manda el bloque `billing`/`delivery` cuando cambió
-  (`qep-frontend` `develop`, `src/features/orders/utils/order-edit-draft.ts`, `toBillingBody`/`toDeliveryBody`), así que el resto de
-  la edición de ese pedido sigue funcionando.
+- `Order`: una sola regla privada para «parte completa» según el origen del pedido,
+  `private static bool IsPartyComplete(OrderParty party, OrderSource source) => source == OrderSource.Store ? party.IsCompleteWithoutEmail : party.IsComplete;`
+  (o un método de instancia que lea `Source`). La usan los tres puntos que hoy exigen la parte completa en un pedido `Store`:
+  `EnsureCreatable` (la entrega), `EnsureBillingRules` (que recibe el origen: la llaman el alta y `SetBilling`) y `SetDelivery`
+  (`enforceCompleteness && candidate is not null && !IsPartyComplete(candidate, Source)`). Así el alta (`CreateFromStore`) y la
+  edición del asesor (`SetBilling`/`SetDelivery`) de un pedido de la tienda aceptan partes sin correo; **manual, cotización,
+  Shopify y mayorista quedan exactamente igual**. Los chequeos de pedidos externos (líneas ~2401, ~2442, ~2541) no se tocan:
+  nunca corren sobre un pedido `Store`. El comentario de `CreateFromStore` se corrige.
+- Los validadores de la edición no cambian: ninguno exige el correo (verificado arriba). Marcar pagado y facturar no cambian.
 - `StoreOrderParty.Email` pasa a `string?` (comentario: «null cuando la tienda tiene el correo opcional y el comprador no lo dio»).
 
 **Bootstrapper**
@@ -157,12 +162,29 @@ checkout»). Se nombran con el nombre del contrato.
 - `StoreBuyerAccounts.ReplaceProfileAsync`: `BuyerBillingDto` lleva `billing.Email ?? string.Empty`; el completado lo hace Buyers
   (abajo).
 
-**Buyers** — sujeto a la decisión abierta D2, con la recomendación tomada
+**Buyers** — decisión D2 (abajo)
 
 - `ReplaceBuyerProfileFromOrder.ReplaceAsync`: si `profile.Billing.Email` viene vacío, el perfil conserva el correo de
   facturación guardado y, sin perfil guardado, toma el correo de ingreso de la cuenta (`account.Email`, siempre presente). Así el
   perfil de «Mi cuenta» nunca queda sin correo (contrato: «la cuenta siempre tiene correo»). El resto del bloque se reemplaza
   como hoy.
+
+### Decisiones tomadas (2026-12-14, por quien coordina; no bloquean)
+
+- **D1. El correo es opcional en todo pedido de origen `Store`: al crearlo y al editar su facturación o su entrega.** Motivo: la
+  necesidad aprobada (<https://trello.com/c/IeFgU8Oz>) dice que el asesor completa el documento en la facturación del pedido de la
+  tienda; si `SetBilling` siguiera exigiendo el correo, lo obligaría a inventar uno para guardar el documento. Se acota por origen
+  (`OrderSource.Store`): manuales, cotizaciones, Shopify y mayorista no cambian. Se descartó relajarlo sólo en el alta (era la
+  recomendación inicial de este spec).
+- **D2. Con `updateProfile` y sin correo, el perfil de «Mi cuenta» conserva su correo de facturación guardado o, sin perfil, toma
+  el correo de ingreso de la cuenta.** Motivo: el contrato dice que el perfil no cambia y que la cuenta siempre tiene correo;
+  un 422 sería un error que el contrato no trae y saltarse la actualización perdería los otros datos que el comprador pidió
+  guardar.
+
+**Desviación registrada:** la prueba existente `OrderStoreFactoryTests.AStoreOrderWithoutAPartyEmailIsRejected`
+(`tests/Modules/Quotations/Modules.Quotations.UnitTests/OrderStoreFactoryTests.cs`) fijaba el comportamiento viejo y **se
+reemplaza** por `AStoreOrderWithoutAPartyEmailIsCreated` (paso 9). Va nombrada, con su archivo y este motivo (D1), en el
+comentario de cierre de la tarjeta.
 
 ### Pensado para la rebanada 2
 
@@ -183,7 +205,11 @@ Nada de esta rebanada se rehace.
 - **Ponerlo en `CustomerFieldPolicy` (Tenancy)**. Descartado por la tarjeta: relajaría el correo del cliente en todos los
   canales y en la facturación.
 - **Relajar `OrderParty.IsComplete` para todos los orígenes**. Un pedido manual o de cotización sin correo dejaría de
-  rechazarse; el cambio se acota a `CreateFromStore`.
+  rechazarse; el cambio se acota al origen `Store`.
+- **Relajarlo sólo en el alta (`CreateFromStore`) y seguir exigiéndolo al editar.** Obligaría al asesor a inventar un correo
+  para completar el documento (D1).
+- **Un flag `partyEmailOptional` pasado desde `CreateFromStore`**. Sólo cubre el alta; la edición necesita la misma regla, y el
+  origen ya está en el agregado (`Source`), así que la regla se decide por él.
 - **Mandar a Quotations un correo de relleno** (p. ej. el de la tienda) para pasar `IsComplete`. Inventa un dato del comprador y
   lo deja en el pedido, en Siigo y en el enlace por correo.
 - **Que `emailRequired` ausente dentro del objeto sea 422** (como `paymentMethods.cashOnDelivery`). Sería un error nuevo que el
@@ -203,7 +229,8 @@ Nada de esta rebanada se rehace.
 | DTO que viaja siempre | `StoreDtos.cs` (`StorePaymentMethodsDto`), `StoreSettingsComposer.cs`, `PublicStoreDtos.cs` / `GetPublicStore.cs` |
 | Validación con dato externo por `RootContextData` | `src/Modules/Quotations/Modules.Quotations.Application/OrderEdits.cs` (`OrderEditsValidation.ValidateAsync`, `ProjectOrderKey`) |
 | Texto opcional del bloque congelado | `src/Modules/Store/Modules.Store.Domain/StoreText.cs` (`Optional`) |
-| Regla del dominio de Quotations con relajación acotada a un origen | `Order.Build(…, allowNoClient: true)` en `CreateFromWholesale` (`src/Modules/Quotations/Modules.Quotations.Domain/Order.cs`) |
+| Regla del dominio de Quotations que cambia por origen | `Order.CreateExternal` (rechaza `OrderSource.Store` por origen) y `Build(…, allowNoClient: true)` de `CreateFromWholesale` (`src/Modules/Quotations/Modules.Quotations.Domain/Order.cs`) |
+| Edición, pagado y facturación por HTTP | `tests/Modules/Quotations/Modules.Quotations.IntegrationTests/OrderApiTests.cs` y `BilledCustomerFieldsApiTests.cs` (rutas `PUT …/orders/{id}`, `mark-paid`, `invoice`) |
 | Pruebas de dominio de la tienda | `tests/Modules/Store/Modules.Store.UnitTests/OnlineStoreTests.cs` (`ANewStoreAcceptsCashOnDeliveryAndNotTransfer`) |
 | Pruebas del handler de ajustes | `tests/Modules/Store/Modules.Store.UnitTests/StoreSettingsHandlerTests.cs` (`AnAbsentPaymentMethodsKeepsTheSavedOnes`, `ChangingThePaymentMethodsAuditsTheField`) |
 | Pruebas de persistencia | `tests/Modules/Store/Modules.Store.IntegrationTests/StorePersistenceTests.cs` (`PaymentMethodsRoundTripAndANewStoreSavesFalse`, `APreExistingStoreRowAcceptsCashOnDeliveryOnly`) |
@@ -258,7 +285,7 @@ Producción:
 - `src/Modules/Store/Modules.Store.Application/IStoreCustomerDirectory.cs`: `StoreNewCustomer.Email` anulable.
 - `src/Modules/Store/Modules.Store.Application/IStoreOrders.cs`: `StoreOrderPartyInput.Email` anulable.
 - `src/Modules/Quotations/Modules.Quotations.Domain/OrderParty.cs`: `IsCompleteWithoutEmail`.
-- `src/Modules/Quotations/Modules.Quotations.Domain/Order.cs`: `partyEmailOptional` en `Build`, `EnsureCreatable`, `EnsureBillingRules`; `CreateFromStore` lo prende; su comentario.
+- `src/Modules/Quotations/Modules.Quotations.Domain/Order.cs`: `IsPartyComplete` por origen en `EnsureCreatable`, `EnsureBillingRules` (alta y `SetBilling`) y `SetDelivery`; comentario de `CreateFromStore`, `SetBilling` y `SetDelivery`.
 - `src/Modules/Quotations/Modules.Quotations.Application/IStoreOrderGateway.cs`: `StoreOrderParty.Email` anulable y su comentario.
 - `src/Bootstrapper/StoreOrdersAdapter.cs`: compila con los tipos nuevos (sin lógica).
 - `src/Bootstrapper/StoreBuyerAccounts.cs`: `billing.Email ?? string.Empty` hacia `BuyerBillingDto`.
@@ -274,8 +301,8 @@ Pruebas:
 - `tests/Modules/Store/Modules.Store.UnitTests/SubmitOrderRequestValidatorTests.cs`: reglas del correo con y sin contexto.
 - `tests/Modules/Store/Modules.Store.UnitTests/SubmitOrderRequestHandlerTests.cs` (y `CheckoutRig.cs`): pedido sin correo, sin búsqueda de cuenta.
 - `tests/Modules/Quotations/Modules.Quotations.UnitTests/OrderStoreFactoryTests.cs`: el caso `AStoreOrderWithoutAPartyEmailIsRejected` **cambia** a aceptado (desviación registrada, D1).
-- `tests/Modules/Quotations/Modules.Quotations.UnitTests/OrderTests.cs`: el manual sin correo sigue rechazado; la edición de facturación de un pedido de la tienda sigue pidiendo correo.
-- `tests/Modules/Store/Modules.Store.IntegrationTests/PublicOrderRequestApiTests.cs`: CA-1, CA-2, CA-3 de punta a punta, con evidencia; `ASubmissionWithoutEmailIs422WithTheField` queda intacta (CA-4).
+- `tests/Modules/Quotations/Modules.Quotations.UnitTests/OrderTests.cs`: el manual sin correo sigue rechazado al crear y al editar; la facturación y la entrega de un pedido de la tienda se editan sin correo; pagado y facturado sin correo.
+- `tests/Modules/Store/Modules.Store.IntegrationTests/PublicOrderRequestApiTests.cs`: CA-1, CA-2, CA-3 de punta a punta, con evidencia; el pedido sin correo se edita (documento), se marca pagado y se factura por HTTP; `ASubmissionWithoutEmailIs422WithTheField` queda intacta (CA-4).
 - `tests/Modules/Store/Modules.Store.IntegrationTests/PublicOrderBuyerAccountApiTests.cs`: `updateProfile` sin correo conserva el del perfil (D2).
 - `tests/Bootstrapper/Bootstrapper.UnitTests/BuyerParityTests.cs` y `StoreOrdersAdapterTests.cs`: sin cambios de caso; sólo lo que haga falta para compilar.
 
@@ -376,21 +403,32 @@ corre una vez al final de cada bloque.
    `ResolveBuyerAccountAsync` con `string? billingEmail` y sin búsqueda si está vacío; `StoreNewCustomer.Email` y
    `StoreOrderPartyInput.Email` a `string?`.
 
-9. **Quotations acepta el pedido de la tienda sin correo (D1).** En `OrderStoreFactoryTests`:
+9. **Quotations: el pedido de la tienda vive sin correo (D1).** En `OrderStoreFactoryTests`:
    - `AStoreOrderWithoutAPartyEmailIsRejected` **se reemplaza** por `AStoreOrderWithoutAPartyEmailIsCreated`: facturación y
-     entrega con `Email = null` → el pedido se crea y las dos partes quedan con `Email == null`. (Cambia el caso de una prueba
-     existente: se registra como desviación en el comentario de cierre, con este archivo y el motivo: el ajuste de la tienda.)
-   - `AStoreOrderStillRequiresTheShippingAddress` y `AStoreOrderStillRequiresTheBillingTaxProfile` siguen en verde.
+     entrega con `Email = null` → el pedido se crea y las dos partes quedan con `Email == null` (desviación registrada en § 2).
+   - `AStoreOrderStillRequiresTheShippingAddress` y `AStoreOrderStillRequiresTheBillingTaxProfile` siguen en verde: sólo el
+     correo se vuelve opcional.
 
    En `OrderTests`:
+   - `EditingTheBillingOfAStoreOrderWithoutEmailIsSaved`: pedido de la tienda creado sin correo; `SetBilling` con la parte sin
+     correo y con documento nuevo (`IdentificationType = Cc`, `IdentificationNumber = "1020304050"`), `enforceCompleteness: true`
+     → devuelve `true` y `Billing.IdentificationNumber == "1020304050"`, `Billing.Email == null`.
+   - `EditingTheDeliveryOfAStoreOrderWithoutEmailIsSaved`: `SetDelivery(false, parte de entrega sin correo con otra dirección,
+     …, enforceCompleteness: true)` → `true`, `Shipping.Email == null`.
+   - `AStoreOrderStillRequiresTheBillingNameAndPhoneWhenEdited`: `SetBilling` sin teléfono → `order.billing.party_incomplete`.
    - `AManualOrderWithoutABillingEmailIsStillRejected`: `Order.CreateManual` con facturación sin correo →
      `order.billing.party_incomplete`.
-   - `EditingTheBillingOfAStoreOrderStillAsksForTheEmail`: un pedido de la tienda creado sin correo; `SetBilling` con la misma
-     parte sin correo y `enforceCompleteness: true` → `order.billing.party_incomplete`.
+   - `EditingTheBillingOfAManualOrderStillAsksForTheEmail`: pedido manual; `SetBilling` sin correo → `order.billing.party_incomplete`.
+   - `EditingTheDeliveryOfAManualOrderStillAsksForTheEmail`: pedido manual; `SetDelivery` con entrega sin correo →
+     `ExternalOrderErrors.ShippingPartyIncomplete`.
+   - `AStoreOrderWithoutEmailIsMarkedPaidAndInvoiced`: pedido de la tienda sin correo; `MarkPaid(...)` y luego
+     `Invoice(...)` no lanzan y dejan `PaymentStatus == FullPaymentReceived` e `InvoicedAt` puesto (guarda: el agregado no mira el
+     correo).
 
-   RED: `AStoreOrderWithoutAPartyEmailIsCreated` lanza `ShippingPartyIncomplete`. GREEN: `OrderParty.IsCompleteWithoutEmail`,
-   `partyEmailOptional` en `Build`/`EnsureCreatable`/`EnsureBillingRules`, `CreateFromStore` con `true`, comentario de
-   `CreateFromStore`, `StoreOrderParty.Email` a `string?`; `StoreOrdersAdapter` compila.
+   RED: `AStoreOrderWithoutAPartyEmailIsCreated` lanza `ShippingPartyIncomplete` y las dos `…WithoutEmailIsSaved` lanzan
+   `party_incomplete`. GREEN: `OrderParty.IsCompleteWithoutEmail`, `IsPartyComplete` por origen en `EnsureCreatable`,
+   `EnsureBillingRules` y `SetDelivery`, comentarios, `StoreOrderParty.Email` a `string?`; `StoreOrdersAdapter` compila. Las de
+   pedido manual y la de pagado/facturado son guardas: pasan desde el principio y se dejan escritas como tales (no son RED).
 
 10. **Perfil de «Mi cuenta» (D2).** En `PublicOrderBuyerAccountApiTests`, `UpdateProfileWithoutEmailKeepsTheSavedProfileEmail`:
     tienda con `checkoutFields.emailRequired = false`, comprador con sesión y perfil guardado (correo de seed del harness); pedido
@@ -416,6 +454,12 @@ corre una vez al final de cada bloque.
       `createAccount = new { password = "una-contrasena-larga", acceptsDataPolicy = true }` →
       `ApiEvidence.WriteAsync("order_request_create_account_without_email.json", …)`; 422, `validation.failed`,
       `errors["billing.email"]`; cero pedidos; ningún `store.buyer-signup-requested.v1` en `platform.outbox_messages`.
+    - `AStoreOrderWithoutEmailIsEditedMarkedPaidAndInvoiced` (D1): con el pedido creado sin correo, un cliente del tenant con
+      los permisos de pedidos que piden las rutas (`rig.Fixture.Settings.ClientFor(Tenant, …)`; los permisos exactos se leen en
+      `src/Modules/Quotations/Modules.Quotations.Api/OrderEndpoints.cs`, sin inventar) hace: `PUT …/orders/{id}` con
+      `If-Match` y sólo el bloque `billing` cambiando el documento, con `party.email = null` → 200 y el detalle trae el documento
+      nuevo y `email` nulo; `POST …/orders/{id}/mark-paid` → 200; `POST …/orders/{id}/invoice` → 200 (facturación manual, sin
+      Siigo). Sin evidencia: es guarda, no contrato nuevo.
     - CA-4: `ASubmissionWithoutEmailIs422WithTheField` (ya existe, tienda por defecto) queda **sin tocar** y en verde; el resto
       de la clase corre al final del bloque.
 
@@ -442,21 +486,10 @@ respuesta }`, escritos por `ApiEvidence.WriteAsync` de `tests/Shared/ApiEvidence
 | `order_request_create_account_without_email.json` | `PublicOrderRequestApiTests.CreateAccountWithoutEmailIs422OnTheEmail` | 422 `validation.failed` en `billing.email` (CA-3) |
 
 Cobertura de criterios: CA-1 → pasos 6, 7, 8, 9, 11; CA-2 → pasos 6, 8, 11; CA-3 → pasos 6, 11; CA-4 → pasos 1, 2, 4, 5, 6
-(guarda sin contexto), 8 y `ASubmissionWithoutEmailIs422WithTheField`.
+(guarda sin contexto), 8 y `ASubmissionWithoutEmailIs422WithTheField`. D1 (edición, pagado y facturado) → pasos 9 y 11;
+D2 → paso 10.
 
-### Decisiones abiertas (pendientes del owner; el plan sigue la recomendación)
-
-- **D1. Quotations tiene que aceptar partes sin correo en el pedido de la tienda.** El contrato aprobado no lo nombra, pero sin
-  esto CA-1 no se cumple: `OrderParty.IsComplete` exige correo y `CreateFromStore` lo hereda. Recomendación (la que sigue el
-  plan): relajarlo **sólo** en `CreateFromStore`; la edición del asesor (`SetBilling`/`SetDelivery`) sigue pidiendo correo para
-  guardar una facturación o una entrega cambiadas de ese pedido. Alternativa: relajarlo también en la edición de pedidos de
-  origen `Store` (más archivos: `OrderEdits`, el validador de la edición y sus pruebas). Si el owner elige la alternativa, cambia
-  sólo el paso 9.
-- **D2. `updateProfile` sin correo.** El contrato dice que el perfil de «Mi cuenta» no cambia y que la cuenta siempre tiene
-  correo, pero no dice qué hacer cuando el comprador con sesión borra el correo y pide guardar sus datos. Recomendación (la que
-  sigue el plan): el perfil conserva su correo de facturación guardado o, sin perfil, toma el de la cuenta. Alternativas: 422 en
-  `billing.email` con `updateProfile` sin correo (un caso de error que el contrato no trae), o no actualizar el perfil (pierde
-  los otros datos). Si el owner elige otra, cambia sólo el paso 10.
+D1 y D2 están tomadas (§ 2, «Decisiones tomadas»): los pasos 9, 10 y 11 las implementan.
 
 ## 7. Atajos prohibidos
 
@@ -466,8 +499,10 @@ Cobertura de criterios: CA-1 → pasos 6, 7, 8, 9, 11; CA-2 → pasos 6, 8, 11; 
   fixture).
 - Mandar a Quotations o al perfil un **correo de relleno** (el de la tienda, `sin-correo@…`, el del asesor) para pasar
   `OrderParty.IsComplete` o el perfil.
-- **Relajar `OrderParty.IsComplete` para todos los orígenes** o cambiar `EnsureBillingRules` sin el flag: el pedido manual y el de
-  cotización dejarían de exigir correo.
+- **Relajar `OrderParty.IsComplete` para todos los orígenes**, o cambiar `EnsureBillingRules`/`SetDelivery` sin mirar el origen:
+  el pedido manual, el de cotización y el de Shopify dejarían de exigir correo.
+- **Saltarse la regla en la edición pasando `enforceCompleteness: false`** desde `OrderEdits` para los pedidos `Store`: apagaría
+  también el nombre, el teléfono, la dirección y la ciudad.
 - **Validar «correo obligatorio» a mano en el handler** con un `StoreDomainException` armado, o dejar el validador sin
   `NotEmpty` cuando no hay contexto: rompe `BuyerParityTests` y CA-4.
 - **Leer la tienda dentro del validador** (inyectar `IOnlineStoreRepository` o `StorefrontResolver`): el dato llega por
@@ -492,8 +527,8 @@ Cobertura de criterios: CA-1 → pasos 6, 7, 8, 9, 11; CA-2 → pasos 6, 8, 11; 
   pruebas que los construyen.
 - Los textos de los mensajes de validación (en español, tuteando), siempre que la clave sea `billing.email` y el código
   `validation.failed`.
-- El nombre del parámetro de Quotations (`partyEmailOptional` u otro claro) y si `EnsureCreatable` lo recibe por parámetro o lo
-  lee de un campo privado fijado por `CreateFromStore`.
+- El nombre de la regla por origen en `Order` (`IsPartyComplete` u otro claro) y si es estática con el origen como parámetro o
+  de instancia leyendo `Source`.
 - Cómo se siembra la tienda con el correo opcional en `CheckoutRig` y cómo se organizan los casos en `[Theory]` o en pruebas
   separadas.
 - El timestamp de la migración (lo pone `dotnet ef`).
