@@ -18,6 +18,15 @@ public sealed record LeaveRequestCreateRequest(
 /// <summary>Lo que se declara para abrir la sesión de subida del Soporte de la incapacidad.</summary>
 public sealed record LeaveAttachmentUploadRequest(string? FileName, string? MimeType, long? SizeBytes);
 
+/// <summary>
+/// La sesión de subida abierta. BFF: el navegador hace el <c>PUT</c> a <see cref="UploadUrl"/> con exactamente <see cref="Headers"/>
+/// (van firmados) y manda <see cref="FileId"/> al pedir la Solicitud.
+/// </summary>
+public sealed record LeaveAttachmentUploadSessionDto(Guid FileId, string UploadUrl, IReadOnlyDictionary<string, string> Headers);
+
+/// <summary>La URL firmada (5 minutos) para descargar el Soporte de la incapacidad.</summary>
+public sealed record LeaveAttachmentDownloadDto(string Url);
+
 /// <summary>El mismo cuerpo que el alta, sin <c>notes</c>: el preview no las lee.</summary>
 public sealed record LeaveRequestPreviewRequest(string? Type, Guid? CompanyId, DateOnly? StartDate, DateOnly? EndDate);
 

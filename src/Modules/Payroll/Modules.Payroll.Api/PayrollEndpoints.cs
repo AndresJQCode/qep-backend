@@ -175,7 +175,22 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/my/requests/upload-session", OpenLeaveAttachmentUploadAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Accepts<LeaveAttachmentUploadRequest>("application/json")
+            .Produces<LeaveAttachmentUploadSessionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
     }
+
+    private static async Task<IResult> OpenLeaveAttachmentUploadAsync(
+        Guid tenantId,
+        LeaveAttachmentUploadRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new OpenLeaveAttachmentUploadCommand(tenantId, request), cancellationToken));
 
     private static async Task<IResult> CancelLeaveRequestAsync(
         Guid tenantId,

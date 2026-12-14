@@ -116,6 +116,9 @@ internal static class PayrollRegistration
             ICommandHandler<Modules.Payroll.Application.CreateLeaveRequestCommand, Modules.Payroll.Application.MyRequestsDto>,
             Modules.Payroll.Application.CreateLeaveRequestHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.OpenLeaveAttachmentUploadCommand, Modules.Payroll.Application.LeaveAttachmentUploadSessionDto>,
+            Modules.Payroll.Application.OpenLeaveAttachmentUploadHandler>();
+        services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewLeaveRequestQuery, Modules.Payroll.Application.LeaveRequestPreviewDto>,
             Modules.Payroll.Application.PreviewLeaveRequestHandler>();
         services.AddScoped<
