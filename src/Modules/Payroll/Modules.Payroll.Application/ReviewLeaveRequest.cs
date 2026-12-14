@@ -234,11 +234,15 @@ public sealed class ApproveLeaveRequestHandler(
 
         var now = calendar.UtcNow;
         await unitOfWork.LockCompensationRequestsAsync(command.TenantId, found.CompanyId, found.EmployeeId, cancellationToken);
-        if (await hr.FindEmployeeContractsAsync(command.TenantId, found.EmployeeId, cancellationToken) is { } employee)
+        // Si Hr ya no devuelve al empleado, o su saldo ya no trae la compañía de la solicitud, no hay disponible que comparar: la
+        // guarda se salta y responde el registro de abajo. Es seguro porque ese camino nunca registra: sin contrato en la compañía
+        // las reglas de VacationRules lanzan 422 payroll.vacation.outside_contract antes de guardar nada, y la transacción se
+        // deshace al salir.
+        if (await hr.FindEmployeeContractsAsync(command.TenantId, found.EmployeeId, cancellationToken) is { } employee
+            && (await balanceComposer.ComposeAsync(command.TenantId, employee, calendar.Today, cancellationToken))
+                .SingleOrDefault(item => item.CompanyId == found.CompanyId) is { } balance)
         {
             // El disponible de hoy sólo cuenta lo aprobado; los pendientes no se restan (el tope se compara contra lo causado).
-            var balance = (await balanceComposer.ComposeAsync(command.TenantId, employee, calendar.Today, cancellationToken))
-                .Single(item => item.CompanyId == found.CompanyId);
             found.EnsureCompensableOnApproval(balance.AvailableDays);
         }
 
