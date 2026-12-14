@@ -212,6 +212,17 @@ internal static class PayrollRegistration
         {
             Shape = new("payroll.settings", "Configuración de nómina", "manage"),
         });
+        // Spec 2026-12-13: lo del propio empleado; no ve plata de nadie más.
+        services.AddSingleton(new PermissionDefinition(
+            PayrollPermissions.RequestOwn,
+            "Pedir vacaciones e incapacidades",
+            "Permite al empleado vinculado pedir sus vacaciones e incapacidades y ver las suyas.",
+            "Nómina",
+            "low",
+            RequiredModules: [ModuleKeys.Payroll])
+        {
+            Shape = new("payroll.request", "Solicitudes del empleado", "use"),
+        });
         return services;
     }
 
@@ -231,6 +242,9 @@ internal static class PayrollRegistration
             .AddPolicy(
                 PayrollPermissions.SettingsManage,
                 policy => AddPermissionRequirement(policy, PayrollPermissions.SettingsManage))
+            .AddPolicy(
+                PayrollPermissions.RequestOwn,
+                policy => AddPermissionRequirement(policy, PayrollPermissions.RequestOwn))
             // Spec 2026-11-21 (nómina): leer empresas y configuración basta con ver períodos o con configurar; no es un permiso.
             .AddPolicy(
                 PayrollPolicies.SettingsView,

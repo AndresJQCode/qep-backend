@@ -477,7 +477,8 @@ public sealed class CompositionRootTests
         // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
         // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
-        Assert.Equal(146, PermissionConstants().Length);
+        // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
+        Assert.Equal(147, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1359,6 +1360,31 @@ public sealed class CompositionRootTests
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "billing"));
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
         }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-13: el permiso de las solicitudes propias exige <c>payroll</c> como los demás de nómina; sólo ve lo suyo, así
+    /// que de fábrica lo llevan <c>admin</c> y la plantilla «Empleado», no el resto.
+    /// </summary>
+    [Fact]
+    public void ThePayrollRequestOwnPermissionRequiresPayrollAndGoesToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var definition = RegisteredPermissionDefinitions()
+            .Single(candidate => candidate.Permission == PayrollPermissions.RequestOwn);
+
+        Assert.Equal("payroll.request.own", definition.Permission);
+        Assert.Equal("Nómina", definition.Category);
+        Assert.Equal("low", definition.RiskLevel);
+        Assert.Equal([ModuleKeys.Payroll], definition.RequiredModules!.ToArray());
+        Assert.Equal(
+            ("payroll.request", "Solicitudes del empleado", "use"),
+            (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
+        Assert.Contains(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "cashier"));
     }
 
     /// <summary>
