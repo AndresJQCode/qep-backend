@@ -86,4 +86,170 @@ public sealed class LeaveRequestTests
 
         Assert.False(request.Overlaps(Start, End));
     }
+
+    private static readonly PayrollActor Reviewer = new(Guid.CreateVersion7(), "Laura Gómez");
+
+    private static readonly DateTimeOffset Reviewed = Created.AddDays(1);
+
+    [Fact]
+    public void ApprovingAPendingRequestApprovesIt()
+    {
+        var request = Create();
+        var vacationId = VacationId.New();
+
+        request.Approve(vacationId, Reviewer, Guid.CreateVersion7(), Reviewed);
+
+        Assert.Equal(LeaveRequestStatus.Approved, request.Status);
+        Assert.Equal(vacationId, request.VacationId);
+        Assert.Equal(Reviewer.SubjectId, request.ReviewedBy);
+        Assert.Equal("Laura Gómez", request.ReviewedByName);
+        Assert.Equal(Reviewed, request.ReviewedAt);
+        Assert.Equal(2L, request.Version);
+        Assert.Equal(Reviewed, request.UpdatedAt);
+    }
+
+    [Fact]
+    public void ApprovingYourOwnRequestThrowsSelfApproval()
+    {
+        var request = Create();
+
+        var exception = Assert.Throws<PayrollDomainException>(
+            () => request.Approve(VacationId.New(), Reviewer, request.EmployeeId, Reviewed));
+
+        Assert.Equal("payroll.request.self_approval", exception.Code);
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Null(request.VacationId);
+        Assert.Null(request.ReviewedAt);
+        Assert.Equal(1L, request.Version);
+    }
+
+    [Fact]
+    public void ApprovingWithoutAFileOfYourOwnIsAllowed()
+    {
+        var request = Create();
+
+        request.Approve(VacationId.New(), Reviewer, reviewerEmployeeId: null, Reviewed);
+
+        Assert.Equal(LeaveRequestStatus.Approved, request.Status);
+    }
+
+    [Theory]
+    [InlineData(LeaveRequestStatus.Cancelled)]
+    [InlineData(LeaveRequestStatus.Approved)]
+    [InlineData(LeaveRequestStatus.Rejected)]
+    public void ApprovingOrRejectingANonPendingRequestThrowsNotPending(LeaveRequestStatus status)
+    {
+        var request = InStatus(status);
+        var version = request.Version;
+
+        var approving = Assert.Throws<PayrollDomainException>(
+            () => request.Approve(VacationId.New(), Reviewer, null, Reviewed));
+        var rejecting = Assert.Throws<PayrollDomainException>(() => request.Reject("Tarde", Reviewer, Reviewed));
+
+        Assert.Equal("payroll.request.not_pending", approving.Code);
+        Assert.Equal("payroll.request.not_pending", rejecting.Code);
+        Assert.Equal(status, request.Status);
+        Assert.Equal(version, request.Version);
+    }
+
+    [Fact]
+    public void RejectingStoresTheTrimmedReason()
+    {
+        var request = Create();
+
+        request.Reject("  Cierre de inventario  ", Reviewer, Reviewed);
+
+        Assert.Equal(LeaveRequestStatus.Rejected, request.Status);
+        Assert.Equal("Cierre de inventario", request.RejectionReason);
+        Assert.Equal(Reviewer.SubjectId, request.ReviewedBy);
+        Assert.Equal("Laura Gómez", request.ReviewedByName);
+        Assert.Equal(Reviewed, request.ReviewedAt);
+        Assert.Equal(2L, request.Version);
+        Assert.Equal(Reviewed, request.UpdatedAt);
+    }
+
+    public static TheoryData<string> InvalidReasons => new() { "", "   ", new string('a', 501) };
+
+    [Theory]
+    [MemberData(nameof(InvalidReasons))]
+    public void RejectingWithoutAValidReasonThrows(string reason)
+    {
+        var request = Create();
+
+        Assert.ThrowsAny<ArgumentException>(() => request.Reject(reason, Reviewer, Reviewed));
+
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Equal(1L, request.Version);
+    }
+
+    [Fact]
+    public void AnnullingAnApprovedRequestAnnulsIt()
+    {
+        var request = InStatus(LeaveRequestStatus.Approved);
+        var annuller = new PayrollActor(Guid.CreateVersion7(), "Carlos Ruiz");
+        var later = Reviewed.AddDays(1);
+
+        request.Annul(annuller, later);
+
+        Assert.Equal(LeaveRequestStatus.Annulled, request.Status);
+        Assert.Null(request.VacationId);
+        Assert.Equal(annuller.SubjectId, request.AnnulledBy);
+        Assert.Equal("Carlos Ruiz", request.AnnulledByName);
+        Assert.Equal(later, request.AnnulledAt);
+        Assert.Equal(Reviewer.SubjectId, request.ReviewedBy);
+        Assert.Equal("Laura Gómez", request.ReviewedByName);
+        Assert.Equal(Reviewed, request.ReviewedAt);
+        Assert.Equal(3L, request.Version);
+        Assert.Equal(later, request.UpdatedAt);
+    }
+
+    [Theory]
+    [InlineData(LeaveRequestStatus.Pending)]
+    [InlineData(LeaveRequestStatus.Rejected)]
+    [InlineData(LeaveRequestStatus.Cancelled)]
+    public void AnnullingANonApprovedRequestThrowsNotApproved(LeaveRequestStatus status)
+    {
+        var request = InStatus(status);
+        var version = request.Version;
+
+        var exception = Assert.Throws<PayrollDomainException>(() => request.Annul(Reviewer, Reviewed));
+
+        Assert.Equal("payroll.request.not_approved", exception.Code);
+        Assert.Equal(status, request.Status);
+        Assert.Equal(version, request.Version);
+    }
+
+    [Fact]
+    public void OnlyAPendingRequestOfSomeoneElseCanBeApprovedBy()
+    {
+        var request = Create();
+        var other = Guid.CreateVersion7();
+
+        Assert.True(request.CanBeApprovedBy(other));
+        Assert.True(request.CanBeApprovedBy(null));
+        Assert.False(request.CanBeApprovedBy(request.EmployeeId));
+
+        request.Approve(VacationId.New(), Reviewer, other, Reviewed);
+
+        Assert.False(request.CanBeApprovedBy(other));
+    }
+
+    private static LeaveRequest InStatus(LeaveRequestStatus status)
+    {
+        var request = Create();
+        switch (status)
+        {
+            case LeaveRequestStatus.Approved:
+                request.Approve(VacationId.New(), Reviewer, null, Reviewed);
+                break;
+            case LeaveRequestStatus.Rejected:
+                request.Reject("Sin cupo", Reviewer, Reviewed);
+                break;
+            case LeaveRequestStatus.Cancelled:
+                request.Cancel(Reviewed);
+                break;
+        }
+
+        return request;
+    }
 }
