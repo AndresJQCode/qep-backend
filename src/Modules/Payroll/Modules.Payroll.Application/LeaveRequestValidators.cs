@@ -32,6 +32,18 @@ public sealed class LeaveRequestPreviewRequestValidator : AbstractValidator<Leav
             LeaveRequestShape.Validate(context, request.Type, request.StartDate, request.EndDate));
 }
 
+public sealed class LeaveRequestRejectRequestValidator : AbstractValidator<LeaveRequestRejectRequest>
+{
+    public LeaveRequestRejectRequestValidator() =>
+        RuleFor(request => request.RejectionReason)
+            .Must(reason => !string.IsNullOrWhiteSpace(reason)).WithMessage("Escribe el motivo del rechazo.")
+            .Must(reason => reason is null || reason.Trim().Length <= LeaveRequest.MaxRejectionReasonLength)
+            .WithMessage($"El motivo no puede pasar de {LeaveRequest.MaxRejectionReasonLength} caracteres.")
+            // PostgreSQL no guarda el carácter nulo: sin esta regla saldría como 500.
+            .Must(reason => reason?.Contains('\0', StringComparison.Ordinal) is not true)
+            .WithMessage("El motivo no puede llevar caracteres de control.");
+}
+
 internal static class LeaveRequestShape
 {
     public static void Validate<T>(
