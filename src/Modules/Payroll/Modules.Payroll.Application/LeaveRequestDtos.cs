@@ -3,8 +3,8 @@ namespace Modules.Payroll.Application;
 /// <summary>
 /// El cuerpo del <c>POST</c> de una solicitud. No lleva empleado: la ficha sale de la membresía de quien llama.
 /// <see cref="CompanyId"/> sólo es obligatorio con contrato en dos compañías. <see cref="IsExtension"/> sólo aplica a una
-/// incapacidad y <see cref="FileId"/> es el Soporte de la incapacidad ya subido (nulo sin soporte). Todo es nullable para que el
-/// validador responda 422 por campo.
+/// incapacidad y <see cref="FileId"/> es el Soporte de la incapacidad ya subido (nulo sin soporte). <see cref="CompensatedDays"/>
+/// sólo va en <c>CompensatedVacation</c>, que no lleva fechas. Todo es nullable para que el validador responda 422 por campo.
 /// </summary>
 public sealed record LeaveRequestCreateRequest(
     string? Type,
@@ -13,7 +13,8 @@ public sealed record LeaveRequestCreateRequest(
     DateOnly? EndDate,
     string? Notes,
     bool? IsExtension,
-    Guid? FileId);
+    Guid? FileId,
+    decimal? CompensatedDays);
 
 /// <summary>Lo que se declara para abrir la sesión de subida del Soporte de la incapacidad.</summary>
 public sealed record LeaveAttachmentUploadRequest(string? FileName, string? MimeType, long? SizeBytes);

@@ -21,9 +21,18 @@ public sealed class LeaveRequestCreateRequestValidator : AbstractValidator<Leave
                 context.AddFailure("IsExtension", "Sólo una incapacidad puede ser prórroga.");
             }
 
-            if (request.FileId is not null && type is LeaveRequestType.Vacation)
+            if (request.FileId is not null && type is { } unsupported && !LeaveRequestTypes.IsAbsence(unsupported))
             {
                 context.AddFailure("FileId", "Las vacaciones no llevan soporte.");
+            }
+
+            if (type is { } compensation && LeaveRequestTypes.IsCompensation(compensation))
+            {
+                ValidateCompensation(context, request);
+            }
+            else if (type is not null && request.CompensatedDays is not null)
+            {
+                context.AddFailure("CompensatedDays", "Sólo las vacaciones compensadas llevan días compensados.");
             }
 
             if (request.Notes is { Length: > LeaveRequest.MaxNotesLength })
@@ -35,6 +44,31 @@ public sealed class LeaveRequestCreateRequestValidator : AbstractValidator<Leave
                 context.AddFailure("Notes", "Las notas no pueden llevar caracteres de control.");
             }
         });
+
+    // La fecha de pago no se pide: es el día de la aprobación.
+    private static void ValidateCompensation(
+        FluentValidation.ValidationContext<LeaveRequestCreateRequest> context, LeaveRequestCreateRequest request)
+    {
+        const string noDates = "Las vacaciones compensadas no llevan fechas: se pagan en la quincena en que se aprueban.";
+
+        if (request.StartDate is not null)
+        {
+            context.AddFailure("StartDate", noDates);
+        }
+
+        if (request.EndDate is not null)
+        {
+            context.AddFailure("EndDate", noDates);
+        }
+
+        if (request.CompensatedDays is not { } days
+            || days <= 0m
+            || days > Vacation.MaxCompensatedDays
+            || !InputLimits.HasAtMostTwoDecimals(days))
+        {
+            context.AddFailure("CompensatedDays", "Los días compensados deben ser mayores que 0, hasta 360 y con máximo 2 decimales.");
+        }
+    }
 }
 
 public sealed class LeaveRequestPreviewRequestValidator : AbstractValidator<LeaveRequestPreviewRequest>
@@ -43,7 +77,7 @@ public sealed class LeaveRequestPreviewRequestValidator : AbstractValidator<Leav
         RuleFor(request => request).Custom((request, context) =>
         {
             var type = LeaveRequestShape.Validate(context, request.Type, request.StartDate, request.EndDate);
-            if (type is { } absence && LeaveRequestTypes.IsAbsence(absence))
+            if (type is { } other && other != LeaveRequestType.Vacation)
             {
                 context.AddFailure("Type", "La vista previa sólo calcula vacaciones.");
             }
@@ -96,7 +130,7 @@ public sealed class LeaveRequestRejectRequestValidator : AbstractValidator<Leave
 
 internal static class LeaveRequestShape
 {
-    /// <returns>El tipo, o nulo si no es uno de los siete.</returns>
+    /// <returns>El tipo, o nulo si no es uno de los ocho.</returns>
     public static LeaveRequestType? Validate<T>(
         FluentValidation.ValidationContext<T> context, string? type, DateOnly? start, DateOnly? end)
     {
@@ -106,7 +140,13 @@ internal static class LeaveRequestShape
             context.AddFailure("Type", "Elige un tipo válido.");
         }
 
-        // Las dos reglas de fechas son las mismas (hasta 366 días); cambia cómo se nombra lo que se pide.
+        // Una compensada no lleva fechas. En el resto, las dos reglas de fechas son las mismas (hasta 366 días); cambia cómo se
+        // nombra lo que se pide.
+        if (parsed is { } compensation && LeaveRequestTypes.IsCompensation(compensation))
+        {
+            return parsed;
+        }
+
         if (parsed is { } known && LeaveRequestTypes.IsAbsence(known))
         {
             AbsenceShape.Validate(context, type, start, end, previousMonthIbc: null);
