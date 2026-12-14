@@ -7,12 +7,13 @@ using Modules.Store.Domain;
 namespace Modules.Store.Application;
 
 /// <param name="CityName">Sólo fuera de Colombia; con <c>CO</c> van los ids de DIVIPOLA.</param>
+/// <param name="Email">Obligatorio u opcional según los ajustes de la tienda (spec 2026-12-14); mal escrito es un error siempre.</param>
 public sealed record PublicBillingInput(
     string Name,
     string IdentificationType,
     string IdentificationNumber,
     string Phone,
-    string Email,
+    string? Email,
     string Address,
     string Country,
     Guid? DepartmentId,
@@ -129,6 +130,14 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
 
         // La contraseña se juzga con el resto del cuerpo, antes de aceptar el pedido: es un error del formulario que se corrige.
         RuleFor(body => body.CreateAccount!).SetValidator(new CreateAccountValidator()).When(body => body.CreateAccount is not null);
+        // La cuenta siempre tiene correo, así que pedirla sin él se rechaza aunque la tienda lo tenga opcional. Con el correo
+        // obligatorio ya lo dice la regla del bloque: aquí no se repite el mensaje en la misma clave.
+        RuleFor(body => body.Billing!.Email)
+            .NotEmpty()
+            .WithMessage("Para crear la cuenta necesitas un correo.")
+            .When((body, context) => body.Billing is not null && body.CreateAccount is not null
+                && context.RootContextData.ContainsKey(PublicOrderRequestValidation.EmailOptionalKey))
+            .OverridePropertyName("Billing.Email");
         // D6: con sesión no hay cuenta que crear.
         RuleFor(body => body.CreateAccount)
             .Null()
@@ -168,7 +177,15 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
                 .WithMessage(DocumentNumberFormat.NumericTypesMessage)
                 .When(b => DocumentTypesByCountry.IsKnown(b.IdentificationType) && !string.IsNullOrWhiteSpace(b.IdentificationNumber));
             RuleFor(b => b.Phone).NotEmpty().MaximumLength(PhoneMaxLength);
-            RuleFor(b => b.Email).NotEmpty().MaximumLength(StoreRequestBilling.EmailMaxLength).EmailAddress();
+            // Sin contexto el correo es obligatorio: así valida la paridad con el perfil de «Mi cuenta» y toda tienda sin el ajuste.
+            RuleFor(b => b.Email)
+                .NotEmpty()
+                .When((_, context) => !context.RootContextData.ContainsKey(PublicOrderRequestValidation.EmailOptionalKey));
+            // Cadena aparte: la forma se juzga siempre que venga algo, sea obligatorio u opcional.
+            RuleFor(b => b.Email)
+                .MaximumLength(StoreRequestBilling.EmailMaxLength)
+                .EmailAddress()
+                .When(b => !string.IsNullOrWhiteSpace(b.Email));
             RuleFor(b => b.Address).NotEmpty().MaximumLength(AddressMaxLength);
             RuleFor(b => b.Country).NotEmpty().Must(CountryShape).WithMessage("El país debe ser un código de 2 letras.");
             RuleFor(b => b.CityName).MaximumLength(StorePlace.NameMaxLength);
@@ -211,6 +228,30 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
                 .Must((s, id) => ColombianIdsComplete(s.Country, s.DepartmentId, id))
                 .WithMessage("En Colombia el departamento y la ciudad van juntos.");
         }
+    }
+}
+
+/// <summary>Valida el cuerpo del checkout con los campos que la tienda tiene opcionales, que el validador no conoce.</summary>
+public static class PublicOrderRequestValidation
+{
+    /// <summary>La clave de <c>RootContextData</c> que vuelve opcional el correo.</summary>
+    public const string EmailOptionalKey = "CheckoutEmailOptional";
+
+    public static async Task ValidateAsync(
+        IValidator<PublicOrderRequestBody> validator,
+        PublicOrderRequestBody body,
+        StoreCheckoutFields fields,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(fields);
+        var context = ValidationContext<PublicOrderRequestBody>.CreateWithOptions(body, options => options.ThrowOnFailures());
+        if (!fields.EmailRequired)
+        {
+            context.RootContextData[EmailOptionalKey] = true;
+        }
+
+        await validator.ValidateAsync(context, cancellationToken);
     }
 }
 
@@ -542,10 +583,10 @@ public sealed partial class SubmitOrderRequestHandler(
     // cuenta verificada del correo de facturación (spec 2026-11-15 §3.1); la sesión gana siempre, aunque el correo sea de otra cuenta.
     // Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
     private async Task<Guid?> ResolveBuyerAccountAsync(
-        string storeHost, string? sessionToken, string billingEmail, CancellationToken cancellationToken)
+        string storeHost, string? sessionToken, string? billingEmail, CancellationToken cancellationToken)
     {
         return await ResolveSessionAccountAsync(storeHost, sessionToken, cancellationToken)
-            ?? await FindVerifiedAccountAsync(billingEmail, cancellationToken);
+            ?? await FindVerifiedAccountAsync(billingEmail!, cancellationToken);
     }
 
     private async Task<Guid?> ResolveSessionAccountAsync(string storeHost, string? sessionToken, CancellationToken cancellationToken)
