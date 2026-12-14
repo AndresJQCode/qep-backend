@@ -1,9 +1,15 @@
+using System.Globalization;
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Payroll.Domain;
+using Modules.Payroll.Infrastructure.Persistence;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
 
@@ -74,6 +80,33 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
 
     private static JsonElement Single(JsonElement list) => Assert.Single(list.GetProperty("balances").EnumerateArray());
 
+    private HttpClient EmployeeClient(Scene scene) =>
+        CreateClient(_fixture.Factory, scene.MemberSubjectId, scene.Tenant.IdText, Own);
+
+    private static object Body(Guid? companyId, decimal? initialDays, string? asOfDate) => new { companyId, initialDays, asOfDate };
+
+    private static Task<HttpResponseMessage> SaveAsync(Scene scene, object body, string? ifMatch) =>
+        PutAsync(scene.Tenant.Client(Manage), scene.BalanceUrl(), body, ifMatch);
+
+    private async Task<List<string>> AuditedFieldsAsync(Guid tenantId)
+    {
+        var connectionString = _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT changed_fields::text FROM audit.entries WHERE action = 'payroll.vacation_balance.updated' AND tenant_id = @tenant",
+            connection);
+        command.Parameters.AddWithValue("tenant", tenantId);
+        var rows = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync(Ct);
+        while (await reader.ReadAsync(Ct))
+        {
+            rows.Add(reader.GetString(0));
+        }
+
+        return rows;
+    }
+
     [Fact]
     public async Task ReadingTheBalanceOfAnEmployeeWithoutInitialGivesTheContractAccrual()
     {
@@ -139,5 +172,182 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
         var body = await OkAsync(await scene.Tenant.Client(Manage).GetAsync(scene.BalanceUrl(), Ct));
 
         Assert.Empty(body.GetProperty("balances").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task HrSavesTheInitialBalanceAndTheEmployeeSeesTheSameAvailable()
+    {
+        var scene = await NewSceneAsync(startDate: "2020-01-15");
+        using var _ = scene.Tenant;
+        var request = Body(scene.Setup.Company.Id, 10m, "2026-06-13");
+
+        var response = await SaveAsync(scene, request, "\"0\"");
+
+        var saved = Single(await OkAsync(response));
+        await ApiEvidence.WriteAsync(
+            "PayrollVacationBalance_rrhh_guarda_saldo_inicial.json", response.RequestMessage!, request, response);
+        Assert.Equal(10m, saved.GetProperty("initialDays").GetDecimal());
+        Assert.Equal("2026-06-13", saved.GetProperty("asOfDate").GetString());
+        Assert.Equal(7.5m, saved.GetProperty("accruedDays").GetDecimal());
+        Assert.Equal(17.5m, saved.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(1, saved.GetProperty("version").GetInt64());
+
+        using var employee = EmployeeClient(scene);
+        var mine = await employee.GetAsync(scene.MyRequestsUrl, Ct);
+
+        var seen = Single(await OkAsync(mine));
+        await ApiEvidence.WriteAsync(
+            "PayrollVacationBalance_empleado_ve_el_mismo_disponible.json", mine.RequestMessage!, null, mine);
+        Assert.Equal(17.5m, seen.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(10m, seen.GetProperty("initialDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ASecondSaveWithTheLoadedVersionUpdatesIt()
+    {
+        var scene = await NewSceneAsync(startDate: "2020-01-15");
+        using var _ = scene.Tenant;
+        await OkAsync(await SaveAsync(scene, Body(scene.Setup.Company.Id, 10m, "2026-06-13"), "\"0\""));
+
+        var updated = Single(await OkAsync(await SaveAsync(scene, Body(scene.Setup.Company.Id, 12m, "2026-06-13"), "\"1\"")));
+
+        Assert.Equal(2, updated.GetProperty("version").GetInt64());
+        Assert.Equal(19.5m, updated.GetProperty("availableDays").GetDecimal());
+        var audited = await AuditedFieldsAsync(scene.Tenant.Id);
+        Assert.Equal(2, audited.Count);
+        Assert.Contains(audited, fields => fields.Contains("initialDays", StringComparison.Ordinal)
+            && !fields.Contains("asOfDate", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task AStaleIfMatchIs412()
+    {
+        var scene = await NewSceneAsync(startDate: "2020-01-15");
+        using var _ = scene.Tenant;
+        await OkAsync(await SaveAsync(scene, Body(scene.Setup.Company.Id, 10m, "2026-06-13"), "\"0\""));
+
+        var problem = await ProblemAsync(
+            await SaveAsync(scene, Body(scene.Setup.Company.Id, 12m, "2026-06-13"), "\"0\""), HttpStatusCode.PreconditionFailed);
+
+        Assert.Equal("concurrency.conflict", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task WithoutIfMatchIs428()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+
+        var problem = await ProblemAsync(
+            await SaveAsync(scene, Body(scene.Setup.Company.Id, 10m, "2026-06-13"), ifMatch: null),
+            HttpStatusCode.PreconditionRequired);
+
+        Assert.Equal("precondition.if_match_required", CodeOf(problem));
+    }
+
+    [Theory]
+    [InlineData(false, "10", "2026-06-13", "companyId")]
+    [InlineData(true, null, "2026-06-13", "initialDays")]
+    [InlineData(true, "-1", "2026-06-13", "initialDays")]
+    [InlineData(true, "360.01", "2026-06-13", "initialDays")]
+    [InlineData(true, "1.234", "2026-06-13", "initialDays")]
+    [InlineData(true, "10", null, "asOfDate")]
+    public async Task AnInvalidBodyIs422WithEachField(bool withCompany, string? days, string? asOfDate, string field)
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        var request = Body(
+            withCompany ? scene.Setup.Company.Id : null,
+            days is null ? null : decimal.Parse(days, CultureInfo.InvariantCulture),
+            asOfDate);
+
+        var problem = await ProblemAsync(await SaveAsync(scene, request, "\"0\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, field), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task ACompanyWithoutContractIs422OnCompanyId()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        var second = await SeedSecondCompanyAsync(scene.Tenant);
+
+        var problem = await ProblemAsync(
+            await SaveAsync(scene, Body(second.Company.Id, 10m, "2026-06-13"), "\"0\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(HasError(problem, "companyId"), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task AFutureAsOfDateIs422OnAsOfDate()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+
+        var problem = await ProblemAsync(
+            await SaveAsync(scene, Body(scene.Setup.Company.Id, 10m, "2026-12-14"), "\"0\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(HasError(problem, "asOfDate"), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task AnAsOfDateBeforeTheContractIs422OnAsOfDate()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+
+        var problem = await ProblemAsync(
+            await SaveAsync(scene, Body(scene.Setup.Company.Id, 10m, "2025-06-12"), "\"0\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(HasError(problem, "asOfDate"), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task WithoutRequestManageSavingIs403()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+
+        var response = await PutAsync(
+            scene.Tenant.Client(Own), scene.BalanceUrl(), Body(scene.Setup.Company.Id, 10m, "2026-06-13"), "\"0\"");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task SavingFromAnotherTenantIs403()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        using var other = await NewTenantAsync(_fixture);
+
+        var response = await PutAsync(
+            other.Client(Manage), scene.BalanceUrl(), Body(scene.Setup.Company.Id, 10m, "2026-06-13"), "\"0\"");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    // Con un contrato la FK de Hr ya frena el borrado: el saldo se escribe directo para que sea lo único que apunta a la compañía.
+    [Fact]
+    public async Task ACompanyWithBalancesCannotBeDeleted()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var company = await CreateCompanyAsync(tenant.Admin, tenant.Id);
+        await using (var scope = _fixture.Factory.Services.CreateAsyncScope())
+        {
+            var payroll = scope.ServiceProvider.GetRequiredService<PayrollDbContext>();
+            payroll.VacationBalances.Add(VacationBalance.Create(
+                VacationBalanceId.New(), tenant.Id, company.Id, Guid.CreateVersion7(), 10m, new DateOnly(2026, 6, 13),
+                ThirteenthOfDecember));
+            await payroll.SaveChangesAsync(Ct);
+        }
+
+        var problem = await ProblemAsync(
+            await tenant.Admin.DeleteAsync($"/api/v1/tenants/{tenant.IdText}/companies/{company.Id}", Ct),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("companies.company.in_use", CodeOf(problem));
     }
 }

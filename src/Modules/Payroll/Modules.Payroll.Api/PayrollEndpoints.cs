@@ -42,7 +42,27 @@ public static class PayrollEndpoints
             .Produces<EmployeeVacationBalanceDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut(route, UpdateVacationBalanceAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<VacationBalanceRequest>("application/json")
+            .Produces<EmployeeVacationBalanceDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> UpdateVacationBalanceAsync(
+        Guid tenantId,
+        Guid employeeId,
+        VacationBalanceRequest request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateVacationBalanceCommand(tenantId, employeeId, request, IfMatchOf(httpContext)), cancellationToken));
 
     private static async Task<IResult> GetVacationBalanceAsync(
         Guid tenantId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
