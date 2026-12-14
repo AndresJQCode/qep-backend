@@ -27,9 +27,30 @@ public static class PayrollEndpoints
         MapVacations(group);
         MapAbsences(group);
         MapVacationBalance(group);
+        MapLeaveRequests(group);
 
         return endpoints;
     }
+
+    // Revisión de solicitudes (spec 2026-12-14): todo exige `request.manage`; las escrituras, además, `If-Match`.
+    private static void MapLeaveRequests(RouteGroupBuilder group)
+    {
+        group.MapGet("/requests", GetLeaveRequestInboxAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestInboxDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    private static async Task<IResult> GetLeaveRequestInboxAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        string? view = null,
+        int page = 1,
+        int pageSize = LeaveRequestInboxPaging.DefaultPageSize) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new GetLeaveRequestInboxQuery(tenantId, view, page, pageSize), cancellationToken));
 
     // Saldo de vacaciones (spec 2026-12-13). Por empleado, `request.manage` (RRHH); el propio empleado usa `/my/requests`, que no
     // recibe id. El `PUT` exige `If-Match` desde `"0"` y lleva `companyId` en el cuerpo: el saldo es por compañía.
