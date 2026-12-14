@@ -3225,7 +3225,8 @@ poder borrarse (`hr.employee.not_deletable`, `companies.company.in_use`).
 ### Nómina: solicitudes del empleado
 
 Spec `docs/superpowers/specs/2026-12-14-payroll-leave-requests-design.md`. El empleado vinculado pide vacaciones disfrutadas y
-cancela lo pendiente; nada entra a nómina hasta que se apruebe. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con
+cancela lo pendiente; nada entra a nómina hasta que se apruebe (la aprobación, en «Nómina: revisión de solicitudes», registra
+las vacaciones). Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con
 `payroll.request.own` y el módulo `payroll` activo; ninguna recibe `employeeId`.
 
 | Ruta                                        | Cuerpo                                          | Respuesta                                                                      |
@@ -3236,15 +3237,15 @@ cancela lo pendiente; nada entra a nómina hasta que se apruebe. Rutas bajo `/ap
 | `POST /my/requests/{requestId}/cancel`      | — con `If-Match: "<version>"`                   | `200` con el mismo objeto del `GET`                                            |
 
 - **Cada solicitud** (`requests`, las de todas las compañías, por `startDate` y `createdAt` descendentes, sin paginar): `id`,
-  `type` (hoy sólo `Vacation`), `status` (`Pending`, `Approved`, `Rejected`, `Cancelled`, `Annulled`; hoy sólo se producen
-  `Pending` y `Cancelled`), `companyId`, `companyName`, `startDate`, `endDate`, `days` (hábiles), `notes` (`null` sin nota),
-  `rejectionReason` (`null` salvo rechazada), `hasAttachment` (siempre `false` por ahora), `exceedsBalance`, `createdAt`,
+  `type` (hoy sólo `Vacation`), `status` (`Pending`, `Approved`, `Rejected`, `Cancelled`, `Annulled`), `companyId`,
+  `companyName`, `startDate`, `endDate`, `days` (hábiles), `notes` (`null` sin nota), `rejectionReason` (se llena al rechazar;
+  `null` en los demás estados), `hasAttachment` (siempre `false` por ahora), `exceedsBalance`, `createdAt`,
   `version` y `can.cancel` (sólo `Pending`).
 - **`notes`** hasta 500 caracteres, recortadas; vacío es `null`.
 - **Compañía:** candidatas son las de los contratos `Employee`. Con una sola, `companyId` es opcional; con dos o más es
   obligatorio.
 - **Fechas:** no puede empezar antes de hoy; se revisan como unas vacaciones `Qep` disfrutadas (compañía activa, contrato que
-  cubre el rango, primera quincena, primer día hábil), sin exigir liquidabilidad: eso lo revisará la aprobación.
+  cubre el rango, primera quincena, primer día hábil), sin exigir liquidabilidad: eso lo revisa la aprobación.
 - **Solapamiento** (sólo el `POST`): contra vacaciones y ausencias registradas en esa compañía y contra otras solicitudes
   `Pending`.
 - **Saldo:** pedir más de `availableDays − pendingDays` se acepta y deja `exceedsBalance: true`, fijado al pedir.
@@ -3265,6 +3266,61 @@ cancela lo pendiente; nada entra a nómina hasta que se apruebe. Rutas bajo `/ap
 
 Sin el permiso, con otro tenant o con `payroll` apagado responde `403`. Con solicitudes, el empleado y la compañía dejan de poder
 borrarse (`hr.employee.not_deletable`, `companies.company.in_use`), y eliminar la empresa las borra.
+
+### Nómina: revisión de solicitudes
+
+Spec `docs/superpowers/specs/2026-12-14-payroll-leave-review-design.md`. Quien tiene el permiso revisa las solicitudes de todos los
+empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request.manage` (de fábrica sólo `admin`) y el módulo
+`payroll` activo.
+
+| Ruta                                 | Cuerpo                                                 | Respuesta                    |
+| ------------------------------------ | ------------------------------------------------------ | ---------------------------- |
+| `GET /requests?view&page&pageSize`   | —                                                      | `200` la bandeja             |
+| `GET /requests/{requestId}`          | —                                                      | `200` el detalle             |
+| `POST /requests/{requestId}/approve` | — con `If-Match: "<version>"`                          | `200` el detalle             |
+| `POST /requests/{requestId}/reject`  | `{ rejectionReason }` con `If-Match: "<version>"`      | `200` el detalle             |
+| `POST /requests/{requestId}/annul`   | — con `If-Match: "<version>"`                          | `200` el detalle             |
+
+- **Vistas** (`view`, una por pestaña; sin valor es `Pending`): `Pending`, `Approved`, `Rejected` y `Cancelled`, que junta las
+  canceladas por el empleado (`Cancelled`) y las anuladas (`Annulled`). `Pending` va de la más vieja a la más nueva; las demás,
+  con el último cambio arriba.
+- **Paginación:** `page` desde 1 y `pageSize` 25 por defecto, máximo 100; fuera de rango se normaliza.
+- **Bandeja:** `{ items, total, page, pageSize, counts }`. `counts` lleva siempre `pending`, `approved`, `rejected` y `cancelled`
+  (esta suma `Cancelled` y `Annulled`). Cada item: `id`, `type`, `status`, `employeeId`, `employeeName`, `companyId`,
+  `companyName`, `startDate`, `endDate`, `days`, `createdAt`, `exceedsBalance` (la marca fijada al pedir), `hasAttachment`
+  (siempre `false` por ahora), `version` y `can { approve, reject, annul }`.
+- **Detalle:** lo del item más `notes`, `rejectionReason`, `returnDate` (la de las vacaciones registradas o, sin ellas, la que
+  daría hoy; `null` si Hr ya no tiene al empleado en esas fechas), `availableDays` (disponible hoy en la compañía),
+  `availableAfterDays` (`availableDays − days`, sólo en `Pending`; puede ser negativo), `reviewedBy` y `reviewedAt`,
+  `annulledBy` y `annulledAt` (`{ subjectId, displayName }`).
+- **Aprobar** (sólo `Pending`, y no la propia): registra unas vacaciones `Qep` disfrutadas con las mismas reglas, solapamiento y
+  bloqueo por quincena del registro directo, y desactualiza las quincenas liquidadas que alcanza, todo en una sola transacción.
+  Si algo falla, la solicitud sigue `Pending`. Superar el saldo no la frena.
+- **Rechazar** (sólo `Pending`): el motivo es obligatorio, hasta 500 caracteres. No toca nómina y libera los días.
+- **Anular** (sólo `Approved`): quita las vacaciones de nómina con el mismo bloqueo del borrado directo. Si RRHH ya las había
+  borrado, sólo cambia el estado.
+- **Auditoría:** `payroll.leave_request.approved` (más `payroll.vacation.created`), `payroll.leave_request.rejected` y
+  `payroll.leave_request.annulled` (más `payroll.vacation.deleted` si había vacaciones).
+
+| Código                                 | Estado | Cuándo                                                                                  |
+| -------------------------------------- | ------ | --------------------------------------------------------------------------------------- |
+| `payroll.request.not_found`            | 404    | id inexistente o de otro tenant                                                         |
+| `payroll.request.self_approval`        | 422    | `approve` de la solicitud propia                                                        |
+| `payroll.request.not_pending`          | 422    | `approve` o `reject` de una que no está `Pending`                                       |
+| `payroll.request.not_approved`         | 422    | `annul` de una que no está `Approved`                                                   |
+| `payroll.vacation.outside_contract`    | 422    | `approve`: las fechas ya no caben en el contrato                                        |
+| `payroll.vacation.before_first_period` | 422    | `approve`: empiezan antes de la primera quincena de la compañía en QEP                  |
+| `payroll.vacation.starts_on_rest_day`  | 422    | `approve`: el primer día ahora es de descanso o festivo                                 |
+| `payroll.vacation.overlap`             | 409    | `approve`: se cruza con vacaciones o ausencias ya registradas                           |
+| `payroll.period.not_editable`          | 422    | `approve` o `annul` que cambiaría una quincena `Approved` o `Closed`                    |
+| `payroll.employee.not_liquidable`      | 422    | `approve`: la quincena que paga no puede liquidarlo                                     |
+| `payroll.legal_parameter.missing`      | 422    | `approve`: la quincena que paga no tiene valores legales                                |
+| `payroll.company.inactive`             | 422    | `approve` o `annul` con la compañía inactiva                                            |
+| `validation.failed`                    | 422    | `reject` sin motivo o largo, o `view` desconocido (`errors`)                            |
+| `concurrency.conflict`                 | 412    | la `version` de `If-Match` ya no es la guardada                                         |
+| `precondition.if_match_required`       | 428    | escritura sin `If-Match`                                                                |
+
+Sin el permiso, con otro tenant o con `payroll` apagado responde `403`.
 
 ## Arquitectura y persistencia
 
