@@ -71,5 +71,8 @@ Carácter que distingue los envíos de un mismo día.
 **Solicitud** (`LeaveRequest`):
 Petición de un **Empleado** de vacaciones, licencia o reporte de incapacidad, que se aprueba o rechaza.
 
+**Soporte de la incapacidad** (`attachment`):
+Archivo que respalda una **Solicitud**.
+
 **Transferencia** (`Transfer`):
 Método de pago en que el comprador paga a la cuenta de la moneda del pedido (`StoreCurrency.BillingAccount`).

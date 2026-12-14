@@ -3224,43 +3224,62 @@ poder borrarse (`hr.employee.not_deletable`, `companies.company.in_use`).
 
 ### Nómina: solicitudes del empleado
 
-Spec `docs/superpowers/specs/2026-12-14-payroll-leave-requests-design.md`. El empleado vinculado pide vacaciones disfrutadas y
-cancela lo pendiente; nada entra a nómina hasta que se apruebe (la aprobación, en «Nómina: revisión de solicitudes», registra
-las vacaciones). Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con
-`payroll.request.own` y el módulo `payroll` activo; ninguna recibe `employeeId`.
+Spec `docs/superpowers/specs/2026-12-14-payroll-leave-requests-design.md` y
+`docs/superpowers/specs/2026-12-14-payroll-leave-attachments-design.md`. El empleado vinculado pide vacaciones disfrutadas,
+reporta una incapacidad o pide una licencia, con su soporte, y cancela lo pendiente; nada entra a nómina hasta que se apruebe
+(la aprobación, en «Nómina: revisión de solicitudes», registra las vacaciones o la ausencia). Rutas bajo
+`/api/v1/tenants/{tenantId}/payroll`, con `payroll.request.own` y el módulo `payroll` activo; ninguna recibe `employeeId`.
 
-| Ruta                                        | Cuerpo                                          | Respuesta                                                                      |
-| ------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------ |
-| `GET /my/requests`                          | —                                               | `200` `{ employeeId, balances, requests }`                                     |
-| `POST /my/requests`                         | `{ type, companyId, startDate, endDate, notes }` | `201` con `Location` y el mismo objeto del `GET`                               |
-| `POST /my/requests/preview`                 | `{ type, companyId, startDate, endDate }`       | `200` `{ companyId, businessDays, returnDate, availableDays, pendingDays, exceedsBalance }`, sin escribir |
-| `POST /my/requests/{requestId}/cancel`      | — con `If-Match: "<version>"`                   | `200` con el mismo objeto del `GET`                                            |
+| Ruta                                           | Cuerpo                                                                  | Respuesta                                                                      |
+| ---------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /my/requests`                             | —                                                                       | `200` `{ employeeId, balances, requests }`                                     |
+| `POST /my/requests`                            | `{ type, companyId, startDate, endDate, isExtension, fileId, notes }`   | `201` con `Location` y el mismo objeto del `GET`                               |
+| `POST /my/requests/preview`                    | `{ type, companyId, startDate, endDate }` (sólo `Vacation`)             | `200` `{ companyId, businessDays, returnDate, availableDays, pendingDays, exceedsBalance }`, sin escribir |
+| `POST /my/requests/{requestId}/cancel`         | — con `If-Match: "<version>"`                                           | `200` con el mismo objeto del `GET`                                            |
+| `POST /my/requests/upload-session`             | `{ fileName, mimeType, sizeBytes }`                                     | `200` `{ fileId, uploadUrl, headers }`                                         |
+| `GET /my/requests/{requestId}/attachment`      | —                                                                       | `200` `{ url }` firmada de 5 minutos, sólo de una solicitud propia             |
 
+- **Tipos** (`type`): `Vacation`, `GeneralIllness`, `WorkAccident`, `Maternity`, `Paternity`, `PaidLeave` y `UnpaidLeave`.
 - **Cada solicitud** (`requests`, las de todas las compañías, por `startDate` y `createdAt` descendentes, sin paginar): `id`,
-  `type` (hoy sólo `Vacation`), `status` (`Pending`, `Approved`, `Rejected`, `Cancelled`, `Annulled`), `companyId`,
-  `companyName`, `startDate`, `endDate`, `days` (hábiles), `notes` (`null` sin nota), `rejectionReason` (se llena al rechazar;
-  `null` en los demás estados), `hasAttachment` (siempre `false` por ahora), `exceedsBalance`, `createdAt`,
-  `version` y `can.cancel` (sólo `Pending`).
+  `type`, `status` (`Pending`, `Approved`, `Rejected`, `Cancelled`, `Annulled`), `companyId`, `companyName`, `startDate`,
+  `endDate`, `days` (hábiles en vacaciones; calendario en una incapacidad o licencia), `notes` (`null` sin nota),
+  `rejectionReason` (se llena al rechazar; `null` en los demás estados), `hasAttachment`, `attachmentFileName` (`null` sin
+  soporte), `isExtension`, `exceedsBalance`, `createdAt`, `version` y `can.cancel` (sólo `Pending`).
 - **`notes`** hasta 500 caracteres, recortadas; vacío es `null`.
+- **`isExtension`:** sólo en `GeneralIllness` y `WorkAccident`; de cuál incapacidad es prórroga lo elige quien aprueba.
+- **Soporte** (`fileId`): se abre la sesión de subida, se hace el `PUT` a `uploadUrl` con esos `headers` y se manda `fileId` al
+  pedir. PDF o imagen (JPG, PNG, WEBP) de hasta 10 MB, subido hace 12 horas como máximo. Es obligatorio en `GeneralIllness`,
+  `WorkAccident`, `Maternity` y `Paternity`, opcional en las licencias y no va en `Vacation`. No aparece en la consola de
+  Storage; un archivo que ninguna solicitud nombra se purga, y eliminar la empresa borra los soportes.
 - **Compañía:** candidatas son las de los contratos `Employee`. Con una sola, `companyId` es opcional; con dos o más es
   obligatorio.
-- **Fechas:** no puede empezar antes de hoy; se revisan como unas vacaciones `Qep` disfrutadas (compañía activa, contrato que
-  cubre el rango, primera quincena, primer día hábil), sin exigir liquidabilidad: eso lo revisa la aprobación.
+- **Fechas en vacaciones:** no puede empezar antes de hoy; se revisan como unas vacaciones `Qep` disfrutadas (compañía activa,
+  contrato que cubre el rango, primera quincena, primer día hábil), sin exigir liquidabilidad: eso lo revisa la aprobación.
+- **Fechas en una incapacidad o licencia:** pueden ser pasadas; se revisan como el registro directo de una ausencia (compañía
+  activa, contrato que cubre el rango, empleado liquidable en la quincena del inicio).
 - **Solapamiento** (sólo el `POST`): contra vacaciones y ausencias registradas en esa compañía y contra otras solicitudes
   `Pending`.
-- **Saldo:** pedir más de `availableDays − pendingDays` se acepta y deja `exceedsBalance: true`, fijado al pedir.
+- **Saldo:** pedir más de `availableDays − pendingDays` se acepta y deja `exceedsBalance: true`, fijado al pedir. Sólo las
+  solicitudes de vacaciones cuentan como pendientes; una incapacidad o licencia no gasta saldo ni lo excede.
+- **Auditoría** del alta de una incapacidad o licencia: nombra sólo `companyId`, `startDate` y `endDate`, nunca el tipo, la nota
+  ni el archivo.
 
 | Código                                 | Estado | Cuándo                                                                                    |
 | -------------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
 | `payroll.request.employee_not_linked`  | 404    | quien llama no tiene ficha vinculada                                                      |
-| `payroll.request.not_found`            | 404    | `cancel` de un id inexistente, de otro tenant o de otro empleado                          |
+| `payroll.request.not_found`            | 404    | `cancel` o `attachment` de un id inexistente, de otro tenant o de otro empleado           |
 | `payroll.request.not_pending`          | 422    | `cancel` de una solicitud que no está `Pending`                                           |
-| `payroll.vacation.starts_on_rest_day`  | 422    | el primer día es de descanso o festivo del empleado                                       |
-| `payroll.vacation.outside_contract`    | 422    | el rango no cabe en el contrato vigente el primer día                                     |
-| `payroll.vacation.before_first_period` | 422    | empieza antes de la primera quincena de la compañía en QEP                                |
-| `payroll.vacation.overlap`             | 409    | se cruza con vacaciones, ausencias u otra solicitud pendiente (sólo `POST`)               |
+| `payroll.request.attachment_required`  | 422    | incapacidad, maternidad o paternidad sin `fileId` (`errors.fileId`)                       |
+| `payroll.request.attachment_not_found` | 404    | `attachment` de una solicitud sin soporte o con el archivo ya no disponible               |
+| `payroll.vacation.starts_on_rest_day`  | 422    | vacaciones: el primer día es de descanso o festivo del empleado                           |
+| `payroll.vacation.outside_contract`    | 422    | vacaciones: el rango no cabe en el contrato vigente el primer día                         |
+| `payroll.vacation.before_first_period` | 422    | vacaciones: empiezan antes de la primera quincena de la compañía en QEP                   |
+| `payroll.vacation.overlap`             | 409    | vacaciones: se cruzan con vacaciones, ausencias u otra solicitud pendiente (sólo `POST`)  |
+| `payroll.absence.outside_contract`     | 422    | incapacidad o licencia: el rango no cabe en el contrato vigente el primer día             |
+| `payroll.employee.not_liquidable`      | 422    | incapacidad o licencia: la quincena del inicio no puede liquidarlo                        |
+| `payroll.absence.overlap`              | 409    | incapacidad o licencia: se cruza con ausencias, vacaciones u otra solicitud pendiente     |
 | `payroll.company.inactive`             | 422    | la compañía está inactiva                                                                 |
-| `validation.failed`                    | 422    | forma del cuerpo, `companyId` (sin contrato, falta o no es suya) o `startDate` pasada     |
+| `validation.failed`                    | 422    | forma del cuerpo o de la sesión de subida, `companyId`, `isExtension` o `fileId` que no corresponden, `fileId` inexistente, ajeno, sin subir, rechazado o de más de 12 h, o `startDate` pasada en vacaciones |
 | `concurrency.conflict`                 | 412    | la `version` de `If-Match` ya no es la guardada                                           |
 | `precondition.if_match_required`       | 428    | `cancel` sin `If-Match`                                                                   |
 
@@ -3277,7 +3296,8 @@ empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request
 | ------------------------------------ | ------------------------------------------------------ | ---------------------------- |
 | `GET /requests?view&page&pageSize`   | —                                                      | `200` la bandeja             |
 | `GET /requests/{requestId}`          | —                                                      | `200` el detalle             |
-| `POST /requests/{requestId}/approve` | — con `If-Match: "<version>"`                          | `200` el detalle             |
+| `GET /requests/{requestId}/attachment` | —                                                    | `200` `{ url }` (5 minutos)  |
+| `POST /requests/{requestId}/approve` | `{ extensionOf }` opcional con `If-Match: "<version>"` | `200` el detalle             |
 | `POST /requests/{requestId}/reject`  | `{ rejectionReason }` con `If-Match: "<version>"`      | `200` el detalle             |
 | `POST /requests/{requestId}/annul`   | — con `If-Match: "<version>"`                          | `200` el detalle             |
 
@@ -3287,24 +3307,33 @@ empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request
 - **Paginación:** `page` desde 1 y `pageSize` 25 por defecto, máximo 100; fuera de rango se normaliza.
 - **Bandeja:** `{ items, total, page, pageSize, counts }`. `counts` lleva siempre `pending`, `approved`, `rejected` y `cancelled`
   (esta suma `Cancelled` y `Annulled`). Cada item: `id`, `type`, `status`, `employeeId`, `employeeName`, `companyId`,
-  `companyName`, `startDate`, `endDate`, `days`, `createdAt`, `exceedsBalance` (la marca fijada al pedir), `hasAttachment`
-  (siempre `false` por ahora), `version` y `can { approve, reject, annul }`.
-- **Detalle:** lo del item más `notes`, `rejectionReason`, `returnDate` (la de las vacaciones registradas o, sin ellas, la que
-  daría hoy; `null` si Hr ya no tiene al empleado en esas fechas), `availableDays` (disponible hoy en la compañía),
-  `availableAfterDays` (`availableDays − days`, sólo en `Pending`; puede ser negativo), `reviewedBy` y `reviewedAt`,
-  `annulledBy` y `annulledAt` (`{ subjectId, displayName }`).
-- **Aprobar** (sólo `Pending`, y no la propia): registra unas vacaciones `Qep` disfrutadas con las mismas reglas, solapamiento y
-  bloqueo por quincena del registro directo, y desactualiza las quincenas liquidadas que alcanza, todo en una sola transacción.
-  Si algo falla, la solicitud sigue `Pending`. Superar el saldo no la frena.
+  `companyName`, `startDate`, `endDate`, `days`, `createdAt`, `exceedsBalance` (la marca fijada al pedir), `hasAttachment`,
+  `isExtension`, `version` y `can { approve, reject, annul }`.
+- **Detalle:** lo del item más `attachmentFileName`, `extensionCandidates` (`[{ absenceId, startDate, endDate, days }]`, sólo en
+  una prórroga `Pending`: las incapacidades del mismo tipo que la cadena admite como anterior y que ninguna otra prorroga),
+  `notes`, `rejectionReason`, `returnDate` (la de las vacaciones registradas o, sin ellas, la que daría hoy; `null` si Hr ya no
+  tiene al empleado en esas fechas), `availableDays` (disponible hoy en la compañía), `availableAfterDays`
+  (`availableDays − days`, sólo en `Pending`; puede ser negativo), `reviewedBy` y `reviewedAt`, `annulledBy` y `annulledAt`
+  (`{ subjectId, displayName }`). En una incapacidad o licencia, `returnDate`, `availableDays` y `availableAfterDays` van
+  `null` y `days` son días calendario.
+- **Aprobar** (sólo `Pending`, y no la propia): registra unas vacaciones `Qep` disfrutadas, o la ausencia del mismo tipo (sin
+  nota ni IBC del mes anterior), con las mismas reglas, solapamiento y bloqueo por quincena del registro directo, y desactualiza
+  las quincenas liquidadas que alcanza, todo en una sola transacción. En una prórroga, `extensionOf` es obligatorio; en lo demás
+  no va. Si algo falla, la solicitud sigue `Pending`. Superar el saldo no la frena.
 - **Rechazar** (sólo `Pending`): el motivo es obligatorio, hasta 500 caracteres. No toca nómina y libera los días.
-- **Anular** (sólo `Approved`): quita las vacaciones de nómina con el mismo bloqueo del borrado directo. Si RRHH ya las había
-  borrado, sólo cambia el estado.
-- **Auditoría:** `payroll.leave_request.approved` (más `payroll.vacation.created`), `payroll.leave_request.rejected` y
-  `payroll.leave_request.annulled` (más `payroll.vacation.deleted` si había vacaciones).
+- **Anular** (sólo `Approved`): quita las vacaciones o la ausencia de nómina con las mismas reglas del borrado directo (una
+  ausencia que otra prorroga no se quita). Si RRHH ya las había borrado, sólo cambia el estado.
+- **Auditoría:** `payroll.leave_request.approved` (más `payroll.vacation.created` o `payroll.absence.created`),
+  `payroll.leave_request.rejected` y `payroll.leave_request.annulled` (más `payroll.vacation.deleted` o
+  `payroll.absence.deleted` si había algo en nómina).
 
 | Código                                 | Estado | Cuándo                                                                                  |
 | -------------------------------------- | ------ | --------------------------------------------------------------------------------------- |
 | `payroll.request.not_found`            | 404    | id inexistente o de otro tenant                                                         |
+| `payroll.request.attachment_not_found` | 404    | `attachment` de una solicitud sin soporte o con el archivo ya no disponible             |
+| `payroll.absence.outside_contract`     | 422    | `approve` de una ausencia: las fechas ya no caben en el contrato                        |
+| `payroll.absence.overlap`              | 409    | `approve` de una ausencia: se cruza con ausencias o vacaciones ya registradas           |
+| `payroll.absence.extension_invalid`    | 422    | `approve` con un `extensionOf` que no cumple la cadena; `annul` de una que otra prorroga |
 | `payroll.request.self_approval`        | 422    | `approve` de la solicitud propia                                                        |
 | `payroll.request.not_pending`          | 422    | `approve` o `reject` de una que no está `Pending`                                       |
 | `payroll.request.not_approved`         | 422    | `annul` de una que no está `Approved`                                                   |
@@ -3316,7 +3345,7 @@ empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request
 | `payroll.employee.not_liquidable`      | 422    | `approve`: la quincena que paga no puede liquidarlo                                     |
 | `payroll.legal_parameter.missing`      | 422    | `approve`: la quincena que paga no tiene valores legales                                |
 | `payroll.company.inactive`             | 422    | `approve` o `annul` con la compañía inactiva                                            |
-| `validation.failed`                    | 422    | `reject` sin motivo o largo, o `view` desconocido (`errors`)                            |
+| `validation.failed`                    | 422    | `reject` sin motivo o largo, `view` desconocido o `extensionOf` faltante o sobrante (`errors`) |
 | `concurrency.conflict`                 | 412    | la `version` de `If-Match` ya no es la guardada                                         |
 | `precondition.if_match_required`       | 428    | escritura sin `If-Match`                                                                |
 
