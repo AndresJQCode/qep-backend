@@ -1,9 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
@@ -181,6 +183,78 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
         {
             Assert.DoesNotContain(forbidden, notice.Payload, StringComparison.OrdinalIgnoreCase);
         }
+    }
+
+    // La empleada con el permiso de revisar: puede rechazar o anular una solicitud suya, que el dominio no lo impide.
+    private static HttpClient EmployeeWhoReviews(LeaveScene scene) =>
+        CreateClient(scene.Tenant.Fixture.Factory, EmployeeUserId(scene).ToString(), scene.Tenant.IdText, Manage);
+
+    [Fact]
+    public async Task RejectingYourOwnRequestNoticesNobody()
+    {
+        using var scene = await NewSceneAsync();
+        using var self = EmployeeWhoReviews(scene);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+
+        await OkAsync(await PostAsync(
+            self, ReviewUrl(scene, requestId, "reject"), "\"1\"", new { rejectionReason = "Cambié de planes" }));
+
+        Assert.Empty(await NoticesAsync(scene, ReviewedEvent));
+    }
+
+    [Fact]
+    public async Task AnnullingYourOwnRequestNoticesNobody()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        using var self = EmployeeWhoReviews(scene);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"1\""));
+
+        await OkAsync(await PostAsync(self, ReviewUrl(scene, requestId, "annul"), "\"2\""));
+
+        var notice = Assert.Single(await NoticesAsync(scene, ReviewedEvent));
+        Assert.Equal("Approved", notice.Root.GetProperty("outcome").GetString());
+    }
+
+    [Fact]
+    public async Task CancellingNoticesNobody()
+    {
+        using var scene = await NewSceneAsync();
+        await SeedApproverAsync(scene, "admin1", "Admin Uno");
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+        var submitted = await NoticesAsync(scene, SubmittedEvent);
+
+        await OkAsync(await PostAsync(scene.Employee, $"{scene.Url}/{requestId}/cancel", "\"1\""));
+
+        Assert.Empty(await NoticesAsync(scene, ReviewedEvent));
+        Assert.Equal(
+            submitted.Select(notice => notice.CorrelationId), (await NoticesAsync(scene, SubmittedEvent)).Select(notice => notice.CorrelationId));
+    }
+
+    [Fact]
+    public async Task AnEmployeeWithoutAnActiveMembershipGetsNoNotice()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+        await RemoveMembershipOfAsync(scene, EmployeeUserId(scene));
+
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"1\""));
+
+        Assert.Empty(await NoticesAsync(scene, ReviewedEvent));
+    }
+
+    private async Task RemoveMembershipOfAsync(LeaveScene scene, Guid userId)
+    {
+        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var tenantId = new Modules.Tenancy.Domain.TenantId(scene.Tenant.Id);
+        var tenant = await tenancy.Tenants.FindAsync([tenantId], Ct);
+        var membership = await tenancy.Memberships.SingleAsync(
+            candidate => candidate.TenantId == tenantId && candidate.UserId == userId, Ct);
+        membership.Remove(tenant!, DateTimeOffset.UtcNow);
+        await tenancy.SaveChangesAsync(Ct);
     }
 
     [Fact]
