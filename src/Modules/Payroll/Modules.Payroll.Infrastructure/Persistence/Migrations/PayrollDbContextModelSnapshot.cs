@@ -136,6 +136,19 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("TopUpChoice")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("CompanyPolicy")
+                        .HasColumnName("top_up_choice");
+
+                    b.Property<string>("TopUpReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("top_up_reason");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -164,6 +177,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.ToTable("absences", "payroll", t =>
                         {
                             t.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+
+                            t.HasCheckConstraint("CK_absences_top_up_choice", "top_up_choice IN ('CompanyPolicy','FirstTwoDays','None')");
 
                             t.HasCheckConstraint("CK_absences_type", "type IN ('GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave')");
                         });

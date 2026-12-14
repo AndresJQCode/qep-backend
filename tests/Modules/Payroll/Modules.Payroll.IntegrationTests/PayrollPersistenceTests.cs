@@ -1281,6 +1281,44 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
     }
 
     [Fact]
+    public async Task AnAbsenceKeepsItsTopUpChoiceAndReason()
+    {
+        var tenant = Guid.NewGuid();
+        var chosen = Absence.Create(
+            AbsenceId.New(), tenant, _world.CompanyId, Guid.NewGuid(), AbsenceType.GeneralIllness, new DateOnly(2026, 12, 14),
+            new DateOnly(2026, 12, 18), null, null, null, Now, GeneralIllnessTopUpChoice.FirstTwoDays, "Política interna de prueba");
+        var plain = Absence.Create(
+            AbsenceId.New(), tenant, _world.CompanyId, Guid.NewGuid(), AbsenceType.GeneralIllness, new DateOnly(2026, 12, 14),
+            new DateOnly(2026, 12, 18), null, null, null, Now);
+        await AddAsync(chosen);
+        await AddAsync(plain);
+
+        var (readChosen, readPlain) = await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IAbsenceRepository>();
+            return (await repository.FindAsync(tenant, chosen.Id, Ct), await repository.FindAsync(tenant, plain.Id, Ct));
+        });
+
+        Assert.Equal((GeneralIllnessTopUpChoice.FirstTwoDays, "Política interna de prueba"), (readChosen!.TopUpChoice, readChosen.TopUpReason));
+        Assert.Equal(GeneralIllnessTopUpChoice.CompanyPolicy, readPlain!.TopUpChoice);
+        Assert.Null(readPlain.TopUpReason);
+    }
+
+    [Fact]
+    public async Task AnUnknownTopUpChoiceViolatesTheCheck()
+    {
+        var absence = NewAbsenceOf(NewIllness(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.CreateVersion7(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16)));
+        await AddAsync(absence);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE payroll.absences SET top_up_choice = 'Always' WHERE id = {absence.Id.Value}", Ct)));
+
+        Assert.Equal("CK_absences_top_up_choice", exception.ConstraintName);
+    }
+
+    [Fact]
     public async Task FindNamedAttachmentsGivesOnlyThoseOfTheTenant()
     {
         var tenant = Guid.NewGuid();
