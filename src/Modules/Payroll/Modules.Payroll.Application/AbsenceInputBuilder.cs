@@ -96,7 +96,7 @@ public sealed class AbsenceInputBuilder(IPayrollPeriodRepository periods, IPayro
                 previous.Ibc,
                 previous.Days,
                 previous.Source,
-                toppedUp ? topUp : GeneralIllnessTopUp.None));
+                toppedUp ? head.TopUpChoice.Resolve(topUp) : GeneralIllnessTopUp.None));
         }
 
         return inputs;

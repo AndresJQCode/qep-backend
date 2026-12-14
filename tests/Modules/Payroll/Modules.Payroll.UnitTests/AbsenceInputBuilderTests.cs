@@ -85,6 +85,39 @@ public sealed class AbsenceInputBuilderTests
         Assert.Equal(expected, input.TopUp);
     }
 
+    // Spec 2026-12-14: the choice of the initial absence replaces the company's setting; CompanyPolicy leaves the input as it was.
+    [Theory]
+    [InlineData(GeneralIllnessTopUp.None, GeneralIllnessTopUpChoice.FirstTwoDays, GeneralIllnessTopUp.FirstTwoDays)]
+    [InlineData(GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUpChoice.None, GeneralIllnessTopUp.None)]
+    [InlineData(GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUpChoice.CompanyPolicy, GeneralIllnessTopUp.FirstTwoDays)]
+    [InlineData(GeneralIllnessTopUp.None, GeneralIllnessTopUpChoice.CompanyPolicy, GeneralIllnessTopUp.None)]
+    public async Task TheChoiceOfTheAbsenceReplacesTheCompanysSetting(
+        GeneralIllnessTopUp setting, GeneralIllnessTopUpChoice choice, GeneralIllnessTopUp expected)
+    {
+        var absence = Make(
+            "2026-11-06", "2026-11-15", topUpChoice: choice,
+            topUpReason: choice == GeneralIllnessTopUpChoice.CompanyPolicy ? null : "Política interna de prueba");
+
+        var input = Assert.Single(await BuildAsync("2026-11-01", Contract(), setting, absence));
+
+        Assert.Equal(expected, input.TopUp);
+    }
+
+    // Day 2 of a one-day initial falls in its extension, which follows the choice of the initial.
+    [Theory]
+    [InlineData(GeneralIllnessTopUp.None, GeneralIllnessTopUpChoice.FirstTwoDays, GeneralIllnessTopUp.FirstTwoDays)]
+    [InlineData(GeneralIllnessTopUp.FirstTwoDays, GeneralIllnessTopUpChoice.None, GeneralIllnessTopUp.None)]
+    public async Task AOneDayInitialsChoiceGovernsDayTwoInItsExtension(
+        GeneralIllnessTopUp setting, GeneralIllnessTopUpChoice choice, GeneralIllnessTopUp expected)
+    {
+        var head = Make("2026-11-15", "2026-11-15", topUpChoice: choice, topUpReason: "Política interna de prueba");
+        var extension = Make("2026-11-16", "2026-11-18", extensionOf: head);
+
+        var inputs = await BuildAsync("2026-11-16", Contract(), setting, head, extension);
+
+        Assert.Equal(expected, inputs.Single(item => item.AbsenceId == extension.Id.Value).TopUp);
+    }
+
     [Fact]
     public async Task TheDatesAreClippedToTheMonthAndTheQuincenaWithTheirOrdinal()
     {
