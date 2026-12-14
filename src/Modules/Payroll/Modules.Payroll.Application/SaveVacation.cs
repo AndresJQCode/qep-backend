@@ -36,8 +36,8 @@ internal static class VacationWrites
     /// Los días hábiles que se guardan: los calculados con <c>Qep</c>, los tecleados (los de Siigo) con <c>External</c>, ninguno con
     /// una compensada.
     /// </summary>
-    public static int BusinessDaysOf(VacationKind kind, VacationOrigin origin, VacationRequest request, VacationFacts facts) =>
-        kind == VacationKind.Compensated ? 0 : origin == VacationOrigin.Qep ? facts.ComputedBusinessDays : request.BusinessDays!.Value;
+    public static int BusinessDaysOf(VacationKind kind, VacationOrigin origin, int? typedBusinessDays, VacationFacts facts) =>
+        kind == VacationKind.Compensated ? 0 : origin == VacationOrigin.Qep ? facts.ComputedBusinessDays : typedBusinessDays!.Value;
 
     /// <summary>Una compensada no tiene regreso: es la fecha de pago.</summary>
     public static DateOnly ReturnDateOf(VacationKind kind, DateOnly start, VacationFacts facts) =>
@@ -89,12 +89,8 @@ public sealed class CreateVacationHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
-    VacationRules rules,
-    IVacationRepository vacations,
-    IAbsenceRepository absences,
-    VacationLocks locks,
+    VacationRegistrar registrar,
     VacationComposer composer,
-    PeriodActors actors,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher,
     IValidator<VacationRequest> validator)
@@ -109,23 +105,12 @@ public sealed class CreateVacationHandler(
 
         var request = command.Request;
         var (kind, origin, start, end, compensatedDays) = VacationWrites.ShapeOf(request);
-        var facts = await rules.CheckAsync(
-            command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end, cancellationToken, kind);
-
-        var today = await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        VacationWrites.EnsureNoOverlap(
-            today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), null, start, end, kind);
-
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var created = Vacation.Create(
-            VacationId.New(), command.TenantId, command.CompanyId, command.EmployeeId, origin, start, end,
-            VacationWrites.BusinessDaysOf(kind, origin, request, facts), VacationWrites.ReturnDateOf(kind, start, facts),
-            request.PreviousMonthIbc, VacationWrites.MonthsOf(request), now, kind, compensatedDays);
-
-        await locks.EnsureUnlockedAsync(command.TenantId, command.CompanyId, command.EmployeeId, today, [.. today, created], cancellationToken);
-        vacations.Add(created);
-        await locks.MarkReachedOutdatedAsync(
-            command.TenantId, command.CompanyId, [created], await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);
+        var created = await registrar.RegisterAsync(
+            new VacationDraft(
+                command.TenantId, command.CompanyId, command.EmployeeId, VacationId.New(), kind, origin, start, end,
+                request.BusinessDays, request.PreviousMonthIbc, VacationWrites.MonthsOf(request), compensatedDays),
+            now, cancellationToken);
 
         // Sólo nombres de campo, nunca valores (audit.entries).
         PayrollSupport.PublishAudit(
@@ -180,7 +165,7 @@ public sealed class UpdateVacationHandler(
             today, await absences.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken), found.Id, start, end, kind);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        var businessDays = VacationWrites.BusinessDaysOf(kind, origin, request, facts);
+        var businessDays = VacationWrites.BusinessDaysOf(kind, origin, request.BusinessDays, facts);
         var returnDate = VacationWrites.ReturnDateOf(kind, start, facts);
         var months = VacationWrites.MonthsOf(request);
 

@@ -13,11 +13,9 @@ public sealed class DeleteVacationHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
-    PayrollCompanies companies,
     IVacationRepository vacations,
-    VacationLocks locks,
+    VacationRegistrar registrar,
     VacationComposer composer,
-    PeriodActors actors,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher)
     : ICommandHandler<DeleteVacationCommand, IReadOnlyList<VacationDto>>
@@ -37,18 +35,9 @@ public sealed class DeleteVacationHandler(
         }
 
         PayrollSupport.EnsureVersion(found.Version, expectedVersion);
-        PayrollCompanies.EnsureActive(
-            await companies.RequireAsync(command.TenantId, command.CompanyId, cancellationToken),
-            "An inactive company cannot change its vacations.");
-
-        var today = await vacations.ListByEmployeeAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
-        await locks.EnsureUnlockedAsync(
-            command.TenantId, command.CompanyId, command.EmployeeId, today, today.Where(item => item.Id != found.Id).ToList(), cancellationToken);
 
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
-        vacations.Remove(found);
-        await locks.MarkReachedOutdatedAsync(
-            command.TenantId, command.CompanyId, [found], await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);
+        await registrar.RemoveAsync(found, now, cancellationToken);
 
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.VacationDeleted,
