@@ -19,7 +19,7 @@ public sealed class LeaveRequest
 
     private const string AttachmentRequiredMessage = "Adjunta el soporte para enviar el reporte.";
 
-    private const string CompensationExceedsHalfMessage = "Puedes compensar hasta la mitad de tus días disponibles, sin pasar de lo que te queda tras las vacaciones que ya pediste.";
+    private const string CompensationExceedsCompensableMessage = "Puedes compensar hasta la mitad de tus días disponibles, sin pasar de lo que te queda tras las vacaciones que ya pediste.";
 
     public LeaveRequestId Id { get; private set; }
 
@@ -185,7 +185,8 @@ public sealed class LeaveRequest
 
     /// <summary>
     /// Lo que todavía se puede pedir en dinero (CST art. 189): la mitad del disponible menos las compensadas pendientes, sin
-    /// pasar de lo que queda tras las disfrutadas y compensadas pendientes (así aprobar todo no deja el saldo bajo cero);
+    /// pasar de lo que queda tras las disfrutadas y compensadas pendientes (una compensada no lleva el saldo bajo cero; unas
+    /// vacaciones pedidas después sí pueden, y salen con <c>ExceedsBalance</c>);
     /// truncado a 2 decimales y nunca negativo. El tope legal es la mitad del disponible, no de lo que queda tras las
     /// disfrutadas: por eso es un mínimo. Es el mismo número que compara <see cref="CreateCompensation"/>.
     /// </summary>
@@ -227,10 +228,10 @@ public sealed class LeaveRequest
         {
             throw new PayrollDomainException(
                 PayrollErrorCodes.RequestCompensationExceedsHalf,
-                CompensationExceedsHalfMessage,
+                CompensationExceedsCompensableMessage,
                 new Dictionary<string, string[]>(StringComparer.Ordinal)
                 {
-                    ["compensatedDays"] = [CompensationExceedsHalfMessage],
+                    ["compensatedDays"] = [CompensationExceedsCompensableMessage],
                 });
         }
 

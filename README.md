@@ -3271,7 +3271,7 @@ reporta una incapacidad o pide una licencia, con su soporte, y cancela lo pendie
   `2026-12-14-payroll-compensated-vacation-design.md`): el cuerpo es `{ type, compensatedDays, notes }` (y `companyId` con dos
   compañías). **No lleva** `startDate`, `endDate`, `fileId` ni `isExtension` (`422` con `errors` por campo), y `compensatedDays`
   va de 0 (exclusivo) a 360 con máximo 2 decimales; en otro tipo no va. Se pide hasta la mitad del disponible, truncada a 2
-  decimales, menos lo ya pedido en compensadas `Pending` y sin pasar de lo que queda tras las vacaciones disfrutadas `Pending`
+  decimales, menos lo ya pedido en compensadas `Pending` y sin pasar de lo que queda tras las vacaciones disfrutadas y compensadas `Pending`
   (`compensableDays` del saldo): más responde `422`
   `payroll.request.compensation_exceeds_half` en `errors.compensatedDays`. Se revisan compañía activa, contrato vigente hoy y
   primera quincena (sin día hábil ni liquidabilidad: la aprobación). La solicitud queda con `type` `CompensatedVacation`,

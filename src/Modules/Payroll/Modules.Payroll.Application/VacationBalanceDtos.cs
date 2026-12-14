@@ -14,7 +14,7 @@ public sealed record VacationBalanceRequest(Guid? CompanyId, decimal? InitialDay
 /// <c>Pending</c> de esa compañía (los hábiles de las vacaciones y los días compensados de las compensadas, que también gastarán
 /// saldo al aprobarse) y no se resta del disponible. <see cref="CompensableDays"/> es lo que todavía se puede pedir en dinero (art.
 /// 189 CST: hasta la mitad del disponible, menos lo ya pedido en compensadas pendientes y sin pasar de lo que queda tras las
-/// vacaciones disfrutadas pendientes, para que aprobar todo no deje el saldo bajo cero): el diálogo dibuja «puedes compensar hasta
+/// vacaciones disfrutadas pendientes, para que una compensada no lleve el saldo bajo cero): el diálogo dibuja «puedes compensar hasta
 /// N» sin conocer la regla ni sumar pendientes, y es el mismo número que compara el alta.
 /// </summary>
 public sealed record VacationBalanceDto(

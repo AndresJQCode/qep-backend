@@ -91,6 +91,14 @@ Correr también, filtradas: `ACompensationDoesNotClashWithAVacationRequestOfToda
 
 **P3. README.**
 
+### Desviaciones en la implementación
+
+- El composer se tocó en P1 y no en P2: con la firma nueva de `CompensableDays` no compilaba sin pasarle las disfrutadas. El RED de
+  P2 se tomó con ese argumento en `0m` temporalmente (commit `a994c1044`).
+- El código de error `payroll.request.compensation_exceeds_half` ahora también sale por el tope de las disfrutadas. No se renombra
+  (es contrato); la constante privada del mensaje pasa a `CompensationExceedsCompensableMessage`. Si el frontend arma su propio texto
+  por código, «hasta la mitad» queda corto en este caso.
+
 ## 7. Atajos prohibidos
 
 - Calcular el máximo en el composer o en el handler en vez de `LeaveRequest.CompensableDays`.
