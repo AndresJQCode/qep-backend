@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **una incapacidad común puede apartarse del complemento de la compañía en sus días 1 y 2, con motivo que nunca va a auditoría; migración aditiva.**
+  Rama `feature/payroll-sick-leave-top-up-exception`, tarjeta Trello `RiYwbSSD`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **quien aprueba recibe correo y campana al llegar una solicitud, y el empleado al aprobarla, rechazarla o anularla; ningún aviso dice el tipo de incapacidad.**
   Rama `feature/payroll-leave-request-notices`, tarjeta Trello `k72stsIc`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **aprobar una compensada vuelve a mirar la mitad del disponible (decisión del owner): no se pagan en dinero días anticipados.**
