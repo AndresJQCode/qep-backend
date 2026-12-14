@@ -723,6 +723,22 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Single(listed, item => item.Status == LeaveRequestStatus.Pending);
     }
 
+    [Fact]
+    public async Task ALeaveRequestCountsAsAPayrollRecordOfTheEmployee()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var own = await InScopeAsync(provider => provider.GetRequiredService<IPayrollEmployeeRecords>()
+            .AnyOfEmployeeAsync(tenant, employee, Ct));
+        var foreign = await InScopeAsync(provider => provider.GetRequiredService<IPayrollEmployeeRecords>()
+            .AnyOfEmployeeAsync(Guid.NewGuid(), employee, Ct));
+
+        Assert.True(own);
+        Assert.False(foreign);
+    }
+
     // The CHECK backs the rule that only a rejected request carries a reason: the entity has no way to set one yet.
     [Fact]
     public async Task ARejectionReasonOnAPendingRequestViolatesTheCheck()
