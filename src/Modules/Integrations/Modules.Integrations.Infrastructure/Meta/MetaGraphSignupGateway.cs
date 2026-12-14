@@ -91,6 +91,14 @@ internal sealed class MetaGraphSignupGateway(MetaGraphClient graph, IOptions<Met
         return response.IsSuccess ? new GraphResult<bool>(true, null) : new GraphResult<bool>(false, Failure(response));
     }
 
+    // Spec 2026-12-10 §2.2: la contraparte de SubscribeAppAsync. Sin cuerpo ni parámetros; el token va en el header.
+    public async Task<GraphResult<bool>> UnsubscribeAppAsync(string wabaId, string accessToken, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, graph.Path($"{Uri.EscapeDataString(wabaId)}/subscribed_apps"));
+        var response = await graph.SendAsync("unsubscribe-apps", request, accessToken, cancellationToken);
+        return response.IsSuccess ? new GraphResult<bool>(true, null) : new GraphResult<bool>(false, Failure(response));
+    }
+
     public async Task<GraphResult<WabaPhoneNumber>> GetPhoneNumberAsync(string phoneNumberId, string accessToken, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(

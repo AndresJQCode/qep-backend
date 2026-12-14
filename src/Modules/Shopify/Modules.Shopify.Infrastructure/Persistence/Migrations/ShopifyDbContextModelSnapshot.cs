@@ -17,7 +17,7 @@ namespace Modules.Shopify.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -1064,6 +1064,47 @@ namespace Modules.Shopify.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Shopify.Infrastructure.Persistence.ShopifyReconcileOrderFailure", b =>
+                {
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<Guid>("ConnectionId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("connection_id");
+
+                    b.Property<long>("ShopifyOrderId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("shopify_order_id");
+
+                    b.Property<int>("Failures")
+                        .HasColumnType("integer")
+                        .HasColumnName("failures");
+
+                    b.Property<DateTimeOffset>("FirstFailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("first_failed_at");
+
+                    b.Property<string>("LastErrorType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)")
+                        .HasColumnName("last_error_type");
+
+                    b.Property<DateTimeOffset>("LastFailedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_failed_at");
+
+                    b.Property<DateTimeOffset>("ShopifyUpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("shopify_updated_at");
+
+                    b.HasKey("TenantId", "ConnectionId", "ShopifyOrderId");
+
+                    b.ToTable("reconcile_order_failures", "shopify");
+                });
+
             modelBuilder.Entity("Modules.Shopify.Infrastructure.Persistence.ShopifyWebhookDeliveryRecord", b =>
                 {
                     b.Property<long>("Id")
@@ -1134,6 +1175,9 @@ namespace Modules.Shopify.Infrastructure.Persistence.Migrations
                     b.HasIndex("Id")
                         .HasDatabaseName("IX_webhook_deliveries_pending")
                         .HasFilter("processed_at IS NULL");
+
+                    b.HasIndex("ProcessedAt")
+                        .HasDatabaseName("IX_webhook_deliveries_processed_at");
 
                     b.HasIndex("ShopDomain")
                         .HasDatabaseName("IX_webhook_deliveries_shop_domain");

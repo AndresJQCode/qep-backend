@@ -420,8 +420,13 @@ internal sealed class ShopifyReconcileLeases(ShopifyDbContext dbContext) : IShop
             """,
             cancellationToken);
 
+    // Nunca retrocede: una corrida Manual con días de historial trae desde más atrás y su marca puede ser más vieja que la guardada.
     public Task RecordReconciledAsync(Guid tenantId, Guid connectionId, DateTimeOffset reconciledAt, CancellationToken cancellationToken) =>
         dbContext.Database.ExecuteSqlInterpolatedAsync(
-            $"UPDATE shopify.stores SET last_reconciled_at = {reconciledAt} WHERE tenant_id = {tenantId} AND connection_id = {connectionId}",
+            $"""
+            UPDATE shopify.stores SET last_reconciled_at = {reconciledAt}
+            WHERE tenant_id = {tenantId} AND connection_id = {connectionId}
+              AND (last_reconciled_at IS NULL OR last_reconciled_at < {reconciledAt})
+            """,
             cancellationToken);
 }

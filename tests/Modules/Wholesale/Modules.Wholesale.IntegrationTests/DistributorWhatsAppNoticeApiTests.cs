@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
 using Modules.Wholesale.Application;
 using Modules.Wholesale.Infrastructure.Messaging;
 using Testcontainers.PostgreSql;
@@ -306,6 +307,89 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
         Assert.Equal(HttpStatusCode.Created, chosen.StatusCode);
     }
 
+    // Dos réplicas leen el mismo lote: el reclamo del inbox deja un solo ganador y el aviso sale una vez.
+    [Fact]
+    public async Task TwoReplicasSendANoticeOnce()
+    {
+        var world = await ArrangeAsync(connections: 1);
+        var created = await InviteCreatedAsync(world);
+        var (noticeId, _) = await NoticeAsync(created.Id);
+        var scopes = Factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var first = new InvitationNoticeProcessor(scopes, NullLogger<InvitationNoticeProcessor>.Instance);
+        var second = new InvitationNoticeProcessor(scopes, NullLogger<InvitationNoticeProcessor>.Instance);
+
+        await Task.WhenAll(first.ProcessBatchAsync(Ct), second.ProcessBatchAsync(Ct));
+
+        Assert.Single(host.Sender.CallsFor(world.Tenant.TenantId));
+        var detail = await WholesaleApiHarness.EventuallyAsync(
+            () => DetailAsync(world, created.Id), read => read.Invitation.WhatsAppNotice?.Status == "Sent");
+        Assert.Equal("Sent", detail.Invitation.WhatsAppNotice?.Status);
+        Assert.True(await ProcessedAsync(noticeId));
+        Assert.Equal(1, await AttemptsAsync(noticeId));
+    }
+
+    // Mientras se manda, el reclamo es el fijo de 2 minutos: un envío lento no deja que otra réplica tome el mensaje.
+    [Fact]
+    public async Task TheClaimLastsTheFixedLeaseWhileTheNoticeIsSent()
+    {
+        var world = await ArrangeAsync(connections: 1);
+        var created = await InviteCreatedAsync(world);
+        var (noticeId, _) = await NoticeAsync(created.Id);
+        var hold = host.Sender.Hold(world.Tenant.TenantId);
+        var startedAt = DateTimeOffset.UtcNow;
+        var processing = ProcessNoticesAsync();
+        await hold.Entered.Task.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        var claimedUntil = await ClaimedUntilAsync(noticeId);
+        hold.Release.SetResult();
+        await processing;
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+        Assert.True(await ProcessedAsync(noticeId));
+    }
+
+    // Una excepción no marca nada: el mensaje espera los 5 s de la curva desde la falla (no el reclamo de 2 min) y el reintento,
+    // al vencer, usa el mismo clientId (D-5).
+    [Fact]
+    public async Task AThrowingSendWaitsForTheRetryCurveAndIsRetriedWithTheSameClientId()
+    {
+        var world = await ArrangeAsync(connections: 1);
+        var created = await InviteCreatedAsync(world);
+        var (noticeId, _) = await NoticeAsync(created.Id);
+        host.Sender.ThrowOnce(world.Tenant.TenantId);
+        var before = DateTimeOffset.UtcNow;
+
+        await ProcessNoticesAsync();
+        // Una vuelta inmediata no lo toma: la espera sigue vigente.
+        await ProcessNoticesAsync();
+
+        Assert.Single(host.Sender.CallsFor(world.Tenant.TenantId));
+        Assert.Equal("Pending", (await DetailAsync(world, created.Id)).Invitation.WhatsAppNotice?.Status);
+        Assert.False(await ProcessedAsync(noticeId));
+        Assert.Equal(1, await AttemptsAsync(noticeId));
+        // El margen de arriba cubre lo que tarda la primera pasada en fallar; sigue muy por debajo de la segunda espera (30 s).
+        Assert.InRange(
+            await ClaimedUntilAsync(noticeId),
+            before + TimeSpan.FromSeconds(5) - TimeSpan.FromSeconds(1),
+            before + TimeSpan.FromSeconds(5) + TimeSpan.FromSeconds(10));
+
+        await WholesaleApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            UPDATE wholesale.inbox_messages SET claimed_until = now() - interval '1 second'
+            WHERE consumer = {InvitationNoticeProcessor.Consumer} AND message_id = {noticeId}
+            """);
+        await ProcessNoticesAsync();
+
+        var calls = host.Sender.CallsFor(world.Tenant.TenantId);
+        Assert.Equal([noticeId, noticeId], calls.Select(call => call.MessageId));
+        var detail = await WholesaleApiHarness.EventuallyAsync(
+            () => DetailAsync(world, created.Id), read => read.Invitation.WhatsAppNotice?.Status == "Sent");
+        Assert.Equal("Sent", detail.Invitation.WhatsAppNotice?.Status);
+        Assert.True(await ProcessedAsync(noticeId));
+        Assert.Equal(2, await AttemptsAsync(noticeId));
+    }
+
     private sealed record World(
         WholesaleTestTenant Tenant, HttpClient Manager, Guid PriceListId, Guid CompanyId, IReadOnlyList<WholesaleWhatsAppConnection> Connections);
 
@@ -434,6 +518,23 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
             WHERE consumer = {InvitationNoticeProcessor.Consumer} AND message_id = {messageId} AND processed_at IS NOT NULL
             """))[0] == 1;
 
+    /// <summary>Cuántas veces se reclamó el mensaje en el inbox del consumidor del aviso.</summary>
+    private async Task<int> AttemptsAsync(Guid messageId) =>
+        Assert.Single(await WholesaleApiHarness.RowsAsync<int>(
+            Factory,
+            $"""
+            SELECT attempts AS "Value" FROM wholesale.inbox_messages
+            WHERE consumer = {InvitationNoticeProcessor.Consumer} AND message_id = {messageId}
+            """));
+
+    private async Task<DateTimeOffset> ClaimedUntilAsync(Guid messageId) =>
+        Assert.Single(await WholesaleApiHarness.RowsAsync<DateTimeOffset>(
+            Factory,
+            $"""
+            SELECT claimed_until AS "Value" FROM wholesale.inbox_messages
+            WHERE consumer = {InvitationNoticeProcessor.Consumer} AND message_id = {messageId}
+            """));
+
     /// <summary>Host propio de la clase: reemplaza las conexiones y el envío por fakes y saca el worker del aviso. Las pruebas
     /// lo comparten con un tenant cada una; los fakes responden por tenant.</summary>
     public sealed class NoticeHost : IAsyncLifetime
@@ -502,12 +603,16 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
     /// <summary>Un envío retenido: <c>Entered</c> se cumple al llegar el envío, que espera a <c>Release</c>.</summary>
     internal sealed record HeldSend(TaskCompletionSource Entered, TaskCompletionSource Release);
 
-    /// <summary>Anota cada envío y responde por tenant (<c>Sent</c> por defecto); puede retener el próximo envío de un tenant.</summary>
+    /// <summary>Anota cada envío y responde por tenant (<c>Sent</c> por defecto); puede retener el próximo envío de un tenant o
+    /// hacer que lance una sola vez.</summary>
     internal sealed class FakeNoticeSender : IWholesaleInvitationNoticeSender
     {
         private readonly ConcurrentQueue<WholesaleInvitationNotice> _calls = new();
         private readonly ConcurrentDictionary<Guid, WholesaleNoticeSendResult> _answers = new();
         private readonly ConcurrentDictionary<Guid, HeldSend> _holds = new();
+        private readonly ConcurrentDictionary<Guid, bool> _throws = new();
+
+        public void ThrowOnce(Guid tenantId) => _throws[tenantId] = true;
 
         public IReadOnlyList<WholesaleInvitationNotice> CallsFor(Guid tenantId) =>
             _calls.Where(call => call.TenantId == tenantId).ToList();
@@ -526,6 +631,11 @@ public sealed class DistributorWhatsAppNoticeApiTests(DistributorWhatsAppNoticeA
         public async Task<WholesaleNoticeSendResult> SendAsync(WholesaleInvitationNotice notice, CancellationToken cancellationToken)
         {
             _calls.Enqueue(notice);
+            if (_throws.TryRemove(notice.TenantId, out _))
+            {
+                throw new InvalidOperationException("The notice sender failed.");
+            }
+
             if (_holds.TryRemove(notice.TenantId, out var hold))
             {
                 hold.Entered.SetResult();

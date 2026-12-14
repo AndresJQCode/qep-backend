@@ -21,13 +21,27 @@ internal sealed class FakeUnreferencedFiles : IUnreferencedFileCandidates
 
     public List<FileResourceId> Abandoned { get; } = [];
 
-    public FileResource Seed(Guid tenantId, FileOwnerType ownerType, DateTimeOffset createdAt)
+    public FileResource Seed(
+        Guid tenantId, FileOwnerType ownerType, DateTimeOffset createdAt, FileResourceStatus status = FileResourceStatus.Available)
     {
         var file = FileResource.CreatePendingUpload(
             FileResourceId.New(), tenantId, tenantId, ownerType,
             "banner.png", "image/png", 2048, $"staging/tenants/{tenantId:N}/{Guid.NewGuid():N}", createdAt);
-        file.CompleteUpload("checksum", 2048, createdAt);
-        file.MarkClean(createdAt);
+        if (status is not FileResourceStatus.PendingUpload)
+        {
+            file.CompleteUpload("checksum", 2048, createdAt);
+        }
+
+        if (status is FileResourceStatus.Available)
+        {
+            file.MarkClean(createdAt);
+        }
+        else if (status is FileResourceStatus.Quarantined)
+        {
+            file.Quarantine(createdAt);
+        }
+
+        Assert.Equal(status, file.Status);
         _resources.Add(file);
         return file;
     }
@@ -79,8 +93,9 @@ internal sealed class FakeUnreferencedFiles : IUnreferencedFileCandidates
 }
 
 /// <summary>El módulo que usa los archivos, de mentira: responde por tenant con los ids que se le marcaron y anota cada pregunta. Sirve de
-/// <see cref="ITemplateImageReferences"/> (Messaging) y de <see cref="IChatbotMediaReferences"/> (Automations y la bandeja).</summary>
-internal sealed class FakeFileReferences : ITemplateImageReferences, IChatbotMediaReferences
+/// <see cref="ITemplateImageReferences"/> (Messaging), de <see cref="IChatbotMediaReferences"/> (Automations y la bandeja) y de
+/// <see cref="ILeaveAttachmentReferences"/> (Nómina).</summary>
+internal sealed class FakeFileReferences : ITemplateImageReferences, IChatbotMediaReferences, ILeaveAttachmentReferences
 {
     private readonly Dictionary<Guid, HashSet<Guid>> _byTenant = [];
     private readonly List<(Guid TenantId, Guid FileId)> _late = [];

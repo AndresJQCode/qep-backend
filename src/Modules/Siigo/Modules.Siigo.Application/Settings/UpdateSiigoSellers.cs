@@ -25,18 +25,16 @@ public sealed class UpdateSiigoSellersValidator : AbstractValidator<UpdateSiigoS
             .NotNull()
             .Must(sellers => SiigoSettingsSupport.HasNoRepeated(sellers!, seller => seller.MembershipId))
             .When(command => command.Sellers is not null)
-            .WithMessage("A member cannot repeat.")
-            .OverridePropertyName("sellers");
+            .WithMessage("A member cannot repeat.");
         RuleForEach(command => command.Sellers).NotNull().ChildRules(seller =>
         {
-            seller.RuleFor(value => value.SiigoUserId).MaximumLength(SiigoSellerLink.UserIdMaxLength).OverridePropertyName("siigoUserId");
+            seller.RuleFor(value => value.SiigoUserId).MaximumLength(SiigoSellerLink.UserIdMaxLength);
             seller.RuleFor(value => value.SiigoUserName)
                 .NotEmpty()
-                .When(value => !string.IsNullOrWhiteSpace(value.SiigoUserId))
-                .OverridePropertyName("siigoUserName");
-            seller.RuleFor(value => value.SiigoUserName).MaximumLength(SiigoSellerLink.UserNameMaxLength).OverridePropertyName("siigoUserName");
-        }).OverridePropertyName("sellers");
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+                .When(value => !string.IsNullOrWhiteSpace(value.SiigoUserId));
+            seller.RuleFor(value => value.SiigoUserName).MaximumLength(SiigoSellerLink.UserNameMaxLength);
+        });
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }
 

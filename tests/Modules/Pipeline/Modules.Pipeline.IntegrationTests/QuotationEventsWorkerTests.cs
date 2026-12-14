@@ -1,3 +1,11 @@
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Pipeline.Application;
+using Modules.Pipeline.Domain;
+using Modules.Pipeline.Infrastructure.Messaging;
+using Modules.Pipeline.Infrastructure.Persistence;
 using static Modules.Pipeline.IntegrationTests.PipelineApiHarness;
 
 namespace Modules.Pipeline.IntegrationTests;
@@ -171,5 +179,169 @@ public sealed class QuotationEventsWorkerTests
         Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.inbox_messages WHERE processed_at IS NOT NULL"));
         Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals"));
         Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deal_quotations"));
+    }
+
+    // Dos pods leyendo el mismo outbox: el reclamo por consumidor deja un solo ganador.
+    [Fact]
+    public async Task TwoReplicasApplyAMessageOnce()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var connectionString = database.GetConnectionString();
+        var factory = lease.Factory;
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        var messageId = await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, quotationId, customerId));
+        var scopes = factory.Services.GetRequiredService<IServiceScopeFactory>();
+        var first = new QuotationEventsProcessor(scopes, NullLogger<QuotationEventsProcessor>.Instance);
+        var second = new QuotationEventsProcessor(scopes, NullLogger<QuotationEventsProcessor>.Instance);
+
+        await Task.WhenAll(
+            first.ProcessBatchAsync(TestContext.Current.CancellationToken),
+            second.ProcessBatchAsync(TestContext.Current.CancellationToken));
+
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.deal_quotations WHERE quotation_id = @q", ("q", quotationId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE message_id = @id AND processed_at IS NOT NULL AND attempts = 1",
+            ("id", messageId)));
+    }
+
+    // Mientras se aplica, el reclamo es el fijo de 2 minutos: un proceso lento no deja que otra réplica tome el mensaje.
+    [Fact]
+    public async Task TheClaimLastsTheFixedLeaseWhileAMessageIsApplied()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString, hostedServices: false);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, Guid.CreateVersion7(), customerId));
+        DateTime? claimedUntil = null;
+        await using var hooked = WithProvisionerHook(factory, async () => claimedUntil = await ScalarAsync<DateTime>(connectionString,
+            "SELECT claimed_until AT TIME ZONE 'UTC' FROM pipeline.inbox_messages WHERE consumer = 'pipeline.quotation-events'"));
+        _ = hooked.Services;
+        var startedAt = DateTime.UtcNow;
+
+        await DrainQuotationEventsAsync(hooked);
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+    }
+
+    // El reclamo venció a mitad y otra réplica ya terminó el mensaje: la marca condicional lanza y el negocio se deshace.
+    [Fact]
+    public async Task AMessageFinishedByAnotherReplicaMidwayRollsBackItsDeal()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString, hostedServices: false);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        var messageId = await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, Guid.CreateVersion7(), customerId));
+        await using var hooked = WithProvisionerHook(factory, async () => Assert.Equal(1, await ExecuteAsync(connectionString,
+            "UPDATE pipeline.inbox_messages SET processed_at = now() WHERE message_id = @id", ("id", messageId))));
+
+        await DrainQuotationEventsAsync(hooked);
+
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE message_id = @id AND processed_at IS NOT NULL AND attempts = 1",
+            ("id", messageId)));
+    }
+
+    // El aprovisionador es lo primero que el aplicador llama: corre <paramref name="whileProcessing"/> con el mensaje ya reclamado.
+    private static WebApplicationFactory<Program> WithProvisionerHook(QepApiFactory factory, Func<Task> whileProcessing) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            var real = services.Single(descriptor => descriptor.ServiceType == typeof(IPipelineProvisioner));
+            services.Remove(real);
+            services.AddScoped<IPipelineProvisioner>(provider => new HookedProvisioner(
+                whileProcessing, (IPipelineProvisioner)ActivatorUtilities.CreateInstance(provider, real.ImplementationType!)));
+        }));
+
+    private sealed class HookedProvisioner(Func<Task> whileProcessing, IPipelineProvisioner inner) : IPipelineProvisioner
+    {
+        public async Task<SalesPipeline> EnsureAsync(Guid tenantId, CancellationToken cancellationToken)
+        {
+            await whileProcessing();
+            return await inner.EnsureAsync(tenantId, cancellationToken);
+        }
+    }
+
+    [Fact]
+    public async Task AFailedMessageWaitsForTheRetryCurveAndIsRetriedWhenItExpires()
+    {
+        // Host propio, fuera del pool: deriva el host con WithWebHostBuilder, y un par del pool tiene un solo host.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var factory = new QepApiFactory(connectionString);
+        var tenant = await RegisterTenantAsync(factory);
+        await EnablePipelineAsync(connectionString, tenant.TenantId);
+        var customerId = Guid.CreateVersion7();
+        var messageId = await InsertOutboxAsync(connectionString, Sent, SentPayload(tenant.TenantId, Guid.CreateVersion7(), customerId));
+        var failure = new FirstSaveFailure();
+        await using var failing = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IPipelineUnitOfWork>(provider => new FailingUnitOfWork(
+                new PipelineUnitOfWork(provider.GetRequiredService<PipelineDbContext>()), failure))));
+        // El arranque del host derivado queda fuera de la medición del reclamo.
+        _ = failing.Services;
+        const string pending =
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE message_id = @id AND processed_at IS NULL AND attempts = 1";
+
+        var before = DateTime.UtcNow;
+        await DrainQuotationEventsAsync(failing);
+
+        Assert.Equal(0L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+        Assert.Equal(1L, await CountAsync(connectionString, pending, ("id", messageId)));
+        var claimedUntil = await ScalarAsync<DateTime>(connectionString,
+            "SELECT claimed_until FROM pipeline.inbox_messages WHERE message_id = @id", ("id", messageId));
+        // Espera tras la primera falla: 5 s. El margen cubre lo que tarda la pasada y sigue lejos de los 30 s de la segunda.
+        Assert.InRange(claimedUntil, before + TimeSpan.FromSeconds(4), before + TimeSpan.FromSeconds(5) + TimeSpan.FromSeconds(10));
+
+        await DrainQuotationEventsAsync(failing);
+
+        Assert.Equal(1L, await CountAsync(connectionString, pending, ("id", messageId)));
+
+        Assert.Equal(1, await ExecuteAsync(connectionString,
+            "UPDATE pipeline.inbox_messages SET claimed_until = now() - interval '1 second' WHERE message_id = @id",
+            ("id", messageId)));
+        await DrainQuotationEventsAsync(failing);
+
+        Assert.Equal(1L, await CountAsync(connectionString, "SELECT count(*) FROM pipeline.deals WHERE customer_id = @c", ("c", customerId)));
+        Assert.Equal(1L, await CountAsync(connectionString,
+            "SELECT count(*) FROM pipeline.inbox_messages WHERE message_id = @id AND processed_at IS NOT NULL AND attempts = 2",
+            ("id", messageId)));
+    }
+
+    private sealed class FirstSaveFailure
+    {
+        private int saves;
+
+        public void ThrowOnFirstSave()
+        {
+            if (Interlocked.Increment(ref saves) == 1)
+            {
+                throw new InvalidOperationException("The first save of the message fails.");
+            }
+        }
+    }
+
+    private sealed class FailingUnitOfWork(IPipelineUnitOfWork inner, FirstSaveFailure failure) : IPipelineUnitOfWork
+    {
+        public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+        {
+            failure.ThrowOnFirstSave();
+            return inner.SaveChangesAsync(cancellationToken);
+        }
+
+        public void DiscardChanges() => inner.DiscardChanges();
     }
 }

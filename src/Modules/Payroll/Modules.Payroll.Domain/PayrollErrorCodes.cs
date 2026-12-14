@@ -15,6 +15,9 @@ public static class PayrollErrorCodes
     public const string RecurringNotFound = "payroll.recurring.not_found";
     public const string VacationNotFound = "payroll.vacation.not_found";
     public const string AbsenceNotFound = "payroll.absence.not_found";
+    public const string RequestEmployeeNotLinked = "payroll.request.employee_not_linked";
+    public const string RequestNotFound = "payroll.request.not_found";
+    public const string RequestAttachmentNotFound = "payroll.request.attachment_not_found";
 
     // 409
     public const string ConceptNameTaken = "payroll.concept.name_taken";
@@ -44,6 +47,13 @@ public static class PayrollErrorCodes
     public const string LiquidationNobodyToLiquidate = "payroll.liquidation.nobody_to_liquidate";
     public const string LegalParameterMissing = "payroll.legal_parameter.missing";
 
+    // 422 de las solicitudes (spec 2026-12-14).
+    public const string RequestNotPending = "payroll.request.not_pending";
+    public const string RequestSelfApproval = "payroll.request.self_approval";
+    public const string RequestNotApproved = "payroll.request.not_approved";
+    public const string RequestAttachmentRequired = "payroll.request.attachment_required";
+    public const string RequestCompensationExceedsHalf = "payroll.request.compensation_exceeds_half";
+
     // 422 de las vacaciones disfrutadas (spec 2026-11-23): los dos primeros sólo con origen Qep.
     public const string VacationStartsOnRestDay = "payroll.vacation.starts_on_rest_day";
     public const string VacationNoBusinessDays = "payroll.vacation.no_business_days";
@@ -55,6 +65,13 @@ public static class PayrollErrorCodes
     // 422 de las ausencias (spec 2026-12-03): el tipo desconocido, las fechas y el IBC salen como validation.failed con su campo.
     public const string AbsenceOutsideContract = "payroll.absence.outside_contract";
     public const string AbsenceExtensionInvalid = "payroll.absence.extension_invalid";
+
+    // 422 del archivo plano del banco (Trello HOO55Edx): account_invalid marca el campo accountNumber.
+    public const string BankFilePeriodNotApproved = "payroll.bank_file.period_not_approved";
+    public const string BankFileAccountInvalid = "payroll.bank_file.account_invalid";
+    public const string BankFileMissingData = "payroll.bank_file.missing_data";
+    public const string BankFileNobodyToPay = "payroll.bank_file.nobody_to_pay";
+    public const string BankFileCompanyDataInvalid = "payroll.bank_file.company_data_invalid";
 
     // Interno: el índice único de períodos lo traduce `PayrollUnitOfWork` y `EnsureCurrentPeriods` lo atrapa; nunca sale por HTTP.
     public const string PeriodAlreadyExists = "payroll.period.already_exists";

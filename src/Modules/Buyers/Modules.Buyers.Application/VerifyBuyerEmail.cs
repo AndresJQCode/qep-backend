@@ -4,7 +4,7 @@ using Modules.Buyers.Domain;
 
 namespace Modules.Buyers.Application;
 
-public sealed record VerifyBuyerEmailBody(string Token);
+public sealed record VerifyBuyerEmailBody(string Token, string Password);
 
 public sealed class VerifyBuyerEmailBodyValidator : AbstractValidator<VerifyBuyerEmailBody>
 {
@@ -13,19 +13,30 @@ public sealed class VerifyBuyerEmailBodyValidator : AbstractValidator<VerifyBuye
     public VerifyBuyerEmailBodyValidator()
     {
         RuleFor(body => body.Token).NotEmpty().MaximumLength(TokenMaxLength);
+        // Sólo "no vacío", como el login: un largo o un formato le diría a un atacante cómo luce una contraseña válida. No NotEmpty():
+        // también rechaza el espacio en blanco, y el registro acepta una contraseña así.
+        RuleFor(body => body.Password).Must(password => !string.IsNullOrEmpty(password))
+            .WithErrorCode("NotEmptyValidator")
+            .WithMessage("'Password' must not be empty.");
     }
 }
 
 public sealed record VerifyBuyerEmailCommand(string Host, VerifyBuyerEmailBody Body) : ICommand<bool>;
 
 /// <summary>
-/// Consume un token Verify y marca la cuenta como verificada. Cualquier token Verify sin usar de la cuenta sirve (una carrera de
-/// altas puede dejar dos), y un token inexistente, vencido, usado o de otro propósito es el mismo <c>token_invalid</c>. No abre sesión.
+/// Consume un token Verify y marca la cuenta como verificada, pero sólo si quien abre el enlace manda la contraseña con la que se
+/// registró la cuenta: verificar prueba que se controla el correo, y sin esa comparación la contraseña de quien registró primero el
+/// correo ajeno quedaba en una cuenta que la víctima verifica (pre-secuestro). La contraseña mala es 422 <c>password_incorrect</c> y no
+/// consume el token (un error de tipeo no quema el enlace). Cualquier token Verify sin usar de la cuenta sirve (una carrera de altas
+/// puede dejar dos), y un token inexistente, vencido, usado o de otro propósito es el mismo <c>token_invalid</c>. Al verificar, libera el consentimiento
+/// legal pendiente del registro (<c>buyers.consents</c>). No abre sesión.
 /// </summary>
 public sealed class VerifyBuyerEmailHandler(
     IBuyerStorefronts storefronts,
     IBuyerEmailTokenRepository tokens,
     IBuyerAccountRepository accounts,
+    IBuyerConsentRepository consents,
+    IBuyerPasswordHasher hasher,
     IBuyersUnitOfWork unitOfWork,
     IValidator<VerifyBuyerEmailBody> validator,
     IClock clock)
@@ -39,20 +50,44 @@ public sealed class VerifyBuyerEmailHandler(
         await validator.ValidateAndThrowAsync(command.Body, cancellationToken);
 
         var now = clock.UtcNow;
-        var accountId = await tokens.TryConsumeAsync(
-            BuyerTokenCodec.Hash(command.Body.Token.Trim()), BuyerEmailTokenPurpose.Verify, now, cancellationToken)
+        var tokenHash = BuyerTokenCodec.Hash(command.Body.Token.Trim());
+
+        // Primero se lee sin consumir y se compara: una contraseña mala no quema el enlace.
+        var pendingAccountId = await tokens.FindUsableAccountIdAsync(tokenHash, BuyerEmailTokenPurpose.Verify, now, cancellationToken)
+            ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The verification link is not valid.");
+        var pending = await accounts.FindAsync(pendingAccountId, cancellationToken)
+            ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The verification link is not valid.");
+        EnsurePasswordMatches(pending, command.Body.Password);
+
+        var accountId = await tokens.TryConsumeAsync(tokenHash, BuyerEmailTokenPurpose.Verify, now, cancellationToken)
             ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The verification link is not valid.");
 
-        // El token ya se consumió: si un re-registro confirmó en el medio, se verifica la cuenta releída. Si la purga la borró,
-        // el segundo intento no la encuentra y es token_invalid.
+        // El token ya se consumió: si un re-registro confirmó en el medio, se verifica la cuenta releída, y la contraseña se compara
+        // otra vez contra ella: nunca se verifica un hash distinto del que se comprobó. Si la purga la borró, el segundo intento no
+        // la encuentra y es token_invalid.
         return await BuyerConcurrency.RetryOnceAsync(unitOfWork, async () =>
         {
             var account = await accounts.FindAsync(accountId, cancellationToken)
                 ?? throw new BuyerDomainException(BuyerErrorCodes.TokenInvalid, "The verification link is not valid.");
+            EnsurePasswordMatches(account, command.Body.Password);
             account.MarkEmailVerified(now);
+            // La prueba legal del registro que se acaba de verificar, una sola vez por cuenta, en el mismo guardado.
+            if (account.ReleasePendingConsent(Guid.CreateVersion7()) is { } consent)
+            {
+                consents.Add(consent);
+            }
+
             await unitOfWork.SaveChangesAsync(cancellationToken);
             return true;
         });
+    }
+
+    private void EnsurePasswordMatches(BuyerAccount account, string password)
+    {
+        if (hasher.Verify(account.PasswordHash, password) == BuyerPasswordCheck.Failed)
+        {
+            throw new BuyerPasswordIncorrectException(nameof(VerifyBuyerEmailBody.Password));
+        }
     }
 }
 

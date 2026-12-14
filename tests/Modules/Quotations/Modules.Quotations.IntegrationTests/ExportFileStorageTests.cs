@@ -1,47 +1,54 @@
-using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
+using Modules.Quotations.Domain;
+using Npgsql;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
 
 /// <summary>
-/// D9: el archivo va bajo `exports/` —el prefijo de la regla de lifecycle que ya existe en el
-/// bucket (D13)— con el id del job en la clave. Un reintento pisa el mismo objeto en vez de dejar
-/// basura, y el enlace firmado vence a las `Storage:ExportUrlHours` horas, la misma opción que el
-/// export de clientes.
+/// El adaptador real del puerto <c>IExportFileStorage</c> deja el Excel bajo <c>exports/</c> —el prefijo de la regla de lifecycle que
+/// ya existe en el bucket— y lo registra como <c>FileResource</c> <c>Available</c> del dueño que le toca al tipo de job. No firma ninguna
+/// URL: la descarga va por <c>POST /files/{id}/download-url</c> con el permiso del endpoint que pidió el export.
 /// </summary>
-public sealed class ExportFileStorageTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
+public sealed class ExportFileStorageTests
 {
-    [Fact]
-    public async Task UploadsUnderTheExportsPrefixWithTheJobIdAndSignsForExportUrlHours()
+    [Theory]
+    [InlineData(ExportJobKind.Quotations, "QuotationExport", "quotations")]
+    [InlineData(ExportJobKind.Orders, "OrderExport", "orders")]
+    public async Task TheExportIsStoredAsAnAvailableFileOfItsKind(ExportJobKind kind, string ownerType, string folder)
     {
         await using var database = await StartDatabaseAsync();
-        using var baseFactory = new QepApiFactory(database.GetConnectionString());
-        // 48 y no el default de 24: si el adaptador fijara la vigencia a mano en vez de leer
-        // Storage:ExportUrlHours, esta prueba lo vería.
-        using var factory = baseFactory.WithWebHostBuilder(builder =>
-            builder.UseSetting("Storage:ExportUrlHours", "48"));
+        using var factory = new QepApiFactory(database.GetConnectionString());
         var tenantId = Guid.CreateVersion7();
-        var jobId = Guid.CreateVersion7();
+        var fileId = Guid.CreateVersion7();
         byte[] content = [0x50, 0x4B, 0x03, 0x04];
-        var path = await WriteTempFileAsync(content);
+        var path = Path.Combine(Path.GetTempPath(), $"qep-storage-test-{Guid.NewGuid():N}.xlsx");
+        await File.WriteAllBytesAsync(path, content, TestContext.Current.CancellationToken);
 
         try
         {
-            var upload = await UploadAsync(factory, tenantId, jobId, path);
+            ExportFileUpload upload;
+            await using (var scope = factory.Services.CreateAsyncScope())
+            {
+                upload = await scope.ServiceProvider.GetRequiredService<IExportFileStorage>().UploadAsync(
+                    tenantId, fileId, kind, "cotizaciones-2026-09-12-1530.xlsx", path, TestContext.Current.CancellationToken);
+            }
 
-            // Bajo `exports/`: fuera de ese prefijo la regla `expire-exports` no lo ve y el objeto
-            // queda para siempre (README § Reportes exportados).
-            Assert.StartsWith("https://r2.test/exports/", upload.DownloadUrl, StringComparison.Ordinal);
-            var key = $"exports/tenants/{tenantId:N}/jobs/{jobId:N}.xlsx";
-            Assert.Equal($"https://r2.test/{key}", upload.DownloadUrl);
-            Assert.Equal(content, await baseFactory.ObjectStorage.DownloadAsync(key, TestContext.Current.CancellationToken));
+            // Bajo `exports/`: fuera de ese prefijo la regla `expire-exports` no lo ve y el objeto queda para siempre
+            // (README § Reportes exportados).
+            var key = $"exports/tenants/{tenantId:N}/{folder}/{fileId:N}.xlsx";
+            Assert.Equal(content, await factory.ObjectStorage.DownloadAsync(key, TestContext.Current.CancellationToken));
+            Assert.Equal(
+                1L,
+                await CountAsync(
+                    database,
+                    "SELECT count(*) FROM storage.file_resources WHERE id = @id AND owner_type = @owner AND status = 'Available'",
+                    ("id", fileId), ("owner", ownerType)));
             Assert.InRange(
                 upload.ExpiresAt,
-                DateTimeOffset.UtcNow.AddHours(47),
-                DateTimeOffset.UtcNow.AddHours(49));
+                DateTimeOffset.UtcNow.AddHours(23),
+                DateTimeOffset.UtcNow.AddHours(25));
         }
         finally
         {
@@ -49,46 +56,17 @@ public sealed class ExportFileStorageTests(SharedQuotationsHost sharedHost) : IC
         }
     }
 
-    [Fact]
-    public async Task ARetryOfTheSameJobOverwritesTheSameObject()
+    private static async Task<long> CountAsync(
+        TestDatabase database, string sql, params (string Name, object Value)[] parameters)
     {
-        var factory = await sharedHost.StartTestAsync();
-        var tenantId = Guid.CreateVersion7();
-        var jobId = Guid.CreateVersion7();
-        var first = await WriteTempFileAsync([0x01]);
-        byte[] retried = [0x02, 0x03];
-        var second = await WriteTempFileAsync(retried);
-
-        try
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var command = new NpgsqlCommand(sql, connection);
+        foreach (var (name, value) in parameters)
         {
-            var firstUpload = await UploadAsync(factory, tenantId, jobId, first);
-            var secondUpload = await UploadAsync(factory, tenantId, jobId, second);
-
-            Assert.Equal(firstUpload.DownloadUrl, secondUpload.DownloadUrl);
-            Assert.Equal(
-                retried,
-                await factory.ObjectStorage.DownloadAsync(
-                    $"exports/tenants/{tenantId:N}/jobs/{jobId:N}.xlsx", TestContext.Current.CancellationToken));
+            command.Parameters.AddWithValue(name, value);
         }
-        finally
-        {
-            File.Delete(first);
-            File.Delete(second);
-        }
-    }
 
-    private static async Task<ExportFileUpload> UploadAsync(
-        WebApplicationFactory<Program> factory, Guid tenantId, Guid jobId, string path)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<IExportFileStorage>().UploadAsync(
-            tenantId, jobId, "cotizaciones-2026-09-12-1530.xlsx", path, TestContext.Current.CancellationToken);
-    }
-
-    private static async Task<string> WriteTempFileAsync(byte[] content)
-    {
-        var path = Path.Combine(Path.GetTempPath(), $"qep-storage-test-{Guid.NewGuid():N}.xlsx");
-        await File.WriteAllBytesAsync(path, content, TestContext.Current.CancellationToken);
-        return path;
+        return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 }

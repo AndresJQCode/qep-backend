@@ -118,10 +118,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var suffix = $"{city.DepartmentDivipolaCode}000001";
         Assert.Equal($"CLI{suffix}", created.Cuc);
 
-        var removed = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classificationId: null, name: created.Name),
-            TestContext.Current.CancellationToken);
+        var removed = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classificationId: null, name: created.Name));
 
         Assert.Equal(HttpStatusCode.OK, removed.StatusCode);
         var withoutClassification = await removed.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -130,10 +127,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Null(withoutClassification.Classification);
         Assert.Equal(suffix, withoutClassification.Cuc);
 
-        var assigned = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: created.Name),
-            TestContext.Current.CancellationToken);
+        var assigned = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: created.Name));
 
         Assert.Equal(HttpStatusCode.OK, assigned.StatusCode);
         var withClassification = await assigned.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -389,13 +383,13 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Name", fields);
-        Assert.Contains("IdentificationType", fields);
-        Assert.Contains("Email", fields);
-        Assert.Contains("Phone", fields);
-        Assert.Contains("Country", fields);
-        Assert.Contains("CityId", fields);
-        Assert.Contains("ClassificationId", fields);
+        Assert.Contains("name", fields);
+        Assert.Contains("identificationType", fields);
+        Assert.Contains("email", fields);
+        Assert.Contains("phone", fields);
+        Assert.Contains("country", fields);
+        Assert.Contains("cityId", fields);
+        Assert.Contains("classificationId", fields);
     }
 
     // La direccion es opcional. Sin ella el cliente es completo, guarda null (no '': esto pasa por
@@ -457,7 +451,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Address", await ValidationFieldsAsync(response));
+        Assert.Contains("address", await ValidationFieldsAsync(response));
     }
 
     // El telefono es obligatorio y el correo no. El formulario manda "" cuando el usuario borra el
@@ -492,8 +486,8 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var fields = await ValidationFieldsAsync(response);
-        Assert.Contains("Phone", fields);
-        Assert.DoesNotContain("Email", fields);
+        Assert.Contains("phone", fields);
+        Assert.DoesNotContain("email", fields);
         Assert.Empty((await ListAsync(client, string.Empty)).Items);
     }
 
@@ -582,20 +576,14 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
         Assert.NotNull(customer);
 
-        var rejected = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            NewCustomerBody(city.CityId, classification.Id, phone: "", email: ""),
-            TestContext.Current.CancellationToken);
+        var rejected = await PutCustomerAsync(client, customer.Id, NewCustomerBody(city.CityId, classification.Id, phone: "", email: ""));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
         var fields = await ValidationFieldsAsync(rejected);
-        Assert.Contains("Phone", fields);
-        Assert.DoesNotContain("Email", fields);
+        Assert.Contains("phone", fields);
+        Assert.DoesNotContain("email", fields);
 
-        var cleared = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            NewCustomerBody(city.CityId, classification.Id, phone: "310 935 2187", email: ""),
-            TestContext.Current.CancellationToken);
+        var cleared = await PutCustomerAsync(client, customer.Id, NewCustomerBody(city.CityId, classification.Id, phone: "310 935 2187", email: ""));
 
         Assert.Equal(HttpStatusCode.OK, cleared.StatusCode);
         var withoutEmail = await cleared.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -603,11 +591,8 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.NotNull(withoutEmail);
         Assert.Null(withoutEmail.Email);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            NewCustomerBody(
-                city.CityId, classification.Id, phone: "604 444 5566", email: "Ventas@Verde.CO"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, customer.Id, NewCustomerBody(
+                city.CityId, classification.Id, phone: "604 444 5566", email: "Ventas@Verde.CO"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -640,10 +625,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.NotNull(customer);
         Assert.True(customer.VatSurplus);
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            NewCustomerBody(city.CityId, classification.Id, vatSurplus: false),
-            TestContext.Current.CancellationToken);
+        var updated = await PutCustomerAsync(client, customer.Id, NewCustomerBody(city.CityId, classification.Id, vatSurplus: false));
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var result = await updated.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -665,9 +647,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var classification = await CreateClassificationAsync(client);
         var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            new
+        var response = await PutCustomerAsync(client, created.Id, new
             {
                 name = "Verde Esencial S.A.",
                 identificationType = "NIT",
@@ -680,8 +660,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
                 cityId = city.CityId,
                 classificationId = classification.Id,
                 withRetention = false
-            },
-            TestContext.Current.CancellationToken);
+            });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -700,10 +679,9 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var city = await EnsureCityAsync(client);
         var classification = await CreateClassificationAsync(client);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{Guid.CreateVersion7()}",
-            NewCustomerBody(city.CityId, classification.Id),
-            TestContext.Current.CancellationToken);
+        // El If-Match se exige en el endpoint, antes del handler (spec 2026-12-12, C3): sin él sería 428. PutCustomerAsync manda "1" cuando
+        // la ficha no existe, y la existencia se resuelve antes de comparar versiones: 404.
+        var response = await PutCustomerAsync(client, Guid.CreateVersion7(), NewCustomerBody(city.CityId, classification.Id));
 
         Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
     }
@@ -721,10 +699,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var classification = await CreateClassificationAsync(client);
         var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Verde Esencial S.A."),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Verde Esencial S.A."));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var customer = await response.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -751,10 +726,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.NotNull(created.Cuc);
         var originalSuffix = created.Cuc[3..];
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(cities[1].CityId, newClassification.Id, name: created.Name),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(cities[1].CityId, newClassification.Id, name: created.Name));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -816,10 +788,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var created = await CreateCustomerAsync(client, cities[0].CityId, classification.Id);
         var principal = Assert.Single(created.Addresses);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(cities[1].CityId, classification.Id, address: "Carrera 7 # 71-21"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(cities[1].CityId, classification.Id, address: "Carrera 7 # 71-21"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -850,10 +819,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
         var principal = Assert.Single(created.Addresses);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, address: ""),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewCustomerBody(city.CityId, classification.Id, address: ""));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var reread = await client.GetFromJsonAsync<CustomerResponse>(
@@ -881,10 +847,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var classification = await CreateClassificationAsync(mine);
         var created = await CreateCustomerAsync(mine, city.CityId, classification.Id);
 
-        var response = await theirs.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewCustomerBody(city.CityId, classification.Id, name: "Robado"),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(theirs, created.Id, NewCustomerBody(city.CityId, classification.Id, name: "Robado"));
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -940,8 +903,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             $"{CustomersUrl()}/{customer.Id}", TestContext.Current.CancellationToken);
         Assert.Equal("NIF", read?.IdentificationType);
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}", body, TestContext.Current.CancellationToken);
+        var updated = await PutCustomerAsync(client, customer.Id, body);
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var saved = await updated.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
@@ -1005,7 +967,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(["IdentificationType"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationType"], await ValidationFieldsAsync(response));
         Assert.Equal("validation.failed", await ProblemCodeAsync(response));
     }
 
@@ -1028,16 +990,12 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var stored = await read.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken);
         Assert.Equal("CC", stored?.IdentificationType);
 
-        var rejected = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}",
-            NewForeignCustomerBody(classification.Id, identificationType: "CC", identificationNumber: "12345678"),
-            TestContext.Current.CancellationToken);
+        var rejected = await PutCustomerAsync(client, customer.Id, NewForeignCustomerBody(classification.Id, identificationType: "CC", identificationNumber: "12345678"));
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
-        Assert.Equal(["IdentificationType"], await ValidationFieldsAsync(rejected));
+        Assert.Equal(["identificationType"], await ValidationFieldsAsync(rejected));
 
-        var fixedUp = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customer.Id}", NewForeignCustomerBody(classification.Id), TestContext.Current.CancellationToken);
+        var fixedUp = await PutCustomerAsync(client, customer.Id, NewForeignCustomerBody(classification.Id));
 
         Assert.Equal(HttpStatusCode.OK, fixedUp.StatusCode);
     }
@@ -1060,7 +1018,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await ProblemCodeAsync(response));
-        Assert.Contains("IdentificationNumber", await ValidationFieldsAsync(response));
+        Assert.Contains("identificationNumber", await ValidationFieldsAsync(response));
     }
 
     // Una fila guardada antes de la regla se sigue leyendo: la regla solo bloquea al escribir.
@@ -1168,7 +1126,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal("customers.customer.city_name_required", await ProblemCodeAsync(response));
         // El carril que no aplica no se reclama: pedirle un `cityId` a un cliente de Madrid
         // seria pedirle un dato que no existe.
-        Assert.Equal(["CityName"], await ValidationFieldsAsync(response));
+        Assert.Equal(["cityName"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1199,7 +1157,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.customer.city_required", await ProblemCodeAsync(response));
-        Assert.Equal(["CityId"], await ValidationFieldsAsync(response));
+        Assert.Equal(["cityId"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1217,7 +1175,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Country", await ValidationFieldsAsync(response));
+        Assert.Contains("country", await ValidationFieldsAsync(response));
     }
 
     /// <summary>
@@ -1237,10 +1195,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         var classification = await CreateClassificationAsync(client);
         var created = await CreateCustomerAsync(client, city.CityId, classification.Id);
 
-        var response = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{created.Id}",
-            NewForeignCustomerBody(classification.Id),
-            TestContext.Current.CancellationToken);
+        var response = await PutCustomerAsync(client, created.Id, NewForeignCustomerBody(classification.Id));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var updated = await response.Content.ReadFromJsonAsync<CustomerResponse>(
@@ -1290,10 +1245,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal("Juridica", (await GetAsync(client, body.Id)).PersonType);
 
         // El PUT reemplaza el recurso entero: sin personType, queda en null.
-        var updated = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{body.Id}",
-            NewCustomerBody(city.CityId, classification.Id),
-            TestContext.Current.CancellationToken);
+        var updated = await PutCustomerAsync(client, body.Id, NewCustomerBody(city.CityId, classification.Id));
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         Assert.Null((await GetAsync(client, body.Id)).PersonType);
@@ -1331,7 +1283,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.person_type_requires_nit", text);
-        Assert.Contains("IdentificationType", await ValidationFieldsAsync(response));
+        Assert.Contains("identificationType", await ValidationFieldsAsync(response));
     }
 
     // Spec 2026-10-26, Tarea 8: el ajuste del tenant (en base) llega hasta el 422 del POST, con el mapa por campo.
@@ -1356,7 +1308,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.person_type_required", text);
-        Assert.Contains("PersonType", await ValidationFieldsAsync(response));
+        Assert.Contains("personType", await ValidationFieldsAsync(response));
     }
 
     private static object BodyWithoutDocument(
@@ -1437,7 +1389,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.customer.identification_number_required", await ProblemCodeAsync(response));
-        Assert.Equal(["IdentificationNumber"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationNumber"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1456,7 +1408,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("customers.customer.identification_required", await ProblemCodeAsync(response));
         Assert.Equal(
-            ["IdentificationNumber", "IdentificationType"],
+            ["identificationNumber", "identificationType"],
             (await ValidationFieldsAsync(response)).Order(StringComparer.Ordinal).ToArray());
     }
 
@@ -1483,13 +1435,11 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
 
         await SetTenantCustomerFieldPolicyAsync(factory, true, true, true, true);
 
-        var rename = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{oldId}", BodyWithoutDocument(null, classification.Id, name: "Antiguo renombrado"), TestContext.Current.CancellationToken);
+        var rename = await PutCustomerAsync(client, oldId, BodyWithoutDocument(null, classification.Id, name: "Antiguo renombrado"));
         Assert.Equal(HttpStatusCode.OK, rename.StatusCode);
 
         // Ruling P4: el cliente que SI tenia ciudad. Borrarla es un cambio, asi que la opcion B la exige.
-        var clearCity = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{withCityId}", BodyWithoutDocument(null, classification.Id, name: "Con ciudad"), TestContext.Current.CancellationToken);
+        var clearCity = await PutCustomerAsync(client, withCityId, BodyWithoutDocument(null, classification.Id, name: "Con ciudad"));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, clearCity.StatusCode);
         Assert.Equal("customers.customer.city_required", await ProblemCodeAsync(clearCity));
     }
@@ -1550,10 +1500,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             CustomersUrl(), ForeignBodyWithRegion(classification.Id, madrid), TestContext.Current.CancellationToken);
         var customerId = (await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken))!.Id;
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customerId}",
-            ForeignBodyWithRegion(classification.Id, regionId: null),
-            TestContext.Current.CancellationToken);
+        var updated = await PutCustomerAsync(client, customerId, ForeignBodyWithRegion(classification.Id, regionId: null));
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var json = await client.GetFromJsonAsync<JsonElement>(
@@ -1589,7 +1536,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("RegionId", await ValidationFieldsAsync(response));
+        Assert.Contains("regionId", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -1608,7 +1555,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.region_invalid", body, StringComparison.Ordinal);
-        Assert.Contains("RegionId", body, StringComparison.Ordinal);
+        Assert.Contains("regionId", body, StringComparison.Ordinal);
     }
 
     // ---- Region escrita (regionName, spec 2026-11-29) ------------------------------------------
@@ -1676,8 +1623,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             CustomersUrl(), ForeignBodyWithRegionName(classification.Id, "Bretagne"), TestContext.Current.CancellationToken);
         var customerId = (await created.Content.ReadFromJsonAsync<CustomerResponse>(TestContext.Current.CancellationToken))!.Id;
 
-        var updated = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{customerId}", ForeignBodyWithRegionName(classification.Id, null), TestContext.Current.CancellationToken);
+        var updated = await PutCustomerAsync(client, customerId, ForeignBodyWithRegionName(classification.Id, null));
 
         Assert.Equal(HttpStatusCode.OK, updated.StatusCode);
         var json = await client.GetFromJsonAsync<JsonElement>(
@@ -1700,7 +1646,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.customer.region_name_not_allowed", body, StringComparison.Ordinal);
-        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+        Assert.Contains("regionName", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1719,7 +1665,7 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("customers.region.ambiguous", body, StringComparison.Ordinal);
-        Assert.Contains("RegionName", body, StringComparison.Ordinal);
+        Assert.Contains("regionName", body, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -1749,6 +1695,6 @@ public sealed class CustomerWriteApiTests(SharedCustomersHost sharedHost) : ICla
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("RegionName", await ValidationFieldsAsync(response));
+        Assert.Contains("regionName", await ValidationFieldsAsync(response));
     }
 }

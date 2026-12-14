@@ -8,8 +8,8 @@ using static Modules.Scheduling.IntegrationTests.SchedulingApiHarness;
 namespace Modules.Scheduling.IntegrationTests;
 
 /// <summary>
-/// Recursos (plan 2026-11-21, Tarea 7): el alta y la estructura son de <c>settings.manage</c>; los datos y el vínculo de <b>su</b> recurso,
-/// de <c>availability.manage</c>. Un recurso fuera de alcance responde 403, nunca 404.
+/// Recursos (plan 2026-11-21, Tarea 7): el alta y la estructura, incluido el vínculo con un miembro, son de <c>settings.manage</c>; el
+/// nombre de <b>su</b> recurso también lo edita <c>availability.manage</c>. Un recurso fuera de alcance responde 403, nunca 404.
 /// </summary>
 public sealed class SchedulingResourcesApiTests(SchedulingApiWorld world) : IClassFixture<SchedulingApiWorld>
 {
@@ -168,6 +168,83 @@ public sealed class SchedulingResourcesApiTests(SchedulingApiWorld world) : ICla
         Assert.Equal("Dra. Laura", (await JsonOfAsync(mine)).GetProperty("displayName").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, theirs.StatusCode);
         Assert.Equal("authorization.denied", CodeOf(await JsonOfAsync(theirs)));
+    }
+
+    [Fact]
+    public async Task AProviderCannotRelinkItsOwnResource()
+    {
+        using var tenant = await NewTenantAsync(world.Factory);
+        using var other = await NewTenantAsync(world.Factory);
+        var (memberId, userId) = await SeedMemberAsync(world.Factory, tenant.IdText, "torres@example.com", "Laura Torres");
+        var (colleagueId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "rojas@example.com", "Pedro Rojas");
+        var (foreignMember, _) = await SeedMemberAsync(world.Factory, other.IdText, "ajena@example.com", "Persona Ajena");
+        var own = await ResourceAsync(tenant, "Dra. Torres", memberId);
+        var resourceId = own.GetProperty("id").GetGuid();
+        var url = $"{tenant.Url}/resources/{resourceId}";
+        using var provider = tenant.Client(
+            userId.ToString(), SchedulingPermissions.AppointmentRead, SchedulingPermissions.AvailabilityManage);
+        var body = new { displayName = "Dra. Laura", memberId = (Guid?)colleagueId };
+        using var request = new HttpRequestMessage(HttpMethod.Put, url) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", "1");
+
+        var toColleague = await provider.SendAsync(request, Ct);
+        var toNobody = await PutAsync(provider, url, new { displayName = "Dra. Laura", memberId = (Guid?)null }, "1");
+        var toForeigner = await PutAsync(provider, url, new { displayName = "Dra. Laura", memberId = (Guid?)foreignMember }, "1");
+
+        foreach (var response in new[] { toColleague, toNobody, toForeigner })
+        {
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+            Assert.Equal("authorization.denied", CodeOf(await JsonOfAsync(response)));
+        }
+
+        var kept = Assert.Single((await GetJsonAsync(tenant.Admin, $"{tenant.Url}/resources")).EnumerateArray());
+        Assert.Equal(memberId, kept.GetProperty("memberId").GetGuid());
+        Assert.Equal("Dra. Torres", kept.GetProperty("displayName").GetString());
+        Assert.Equal(1, kept.GetProperty("version").GetInt64());
+        Assert.Equal(0, await CountAuditEntriesAsync(
+            world.Factory, tenant.IdText, SchedulingAuditActions.ResourceUpdated, SchedulingAuditActions.Resources.Resource,
+            resourceId));
+        await Qep.Testing.ApiEvidence.WriteAsync("Scheduling_profesional_revincula_recurso_403.json", request, body, toColleague);
+    }
+
+    [Fact]
+    public async Task AManagerWhoSeesEveryAgendaCannotRelinkAResource()
+    {
+        using var tenant = await NewTenantAsync(world.Factory);
+        var (ownerId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "torres@example.com", "Laura Torres");
+        var (thirdId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "rojas@example.com", "Pedro Rojas");
+        var resource = await ResourceAsync(tenant, "Dra. Torres", ownerId);
+        using var manager = tenant.Client(
+            null, SchedulingPermissions.AppointmentRead, SchedulingPermissions.AvailabilityManage, SchedulingPermissions.AgendaReadAll);
+
+        var response = await PutAsync(
+            manager, $"{tenant.Url}/resources/{resource.GetProperty("id").GetGuid()}",
+            new { displayName = "Dra. Torres", memberId = thirdId }, "1");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Equal("authorization.denied", CodeOf(await JsonOfAsync(response)));
+        var kept = Assert.Single((await GetJsonAsync(tenant.Admin, $"{tenant.Url}/resources")).EnumerateArray());
+        Assert.Equal(ownerId, kept.GetProperty("memberId").GetGuid());
+        Assert.Equal(1, kept.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task AnAdministratorRelinksAResource()
+    {
+        using var tenant = await NewTenantAsync(world.Factory);
+        var (firstId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "torres@example.com", "Laura Torres");
+        var (secondId, _) = await SeedMemberAsync(world.Factory, tenant.IdText, "rojas@example.com", "Pedro Rojas");
+        var resource = await ResourceAsync(tenant, "Dra. Torres", firstId);
+
+        var response = await PutAsync(
+            tenant.Admin, $"{tenant.Url}/resources/{resource.GetProperty("id").GetGuid()}",
+            new { displayName = "Dra. Torres", memberId = secondId }, "1");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var updated = await JsonOfAsync(response);
+        Assert.Equal(secondId, updated.GetProperty("memberId").GetGuid());
+        Assert.Equal("Pedro Rojas", updated.GetProperty("memberName").GetString());
+        Assert.Equal(2, updated.GetProperty("version").GetInt64());
     }
 
     [Fact]

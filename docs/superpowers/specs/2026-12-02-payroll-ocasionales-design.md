@@ -303,3 +303,9 @@ revise la lista.
 Risk: medio-alto. Cambia la base de seguridad social de quien use la marca, y un pago habitual marcado como ocasional es exposición
 ante la UGPP. Sin marcas, los montos y las huellas quedan iguales. Los puntos delicados son la huella, la pantalla vieja y pagar dos
 veces con el «Neto».
+
+## Cierre de D-1 sin el contador (2026-12-13)
+
+Decisión del owner: D-1 queda cerrada como se recomendó, sin consulta al contador. A la UGPP (2024) se suma la Sentencia de Unificación
+del Consejo de Estado de 2021: el límite del 40 % no aplica a los pagos que la ley ya excluye del salario, como la bonificación
+ocasional por mera liberalidad (CST art. 128). Detalle en [este spec](2026-12-13-payroll-work-accident-floor-design.md) § 3.

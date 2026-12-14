@@ -27,12 +27,10 @@ public sealed class ExtendMyShiftValidator : AbstractValidator<ExtendMyShiftComm
     {
         RuleFor(command => command.EndsAt)
             .NotNull()
-            .OverridePropertyName("endsAt")
             .WithMessage("Indica el fin de turno que te mostró el aviso.");
 
         RuleFor(command => command.DeviceId)
-            .MustBeADeviceId()
-            .OverridePropertyName("deviceId");
+            .MustBeADeviceId();
     }
 }
 

@@ -7,8 +7,8 @@ namespace Modules.Payroll.Infrastructure.Persistence;
 /// Spec 2026-12-10 §2.3 (rebanada 4): todo lo que la nómina guarda de la empresa. Los periodos van primero y se llevan en cascada sus
 /// novedades, notas, eventos y resultados por empleado, que no tienen <c>tenant_id</c>. Las ausencias van en una sola sentencia: la FK
 /// de una prórroga a su ausencia (<c>extension_of</c>) es RESTRICT y se revisa al final de la sentencia. Los ajustes, los periodos, las
-/// vacaciones y las ausencias apuntan a <c>companies.companies</c> con RESTRICT: este purgador corre en <see cref="TenantDataPurgeStage.Default"/>,
-/// antes del de Companies (§2.4). La nómina no guarda objetos en R2.
+/// vacaciones, los saldos de vacaciones, las solicitudes y las ausencias apuntan a <c>companies.companies</c> con RESTRICT: este
+/// purgador corre en <see cref="TenantDataPurgeStage.Default"/>, antes del de Companies (§2.4). La nómina no guarda objetos en R2.
 /// </summary>
 internal sealed class PayrollTenantDataPurger(PayrollDbContext dbContext) : ITenantDataPurger
 {
@@ -21,8 +21,10 @@ internal sealed class PayrollTenantDataPurger(PayrollDbContext dbContext) : ITen
         new("payroll", "absences"),
         new("payroll", "company_settings"),
         new("payroll", "concepts"),
+        new("payroll", "leave_requests"),
         new("payroll", "periods"),
         new("payroll", "recurring_concepts"),
+        new("payroll", "vacation_balances"),
         new("payroll", "vacations"),
     ];
 
@@ -48,6 +50,10 @@ internal sealed class PayrollTenantDataPurger(PayrollDbContext dbContext) : ITen
             $"DELETE FROM payroll.recurring_concepts WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM payroll.concepts WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM payroll.vacation_balances WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM payroll.leave_requests WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM payroll.company_settings WHERE tenant_id = {tenantId}", cancellationToken);
 

@@ -46,15 +46,21 @@ public sealed class UpdatePayrollSettingsHandler(
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
 
         var saved = await settings.FindAsync(command.TenantId, command.CompanyId, cancellationToken);
-        var changed = new List<string>(5);
+
+        // Absent or null keeps what was saved: a screen that does not know the setting never turns it off.
+        var topUp = request.GeneralIllnessTopUp is { } requested
+            ? Enum.Parse<GeneralIllnessTopUp>(requested)
+            : saved?.GeneralIllnessTopUp ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp;
+        var changed = new List<string>(6);
         if (saved is null)
         {
             PayrollSupport.EnsureVersion(0, expectedVersion);
             saved = CompanyPayrollSettings.Create(
                 CompanyPayrollSettingsId.New(), command.TenantId, command.CompanyId,
-                frequency, capBase, overtimeBase, exonerated, dualControl, now);
+                frequency, capBase, overtimeBase, exonerated, dualControl, topUp, now);
             settings.Add(saved);
-            changed.AddRange(["transportFrequency", "transportCapBase", "overtimeBase", "exonerated", "dualControl"]);
+            changed.AddRange(
+                ["transportFrequency", "transportCapBase", "overtimeBase", "exonerated", "dualControl", "generalIllnessTopUp"]);
         }
         else
         {
@@ -64,7 +70,8 @@ public sealed class UpdatePayrollSettingsHandler(
             PayrollSupport.Diff(changed, "overtimeBase", saved.OvertimeBase, overtimeBase);
             PayrollSupport.Diff(changed, "exonerated", saved.Exonerated, exonerated);
             PayrollSupport.Diff(changed, "dualControl", saved.DualControl, dualControl);
-            saved.Update(frequency, capBase, overtimeBase, exonerated, dualControl, now);
+            PayrollSupport.Diff(changed, "generalIllnessTopUp", saved.GeneralIllnessTopUp, topUp);
+            saved.Update(frequency, capBase, overtimeBase, exonerated, dualControl, topUp, now);
         }
 
         PayrollSupport.PublishAudit(

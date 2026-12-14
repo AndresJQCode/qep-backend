@@ -15,6 +15,9 @@ namespace Modules.Catalog.Application;
 /// parte de esa transacción. Es lo que usa el PUT para repetir la comprobación justo antes de
 /// borrar (Enfoque de revisión 3).
 ///
+/// La lista de tablas de WMS de esta consulta es la misma de <see cref="IVariantWmsUsageChecker"/> (un solo SQL en el adaptador):
+/// el borrado de un producto sólo se frena por WMS, no por estas líneas.
+///
 /// Las opciones y los valores de la biblioteca **no** pasan por acá: su uso es por variantes, que
 /// viven en Catalog, y lo resuelve <c>IOptionDefinitionRepository</c> sin puerto (spec §3.1).
 /// </summary>

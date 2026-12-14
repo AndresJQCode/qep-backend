@@ -29,6 +29,10 @@ public interface IShopifyAdminGateway
     /// <summary><c>webhookSubscriptionCreate</c> con formato JSON; los <c>userErrors</c> son <see cref="ShopifyGatewayFailure.Rejected"/>.</summary>
     Task<ShopifyWebhookSubscription> CreateWebhookAsync(
         string shop, string token, string topic, Uri callback, CancellationToken cancellationToken);
+
+    /// <summary>Spec 2026-12-10 §2.2: la mutation <c>appUninstall</c>, que desinstala sólo la app que llama (y Shopify borra sus
+    /// webhooks). Irreversible para esa instalación. Los <c>userErrors</c> son <see cref="ShopifyGatewayFailure.Rejected"/>.</summary>
+    Task UninstallAppAsync(string shop, string accessToken, CancellationToken cancellationToken);
 }
 
 /// <param name="Scopes">Los scopes concedidos, separados por coma, tal como los devuelve Shopify. Vacío si el refresco no

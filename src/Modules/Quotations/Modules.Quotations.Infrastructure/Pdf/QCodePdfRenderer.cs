@@ -1,6 +1,4 @@
-using System.Net.Http.Json;
-using System.Reflection;
-using System.Text.Json;
+using BuildingBlocks.Application.Pdf;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -14,63 +12,44 @@ namespace Modules.Quotations.Infrastructure.Pdf;
 /// en `data`, que el servicio deja como `data.json` y la plantilla lee con
 /// `json(sys.inputs.data)`.
 ///
-/// Mismo criterio de implementación que <c>ZenviaWhatsAppSender</c>: un <c>HttpClient</c>
-/// sencillo, sin <c>IHttpClientFactory</c>, que este módulo no usa en ningún otro lado.
+/// Sólo arma la petición (plantilla, documento, nombre de archivo y logo como asset) y delega en el
+/// cliente compartido <see cref="IQCodePdfClient"/>, que pone el transporte y la política de error.
+///
+/// Un fallo (respuesta no 2xx, red caída, tiempo agotado, PDF vacío) es una <c>UpstreamServiceException</c> con
+/// <c>quotation.pdf.render_failed</c> (502). Ni el log ni la excepción llevan el cuerpo de la respuesta: el error del compilador de Typst
+/// puede repetir el nombre, el NIT o la dirección del cliente. La plantilla se diagnostica con QuotationTemplateTests (TYPST_BIN) o con
+/// `validate_typst`.
 /// </summary>
-internal sealed class QCodePdfRenderer(
-    HttpClient httpClient, IOptions<QuotationsOptions> options)
+internal sealed class QCodePdfRenderer(IQCodePdfClient pdfClient, IOptions<QuotationsOptions> options)
     : IQuotationPdfRenderer
 {
-    // camelCase a propósito: es el contrato con la plantilla, que lee `data.quotationNumber`.
-    // Cambiarlo acá rompe el `.typ` sin que falle la compilación de C#.
-    private static readonly JsonSerializerOptions DataFormat = new(JsonSerializerDefaults.Web);
+    /// <summary>El código que el cliente compartido pone en la excepción. El frontend no lo traduce hoy: lo trata con el mensaje genérico de servidor (5xx); el código se conserva por contrato.</summary>
+    internal const string RenderFailedCode = "quotation.pdf.render_failed";
+
+    // `qcode-pdf` corta la compilación a los 15 s y el default de HttpClient son 100: sin un tope propio, un servicio caído deja
+    // colgado el request de la asesora un minuto y medio.
+    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(30);
 
     private static readonly string Template = ReadTemplate();
 
     private readonly PdfOptions settings = options.Value.Pdf;
 
-    public async Task<byte[]> RenderAsync(
-        QuotationPdfDocument document, CancellationToken cancellationToken)
+    public Task<byte[]> RenderAsync(QuotationPdfDocument document, CancellationToken cancellationToken)
     {
-        // Dictionary y no un anónimo: el request necesita una propiedad `assets` condicional, y
-        // dos formas anónimas distintas no comparten tipo estático. El contrato con qcode-pdf
-        // (README.md:32, Services/TypstService.cs:106-129, verificado el 2026-09-19) es
-        // { source, data, filename, assets: { "<nombre>": "<base64>" } }, con `assets` ausente
-        // cuando no hay nada que adjuntar — el request de un tenant sin logo no cambia de forma.
-        var payload = new Dictionary<string, object?>
-        {
-            ["source"] = Template,
-            ["data"] = JsonSerializer.SerializeToElement(document, DataFormat),
-            ["filename"] = FileNameFor(document),
-        };
-        if (document.Logo is { } logo)
-        {
-            payload["assets"] = new Dictionary<string, string>
-            {
-                [logo.FileName] = Convert.ToBase64String(logo.Content),
-            };
-        }
+        // El contrato con qcode-pdf es { source, data, filename, assets: { "<nombre>": "<base64>" } }, con `assets` ausente cuando
+        // no hay nada que adjuntar — el request de un tenant sin logo no cambia de forma. `data` viaja en camelCase: lo lee la
+        // plantilla (`data.quotationNumber`); lo hace el cliente compartido.
+        IReadOnlyList<QCodePdfAsset>? assets = document.Logo is { } logo ? [new QCodePdfAsset(logo.FileName, logo.Content)] : null;
 
-        using var request = new HttpRequestMessage(
-            HttpMethod.Post, $"{settings.BaseUrl.TrimEnd('/')}/pdf")
-        {
-            Content = JsonContent.Create(payload),
-        };
-        request.Headers.TryAddWithoutValidation("X-Api-Key", settings.ApiKey);
-
-        using var response = await httpClient.SendAsync(request, cancellationToken);
-        if (!response.IsSuccessStatusCode)
-        {
-            // El 400 trae `{ error, details }` con el mensaje del compilador de Typst. Sin
-            // esto el caso de uso seguiría con un cuerpo que no es un PDF y el cliente
-            // recibiría un adjunto roto, que es un fallo mucho más caro de diagnosticar.
-            var body = await response.Content.ReadAsStringAsync(cancellationToken);
-            throw new QuotationsDomainException(
-                "quotation.pdf.render_failed",
-                $"qcode-pdf responded {(int)response.StatusCode}: {body}");
-        }
-
-        return await response.Content.ReadAsByteArrayAsync(cancellationToken);
+        return pdfClient.RenderAsync(
+            new QCodePdfRequest(
+                new QCodePdfTarget(settings.BaseUrl, settings.ApiKey, Timeout),
+                RenderFailedCode,
+                Template,
+                document,
+                FileNameFor(document),
+                assets),
+            cancellationToken);
     }
 
     // Una sola plantilla para los dos documentos (owner): el archivo dice cuál es, igual que el membrete.

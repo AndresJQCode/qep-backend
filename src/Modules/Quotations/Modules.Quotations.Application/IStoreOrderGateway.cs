@@ -6,7 +6,16 @@ namespace Modules.Quotations.Application;
 
 public sealed record StoreQuoteLine(Guid VariantId, decimal Quantity);
 
-public sealed record StoreQuoteRequest(Guid TenantId, string Currency, bool IsRetail, IReadOnlyList<StoreQuoteLine> Lines);
+/// <summary>El envío a domicilio que la tienda le entrega al motor: valor con IVA incluido y la tasa con la que se
+/// descompone. <c>Amount</c> 0 es envío gratis; sin envío no se manda ninguno (<c>null</c>).</summary>
+public sealed record StoreOrderFreight(decimal Amount, int TaxPercentage);
+
+public sealed record StoreQuoteRequest(
+    Guid TenantId,
+    string Currency,
+    bool IsRetail,
+    IReadOnlyList<StoreQuoteLine> Lines,
+    StoreOrderFreight? Freight = null);
 
 /// <summary>Una línea del carrito ya preciada por el motor de pedidos. <c>LineTotal</c> es
 /// <c>Subtotal + TaxAmount</c> de la línea: el precio de lista lleva el IVA adentro, así que es lo que la línea
@@ -28,7 +37,8 @@ public sealed record StoreQuote(
     decimal Subtotal,
     decimal DiscountAmount,
     decimal TaxAmount,
-    decimal Total);
+    decimal Total,
+    decimal FreightAmount = 0m);
 
 /// <summary>Una parte del pedido de la tienda. La identificación va sólo en facturación; <c>Email</c> es el de
 /// facturación en las dos. Ciudad por carril: Colombia con <c>DepartmentId</c> + <c>CityId</c>, otro país con
@@ -45,11 +55,16 @@ public sealed record StoreOrderParty(
     string? IdentificationType,
     string? IdentificationNumber);
 
+/// <summary>La copia del punto de recogida que escogió el comprador, ya validada por la tienda.</summary>
+public sealed record StoreOrderPickupPoint(string Name, string Address, string CityName, string Schedule);
+
 /// <summary>Lo que el checkout de la tienda entrega al motor de pedidos. <c>Shipping</c> nunca es null: la tienda
-/// pasa los datos de facturación cuando el visitante marcó «Usar los mismos datos». <c>ClientRequestId</c> es el id
+/// pasa los datos de facturación cuando el visitante marcó «Usar los mismos datos»; con <c>IsStorePickup</c> el pedido no
+/// lleva parte de entrega y guarda <c>PickupPoint</c>. <c>ClientRequestId</c> es el id
 /// que el navegador genera por checkout: de él sale la clave de idempotencia. No hay persona detrás: el pedido lo
 /// crea el sistema. <c>BuyerAccountId</c> es la cuenta de comprador de una sesión válida en el checkout; null =
-/// invitado.</summary>
+/// invitado. <c>PaymentMode</c> y <c>PaymentMethod</c> son el método de pago que eligió el comprador; las reglas de la
+/// contra entrega las aplica el dominio del pedido.</summary>
 public sealed record StoreOrderDraft(
     Guid TenantId,
     Guid ClientRequestId,
@@ -62,7 +77,20 @@ public sealed record StoreOrderDraft(
     bool BillingVatSurplus,
     IReadOnlyList<StoreQuoteLine> Lines,
     string? Notes,
-    Guid? BuyerAccountId = null);
+    Guid? BuyerAccountId = null,
+    PaymentMode PaymentMode = PaymentMode.Prepaid,
+    string? PaymentMethod = null,
+    StoreOrderFreight? Freight = null,
+    bool IsStorePickup = false,
+    StoreOrderPickupPoint? PickupPoint = null);
+
+/// <summary>El pago que quedó guardado en el pedido. La cuenta es la que se congeló al crearlo.</summary>
+public sealed record StoreOrderPayment(
+    bool CashOnDelivery,
+    string? PaymentMethod,
+    Guid? BillingCompanyId,
+    string? BankName,
+    string? AccountNumber);
 
 /// <summary>El pedido de la tienda. Con <c>AlreadyExisted</c> el resto describe el pedido que ya estaba (cliente y
 /// asesor incluidos), no lo que trajo la llamada repetida.</summary>
@@ -73,7 +101,9 @@ public sealed record StoreOrderResult(
     string Currency,
     Guid ClientId,
     Guid AdvisorMembershipId,
-    bool AlreadyExisted);
+    bool AlreadyExisted,
+    StoreOrderPayment Payment,
+    StoreOrderPickupPoint? PickupPoint = null);
 
 /// <summary>El puerto de la tienda pública hacia el motor de pedidos: cotiza el carrito y crea el pedido del
 /// checkout. Los totales salen siempre de acá; el navegador nunca los calcula.</summary>
@@ -127,7 +157,8 @@ public sealed class StoreOrderGateway(
 
         // Un cálculo en memoria: el pedido tiene número de relleno y cliente vacío, así que nada de esto toca el
         // repositorio ni el unit of work.
-        var order = Order.QuoteForStore(request.TenantId, currency, request.IsRetail, lines, now, calendar.Today);
+        var order = Order.QuoteForStore(
+            request.TenantId, currency, request.IsRetail, lines, now, calendar.Today, ShippingFor(request.Freight));
         await OrderPricingRecalculation.ApplyAsync(
             pricingLookup, settingsStore, priceRounding, request.TenantId, order, now, cancellationToken);
 
@@ -150,7 +181,8 @@ public sealed class StoreOrderGateway(
                 item.Subtotal + item.TaxAmount))
             .ToArray();
         return new StoreQuote(
-            order.Currency, quoted, order.Subtotal, order.DiscountAmount, order.TaxAmount, order.Total);
+            order.Currency, quoted, order.Subtotal, order.DiscountAmount, order.TaxAmount, order.Total,
+            order.FreightSubtotal + order.FreightTaxAmount);
     }
 
     public async Task<StoreOrderResult> CreateAsync(StoreOrderDraft draft, CancellationToken cancellationToken)
@@ -189,13 +221,13 @@ public sealed class StoreOrderGateway(
             withholdingLookup, draft.TenantId, draft.ClientId, billingAccount,
             DocumentDates.LocalDate(calendar, calendar.UtcNow), cancellationToken);
         var header = new OrderHeader(
-            draft.ClientId, advisor, billingAccount.Currency, null, draft.IsRetail, GlobalScaleFloor: null,
+            draft.ClientId, advisor, billingAccount.Currency, draft.PaymentMethod, draft.IsRetail, GlobalScaleFloor: null,
             customer.VatSurplus, withholdings);
         var parties = new QuotationPartiesRequest(
                 Billing: ToParty(draft.Billing),
                 Shipping: ToParty(draft.Shipping),
                 BillingUsesBusinessName: false,
-                IsStorePickup: false,
+                IsStorePickup: draft.IsStorePickup,
                 BillsToFinalConsumer: false,
                 BillingVatSurplus: draft.BillingVatSurplus)
             .ToDomain();
@@ -207,7 +239,8 @@ public sealed class StoreOrderGateway(
             {
                 var order = Order.CreateFromStore(
                     OrderId.New(), draft.TenantId, orderNumber, header, parties, billingAccount, lines, draft.Notes,
-                    advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId);
+                    advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId, draft.PaymentMode,
+                    ShippingFor(draft.Freight), ToPickupPoint(draft.PickupPoint));
                 await OrderPricingRecalculation.ApplyAsync(
                     pricingLookup, settingsStore, priceRounding, draft.TenantId, order, now, cancellationToken);
                 return order;
@@ -247,10 +280,28 @@ public sealed class StoreOrderGateway(
     public Task<int> CountStoreOrdersSinceAsync(Guid tenantId, DateTimeOffset since, CancellationToken cancellationToken) =>
         orderRepository.CountBySourceSinceAsync(tenantId, OrderSource.Store, since, cancellationToken);
 
+    // El único lugar que traduce el envío de la tienda al flete del pedido. Sin transportadora: la elige el asesor.
+    private static ShippingDetails ShippingFor(StoreOrderFreight? freight) => freight switch
+    {
+        null => ShippingDetails.None,
+        { Amount: 0 } => new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0),
+        _ => new ShippingDetails(null, null, FreightChargeMode.Charged, freight.Amount, freight.TaxPercentage),
+    };
+
     private static StoreOrderResult Existing(Order order) => ToResult(order, alreadyExisted: true);
 
     private static StoreOrderResult ToResult(Order order, bool alreadyExisted) =>
-        new(order.Id.Value, order.OrderNumber, order.Total, order.Currency, order.ClientId, order.AdvisorId.Value, alreadyExisted);
+        new(
+            order.Id.Value, order.OrderNumber, order.Total, order.Currency, order.ClientId, order.AdvisorId.Value, alreadyExisted,
+            new StoreOrderPayment(
+                order.PaymentMode == PaymentMode.CashOnDelivery, order.PaymentMethod, order.BillingAccount?.CompanyId,
+                order.BillingAccount?.BankName, order.BillingAccount?.AccountNumber),
+            order.PickupPoint is { } pickup
+                ? new StoreOrderPickupPoint(pickup.Name, pickup.Address, pickup.CityName, pickup.Schedule)
+                : null);
+
+    private static OrderPickupPoint? ToPickupPoint(StoreOrderPickupPoint? point) =>
+        point is null ? null : new OrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule);
 
     // El motor rechaza una variante repetida (CreateOrder); el carrito de la tienda las junta antes.
     private static List<OrderItemAddition> MergeRepeated(IReadOnlyList<StoreQuoteLine> lines) =>

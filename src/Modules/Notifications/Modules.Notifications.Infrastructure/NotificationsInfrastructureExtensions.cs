@@ -53,7 +53,7 @@ public static class NotificationsInfrastructureExtensions
         // bucle, NotificationsDeliveryWorker (spec 2026-11-13, D-7). Ese hosted va por tipo y no por factoría, así el
         // descriptor lleva ImplementationType y el harness de pruebas puede sacarlo (spec 2026-09-13). El de
         // invitaciones recibe IOptions<NotificationsOptions> por constructor, porque arma el enlace con InvitationUrl;
-        // los de exportación no, porque su enlace ya viene prefirmado en el evento.
+        // el de exportación de Quotations también, porque arma el enlace a la SPA (el evento lleva el fileId, no una URL prefirmada).
         services.AddSingleton<OutboxDeliveryWorker, InvitationDeliveryWorker>();
         // Correos de cuenta con contraseña: reciben IOptions por constructor porque arman el enlace con
         // AppBaseUrl.
@@ -80,6 +80,9 @@ public static class NotificationsInfrastructureExtensions
         // La exportación asíncrona de Quotations (spec 2026-09-12, D12): una definición por evento.
         services.AddSingleton<OutboxDeliveryWorker, QuotationsExportReadyDeliveryWorker>();
         services.AddSingleton<OutboxDeliveryWorker, QuotationsExportFailedDeliveryWorker>();
+        // Spec Payroll 2026-12-14: los correos de una solicitud, uno por evento. Reciben IOptions por constructor porque arman el enlace con AppBaseUrl.
+        services.AddSingleton<OutboxDeliveryWorker, PayrollLeaveRequestSubmittedDeliveryWorker>();
+        services.AddSingleton<OutboxDeliveryWorker, PayrollLeaveRequestReviewedDeliveryWorker>();
         // Spec 2026-11-22 §12: the bell's consumers, drained by the same loop. One definition per source.
         services.AddSingleton<InAppOutboxConsumer, ExportsInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, ConversationsInAppConsumer>();
@@ -90,6 +93,8 @@ public static class NotificationsInfrastructureExtensions
         services.AddSingleton<InAppOutboxConsumer, SupportInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, HrInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, WmsInAppConsumer>();
+        // Spec Payroll 2026-12-14: the bell of a leave request (an approver's «nueva solicitud», the employee's answer).
+        services.AddSingleton<InAppOutboxConsumer, PayrollInAppConsumer>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         // Spec 2026-11-28 §4.5: the registered installations of the mobile app. The stale ones go in InAppNotificationRetentionWorker.
         services.AddScoped<IPushDeviceRepository, PushDeviceRepository>();

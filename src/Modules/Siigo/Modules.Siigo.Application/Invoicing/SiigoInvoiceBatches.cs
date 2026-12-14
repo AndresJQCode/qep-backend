@@ -359,13 +359,11 @@ public sealed class CreateSiigoInvoiceBatchValidator : AbstractValidator<CreateS
             .Must(ids => ids is { Count: >= 1 and <= SiigoInvoiceBatch.MaxItems })
             .WithMessage($"A batch holds between 1 and {SiigoInvoiceBatch.MaxItems} orders.")
             .Must(ids => ids is null || (ids.All(id => id != Guid.Empty) && ids.Distinct().Count() == ids.Count))
-            .WithMessage("The orders of a batch are required and cannot repeat.")
-            .OverridePropertyName("orderIds");
+            .WithMessage("The orders of a batch are required and cannot repeat.");
         RuleForEach(command => command.Payments).NotNull().ChildRules(SiigoPaymentChoiceRules.Configure);
         RuleFor(command => command.Payments)
             .Must((command, payments) => payments is not { Count: > 0 } || command.OrderIds is { Count: 1 })
-            .WithMessage("Payment choices only travel with a batch of a single order.")
-            .OverridePropertyName("payments");
+            .WithMessage("Payment choices only travel with a batch of a single order.");
     }
 }
 
@@ -483,13 +481,11 @@ public sealed class ListSiigoInvoiceBatchesValidator : AbstractValidator<ListSii
         RuleFor(query => query.Page)
             .Must(value => ListSiigoCallFailuresQueryParser.TryInt(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.Page))
-            .WithMessage("The page must be a whole number.")
-            .OverridePropertyName("page");
+            .WithMessage("The page must be a whole number.");
         RuleFor(query => query.PageSize)
             .Must(value => ListSiigoCallFailuresQueryParser.TryInt(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.PageSize))
-            .WithMessage("The page size must be a whole number.")
-            .OverridePropertyName("pageSize");
+            .WithMessage("The page size must be a whole number.");
     }
 }
 

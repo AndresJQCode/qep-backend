@@ -129,7 +129,7 @@ public sealed class QuotationsExportProcessorTests
     }
 
     [Fact]
-    public async Task UploadsUnderTheJobAndReturnsWhatTheEmailNeeds()
+    public async Task UploadsTheExportWithItsOwnFileIdAndReturnsWhatTheEmailNeeds()
     {
         var storage = new RecordingExportFileStorage();
         var job = NewJob();
@@ -138,16 +138,35 @@ public sealed class QuotationsExportProcessorTests
 
         var result = await processor.ProcessAsync(job, TestContext.Current.CancellationToken);
 
-        Assert.Equal(
-            new RecordedUpload(TenantId, job.Id, "cotizaciones-2026-09-12-1030.xlsx", RecordingExportWorkbookWriter.CompletedPath),
-            storage.Upload);
+        var upload = storage.Upload!;
+        Assert.Equal(TenantId, upload.TenantId);
+        Assert.Equal(ExportJobKind.Quotations, upload.Kind);
+        Assert.NotEqual(Guid.Empty, upload.FileId);
+        Assert.NotEqual(job.Id, upload.FileId);
+        Assert.Equal("cotizaciones-2026-09-12-1030.xlsx", upload.FileName);
+        Assert.Equal(RecordingExportWorkbookWriter.CompletedPath, upload.FilePath);
         Assert.Equal(
             new ExportJobResult(
                 "cotizaciones-2026-09-12-1030.xlsx",
                 1,
-                $"https://r2.test/exports/tenants/{TenantId:N}/jobs/{job.Id:N}.xlsx",
+                upload.FileId,
                 StubExportJobProcessor.LinkExpiresAt),
             result);
+    }
+
+    // Storage no admite repetir el id de un archivo: cada intento sube el suyo y el reintento no pisa al anterior.
+    [Fact]
+    public async Task EachRunUploadsANewFile()
+    {
+        var storage = new RecordingExportFileStorage();
+        var job = NewJob();
+        var processor = NewProcessor(
+            new StubQuotationListRepository(NewQuotation("QUO-2026-0001")), storage: storage);
+
+        await processor.ProcessAsync(job, TestContext.Current.CancellationToken);
+        await processor.ProcessAsync(job, TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, storage.Uploads.Select(upload => upload.FileId).Distinct().Count());
     }
 
     [Fact]

@@ -23,7 +23,7 @@ public sealed class BuyerSignupTests
         new(Host, "Tienda Demo", "203.0.113.10", email, hash, profile);
 
     [Fact]
-    public async Task ANewEmailCreatesAnUnverifiedAccountWithConsentAndQueuesVerification()
+    public async Task ANewEmailCreatesAnUnverifiedAccountWithItsConsentPendingAndQueuesVerification()
     {
         var world = new BuyersWorld();
 
@@ -36,7 +36,9 @@ public sealed class BuyerSignupTests
         Assert.Equal("hash-1", account.PasswordHash);
         Assert.Equal("Ana", Assert.Single(world.SavedProfiles).Data.Billing.Name);
 
-        var consent = Assert.Single(world.SavedConsents);
+        // buyers.consents no recibe nada hasta verificar el correo: la aceptación queda pendiente en la cuenta.
+        Assert.Empty(world.SavedConsents);
+        var consent = account.ReleasePendingConsent(Guid.NewGuid())!;
         Assert.Equal("https://acme.lulocrm.com/cuenta/politica", consent.PolicyUrl);
         Assert.Equal("203.0.113.10", consent.VisitorIp);
         Assert.Equal(account.Id, consent.AccountId);
@@ -102,7 +104,7 @@ public sealed class BuyerSignupTests
         Assert.NotNull(firstToken.UsedAt);
         Assert.Equal(2, world.SavedTokens.Count);
         Assert.Null(world.SavedTokens[1].UsedAt);
-        Assert.Equal(2, world.SavedConsents.Count);
+        Assert.Empty(world.SavedConsents);
         Assert.Equal(2, world.EventsNamed(BuyerIntegrationEvents.EmailVerificationRequested).Count);
     }
 
@@ -134,7 +136,7 @@ public sealed class BuyerSignupTests
         Assert.NotNull(firstToken.UsedAt);
         Assert.Equal(2, world.SavedTokens.Count);
         Assert.Null(world.SavedTokens[1].UsedAt);
-        Assert.Equal(2, world.SavedConsents.Count);
+        Assert.Empty(world.SavedConsents);
         Assert.Equal(2, world.EventsNamed(BuyerIntegrationEvents.EmailVerificationRequested).Count);
     }
 
@@ -181,7 +183,7 @@ public sealed class BuyerSignupTests
         var queued = Assert.Single(world.SavedEvents);
         Assert.Equal(BuyerIntegrationEvents.EmailVerificationRequested, queued.EventName);
         Assert.Equal(account.Id, Assert.IsType<BuyerEmailPayload>(queued.Payload).AccountId);
-        Assert.Single(world.SavedConsents);
+        Assert.Empty(world.SavedConsents);
     }
 
     [Fact]
@@ -190,7 +192,7 @@ public sealed class BuyerSignupTests
         var world = new BuyersWorld();
         world.WinTheRaceOnNextSave = () => { };
         var signup = new BuyerSignup(
-            world.Accounts, world.Consents, world.ProfileWriter, world.TokenIssuer, world.Outbox, new AlwaysConflicting(), world.Clock,
+            world.Accounts, world.ProfileWriter, world.TokenIssuer, world.Outbox, new AlwaysConflicting(), world.Clock,
             NullLogger<BuyerSignup>.Instance);
 
         await Assert.ThrowsAsync<ResourceConflictException>(

@@ -13,7 +13,7 @@ public sealed class SiigoSettingsNullElementValidatorTests
             new UpdateSiigoTaxesCommand(
                 Guid.CreateVersion7(), Guid.CreateVersion7(), [new SiigoVatLinkInput(19, "1"), null!, null!], [], 0));
 
-        Assert.Equal(["vat[1]", "vat[2]"], result.Errors.Select(error => error.PropertyName));
+        Assert.Equal(["Vat[1]", "Vat[2]"], result.Errors.Select(error => error.PropertyName));
     }
 
     [Fact]
@@ -23,7 +23,7 @@ public sealed class SiigoSettingsNullElementValidatorTests
             new UpdateSiigoTaxesCommand(
                 Guid.CreateVersion7(), Guid.CreateVersion7(), [], [new SiigoWithholdingLinkInput(Guid.CreateVersion7(), "1"), null!], 0));
 
-        Assert.Equal("withholdings[1]", Assert.Single(result.Errors).PropertyName);
+        Assert.Equal("Withholdings[1]", Assert.Single(result.Errors).PropertyName);
     }
 
     [Fact]
@@ -34,7 +34,7 @@ public sealed class SiigoSettingsNullElementValidatorTests
                 Guid.CreateVersion7(), Guid.CreateVersion7(), [new SiigoAccountLinkInput("bank|1", "5101"), null!], null, null, null, null,
                 0));
 
-        Assert.Equal("accounts[1]", Assert.Single(result.Errors).PropertyName);
+        Assert.Equal("Accounts[1]", Assert.Single(result.Errors).PropertyName);
     }
 
     [Fact]
@@ -44,7 +44,7 @@ public sealed class SiigoSettingsNullElementValidatorTests
             new UpdateSiigoSellersCommand(
                 Guid.CreateVersion7(), Guid.CreateVersion7(), [null!, new SiigoSellerLinkInput(Guid.CreateVersion7(), null, null)], 0));
 
-        Assert.Equal("sellers[0]", Assert.Single(result.Errors).PropertyName);
+        Assert.Equal("Sellers[0]", Assert.Single(result.Errors).PropertyName);
     }
 
     // La regla de «sin repetir» sigue igual con los elementos que sí vienen.
@@ -74,8 +74,8 @@ public sealed class SiigoSettingsNullElementValidatorTests
                 [new SiigoSellerLinkInput(membershipId, null, null), null!, new SiigoSellerLinkInput(membershipId, null, null)],
                 0));
 
-        Assert.Equal(["vat", "vat[1]", "withholdings", "withholdings[2]"], taxes.Errors.Select(error => error.PropertyName).Order());
-        Assert.Equal(["accounts", "accounts[1]"], payments.Errors.Select(error => error.PropertyName).Order());
-        Assert.Equal(["sellers", "sellers[1]"], sellers.Errors.Select(error => error.PropertyName).Order());
+        Assert.Equal(["Vat", "Vat[1]", "Withholdings", "Withholdings[2]"], taxes.Errors.Select(error => error.PropertyName).Order());
+        Assert.Equal(["Accounts", "Accounts[1]"], payments.Errors.Select(error => error.PropertyName).Order());
+        Assert.Equal(["Sellers", "Sellers[1]"], sellers.Errors.Select(error => error.PropertyName).Order());
     }
 }

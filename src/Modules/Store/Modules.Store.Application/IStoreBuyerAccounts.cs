@@ -10,6 +10,7 @@ public interface IStoreBuyerAccounts
 
     /// <summary>
     /// Reemplaza el perfil guardado del comprador de la sesión con los bloques del pedido (<c>shippingSameAsBilling</c> = sin envío).
+    /// Con <paramref name="keepSavedShipping"/> (recoger en tienda) el envío guardado y <c>shippingSameAsBilling</c> no cambian.
     /// <c>false</c> si la sesión no sirve en ese host: ausente, vencida, de otro host o de una cuenta borrada.
     /// </summary>
     /// <param name="host">El host de la tienda ya normalizado.</param>
@@ -18,6 +19,7 @@ public interface IStoreBuyerAccounts
         string? sessionToken,
         PublicBillingInput billing,
         PublicShippingInput? shipping,
+        bool keepSavedShipping,
         CancellationToken cancellationToken);
 
     /// <summary>

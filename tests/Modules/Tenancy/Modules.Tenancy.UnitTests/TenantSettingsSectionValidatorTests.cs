@@ -69,6 +69,19 @@ public sealed class TenantSettingsSectionValidatorTests
             result.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal));
     }
 
+    // La forma del color es regla de dominio con su propio código: el validador sólo exige el etag.
+    [Fact]
+    public void AppearanceRequiresTheETagAndNotTheColors()
+    {
+        var validator = new UpdateTenantAppearanceValidator();
+
+        var failure = Assert.Single(validator.Validate(
+            new UpdateTenantAppearanceCommand(TenantId, "#1A7F5A", "#FF6600", "", "corr-1")).Errors);
+        Assert.Equal("ExpectedETag", failure.PropertyName);
+        Assert.True(validator.Validate(
+            new UpdateTenantAppearanceCommand(TenantId, null, null, "etag", "corr-1")).IsValid);
+    }
+
     [Fact]
     public void ALogoCommandWithTheIdentityETagNeedsNoVersion()
     {

@@ -207,7 +207,7 @@ public sealed class PosCustomerApiTests
         Assert.Equal("customers.customer.identification_required", problem.GetProperty("code").GetString());
         var errors = problem.GetProperty("errors");
         Assert.Equal(
-            ["IdentificationNumber", "IdentificationType"],
+            ["identificationNumber", "identificationType"],
             errors.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
     }
 
@@ -291,7 +291,7 @@ public sealed class PosCustomerApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.True(problem.GetProperty("errors").TryGetProperty("Name", out _));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("name", out _));
     }
 
     [Fact]

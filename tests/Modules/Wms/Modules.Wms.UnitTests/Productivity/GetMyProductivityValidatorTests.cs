@@ -33,6 +33,6 @@ public sealed class GetMyProductivityValidatorTests
         var result = new GetMyProductivityValidator().Validate(Query(period));
 
         var failure = Assert.Single(result.Errors);
-        Assert.Equal(("period", "El período debe ser today o week."), (failure.PropertyName, failure.ErrorMessage));
+        Assert.Equal(("Period", "El período debe ser today o week."), (failure.PropertyName, failure.ErrorMessage));
     }
 }

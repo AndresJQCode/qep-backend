@@ -170,7 +170,7 @@ public sealed class CompleteShopifyInstallHandlerTests
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             bed.Handler().HandleAsync(bed.Command() with { Code = " " }, Ct));
 
-        Assert.Contains("code", error.Errors.Select(failure => failure.PropertyName));
+        Assert.Contains("Code", error.Errors.Select(failure => failure.PropertyName));
     }
 
     [Fact]
@@ -513,6 +513,10 @@ internal sealed class FakeShopifyAdminGateway : IShopifyAdminGateway
         ThrowIfFailing("create-webhook");
         return Task.FromResult(new ShopifyWebhookSubscription($"gid://shopify/WebhookSubscription/{Calls.Count}", topic, callback));
     }
+
+    // La baja (spec 2026-12-10) se prueba contra el gateway real; ningún handler de estas pruebas la usa.
+    public Task UninstallAppAsync(string shop, string accessToken, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 
     private void ThrowIfFailing(string step)
     {

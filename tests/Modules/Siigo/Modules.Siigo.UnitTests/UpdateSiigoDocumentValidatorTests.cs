@@ -31,6 +31,6 @@ public sealed class UpdateSiigoDocumentValidatorTests
     {
         var result = new UpdateSiigoDocumentValidator().Validate(Command(priceMode));
 
-        Assert.Contains(result.Errors, error => error.PropertyName == "priceMode");
+        Assert.Contains(result.Errors, error => error.PropertyName == "PriceMode");
     }
 }

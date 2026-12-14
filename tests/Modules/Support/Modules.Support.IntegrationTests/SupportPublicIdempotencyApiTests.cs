@@ -304,7 +304,7 @@ public sealed class SupportPublicIdempotencyApiTests(SupportPublicHost host) : I
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["ClientRequestId"], await ErrorKeysAsync(response));
+        Assert.Equal(["clientRequestId"], await ErrorKeysAsync(response));
         Assert.Equal(0L, await CountAsync(rig, "SELECT count(*) FROM support.tickets WHERE tenant_id = @tenant"));
     }
 

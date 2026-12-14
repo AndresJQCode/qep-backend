@@ -79,6 +79,31 @@ public sealed class CompanyWriteRulesTests
         Assert.True(Fails(Command() with { BankAccounts = null! }, "BankAccounts"));
 
     [Fact]
+    public void ABlankBankNameIsAllowedWithABankCode() =>
+        Assert.False(Fails(
+            Command() with { BankAccounts = [new CompanyBankAccountPayload("", "12345678", "COP", "1007")] },
+            "BankAccounts[0].BankName"));
+
+    [Fact]
+    public void ABlankBankNameIsStillRejectedWithoutABankCode() =>
+        Assert.True(Fails(
+            Command() with { BankAccounts = [new CompanyBankAccountPayload("", "12345678", "COP")] },
+            "BankAccounts[0].BankName"));
+
+    [Fact]
+    public void TheSameCatalogBankTwiceIsADuplicate() =>
+        Assert.True(Fails(
+            Command() with
+            {
+                BankAccounts =
+                [
+                    new CompanyBankAccountPayload("", "12345678", "COP", "1007"),
+                    new CompanyBankAccountPayload("Otro nombre", "12345678", "COP", "1007"),
+                ]
+            },
+            "BankAccounts"));
+
+    [Fact]
     public void TwentyOneBankAccountsAreStillTooMany()
     {
         var accounts = Enumerable
@@ -149,7 +174,8 @@ public sealed class CompanyWriteRulesTests
             null,
             null,
             null,
-            null);
+            null,
+            1);
 
         var result = new UpdateCompanyValidator().Validate(command);
 

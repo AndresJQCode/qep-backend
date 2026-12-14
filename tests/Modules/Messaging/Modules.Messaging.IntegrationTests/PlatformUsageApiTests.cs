@@ -347,6 +347,6 @@ public sealed class PlatformUsageApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var (code, errorKeys) = await ProblemAsync(response);
         Assert.Equal("validation.failed", code);
-        Assert.Contains("Period", errorKeys);
+        Assert.Contains("period", errorKeys);
     }
 }

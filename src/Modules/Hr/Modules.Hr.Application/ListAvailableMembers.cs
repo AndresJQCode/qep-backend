@@ -21,7 +21,7 @@ public sealed class ListAvailableMembersHandler(
         var linked = await employees.ListLinkedMemberIdsAsync(query.TenantId, cancellationToken);
         return (await members.ListActiveAsync(query.TenantId, cancellationToken))
             .Where(member => !linked.Contains(member.MemberId))
-            .Select(member => new MemberRefDto(member.MemberId, member.DisplayName, member.IsActive))
+            .Select(member => new MemberRefDto(member.MemberId, member.DisplayName, member.IsActive, false))
             .ToList();
     }
 }

@@ -201,6 +201,67 @@ public sealed class TenantSettingsSectionHandlerTests
         Assert.Equal("tenancy.settings.person_type_requirement.invalid", error.Code);
     }
 
+    [Fact]
+    public async Task AppearanceWithTheCurrentETagUpdatesAndAuditsOnlyTheColors()
+    {
+        var settings = await AppearanceHandler().HandleAsync(
+            Appearance("#1A7F5A", "#FF6600", ETag(TenantSettingsSection.Appearance)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(new TenantAppearanceDto("#1A7F5A", "#FF6600"), settings.Appearance);
+        Assert.Equal(1, _unitOfWork.Commits);
+        var entry = Assert.Single(_audit.Entries);
+        Assert.Equal("tenancy.settings.updated", entry.Action);
+        Assert.Equal(["brandColor", "actionColor"], entry.ChangedFields);
+        var domainEvent = Assert.IsType<TenantSettingsUpdatedDomainEvent>(Assert.Single(_outbox.Events));
+        Assert.Equal(["brandColor", "actionColor"], domainEvent.ChangedFields);
+        Assert.Equal(TenantSettingsSectionETags.All(_tenant), settings.SectionETags);
+    }
+
+    [Fact]
+    public async Task AStaleAppearanceETagIsAConflictWithoutCommitting()
+    {
+        var stale = ETag(TenantSettingsSection.Appearance);
+        _tenant.UpdateAppearance("#000000", "#FFFFFF", Now);
+        _tenant.PullDomainEvents();
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => AppearanceHandler().HandleAsync(
+            Appearance("#1A7F5A", "#FF6600", stale),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal("#000000", _tenant.BrandColor);
+        Assert.Equal(0, _unitOfWork.Commits);
+        Assert.Empty(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task AnInvalidColorIsTheDomainCodeWithoutCommitting()
+    {
+        var error = await Assert.ThrowsAsync<TenantDomainException>(() => AppearanceHandler().HandleAsync(
+            Appearance("rojo", "#FF6600", ETag(TenantSettingsSection.Appearance)),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("tenancy.appearance.brand_color_invalid", error.Code);
+        Assert.Equal(0, _unitOfWork.Commits);
+    }
+
+    [Fact]
+    public async Task AppearanceWithoutUpdatePermissionIsForbidden()
+    {
+        var handler = new UpdateTenantAppearanceHandler(
+            new InMemoryTenantRepository(_tenant), _unitOfWork,
+            new OperatorContext(_tenant.Id, TenancyPermissions.SettingsRead),
+            _audit, _outbox, new FixedClock(Now), new UpdateTenantAppearanceValidator(), _storage);
+
+        var error = await Assert.ThrowsAsync<RequestForbiddenException>(() => handler.HandleAsync(
+            Appearance("#1A7F5A", "#FF6600", ETag(TenantSettingsSection.Appearance)),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("authorization.denied", error.Code);
+        Assert.Equal(0, _unitOfWork.Commits);
+    }
+
     // PUT /identity/logo: con el etag de identity no importa la versión (un cambio de región la subió).
     [Fact]
     public async Task SetLogoWithTheIdentityETagIgnoresTheAggregateVersion()
@@ -270,7 +331,14 @@ public sealed class TenantSettingsSectionHandlerTests
         string etag, string country = "CO", string currency = "COP", string? language = null) =>
         new(_tenant.Id, country, "America/Bogota", "yyyy-MM-dd", currency, "1.234,56", language, etag, "corr-1");
 
+    private UpdateTenantAppearanceCommand Appearance(string? brandColor, string? actionColor, string etag) =>
+        new(_tenant.Id, brandColor, actionColor, etag, "corr-1");
+
     private SettingsUpdateExecutionContext Context() => new(_tenant.Id);
+
+    private UpdateTenantAppearanceHandler AppearanceHandler() =>
+        new(new InMemoryTenantRepository(_tenant), _unitOfWork, Context(), _audit, _outbox, new FixedClock(Now),
+            new UpdateTenantAppearanceValidator(), _storage);
 
     private UpdateTenantIdentityHandler IdentityHandler() =>
         new(new InMemoryTenantRepository(_tenant), _unitOfWork, Context(), _audit, _outbox, new FixedClock(Now),

@@ -61,7 +61,7 @@ public sealed record SendTemplateMessageCommand(
     Guid TenantId, Guid ConversationId, Guid? ClientId, string? Name, string? Language, IReadOnlyDictionary<string, string?>? Parameters) : ICommand<MessageDto>;
 
 /// <summary><c>clientId</c> GUID no vacío; <c>name</c> y <c>language</c> de la plantilla; cada valor de <c>parameters</c> por las
-/// reglas de Meta. Las claves de <c>errors</c> son las del cuerpo JSON (<c>OverridePropertyName</c>).</summary>
+/// reglas de Meta. Las claves de <c>errors</c> son las del cuerpo JSON (las normaliza <c>ApiExceptionHandler</c>).</summary>
 public sealed class SendTemplateMessageValidator : AbstractValidator<SendTemplateMessageCommand>
 {
     public const int NameMaxLength = 512;
@@ -69,9 +69,9 @@ public sealed class SendTemplateMessageValidator : AbstractValidator<SendTemplat
 
     public SendTemplateMessageValidator()
     {
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.Name).NotEmpty().MaximumLength(NameMaxLength).OverridePropertyName("name");
-        RuleFor(command => command.Language).NotEmpty().MaximumLength(LanguageMaxLength).OverridePropertyName("language");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.Name).NotEmpty().MaximumLength(NameMaxLength);
+        RuleFor(command => command.Language).NotEmpty().MaximumLength(LanguageMaxLength);
         RuleFor(command => command.Parameters).Custom((parameters, context) =>
         {
             foreach (var failure in TemplateParameterRules.Check(parameters))

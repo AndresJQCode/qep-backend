@@ -12,11 +12,14 @@ public sealed class OnlineStore
     private readonly List<StoreCurrency> _currencies = [];
     private readonly List<string> _salesCountries = [];
     private readonly List<Guid> _featuredCategoryIds = [];
+    private readonly List<StorePickupPoint> _pickupPoints = [];
 
     // EF Core materializa por acá; CreateEmpty es el único punto de entrada de código.
     private OnlineStore()
     {
         Contact = new StoreContact(null, null, null, null, null, null);
+        PaymentMethods = StorePaymentMethods.Default;
+        DeliveryMethods = StoreDeliveryMethods.Default;
     }
 
     public Guid TenantId { get; private set; }
@@ -59,6 +62,15 @@ public sealed class OnlineStore
 
     /// <summary>Sólo visual: el pedido se sigue preciando con <see cref="PricingMode"/> (spec 2026-11-10, O4/O5).</summary>
     public bool ShowPrices { get; private set; }
+
+    /// <summary>Los métodos de pago prendidos (al nacer, sólo contra entrega).</summary>
+    public StorePaymentMethods PaymentMethods { get; private set; }
+
+    /// <summary>Los métodos de envío prendidos (al nacer, sólo envío a domicilio).</summary>
+    public StoreDeliveryMethods DeliveryMethods { get; private set; }
+
+    /// <summary>Los puntos de recogida, activos e inactivos, en el orden guardado.</summary>
+    public IReadOnlyList<StorePickupPoint> PickupPoints => _pickupPoints;
 
     /// <summary>Asesor de los pedidos de la tienda (spec 2026-11-09, D2); null = el owner del tenant, resuelto al crear el pedido.</summary>
     public Guid? AdvisorMembershipId { get; private set; }
@@ -122,6 +134,14 @@ public sealed class OnlineStore
         var policyUrl = StoreText.Clean(input.DataPolicyUrl);
         var currencies = input.Currencies.Select(NormalizeCurrency).ToList();
         var countries = input.SalesCountries.Select(StoreCountry.Normalize).ToList();
+        var paymentMethods = input.PaymentMethods ?? PaymentMethods;
+        var deliveryMethods = input.DeliveryMethods ?? DeliveryMethods;
+        // Copia: sin puntos en el input es la propia lista, que abajo se vacía antes de volver a llenarse.
+        var pickupPoints = (input.PickupPoints ?? PickupPoints).ToList();
+        ValidateDeliveryMethods(deliveryMethods, paymentMethods, pickupPoints);
+        ValidatePaymentMethods(paymentMethods, currencies);
+        ValidateShippingPrices(currencies);
+        currencies = currencies.Select(WithColumnScale).ToList();
 
         if (IsPublished)
         {
@@ -158,11 +178,15 @@ public sealed class OnlineStore
         DataPolicyUrl = policyUrl;
         PricingMode = input.PricingMode;
         ShowPrices = input.ShowPrices;
+        PaymentMethods = paymentMethods;
+        DeliveryMethods = deliveryMethods;
         AdvisorMembershipId = input.AdvisorMembershipId;
         PrimaryCurrency = currencies.Count == 0 ? null : input.PrimaryCurrency!.Trim().ToUpperInvariant();
 
         _currencies.Clear();
         _currencies.AddRange(currencies);
+        _pickupPoints.Clear();
+        _pickupPoints.AddRange(pickupPoints);
         _salesCountries.Clear();
         _salesCountries.AddRange(countries);
         _featuredCategoryIds.Clear();
@@ -180,8 +204,8 @@ public sealed class OnlineStore
     // Los records componen su ToString con todos sus campos, así que la clave cambia si cambia cualquiera.
     private string StateKey() => string.Join(
         '',
-        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices,
-        PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
+        Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices, PaymentMethods,
+        DeliveryMethods, string.Join('|', _pickupPoints), PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
 
     /// <summary>Lo que falta para publicar, en el orden del contrato; vacío = publicable.</summary>
     public IReadOnlyList<StorePublishBlocker> PublishBlockers() =>
@@ -241,6 +265,12 @@ public sealed class OnlineStore
             .FirstOrDefault(c => string.Equals(c.Currency, currency, StringComparison.OrdinalIgnoreCase))
             ?.BillingAccount;
 
+    /// <summary>El precio fijo del envío de esa moneda; null cuando la tienda no la vende.</summary>
+    public decimal? ShippingPriceFor(string currency) =>
+        _currencies
+            .FirstOrDefault(c => string.Equals(c.Currency, currency, StringComparison.OrdinalIgnoreCase))
+            ?.ShippingPrice;
+
     /// <summary>
     /// Los códigos en el orden guardado. La principal no se mueve: sólo se informa en
     /// <see cref="PrimaryCurrency"/> y la app de la tienda decide cuál muestra primero.
@@ -249,6 +279,47 @@ public sealed class OnlineStore
 
     public bool SellsTo(string country) =>
         _salesCountries.Any(c => string.Equals(c, country, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>El punto de recogida con ese id si está activo; null si no existe o está inactivo.</summary>
+    public StorePickupPoint? ActivePickupPoint(Guid id) =>
+        _pickupPoints.FirstOrDefault(point => point.Id == id && point.IsActive);
+
+    /// <summary>
+    /// Puro, como <see cref="ValidatePaymentMethods"/>: al menos un método de envío prendido; con recoger en tienda, al menos un
+    /// punto activo; y cada método de envío prendido con un pago prendido que lo admita (<see cref="StoreDeliveryPaymentRules"/>).
+    /// </summary>
+    public static void ValidateDeliveryMethods(
+        StoreDeliveryMethods delivery, StorePaymentMethods payment, IReadOnlyList<StorePickupPoint> points)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+        ArgumentNullException.ThrowIfNull(payment);
+        ArgumentNullException.ThrowIfNull(points);
+
+        if (delivery.Enabled().Count == 0)
+        {
+            throw FieldError(StoreErrorCodes.DeliveryMethodRequired, "deliveryMethods", "Prende al menos un método de envío.");
+        }
+
+        if (delivery.StorePickup && !points.Any(point => point.IsActive))
+        {
+            throw FieldError(
+                StoreErrorCodes.PickupPointRequired,
+                "pickupPoints",
+                "Para recoger en tienda, activa al menos un punto de recogida.");
+        }
+
+        if (delivery.Enabled().Any(method => !payment.Enabled().Any(pay => StoreDeliveryPaymentRules.Allows(method, pay))))
+        {
+            throw FieldError(
+                StoreErrorCodes.PaymentMethodRequired,
+                "paymentMethods",
+                "Cada método de envío prendido necesita un método de pago compatible: contra entrega o transferencia para el "
+                + "envío a domicilio; pago en tienda o transferencia para recoger en tienda.");
+        }
+    }
+
+    private static StoreDomainException FieldError(string code, string field, string message) =>
+        new(code, message, new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
 
     /// <summary>
     /// Puro, y sin I/O para que Application lo corra antes de cualquier consulta. Cada chequeo
@@ -296,6 +367,102 @@ public sealed class OnlineStore
                 "La moneda principal debe ser una de las monedas de la tienda.");
         }
     }
+
+    /// <summary>
+    /// Puro, como <see cref="ValidateCurrencies"/>: al menos un método prendido y, con transferencia, banco y número en la cuenta
+    /// de cada moneda. Marca el campo de cada moneda que falta, por su posición en la lista.
+    /// </summary>
+    public static void ValidatePaymentMethods(StorePaymentMethods methods, IReadOnlyList<StoreCurrency> currencies)
+    {
+        ArgumentNullException.ThrowIfNull(methods);
+        ArgumentNullException.ThrowIfNull(currencies);
+
+        if (methods.Enabled().Count == 0)
+        {
+            const string message = "Prende al menos un método de pago.";
+            throw new StoreDomainException(
+                StoreErrorCodes.PaymentMethodRequired,
+                message,
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["paymentMethods"] = [message] });
+        }
+
+        if (!methods.Transfer)
+        {
+            return;
+        }
+
+        const string accountMessage = "Para recibir transferencias, la cuenta de esta moneda necesita banco y número.";
+        var missing = currencies
+            .Select((entry, index) => (entry.BillingAccount, index))
+            .Where(item => string.IsNullOrWhiteSpace(item.BillingAccount.BankName)
+                || string.IsNullOrWhiteSpace(item.BillingAccount.AccountNumber))
+            .ToDictionary(
+                item => $"currencies[{item.index}].billingAccount",
+                _ => new[] { accountMessage },
+                StringComparer.Ordinal);
+        if (missing.Count > 0)
+        {
+            throw new StoreDomainException(StoreErrorCodes.TransferAccountMissing, accountMessage, missing);
+        }
+    }
+
+    /// <summary>
+    /// Puro: el precio de cada moneda no es negativo, en COP va en pesos enteros y nunca tiene más de dos decimales. Marca el
+    /// campo de cada moneda que falla, por su posición. Store no ve Quotations: es la copia de la regla de
+    /// <c>ShippingDetails.Validated</c> y del tope de <c>ShippingRequestValidator</c> (la columna es numeric(14,2)).
+    /// </summary>
+    public static void ValidateShippingPrices(IReadOnlyList<StoreCurrency> currencies)
+    {
+        ArgumentNullException.ThrowIfNull(currencies);
+
+        const string message =
+            "El precio del envío no puede ser negativo, va en pesos enteros en COP y admite hasta dos decimales.";
+        var invalid = currencies
+            .Select((entry, index) => (entry, index))
+            .Where(item => !IsValidShippingPrice(item.entry))
+            .ToDictionary(
+                item => $"currencies[{item.index}].shippingPrice",
+                _ => new[] { message },
+                StringComparer.Ordinal);
+        if (invalid.Count > 0)
+        {
+            throw new StoreDomainException(StoreErrorCodes.ShippingPriceInvalid, message, invalid);
+        }
+    }
+
+    /// <summary>
+    /// Puro: sin una tasa activa de IVA del flete no se puede cobrar el envío, así que ninguna moneda puede tener precio. Con
+    /// todos los precios en 0 (envío gratis) no hace falta la tasa.
+    /// </summary>
+    public static void EnsureFreightTaxRateFor(IReadOnlyList<StoreCurrency> currencies, bool hasActiveFreightTaxRate)
+    {
+        ArgumentNullException.ThrowIfNull(currencies);
+
+        if (hasActiveFreightTaxRate)
+        {
+            return;
+        }
+
+        const string message =
+            "Para cobrar el envío, configura una tasa activa de IVA del flete en los ajustes de cotizaciones.";
+        var priced = currencies
+            .Select((entry, index) => (entry, index))
+            .Where(item => item.entry.ShippingPrice > 0)
+            .ToDictionary(
+                item => $"currencies[{item.index}].shippingPrice",
+                _ => new[] { message },
+                StringComparer.Ordinal);
+        if (priced.Count > 0)
+        {
+            throw new StoreDomainException(StoreErrorCodes.FreightTaxRateMissing, message, priced);
+        }
+    }
+
+    private static bool IsValidShippingPrice(StoreCurrency entry) =>
+        entry.ShippingPrice >= 0
+        && decimal.Round(entry.ShippingPrice, 2) == entry.ShippingPrice
+        && (!string.Equals(entry.Currency?.Trim(), "COP", StringComparison.OrdinalIgnoreCase)
+            || decimal.Truncate(entry.ShippingPrice) == entry.ShippingPrice);
 
     /// <summary>
     /// Puro: el predicado dice si el código es un país real (en el backend es
@@ -348,15 +515,22 @@ public sealed class OnlineStore
     private static string? TrimToNull(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static StoreCurrency NormalizeCurrency(StoreCurrency entry) =>
-        new(
-            entry.Currency.Trim().ToUpperInvariant(),
-            entry.BillingAccount with
+        entry with
+        {
+            Currency = entry.Currency.Trim().ToUpperInvariant(),
+            BillingAccount = entry.BillingAccount with
             {
                 // En blanco es «sin cuenta» (spec 2026-11-17 §4.3): se guarda null, nunca "".
                 BankName = TrimToNull(entry.BillingAccount.BankName),
                 AccountNumber = TrimToNull(entry.BillingAccount.AccountNumber),
                 Currency = entry.BillingAccount.Currency.Trim().ToUpperInvariant(),
-            });
+            },
+        };
+
+    // La columna es numeric(14,2) y lo releído trae dos decimales: con la misma escala, «12000» y «12000.00» son el mismo estado y
+    // un PUT idéntico no sube la versión (el ToString de un decimal incluye su escala). Se aplica ya validado, que no recorta nada.
+    private static StoreCurrency WithColumnScale(StoreCurrency entry) =>
+        entry with { ShippingPrice = decimal.Round(entry.ShippingPrice, 2) + 0.00m };
 
     private void Touch(Guid by, DateTimeOffset now)
     {

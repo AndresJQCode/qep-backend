@@ -23,6 +23,8 @@ public sealed class DeliveryWorkersCharacterizationTests
         { "quotations.export-failed.v1", QuotationsExportFailedEmailTemplate.TemplateRef },
         { "suppliers.export-ready.v1", SupplierExportEmailTemplate.TemplateRef },
         { "wms.export-ready.v1", WmsExportEmailTemplate.TemplateRef },
+        { "payroll.leave-request.submitted.v1", PayrollLeaveRequestSubmittedEmailTemplate.TemplateRef },
+        { "payroll.leave-request.reviewed.v1", PayrollLeaveRequestReviewedEmailTemplate.TemplateRef },
     };
 
     [Theory]
@@ -74,6 +76,98 @@ public sealed class DeliveryWorkersCharacterizationTests
         var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
         Assert.Contains("2030-01-15 10:30", message.TextBody, StringComparison.Ordinal);
         Assert.Contains("1,234 ", message.TextBody, StringComparison.Ordinal);
+    }
+
+    // Spec 2026-12-12: el correo lleva el enlace a la pantalla de la SPA (que pide download-url con la sesión), nunca una URL prefirmada.
+    [Theory]
+    [InlineData("customers.export-ready.v1", CustomerExportEmailTemplate.TemplateRef)]
+    [InlineData("catalog.product-export-ready.v1", ProductExportEmailTemplate.TemplateRef)]
+    [InlineData("quotations.export-ready.v1", QuotationsExportReadyEmailTemplate.TemplateRef)]
+    [InlineData("suppliers.export-ready.v1", SupplierExportEmailTemplate.TemplateRef)]
+    [InlineData("wms.export-ready.v1", WmsExportEmailTemplate.TemplateRef)]
+    public async Task EachExportEmailLinksToTheAppAndNotToTheBucket(string eventName, string templateRef)
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(),
+            channel,
+            runDeliveryWorkers: true,
+            settings: new Dictionary<string, string> { ["Notifications:AppBaseUrl"] = "https://qep.example" });
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        var fileId = Guid.CreateVersion7();
+        await InsertOutboxAsync(
+            database.GetConnectionString(), eventName, PayloadFor(eventName, tenantId, ownerUserId, fileId: fileId));
+
+        Assert.Equal(
+            new NotificationRow("Sent", email, null),
+            await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, templateRef));
+
+        var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
+        Assert.Contains($"https://qep.example/exports/{fileId:D}?tenantId={tenantId:D}", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("X-Amz-", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("X-Amz-", message.HtmlBody, StringComparison.Ordinal);
+    }
+
+    // Los mensajes de cotizaciones y pedidos que ya estaban en el outbox al desplegar traen la URL prefirmada y ningún fileId: se entregan como antes.
+    [Fact]
+    public async Task ALegacyQuotationsExportMessageStillSendsItsPresignedLink()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(), channel, runDeliveryWorkers: true);
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "quotations.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                kind = "Quotations",
+                downloadUrl = "https://r2.test/exports/cotizaciones.xlsx?X-Amz-Signature=abc",
+                fileName = "cotizaciones.xlsx",
+                rowCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        Assert.Equal(
+            new NotificationRow("Sent", email, null),
+            await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, QuotationsExportReadyEmailTemplate.TemplateRef));
+
+        var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
+        Assert.Contains("https://r2.test/exports/cotizaciones.xlsx?X-Amz-Signature=abc", message.TextBody, StringComparison.Ordinal);
+    }
+
+    // Los mensajes que ya estaban en el outbox al desplegar traen la URL prefirmada y ningún fileId: se entregan como antes.
+    [Fact]
+    public async Task ALegacyCustomerExportMessageStillSendsItsPresignedLink()
+    {
+        await using var database = await StartDatabaseAsync();
+        var channel = new RecordingEmailChannel();
+        using var factory = new NotificationsApiFactory(
+            database.GetConnectionString(), channel, runDeliveryWorkers: true);
+        var (tenantId, ownerUserId, email) = await RegisterOwnerAsync(factory);
+        await InsertOutboxAsync(
+            database.GetConnectionString(),
+            "customers.export-ready.v1",
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId = ownerUserId,
+                downloadUrl = "https://r2.test/exports/clientes.xlsx?X-Amz-Signature=abc",
+                fileName = "clientes.xlsx",
+                customerCount = 3,
+                expiresAt = DateTimeOffset.UtcNow.AddHours(24),
+            }));
+
+        Assert.Equal(
+            new NotificationRow("Sent", email, null),
+            await WaitForNotificationAsync(database.GetConnectionString(), ownerUserId, CustomerExportEmailTemplate.TemplateRef));
+
+        var message = Assert.Single(channel.Sent, sent => sent.ToAddress == email);
+        Assert.Contains("https://r2.test/exports/clientes.xlsx?X-Amz-Signature=abc", message.TextBody, StringComparison.Ordinal);
     }
 
     // Un evento encolado antes del token de invitación no tiene link que armar.
@@ -160,7 +254,7 @@ public sealed class DeliveryWorkersCharacterizationTests
 
     // Los payloads tal como los escriben los productores: Tenancy anida el tenantId en "value".
     private static string PayloadFor(
-        string eventName, Guid tenantId, Guid subjectId, int count = 3, DateTimeOffset? expiresAt = null) => eventName switch
+        string eventName, Guid tenantId, Guid subjectId, int count = 3, DateTimeOffset? expiresAt = null, Guid? fileId = null) => eventName switch
         {
             "tenancy.membership-invited.v1" => JsonSerializer.Serialize(
                 new { userId = subjectId, tenantId = new { value = tenantId }, token = "invitation-token" }),
@@ -168,7 +262,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                downloadUrl = "https://r2.test/exports/clientes.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "clientes.xlsx",
                 customerCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -177,7 +271,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                downloadUrl = "https://r2.test/exports/productos.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "productos.xlsx",
                 productCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -187,7 +281,7 @@ public sealed class DeliveryWorkersCharacterizationTests
                 tenantId,
                 subjectId,
                 kind = "Quotations",
-                downloadUrl = "https://r2.test/exports/cotizaciones.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "cotizaciones-2026-09-13-1530.xlsx",
                 rowCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -197,7 +291,7 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                downloadUrl = "https://r2.test/exports/proveedores.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "proveedores.xlsx",
                 supplierCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
@@ -206,11 +300,32 @@ public sealed class DeliveryWorkersCharacterizationTests
             {
                 tenantId,
                 subjectId,
-                fileId = Guid.CreateVersion7(),
-                downloadUrl = "https://r2.test/exports/saldos.xlsx?X-Amz-Signature=abc",
+                fileId = fileId ?? Guid.CreateVersion7(),
                 fileName = "saldos.xlsx",
                 rowCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
+            }),
+            "payroll.leave-request.submitted.v1" => JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId,
+                requestId = Guid.CreateVersion7(),
+                employeeId = Guid.CreateVersion7(),
+                employeeName = "Ana Pérez",
+                startDate = "2027-01-04",
+                endDate = "2027-01-08",
+                occurredAt = DateTimeOffset.UtcNow,
+            }),
+            "payroll.leave-request.reviewed.v1" => JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId,
+                requestId = Guid.CreateVersion7(),
+                outcome = "Rejected",
+                startDate = "2027-01-04",
+                endDate = "2027-01-08",
+                rejectionReason = "No hay cupo",
+                occurredAt = DateTimeOffset.UtcNow,
             }),
             _ => throw new ArgumentOutOfRangeException(nameof(eventName), eventName, "No payload for this event."),
         };

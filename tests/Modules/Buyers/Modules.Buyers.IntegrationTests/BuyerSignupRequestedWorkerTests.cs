@@ -105,7 +105,7 @@ public sealed class BuyerSignupRequestedWorkerTests
 
         Assert.Equal(1, await CountAsync(api, "SELECT count(*) FROM buyers.accounts"));
         Assert.Single(await api.OutboxPayloadsAsync(Verify));
-        Assert.Equal(1, await CountAsync(api, "SELECT count(*) FROM buyers.consents"));
+        Assert.Equal(0, await CountAsync(api, "SELECT count(*) FROM buyers.consents"));
         Assert.Equal(2, await CountAsync(api, "SELECT count(*) FROM buyers.inbox_messages WHERE processed_at IS NOT NULL"));
     }
 
@@ -149,7 +149,24 @@ public sealed class BuyerSignupRequestedWorkerTests
         Assert.Equal("CC", await api.ScalarAsync<string>("SELECT data->'billing'->>'identificationType' FROM buyers.profiles"));
         Assert.Equal("CO", await api.ScalarAsync<string>("SELECT data->'billing'->>'country' FROM buyers.profiles"));
         Assert.True(await api.ScalarAsync<bool>("SELECT (data->>'shippingSameAsBilling')::boolean FROM buyers.profiles"));
-        // El consentimiento lleva el host y la IP del visitante que viajaron en el mensaje.
+        // El consentimiento queda pendiente en la cuenta: buyers.consents no recibe nada mientras el correo no esté verificado.
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+    }
+
+    [Fact]
+    public async Task VerifyingACheckoutAccountRecordsTheConsentOfTheOrderRequest()
+    {
+        const string password = "contrasena-del-checkout-1";
+        await using var api = await BuyersApiHarness.OpenAsync();
+        await SeedAsync(api, Payload(Guid.CreateVersion7(), passwordHash: new AspNetCoreBuyerPasswordHasher().Hash(password)));
+        await DrainAsync(api);
+        Assert.Equal(0, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
+        var token = (await api.OutboxPayloadsAsync(Verify)).Single()["token"]!.GetValue<string>();
+
+        (await api.PostAsync("/email/verify", new { token, password })).EnsureSuccessStatusCode();
+
+        // El consentimiento lleva el host y la IP del visitante que viajaron en el mensaje, no los de quien abre el enlace.
+        Assert.Equal(1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.consents"));
         Assert.Equal(Host, await api.ScalarAsync<string>("SELECT store_host FROM buyers.consents"));
         Assert.Equal("203.0.113.9", await api.ScalarAsync<string>("SELECT visitor_ip FROM buyers.consents"));
         Assert.Equal($"https://{Host}/cuenta/politica", await api.ScalarAsync<string>("SELECT policy_url FROM buyers.consents"));

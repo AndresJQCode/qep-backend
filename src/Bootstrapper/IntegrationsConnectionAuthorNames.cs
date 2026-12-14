@@ -6,8 +6,8 @@ using Modules.Tenancy.Domain;
 namespace Bootstrapper;
 
 /// <summary>
-/// <c>createdBy.displayName</c> (spec 2026-10-08, P23): <c>Membership.DisplayName ?? correo</c>, de las
-/// mismas fuentes que <see cref="PosCashierLookup"/>. Sólo membresías del tenant; la que ya no está no
+/// <c>createdBy.displayName</c> (spec 2026-10-08, P23): la regla interna de <see cref="MemberDisplayName"/>
+/// (nombre o correo). Sólo membresías del tenant; la que ya no está no
 /// aparece en el diccionario y la pantalla muestra <c>null</c>.
 /// </summary>
 internal sealed class IntegrationsConnectionAuthorNames(IMembershipRepository memberships, IUserDirectory users)
@@ -24,18 +24,11 @@ internal sealed class IntegrationsConnectionAuthorNames(IMembershipRepository me
 
         var scoped = await memberships.ListByIdsAsync(
             new TenantId(tenantId), memberIds.Select(id => new MembershipId(id)).ToArray(), cancellationToken);
-        // Un solo viaje a Identity por los correos de quienes no tienen nombre, como MessagingMemberNames.
-        var emails = await users.GetEmailsAsync(
-            scoped.Where(membership => string.IsNullOrWhiteSpace(membership.DisplayName))
-                .Select(membership => membership.UserId)
-                .ToList(),
-            cancellationToken);
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(
+            users, scoped.Select(membership => (membership.UserId, membership.DisplayName)), cancellationToken);
         foreach (var membership in scoped)
         {
-            var name = !string.IsNullOrWhiteSpace(membership.DisplayName)
-                ? membership.DisplayName
-                : emails.GetValueOrDefault(membership.UserId);
-            if (!string.IsNullOrWhiteSpace(name))
+            if (MemberDisplayName.ForConsole(membership.DisplayName, emails.GetValueOrDefault(membership.UserId)) is { } name)
             {
                 names[membership.Id.Value] = name;
             }

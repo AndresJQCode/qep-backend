@@ -48,11 +48,10 @@ public sealed class ListShopifyOrdersValidator : AbstractValidator<ListShopifyOr
             .When(query => query.CancelledAfterInvoice == true)
             .WithMessage($"cancelledAfterInvoice implies state {nameof(ShopifyImportState.Cancelled)}; it cannot be combined with another state.")
             .OverridePropertyName("cancelledAfterInvoice");
-        RuleFor(query => query.Page).InclusiveBetween(1, MaxPage).When(query => query.Page is not null).OverridePropertyName("page");
+        RuleFor(query => query.Page).InclusiveBetween(1, MaxPage).When(query => query.Page is not null);
         RuleFor(query => query.PageSize)
             .InclusiveBetween(1, MaxPageSize)
-            .When(query => query.PageSize is not null)
-            .OverridePropertyName("pageSize");
+            .When(query => query.PageSize is not null);
     }
 }
 

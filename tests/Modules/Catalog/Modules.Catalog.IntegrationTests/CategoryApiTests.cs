@@ -155,7 +155,7 @@ public sealed class CategoryApiTests(SharedCatalogHost sharedHost) : IClassFixtu
             var body = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
             Assert.Contains("validation.failed", body, StringComparison.Ordinal);
             Assert.Contains("errors", body, StringComparison.Ordinal);
-            Assert.Contains("Name", body, StringComparison.Ordinal);
+            Assert.Contains("\"name\":[", body, StringComparison.Ordinal);
         }
     }
 

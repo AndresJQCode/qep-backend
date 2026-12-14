@@ -22,8 +22,7 @@ public sealed class SyncShopifyStoreValidator : AbstractValidator<SyncShopifySto
         RuleFor(command => command.Source)
             .Equal(SyncShopifyStoreCommand.SetupSource, StringComparer.Ordinal)
             .When(command => command.Source is not null)
-            .WithMessage($"The source must be '{SyncShopifyStoreCommand.SetupSource}' or absent.")
-            .OverridePropertyName("source");
+            .WithMessage($"The source must be '{SyncShopifyStoreCommand.SetupSource}' or absent.");
     }
 }
 

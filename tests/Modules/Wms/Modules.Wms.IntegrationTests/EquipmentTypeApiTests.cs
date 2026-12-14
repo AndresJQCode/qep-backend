@@ -250,11 +250,11 @@ public sealed class EquipmentTypeApiTests
 
         var body = await JsonAsync(response, HttpStatusCode.UnprocessableEntity);
         Assert.Equal("validation.failed", body.GetProperty("code").GetString());
-        Assert.True(body.GetProperty("errors").TryGetProperty("Name", out var nameErrors));
+        Assert.True(body.GetProperty("errors").TryGetProperty("name", out var nameErrors));
         Assert.NotEmpty(nameErrors.EnumerateArray());
         var tooLong = await client.SendAsync(Write(HttpMethod.Post, TypesUrl(), new { name = new string('x', 81) }), Ct);
         var tooLongBody = await JsonAsync(tooLong, HttpStatusCode.UnprocessableEntity);
-        Assert.True(tooLongBody.GetProperty("errors").TryGetProperty("Name", out var longErrors));
+        Assert.True(tooLongBody.GetProperty("errors").TryGetProperty("name", out var longErrors));
         Assert.NotEmpty(longErrors.EnumerateArray());
     }
 

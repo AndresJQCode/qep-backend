@@ -83,6 +83,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **Un ticket anónimo no tiene cliente ni ninguna columna `requester_*`, y la base lo exige** (`CK_tickets_anonymous`). Una columna nueva
   de la foto del solicitante entra en `SupportDbContext.RequesterColumns` y en una migración que rehaga el CHECK, o el anónimo puede
   llevarla sin error.
+- **El ticket sin sesión se vincula solo al cliente que tenga el documento tecleado, y es a propósito** (`[owner]`, spec 2026-11-14
+  §9.3, ratificada el 2026-12-12 como D-2 de `2026-12-11-fine-grained-permissions-design.md`). Quien escriba el documento de otra
+  persona cuelga su caso del expediente de esa persona, le bloquea el borrado y entra en la fusión: ese riesgo está aceptado, el
+  asesor lo corrige a mano cambiando el cliente y el cambio queda en la traza. Un ticket **anónimo** (`isAnonymous`) nunca se vincula,
+  porque no tiene solicitante. No lo «arregles» pidiendo verificación ni quitando el vínculo sin una decisión nueva del owner. Lo
+  amarra `OneMatchingCustomerIsLinkedAndTwoAreLeftAsCandidates` (`SupportPublicFilingApiTests`).
 - **El formulario público no acepta Word ni Excel mientras `Storage:ClamAv:Enabled` esté apagado en producción** (owner 2026-11-15): un
   adjunto anónimo con macros lo abre un asesor. Sumar un tipo de Office exige prender ClamAV primero. La lista vive en
   `SupportPublicAttachmentRules` (PDF, JPEG, PNG, WebP; `image/jpg` se toma como `image/jpeg`) y viaja a la página en

@@ -25,4 +25,11 @@ public enum InAppNotificationKind
     WmsTaskAssigned,
     WmsTaskUnassigned,
     WmsTaskUrgent,
+
+    // Spec Payroll 2026-12-14: lo que le pasa a una solicitud (vacaciones, licencia o incapacidad). Cuatro tipos y no uno con «outcome»,
+    // como WMS: la pantalla elige el texto por tipo. Se guardan por nombre (varchar(64), sin CHECK): sin migración.
+    PayrollLeaveRequestSubmitted,
+    PayrollLeaveRequestApproved,
+    PayrollLeaveRequestRejected,
+    PayrollLeaveRequestAnnulled,
 }

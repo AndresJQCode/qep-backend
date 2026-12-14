@@ -13,35 +13,35 @@ public sealed record ListConversationsQuery(
 /// <summary>Spec §6.4: status ∈ Open|Resolved (default Open), search ≤ 100, pageSize 1–50 (default 30), cursor emitido
 /// por <see cref="ConversationCursor.Encode"/>;
 /// spec 2026-10-10 §5.1: assigned ∈ me|none|all (default all).
-/// La clave de <c>errors</c> es el nombre del query string (<c>OverridePropertyName</c>, como
-/// <c>CompleteWhatsAppSignupValidator</c>): <c>WithName</c> sólo cambia el texto, no la clave.</summary>
+/// La clave de <c>errors</c> es el nombre del query string (la normaliza
+/// <c>ApiExceptionHandler</c>): <c>WithName</c> sólo cambia el texto, no la clave.</summary>
 public sealed class ListConversationsValidator : AbstractValidator<ListConversationsQuery>
 {
     public ListConversationsValidator()
     {
         RuleFor(query => query.Status)
             .Must(status => status is null || status is nameof(ConversationStatus.Open) or nameof(ConversationStatus.Resolved))
-            .OverridePropertyName("status").WithMessage("status must be Open or Resolved.");
-        RuleFor(query => query.Search).MaximumLength(100).OverridePropertyName("search");
+            .WithMessage("status must be Open or Resolved.");
+        RuleFor(query => query.Search).MaximumLength(100);
         RuleFor(query => query.Cursor)
             .Must(value => ConversationCursor.TryDecode(value, out _)).When(query => query.Cursor is not null)
-            .OverridePropertyName("cursor").WithMessage("cursor is not a cursor issued by this list.");
-        RuleFor(query => query.PageSize).InclusiveBetween(1, 50).When(query => query.PageSize is not null).OverridePropertyName("pageSize");
+            .WithMessage("cursor is not a cursor issued by this list.");
+        RuleFor(query => query.PageSize).InclusiveBetween(1, 50).When(query => query.PageSize is not null);
         RuleFor(query => query.Assigned)
             .Must(value => value is null or "me" or "none" or "all")
-            .OverridePropertyName("assigned").WithMessage("assigned must be me, none or all.");
+            .WithMessage("assigned must be me, none or all.");
         // Spec 2026-10-14 §5.2: ausente = todos los canales.
         RuleFor(query => query.Channel)
             .Must(value => value is null or nameof(ConversationChannel.WhatsApp) or nameof(ConversationChannel.Instagram))
-            .OverridePropertyName("channel").WithMessage("channel must be WhatsApp or Instagram.");
+            .WithMessage("channel must be WhatsApp or Instagram.");
         // Spec qep-frontend 2026-10-15: ausente = newest. El guid de tagId lo valida el binding; uno ajeno da lista vacía.
         RuleFor(query => query.Sort)
             .Must(value => value is null or "newest" or "oldest")
-            .OverridePropertyName("sort").WithMessage("sort must be newest or oldest.");
+            .WithMessage("sort must be newest or oldest.");
         // Spec 2026-10-21 §4.5: ausente = sin filtro.
         RuleFor(query => query.Automation)
             .Must(value => value is null or "active" or "paused" or "any" or "none")
-            .OverridePropertyName("automation").WithMessage("automation must be active, paused, any or none.");
+            .WithMessage("automation must be active, paused, any or none.");
     }
 }
 

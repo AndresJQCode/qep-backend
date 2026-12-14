@@ -1,6 +1,12 @@
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Domain;
+using Modules.Store.Application;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
 namespace Modules.Store.IntegrationTests;
@@ -68,6 +74,186 @@ public sealed class StoreSettingsApiTests
             await fixture.PutAsync(fixture.Body(b => b["showPrices"] = true), ifMatch: "1"));
         Assert.Equal(true, (bool?)on["showPrices"]);
         Assert.Equal(2, (int)on["version"]!);
+    }
+
+    [Fact]
+    public async Task PaymentMethodsRoundTripAndAnAbsentValueKeepsThem()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertPaymentMethods(never, cashOnDelivery: true, transfer: false);
+
+        var saved = await fixture.SaveAsync(
+            fixture.Body(b => b["paymentMethods"] = new { cashOnDelivery = true, transfer = true }));
+        AssertPaymentMethods(saved, cashOnDelivery: true, transfer: true);
+
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        AssertPaymentMethods(await StoreSettingsFixture.JsonAsync(absent), cashOnDelivery: true, transfer: true);
+        AssertPaymentMethods(
+            await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), cashOnDelivery: true, transfer: true);
+    }
+
+    // CA-1.
+    [Fact]
+    public async Task TransferWithACurrencyWithoutAccountIs422WithThatCurrencyKey()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await fixture.SaveAsync(fixture.Body());
+        var body = fixture.Body(b =>
+        {
+            b["currencies"] = new[] { fixture.CurrencyEntry("COP", "Bancolombia", "A-COP-1"), fixture.CurrencyEntry("EUR", null, null) };
+            b["paymentMethods"] = new { cashOnDelivery = true, transfer = true };
+        });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "1", "store_settings_transfer_account_missing.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.transfer_account_missing", (string)problem["code"]!);
+        Assert.Equal(["currencies[1].billingAccount"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertPaymentMethods(read, cashOnDelivery: true, transfer: false);
+        Assert.Equal(1, (int)read["version"]!);
+        Assert.Single(read["currencies"]!.AsArray());
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task BothPaymentMethodsOffIs422PaymentMethodRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var body = fixture.Body(b => b["paymentMethods"] = new { cashOnDelivery = false, transfer = false });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_payment_method_required.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.payment_method_required", (string)problem["code"]!);
+        Assert.Equal(["paymentMethods"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    // ----- Precio fijo del envío (spec 2026-12-13)
+
+    // CA-1.
+    [Fact]
+    public async Task ShippingPricesRoundTripAndAnAbsentPriceKeepsThem()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.True((bool)never["freightTaxRateConfigured"]!);
+        var body = fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 12000m) });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_shipping_price_saved.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(12000m, ShippingPriceOf(await StoreSettingsFixture.JsonAsync(response)));
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        Assert.Equal(12000m, ShippingPriceOf(await StoreSettingsFixture.JsonAsync(absent)));
+        // Releído de la base trae dos decimales: el mismo precio no es un cambio.
+        var again = await StoreSettingsFixture.JsonAsync(await fixture.PutAsync(body, ifMatch: "1"));
+        Assert.Equal(1, (int)again["version"]!);
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.Equal(12000m, ShippingPriceOf(read));
+        Assert.True((bool)read["freightTaxRateConfigured"]!);
+
+        // Volver a envío gratis sobre una fila que ya tenía precio también se guarda.
+        var free = await fixture.PutAsync(fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 0m) }), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, free.StatusCode);
+        Assert.Equal(0m, ShippingPriceOf(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync())));
+    }
+
+    // CA-1.
+    [Theory]
+    [InlineData(-1)]
+    [InlineData(12000.5)]
+    public async Task AnInvalidShippingPriceIs422InThatCurrency(decimal price)
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await fixture.SaveAsync(fixture.Body());
+        var body = fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, price) });
+
+        var response = price == 12000.5m
+            ? await PutWithEvidenceAsync(fixture, body, "1", "store_settings_shipping_price_invalid.json")
+            : await fixture.PutAsync(body, ifMatch: "1");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.shipping_price_invalid", (string)problem["code"]!);
+        Assert.Equal(["currencies[0].shippingPrice"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.Equal(0m, ShippingPriceOf(read));
+        Assert.Equal(1, (int)read["version"]!);
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task WithoutAnActiveFreightTaxRateAPricedShippingIs422AndZeroSaves()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await ClearFreightTaxRateAsync(fixture);
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.False((bool)read["freightTaxRateConfigured"]!);
+        var body = fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 12000m) });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_freight_tax_rate_missing.json");
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal("store.settings.freight_tax_rate_missing", (string)problem["code"]!);
+        Assert.Equal(["currencies[0].shippingPrice"], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        var free = await fixture.PutAsync(fixture.Body(b => b["currencies"] = new[] { PricedCop(fixture, 0m) }));
+        Assert.Equal(HttpStatusCode.OK, free.StatusCode);
+    }
+
+    private static object PricedCop(StoreSettingsFixture fixture, decimal shippingPrice) => new
+    {
+        currency = "COP",
+        billingAccount = new
+        {
+            companyId = fixture.Company.Id,
+            bankName = "Bancolombia",
+            accountNumber = "A-COP-1",
+            currency = "COP",
+        },
+        shippingPrice,
+    };
+
+    private static decimal ShippingPriceOf(JsonNode settings) => (decimal)settings["currencies"]![0]!["shippingPrice"]!;
+
+    // Como QuotationsApiHarness.ClearFreightTaxRateAsync: la API no permite dejar al tenant sin tasa del flete.
+    private static async Task ClearFreightTaxRateAsync(StoreSettingsFixture fixture)
+    {
+        var connectionString = fixture.Factory.Services.GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "UPDATE quotations.tenant_quotation_settings SET freight_tax_rate_id = NULL WHERE tenant_id = @tenant", connection);
+        command.Parameters.AddWithValue("tenant", Tenant);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+    }
+
+    private static void AssertPaymentMethods(JsonNode settings, bool cashOnDelivery, bool transfer)
+    {
+        Assert.Equal(cashOnDelivery, (bool)settings["paymentMethods"]!["cashOnDelivery"]!);
+        Assert.Equal(transfer, (bool)settings["paymentMethods"]!["transfer"]!);
+    }
+
+    private static async Task<HttpResponseMessage> PutWithEvidenceAsync(
+        StoreSettingsFixture fixture, object body, string ifMatch, string evidence)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{StoreUrl()}/settings")
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{ifMatch}\"");
+        request.Headers.Add("X-Qep-Client", "web");
+        var response = await fixture.Admin.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync(evidence, request, body, response);
+        return response;
     }
 
     [Fact]
@@ -756,5 +942,218 @@ public sealed class StoreSettingsApiTests
         var named = await fixture.SaveAsync(fixture.Body(b => b["name"] = "Mi tienda"), ifMatch: "1");
         Assert.Equal("Mi tienda", (string)named["name"]!);
         Assert.Equal("Mi tienda", (string)named["effectiveName"]!);
+    }
+
+    // ----- Recoger en tienda: métodos de envío y puntos de recogida (spec 2026-12-13, rebanada 3)
+
+    private sealed record ColombianCity(Guid DepartmentId, string DepartmentName, Guid CityId, string CityName);
+
+    /// <summary>La primera ciudad de cada uno de dos departamentos, de la geografía sembrada.</summary>
+    private static async Task<(ColombianCity First, ColombianCity Second)> TwoCitiesAsync(StoreSettingsFixture fixture)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var geography = scope.ServiceProvider.GetRequiredService<IStoreGeography>();
+        var found = new List<ColombianCity>();
+        foreach (var department in await geography.DepartmentsAsync(Ct))
+        {
+            if (await geography.CitiesAsync(department.Id, Ct) is [var city, ..])
+            {
+                found.Add(new ColombianCity(department.Id, department.Name, city.Id, city.Name));
+            }
+
+            if (found.Count == 2)
+            {
+                return (found[0], found[1]);
+            }
+        }
+
+        throw new InvalidOperationException("The geography seed has no two departments with cities.");
+    }
+
+    private static Dictionary<string, object?> ColombianPoint(
+        ColombianCity city, string name = "Bodega Centro", bool isActive = true) => new()
+        {
+            ["id"] = null,
+            ["name"] = name,
+            ["address"] = "Calle 10 # 5-20",
+            ["country"] = "CO",
+            ["departmentId"] = city.DepartmentId,
+            ["cityId"] = city.CityId,
+            ["cityName"] = null,
+            ["schedule"] = "Lunes a viernes 8:00 a 17:00",
+            ["isActive"] = isActive,
+        };
+
+    private static Dictionary<string, object?> MiamiPoint(bool isActive = false) => new()
+    {
+        ["id"] = null,
+        ["name"] = "Bodega Miami",
+        ["address"] = "100 Biscayne Blvd",
+        ["country"] = "US",
+        ["departmentId"] = null,
+        ["cityId"] = null,
+        ["cityName"] = "Miami",
+        ["schedule"] = "Lunes a viernes 9:00 a 16:00",
+        ["isActive"] = isActive,
+    };
+
+    private static Dictionary<string, object?> PickupBody(
+        StoreSettingsFixture fixture, params Dictionary<string, object?>[] points) =>
+        fixture.Body(b =>
+        {
+            b["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+            b["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+            b["pickupPoints"] = points;
+        });
+
+    private static void AssertDeliveryMethods(JsonNode settings, bool homeDelivery, bool storePickup)
+    {
+        Assert.Equal(homeDelivery, (bool?)settings["deliveryMethods"]!["homeDelivery"]);
+        Assert.Equal(storePickup, (bool?)settings["deliveryMethods"]!["storePickup"]);
+    }
+
+    private static string[] PointNames(JsonNode settings) =>
+        settings["pickupPoints"]!.AsArray().Select(point => (string)point!["name"]!).ToArray();
+
+    private static async Task<JsonNode> ProblemAsync(HttpResponseMessage response, string code, string field)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal(code, (string)problem["code"]!);
+        Assert.Equal([field], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        return problem;
+    }
+
+    // CA-1.
+    [Fact]
+    public async Task StorePickupWithoutAnActivePointIs422PickupPointRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await fixture.SaveAsync(fixture.Body());
+
+        var response = await PutWithEvidenceAsync(
+            fixture, PickupBody(fixture, MiamiPoint()), "1", "store_settings_pickup_point_required.json");
+
+        await ProblemAsync(response, "store.settings.pickup_point_required", "pickupPoints");
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertDeliveryMethods(read, homeDelivery: true, storePickup: false);
+        Assert.Empty(read["pickupPoints"]!.AsArray());
+        Assert.Equal(1, (int)read["version"]!);
+    }
+
+    // CA-1.
+    [Fact]
+    public async Task StorePickupWithAnActivePointSavesAndReturnsTheListWithIds()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var (city, _) = await TwoCitiesAsync(fixture);
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertDeliveryMethods(never, homeDelivery: true, storePickup: false);
+        Assert.False((bool)never["paymentMethods"]!["payInStore"]!);
+        Assert.Empty(never["pickupPoints"]!.AsArray());
+
+        var response = await PutWithEvidenceAsync(
+            fixture,
+            PickupBody(fixture, ColombianPoint(city), MiamiPoint()),
+            "0",
+            "store_settings_pickup_points_saved.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await StoreSettingsFixture.JsonAsync(response);
+        AssertDeliveryMethods(saved, homeDelivery: true, storePickup: true);
+        Assert.True((bool)saved["paymentMethods"]!["payInStore"]!);
+        Assert.Equal(["Bodega Centro", "Bodega Miami"], PointNames(saved));
+        var first = saved["pickupPoints"]![0]!;
+        var second = saved["pickupPoints"]![1]!;
+        Assert.NotEqual(Guid.Empty, (Guid)first["id"]!);
+        Assert.NotEqual(Guid.Empty, (Guid)second["id"]!);
+        Assert.Equal(city.DepartmentName, (string)first["departmentName"]!);
+        Assert.Equal(city.CityName, (string)first["cityName"]!);
+        Assert.Equal("Miami", (string)second["cityName"]!);
+        Assert.Null(second["departmentName"]);
+        Assert.False((bool)second["isActive"]!);
+
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.Equal(saved["pickupPoints"]!.ToJsonString(), read["pickupPoints"]!.ToJsonString());
+
+        // Ausente conserva la lista y los métodos de envío.
+        var absent = await fixture.PutAsync(
+            fixture.Body(b => b["paymentMethods"] = new { cashOnDelivery = true, transfer = false }), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        var kept = await StoreSettingsFixture.JsonAsync(absent);
+        AssertDeliveryMethods(kept, homeDelivery: true, storePickup: true);
+        Assert.Equal(saved["pickupPoints"]!.ToJsonString(), kept["pickupPoints"]!.ToJsonString());
+
+        // El orden es el de la lista enviada, no el de los ids.
+        var keptFirst = ColombianPoint(city);
+        keptFirst["id"] = (Guid)first["id"]!;
+        var keptSecond = MiamiPoint();
+        keptSecond["id"] = (Guid)second["id"]!;
+        await fixture.SaveAsync(PickupBody(fixture, keptSecond, keptFirst), ifMatch: "1");
+        Assert.Equal(
+            ["Bodega Miami", "Bodega Centro"],
+            PointNames(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync())));
+
+        // Un id que no viene se borra; el que viene se actualiza.
+        keptFirst["name"] = "Bodega Principal";
+        await fixture.SaveAsync(PickupBody(fixture, keptFirst), ifMatch: "2");
+        var left = Assert.Single(
+            (await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()))["pickupPoints"]!.AsArray())!;
+        Assert.Equal((Guid)first["id"]!, (Guid)left["id"]!);
+        Assert.Equal("Bodega Principal", (string)left["name"]!);
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task BothDeliveryMethodsOffIs422DeliveryMethodRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var body = fixture.Body(b => b["deliveryMethods"] = new { homeDelivery = false, storePickup = false });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_delivery_method_required.json");
+
+        await ProblemAsync(response, "store.settings.delivery_method_required", "deliveryMethods");
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task StorePickupWithoutPayInStoreNorTransferIs422PaymentMethodRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var (city, _) = await TwoCitiesAsync(fixture);
+        var body = PickupBody(fixture, ColombianPoint(city));
+        body["deliveryMethods"] = new { homeDelivery = false, storePickup = true };
+        body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = false };
+
+        var response = await PutWithEvidenceAsync(
+            fixture, body, "0", "store_settings_pickup_payment_method_required.json");
+
+        await ProblemAsync(response, "store.settings.payment_method_required", "paymentMethods");
+    }
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("cityId")]
+    public async Task AnInvalidPickupPointFieldIs422WithThatPointKey(string field)
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var (city, other) = await TwoCitiesAsync(fixture);
+        var point = ColombianPoint(city);
+        if (field == "name")
+        {
+            point["name"] = "";
+        }
+        else
+        {
+            point["cityId"] = other.CityId;
+        }
+
+        var body = PickupBody(fixture, point);
+        var response = field == "name"
+            ? await PutWithEvidenceAsync(fixture, body, "0", "store_settings_pickup_point_field_invalid.json")
+            : await fixture.PutAsync(body);
+
+        await ProblemAsync(response, "validation.failed", $"pickupPoints[0].{field}");
     }
 }

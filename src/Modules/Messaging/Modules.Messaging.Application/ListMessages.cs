@@ -13,8 +13,8 @@ public sealed class ListMessagesValidator : AbstractValidator<ListMessagesQuery>
 {
     public ListMessagesValidator()
     {
-        RuleFor(query => query.Limit).InclusiveBetween(1, 100).When(query => query.Limit is not null).OverridePropertyName("limit");
-        RuleFor(query => query.Before).NotEqual(Guid.Empty).When(query => query.Before is not null).OverridePropertyName("before");
+        RuleFor(query => query.Limit).InclusiveBetween(1, 100).When(query => query.Limit is not null);
+        RuleFor(query => query.Before).NotEqual(Guid.Empty).When(query => query.Before is not null);
     }
 }
 

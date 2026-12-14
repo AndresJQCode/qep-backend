@@ -46,7 +46,7 @@ public abstract class QuickReplyInputValidator<T> : AbstractValidator<T>
     {
         RuleFor(input => input.Shortcut)
             .Must(shortcut => QuickReply.IsValidShortcut(QuickReply.NormalizeShortcut(shortcut)))
-            .OverridePropertyName("shortcut").WithMessage(QuickReplyMessages.Shortcut);
+            .WithMessage(QuickReplyMessages.Shortcut);
         // Custom con ValidationFailure armado a mano: el mensaje lleva {nombre_contacto} literal, y WithMessage lo pasaría por el formateador
         // de FluentValidation, que trata {…} como placeholder.
         RuleFor(input => input.Body).Custom((body, context) =>
@@ -149,8 +149,7 @@ public sealed class SaveQuickReplyOrderValidator : AbstractValidator<SaveQuickRe
     public SaveQuickReplyOrderValidator() =>
         RuleFor(command => command.QuickReplyIds)
             .NotNull().WithMessage(QuickReplyMessages.MissingOrder)
-            .Must(ids => ids is null || ids.Count <= QuickReplyOrder.MaxItems).WithMessage(QuickReplyMessages.OrderTooLong)
-            .OverridePropertyName("quickReplyIds");
+            .Must(ids => ids is null || ids.Count <= QuickReplyOrder.MaxItems).WithMessage(QuickReplyMessages.OrderTooLong);
 }
 
 /// <summary>Spec 2026-10-29 <c>PUT /quick-replies/order</c>: con el mismo permiso que leerlas (<c>messaging.conversation.read</c>), no el
@@ -220,7 +219,7 @@ public sealed class UpdateQuickReplyValidator : QuickReplyInputValidator<UpdateQ
 {
     public UpdateQuickReplyValidator() =>
         RuleFor(command => command.Version).Must(version => version is > 0)
-            .OverridePropertyName("version").WithMessage(QuickReplyMessages.MissingVersion);
+            .WithMessage(QuickReplyMessages.MissingVersion);
 }
 
 /// <summary>§3.6: la versión viaja en el query (<c>?version=</c>), un <c>DELETE</c> no lleva cuerpo.</summary>
@@ -228,7 +227,7 @@ public sealed class DeleteQuickReplyValidator : AbstractValidator<DeleteQuickRep
 {
     public DeleteQuickReplyValidator() =>
         RuleFor(command => command.Version).Must(version => version is > 0)
-            .OverridePropertyName("version").WithMessage(QuickReplyMessages.MissingVersion);
+            .WithMessage(QuickReplyMessages.MissingVersion);
 }
 
 /// <summary>§3.6 <c>PUT /quick-replies/{id}</c>: reemplaza atajo y cuerpo con la versión que se está viendo (412 si no). Un id que no

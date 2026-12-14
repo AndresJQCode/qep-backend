@@ -175,7 +175,7 @@ public sealed class SupportPublicAttachmentsApiTests(SupportPublicAttachmentsHos
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Contains("Attachments", await ErrorKeysAsync(response));
+        Assert.Contains("attachments", await ErrorKeysAsync(response));
     }
 
     [Fact]
@@ -191,9 +191,9 @@ public sealed class SupportPublicAttachmentsApiTests(SupportPublicAttachmentsHos
             rig.Client, PublicUrl(rig.Slug, "/attachments"), new { name = "virus.exe", mimeType = "application/pdf", sizeBytes = 10 });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLarge.StatusCode);
-        Assert.Equal(["SizeBytes"], await ErrorKeysAsync(tooLarge));
+        Assert.Equal(["sizeBytes"], await ErrorKeysAsync(tooLarge));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, wrongType.StatusCode);
-        Assert.Contains("Name", await ErrorKeysAsync(wrongType));
+        Assert.Contains("name", await ErrorKeysAsync(wrongType));
         Assert.Equal(0L, await ScalarAsync(
             rig.Factory, "SELECT count(*) FROM storage.file_resources WHERE tenant_id = @tenant", ("tenant", rig.TenantId)));
     }
@@ -213,7 +213,7 @@ public sealed class SupportPublicAttachmentsApiTests(SupportPublicAttachmentsHos
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Contains("Name", await ErrorKeysAsync(response));
+        Assert.Contains("name", await ErrorKeysAsync(response));
         Assert.Equal(0L, await ScalarAsync(
             rig.Factory, "SELECT count(*) FROM storage.file_resources WHERE tenant_id = @tenant", ("tenant", rig.TenantId)));
     }

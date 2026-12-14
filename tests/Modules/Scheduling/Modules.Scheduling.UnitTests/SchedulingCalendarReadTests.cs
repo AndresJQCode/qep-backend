@@ -28,34 +28,34 @@ public sealed class SchedulingCalendarReadTests
 
     [Fact]
     public void ACalendarNeedsADayOrARange() =>
-        Assert.Equal(["date"], FailedFields(new CalendarRequest(null, null, null, null, null)));
+        Assert.Equal(["Date"], FailedFields(new CalendarRequest(null, null, null, null, null)));
 
     [Fact]
     public void ACalendarWithABackwardsRangeMarksTheEnd() =>
-        Assert.Equal(["to"], FailedFields(new CalendarRequest(null, Monday, Monday.AddDays(-1), null, null)));
+        Assert.Equal(["To"], FailedFields(new CalendarRequest(null, Monday, Monday.AddDays(-1), null, null)));
 
     [Fact]
     public void ARangeNeedsBothEnds()
     {
-        Assert.Equal(["to"], FailedFields(new CalendarRequest(null, Monday, null, null, null)));
-        Assert.Equal(["from"], FailedFields(new CalendarRequest(null, null, Monday, null, null)));
+        Assert.Equal(["To"], FailedFields(new CalendarRequest(null, Monday, null, null, null)));
+        Assert.Equal(["From"], FailedFields(new CalendarRequest(null, null, Monday, null, null)));
     }
 
     [Fact]
     public void ADayAndARangeTogetherAreAmbiguous() =>
-        Assert.Equal(["date"], FailedFields(new CalendarRequest(Monday, Monday, Monday, null, null)));
+        Assert.Equal(["Date"], FailedFields(new CalendarRequest(Monday, Monday, Monday, null, null)));
 
     [Fact]
     public void ACalendarIsLimitedToAboutTwoMonths() =>
         Assert.Equal(
-            ["to"],
+            ["To"],
             FailedFields(new CalendarRequest(null, Monday, Monday.AddDays(CalendarRequestValidator.MaxDays + 1), null, null)));
 
     [Fact]
     public void AnEmptyIdInTheFiltersMarksThatField()
     {
-        Assert.Equal(["locationId"], FailedFields(new CalendarRequest(Monday, null, null, Guid.Empty, null)));
-        Assert.Equal(["resourceIds"], FailedFields(new CalendarRequest(Monday, null, null, null, [Guid.Empty])));
+        Assert.Equal(["LocationId"], FailedFields(new CalendarRequest(Monday, null, null, Guid.Empty, null)));
+        Assert.Equal(["ResourceIds"], FailedFields(new CalendarRequest(Monday, null, null, null, [Guid.Empty])));
     }
 
     [Fact]

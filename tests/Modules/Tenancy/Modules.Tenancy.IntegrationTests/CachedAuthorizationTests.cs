@@ -13,6 +13,7 @@ using Modules.Authorization.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using Qep.Testing;
 using StackExchange.Redis;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
@@ -29,9 +30,6 @@ namespace Modules.Tenancy.IntegrationTests;
 public sealed class CachedAuthorizationTests(CachedAuthorizationTests.Host host) : IClassFixture<CachedAuthorizationTests.Host>
 {
     private static readonly Guid OperatorTenantId = Guid.Parse("01900000-0000-7000-8000-00000000c0de");
-
-    private static readonly string[] ManagerPermissions =
-        ["advisorship.invite", "advisorship.read", "advisorship.manage", "advisorship.roles.manage"];
 
     private static readonly string[] OperatorPermissions =
         ["operator.tenants.read", "operator.modules.manage", "operator.tenants.manage"];
@@ -374,7 +372,7 @@ public sealed class CachedAuthorizationTests(CachedAuthorizationTests.Host host)
     }
 
     private static HttpClient OwnerClient(WebApplicationFactory<Program> factory, Guid tenantId) =>
-        StubClient(factory, Guid.CreateVersion7(), tenantId, ManagerPermissions);
+        StubClient(factory, Guid.CreateVersion7(), tenantId, [.. StubPermissions.Admin(factory.Services)]);
 
     private static HttpClient StubClient(
         WebApplicationFactory<Program> factory, Guid subjectId, Guid tenantId, params string[] permissions)

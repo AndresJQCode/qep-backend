@@ -1,11 +1,10 @@
-using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Http.Json;
-using System.Security.Cryptography;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Storage.Application;
 using Modules.Wms.Application;
+using Qep.Testing;
 using static Modules.Wms.IntegrationTests.WmsApiHarness;
 using static Modules.Wms.IntegrationTests.WmsLedgerSeeding;
 
@@ -18,61 +17,6 @@ namespace Modules.Wms.IntegrationTests;
 public sealed class StockExportDownloadTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private sealed class InMemoryObjectStorage : IObjectStorage
-    {
-        private readonly ConcurrentDictionary<string, byte[]> objects = new(StringComparer.Ordinal);
-
-        public Task<Uri> CreatePresignedUploadUrlAsync(string key, string contentType, CancellationToken cancellationToken) =>
-            Task.FromResult(new Uri($"https://r2.test/{key}"));
-
-        public Task<Uri> CreatePresignedDownloadUrlAsync(string key, string? downloadFileName, CancellationToken cancellationToken) =>
-            Task.FromResult(new Uri($"https://r2.test/{key}"));
-
-        public Task<Uri> CreatePresignedDownloadUrlAsync(string key, TimeSpan expiry, string? downloadFileName, CancellationToken cancellationToken) =>
-            Task.FromResult(new Uri($"https://r2.test/{key}"));
-
-        public string ChecksumOf(byte[] content) => Convert.ToHexStringLower(SHA256.HashData(content));
-
-        public Task<StoredObject?> StatAsync(string key, CancellationToken cancellationToken) =>
-            Task.FromResult(objects.TryGetValue(key, out var content)
-                ? new StoredObject(content.LongLength, Convert.ToHexStringLower(SHA256.HashData(content)))
-                : null);
-
-        public Task DeleteAsync(string key, CancellationToken cancellationToken)
-        {
-            objects.TryRemove(key, out _);
-            return Task.CompletedTask;
-        }
-
-        public Task PromoteAsync(string sourceKey, string destinationKey, string expectedChecksum, CancellationToken cancellationToken)
-        {
-            objects[destinationKey] = objects[sourceKey].ToArray();
-            return Task.CompletedTask;
-        }
-
-        public Task<byte[]> DownloadAsync(string key, CancellationToken cancellationToken) => Task.FromResult(objects[key].ToArray());
-
-        public Task UploadAsync(string key, byte[] content, string contentType, CancellationToken cancellationToken)
-        {
-            objects[key] = content.ToArray();
-            return Task.CompletedTask;
-        }
-
-        public async Task UploadAsync(string key, Stream content, long contentLength, string contentType, CancellationToken cancellationToken)
-        {
-            using var buffer = new MemoryStream();
-            await content.CopyToAsync(buffer, cancellationToken);
-            objects[key] = buffer.ToArray();
-        }
-
-        public Task<StoredObjectStream?> OpenReadAsync(string key, CancellationToken cancellationToken) =>
-            Task.FromResult(objects.TryGetValue(key, out var bytes)
-                ? new StoredObjectStream(new MemoryStream(bytes), "application/octet-stream", bytes.LongLength)
-                : null);
-
-        public bool Has(string key) => objects.ContainsKey(key);
-    }
 
     private static async Task<(Testcontainers.PostgreSql.PostgreSqlContainer Database, QepApiFactory Factory, InMemoryObjectStorage Bucket, LedgerSetup S, StockExportAcceptedDto Export)>
         ExportedAsync()
@@ -125,6 +69,22 @@ public sealed class StockExportDownloadTests
 
         Assert.Equal(HttpStatusCode.Forbidden, blocked.StatusCode);
         Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(blocked));
+    }
+
+    // Spec 2026-12-12: el evento lleva el fileId y ninguna URL prefirmada; el correo arma el enlace a la SPA, que pide download-url con la sesión.
+    [Fact]
+    public async Task TheExportReadyEventCarriesTheFileIdAndNoPresignedLink()
+    {
+        var (database, factory, _, _, export) = await ExportedAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        var payload = System.Text.Json.JsonDocument.Parse(
+            await ScalarAsync<string>(
+                database, "SELECT payload::text FROM platform.outbox_messages WHERE event_name = 'wms.export-ready.v1'")).RootElement;
+
+        Assert.Equal(export.FileId, payload.GetProperty("fileId").GetGuid());
+        Assert.False(payload.TryGetProperty("downloadUrl", out var downloadUrl));
     }
 
     // Storage no referencia a Wms: su tabla lleva el permiso como literal, y este es el único lugar que ve los dos lados.

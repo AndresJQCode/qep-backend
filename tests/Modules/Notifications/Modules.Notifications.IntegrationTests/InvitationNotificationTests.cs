@@ -136,6 +136,8 @@ public sealed class InvitationNotificationTests
         var client = factory.CreateClient();
         client.DefaultRequestHeaders.Add("X-Subject-Id", AdminSubjectId);
         client.DefaultRequestHeaders.Add("X-Tenant-Id", SeededTenantId);
+        // El admin invita: declara sus permisos (techo de privilegios).
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
         return client;
     }
 

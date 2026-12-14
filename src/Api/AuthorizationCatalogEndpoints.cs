@@ -129,12 +129,17 @@ public static class AuthorizationCatalogEndpoints
                         role.Category,
                         role.RiskLevel,
                         offered.OrderBy(permission => permission, StringComparer.Ordinal).ToArray(),
-                        offered.Count > 0);
+                        offered.Count > 0,
+                        // Spec 2026-12-11: la misma regla que invitar y asignar (techo de privilegios).
+                        PrivilegeCeiling.IsWithin(
+                            executionContext,
+                            EffectivePermissions.Resolve(role.Permissions, modules, isOperator, entitlementMask)));
                 })
                 .ToArray(),
             roleCatalog.ListPermissions()
                 .Where(permission => OfferedAsCheckbox(permission.Permission))
-                .Select(ToResponse)
+                .Select(permission => ToResponse(
+                    permission, PrivilegeCeiling.IsWithin(executionContext, [permission.Permission])))
                 .ToArray(),
             // Spec 2026-11-16: las columnas de la matriz, en orden y con su nombre en pantalla.
             PermissionVocabulary.ColumnActions
@@ -142,7 +147,7 @@ public static class AuthorizationCatalogEndpoints
                 .ToArray()));
     }
 
-    private static PermissionCatalogItemResponse ToResponse(PermissionDefinition permission)
+    private static PermissionCatalogItemResponse ToResponse(PermissionDefinition permission, bool grantable)
     {
         var placement = PermissionVocabulary.PlacementOf(permission);
         return new PermissionCatalogItemResponse(
@@ -155,7 +160,8 @@ public static class AuthorizationCatalogEndpoints
             placement.Entity,
             placement.EntityLabel,
             placement.Action,
-            placement.ActionLabel);
+            placement.ActionLabel,
+            grantable);
     }
 }
 
@@ -181,7 +187,11 @@ public sealed record RoleCatalogItemResponse(
     // Spec 2026-11-15: false si el rol no concede ningún permiso que el tenant ofrece (Cajero sin pos).
     // La pantalla no lo ofrece al invitar y sólo deja quitarlo a quien ya lo tiene; la API rechaza
     // agregarlo con 422 tenancy.membership.role_unavailable.
-    bool Assignable);
+    bool Assignable,
+    // Spec 2026-12-11: false si el rol concede hoy algún permiso que quien pregunta no tiene. La pantalla no deja
+    // agregarlo (conservarlo o quitarlo sí); la API responde 403 authorization.role.exceeds_own_permissions. Sin este
+    // campo la pantalla tendría que repetir la máscara de módulos y el filtro de operator.*.
+    bool Grantable);
 
 // Spec 2026-12-08: permissions[] son las casillas del editor de roles. No trae los de una capacidad
 // apagada, aunque para la autorización sean de núcleo: la pantalla conserva al guardar lo que no muestra.
@@ -197,7 +207,10 @@ public sealed record PermissionCatalogItemResponse(
     string Entity,
     string EntityLabel,
     string Action,
-    string ActionLabel);
+    string ActionLabel,
+    // Spec 2026-12-11: false si quien pregunta no tiene el permiso. El editor no deja marcarlo (conservarlo o
+    // desmarcarlo sí) para no ofrecer lo que la API rechaza con authorization.role.exceeds_own_permissions.
+    bool Grantable);
 
 /// <summary>
 /// Lo que el llamador realmente puede hacer en este tenant, a diferencia de qué roles existen.

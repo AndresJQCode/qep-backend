@@ -50,4 +50,7 @@ public static class RoleTemplateKeys
     public const string WarehouseSupervisor = "warehouse_supervisor";
 
     public const string WarehouseOperator = "warehouse_operator";
+
+    /// <summary>RRHH (spec 2026-12-13): se siembra al prender <c>hr</c>.</summary>
+    public const string Employee = "employee";
 }

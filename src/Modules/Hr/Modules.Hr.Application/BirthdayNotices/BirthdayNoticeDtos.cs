@@ -54,7 +54,7 @@ public sealed record BirthdayNoticesDto(
     IReadOnlyList<BirthdayConnectionDto> Connections);
 
 // Public on purpose: AddValidatorsFromAssembly only registers public types.
-public sealed class BirthdayNoticeRequestValidator : HrValidator<BirthdayNoticeRequest>
+public sealed class BirthdayNoticeRequestValidator : AbstractValidator<BirthdayNoticeRequest>
 {
     public BirthdayNoticeRequestValidator()
     {

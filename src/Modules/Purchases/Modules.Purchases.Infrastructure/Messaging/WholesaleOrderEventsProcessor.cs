@@ -1,7 +1,15 @@
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Purchases.Application;
 using Modules.Purchases.Infrastructure.Persistence;
+using PurchasesClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Purchases.Infrastructure.Persistence.PurchasesDbContext,
+    Modules.Purchases.Infrastructure.Persistence.PurchasesOutboxRecord>;
+using PurchasesClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Purchases.Infrastructure.Persistence.PurchasesDbContext,
+    Modules.Purchases.Infrastructure.Persistence.PurchasesInboxMessage,
+    Modules.Purchases.Infrastructure.Persistence.PurchasesOutboxRecord>;
 
 namespace Modules.Purchases.Infrastructure.Messaging;
 
@@ -11,7 +19,8 @@ namespace Modules.Purchases.Infrastructure.Messaging;
 /// (orden, productos creados en Catalog —que se enrola en esta misma transacción—, auditoría) y el inbox se confirman juntos.
 /// Un mensaje procesado nunca queda sin marcar, ni uno marcado sin su efecto.
 /// <para><see cref="WholesaleEventOutcome.RetryLater"/> (ruling X8b: la orden sigue en borrador porque el envío no terminó de
-/// guardarse) no marca nada: la transacción se deshace y el mensaje vuelve cuando su reclamo venza.</para>
+/// guardarse) no marca nada: la transacción se deshace y el mensaje vuelve tras la espera de la curva
+/// (<c>ScheduleRetryAsync</c>).</para>
 /// <para>Payload malformado: procesado sin efecto y registrado, como Pipeline. Singleton: el estado es del proceso. La curva es la
 /// de Pipeline (5 s, 30 s, 5 minutos).</para>
 /// </summary>
@@ -35,8 +44,9 @@ internal sealed partial class WholesaleOrderEventsProcessor(IServiceScopeFactory
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    internal ClaimedOutboxConsumer Claims { get; } =
-        new(scopeFactory, Consumer, [ApprovedEvent, CancelledEvent], RetryDelays);
+    internal PurchasesClaimedOutboxConsumer Claims { get; } = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [ApprovedEvent, CancelledEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -62,7 +72,7 @@ internal sealed partial class WholesaleOrderEventsProcessor(IServiceScopeFactory
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task ProcessAsync(PurchasesClaimedMessage message, CancellationToken cancellationToken)
     {
         var unitOfWork = message.Services.GetRequiredService<IPurchasesUnitOfWork>();
         var applier = message.Services.GetRequiredService<WholesaleOrderEventApplier>();

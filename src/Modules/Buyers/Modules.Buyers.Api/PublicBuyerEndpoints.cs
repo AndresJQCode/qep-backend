@@ -322,7 +322,8 @@ public static class PublicBuyerEndpoints
         return Results.Accepted();
     }
 
-    // 204 y nada más: restablecer no abre sesión (revoca todas). Sin IP ni Turnstile: el token ya es el secreto.
+    // 204 y nada más: restablecer no abre sesión (revoca todas). Sin Turnstile: el token ya es el secreto. La IP es opcional y sólo
+    // sirve para levantar el bloqueo del login de esa IP (BuyerLoginLockout); sin ella la llamada sigue siendo 204.
     private static async Task<IResult> ResetPasswordAsync(
         string host,
         IRequestDispatcher dispatcher,
@@ -335,12 +336,15 @@ public static class PublicBuyerEndpoints
             return rejection!;
         }
 
-        await dispatcher.SendAsync(new ResetBuyerPasswordCommand(host, body), cancellationToken);
+        var visitorIp = StorefrontClient.TryGetDeclaredVisitorIp(httpContext, out var declared) ? declared : null;
+        await dispatcher.SendAsync(new ResetBuyerPasswordCommand(host, visitorIp, body), cancellationToken);
         return Results.NoContent();
     }
 
     // 204 y nada más: verificar no abre sesión (el comprador ingresa después con su contraseña). Sin IP ni Turnstile: el token ya es
-    // el secreto y el limitador de credenciales acota los intentos.
+    // el secreto y el limitador de credenciales acota los intentos. El cuerpo lleva la contraseña del registro: verificar prueba el
+    // correo y la contraseña la comparte quien lo abre; sin ella, quien registró primero el correo ajeno se quedaba con la cuenta.
+    // Contraseña mala = 422 password_incorrect (el token sigue vivo).
     private static async Task<IResult> VerifyEmailAsync(
         string host,
         IRequestDispatcher dispatcher,

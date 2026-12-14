@@ -26,7 +26,7 @@ public sealed class AbsenceLocks(IPayrollPeriodRepository periods)
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
 
-        foreach (var start in ReachedStarts(AbsenceReach.Affected(before, after)))
+        foreach (var start in ReachedStarts(AbsenceReach.Affected(before, after)).Union(AbsenceReach.TopUpStarts(before, after)).Order())
         {
             var period = await periods.FindByStartAsync(tenantId, companyId, start, cancellationToken);
             if (period is not { Status: PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed })
@@ -59,7 +59,7 @@ public sealed class AbsenceLocks(IPayrollPeriodRepository periods)
     {
         ArgumentNullException.ThrowIfNull(before);
         ArgumentNullException.ThrowIfNull(after);
-        foreach (var start in ReachedStarts(AbsenceReach.Affected(before, after)))
+        foreach (var start in ReachedStarts(AbsenceReach.Affected(before, after)).Union(AbsenceReach.TopUpStarts(before, after)).Order())
         {
             var period = await periods.FindTrackedByStartAsync(tenantId, companyId, start, cancellationToken);
             if (period is { Status: PayrollPeriodStatus.Liquidated or PayrollPeriodStatus.Reopened })

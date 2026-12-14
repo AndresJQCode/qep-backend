@@ -31,28 +31,25 @@ public sealed class UpdateSiigoPaymentsValidator : AbstractValidator<UpdateSiigo
             .NotNull()
             .Must(accounts => SiigoSettingsSupport.HasNoRepeated(accounts!, account => account.BankAccountKey))
             .When(command => command.Accounts is not null)
-            .WithMessage("A bank account cannot repeat.")
-            .OverridePropertyName("accounts");
+            .WithMessage("A bank account cannot repeat.");
         RuleForEach(command => command.Accounts).NotNull().ChildRules(account =>
         {
-            account.RuleFor(value => value.BankAccountKey).NotEmpty().MaximumLength(BankAccountKey.MaxLength).OverridePropertyName("bankAccountKey");
-            account.RuleFor(value => value.SiigoPaymentTypeId).MaximumLength(SiigoTaxLink.TaxIdMaxLength).OverridePropertyName("siigoPaymentTypeId");
-        }).OverridePropertyName("accounts");
-        RuleFor(command => command.CreditPaymentTypeId).MaximumLength(SiigoSettings.IdMaxLength).OverridePropertyName("creditPaymentTypeId");
+            account.RuleFor(value => value.BankAccountKey).NotEmpty().MaximumLength(BankAccountKey.MaxLength);
+            account.RuleFor(value => value.SiigoPaymentTypeId).MaximumLength(SiigoTaxLink.TaxIdMaxLength);
+        });
+        RuleFor(command => command.CreditPaymentTypeId).MaximumLength(SiigoSettings.IdMaxLength);
         RuleFor(command => command.CashOnDeliveryPaymentTypeId)
-            .MaximumLength(SiigoSettings.IdMaxLength)
-            .OverridePropertyName("cashOnDeliveryPaymentTypeId");
-        RuleFor(command => command.DefaultPaymentTypeId).MaximumLength(SiigoSettings.IdMaxLength).OverridePropertyName("defaultPaymentTypeId");
+            .MaximumLength(SiigoSettings.IdMaxLength);
+        RuleFor(command => command.DefaultPaymentTypeId).MaximumLength(SiigoSettings.IdMaxLength);
         RuleFor(command => command.CreditDays)
             .InclusiveBetween(1, SiigoSettings.CreditDaysMax)
-            .When(command => command.CreditDays is not null)
-            .OverridePropertyName("creditDays");
+            .When(command => command.CreditDays is not null);
         RuleFor(command => command.CreditPaymentTypeId)
             .NotEmpty()
             .When(command => command.CreditDays is not null)
             .WithMessage("The credit days need their credit payment type.")
             .OverridePropertyName("creditDays");
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }
 

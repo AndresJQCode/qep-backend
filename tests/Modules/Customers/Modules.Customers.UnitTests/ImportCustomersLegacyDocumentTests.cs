@@ -38,7 +38,7 @@ public sealed class ImportCustomersLegacyDocumentTests
             new Geography([]), new TaxRates(), new SequentialCucs(),
             new StubImporter(legacyRow, healthyRow), new UnitOfWork(), new RecordingAudit(),
             new EngagementTestBed.Context(CustomerWriteDoubles.Tenant, EngagementTestBed.UserA, CustomersPermissions.CustomerImport),
-            new FixedClock(), new TenantDirectory(), new PlusNormalizer());
+            new FixedClock(), new TenantDirectory(), new PlusNormalizer(), new CustomerImportLimits(10_000));
 
         var response = await handler.HandleAsync(
             new ImportCustomersCommand(CustomerWriteDoubles.Tenant, "clientes.xlsx", 10, new MemoryStream([1])), CancellationToken.None);
@@ -53,7 +53,7 @@ public sealed class ImportCustomersLegacyDocumentTests
 
     private sealed class StubImporter(params ExcelCustomerRow[] rows) : IExcelCustomerImporter
     {
-        public ExcelCustomerImportFile Parse(Stream content, CancellationToken cancellationToken) => new(true, rows);
+        public ExcelCustomerImportFile Parse(Stream content, int maxRows, CancellationToken cancellationToken) => new(true, rows);
     }
 
     private sealed class SequentialCucs : ICucGenerator

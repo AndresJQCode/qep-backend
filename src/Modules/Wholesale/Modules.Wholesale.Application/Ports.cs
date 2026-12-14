@@ -155,6 +155,15 @@ public interface IWholesaleUnitOfWork
     /// pedidos en vuelo y no deja entrar otros hasta que termine la transacción. Exige una transacción abierta.
     /// </summary>
     Task LockCustomerReferencesAsync(Guid tenantId, Guid customerId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma el candado compartido de las referencias a la compañía facturadora y comprueba que exista, antes de escribir nada
+    /// más en la transacción. El guardado del distribuidor lo vuelve a pedir; este adelanto existe porque invitar y editar escriben
+    /// el correo de la compañía antes de guardar y un <c>UPDATE</c> con el candado de fila contra el borrado de la compañía (que
+    /// tiene el exclusivo) es un abrazo mortal. Lanza <c>wholesale.distributor.company_invalid</c> si la compañía ya no existe.
+    /// Exige una transacción abierta.
+    /// </summary>
+    Task HoldCompanyReferenceAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 public interface IWholesaleTransaction : IAsyncDisposable
@@ -355,7 +364,7 @@ public interface IWholesaleMemberDirectory
     /// <summary>Las membresías activas del tenant: quien puede ser asesor (D-15, sin filtro de rol).</summary>
     Task<IReadOnlyList<WholesaleMember>> ListActiveAsync(Guid tenantId, CancellationToken cancellationToken);
 
-    /// <summary>Nombres visibles en cualquier estado; una membresía sin nombre o que no existe no viene.</summary>
+    /// <summary>Nombres visibles en cualquier estado (sin nombre, el correo); una membresía sin ninguno o que no existe no viene.</summary>
     Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken);
 }

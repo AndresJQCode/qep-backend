@@ -25,7 +25,7 @@ public sealed class BuyerLoginOrderLinkApiTests
     {
         var token = await rig.RegisterAsync(email, Password);
         var result = await placeOrders();
-        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token })).StatusCode);
+        Assert.Equal(System.Net.HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token, password = Password })).StatusCode);
         return result;
     }
 

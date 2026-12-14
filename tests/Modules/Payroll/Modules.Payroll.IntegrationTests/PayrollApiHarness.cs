@@ -252,22 +252,24 @@ internal static class PayrollApiHarness
     /// <summary>
     /// Crea una empresa real por <c>POST /companies</c> (calco de <c>PosApiHarness.CreateCompanyAsync</c>): las pruebas de Hr
     /// siembran empresas de verdad, así el adaptador de <c>IHrCompanyLookup</c> queda cubierto. <paramref name="client"/> necesita
-    /// <c>companies.company.manage</c>.
+    /// <c>companies.company.manage</c>. Sin <paramref name="taxId"/> va un NIT al azar; sin <paramref name="bankAccounts"/>, una
+    /// cuenta Bancolombia en pesos.
     /// </summary>
     public static async Task<CompanyRef> CreateCompanyAsync(
-        HttpClient client, Guid tenantId, string name = "Comercializadora QEP S.A.S.")
+        HttpClient client, Guid tenantId, string name = "Comercializadora QEP S.A.S.",
+        string? taxId = null, object[]? bankAccounts = null)
     {
         var cityId = await EnsureCityIdAsync(client);
-        var taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2";
+        taxId ??= $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2";
         var response = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/companies",
             new
             {
                 name,
-                bankAccounts = new[]
-                {
+                bankAccounts = bankAccounts ??
+                [
                     new { bankName = "Bancolombia", accountNumber = $"{Random.Shared.Next(100000000, 999999999)}", currency = "COP" },
-                },
+                ],
                 chargesVat = true,
                 taxId,
                 country = "CO",

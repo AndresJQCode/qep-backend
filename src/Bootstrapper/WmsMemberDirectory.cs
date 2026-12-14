@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Modules.Identity.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -7,11 +8,13 @@ using Modules.Wms.Application;
 namespace Bootstrapper;
 
 /// <summary>
-/// Tenancy → Wms (tareas, spec 2026-11-26): el nombre visible de las membresías y cuáles pueden hacer una tarea. Los nombres como
+/// Tenancy → Wms (tareas, spec 2026-11-26): el nombre visible de las membresías y cuáles pueden hacer una tarea. Los nombres son de la
+/// consola (regla interna de <see cref="MemberDisplayName"/>: nombre o correo; sin ninguno, no vienen) y se leen como
 /// <see cref="PurchasesMemberDirectory"/> (en cualquier estado) y el permiso como <see cref="SupportMemberPermissions"/> (membresía
 /// activa + roles → permiso por <see cref="IRolePermissionChecker"/>, sin caché).
 /// </summary>
-internal sealed class WmsMemberDirectory(TenancyDbContext tenancy, IRolePermissionChecker permissions) : IWmsMemberDirectory
+internal sealed class WmsMemberDirectory(TenancyDbContext tenancy, IUserDirectory users, IRolePermissionChecker permissions)
+    : IWmsMemberDirectory
 {
     public async Task<IReadOnlyDictionary<Guid, string>> FindNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct)
@@ -25,12 +28,15 @@ internal sealed class WmsMemberDirectory(TenancyDbContext tenancy, IRolePermissi
         var tenant = new TenantId(tenantId);
         var rows = await tenancy.Memberships.AsNoTracking()
             .Where(membership => membership.TenantId == tenant && ids.Contains(membership.Id))
-            .Select(membership => new { membership.Id, membership.DisplayName })
+            .Select(membership => new { membership.Id, membership.UserId, membership.DisplayName })
             .ToListAsync(ct);
+        // Está en caminos calientes (tablero, tiempo real): si todos tienen nombre no consulta Identity.
+        var emails = await MemberDisplayName.EmailsOfUnnamedAsync(users, rows.Select(row => (row.UserId, row.DisplayName)), ct);
 
         return rows
-            .Where(row => !string.IsNullOrWhiteSpace(row.DisplayName))
-            .ToDictionary(row => row.Id.Value, row => row.DisplayName!);
+            .Select(row => (row.Id, Name: MemberDisplayName.ForConsole(row.DisplayName, emails.GetValueOrDefault(row.UserId))))
+            .Where(row => row.Name is not null)
+            .ToDictionary(row => row.Id.Value, row => row.Name!);
     }
 
     public async Task<IReadOnlySet<Guid>> FindActiveAsync(Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken ct)

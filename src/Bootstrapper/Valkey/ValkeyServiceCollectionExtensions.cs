@@ -52,6 +52,7 @@ public static class ValkeyServiceCollectionExtensions
 
         AddDoorbells(services, IsOn(valkey, ValkeyArea.Doorbells));
         AddApiKeyTouchGate(services, IsOn(valkey, ValkeyArea.ApiKeyTouch));
+        AddBuyerLoginThrottle(services, IsOn(valkey, ValkeyArea.RateLimiting));
 
         // El líder del muestreador de colas (D-7, plan P14): se registra siempre y decide en cada vuelta con el
         // interruptor de Doorbells; apagado, todos los pods muestrean como antes.
@@ -82,6 +83,22 @@ public static class ValkeyServiceCollectionExtensions
         }
 
         services.AddSingleton<IQueueDoorbell, ValkeyQueueDoorbell>();
+    }
+
+    /// <summary>
+    /// El bloqueo del login del comprador por correo + IP y tope por correo. Apagado (<c>Valkey:Areas:RateLimiting</c>), los
+    /// contadores del pod (<see cref="MemoryBuyerLoginThrottle"/>); prendido, los de Valkey, que vuelven a los de memoria si Valkey
+    /// falla. Mismo interruptor que los limitadores: son contadores de la misma naturaleza.
+    /// </summary>
+    private static void AddBuyerLoginThrottle(IServiceCollection services, bool shared)
+    {
+        if (!shared)
+        {
+            services.AddSingleton<IBuyerLoginThrottle, MemoryBuyerLoginThrottle>();
+            return;
+        }
+
+        services.AddSingleton<IBuyerLoginThrottle, ValkeyBuyerLoginThrottle>();
     }
 
     /// <summary>

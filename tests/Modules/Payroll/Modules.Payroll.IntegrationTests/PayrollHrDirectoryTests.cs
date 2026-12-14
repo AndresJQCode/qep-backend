@@ -1,3 +1,5 @@
+using System.Net.Http.Json;
+using BuildingBlocks.Domain.Banking;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain.Engine;
@@ -109,6 +111,135 @@ public sealed class PayrollHrDirectoryTests : IClassFixture<PayrollApiFixture>
 
         Assert.Empty(employees);
         Assert.Null(company);
+    }
+
+    [Fact]
+    public async Task ListsThePaymentsOfTheRequestedEmployees()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var body = HireBody(setup, documentNumber: "1001", firstName: "Ana", lastName: "Alvarez");
+        body["payment"] = new { paymentMethod = "BankTransfer", bankCode = "1007", bankAccountType = "Savings", bankAccountNumber = "40512345678" };
+        var paid = EmployeeIdOf(await HireAsync(tenant, body));
+        var unpaid = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, documentNumber: "1002", firstName: "Beto", lastName: "Benitez")));
+
+        var payments = await WithDirectoryAsync(directory => directory.ListPaymentsAsync(tenant.Id, [paid, unpaid], Ct));
+
+        Assert.Equal(2, payments.Count);
+        Assert.Equal(
+            new HrPaymentSource(paid, "Ana", "Alvarez", "CC", "1001", "BankTransfer", "1007", BankAccountType.Savings, "40512345678"),
+            payments.Single(payment => payment.EmployeeId == paid));
+        Assert.Equal(
+            new HrPaymentSource(unpaid, "Beto", "Benitez", "CC", "1002", null, null, null, null),
+            payments.Single(payment => payment.EmployeeId == unpaid));
+    }
+
+    [Fact]
+    public async Task AnotherTenantSeesNoPayment()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var employee = EmployeeIdOf(await HireAsync(tenant, setup));
+
+        var payments = await WithDirectoryAsync(directory => directory.ListPaymentsAsync(Guid.NewGuid(), [employee], Ct));
+
+        Assert.Empty(payments);
+    }
+
+    [Fact]
+    public async Task ListEmployeeNamesGivesOnlyThoseOfTheTenant()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        using var other = await NewTenantAsync(_fixture);
+        var otherSetup = await SeedSetupAsync(other);
+        var ana = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, documentNumber: "1001", firstName: "Ana", lastName: "Alvarez")));
+        var beto = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, documentNumber: "1002", firstName: "Beto", lastName: "Benitez")));
+        var foreign = EmployeeIdOf(await HireAsync(other, HireBody(otherSetup, documentNumber: "1003")));
+
+        var names = await WithDirectoryAsync(directory => directory.ListEmployeeNamesAsync(tenant.Id, [ana, beto, foreign], Ct));
+
+        Assert.Equal(2, names.Count);
+        Assert.Equal(new HrEmployeeName(ana, "Ana", "Alvarez"), names.Single(name => name.EmployeeId == ana));
+        Assert.Equal(new HrEmployeeName(beto, "Beto", "Benitez"), names.Single(name => name.EmployeeId == beto));
+    }
+
+    [Fact]
+    public async Task FindEmployeeContractsListsEveryContractWithItsCompany()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var second = await SeedSecondCompanyAsync(tenant);
+        var detail = await HireAsync(tenant, setup);
+        var employeeId = EmployeeIdOf(detail);
+        var employeeUrl = $"{tenant.HrBase}/employees/{employeeId}";
+        var terminated = await tenant.Payroll.PostAsJsonAsync(
+            $"{employeeUrl}/contracts/{detail.GetProperty("contract").GetProperty("id").GetGuid()}/terminate",
+            new { reason = "Resignation", date = "2026-10-30", notes = (string?)null },
+            Ct);
+        Assert.True(terminated.IsSuccessStatusCode, await BodyAsync(terminated));
+        var reincorporated = await tenant.Payroll.PostAsJsonAsync(
+            $"{employeeUrl}/reincorporate",
+            HireBody(setup, companyId: second.Company.Id, workplaceId: second.WorkplaceId, startDate: "2026-11-02")["contract"],
+            Ct);
+        Assert.True(reincorporated.IsSuccessStatusCode, await BodyAsync(reincorporated));
+
+        var found = await WithDirectoryAsync(directory => directory.FindEmployeeContractsAsync(tenant.Id, employeeId, Ct));
+
+        Assert.NotNull(found);
+        Assert.Equal(employeeId, found.EmployeeId);
+        Assert.Equal(
+            [
+                new HrEmploymentSpan(setup.Company.Id, "Employee", new DateOnly(2026, 1, 15), new DateOnly(2026, 10, 30)),
+                new HrEmploymentSpan(second.Company.Id, "Employee", new DateOnly(2026, 11, 2), null),
+            ],
+            found.Contracts.OrderBy(span => span.StartDate));
+    }
+
+    [Fact]
+    public async Task FindEmployeeContractsOfAnotherTenantIsNull()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var employeeId = EmployeeIdOf(await HireAsync(tenant, setup));
+
+        var found = await WithDirectoryAsync(directory => directory.FindEmployeeContractsAsync(Guid.NewGuid(), employeeId, Ct));
+
+        Assert.Null(found);
+    }
+
+    [Fact]
+    public async Task FindEmployeeContractsByMemberFindsTheLinkedEmployee()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        var memberId = await SeedMemberAsync(
+            _fixture.Factory, $"empleada-{tenant.IdText[^4..]}@example.com", "Ana Pérez", "admin", tenantId: tenant.IdText);
+        var body = HireBody(setup);
+        body["memberId"] = memberId;
+        var employeeId = EmployeeIdOf(await HireAsync(tenant, body));
+
+        var found = await WithDirectoryAsync(directory => directory.FindEmployeeContractsByMemberAsync(tenant.Id, memberId, Ct));
+        var foreign = await WithDirectoryAsync(directory => directory.FindEmployeeContractsByMemberAsync(Guid.NewGuid(), memberId, Ct));
+
+        Assert.NotNull(found);
+        Assert.Equal(employeeId, found.EmployeeId);
+        Assert.Equal(setup.Company.Id, Assert.Single(found.Contracts).CompanyId);
+        Assert.Null(foreign);
+    }
+
+    [Fact]
+    public async Task FindEmployeeContractsByAnUnlinkedMemberIsNull()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        var setup = await SeedSetupAsync(tenant);
+        await HireAsync(tenant, setup);
+        var memberId = await SeedMemberAsync(
+            _fixture.Factory, $"sin-ficha-{tenant.IdText[^4..]}@example.com", "Beto Benítez", "admin", tenantId: tenant.IdText);
+
+        var found = await WithDirectoryAsync(directory => directory.FindEmployeeContractsByMemberAsync(tenant.Id, memberId, Ct));
+
+        Assert.Null(found);
     }
 
     [Fact]

@@ -7,7 +7,7 @@ namespace Modules.Hr.Application;
 
 public sealed record ListEmployeeActivityQuery(Guid TenantId, Guid EmployeeId, int Page, int PageSize) : IQuery<ActivityPageDto>;
 
-public sealed class ListEmployeeActivityQueryValidator : HrValidator<ListEmployeeActivityQuery>
+public sealed class ListEmployeeActivityQueryValidator : AbstractValidator<ListEmployeeActivityQuery>
 {
     public ListEmployeeActivityQueryValidator()
     {

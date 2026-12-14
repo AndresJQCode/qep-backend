@@ -11,4 +11,12 @@ public static class PayrollPermissions
     public const string PeriodApprove = "payroll.period.approve";
 
     public const string SettingsManage = "payroll.settings.manage";
+
+    /// <summary>Lo lleva el rol «Empleado» (spec 2026-12-13): sólo ve lo suyo, por eso no sigue la regla «sólo admin» de los otros
+    /// cuatro.</summary>
+    public const string RequestOwn = "payroll.request.own";
+
+    /// <summary>RRHH carga los saldos de vacaciones y, desde la rebanada 4, responde solicitudes (spec 2026-12-13): de fábrica
+    /// sólo <c>admin</c>.</summary>
+    public const string RequestManage = "payroll.request.manage";
 }

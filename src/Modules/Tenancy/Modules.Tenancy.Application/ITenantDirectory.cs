@@ -52,7 +52,9 @@ public sealed record TenantRegionalSettings(
     // regional, pero viaja acá por la misma razón que el país: todo miembro lo necesita en /auth/me.
     string Language = SupportedLanguages.Default,
     // Spec 2026-12-02: el interruptor de creación de workspaces. Viaja en esta consulta para que /auth/me no gane otra.
-    bool AllowMemberWorkspaceCreation = false)
+    bool AllowMemberWorkspaceCreation = false,
+    // Spec 2026-12-12: los Colores de la empresa, o null si no los configuró. Los usa /auth/preferences, que todo miembro lee.
+    CompanyColors? CompanyColors = null)
 {
     /// <summary>La política guardada, o el default (todo exigido) si quien armó el registro no la
     /// conoce. Un parámetro de record no admite <c>CustomerFieldPolicy.Default</c> como default.</summary>

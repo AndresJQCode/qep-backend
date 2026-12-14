@@ -1,4 +1,6 @@
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Notifications.Infrastructure.Messaging;
 using Modules.Notifications.Infrastructure.Persistence;
 using Npgsql;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
@@ -58,6 +60,37 @@ public sealed class InboxClaimsTests
         Assert.Equal(
             new InboxRow(null, later + Lease, 2),
             await FindInboxAsync(database.GetConnectionString(), Consumer, messageId));
+    }
+
+    // El lease del reclamo es la espera antes del reintento y crece con el intento (spec 2026-12-11, D-3): el reclamo
+    // número n dura 2, 5 y 15 min, y del tercero en adelante, 15.
+    [Theory]
+    [InlineData(0, 2)]
+    [InlineData(1, 5)]
+    [InlineData(2, 15)]
+    [InlineData(5, 15)]
+    public async Task ARetakenClaimLastsTheLeaseOfItsAttempt(int seededAttempts, int expectedMinutes)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new NotificationsApiFactory(database.GetConnectionString());
+        var messageId = Guid.CreateVersion7();
+        // Fuerza el arranque del host (y las migraciones) antes del INSERT crudo.
+        _ = factory.Services;
+        if (seededAttempts > 0)
+        {
+            await PutInboxAsync(
+                database.GetConnectionString(), Consumer, messageId,
+                processedAt: null, claimedUntil: Now.AddMinutes(-1), attempts: seededAttempts);
+        }
+
+        Assert.Equal(seededAttempts + 1, await ClaimWithCurveAsync(factory, messageId, Now));
+
+        var row = await FindInboxAsync(database.GetConnectionString(), Consumer, messageId);
+        Assert.Equal(seededAttempts + 1, row?.Attempts);
+        Assert.Null(row?.ProcessedAt);
+        Assert.InRange(
+            (row!.ClaimedUntil!.Value - (Now + TimeSpan.FromMinutes(expectedMinutes))).Duration(),
+            TimeSpan.Zero, TimeSpan.FromMilliseconds(1));
     }
 
     [Fact]
@@ -146,11 +179,19 @@ public sealed class InboxClaimsTests
         return (long)(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
     }
 
+    private static async Task<int?> ClaimWithCurveAsync(NotificationsApiFactory factory, Guid messageId, DateTimeOffset now)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
+        return await InboxClaims.TryClaimAsync<NotificationInboxMessage>(
+            dbContext, Consumer, messageId, now, OutboxDeliveryWorker.Leases, TestContext.Current.CancellationToken);
+    }
+
     private static async Task<int?> ClaimAsync(NotificationsApiFactory factory, Guid messageId, DateTimeOffset now)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<NotificationsDbContext>();
-        return await InboxClaims.TryClaimAsync(
-            dbContext, Consumer, messageId, now, Lease, TestContext.Current.CancellationToken);
+        return await InboxClaims.TryClaimAsync<NotificationInboxMessage>(
+            dbContext, Consumer, messageId, now, [Lease], TestContext.Current.CancellationToken);
     }
 }

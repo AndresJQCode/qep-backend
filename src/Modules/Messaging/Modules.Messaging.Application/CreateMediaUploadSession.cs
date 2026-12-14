@@ -12,7 +12,7 @@ public sealed record CreateMediaUploadSessionCommand(Guid TenantId, Guid Convers
 /// que R2 exige <c>If-None-Match</c>; si el backend cambia lo que firma, el front no se entera.</summary>
 public sealed record MediaUploadSessionDto(Guid UploadId, string UploadUrl, DateTimeOffset ExpiresAt, IReadOnlyDictionary<string, string> Headers);
 
-/// <summary>Messaging-media-reply R17: forma del cuerpo. Las claves de <c>errors</c> son las del JSON (<c>OverridePropertyName</c>).
+/// <summary>Messaging-media-reply R17: forma del cuerpo. Las claves de <c>errors</c> son las del JSON (las normaliza <c>ApiExceptionHandler</c>).
 /// Si el tipo es permitido y cuánto pesa lo decide el handler, con códigos de dominio.</summary>
 public sealed class CreateMediaUploadSessionValidator : AbstractValidator<CreateMediaUploadSessionCommand>
 {
@@ -23,10 +23,9 @@ public sealed class CreateMediaUploadSessionValidator : AbstractValidator<Create
     {
         RuleFor(command => command.FileName)
             .NotEmpty().WithMessage("Escribe el nombre del archivo.")
-            .MaximumLength(MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.")
-            .OverridePropertyName("fileName");
-        RuleFor(command => command.MimeType).NotEmpty().WithMessage("Indica el tipo del archivo.").OverridePropertyName("mimeType");
-        RuleFor(command => command.SizeBytes).GreaterThan(0).WithMessage("El archivo está vacío.").OverridePropertyName("sizeBytes");
+            .MaximumLength(MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.");
+        RuleFor(command => command.MimeType).NotEmpty().WithMessage("Indica el tipo del archivo.");
+        RuleFor(command => command.SizeBytes).GreaterThan(0).WithMessage("El archivo está vacío.");
     }
 }
 

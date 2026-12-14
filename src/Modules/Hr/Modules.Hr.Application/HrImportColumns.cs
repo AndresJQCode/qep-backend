@@ -68,6 +68,7 @@ public static class HrImportColumns
         public const string ContributorSubtypes = "Subtipos de cotizante";
         public const string YesNo = "Sí / No";
         public const string PaymentMethods = "Medios de pago";
+        public const string Banks = "Bancos";
         public const string BankAccountTypes = "Tipos de cuenta";
         public const string RestDays = "Días de descanso";
         public const string ContractTypes = "Tipos de contrato";

@@ -6,8 +6,9 @@ public static class RateLimiterPolicies
     // para tráfico real pero acotada contra el abuso.
     public const string Public = "public";
 
-    /// <summary>Spec 2026-10-09 §6.7: concurrencia global con cola para el webhook de Meta, no una
-    /// ventana por IP (§8.2).</summary>
+    /// <summary>Spec 2026-10-09 §6.7: concurrencia con cola para los webhooks (Meta, Instagram, Shopify), no una
+    /// ventana por IP (§8.2). Spec 2026-12-11: una partición por proveedor (patrón de ruta), con los mismos
+    /// límites cada una.</summary>
     public const string Webhook = "webhook";
 
     /// <summary>Endpoints de credenciales (login, registro, reset, aceptar invitación): 10 por minuto

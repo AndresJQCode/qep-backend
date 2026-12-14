@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Taxes;
 using FluentValidation;
 using Modules.Quotations.Domain;
@@ -106,9 +107,12 @@ public sealed class OrdersExportProcessor(
         }
 
         var fileName = ExportFileNames.For(FilePrefix, calendar.ToLocal(generatedAt));
+        // Un id por intento: la fila de Storage no admite repetirlo, así que un reintento sube su propio archivo
+        // y no pisa el del intento anterior (el que no llegó a cerrar el job vence solo a las 24 h).
+        var fileId = Guid.CreateVersion7();
         var upload = await storage.UploadAsync(
-            job.TenantId, job.Id, fileName, workbook.Complete(), cancellationToken);
-        return new ExportJobResult(fileName, exportedRows, upload.DownloadUrl, upload.ExpiresAt);
+            job.TenantId, fileId, job.Kind, fileName, workbook.Complete(), cancellationToken);
+        return new ExportJobResult(fileName, exportedRows, fileId, upload.ExpiresAt);
     }
 
     // Spec 2026-11-25 indicativo: sólo se parte lo que empieza por «+»; sin él, o si no se puede partir,
@@ -465,9 +469,9 @@ public sealed class OrdersExportProcessor(
     private static string BilledNameFor(
         Order order, OrderParty? billing, QuotationCustomerRef? customer)
     {
-        if (order.BillsToFinalConsumer)
+        if (order.FinalConsumer is { } finalConsumer)
         {
-            return FinalConsumer.Name;
+            return finalConsumer.Name;
         }
 
         if (billing?.Name is { Length: > 0 } billingName)
@@ -487,7 +491,7 @@ public sealed class OrdersExportProcessor(
         Order order, OrderParty? billing, QuotationCustomerRef? customer) =>
         OrderBilledParty.SourceFor(order.BillsToFinalConsumer, billing) switch
         {
-            BilledPartySource.FinalConsumer => FinalConsumer.IdentificationNumber,
+            BilledPartySource.FinalConsumer => order.FinalConsumer!.IdentificationNumber ?? string.Empty,
             // Una parte guardada antes del número lo deja vacío, nunca con el del cliente, que es
             // otra persona.
             BilledPartySource.BillingParty => billing!.IdentificationNumber ?? string.Empty,

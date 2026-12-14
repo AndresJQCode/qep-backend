@@ -52,7 +52,7 @@ public sealed class SupportSettingsApiTests(SharedSupportHost sharedHost) : ICla
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["DueSoonBusinessDays"], await ErrorKeysAsync(response));
+        Assert.Equal(["dueSoonBusinessDays"], await ErrorKeysAsync(response));
         Assert.Equal((3, 0, 30, 1L), Settings(await JsonAsync(await client.GetAsync(SettingsUrl(tenant), Ct))));
         Assert.Equal(0, await CountAuditEntriesAsync(factory, SupportAuditActions.SettingsUpdated, tenant));
     }
@@ -166,7 +166,7 @@ public sealed class SupportSettingsApiTests(SharedSupportHost sharedHost) : ICla
             client, SettingsUrl(tenant), new { dueSoonBusinessDays = 3, formalNextStep = new string('a', 2001), surveyEnabled = false, autoCloseBusinessDays = 5 }, version: 1);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Equal(["FormalNextStep"], await ErrorKeysAsync(response));
+        Assert.Equal(["formalNextStep"], await ErrorKeysAsync(response));
     }
 
     // Fase 4b (H14, owner 2026-11-16, Q-19 y Q-20): la encuesta nace apagada y el cierre automático en 5 días hábiles, con su rango
@@ -204,7 +204,7 @@ public sealed class SupportSettingsApiTests(SharedSupportHost sharedHost) : ICla
             client, SettingsUrl(tenant), new { dueSoonBusinessDays = 3, surveyEnabled = true, autoCloseBusinessDays = value }, version: 1);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, outOfRange.StatusCode);
-        Assert.Equal(["AutoCloseBusinessDays"], await ErrorKeysAsync(outOfRange));
+        Assert.Equal(["autoCloseBusinessDays"], await ErrorKeysAsync(outOfRange));
     }
 
     // Revisión del bloque C (2026-11-16): el frontend publicado manda sólo { dueSoonBusinessDays }. Ese PUT no puede borrar el

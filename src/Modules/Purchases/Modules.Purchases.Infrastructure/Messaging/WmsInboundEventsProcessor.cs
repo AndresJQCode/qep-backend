@@ -1,7 +1,15 @@
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Purchases.Application;
 using Modules.Purchases.Infrastructure.Persistence;
+using PurchasesClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Purchases.Infrastructure.Persistence.PurchasesDbContext,
+    Modules.Purchases.Infrastructure.Persistence.PurchasesOutboxRecord>;
+using PurchasesClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Purchases.Infrastructure.Persistence.PurchasesDbContext,
+    Modules.Purchases.Infrastructure.Persistence.PurchasesInboxMessage,
+    Modules.Purchases.Infrastructure.Persistence.PurchasesOutboxRecord>;
 
 namespace Modules.Purchases.Infrastructure.Messaging;
 
@@ -25,7 +33,8 @@ internal sealed partial class WmsInboundEventsProcessor(
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    internal ClaimedOutboxConsumer Claims { get; } = new(scopeFactory, Consumer, [ClosedEvent], RetryDelays);
+    internal PurchasesClaimedOutboxConsumer Claims { get; } =
+        new(scopeFactory, new ClaimedOutboxOptions(Consumer, [ClosedEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -42,7 +51,7 @@ internal sealed partial class WmsInboundEventsProcessor(
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
         Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
-    internal async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    internal async Task ProcessAsync(PurchasesClaimedMessage message, CancellationToken cancellationToken)
     {
         var unitOfWork = message.Services.GetRequiredService<IPurchasesUnitOfWork>();
         var applier = message.Services.GetRequiredService<WmsInboundClosedApplier>();

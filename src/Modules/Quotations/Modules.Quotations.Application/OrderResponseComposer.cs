@@ -197,6 +197,7 @@ public static class OrderResponses
             order.BillingUsesBusinessName,
             order.IsStorePickup,
             order.BillsToFinalConsumer,
+            QuotationResponseComposer.ToFinalConsumerResponse(order.FinalConsumer),
             order.BillingWithRetention,
             order.BillingVatSurplus,
             order.CustomerVatSurplus,
@@ -256,6 +257,7 @@ public static class OrderResponses
             Kind: order.Kind,
             Project: order.Project,
             PaymentMode: order.PaymentMode,
-            ItemizesTax: order.ItemizesTax);
+            ItemizesTax: order.ItemizesTax,
+            PickupPoint: order.PickupPoint);
     }
 }

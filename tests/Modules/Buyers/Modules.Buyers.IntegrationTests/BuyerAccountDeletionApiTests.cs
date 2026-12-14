@@ -184,7 +184,7 @@ public sealed class BuyerAccountDeletionApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var body = await JsonAsync(response);
         Assert.Equal("store.buyer.password_incorrect", (string?)body["code"]);
-        Assert.NotNull(body["errors"]!["Password"]);
+        Assert.NotNull(body["errors"]!["password"]);
         Assert.Equal(1, await CountAsync(api, "accounts"));
         Assert.Empty(await api.OutboxPayloadsAsync("buyers.account-deleted.v1"));
         Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Get, "/session", token)).StatusCode);

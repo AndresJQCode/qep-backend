@@ -4,7 +4,8 @@ using Modules.Store.Domain;
 
 namespace Modules.Store.Application;
 
-public sealed record QuotePublicCartQuery(string Host, string? Currency, IReadOnlyList<PublicCartLineRequest> Lines)
+public sealed record QuotePublicCartQuery(
+    string Host, string? Currency, IReadOnlyList<PublicCartLineRequest> Lines, string? DeliveryMethod = null)
     : IQuery<PublicCartQuoteDto>;
 
 /// <summary>La forma del carrito: de 1 a 100 líneas, cada una con una variante y una cantidad entera positiva y acotada.</summary>
@@ -19,14 +20,15 @@ public sealed class QuotePublicCartValidator : AbstractValidator<QuotePublicCart
         RuleFor(query => query.Lines)
             .NotNull()
             .Must(lines => lines is null || (lines.Count >= 1 && lines.Count <= MaxLines))
-            .WithMessage($"El carrito lleva de 1 a {MaxLines} líneas.")
-            .OverridePropertyName("lines");
+            .WithMessage($"El carrito lleva de 1 a {MaxLines} líneas.");
         RuleForEach(query => query.Lines)
             .Must(line => line is { VariantId: var id } && id != Guid.Empty)
             .WithMessage("Cada línea necesita su variante.")
             .Must(line => line is { Quantity: >= 1 and <= MaxQuantity })
-            .WithMessage($"La cantidad va de 1 a {MaxQuantity}.")
-            .OverridePropertyName("lines");
+            .WithMessage($"La cantidad va de 1 a {MaxQuantity}.");
+        RuleFor(query => query.DeliveryMethod)
+            .Must(value => value is null || StoreEnumNames.TryParse(value, out StoreDeliveryMethod _))
+            .WithMessage("Ese método de envío no está disponible.");
     }
 }
 
@@ -42,7 +44,15 @@ public sealed class QuotePublicCartHandler(
         var currency = StorefrontResolver.RequireCurrency(store, query.Currency);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
-        var (quote, _) = await pricing.PriceAsync(store.TenantId, currency, store.PricingMode, query.Lines, cancellationToken);
+        // La recogida no lleva flete (ausente = envío a domicilio). La tasa va en 0: el total no depende de ella porque el precio
+        // lleva el IVA adentro y la cotización no muestra el IVA del flete; la tasa se resuelve al crear el pedido.
+        var isPickup = StoreEnumNames.TryParse(query.DeliveryMethod, out StoreDeliveryMethod delivery)
+            && delivery == StoreDeliveryMethod.StorePickup;
+        var freight = isPickup
+            ? null
+            : new StoreOrderFreight(store.ShippingPriceFor(currency)!.Value, TaxPercentage: 0);
+        var (quote, _) = await pricing.PriceAsync(
+            store.TenantId, currency, store.PricingMode, query.Lines, cancellationToken, freight);
         return quote;
     }
 }
@@ -59,9 +69,11 @@ public sealed class PublicCartPricing(IStoreCatalogReader catalog, IStoreOrders 
         string currency,
         StorePricingMode mode,
         IReadOnlyList<PublicCartLineRequest> lines,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        StoreOrderFreight? freight = null)
     {
-        var (quote, unavailable, _) = await PriceWithOriginsAsync(tenantId, currency, mode, lines, cancellationToken);
+        var (quote, unavailable, _) = await PriceWithOriginsAsync(
+            tenantId, currency, mode, lines, cancellationToken, freight: freight);
         return (quote, unavailable);
     }
 
@@ -76,7 +88,8 @@ public sealed class PublicCartPricing(IStoreCatalogReader catalog, IStoreOrders 
         StorePricingMode mode,
         IReadOnlyList<PublicCartLineRequest> lines,
         CancellationToken cancellationToken,
-        bool nameUnavailable = true)
+        bool nameUnavailable = true,
+        StoreOrderFreight? freight = null)
     {
         ArgumentNullException.ThrowIfNull(lines);
 
@@ -103,10 +116,15 @@ public sealed class PublicCartPricing(IStoreCatalogReader catalog, IStoreOrders 
             .ToList();
         if (available.Count == 0)
         {
-            return (new PublicCartQuoteDto(currency, [], unavailableLines, 0m, 0m, 0m, 0m), unavailable, new Dictionary<Guid, string>());
+            // Sin líneas no se llama al motor: el total es sólo el envío.
+            var shipping = freight?.Amount ?? 0m;
+            return (
+                new PublicCartQuoteDto(currency, [], unavailableLines, 0m, 0m, 0m, shipping, shipping),
+                unavailable,
+                new Dictionary<Guid, string>());
         }
 
-        var quoted = await orders.QuoteAsync(tenantId, currency, mode, available, cancellationToken);
+        var quoted = await orders.QuoteAsync(tenantId, currency, mode, available, freight, cancellationToken);
         var quote = new PublicCartQuoteDto(
             quoted.Currency,
             quoted.Lines.Select(line => new PublicCartQuoteLineDto(
@@ -124,6 +142,7 @@ public sealed class PublicCartPricing(IStoreCatalogReader catalog, IStoreOrders 
             quoted.Subtotal,
             quoted.DiscountAmount,
             quoted.TaxAmount,
+            quoted.ShippingAmount,
             quoted.Total);
         return (quote, unavailable, quoted.Lines.ToDictionary(line => line.VariantId, line => line.DiscountOrigin));
     }

@@ -28,31 +28,31 @@ public sealed class ChangeMyAvailabilityValidatorTests
     [InlineData("available")]
     [InlineData("")]
     [InlineData("1")]
-    public void AnUnknownStateIsAStateError(string state) => Assert.Equal(["state"], ErrorsOf(state, null, Warehouse));
+    public void AnUnknownStateIsAStateError(string state) => Assert.Equal(["State"], ErrorsOf(state, null, Warehouse));
 
     [Fact]
-    public void APauseWithoutAReasonIsAReasonError() => Assert.Equal(["pauseReason"], ErrorsOf("Paused", null, Warehouse));
+    public void APauseWithoutAReasonIsAReasonError() => Assert.Equal(["PauseReason"], ErrorsOf("Paused", null, Warehouse));
 
     [Fact]
-    public void AnUnknownReasonIsAReasonError() => Assert.Equal(["pauseReason"], ErrorsOf("Paused", "Lunch", Warehouse));
+    public void AnUnknownReasonIsAReasonError() => Assert.Equal(["PauseReason"], ErrorsOf("Paused", "Lunch", Warehouse));
 
     [Theory]
     [InlineData("Available")]
     [InlineData("OffShift")]
-    public void AReasonWithoutAPauseIsAReasonError(string state) => Assert.Equal(["pauseReason"], ErrorsOf(state, "Meal", Warehouse));
+    public void AReasonWithoutAPauseIsAReasonError(string state) => Assert.Equal(["PauseReason"], ErrorsOf(state, "Meal", Warehouse));
 
     [Theory]
     [InlineData("Available")]
     [InlineData("Paused")]
     public void StayingInTheShiftNeedsAWarehouse(string state) =>
-        Assert.Contains("warehouseId", ErrorsOf(state, state == "Paused" ? "Break" : null));
+        Assert.Contains("WarehouseId", ErrorsOf(state, state == "Paused" ? "Break" : null));
 
     [Fact]
-    public void AnEmptyWarehouseIsAWarehouseError() => Assert.Equal(["warehouseId"], ErrorsOf("Available", null, Guid.Empty));
+    public void AnEmptyWarehouseIsAWarehouseError() => Assert.Equal(["WarehouseId"], ErrorsOf("Available", null, Guid.Empty));
 
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("01234567890123456789012345678901234567890123456789012345678901234")]
-    public void ABadDeviceIsADeviceError(string device) => Assert.Equal(["deviceId"], ErrorsOf("Available", null, Warehouse, device));
+    public void ABadDeviceIsADeviceError(string device) => Assert.Equal(["DeviceId"], ErrorsOf("Available", null, Warehouse, device));
 }

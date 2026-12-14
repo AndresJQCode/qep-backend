@@ -33,6 +33,9 @@ internal sealed partial class ShopifyAdminGateway(
         + "{ webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) "
         + "{ webhookSubscription { id topic uri } userErrors { field message } } }";
 
+    // Spec 2026-12-10 §2.2: sin argumentos, desinstala sólo la app que llama.
+    internal const string UninstallMutation = "mutation { appUninstall { app { id } userErrors { field message code } } }";
+
     private const string ShopGidPrefix = "gid://shopify/Shop/";
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Shopify {Operation} answered HTTP {StatusCode}")]
@@ -253,6 +256,23 @@ internal sealed partial class ShopifyAdminGateway(
         return payload.TryGetProperty("webhookSubscription", out var node) && ReadSubscription(node) is { } subscription
             ? subscription
             : throw Invalid("webhook-create", "no_subscription");
+    }
+
+    public async Task UninstallAppAsync(string shop, string accessToken, CancellationToken cancellationToken)
+    {
+        using var document = await GraphQlAsync("app-uninstall", shop, accessToken, UninstallMutation, variables: null, cancellationToken);
+        if (!TryData(document.RootElement, "appUninstall", out var payload))
+        {
+            throw Invalid("app-uninstall", "no_payload");
+        }
+
+        if (payload.TryGetProperty("userErrors", out var userErrors)
+            && userErrors.ValueKind == JsonValueKind.Array
+            && userErrors.GetArrayLength() > 0)
+        {
+            LogInvalid(logger, "app-uninstall", "user_errors");
+            throw new ShopifyGatewayException(ShopifyGatewayFailure.Rejected, (int)HttpStatusCode.OK);
+        }
     }
 
     // El dominio arma el host de la URL. El handler ya lo normalizó; esto cierra la puerta a un llamador futuro que no.

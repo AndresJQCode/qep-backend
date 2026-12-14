@@ -2,6 +2,8 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
+using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Qep.Testing;
 using QepApiFactory = Modules.Tenancy.IntegrationTests.TenancyApiFactory;
 
@@ -29,6 +31,16 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
         ["advisorship.read", "tenancy.settings.read"];
 
     private static readonly string[] UnknownPermissionOnly = ["none.at.all"];
+
+    private static readonly string[] SettingsUpdateOnly = ["tenancy.settings.update"];
+
+    private sealed record CatalogGrantablePayload(
+        IReadOnlyCollection<CatalogGrantableRolePayload> Roles,
+        IReadOnlyCollection<CatalogGrantablePermissionPayload> Permissions);
+
+    private sealed record CatalogGrantableRolePayload(string Role, bool Grantable);
+
+    private sealed record CatalogGrantablePermissionPayload(string Permission, bool Grantable);
 
     private sealed record EffectivePermissionsResponse(
         Guid TenantId,
@@ -215,6 +227,53 @@ public sealed class AuthorizationCatalogApiTests(SharedTenancyHost host) : IClas
 
     /// <summary>Siembra los roles de fábrica del tenant de la prueba, que no pasa por el alta ni tiene fila en
     /// <c>tenancy.tenants</c>.</summary>
+    /// <summary>
+    /// Spec 2026-12-11 (techo de privilegios): el catálogo dice con <c>grantable</c> qué puede conceder quien pregunta, con la
+    /// misma regla que rechaza con <c>authorization.role.exceeds_own_permissions</c>.
+    /// </summary>
+    [Fact]
+    public async Task TheCatalogMarksWhatTheCallerCanGrant()
+    {
+        var factory = host.Factory();
+        // Con la fila del tenant, para que la máscara por módulos sea la del camino real.
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            dbContext.Tenants.Add(Tenant.Create(
+                new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId)),
+                $"t-{Guid.NewGuid():N}",
+                "QCode Demo",
+                "es-CO",
+                "America/Bogota",
+                "yyyy-MM-dd",
+                MembershipId.New(),
+                DateTimeOffset.UtcNow));
+            await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await SeedRolesAsync(factory);
+        using var admin = CreateClient(factory, SubjectId, TenantId);
+        admin.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', StubPermissions.Admin(factory.Services)));
+        var created = await admin.PostAsJsonAsync(
+            $"/api/v1/tenants/{TenantId}/authorization/roles",
+            new { key = "config", displayName = "Config", description = string.Empty, permissions = SettingsUpdateOnly },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        client.DefaultRequestHeaders.Add("X-Permissions", "advisorship.read,advisorship.invite,tenancy.settings.update");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{TenantId}/authorization/catalog");
+
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var catalog = await response.Content.ReadFromJsonAsync<CatalogGrantablePayload>(TestContext.Current.CancellationToken);
+        Assert.True(catalog!.Roles.Single(role => role.Role == "config").Grantable);
+        Assert.False(catalog.Roles.Single(role => role.Role == "admin").Grantable);
+        Assert.True(catalog.Permissions.Single(item => item.Permission == "tenancy.settings.update").Grantable);
+        Assert.False(catalog.Permissions.Single(item => item.Permission == "advisorship.manage").Grantable);
+        await ApiEvidence.WriteAsync("Techo_catalogo_grantable.json", request, null, response);
+    }
+
     private async Task SeedRolesAsync(QepApiFactory factory)
     {
         await using var seeding = factory.Services.CreateAsyncScope();

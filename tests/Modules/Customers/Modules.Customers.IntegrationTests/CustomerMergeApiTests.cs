@@ -305,7 +305,8 @@ public sealed class CustomerMergeApiTests
         Assert.Equal(JsonValueKind.Object, body.GetProperty("marketingConsent").ValueKind);
         Assert.Equal(JsonValueKind.Array, body.GetProperty("droppedTags").ValueKind);
         Assert.Empty(body.GetProperty("droppedTags").EnumerateArray());
-        Assert.False(body.TryGetProperty("version", out _));
+        // Tarjeta gXTzsqKn: el mismo contrato que CustomerResponse (la prueba de paridad lo exige), así que la fusión también trae la versión.
+        Assert.True(body.GetProperty("version").GetInt64() > 0);
         Assert.False(body.TryGetProperty("survivor", out _));
         var typed = body.Deserialize<CustomerMergeResponse>(WebJson)!;
         Assert.Equal(arranged.Survivor, typed.Id);
@@ -330,7 +331,7 @@ public sealed class CustomerMergeApiTests
         var mergedBody = JsonSerializer.SerializeToNode(
             NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GISELY", "CE", SharedNumber, email: "gisely@otro.co"))!.AsObject();
         mergedBody["businessName"] = "Gisely S.A.S.";
-        (await client.PutAsJsonAsync($"{CustomersUrl()}/{arranged.Merged}", mergedBody, TestContext.Current.CancellationToken))
+        (await PutCustomerAsync(client, arranged.Merged, mergedBody))
             .EnsureSuccessStatusCode();
         var before = await VersionAsync(arranged.ConnectionString, arranged.Survivor);
 
@@ -525,7 +526,7 @@ public sealed class CustomerMergeApiTests
         var update = JsonSerializer.SerializeToNode(
             NewCustomerBody(arranged.CityId, arranged.ClassificationId, "GYSELYS", "NIT", SharedNumber))!.AsObject();
         update["businessName"] = "Gyselys S.A.S.";
-        (await client.PutAsJsonAsync($"{CustomersUrl()}/{arranged.Survivor}", update, TestContext.Current.CancellationToken))
+        (await PutCustomerAsync(client, arranged.Survivor, update))
             .EnsureSuccessStatusCode();
         var before = await TextAsync(arranged.ConnectionString, State);
 
@@ -626,7 +627,7 @@ public sealed class CustomerMergeApiTests
         {
             var response = await PostMergeAsync(client, arranged.Survivor, version, ids);
             Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-            Assert.Equal(["MergedCustomerIds"], await ValidationFieldsAsync(response));
+            Assert.Equal(["mergedCustomerIds"], await ValidationFieldsAsync(response));
         }
 
         Assert.Null(await MergedIntoAsync(arranged.ConnectionString, arranged.Merged));

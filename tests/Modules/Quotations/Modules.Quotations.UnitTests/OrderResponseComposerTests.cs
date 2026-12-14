@@ -9,6 +9,7 @@ namespace Modules.Quotations.UnitTests;
 /// </summary>
 public sealed class OrderResponseComposerTests
 {
+    private static readonly System.Text.Json.JsonSerializerOptions WebOptions = new(System.Text.Json.JsonSerializerDefaults.Web);
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid ClientId = Guid.CreateVersion7();
     private static readonly MemberId AdvisorId = new(Guid.CreateVersion7());
@@ -60,6 +61,29 @@ public sealed class OrderResponseComposerTests
         var response = OrderResponses.ToResponse(order.ToDto(), TaxUnitContext.None);
 
         Assert.Equal(expected, response.PaymentMode);
+    }
+
+    // Spec 2026-12-12 B1: el consumidor final del pedido viaja resuelto por el país de su cuenta de cobro; null sin él.
+    [Theory]
+    [InlineData("ES", true, "{\"name\":\"Consumidor final\",\"identificationNumber\":null,\"simplifiedInvoice\":true}")]
+    [InlineData("CO", true, "{\"name\":\"Consumidor final\",\"identificationNumber\":\"222222222222\",\"simplifiedInvoice\":false}")]
+    [InlineData("ES", false, "null")]
+    public void TheOrderResponseCarriesTheResolvedFinalConsumer(string country, bool billsToFinalConsumer, string expectedJson)
+    {
+        var order = Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0005",
+            new OrderHeader(ClientId, AdvisorId, "EUR", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty with { BillsToFinalConsumer = billsToFinalConsumer },
+            OrderBuilders.BillingAccount with { Currency = "EUR", Country = country },
+            ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 100m, 0m, 0)],
+            notes: null, AdvisorId, [], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        var response = OrderResponses.ToResponse(order.ToDto(), TaxUnitContext.None);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(response, WebOptions);
+
+        Assert.Equal(expectedJson, json.GetProperty("finalConsumer").GetRawText());
     }
 
     // Spec retenciones por UVT §9: año igual → false; anterior → true; sin año (sin unidad o legada) → false.

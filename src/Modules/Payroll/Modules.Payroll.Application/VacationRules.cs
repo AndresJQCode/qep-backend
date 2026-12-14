@@ -28,7 +28,7 @@ public sealed class VacationRules(
     /// paying quincena. With Qep the start is a business
     /// day, so the range has at least one: <c>no_business_days</c> cannot happen and is not checked.
     /// </summary>
-    public async Task<VacationFacts> CheckAsync(
+    public Task<VacationFacts> CheckAsync(
         Guid tenantId,
         Guid companyId,
         Guid employeeId,
@@ -36,7 +36,63 @@ public sealed class VacationRules(
         DateOnly start,
         DateOnly end,
         CancellationToken cancellationToken,
-        VacationKind kind = VacationKind.Enjoyed)
+        VacationKind kind = VacationKind.Enjoyed) =>
+        CheckDatesAsync(
+            tenantId, companyId, employeeId, origin, start, end, kind, checkLiquidable: origin == VacationOrigin.Qep,
+            cancellationToken);
+
+    /// <summary>
+    /// Las mismas fechas de unas vacaciones <c>Qep</c> disfrutadas, sin liquidabilidad: una solicitud a futuro puede caer en una
+    /// quincena cuyos valores legales aún no existen. La aprobación las registra por <see cref="CheckAsync"/> completo.
+    /// </summary>
+    public Task<VacationFacts> CheckRequestAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken cancellationToken) =>
+        CheckDatesAsync(
+            tenantId, companyId, employeeId, VacationOrigin.Qep, start, end, VacationKind.Enjoyed, checkLiquidable: false,
+            cancellationToken);
+
+    /// <summary>
+    /// Lo mismo para pedir unas vacaciones compensadas el día <paramref name="day"/> (hoy): compañía activa, contrato vigente ese día
+    /// y primera quincena, sin día hábil (se paga, no se descansa) y sin liquidabilidad: la mira la aprobación, que las registra
+    /// por <see cref="CheckAsync"/> completo.
+    /// </summary>
+    public Task<VacationFacts> CheckCompensationRequestAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly day, CancellationToken cancellationToken) =>
+        CheckDatesAsync(
+            tenantId, companyId, employeeId, VacationOrigin.Qep, day, day, VacationKind.Compensated, checkLiquidable: false,
+            cancellationToken);
+
+    /// <summary>
+    /// La fecha de regreso que daría hoy ese rango, sólo para mostrar: no valida nada ni lanza. Nulo si Hr ya no tiene al empleado
+    /// en la compañía para esas fechas.
+    /// </summary>
+    public async Task<DateOnly?> ProjectReturnDateAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken cancellationToken)
+    {
+        var employee = (await hr.ListEmployeesAsync(tenantId, companyId, start, end, cancellationToken))
+            .FirstOrDefault(candidate => candidate.EmployeeId == employeeId);
+        return employee is null
+            ? null
+            : VacationBusinessDays.ReturnDate(end, employee.RestDays, await HolidaysThroughReturnAsync(start, end, cancellationToken));
+    }
+
+    // The holidays of the range, plus the days after its end where the employee may come back.
+    private Task<IReadOnlySet<DateOnly>> HolidaysThroughReturnAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken) =>
+        holidays.HolidaysAsync(
+            start,
+            end.DayNumber > DateOnly.MaxValue.DayNumber - ReturnLookAheadDays ? DateOnly.MaxValue : end.AddDays(ReturnLookAheadDays),
+            cancellationToken);
+
+    private async Task<VacationFacts> CheckDatesAsync(
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        VacationOrigin origin,
+        DateOnly start,
+        DateOnly end,
+        VacationKind kind,
+        bool checkLiquidable,
+        CancellationToken cancellationToken)
     {
         var company = await companies.RequireAsync(tenantId, companyId, cancellationToken);
         PayrollCompanies.EnsureActive(company, "An inactive company cannot change its vacations.");
@@ -69,7 +125,7 @@ public sealed class VacationRules(
             }
         }
 
-        var holidaysInRange = await holidays.HolidaysAsync(start, (end.DayNumber > DateOnly.MaxValue.DayNumber - ReturnLookAheadDays ? DateOnly.MaxValue : end.AddDays(ReturnLookAheadDays)), cancellationToken);
+        var holidaysInRange = await HolidaysThroughReturnAsync(start, end, cancellationToken);
         if (origin == VacationOrigin.Qep)
         {
             // A compensated vacation is paid on any day of the contract: it is not a rest that starts.
@@ -78,7 +134,10 @@ public sealed class VacationRules(
                 throw new PayrollDomainException(
                     PayrollErrorCodes.VacationStartsOnRestDay, "The vacation starts on a rest day or a holiday of the employee.");
             }
+        }
 
+        if (checkLiquidable)
+        {
             await EnsureLiquidableAsync(tenantId, companyId, employeeId, start, cancellationToken);
         }
 

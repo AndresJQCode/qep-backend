@@ -96,7 +96,7 @@ public sealed class ScheduledMessageManagementTests
         var error = await Assert.ThrowsAsync<ValidationException>(() => test.CancelHandler().HandleAsync(
             new CancelScheduledMessageCommand(test.Bed.TenantId, conversation.Id, row.Id, null), Ct));
 
-        Assert.Equal("expectedVersion", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("ExpectedVersion", Assert.Single(error.Errors).PropertyName);
     }
 
     [Fact]
@@ -269,7 +269,7 @@ public sealed class ScheduledMessageManagementTests
         var error = await Assert.ThrowsAsync<ValidationException>(() => test.UpdateHandler().HandleAsync(
             Put(test, row, text: new string('a', 4088) + "{saludo}"), Ct));
 
-        Assert.Equal("text", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("Text", Assert.Single(error.Errors).PropertyName);
     }
 
     [Fact]

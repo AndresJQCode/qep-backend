@@ -7,22 +7,26 @@ namespace Modules.Payroll.Application;
 /// La forma del cuerpo de ausencias. Qué se puede hacer con las fechas (contrato, solapes, prórroga, quincenas aprobadas) lo decide
 /// <see cref="AbsenceRules"/>; acá sólo el campo que falla. Las claves de <c>errors</c> son <c>type</c>, <c>startDate</c>, etc.
 /// </summary>
-public sealed class AbsenceRequestValidator : PayrollValidator<AbsenceRequest>
+public sealed class AbsenceRequestValidator : AbstractValidator<AbsenceRequest>
 {
     public AbsenceRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
         {
             AbsenceShape.Validate(context, request.Type, request.StartDate, request.EndDate, request.PreviousMonthIbc);
             AbsenceShape.ValidateNotes(context, request.Notes);
+            AbsenceShape.ValidateTopUp(context, request.Type, request.ExtensionOf, request.TopUpChoice, request.TopUpReason, requireReason: true);
         });
 }
 
-/// <summary>El mismo cuerpo que el alta, sin <c>notes</c>: el preview no las lee.</summary>
-public sealed class AbsencePreviewRequestValidator : PayrollValidator<AbsencePreviewRequest>
+/// <summary>El mismo cuerpo que el alta, sin <c>notes</c> ni motivo: el preview no los lee.</summary>
+public sealed class AbsencePreviewRequestValidator : AbstractValidator<AbsencePreviewRequest>
 {
     public AbsencePreviewRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
-            AbsenceShape.Validate(context, request.Type, request.StartDate, request.EndDate, request.PreviousMonthIbc));
+        {
+            AbsenceShape.Validate(context, request.Type, request.StartDate, request.EndDate, request.PreviousMonthIbc);
+            AbsenceShape.ValidateTopUp(context, request.Type, request.ExtensionOf, request.TopUpChoice, null, requireReason: false);
+        });
 }
 
 internal static class AbsenceShape
@@ -66,6 +70,55 @@ internal static class AbsenceShape
         {
             // numeric(18,2): a bigger value would be a 500 at the database and a third decimal would be rounded without saying so.
             context.AddFailure("PreviousMonthIbc", "El IBC del mes anterior debe ser menor que 10 000 000 000 000 000 y tener máximo 2 decimales.");
+        }
+    }
+
+    /// <summary>
+    /// La excepción de complemento (spec 2026-12-14). Los mensajes no nombran el tipo de ausencia ni repiten el motivo: son datos de
+    /// salud y el texto llega a pantallas y registros.
+    /// </summary>
+    public static void ValidateTopUp<T>(
+        FluentValidation.ValidationContext<T> context, string? type, Guid? extensionOf, string? choice, string? reason, bool requireReason)
+    {
+        if (choice is null)
+        {
+            return;
+        }
+
+        if (!EnumNames.TryParse<GeneralIllnessTopUpChoice>(choice, out var parsed))
+        {
+            context.AddFailure("TopUpChoice", "Elige una opción válida para el complemento (CompanyPolicy, FirstTwoDays o None).");
+            return;
+        }
+
+        if (parsed == GeneralIllnessTopUpChoice.CompanyPolicy)
+        {
+            return;
+        }
+
+        // An invalid type already failed on its own field.
+        if (EnumNames.TryParse<AbsenceType>(type, out var absenceType)
+            && !Absence.TopUpApplies(absenceType, extensionOf is { } extension ? new AbsenceId(extension) : null))
+        {
+            context.AddFailure("TopUpChoice", "Esta ausencia sigue el complemento de la empresa: no admite otra elección.");
+        }
+
+        if (!requireReason)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(reason))
+        {
+            context.AddFailure("TopUpReason", "Escribe el motivo de la excepción.");
+        }
+        else if (reason.Length > Absence.MaxTopUpReasonLength)
+        {
+            context.AddFailure("TopUpReason", $"El motivo no puede pasar de {Absence.MaxTopUpReasonLength} caracteres. No escribas diagnósticos.");
+        }
+        else if (reason.Contains('\0', StringComparison.Ordinal))
+        {
+            context.AddFailure("TopUpReason", "El motivo no puede llevar caracteres de control.");
         }
     }
 

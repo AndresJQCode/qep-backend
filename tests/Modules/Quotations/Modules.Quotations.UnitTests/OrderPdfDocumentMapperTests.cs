@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Identification;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
@@ -113,6 +114,15 @@ public sealed class OrderPdfDocumentMapperTests
         Assert.Equal("Transferencia", document.PaymentMethod);
     }
 
+    // Igual que en el PDF de cotización: sin nombre, el correo del asesor no sale de la empresa (decisión del owner, 2026-12-13).
+    [Fact]
+    public void TheOrderAdvisorLabelIsEmptyWhenTheAdvisorHasNoNameEvenWithAnEmail()
+    {
+        var document = Map(Detail() with { AdvisorName = null, AdvisorEmail = "ana@qep.co" });
+
+        Assert.Equal(string.Empty, document.AdvisorLabel);
+    }
+
     [Fact]
     public void MapsTheLinesAndTheTotalsOfTheOrder()
     {
@@ -194,11 +204,38 @@ public sealed class OrderPdfDocumentMapperTests
     {
         var detail = Detail();
 
-        var document = Map(detail with { Order = detail.Order with { BillsToFinalConsumer = true } });
+        var document = Map(detail with
+        {
+            Order = detail.Order with
+            {
+                BillsToFinalConsumer = true,
+                FinalConsumer = new FinalConsumerResponse("Consumidor final", "222222222222", false),
+            },
+        });
 
         Assert.Equal(
-            (FinalConsumer.Name, FinalConsumer.IdentificationNumber),
-            (document.Billing.Name, document.Billing.TaxId));
+            ("Consumidor final", "222222222222", string.Empty),
+            (document.Billing.Name, document.Billing.TaxId, document.Billing.DocumentNote));
+    }
+
+    // Spec 2026-12-12 B2: el pedido de una empresa española sale como factura simplificada, sin documento.
+    [Fact]
+    public void ASpanishFinalConsumerOrderPrintsSimplifiedInvoice()
+    {
+        var detail = Detail();
+
+        var document = Map(detail with
+        {
+            Order = detail.Order with
+            {
+                BillsToFinalConsumer = true,
+                FinalConsumer = new FinalConsumerResponse("Consumidor final", null, true),
+            },
+        });
+
+        Assert.Equal(
+            ("Consumidor final", string.Empty, "Factura simplificada"),
+            (document.Billing.Name, document.Billing.TaxId, document.Billing.DocumentNote));
     }
 
     [Fact]
@@ -268,7 +305,7 @@ public sealed class OrderPdfDocumentMapperTests
             15000m, 19, 12605.04m, 2394.96m, null);
         var order = new OrderResponse(
             Guid.CreateVersion7(), "PED-2026-0042", "Manual", null, null, Guid.CreateVersion7(), Guid.CreateVersion7(),
-            "Open", "PaymentPending", "NotPrepared", false, "Transferencia", "COP", false, null, false, false, false, null, null, false,
+            "Open", "PaymentPending", "NotPrepared", false, "Transferencia", "COP", false, null, false, false, false, null, null, null, false,
             307714.29m, 19m, 58465.71m, 64620m, 381180m, 0m, 381180m, "Notas internas",
             new QuotationBillingAccountDto(Guid.CreateVersion7(), "Bancolombia", "123-456789-01", "COP"),
             [], new DateTimeOffset(2026, 10, 20, 15, 0, 0, TimeSpan.Zero), Guid.CreateVersion7(), null, null, null,

@@ -120,7 +120,7 @@ public static class SupplierEndpoints
             new ExportSuppliersCommand(tenantId, search, status, category), cancellationToken);
 
         return Results.Accepted(value: new ExportSuppliersResponse(
-            result.FileName, result.SupplierCount, result.ExpiresAt));
+            result.FileId, result.FileName, result.SupplierCount, result.ExpiresAt));
     }
 
     private static async Task<IResult> ListSupplierCategoriesAsync(

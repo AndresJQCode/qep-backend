@@ -82,6 +82,17 @@ internal sealed class InstagramLoginGateway(InstagramGraphClient graph, IOptions
         return response.IsSuccess ? new GraphResult<bool>(true, null) : new GraphResult<bool>(false, Failure(response));
     }
 
+    /// <summary>Spec 2026-12-10 §2.2, supuesto sin verificar (S1): la documentación de Instagram Platform sólo publica POST y GET
+    /// sobre <c>/{ig-user-id}/subscribed_apps</c> con Instagram Login; el DELETE está documentado para la página y la WABA. Se
+    /// llama igual: si Meta lo rechaza, la baja queda Failed con su código en el registro de la eliminación, y la eliminación sigue.
+    /// No se sustituye por otra llamada (<c>/me/permissions</c> revoca la autorización del usuario, que no está pedido).</summary>
+    public async Task<GraphResult<bool>> UnsubscribeAsync(string igUserId, string accessToken, CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Delete, graph.Path($"{Uri.EscapeDataString(igUserId)}/subscribed_apps"));
+        var response = await graph.SendAsync("unsubscribe", request, accessToken, cancellationToken);
+        return response.IsSuccess ? new GraphResult<bool>(true, null) : new GraphResult<bool>(false, Failure(response));
+    }
+
     // Los dos endpoints de token largo (sin versión en la ruta, como los documenta Meta) devuelven la misma forma.
     private async Task<GraphResult<InstagramLongLivedToken>> LongLivedAsync(string operation, string relative, CancellationToken cancellationToken)
     {

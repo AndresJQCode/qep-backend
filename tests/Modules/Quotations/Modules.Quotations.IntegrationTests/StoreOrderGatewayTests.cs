@@ -104,6 +104,64 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
         Assert.Null(created.MemberId);
     }
 
+    // Método de pago de la tienda: la transferencia entra como prepago con su medio, y el resultado (y el reintento) lo devuelven con
+    // la cuenta congelada en el pedido.
+    [Fact]
+    public async Task CreateSavesTheTransferPaymentAndReturnsItsAccount()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+        var clientRequestId = Guid.CreateVersion7();
+        var draft = Draft(
+            tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050"),
+            clientRequestId: clientRequestId) with
+        {
+            PaymentMode = PaymentMode.Prepaid,
+            PaymentMethod = "Transferencia",
+        };
+
+        var created = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(draft, TestContext.Current.CancellationToken));
+        var existing = await WithGatewayAsync(factory, gateway => gateway.FindExistingAsync(
+            tenantId, clientRequestId, TestContext.Current.CancellationToken));
+
+        var order = await LoadOrderAsync(factory, tenantId, created.OrderId);
+        Assert.Equal((PaymentMode.Prepaid, "Transferencia"), (order.PaymentMode, order.PaymentMethod));
+        var expected = new StoreOrderPayment(false, "Transferencia", account.CompanyId, account.BankName, account.AccountNumber);
+        Assert.Equal(expected, created.Payment);
+        Assert.NotNull(existing);
+        Assert.Equal(expected, existing.Payment);
+    }
+
+    [Fact]
+    public async Task CreateSavesCashOnDelivery()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+
+        var result = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(
+            Draft(tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050")) with
+            {
+                PaymentMode = PaymentMode.CashOnDelivery,
+            },
+            TestContext.Current.CancellationToken));
+
+        var order = await LoadOrderAsync(factory, tenantId, result.OrderId);
+        Assert.Equal((PaymentMode.CashOnDelivery, (string?)null), (order.PaymentMode, order.PaymentMethod));
+        Assert.True(result.Payment.CashOnDelivery);
+    }
+
     // Pedidos del comprador §4.2(1): el checkout con sesión válida deja la cuenta en el pedido; sin ella queda vacía.
     [Fact]
     public async Task CreateKeepsTheBuyerAccountOfTheDraft()
@@ -626,5 +684,98 @@ public sealed class StoreOrderGatewayTests(SharedQuotationsHost sharedHost) : IC
         var order = await LoadOrderAsync(factory, tenantId, result.OrderId);
         Assert.Equal("EUR", order.Currency);
         Assert.Equal(25m, order.Items.Single().UnitPrice);
+    }
+
+    // Precio fijo del envío (spec 2026-12-13): el pedido queda con el flete de la tienda, cobrado o gratis, sin
+    // transportadora (la elige el asesor).
+    [Fact]
+    public async Task CreateSavesTheStoreFreightWithoutCarrier()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+        var draft = Draft(tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050"));
+
+        var charged = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(
+            draft with { Freight = new StoreOrderFreight(12_000m, 19) }, TestContext.Current.CancellationToken));
+        var free = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(
+            draft with { ClientRequestId = Guid.CreateVersion7(), Freight = new StoreOrderFreight(0m, 0) },
+            TestContext.Current.CancellationToken));
+
+        var chargedOrder = await LoadOrderAsync(factory, tenantId, charged.OrderId);
+        Assert.Equal(
+            (FreightChargeMode.Charged, 12_000m, 19, (Guid?)null),
+            (chargedOrder.FreightChargeMode, chargedOrder.FreightAmount, chargedOrder.FreightTaxPercentage,
+                chargedOrder.CarrierId));
+        var freeOrder = await LoadOrderAsync(factory, tenantId, free.OrderId);
+        Assert.Equal((FreightChargeMode.Free, 0m), (freeOrder.FreightChargeMode, freeOrder.FreightAmount));
+        Assert.Equal(free.Total + 12_000m, charged.Total);
+    }
+
+    // Recoger en tienda (spec 2026-12-13): el pedido guarda la copia del punto, sin parte de entrega ni flete.
+    [Fact]
+    public async Task CreateSavesAPickupOrderWithThePointCopy()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, ownerUserId, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ = client;
+        var customerId = await CreateActiveCustomerAsync(client, tenantId);
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var account = await CreateCompanyWithBankAccountAsync(client, tenantId);
+        var advisorId = await AdvisorAsync(factory, tenantId, ownerUserId);
+        var (city, _) = await EnsureCityIdsInTwoDepartmentsAsync(client);
+        var clientRequestId = Guid.CreateVersion7();
+        var point = new StoreOrderPickupPoint(
+            "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+        var draft = Draft(
+            tenantId, customerId, advisorId, account, variantId, ColombianParty(city, "CC", "1020304050"),
+            clientRequestId: clientRequestId) with
+        {
+            IsStorePickup = true,
+            PickupPoint = point,
+            Freight = null,
+            PaymentMethod = "Pago en tienda",
+        };
+
+        var created = await WithGatewayAsync(factory, gateway => gateway.CreateAsync(draft, TestContext.Current.CancellationToken));
+        var existing = await WithGatewayAsync(factory, gateway => gateway.FindExistingAsync(
+            tenantId, clientRequestId, TestContext.Current.CancellationToken));
+
+        var order = await LoadOrderAsync(factory, tenantId, created.OrderId);
+        Assert.True(order.IsStorePickup);
+        Assert.Equal(
+            new OrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule), order.PickupPoint);
+        Assert.Null(order.Shipping);
+        Assert.Equal(ShippingDetails.None, order.ShippingDetails);
+        Assert.Equal((PaymentMode.Prepaid, "Pago en tienda"), (order.PaymentMode, order.PaymentMethod));
+        Assert.Equal(point, created.PickupPoint);
+        Assert.NotNull(existing);
+        Assert.Equal(point, existing.PickupPoint);
+    }
+
+    [Fact]
+    public async Task TheQuoteAddsTheFreight()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var (tenantId, _, client) = await RegisterTenantAsync(factory, ManagerPermissions);
+        using var _ignored = client;
+        var variantId = await CreateProductWithScalesAsync(client, tenantId);
+        var request = new StoreQuoteRequest(tenantId, "COP", true, [new StoreQuoteLine(variantId, 2m)]);
+
+        var (plain, shipped) = await WithGatewayAsync(factory, async gateway =>
+        {
+            var without = await gateway.QuoteAsync(request, TestContext.Current.CancellationToken);
+            var with = await gateway.QuoteAsync(
+                request with { Freight = new StoreOrderFreight(12_000m, 0) }, TestContext.Current.CancellationToken);
+            return (without, with);
+        });
+
+        Assert.Equal((0m, 12_000m), (plain.FreightAmount, shipped.FreightAmount));
+        Assert.Equal(plain.Total + 12_000m, shipped.Total);
     }
 }

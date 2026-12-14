@@ -511,7 +511,7 @@ public sealed class VariantProfileApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         using var document = JsonDocument.Parse(await BodyAsync(response));
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("Conversions[0].Code", out var codeErrors));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("conversions[0].code", out var codeErrors));
         Assert.NotEqual(JsonValueKind.Null, codeErrors.ValueKind);
     }
 

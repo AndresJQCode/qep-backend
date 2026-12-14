@@ -23,7 +23,7 @@ public sealed class QuotationsTenantDataPurgerTests
 
     private static readonly string[] SeededTables =
     [
-        "carrier_names", "carriers", "export_jobs", "order_number_counters", "orders", "orders_export_layouts",
+        "carrier_names", "carriers", "document_send_leases", "export_jobs", "order_number_counters", "orders", "orders_export_layouts",
         "pdf_payment_account", "pdf_sections", "quotation_number_counters", "quotation_pdfs", "quotations",
         "tenant_minimum_totals", "tenant_quotation_settings",
     ];
@@ -160,6 +160,15 @@ public sealed class QuotationsTenantDataPurgerTests
         (await client.SendAsync(put, Ct)).EnsureSuccessStatusCode();
 
         await EnqueueExportJobAsync(factory, tenantId, ownerUserId);
+
+        // Spec 2026-12-11 CA10: el lease de un envío deja su fila aunque se suelte.
+        await using (var leaseScope = factory.Services.CreateAsyncScope())
+        {
+            var leases = leaseScope.ServiceProvider.GetRequiredService<IDocumentSendLeases>();
+            var lease = await leases.TryAcquireAsync(tenantId, SendLeaseDocument.Quotation, quotation.Id, TimeSpan.FromMinutes(5), Ct);
+            await leases.ReleaseAsync(tenantId, SendLeaseDocument.Quotation, quotation.Id, lease!.Value, Ct);
+        }
+
         return tenantId;
     }
 

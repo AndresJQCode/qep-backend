@@ -1,11 +1,13 @@
 using Qep.Testing;
 using System.Net;
 using System.Net.Http.Json;
+using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Identity.IntegrationTests;
@@ -27,26 +29,356 @@ public sealed class UserPreferenceApiTests
     private const string TenantId = "01900000-0000-7000-8000-0000000000b1";
     private const string OtherTenantId = "01900000-0000-7000-8000-0000000000b2";
 
+    private const string BrandColor = "#1A7F5A";
+    private const string ActionColor = "#FF6600";
+    private const string SettingsEndpoint = $"/api/v1/tenants/{TenantId}/settings";
+
     private sealed record PreferenceBody(string ColorScheme, string Mode);
 
     [Fact]
     public async Task GetReturnsTheDefaultForSomeoneWhoNeverChose()
     {
         // CA-ACC-03-01. No tener preferencia es un estado normal, no un 404: así el default
-        // no queda duplicado en el cliente.
+        // no queda duplicado en el cliente. Spec 2026-12-12: ese default es heredar los colores de la empresa.
         await using var database = await StartDatabaseAsync();
         using var factory = new QepApiFactory(database.GetConnectionString());
         await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
         using var client = CreateClient(factory, SubjectId, TenantId);
 
-        var response = await client.GetAsync(Endpoint, TestContext.Current.CancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("Preferences_get_sin_preferencia_devuelve_company.json", request, null, response);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var body = await response.Content.ReadFromJsonAsync<PreferenceBody>(
             TestContext.Current.CancellationToken);
         Assert.NotNull(body);
-        Assert.Equal("botanical", body!.ColorScheme);
+        Assert.Equal("company", body!.ColorScheme);
         Assert.Equal("light", body.Mode);
+    }
+
+    // Spec 2026-12-12 (rebanada 2): todo miembro hereda los Colores de la empresa por `companyColors`.
+    [Fact]
+    public async Task ACompanyWithColorsSendsThemInThePreferences()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        await SaveCompanyColorsAsync(client, BrandColor, ActionColor);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(
+            "Preferences_get_empresa_con_colores_devuelve_companyColors.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AssertCompanyColors(await ReadJsonAsync(response), BrandColor, ActionColor);
+    }
+
+    [Fact]
+    public async Task ACompanyWithoutColorsSendsNull()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("Preferences_get_empresa_sin_colores_devuelve_null.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal(JsonValueKind.Null, body.GetProperty("companyColors").ValueKind);
+    }
+
+    // Un cajero no tiene tenancy.settings.read: por eso los colores viajan por acá y no por /settings.
+    [Fact]
+    public async Task AMemberWithoutSettingsReadAlsoGetsTheCompanyColors()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var owner = CreateClient(factory, SubjectId, TenantId);
+        await SaveCompanyColorsAsync(owner, BrandColor, ActionColor);
+        using var cashier = CreateClient(factory, SubjectId, TenantId);
+        cashier.DefaultRequestHeaders.Add("X-Permissions", "pos.sale.read,pos.sale.create");
+
+        var settings = await cashier.GetAsync(SettingsEndpoint, TestContext.Current.CancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+        var response = await cashier.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(
+            "Preferences_get_cajero_sin_settings_read_recibe_companyColors.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.Forbidden, settings.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        AssertCompanyColors(await ReadJsonAsync(response), BrandColor, ActionColor);
+    }
+
+    [Fact]
+    public async Task PutWithCompanySavesItAndReturnsTheCompanyColors()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        await SaveCompanyColorsAsync(client, BrandColor, ActionColor);
+        (await client.PutAsJsonAsync(Endpoint, new { colorScheme = "ocean" }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        var body = new { colorScheme = "company" };
+        using var request = new HttpRequestMessage(HttpMethod.Put, Endpoint) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("Preferences_put_company_devuelve_companyColors.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await ReadJsonAsync(response);
+        Assert.Equal("company", saved.GetProperty("colorScheme").GetString());
+        AssertCompanyColors(saved, BrandColor, ActionColor);
+        var read = await client.GetFromJsonAsync<PreferenceBody>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("company", read!.ColorScheme);
+    }
+
+    // `companyColors` viaja siempre: la pantalla de perfil muestra la muestra de «Colores de la empresa» sin pedir otra cosa.
+    [Fact]
+    public async Task CompanyColorsTravelWhateverTheSavedScheme()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        await SaveCompanyColorsAsync(client, BrandColor, ActionColor);
+
+        var response = await client.PutAsJsonAsync(Endpoint, new { colorScheme = "ocean" }, TestContext.Current.CancellationToken);
+
+        var saved = await ReadJsonAsync(response);
+        Assert.Equal("ocean", saved.GetProperty("colorScheme").GetString());
+        AssertCompanyColors(saved, BrandColor, ActionColor);
+    }
+
+    // Spec 2026-12-13 (rebanada 3): cada persona guarda sus Colores personalizados con `colorScheme: custom`.
+    [Fact]
+    public async Task PutWithCustomColorsSavesThemAndGetReturnsThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        var body = new { colorScheme = "custom", customColors = new { brandColor = "#123abc", actionColor = "#abc123" } };
+        using var request = new HttpRequestMessage(HttpMethod.Put, Endpoint) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("Preferences_put_custom_guarda_customColors.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await ReadJsonAsync(response);
+        Assert.Equal("custom", saved.GetProperty("colorScheme").GetString());
+        AssertCustomColors(saved, "#123ABC", "#ABC123");
+        var read = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("custom", read.GetProperty("colorScheme").GetString());
+        AssertCustomColors(read, "#123ABC", "#ABC123");
+    }
+
+    [Fact]
+    public async Task SwitchingAwayKeepsTheCustomColorsAndCustomUsesThemAgain()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        (await client.PutAsJsonAsync(
+            Endpoint,
+            new { colorScheme = "custom", customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+
+        var away = await client.PutAsJsonAsync(Endpoint, new { colorScheme = "company" }, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, away.StatusCode);
+        var awayBody = await ReadJsonAsync(away);
+        Assert.Equal("company", awayBody.GetProperty("colorScheme").GetString());
+        AssertCustomColors(awayBody, "#123ABC", "#ABC123");
+
+        var body = new { colorScheme = "custom" };
+        using var request = new HttpRequestMessage(HttpMethod.Put, Endpoint) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(
+            "Preferences_put_custom_sin_colores_reusa_los_guardados.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var back = await ReadJsonAsync(response);
+        Assert.Equal("custom", back.GetProperty("colorScheme").GetString());
+        AssertCustomColors(back, "#123ABC", "#ABC123");
+    }
+
+    [Fact]
+    public async Task CustomWithoutColorsSentOrSavedIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        var body = new { colorScheme = "custom" };
+        using var request = new HttpRequestMessage(HttpMethod.Put, Endpoint) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(
+            "Preferences_put_custom_sin_colores_devuelve_422.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("identity.preference.custom_colors.required", (await ReadJsonAsync(response)).GetProperty("code").GetString());
+        var read = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("company", read.GetProperty("colorScheme").GetString());
+    }
+
+    [Fact]
+    public async Task AnInvalidCustomColorIsRejected()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        var body = new { colorScheme = "custom", customColors = new { brandColor = "#12345", actionColor = "#ABC123" } };
+        using var request = new HttpRequestMessage(HttpMethod.Put, Endpoint) { Content = JsonContent.Create(body) };
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(
+            "Preferences_put_customColors_invalido_devuelve_422.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("identity.preference.custom_colors.invalid", (await ReadJsonAsync(response)).GetProperty("code").GetString());
+
+        var missing = await client.PutAsJsonAsync(
+            Endpoint,
+            new { colorScheme = "custom", customColors = new { brandColor = "#123ABC" } },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
+        Assert.Equal("identity.preference.custom_colors.invalid", (await ReadJsonAsync(missing)).GetProperty("code").GetString());
+    }
+
+    [Fact]
+    public async Task SomeoneWithoutCustomColorsGetsNull()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Endpoint);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("Preferences_get_sin_personalizados_devuelve_null.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(JsonValueKind.Null, (await ReadJsonAsync(response)).GetProperty("customColors").ValueKind);
+    }
+
+    [Fact]
+    public async Task CustomColorsCanBeSavedWithoutSwitchingScheme()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        var response = await client.PutAsJsonAsync(
+            Endpoint,
+            new { colorScheme = "ocean", customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await ReadJsonAsync(response);
+        Assert.Equal("ocean", saved.GetProperty("colorScheme").GetString());
+        AssertCustomColors(saved, "#123ABC", "#ABC123");
+    }
+
+    // Un PUT sólo con `customColors` no es un PUT vacío (identity.preference.empty): guarda los colores.
+    [Fact]
+    public async Task APutWithOnlyCustomColorsSavesThem()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+
+        // Sin fila previa.
+        var first = await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        var firstBody = await ReadJsonAsync(first);
+        Assert.Equal("company", firstBody.GetProperty("colorScheme").GetString());
+        AssertCustomColors(firstBody, "#123ABC", "#ABC123");
+        var firstRead = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("company", firstRead.GetProperty("colorScheme").GetString());
+        AssertCustomColors(firstRead, "#123ABC", "#ABC123");
+    }
+
+    [Fact]
+    public async Task APutWithOnlyCustomColorsKeepsTheRestOfAnExistingPreference()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        (await client.PutAsJsonAsync(Endpoint, new { mode = "dark" }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+
+        var response = await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await ReadJsonAsync(response);
+        Assert.Equal("dark", body.GetProperty("mode").GetString());
+        AssertCustomColors(body, "#123ABC", "#ABC123");
+        var read = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal("dark", read.GetProperty("mode").GetString());
+        AssertCustomColors(read, "#123ABC", "#ABC123");
+    }
+
+    // El camino de actualizar una fila que ya existe: se lee con un GET (la base), no con la respuesta del PUT.
+    [Fact]
+    public async Task CustomColorsAreUpdatedOnAnExistingPreference()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedUserAsync(factory, SubjectId);
+        await SeedTenantAsync(factory);
+        using var client = CreateClient(factory, SubjectId, TenantId);
+        (await client.PutAsJsonAsync(Endpoint, new { mode = "dark" }, TestContext.Current.CancellationToken))
+            .EnsureSuccessStatusCode();
+        var empty = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        Assert.Equal(JsonValueKind.Null, empty.GetProperty("customColors").ValueKind);
+
+        (await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#123ABC", actionColor = "#ABC123" } },
+            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var afterFirst = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        AssertCustomColors(afterFirst, "#123ABC", "#ABC123");
+
+        (await client.PutAsJsonAsync(
+            Endpoint,
+            new { customColors = new { brandColor = "#0A0B0C", actionColor = "#C0B0A0" } },
+            TestContext.Current.CancellationToken)).EnsureSuccessStatusCode();
+        var afterSecond = await client.GetFromJsonAsync<JsonElement>(Endpoint, TestContext.Current.CancellationToken);
+        AssertCustomColors(afterSecond, "#0A0B0C", "#C0B0A0");
+        Assert.Equal("dark", afterSecond.GetProperty("mode").GetString());
     }
 
     [Fact]
@@ -360,6 +692,54 @@ public sealed class UserPreferenceApiTests
             $"user-{identifier.Value:N}@example.com",
             DateTimeOffset.UtcNow));
         await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>El tenant del stub de esta clase, con fila en Tenancy: sin ella no hay colores que configurar.</summary>
+    private static async Task SeedTenantAsync(QepApiFactory factory)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        dbContext.Tenants.Add(Modules.Tenancy.Domain.Tenant.Create(
+            new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId)),
+            $"t-{Guid.NewGuid():N}",
+            "QCode Demo",
+            "es-CO",
+            "America/Bogota",
+            "yyyy-MM-dd",
+            Modules.Tenancy.Domain.MembershipId.New(),
+            DateTimeOffset.UtcNow));
+        await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>Guarda los colores por la ruta real de /settings, con el etag vigente de su sección.</summary>
+    private static async Task SaveCompanyColorsAsync(HttpClient client, string brandColor, string actionColor)
+    {
+        var settings = await client.GetFromJsonAsync<JsonElement>(SettingsEndpoint, TestContext.Current.CancellationToken);
+        var etag = settings.GetProperty("sectionETags").GetProperty("appearance").GetString();
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{SettingsEndpoint}/appearance")
+        {
+            Content = JsonContent.Create(new { brandColor, actionColor }),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{etag}\"");
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+    }
+
+    private static async Task<JsonElement> ReadJsonAsync(HttpResponseMessage response) =>
+        await response.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+
+    private static void AssertCompanyColors(JsonElement preferences, string brandColor, string actionColor)
+    {
+        var colors = preferences.GetProperty("companyColors");
+        Assert.Equal(brandColor, colors.GetProperty("brandColor").GetString());
+        Assert.Equal(actionColor, colors.GetProperty("actionColor").GetString());
+    }
+
+    private static void AssertCustomColors(JsonElement preferences, string brandColor, string actionColor)
+    {
+        var colors = preferences.GetProperty("customColors");
+        Assert.Equal(brandColor, colors.GetProperty("brandColor").GetString());
+        Assert.Equal(actionColor, colors.GetProperty("actionColor").GetString());
     }
 
     private static async Task<PostgreSqlContainer> StartDatabaseAsync()

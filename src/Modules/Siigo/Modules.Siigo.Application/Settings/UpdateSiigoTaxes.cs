@@ -29,25 +29,23 @@ public sealed class UpdateSiigoTaxesValidator : AbstractValidator<UpdateSiigoTax
             .NotNull()
             .Must(vat => SiigoSettingsSupport.HasNoRepeated(vat!, link => link.TaxPercentage))
             .When(command => command.Vat is not null)
-            .WithMessage("A VAT percentage cannot repeat.")
-            .OverridePropertyName("vat");
+            .WithMessage("A VAT percentage cannot repeat.");
         RuleForEach(command => command.Vat).NotNull().ChildRules(link =>
         {
-            link.RuleFor(value => value.TaxPercentage).InclusiveBetween(0, 100).OverridePropertyName("taxPercentage");
-            link.RuleFor(value => value.SiigoTaxId).MaximumLength(SiigoTaxLink.TaxIdMaxLength).OverridePropertyName("siigoTaxId");
-        }).OverridePropertyName("vat");
+            link.RuleFor(value => value.TaxPercentage).InclusiveBetween(0, 100);
+            link.RuleFor(value => value.SiigoTaxId).MaximumLength(SiigoTaxLink.TaxIdMaxLength);
+        });
         RuleFor(command => command.Withholdings)
             .NotNull()
             .Must(rates => SiigoSettingsSupport.HasNoRepeated(rates!, link => link.TaxRateId))
             .When(command => command.Withholdings is not null)
-            .WithMessage("A withholding rate cannot repeat.")
-            .OverridePropertyName("withholdings");
+            .WithMessage("A withholding rate cannot repeat.");
         RuleForEach(command => command.Withholdings).NotNull().ChildRules(link =>
         {
-            link.RuleFor(value => value.TaxRateId).NotEmpty().OverridePropertyName("taxRateId");
-            link.RuleFor(value => value.SiigoTaxId).MaximumLength(SiigoTaxLink.TaxIdMaxLength).OverridePropertyName("siigoTaxId");
-        }).OverridePropertyName("withholdings");
-        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0).OverridePropertyName("expectedVersion");
+            link.RuleFor(value => value.TaxRateId).NotEmpty();
+            link.RuleFor(value => value.SiigoTaxId).MaximumLength(SiigoTaxLink.TaxIdMaxLength);
+        });
+        RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
     }
 }
 

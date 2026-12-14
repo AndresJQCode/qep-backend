@@ -178,7 +178,7 @@ public sealed class AgentPlaygroundApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await JsonAsync(response);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
-        Assert.True(problem.GetProperty("errors").TryGetProperty("Block.Objective", out _));
+        Assert.True(problem.GetProperty("errors").TryGetProperty("block.objective", out _));
     }
 
     internal static void UseFakeAnthropic(IServiceCollection services, HttpMessageHandler handler) =>

@@ -37,7 +37,7 @@ public sealed class UserPreferenceLanguageTests
         var preference = UserPreference.Create(
             UserId.New(), Guid.NewGuid(), "botanical", "light", messageSound: true, UpdatedAt, "es-ES");
 
-        preference.Change("botanical", "light", messageSound: true, UpdatedAt, language: null);
+        preference.Change("botanical", "light", messageSound: true, UpdatedAt, language: null, customColors: null);
 
         Assert.Null(preference.Language);
     }
@@ -53,7 +53,7 @@ public sealed class UserPreferenceLanguageTests
             UserId.New(), Guid.NewGuid(), "botanical", "light", messageSound: true, UpdatedAt, "es-ES");
 
         var exception = Assert.Throws<IdentityDomainException>(() =>
-            preference.Change("ocean", "dark", messageSound: false, UpdatedAt, language));
+            preference.Change("ocean", "dark", messageSound: false, UpdatedAt, language, customColors: null));
 
         Assert.Equal("identity.preference.language.invalid", exception.Code);
         Assert.Equal("botanical", preference.ColorScheme);

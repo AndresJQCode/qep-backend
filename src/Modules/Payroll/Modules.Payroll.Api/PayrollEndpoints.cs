@@ -26,9 +26,240 @@ public static class PayrollEndpoints
         MapRecurring(group);
         MapVacations(group);
         MapAbsences(group);
+        MapVacationBalance(group);
+        MapLeaveRequests(group);
 
         return endpoints;
     }
+
+    // Revisión de solicitudes (spec 2026-12-14): todo exige `request.manage`; las escrituras, además, `If-Match`.
+    private static void MapLeaveRequests(RouteGroupBuilder group)
+    {
+        group.MapGet("/requests", GetLeaveRequestInboxAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestInboxDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/requests/{requestId:guid}", GetLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapGet("/requests/{requestId:guid}/attachment", GetLeaveAttachmentAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveAttachmentDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/requests/{requestId:guid}/approve", ApproveLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<LeaveRequestApproveRequest>("application/json")
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/requests/{requestId:guid}/reject", RejectLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<LeaveRequestRejectRequest>("application/json")
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/requests/{requestId:guid}/annul", AnnulLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+    }
+
+    private static async Task<IResult> AnnulLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new AnnulLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> RejectLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        LeaveRequestRejectRequest? request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RejectLeaveRequestCommand(
+                tenantId, requestId, request ?? new LeaveRequestRejectRequest(null), IfMatchOf(httpContext)),
+            cancellationToken));
+
+    private static async Task<IResult> ApproveLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        LeaveRequestApproveRequest? request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ApproveLeaveRequestCommand(
+                tenantId, requestId, request ?? new LeaveRequestApproveRequest(null), IfMatchOf(httpContext)),
+            cancellationToken));
+
+    private static async Task<IResult> GetLeaveRequestAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetLeaveRequestQuery(tenantId, requestId), cancellationToken));
+
+    private static async Task<IResult> GetLeaveRequestInboxAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        string? view = null,
+        int page = 1,
+        int pageSize = LeaveRequestInboxPaging.DefaultPageSize) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new GetLeaveRequestInboxQuery(tenantId, view, page, pageSize), cancellationToken));
+
+    // Saldo de vacaciones (spec 2026-12-13). Por empleado, `request.manage` (RRHH); el propio empleado usa `/my/requests`, que no
+    // recibe id. El `PUT` exige `If-Match` desde `"0"` y lleva `companyId` en el cuerpo: el saldo es por compañía.
+    private static void MapVacationBalance(RouteGroupBuilder group)
+    {
+        const string route = "/employees/{employeeId:guid}/vacation-balance";
+
+        group.MapGet(route, GetVacationBalanceAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<EmployeeVacationBalanceDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut(route, UpdateVacationBalanceAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<VacationBalanceRequest>("application/json")
+            .Produces<EmployeeVacationBalanceDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/my/requests", GetMyRequestsAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Produces<MyRequestsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        // Solicitudes del empleado (spec 2026-12-14): ninguna ruta recibe empleado; la ficha sale de quien llama.
+        group.MapPost("/my/requests/preview", PreviewLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Accepts<LeaveRequestPreviewRequest>("application/json")
+            .Produces<LeaveRequestPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/my/requests", CreateLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Accepts<LeaveRequestCreateRequest>("application/json")
+            .Produces<MyRequestsDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/my/requests/{requestId:guid}/cancel", CancelLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Produces<MyRequestsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapGet("/my/requests/{requestId:guid}/attachment", GetMyLeaveAttachmentAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Produces<LeaveAttachmentDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/my/requests/upload-session", OpenLeaveAttachmentUploadAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Accepts<LeaveAttachmentUploadRequest>("application/json")
+            .Produces<LeaveAttachmentUploadSessionDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+    }
+
+    private static async Task<IResult> GetMyLeaveAttachmentAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetMyLeaveAttachmentQuery(tenantId, requestId), cancellationToken));
+
+    private static async Task<IResult> GetLeaveAttachmentAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetLeaveAttachmentQuery(tenantId, requestId), cancellationToken));
+
+    private static async Task<IResult> OpenLeaveAttachmentUploadAsync(
+        Guid tenantId,
+        LeaveAttachmentUploadRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new OpenLeaveAttachmentUploadCommand(tenantId, request), cancellationToken));
+
+    private static async Task<IResult> CancelLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CancelLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> GetMyRequestsAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetMyRequestsQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> PreviewLeaveRequestAsync(
+        Guid tenantId,
+        LeaveRequestPreviewRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewLeaveRequestQuery(tenantId, request), cancellationToken));
+
+    private static async Task<IResult> CreateLeaveRequestAsync(
+        Guid tenantId,
+        LeaveRequestCreateRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var mine = await dispatcher.SendAsync(new CreateLeaveRequestCommand(tenantId, request), cancellationToken);
+
+        return Results.Created($"/api/v1/tenants/{tenantId}/payroll/my/requests", mine);
+    }
+
+    private static async Task<IResult> UpdateVacationBalanceAsync(
+        Guid tenantId,
+        Guid employeeId,
+        VacationBalanceRequest request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new UpdateVacationBalanceCommand(tenantId, employeeId, request, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> GetVacationBalanceAsync(
+        Guid tenantId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetEmployeeVacationBalanceQuery(tenantId, employeeId), cancellationToken));
 
     // Vacaciones disfrutadas de un empleado. Leer es `period.read`; previsualizar y escribir, `period.read` + `period.manage`
     // (una novedad de nómina, no la ficha del empleado). El `PUT` y el `DELETE` exigen `If-Match`; crear y previsualizar, no.
@@ -264,6 +495,22 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Archivo plano del banco: la política pide `period.approve`; el handler exige además `period.read`.
+        group.MapGet("/periods/{periodId:guid}/bank-file/preview", PreviewBankFileAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodApprove)
+            .Produces<PayrollBankFilePreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/periods/{periodId:guid}/bank-file", GenerateBankFileAsync)
+            .RequireAuthorization(PayrollPermissions.PeriodApprove)
+            .Accepts<BankFileRequest>("application/json")
+            .Produces(StatusCodes.Status200OK, contentType: PlainTextContentType)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Importación de novedades: las tres rutas van antes de `{p}/employees/{employeeId:guid}`. Antiforgery apagado como en Hr: el
         // CSRF lo frena X-Qep-Client, no el token de formulario.
         group.MapGet("/periods/{periodId:guid}/inputs/template", GetInputsTemplateAsync)
@@ -374,6 +621,21 @@ public static class PayrollEndpoints
         var file = await dispatcher.QueryAsync(new ExportPeriodQuery(tenantId, periodId), cancellationToken);
 
         return Results.File(file.Content, ExcelContentType, file.FileName);
+    }
+
+    private static async Task<IResult> PreviewBankFileAsync(
+        Guid tenantId, Guid periodId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewBankFileQuery(tenantId, periodId), cancellationToken));
+
+    private const string PlainTextContentType = "text/plain";
+
+    private static async Task<IResult> GenerateBankFileAsync(
+        Guid tenantId, Guid periodId, BankFileRequest? request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var file = await dispatcher.SendAsync(
+            new GenerateBankFileCommand(tenantId, periodId, request ?? new BankFileRequest(null, null, null)), cancellationToken);
+
+        return Results.File(file.Content, PlainTextContentType, file.FileName);
     }
 
     private static async Task<IResult> GetInputsTemplateAsync(

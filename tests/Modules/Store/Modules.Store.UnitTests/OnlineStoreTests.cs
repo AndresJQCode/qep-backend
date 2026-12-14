@@ -390,6 +390,77 @@ public sealed class OnlineStoreTests
     }
 
     [Fact]
+    public void ANewStoreAcceptsCashOnDeliveryAndNotTransfer()
+    {
+        var methods = Empty().PaymentMethods;
+
+        Assert.True(methods.CashOnDelivery);
+        Assert.False(methods.Transfer);
+        Assert.Equal([StorePaymentMethod.CashOnDelivery], methods.Enabled());
+    }
+
+    [Fact]
+    public void WithBothMethodsOffValidationFailsWithPaymentMethodRequired()
+    {
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(false, false), [Cop]));
+
+        Assert.Equal("store.settings.payment_method_required", error.Code);
+        Assert.Equal(["paymentMethods"], error.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData(null, "123-456")]
+    [InlineData("Bancolombia", null)]
+    [InlineData("  ", "123-456")]
+    public void TransferWithACurrencyWithoutAccountFailsNamingThatCurrency(string? bankName, string? accountNumber)
+    {
+        var eur = Eur with { BillingAccount = Eur.BillingAccount with { BankName = bankName, AccountNumber = accountNumber } };
+
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(true, true), [Cop, eur]));
+
+        Assert.Equal("store.settings.transfer_account_missing", error.Code);
+        Assert.Equal(["currencies[1].billingAccount"], error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void TransferWithEveryCurrencyAccountedIsValid() =>
+        OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(false, true), [Cop, Eur]);
+
+    [Fact]
+    public void CashOnDeliveryAloneIgnoresMissingAccounts()
+    {
+        var eur = Eur with { BillingAccount = Eur.BillingAccount with { BankName = null, AccountNumber = null } };
+
+        OnlineStore.ValidatePaymentMethods(new StorePaymentMethods(true, false), [Cop, eur]);
+    }
+
+    // Un pedido que no se reconoce no trae método: el de salida queda en su valor por omisión, no en uno que parezca reconocido.
+    [Fact]
+    public void AnOrderPaymentThatNoMethodDescribesLeavesTheMethodAtItsDefault()
+    {
+        var recognized = StoreOrderPaymentTerms.TryRecognize(cashOnDelivery: false, paymentMethod: "Efectivo", out var method);
+
+        Assert.False(recognized);
+        Assert.Equal(default, method);
+    }
+
+    [Fact]
+    public void ConfigureStoresThePaymentMethodsAndAChangeBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var input = Input() with { PaymentMethods = new StorePaymentMethods(false, true) };
+
+        Assert.True(store.Configure(input, KnowsCoAndEs, Member, Now));
+
+        Assert.Equal(new StorePaymentMethods(false, true), store.PaymentMethods);
+        Assert.Equal(2, store.Version);
+        Assert.False(store.Configure(input, KnowsCoAndEs, Member, Now));
+    }
+
+    [Fact]
     public void ARejectedConfigureLeavesTheStoreUntouched()
     {
         var store = ConfiguredStore();
@@ -399,5 +470,217 @@ public sealed class OnlineStoreTests
 
         Assert.Equal("acme", store.Slug);
         Assert.Equal(1, store.Version);
+    }
+
+    // ----- Precio fijo del envío (spec 2026-12-13, CA-1 y CA-2)
+
+    private static StoreCurrency Priced(string code, decimal price) => Currency(code) with { ShippingPrice = price };
+
+    [Theory]
+    [InlineData("COP", -1, false)]
+    [InlineData("COP", 12000.5, false)]
+    [InlineData("EUR", 5.555, false)]
+    [InlineData("COP", 0, true)]
+    [InlineData("COP", 12000, true)]
+    [InlineData("EUR", 5.5, true)]
+    public void AShippingPriceIsValidatedLikeTheOrderFreight(string currency, decimal price, bool valid)
+    {
+        var error = Record.Exception(() => OnlineStore.ValidateShippingPrices([Priced(currency, price)]));
+
+        if (valid)
+        {
+            Assert.Null(error);
+        }
+        else
+        {
+            Assert.Equal("store.settings.shipping_price_invalid", Assert.IsType<StoreDomainException>(error).Code);
+        }
+    }
+
+    [Fact]
+    public void AnInvalidShippingPriceNamesItsCurrencyPosition()
+    {
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.ValidateShippingPrices([Priced("COP", 12000m), Priced("EUR", -1m)]));
+
+        Assert.Equal(["currencies[1].shippingPrice"], error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void APricedShippingWithoutAnActiveFreightTaxRateFails()
+    {
+        var error = Assert.Throws<StoreDomainException>(
+            () => OnlineStore.EnsureFreightTaxRateFor([Priced("COP", 12000m), Priced("EUR", 0m)], hasActiveFreightTaxRate: false));
+
+        Assert.Equal("store.settings.freight_tax_rate_missing", error.Code);
+        Assert.Equal(["currencies[0].shippingPrice"], error.FieldErrors.Keys);
+        OnlineStore.EnsureFreightTaxRateFor([Priced("COP", 0m), Priced("EUR", 0m)], hasActiveFreightTaxRate: false);
+        OnlineStore.EnsureFreightTaxRateFor([Priced("COP", 12000m)], hasActiveFreightTaxRate: true);
+    }
+
+    [Fact]
+    public void ConfigureKeepsTheShippingPriceAndAChangeBumpsTheVersion()
+    {
+        var store = OnlineStore.CreateEmpty(TenantId, Now);
+        var account = Cop.BillingAccount;
+        var input = Input(currencies: [new StoreCurrency("cop", account, 12000m)]);
+
+        Assert.True(store.Configure(input, KnowsCoAndEs, Member, Now));
+        Assert.Equal(12000m, store.Currencies[0].ShippingPrice);
+        Assert.False(store.Configure(input, KnowsCoAndEs, Member, Now));
+        Assert.True(store.Configure(
+            Input(currencies: [new StoreCurrency("cop", account, 15000m)]), KnowsCoAndEs, Member, Now));
+    }
+
+    // La columna es numeric(14,2): lo releído trae dos decimales y el formulario los manda sin ellos. Es el mismo precio.
+    [Fact]
+    public void TheSamePriceWithAnotherScaleIsNotAChange()
+    {
+        var store = OnlineStore.CreateEmpty(TenantId, Now);
+        var account = Cop.BillingAccount;
+        store.Configure(Input(currencies: [new StoreCurrency("COP", account, 12000.00m)]), KnowsCoAndEs, Member, Now);
+
+        Assert.False(store.Configure(
+            Input(currencies: [new StoreCurrency("COP", account, 12000m)]), KnowsCoAndEs, Member, Now));
+        Assert.Equal(1, store.Version);
+    }
+
+    [Fact]
+    public void ShippingPriceForReadsTheCurrencyIgnoringCase()
+    {
+        var store = ConfiguredStore(Input(currencies: [Priced("COP", 12000m)]));
+
+        Assert.Equal(12000m, store.ShippingPriceFor("cop"));
+        Assert.Null(store.ShippingPriceFor("USD"));
+    }
+
+    // ----- Envío, pago en tienda y puntos de recogida (spec 2026-12-13, rebanada 3)
+
+    private static StorePickupPoint Point(string name = "Bodega Centro", bool isActive = true) =>
+        StorePickupPoint.Create(
+            Guid.NewGuid(), name, "Calle 10 # 5-20", Colombia(), "Lunes a viernes 8:00 a 17:00", isActive);
+
+    [Fact]
+    public void ANewStoreDeliversHomeOnlyWithoutPointsNorPayInStore()
+    {
+        var store = Empty();
+
+        Assert.Equal(new StoreDeliveryMethods(true, false), store.DeliveryMethods);
+        Assert.Empty(store.PickupPoints);
+        Assert.Equal(new StorePaymentMethods(true, false, false), store.PaymentMethods);
+    }
+
+    [Fact]
+    public void BothDeliveryMethodsOffFailsWithDeliveryMethodRequired()
+    {
+        var error = Assert.Throws<StoreDomainException>(() => OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(false, false), StorePaymentMethods.Default, []));
+
+        Assert.Equal("store.settings.delivery_method_required", error.Code);
+        Assert.Equal(["deliveryMethods"], error.FieldErrors.Keys);
+    }
+
+    [Fact]
+    public void StorePickupWithoutAnActivePointFailsWithPickupPointRequired()
+    {
+        var error = Assert.Throws<StoreDomainException>(() => OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(true, true), new StorePaymentMethods(true, false, true), [Point(isActive: false)]));
+
+        Assert.Equal("store.settings.pickup_point_required", error.Code);
+        Assert.Equal(["pickupPoints"], error.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(false, true, true, false, false)]
+    [InlineData(true, false, false, false, true)]
+    public void ADeliveryMethodWithoutACompatiblePaymentFailsWithPaymentMethodRequired(
+        bool home, bool pickup, bool cashOnDelivery, bool transfer, bool payInStore)
+    {
+        var error = Assert.Throws<StoreDomainException>(() => OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(home, pickup), new StorePaymentMethods(cashOnDelivery, transfer, payInStore), [Point()]));
+
+        Assert.Equal("store.settings.payment_method_required", error.Code);
+        Assert.Equal(["paymentMethods"], error.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(false, true, false, true, false)]
+    [InlineData(true, true, true, false, true)]
+    public void CompatiblePaymentsAreValid(bool home, bool pickup, bool cashOnDelivery, bool transfer, bool payInStore) =>
+        OnlineStore.ValidateDeliveryMethods(
+            new StoreDeliveryMethods(home, pickup), new StorePaymentMethods(cashOnDelivery, transfer, payInStore), [Point()]);
+
+    [Theory]
+    [InlineData(StoreDeliveryMethod.HomeDelivery, StorePaymentMethod.CashOnDelivery, true)]
+    [InlineData(StoreDeliveryMethod.HomeDelivery, StorePaymentMethod.Transfer, true)]
+    [InlineData(StoreDeliveryMethod.HomeDelivery, StorePaymentMethod.PayInStore, false)]
+    [InlineData(StoreDeliveryMethod.StorePickup, StorePaymentMethod.CashOnDelivery, false)]
+    [InlineData(StoreDeliveryMethod.StorePickup, StorePaymentMethod.Transfer, true)]
+    [InlineData(StoreDeliveryMethod.StorePickup, StorePaymentMethod.PayInStore, true)]
+    public void PaymentFitsDeliveryOnlyAsTheContractSays(
+        StoreDeliveryMethod delivery, StorePaymentMethod payment, bool allowed) =>
+        Assert.Equal(allowed, StoreDeliveryPaymentRules.Allows(delivery, payment));
+
+    [Fact]
+    public void PayInStoreGoesToTheOrderAsPagoEnTienda()
+    {
+        Assert.Equal((false, "Pago en tienda"), StoreOrderPaymentTerms.For(StorePaymentMethod.PayInStore));
+
+        var recognized = StoreOrderPaymentTerms.TryRecognize(
+            cashOnDelivery: false, paymentMethod: "Pago en tienda", out var method);
+
+        Assert.True(recognized);
+        Assert.Equal(StorePaymentMethod.PayInStore, method);
+    }
+
+    [Fact]
+    public void ConfigureReplacesThePointsInOrderAndAChangeBumpsTheVersion()
+    {
+        var store = ConfiguredStore();
+        var first = Point("A");
+        var second = Point("B", isActive: false);
+        var input = Input() with
+        {
+            DeliveryMethods = new StoreDeliveryMethods(true, true),
+            PaymentMethods = new StorePaymentMethods(true, false, true),
+            PickupPoints = [first, second],
+        };
+
+        Assert.True(store.Configure(input, KnowsCoAndEs, Member, Now));
+
+        Assert.Equal(new StoreDeliveryMethods(true, true), store.DeliveryMethods);
+        Assert.Equal([first, second], store.PickupPoints);
+        Assert.False(store.Configure(input, KnowsCoAndEs, Member, Now));
+        Assert.True(store.Configure(
+            input with { PickupPoints = [first, second with { Name = "C" }] }, KnowsCoAndEs, Member, Now));
+    }
+
+    [Fact]
+    public void ConfigureWithNullDeliveryAndPointsKeepsTheSaved()
+    {
+        var point = Point();
+        var store = ConfiguredStore(Input() with
+        {
+            DeliveryMethods = new StoreDeliveryMethods(true, true),
+            PaymentMethods = new StorePaymentMethods(true, false, true),
+            PickupPoints = [point],
+        });
+
+        store.Configure(Input(), KnowsCoAndEs, Member, Now);
+
+        Assert.Equal(new StoreDeliveryMethods(true, true), store.DeliveryMethods);
+        Assert.Equal([point], store.PickupPoints);
+    }
+
+    [Fact]
+    public void ActivePickupPointIgnoresInactiveAndUnknown()
+    {
+        var first = Point("A");
+        var second = Point("B", isActive: false);
+        var store = ConfiguredStore(Input() with { PickupPoints = [first, second] });
+
+        Assert.Equal(first, store.ActivePickupPoint(first.Id));
+        Assert.Null(store.ActivePickupPoint(second.Id));
+        Assert.Null(store.ActivePickupPoint(Guid.NewGuid()));
     }
 }

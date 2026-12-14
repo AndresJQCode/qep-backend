@@ -106,9 +106,12 @@ public sealed class QuotationsExportProcessor(
         }
 
         var fileName = ExportFileNames.For(spain ? SpainFilePrefix : FilePrefix, calendar.ToLocal(generatedAt));
+        // Un id por intento: la fila de Storage no admite repetirlo, así que un reintento sube su propio archivo
+        // y no pisa el del intento anterior (el que no llegó a cerrar el job vence solo a las 24 h).
+        var fileId = Guid.CreateVersion7();
         var upload = await storage.UploadAsync(
-            job.TenantId, job.Id, fileName, workbook.Complete(), cancellationToken);
-        return new ExportJobResult(fileName, rowCount, upload.DownloadUrl, upload.ExpiresAt);
+            job.TenantId, fileId, job.Kind, fileName, workbook.Complete(), cancellationToken);
+        return new ExportJobResult(fileName, rowCount, fileId, upload.ExpiresAt);
     }
 
     // El request ya validó el estado; si igual no se puede leer —el enum cambió entre el pedido y

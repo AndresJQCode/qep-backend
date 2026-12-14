@@ -12,14 +12,20 @@ public sealed record DeleteProductCommand(Guid TenantId, Guid ProductId, long Ex
 public sealed record ProductDeletedResult(bool Deleted);
 
 /// <summary>
-/// Borra el producto para siempre, aunque esté en uso (spec 2026-11-08, D-5): las líneas de cotizaciones, pedidos y la
-/// caja se quedan con su código y su nombre congelados, los borradores y las solicitudes nuevas de la tienda pierden la
-/// línea, y las fotos de la galería se liberan para que Storage las purgue. Todo en **una** transacción: si un paso
-/// falla, no queda nada escrito, outbox incluido.
+/// Borra el producto para siempre, aunque lo usen cotizaciones, pedidos o POS (spec 2026-11-08, D-5): las líneas de
+/// cotizaciones, pedidos y la caja se quedan con su código y su nombre congelados, los borradores y las solicitudes nuevas
+/// de la tienda pierden la línea, y las fotos de la galería se liberan para que Storage las purgue. Todo en **una**
+/// transacción: si un paso falla, no queda nada escrito, outbox incluido.
+///
+/// **El uso en WMS sí lo bloquea** (spec 2026-12-11): si alguna variante, activa o no, tiene uso en WMS (la lista de
+/// <see cref="IVariantWmsUsageChecker"/>), responde 409 <c>catalog.product.in_use</c> y no borra nada; el ledger de WMS es
+/// inmutable y no puede quedar apuntando a una variante inexistente. La salida es desactivar el producto. La consulta corre
+/// después de la versión (412) y dentro de la transacción, antes de la limpieza.
 /// </summary>
 public sealed class DeleteProductHandler(
     IProductRepository repository,
     IProductDeletionCleanup cleanup,
+    IVariantWmsUsageChecker wmsUsage,
     IProductImageReleasePublisher imageReleasePublisher,
     ICatalogUnitOfWork unitOfWork,
     ICatalogAuditPublisher auditPublisher,
@@ -55,6 +61,15 @@ public sealed class DeleteProductHandler(
         // La limpieza va dentro de la transacción y antes del Remove: lee el código y el nombre de las variantes del
         // catálogo para congelarlos en las líneas que se quedan.
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        // Antes de escribir nada: el throw sólo deshace una transacción vacía. Un movimiento de WMS que se confirme después de
+        // esta consulta y antes del commit es el riesgo que el PUT ya acepta (plan 2026-10-20-variantes-handoff §11.4).
+        var usedByWms = await wmsUsage.FindUsedByWmsAsync(command.TenantId, variantIds, cancellationToken);
+        if (usedByWms.Count > 0)
+        {
+            throw ProductInUse.Create();
+        }
+
         await cleanup.ApplyAsync(command.TenantId, variantIds, now, cancellationToken);
 
         repository.Remove(product);

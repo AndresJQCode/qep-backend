@@ -7,6 +7,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Buyers.Application;
 using Modules.Quotations.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.PublicStoreFixture;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
 
@@ -25,7 +26,8 @@ public sealed class PublicBuyerOrdersApiTests
 
     private static readonly string[] DetailKeys = [
         "billedTo", "billing", "buyerNotes", "canCancel", "cancelledAt", "carrierName", "createdAt", "currency", "firstLineName",
-        "freightTotal", "fulfillmentStatus", "id", "invoiced", "isStorePickup", "lineCount", "lines", "number", "paymentStatus", "shipping",
+        "freightTotal", "fulfillmentStatus", "id", "invoiced", "isStorePickup", "lineCount", "lines", "number", "paymentMethodLabel",
+        "paymentStatus", "pickupPoint", "shipping",
         "status", "subtotal",
         "taxAmount", "total"];
 
@@ -64,7 +66,7 @@ public sealed class PublicBuyerOrdersApiTests
                 ("name", BuyerIntegrationEvents.EmailVerificationRequested)))
             .Select(payload => JsonNode.Parse(payload)!)
             .Last(payload => (string?)payload["email"] == email)["token"]!.GetValue<string>();
-        var verified = await PostBuyerJsonAsync(rig, "/email/verify", new { token });
+        var verified = await PostBuyerJsonAsync(rig, "/email/verify", new { token, password = Password });
         Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
 
         var login = await PostBuyerJsonAsync(rig, "/session", new { email, password = Password });
@@ -238,6 +240,79 @@ public sealed class PublicBuyerOrdersApiTests
 
     // ---- Lista --------------------------------------------------------------------------------------------------------------
 
+    // CA-6.
+    [Fact]
+    public async Task TheDetailCarriesThePaymentMethodLabel()
+    {
+        await using var rig = await BuyerOrdersRig.OpenAsync(
+            tweak: (_, body) => body["paymentMethods"] = new { cashOnDelivery = true, transfer = true });
+        var (accountId, session) = await SignInAsync(rig, "ana@test.co");
+        var transfer = await SeedBuyerOrderAsync(rig, accountId, body => body["paymentMethod"] = "Transfer");
+        var cashOnDelivery = await SeedBuyerOrderAsync(rig, accountId);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url($"/buyer/orders/{transfer}"));
+        request.Headers.Add("X-Qep-Visitor-Ip", BuyerOrdersRig.NextIp());
+        request.Headers.Add("X-Qep-Buyer-Session", session);
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("buyer_order_detail_payment_method_label.json", request, null, response);
+
+        Assert.Equal("Transferencia", (string)(await OkAsync(response))["paymentMethodLabel"]!);
+        var other = await OkAsync(await BuyerGetAsync(rig, $"/orders/{cashOnDelivery}", session));
+        Assert.Equal("Contra entrega", (string)other["paymentMethodLabel"]!);
+    }
+
+    // Spec 2026-12-13 (recoger en tienda): el comprador ve la copia del punto de su pedido.
+    [Fact]
+    public async Task TheDetailCarriesThePickupPointCopy()
+    {
+        await using var rig = await BuyerOrdersRig.OpenAsync(
+            tweak: (_, body) =>
+            {
+                body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+                body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+                body["pickupPoints"] = new[]
+                {
+                    new
+                    {
+                        id = (Guid?)null,
+                        name = "Bodega Centro",
+                        address = "100 Biscayne Blvd",
+                        country = "US",
+                        departmentId = (Guid?)null,
+                        cityId = (Guid?)null,
+                        cityName = "Miami",
+                        schedule = "Lunes a viernes 8:00 a 17:00",
+                        isActive = true,
+                    },
+                };
+            });
+        var (accountId, session) = await SignInAsync(rig, "ana@test.co");
+        var pointId = (Guid)(await JsonAsync(await rig.Fixture.Settings.GetAsync()))["pickupPoints"]![0]!["id"]!;
+        var pickup = await SeedBuyerOrderAsync(rig, accountId, body =>
+        {
+            body["deliveryMethod"] = "StorePickup";
+            body["pickupPointId"] = pointId;
+            body["paymentMethod"] = "PayInStore";
+        });
+        var home = await SeedBuyerOrderAsync(rig, accountId);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, Url($"/buyer/orders/{pickup}"));
+        request.Headers.Add("X-Qep-Visitor-Ip", BuyerOrdersRig.NextIp());
+        request.Headers.Add("X-Qep-Buyer-Session", session);
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync("buyer_order_detail_pickup_point.json", request, null, response);
+
+        var detail = await OkAsync(response);
+        Assert.Equal("Pago en tienda", (string)detail["paymentMethodLabel"]!);
+        Assert.Equal(
+            ("Bodega Centro", "100 Biscayne Blvd", "Miami", "Lunes a viernes 8:00 a 17:00"),
+            ((string)detail["pickupPoint"]!["name"]!, (string)detail["pickupPoint"]!["address"]!,
+                (string)detail["pickupPoint"]!["cityName"]!, (string)detail["pickupPoint"]!["schedule"]!));
+        var shipped = (await OkAsync(await BuyerGetAsync(rig, $"/orders/{home}", session))).AsObject();
+        Assert.True(shipped.ContainsKey("pickupPoint"));
+        Assert.Null(shipped["pickupPoint"]);
+    }
+
     [Fact]
     public async Task WithoutASessionTheListIs401SessionInvalid()
     {
@@ -351,11 +426,11 @@ public sealed class PublicBuyerOrdersApiTests
         var tooBigJson = await JsonAsync(tooBig);
         Assert.True(tooBig.StatusCode == HttpStatusCode.UnprocessableEntity, tooBigJson.ToJsonString());
         Assert.Equal("validation.failed", (string)tooBigJson["code"]!);
-        Assert.True(tooBigJson["errors"]!.AsObject().ContainsKey("PageSize"), tooBigJson.ToJsonString());
+        Assert.True(tooBigJson["errors"]!.AsObject().ContainsKey("pageSize"), tooBigJson.ToJsonString());
         var pageZeroJson = await JsonAsync(pageZero);
         Assert.True(pageZero.StatusCode == HttpStatusCode.UnprocessableEntity, pageZeroJson.ToJsonString());
         Assert.Equal("validation.failed", (string)pageZeroJson["code"]!);
-        Assert.True(pageZeroJson["errors"]!.AsObject().ContainsKey("Page"), pageZeroJson.ToJsonString());
+        Assert.True(pageZeroJson["errors"]!.AsObject().ContainsKey("page"), pageZeroJson.ToJsonString());
     }
 
     // ---- Detalle ------------------------------------------------------------------------------------------------------------
@@ -545,6 +620,33 @@ public sealed class PublicBuyerOrdersApiTests
         Assert.Equal("Open", (string)(await rig.OrderAsync(orderId))["order"]!["status"]!);
     }
 
+    // Revisión de la rama «ruido anónimo»: el BFF trae la clave del storefront, que no puebla User; el 404 legítimo de detrás de
+    // esa clave no es ruido anónimo y su fila se guarda.
+    [Fact]
+    public async Task A404BehindTheStorefrontKeyStillWritesItsFailureRow()
+    {
+        await using var rig = await BuyerOrdersRig.OpenAsync();
+        var (_, session) = await SignInAsync(rig, "ana@test.co");
+        var (other, _) = await SignInAsync(rig, "otro@test.co");
+        var orderId = await SeedBuyerOrderAsync(rig, other);
+
+        var cancel = await CancelAsync(rig, orderId, session);
+
+        await BuyerOrdersRig.AssertCodeAsync(cancel, HttpStatusCode.NotFound, "order.order.not_found");
+        var rows = "0";
+        for (var attempt = 0; attempt < 100 && rows == "0"; attempt++)
+        {
+            rows = (await rig.TextAsync(
+                "SELECT count(*)::text FROM platform.request_failures WHERE status_code = 404 AND error_code = 'order.order.not_found'"))!;
+            if (rows == "0")
+            {
+                await Task.Delay(100, TestContext.Current.CancellationToken);
+            }
+        }
+
+        Assert.Equal("1", rows);
+    }
+
     [Fact]
     public async Task AnOrderOfTheSameBuyerInAnotherTenantIs404()
     {
@@ -580,16 +682,19 @@ public sealed class PublicBuyerOrdersApiTests
     }
 
     [Fact]
-    public async Task ANonGuidOrderIdIs404ByRouting()
+    public async Task ANonGuidOrderIdIs401BecauseNoRouteMatches()
     {
+        // Antes esperábamos 404 por enrutamiento. La ruta no casa con ningún endpoint y la sesión del comprador la lee
+        // el handler (no es un esquema de autenticación): el request es anónimo y la política de respaldo
+        // (FallbackPolicy) responde 401.
         await using var rig = await BuyerOrdersRig.OpenAsync();
         var (_, session) = await SignInAsync(rig, "ana@test.co");
 
         var detail = await BuyerGetAsync(rig, "/orders/no-es-un-guid", session);
         var cancel = await BuyerPostAsync(rig, "/orders/no-es-un-guid/cancel", session);
 
-        Assert.Equal(HttpStatusCode.NotFound, detail.StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, cancel.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, detail.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, cancel.StatusCode);
     }
 
     // ---- Anular -------------------------------------------------------------------------------------------------------------

@@ -78,6 +78,26 @@ public sealed class CorsApiTests
         Assert.Contains(method, Values(response, "Access-Control-Allow-Methods"), StringComparer.OrdinalIgnoreCase);
     }
 
+    // Las rutas IK (RequireIdempotencyKey: generar estanterías, ajustes, cargue inicial, recepción) exigen Idempotency-Key, y la
+    // consola lo manda desde qep.qcode.co. Sin él en la lista, el navegador tumba el preflight y la petición nunca sale.
+    [Fact]
+    public async Task PreflightFromTheSpaOriginAllowsTheIdempotencyKey()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new CorsApiFactory(database.GetConnectionString(), SpaOrigin);
+        using var client = factory.CreateClient();
+
+        using var response = await SendPreflightAsync(
+            client,
+            SpaOrigin,
+            $"/api/v1/tenants/{Guid.NewGuid()}/wms/warehouses/{Guid.NewGuid()}/layout/racks",
+            "POST",
+            "content-type, idempotency-key, x-qep-client, x-tenant-id");
+
+        Assert.Equal(SpaOrigin, Single(response, "Access-Control-Allow-Origin"));
+        Assert.Contains("idempotency-key", Values(response, "Access-Control-Allow-Headers"), StringComparer.OrdinalIgnoreCase);
+    }
+
     // Otras apps bajo *.qcode.co son el mismo sitio: si CORS las dejara pasar, podrían mandar
     // X-Qep-Client con la cookie de la sesión y la defensa CSRF no serviría de nada.
     [Fact]
@@ -233,9 +253,10 @@ public sealed class CorsApiTests
         using var preflight = await SendPreflightAsync(client, SpaOrigin, "/api/v1/auth/session", "POST", RequestedHeaders);
         using var actual = await GetAsync(client, SpaOrigin, "/api/v1/auth/registration-policy");
 
-        // El 405 de siempre, no el 204 que daría el middleware de CORS registrado con la lista
-        // vacía: sin orígenes no se registra nada.
-        Assert.Equal(HttpStatusCode.MethodNotAllowed, preflight.StatusCode);
+        // Ni el 204 que daría el middleware de CORS registrado con la lista vacía (sin orígenes no
+        // se registra nada) ni el 405 de antes: el OPTIONS anónimo no casa con ningún endpoint y la
+        // política de respaldo (FallbackPolicy) responde 401.
+        Assert.Equal(HttpStatusCode.Unauthorized, preflight.StatusCode);
         Assert.False(preflight.Headers.Contains("Access-Control-Allow-Origin"));
         Assert.False(preflight.Headers.Contains("Access-Control-Allow-Credentials"));
         Assert.False(actual.Headers.Contains("Access-Control-Allow-Origin"));

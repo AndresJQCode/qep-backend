@@ -16,7 +16,9 @@ namespace Modules.Tenancy.IntegrationTests;
 public sealed class MembershipRoleUsageTests(SharedTenancyHost host) : IClassFixture<SharedTenancyHost>
 {
     private const string Role = "jefa-bodega";
-    private static readonly string[] ReadProducts = ["catalog.product.read"];
+    // Un permiso de núcleo que el cliente de abajo tiene: la empresa sembrada no trae `catalog` y el techo de privilegios no deja
+    // guardar permisos de un módulo apagado.
+    private static readonly string[] RolePermissions = [TenancyPermissions.AdvisorshipRead];
 
     // Uno por prueba (xUnit crea una instancia por prueba): las pruebas de la clase comparten el host.
     private readonly TenantId _tenantId = new(Guid.CreateVersion7());
@@ -78,7 +80,7 @@ public sealed class MembershipRoleUsageTests(SharedTenancyHost host) : IClassFix
         var rolesUrl = $"/api/v1/tenants/{_tenantId.Value}/authorization/roles";
         var created = await client.PostAsJsonAsync(
             rolesUrl,
-            new { key = Role, displayName = "Jefa de bodega", description = string.Empty, permissions = ReadProducts },
+            new { key = Role, displayName = "Jefa de bodega", description = string.Empty, permissions = RolePermissions },
             TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var role = await created.Content.ReadFromJsonAsync<RolePayload>(TestContext.Current.CancellationToken);

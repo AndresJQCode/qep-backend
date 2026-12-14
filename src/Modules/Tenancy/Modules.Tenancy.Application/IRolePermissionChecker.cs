@@ -22,4 +22,14 @@ public interface IRolePermissionChecker
         IReadOnlyCollection<string> roles,
         string permission,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Los permisos que esos roles (de sistema y custom) darían hoy en la empresa: con la máscara por módulos y sin
+    /// <c>operator.*</c> fuera del tenant operador. Es lo que mide el techo de privilegios; <see cref="AnyGrantsAsync"/> lee el
+    /// catálogo crudo.
+    /// </summary>
+    Task<IReadOnlyCollection<string>> EffectivePermissionsAsync(
+        TenantId tenantId,
+        IReadOnlyCollection<string> roles,
+        CancellationToken cancellationToken);
 }

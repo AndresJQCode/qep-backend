@@ -86,6 +86,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<IRichTextReader, RichTextHtmlReader>();
         // La conexión de WhatsApp que el tenant eligió (spec 2026-10-21 D5–D10): la lee y la guarda el envío.
         services.AddScoped<IWhatsAppChannelChoiceStore, WhatsAppChannelChoiceStore>();
+        // Spec 2026-12-11 §2: el lease que impide que dos envíos del mismo documento manden dos mensajes.
+        services.AddScoped<IDocumentSendLeases, DocumentSendLeases>();
         // Las transportadoras del tenant (spec 2026-10-17 §4).
         services.AddScoped<ICarrierRepository, CarrierRepository>();
         // Sonda que Identity consulta antes de borrar un usuario huérfano (OrphanUserCleanupWorker).
@@ -117,12 +119,11 @@ public static class QuotationsInfrastructureExtensions
     /// quiere. En producción `QuotationsOptionsValidator` ni siquiera deja arrancar.
     /// </summary>
     private static void AddPdfRenderer(IServiceCollection services) =>
+        // Sin estado: arma la petición y delega en IQCodePdfClient (BuildingBlocks), que trae el transporte, el tope de 30 s por
+        // llamada y la política de error.
         services.AddSingleton<IQuotationPdfRenderer>(sp =>
             new QCodePdfRenderer(
-                // Timeout propio: el default de HttpClient son 100 segundos, y `qcode-pdf`
-                // corta la compilación a los 15 (`COMPILE_TIMEOUT_MS`). Sin esto, un
-                // servicio caído deja colgado el request de la asesora un minuto y medio.
-                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
+                sp.GetRequiredService<BuildingBlocks.Application.Pdf.IQCodePdfClient>(),
                 sp.GetRequiredService<IOptions<QuotationsOptions>>()));
 
     /// <summary>

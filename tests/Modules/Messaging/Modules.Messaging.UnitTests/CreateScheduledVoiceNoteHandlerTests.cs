@@ -169,9 +169,9 @@ public sealed class CreateScheduledVoiceNoteHandlerTests
         var missingClient = await Assert.ThrowsAsync<ValidationException>(() =>
             test.CreateVoiceNoteHandler().HandleAsync(Command(test, conversation) with { ClientId = null }, Ct));
 
-        Assert.Contains(missingTime.Errors, failure => failure.PropertyName == "scheduledAt");
+        Assert.Contains(missingTime.Errors, failure => failure.PropertyName == "ScheduledAt");
         Assert.Contains(missingFile.Errors, failure => failure.PropertyName == "file");
-        Assert.Contains(missingClient.Errors, failure => failure.PropertyName == "clientId");
+        Assert.Contains(missingClient.Errors, failure => failure.PropertyName == "ClientId");
     }
 
     [Theory]

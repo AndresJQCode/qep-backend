@@ -34,10 +34,10 @@ public sealed class TemplateValidatorsTests
     {
         var validator = new SendTemplateMessageValidator();
 
-        Assert.Equal(["clientId"], Keys(validator.Validate(Send(null, "hola", "es", Params("1", "a")))));
-        Assert.Equal(["clientId"], Keys(validator.Validate(Send(Guid.Empty, "hola", "es", Params("1", "a")))));
-        Assert.Equal(["name"], Keys(validator.Validate(Send(ClientId, " ", "es", Params("1", "a")))));
-        Assert.Equal(["language"], Keys(validator.Validate(Send(ClientId, "hola", null, Params("1", "a")))));
+        Assert.Equal(["ClientId"], Keys(validator.Validate(Send(null, "hola", "es", Params("1", "a")))));
+        Assert.Equal(["ClientId"], Keys(validator.Validate(Send(Guid.Empty, "hola", "es", Params("1", "a")))));
+        Assert.Equal(["Name"], Keys(validator.Validate(Send(ClientId, " ", "es", Params("1", "a")))));
+        Assert.Equal(["Language"], Keys(validator.Validate(Send(ClientId, "hola", null, Params("1", "a")))));
         Assert.Equal(["parameters"], Keys(validator.Validate(Send(ClientId, "hola", "es", null))));
     }
 
@@ -91,9 +91,9 @@ public sealed class TemplateValidatorsTests
         var connection = Guid.CreateVersion7();
         var customer = Guid.CreateVersion7();
 
-        Assert.Equal(["clientId"], Keys(validator.Validate(Start(null, connection, customer, "hola", "es", Params("1", "a")))));
-        Assert.Equal(["connectionId"], Keys(validator.Validate(Start(ClientId, Guid.Empty, customer, "hola", "es", Params("1", "a")))));
-        Assert.Equal(["customerId"], Keys(validator.Validate(Start(ClientId, connection, null, "hola", "es", Params("1", "a")))));
+        Assert.Equal(["ClientId"], Keys(validator.Validate(Start(null, connection, customer, "hola", "es", Params("1", "a")))));
+        Assert.Equal(["ConnectionId"], Keys(validator.Validate(Start(ClientId, Guid.Empty, customer, "hola", "es", Params("1", "a")))));
+        Assert.Equal(["CustomerId"], Keys(validator.Validate(Start(ClientId, connection, null, "hola", "es", Params("1", "a")))));
         Assert.Equal(["template.name"], Keys(validator.Validate(Start(ClientId, connection, customer, "", "es", Params("1", "a")))));
         Assert.Equal(["template.language"], Keys(validator.Validate(Start(ClientId, connection, customer, "hola", null, Params("1", "a")))));
         Assert.Equal(["parameters.1"], Keys(validator.Validate(Start(ClientId, connection, customer, "hola", "es", Params("1", "a\tb")))));

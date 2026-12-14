@@ -119,7 +119,7 @@ public sealed partial class RelocationProposalApiTests
                 HttpStatusCode.UnprocessableEntity);
 
             Assert.Equal("wms.relocation.ai_request_invalid", problem.GetProperty("code").GetString());
-            Assert.Equal(["AiRequestId"], OperatingProfileTestSupport.ErrorKeysOf(problem));
+            Assert.Equal(["aiRequestId"], OperatingProfileTestSupport.ErrorKeysOf(problem));
         }
 
         Assert.Equal(0, await ScalarAsync<long>(database, "SELECT count(*) FROM wms.relocation_proposals"));

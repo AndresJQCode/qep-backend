@@ -160,6 +160,26 @@ public sealed class StockProbeTests
         Assert.Empty(fromAnotherTenant);
     }
 
+    // Spec 2026-12-11: el borrado de producto consulta sólo WMS (IVariantWmsUsageChecker) y el mismo SQL de WMS corre contra el esquema migrado.
+    [Fact]
+    public async Task TheRealWmsCheckerSeesWmsUseButNotQuotationLinesAgainstTheMigratedSchema()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var s = await ArrangeAsync(database, factory);
+        var untouched = Guid.CreateVersion7();
+        await PostedAsync(s.Manager, s, s.BinA, 2m);
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var checker = scope.ServiceProvider.GetRequiredService<Modules.Catalog.Application.IVariantWmsUsageChecker>();
+        var used = await checker.FindUsedByWmsAsync(s.TenantId, [s.VariantId, untouched], Ct);
+        var fromAnotherTenant = await checker.FindUsedByWmsAsync(Guid.CreateVersion7(), [s.VariantId], Ct);
+
+        Assert.Equal(new HashSet<Guid> { s.VariantId }, used.ToHashSet());
+        Assert.Empty(fromAnotherTenant);
+    }
+
     // Un ajuste Proposed sobre una variante sin movimientos: sin esto Catalog borraba la variante y el posteo escribía después un
     // movimiento inmutable sobre una variante inexistente. Un ajuste Posted ya lo cubre su movimiento; uno Rejected no escribe nada.
     [Fact]

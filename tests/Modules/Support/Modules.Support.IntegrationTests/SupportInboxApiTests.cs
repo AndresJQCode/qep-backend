@@ -185,7 +185,7 @@ public sealed class SupportInboxApiTests(ClockedSupportHost host) : IClassFixtur
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
-        Assert.Equal(["Due", "PageSize"], await ErrorKeysAsync(response));
+        Assert.Equal(["due", "pageSize"], await ErrorKeysAsync(response));
     }
 
     [Fact]
@@ -266,9 +266,9 @@ public sealed class SupportInboxApiTests(ClockedSupportHost host) : IClassFixtur
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, unknown.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(unknown));
-        Assert.Equal(["Priority", "Sort"], await ErrorKeysAsync(unknown));
+        Assert.Equal(["priority", "sort"], await ErrorKeysAsync(unknown));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, lowercase.StatusCode);
-        Assert.Equal(["Priority"], await ErrorKeysAsync(lowercase));
+        Assert.Equal(["priority"], await ErrorKeysAsync(lowercase));
     }
 
     [Fact]

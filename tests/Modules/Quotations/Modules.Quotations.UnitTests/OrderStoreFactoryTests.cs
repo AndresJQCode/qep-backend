@@ -1,3 +1,4 @@
+using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.UnitTests;
@@ -60,6 +61,23 @@ public sealed class OrderStoreFactoryTests
             "store-checkout:abc", buyerAccountId: buyer);
         Assert.Equal(buyer, order.BuyerAccountId);
     }
+
+    [Fact]
+    public void CreateFromStoreWithCashOnDeliveryIsPendingCashOnDelivery()
+    {
+        var order = Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(), Parties(), Account, [Line()], null, Advisor, Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
+            "store-checkout:abc", paymentMode: PaymentMode.CashOnDelivery);
+
+        Assert.Equal(
+            (PaymentMode.CashOnDelivery, OrderPaymentStatus.PaymentPending, (string?)null),
+            (order.PaymentMode, order.PaymentStatus, order.PaymentMethod));
+    }
+
+    [Fact]
+    public void CreateFromStoreWithoutPaymentModeStaysPrepaid() =>
+        Assert.Equal(PaymentMode.Prepaid, NewStoreOrder(Parties()).PaymentMode);
 
     // Spec 2026-12-05 §3.5 (D-8): la tienda pública no guarda la IP del navegador.
     [Fact]
@@ -171,4 +189,103 @@ public sealed class OrderStoreFactoryTests
 
         Assert.Equal(ExternalOrderErrors.ShippingPartyIncomplete, error.Code);
     }
+
+    // Precio fijo del envío de la tienda (spec 2026-12-13): el flete llega armado, sin transportadora, y suma al total.
+    [Fact]
+    public void CreateFromStoreWithAChargedFreightAddsItToTheTotal()
+    {
+        var order = NewStoreOrderShipped(new ShippingDetails(null, null, FreightChargeMode.Charged, 12_000m, 19));
+        var withoutFreight = NewStoreOrderShipped(null);
+
+        Assert.Equal(
+            (FreightChargeMode.Charged, 12_000m, 19, (Guid?)null),
+            (order.FreightChargeMode, order.FreightAmount, order.FreightTaxPercentage, order.CarrierId));
+        Assert.True(order.FreightTaxAmount > 0);
+        Assert.Equal(withoutFreight.Total + 12_000m, order.Total);
+    }
+
+    [Fact]
+    public void CreateFromStoreWithAFreeFreightIsFreeWithZero()
+    {
+        var order = NewStoreOrderShipped(new ShippingDetails(null, null, FreightChargeMode.Free, 0m, 0));
+
+        Assert.Equal((FreightChargeMode.Free, 0m), (order.FreightChargeMode, order.FreightAmount));
+        Assert.Equal(NewStoreOrderShipped(null).Total, order.Total);
+    }
+
+    [Fact]
+    public void CreateFromStoreWithoutShippingHasNone() =>
+        Assert.Equal(ShippingDetails.None, NewStoreOrderShipped(null).ShippingDetails);
+
+    [Fact]
+    public void QuoteForStoreWithAFreightAddsItToTheTotal()
+    {
+        var quote = Order.QuoteForStore(TenantId, "COP", isRetail: true, [Line()], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime),
+            shipping: new ShippingDetails(null, null, FreightChargeMode.Charged, 12_000m, 0));
+        var withoutFreight = Order.QuoteForStore(TenantId, "COP", isRetail: true, [Line()], Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        Assert.Equal(withoutFreight.Total + 12_000m, quote.Total);
+    }
+
+    // Recoger en tienda (spec 2026-12-13): el pedido guarda la copia del punto y no lleva parte de entrega ni flete.
+    [Fact]
+    public void CreateFromStoreForPickupKeepsThePointCopyWithoutShipping()
+    {
+        var order = NewStoreOrderPickedUp(Parties() with { IsStorePickup = true }, PickupPoint());
+
+        Assert.True(order.IsStorePickup);
+        Assert.Equal(PickupPoint(), order.PickupPoint);
+        Assert.Null(order.Shipping);
+        Assert.Equal(ShippingDetails.None, order.ShippingDetails);
+    }
+
+    [Fact]
+    public void APickupPointWithoutStorePickupIsRejected() =>
+        Assert.Throws<ArgumentException>(() => NewStoreOrderPickedUp(Parties(), PickupPoint()));
+
+    [Fact]
+    public void CreateFromStoreWithoutPickupHasNoPoint() => Assert.Null(NewStoreOrder(Parties()).PickupPoint);
+
+    // La consola recibe el punto dentro del pedido, también en la respuesta de /approve, /cancel…
+    [Fact]
+    public async Task TheOrderDtoAndResponseCarryThePickupPointCopy()
+    {
+        var order = NewStoreOrderPickedUp(Parties() with { IsStorePickup = true }, PickupPoint());
+        var composer = new OrderResponseComposer(
+            new StubQuotationCustomerLookup(new QuotationCustomerRef(
+                order.ClientId, TenantId, "CUC-001", IsActive: true, "Ferretería El Tornillo",
+                "3001234567", "Calle 1 # 2-3", WithRetention: false, VatSurplus: false)),
+            new StubQuotationAdvisorLookup("asesora@qcode.co", "Asesora Uno"),
+            new StubQuotationProductLookup(new Dictionary<Guid, QuotationVariantRef>()),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()),
+            new StubQuotationWithholdingLookup(),
+            new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+            new StubQuotationBuyerAccountLookup(),
+            new FixedTenantClock(Now),
+            new StubTenantDirectory());
+
+        var response = await composer.ComposeOrderAsync(TenantId, order.ToDto(), TestContext.Current.CancellationToken);
+
+        var expected = new OrderPickupPointDto(
+            "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+        Assert.Equal(expected, order.ToDto().PickupPoint);
+        Assert.Equal(expected, response.PickupPoint);
+        Assert.Null(NewStoreOrder(Parties()).ToDto().PickupPoint);
+    }
+
+    private static OrderPickupPoint PickupPoint() =>
+        new("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+
+    private static Order NewStoreOrderPickedUp(QuotationParties parties, OrderPickupPoint pickupPoint) =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(), parties, Account, [Line()], null, Advisor, Now,
+            orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc", paymentMode: PaymentMode.Prepaid,
+            pickupPoint: pickupPoint);
+
+    private static Order NewStoreOrderShipped(ShippingDetails? shipping) =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(), Parties(), Account with { Country = "CO" }, [Line()], null,
+            Advisor, Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc", shipping: shipping);
 }

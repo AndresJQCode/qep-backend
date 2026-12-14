@@ -25,7 +25,7 @@ public sealed class StorageDbContextMappingTests
         Assert.Equal(["Consumer", "MessageId"], key.Properties.Select(property => property.Name));
 
         // Spec 2026-11-26 («Consumidor»): una fila reclamada y sin terminar lleva processed_at en null, hasta cuándo nadie la vuelve a
-        // tomar (claimed_until) y cuántos reclamos lleva (attempts). StorageInboxClaims escribe estas columnas en SQL crudo.
+        // tomar (claimed_until) y cuántos reclamos lleva (attempts). InboxClaims (BuildingBlocks) escribe estas columnas en SQL crudo.
         var processedAt = inbox.FindProperty("ProcessedAt");
         Assert.NotNull(processedAt);
         Assert.Equal("processed_at", processedAt.GetColumnName());

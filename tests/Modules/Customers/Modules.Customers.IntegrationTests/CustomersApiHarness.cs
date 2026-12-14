@@ -730,6 +730,23 @@ internal static class CustomersApiHarness
         return customer;
     }
 
+    /// <summary>
+    /// <c>PUT /customers/{id}</c> con el <c>If-Match</c> de la versión vigente (tarjeta gXTzsqKn: el PUT lo exige). Lee la ficha justo
+    /// antes, como hace la pantalla; si no se puede leer (otra empresa, o un cliente que no existe), manda <c>"1"</c> y deja que el PUT
+    /// responda su propio error (403, 404): la autorización y la existencia se resuelven antes de comparar la versión.
+    /// </summary>
+    public static async Task<HttpResponseMessage> PutCustomerAsync(HttpClient client, Guid customerId, object body)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var current = await client.GetAsync($"{CustomersUrl()}/{customerId}", cancellationToken);
+        var version = current.IsSuccessStatusCode
+            ? (await current.Content.ReadFromJsonAsync<CustomerResponse>(cancellationToken))!.Version
+            : 1;
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{CustomersUrl()}/{customerId}") { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        return await client.SendAsync(request, cancellationToken);
+    }
+
     /// <summary>Agrega una direccion de envio a la libreta (<c>POST /customers/{id}/addresses</c>)
     /// y devuelve la ficha completa, como hace el endpoint. Otra calle y otra ciudad por defecto:
     /// las pruebas del spec 2026-09-18 necesitan que la libreta y el domicilio sean distinguibles.

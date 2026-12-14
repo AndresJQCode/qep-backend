@@ -25,6 +25,7 @@ internal sealed partial class QuotationExpirationProcessor(
     IQuotationAuditPublisher auditPublisher,
     IClock clock,
     ITenantClock tenantClock,
+    ITenantDeletionState deletionState,
     ILogger<QuotationExpirationProcessor> logger) : IQuotationExpirationProcessor
 {
     // Sin actor humano detrás del vencimiento automático: Guid.Empty es el sentinela de "sistema"
@@ -48,6 +49,13 @@ internal sealed partial class QuotationExpirationProcessor(
         // Un calendario por tenant, no uno por fila.
         foreach (var byTenant in candidates.GroupBy(quotation => quotation.TenantId))
         {
+            // Regla de eliminación de empresa: saltar es no escribir. Sin caché, una consulta por tenant con candidatas.
+            if (await deletionState.IsDeletionRequestedAsync(byTenant.Key, cancellationToken))
+            {
+                LogTenantBeingDeleted(logger, byTenant.Key, byTenant.Count());
+                continue;
+            }
+
             TenantCalendar calendar;
             try
             {
@@ -90,6 +98,11 @@ internal sealed partial class QuotationExpirationProcessor(
 
         return expired;
     }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Quotation expiration skipped tenant {TenantId}: it has a deletion requested. {CandidateCount} candidate quotations were left untouched.")]
+    private static partial void LogTenantBeingDeleted(ILogger logger, Guid tenantId, int candidateCount);
 
     [LoggerMessage(
         Level = LogLevel.Error,

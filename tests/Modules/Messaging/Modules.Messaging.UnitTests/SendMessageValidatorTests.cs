@@ -20,7 +20,7 @@ public sealed class SendMessageValidatorTests
     {
         var result = new SendMessageValidator().Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), ClientId, text));
 
-        Assert.Equal(["text"], result.Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["Text"], result.Errors.Select(failure => failure.PropertyName));
     }
 
     [Fact]
@@ -41,13 +41,13 @@ public sealed class SendMessageValidatorTests
     {
         var validator = new SendMessageValidator();
 
-        Assert.Equal(["clientId"], validator.Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), null, "x")).Errors.Select(failure => failure.PropertyName).Distinct());
-        Assert.Equal(["clientId"], validator.Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.Empty, "x")).Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["ClientId"], validator.Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), null, "x")).Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["ClientId"], validator.Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.Empty, "x")).Errors.Select(failure => failure.PropertyName).Distinct());
     }
 
     [Fact]
     public void AnEmptyReplyToFailsOnReplyTo() =>
-        Assert.Equal(["replyTo"], new SendMessageValidator().Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), ClientId, "x", Guid.Empty)).Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["ReplyTo"], new SendMessageValidator().Validate(new SendMessageCommand(Guid.CreateVersion7(), Guid.CreateVersion7(), ClientId, "x", Guid.Empty)).Errors.Select(failure => failure.PropertyName));
 
     [Fact]
     public void ANullOrAGuidReplyToIsValid()

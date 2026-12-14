@@ -89,7 +89,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **El webhook de Meta (`/api/webhooks/whatsapp`) no se prueba con el stub de auth.** En modo stub el
   middleware de CSRF ni se registra, así que la exención por ruta sólo se ve con
   `Authentication__UseDevelopmentStub=false`. Y su limitador `webhook` no es el `Public`: es concurrencia
-  global con cola, porque un 429 hace que Meta reintente hasta 7 días. El resto está en
+  con cola, una partición por proveedor (patrón de ruta, spec 2026-12-11), porque un 429 hace que Meta reintente hasta 7 días. El resto está en
   [README § Mensajería](../../README.md#mensajería-whatsapp-cloud).
 - **Todo camino que inserte o reclame destinatarios de campaña respeta el candado de `MarkFrozenAsync`** (spec 2026-10-24 §4.4). El
   desduplicado `duplicate_contact` corre una sola vez, al terminar de congelar la audiencia, con la campaña `FOR UPDATE`;
@@ -148,6 +148,12 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   **y** la determinística (`MessagingMediaKeys.For`) si la columna quedó nula: cubre la copia que subió `MediaCopyProcessor` y cayó
   antes del `UPDATE`. Los adjuntos de programados (`messaging/scheduled/…`) se borran por `media_storage_key`. Un fallo de R2 sube
   antes de borrar las filas del lote. El staging queda a su regla de ciclo de vida de un día: el bucket privado no se lista.
+- **Eliminar una empresa da de baja sus WABA ante Meta** (spec 2026-12-10). Antes de purgar, `IntegrationsTenantProviderOffboarding`
+  hace un `DELETE /{wabaId}/subscribed_apps` **por WABA** (no por número) con el token de la conexión; eso también quita el override
+  del webhook, que vive en la WABA. Una WABA en la que otra empresa tiene un número queda `KeptShared` y no se llama. El `DELETE`
+  suelta sólo la app dueña del token: si lulo chat u otro sistema usa la **misma** app de Meta sobre esa WABA, también pierde los
+  webhooks, y QEP no lo ve (R3). El número sigue registrado en la Cloud API (desregistrarlo no está pedido). Instagram usa
+  `DELETE /{igUserId}/subscribed_apps`, que Meta no documenta para Instagram Login (S1): si lo rechaza, queda `Failed` en el registro.
 - **`Messaging:Automation:Enqueue` está prendido (plan 2) y es lo único que hace que el bot conteste.** Sin el flag el webhook no
   encola y el bot queda mudo sin error. La cola se purga (filas procesadas a los 7 días, `Automations:Workers:InboxRetentionDays`) y
   antes de desplegar la migración `AddAutomationEngine` en un ambiente donde alguien puso a mano `automation_status` ≠ 'None', la

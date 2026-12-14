@@ -287,6 +287,84 @@ public sealed class FileResourceTests
         Assert.Equal(FileResourceStatus.Available, resource.Status);
     }
 
+    private static FileResource NewLeaveAttachment()
+    {
+        var resource = FileResource.CreatePendingUpload(
+            FileResourceId.New(), Guid.NewGuid(), Guid.NewGuid(), FileOwnerType.LeaveAttachment,
+            "incapacidad-eps.pdf", "application/pdf", 1024, "staging/incapacidad", DateTimeOffset.UtcNow);
+        resource.CompleteUpload("abc", 1024, DateTimeOffset.UtcNow);
+        resource.MarkClean(DateTimeOffset.UtcNow);
+        return resource;
+    }
+
+    // Spec 2026-12-14 (incapacidades y licencias): un soporte que ninguna Solicitud nombra se purga, no queda Deleted: es dato de salud.
+    [Fact]
+    public void AnAvailableLeaveAttachmentIsPurged()
+    {
+        var resource = NewLeaveAttachment();
+        var now = DateTimeOffset.UtcNow.AddMinutes(5);
+
+        resource.PurgeUnreferencedLeaveAttachment(now);
+
+        Assert.Equal(FileResourceStatus.Purged, resource.Status);
+        Assert.Equal(now, resource.DeletedAt);
+        Assert.Equal(now, resource.UpdatedAt);
+    }
+
+    // Cualquier estado vivo: un soporte sin subir, a medio revisar o en cuarentena también es dato de salud.
+    [Theory]
+    [InlineData(FileResourceStatus.PendingUpload)]
+    [InlineData(FileResourceStatus.PendingScan)]
+    [InlineData(FileResourceStatus.Quarantined)]
+    public void ALeaveAttachmentThatNeverBecameAvailableIsPurged(FileResourceStatus status)
+    {
+        var resource = FileResource.CreatePendingUpload(
+            FileResourceId.New(), Guid.NewGuid(), Guid.NewGuid(), FileOwnerType.LeaveAttachment,
+            "incapacidad-eps.pdf", "application/pdf", 1024, "staging/incapacidad", DateTimeOffset.UtcNow);
+        if (status is not FileResourceStatus.PendingUpload)
+        {
+            resource.CompleteUpload("abc", 1024, DateTimeOffset.UtcNow);
+        }
+
+        if (status is FileResourceStatus.Quarantined)
+        {
+            resource.Quarantine(DateTimeOffset.UtcNow);
+        }
+
+        Assert.Equal(status, resource.Status);
+
+        resource.PurgeUnreferencedLeaveAttachment(DateTimeOffset.UtcNow);
+
+        Assert.Equal(FileResourceStatus.Purged, resource.Status);
+        Assert.NotNull(resource.DeletedAt);
+    }
+
+    [Theory]
+    [InlineData(FileOwnerType.ChatbotMedia, false)]
+    [InlineData(FileOwnerType.LeaveAttachment, true)]
+    public void PurgingALeaveAttachmentRejectsOtherOwnersOrStates(FileOwnerType ownerType, bool deleted)
+    {
+        var resource = ownerType is FileOwnerType.LeaveAttachment ? NewLeaveAttachment() : NewChatbotMedia("banner.png", "image/png");
+        if (ownerType is FileOwnerType.ChatbotMedia)
+        {
+            resource.CompleteUpload("abc", 1024, DateTimeOffset.UtcNow);
+            resource.MarkClean(DateTimeOffset.UtcNow);
+        }
+
+        if (deleted)
+        {
+            resource.SoftDelete(DateTimeOffset.UtcNow);
+        }
+
+        var before = resource.Status;
+
+        var ex = Assert.Throws<StorageDomainException>(
+            () => resource.PurgeUnreferencedLeaveAttachment(DateTimeOffset.UtcNow));
+
+        Assert.Equal("storage.file.invalid_state", ex.Code);
+        Assert.Equal(before, resource.Status);
+    }
+
     private static FileResource NewHrDocument(bool available = true)
     {
         var resource = FileResource.CreatePendingUpload(

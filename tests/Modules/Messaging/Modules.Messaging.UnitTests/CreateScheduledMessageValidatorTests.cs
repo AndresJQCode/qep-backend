@@ -45,16 +45,16 @@ public sealed class CreateScheduledMessageValidatorTests
     [Fact]
     public void TheClientIdAndTheTimeAreRequired()
     {
-        Assert.Contains("clientId", Keys(Text("Hola", clientId: Guid.Empty)));
-        Assert.Contains("clientId", Keys(Text("Hola", clientId: null, useDefaults: false)));
-        Assert.Contains("scheduledAt", Keys(Text("Hola", at: null, useDefaults: false) with { ClientId = Guid.CreateVersion7() }));
+        Assert.Contains("ClientId", Keys(Text("Hola", clientId: Guid.Empty)));
+        Assert.Contains("ClientId", Keys(Text("Hola", clientId: null, useDefaults: false)));
+        Assert.Contains("ScheduledAt", Keys(Text("Hola", at: null, useDefaults: false) with { ClientId = Guid.CreateVersion7() }));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
     [InlineData("hola\u0000")]
-    public void AnEmptyOrControlTextIsInvalid(string text) => Assert.Contains("text", Keys(Text(text)));
+    public void AnEmptyOrControlTextIsInvalid(string text) => Assert.Contains("Text", Keys(Text(text)));
 
     [Theory]
     [InlineData(4085, false)] // 4085 + {saludo} = 4093 en bruto (cabe), 4098 resuelto (no cabe)
@@ -63,14 +63,14 @@ public sealed class CreateScheduledMessageValidatorTests
     {
         var text = new string('a', bodyLength) + Token;
 
-        Assert.Equal(valid, !Keys(Text(text)).Contains("text"));
+        Assert.Equal(valid, !Keys(Text(text)).Contains("Text"));
     }
 
     [Fact]
     public void ATextOverTheLimitWithoutTokensIsInvalid()
     {
-        Assert.Contains("text", Keys(Text(new string('a', 4097))));
-        Assert.DoesNotContain("text", Keys(Text(new string('a', 4096))));
+        Assert.Contains("Text", Keys(Text(new string('a', 4097))));
+        Assert.DoesNotContain("Text", Keys(Text(new string('a', 4096))));
     }
 
     [Theory]
@@ -80,22 +80,22 @@ public sealed class CreateScheduledMessageValidatorTests
     {
         var caption = new string('a', bodyLength) + Token;
 
-        Assert.Equal(valid, !Keys(Media("foto.jpg", caption)).Contains("caption"));
+        Assert.Equal(valid, !Keys(Media("foto.jpg", caption)).Contains("Caption"));
     }
 
     [Theory]
     [InlineData("")]
     [InlineData(null)]
-    public void AnUploadNeedsAFileName(string? fileName) => Assert.Contains("fileName", Keys(Media(fileName)));
+    public void AnUploadNeedsAFileName(string? fileName) => Assert.Contains("FileName", Keys(Media(fileName)));
 
     [Fact]
     public void AnAudioFileTravelsWithoutCaptionButABlankOneIsIgnored()
     {
-        var error = Assert.Single(Validator.Validate(Media("nota.mp3", "con texto")).Errors, error => error.PropertyName == "caption");
+        var error = Assert.Single(Validator.Validate(Media("nota.mp3", "con texto")).Errors, error => error.PropertyName == "Caption");
         Assert.Equal("Los audios se envían sin texto.", error.ErrorMessage);
         Assert.Empty(Keys(Media("nota.mp3", "   ")));
     }
 
     [Fact]
-    public void AnEmptyUploadIdIsInvalid() => Assert.Contains("uploadId", Keys(Media("a.pdf", uploadId: Guid.Empty)));
+    public void AnEmptyUploadIdIsInvalid() => Assert.Contains("UploadId", Keys(Media("a.pdf", uploadId: Guid.Empty)));
 }

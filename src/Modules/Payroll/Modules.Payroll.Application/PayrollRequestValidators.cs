@@ -1,11 +1,12 @@
 using FluentValidation;
 using Modules.Payroll.Domain;
+using Modules.Payroll.Domain.BankFile;
 
 namespace Modules.Payroll.Application;
 
 // Los validadores son públicos a propósito: AddValidatorsFromAssembly sólo registra tipos públicos, y uno que no se registra deja
 // pasar el cuerpo sin validar.
-public sealed class PayrollSettingsRequestValidator : PayrollValidator<PayrollSettingsRequest>
+public sealed class PayrollSettingsRequestValidator : AbstractValidator<PayrollSettingsRequest>
 {
     public PayrollSettingsRequestValidator()
     {
@@ -20,10 +21,28 @@ public sealed class PayrollSettingsRequestValidator : PayrollValidator<PayrollSe
             .WithMessage("Elige una base válida para las horas extras.");
         RuleFor(request => request.Exonerated).NotNull().WithMessage("Indica si la empresa está exonerada.");
         RuleFor(request => request.DualControl).NotNull().WithMessage("Indica si usa doble control.");
+        RuleFor(request => request.GeneralIllnessTopUp)
+            .Must(value => value is null || EnumNames.TryParse<GeneralIllnessTopUp>(value, out _))
+            .WithMessage("Elige una opción válida para completar la incapacidad (None o FirstTwoDays).");
     }
 }
 
-public sealed class ConceptRequestValidator : PayrollValidator<ConceptRequest>
+/// <summary>
+/// Sólo la forma del cuerpo: el rango de la fecha depende del «hoy» del tenant y la cuenta de las de la compañía, así que las dos
+/// las revisa el handler.
+/// </summary>
+public sealed class BankFileRequestValidator : AbstractValidator<BankFileRequest>
+{
+    public BankFileRequestValidator()
+    {
+        RuleFor(request => request.ApplicationDate).NotNull().WithMessage("Elige la fecha de aplicación.");
+        RuleFor(request => request.Sequence)
+            .Must(value => BatchSequence.TryParse(value, out _))
+            .WithMessage("Escribe la secuencia: un solo carácter, una letra mayúscula (A a Z) o un número.");
+    }
+}
+
+public sealed class ConceptRequestValidator : AbstractValidator<ConceptRequest>
 {
     public const int NameMaxLength = 80;
 

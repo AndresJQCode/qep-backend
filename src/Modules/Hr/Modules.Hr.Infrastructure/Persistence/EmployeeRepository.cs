@@ -11,6 +11,12 @@ internal sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeRepos
             .AsSplitQuery()
             .SingleOrDefaultAsync(employee => employee.TenantId == tenantId && employee.Id == id, cancellationToken);
 
+    public Task<Employee?> FindByMemberIdAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        dbContext.Employees
+            .AsNoTracking()
+            .Include(employee => employee.Contracts)
+            .SingleOrDefaultAsync(employee => employee.TenantId == tenantId && employee.MemberId == memberId, cancellationToken);
+
     public void Add(Employee employee) => dbContext.Employees.Add(employee);
 
     public void AddRange(IEnumerable<Employee> employees) => dbContext.Employees.AddRange(employees);
@@ -122,6 +128,21 @@ internal sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeRepos
             .Include(employee => employee.Contracts).ThenInclude(contract => contract.Assignments)
             .AsSplitQuery()
             .ToListAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<Employee>> ListByIdsAsync(
+        Guid tenantId, IReadOnlyCollection<EmployeeId> ids, CancellationToken cancellationToken)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var wanted = ids.ToArray();
+        return await dbContext.Employees
+            .AsNoTracking()
+            .Where(employee => employee.TenantId == tenantId && wanted.Contains(employee.Id))
+            .ToListAsync(cancellationToken);
+    }
 
     private static IQueryable<Employee> WithHistories(IQueryable<Employee> employees) => employees
         .Include(employee => employee.Contracts).ThenInclude(contract => contract.Salaries)

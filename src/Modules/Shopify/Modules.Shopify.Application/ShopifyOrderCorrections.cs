@@ -75,34 +75,27 @@ public sealed class CorrectShopifyOrderValidator : AbstractValidator<CorrectShop
         {
             RuleFor(command => command.ShippingParty!.Name)
                 .Must(value => Within(value, ShopifyPartyLimits.NameMaxLength))
-                .WithMessage($"The name is required and cannot exceed {ShopifyPartyLimits.NameMaxLength} characters.")
-                .OverridePropertyName("shippingParty.name");
+                .WithMessage($"The name is required and cannot exceed {ShopifyPartyLimits.NameMaxLength} characters.");
             RuleFor(command => command.ShippingParty!.Phone)
                 .Must(value => Within(value, ShopifyPartyLimits.PhoneMaxLength))
-                .WithMessage($"The phone is required and cannot exceed {ShopifyPartyLimits.PhoneMaxLength} characters.")
-                .OverridePropertyName("shippingParty.phone");
+                .WithMessage($"The phone is required and cannot exceed {ShopifyPartyLimits.PhoneMaxLength} characters.");
             RuleFor(command => command.ShippingParty!.Email)
                 .Must(value => Within(value, ShopifyPartyLimits.EmailMaxLength) && IsEmail(value!.Trim()))
-                .WithMessage($"The email is required, must be an email address and cannot exceed {ShopifyPartyLimits.EmailMaxLength} characters.")
-                .OverridePropertyName("shippingParty.email");
+                .WithMessage($"The email is required, must be an email address and cannot exceed {ShopifyPartyLimits.EmailMaxLength} characters.");
             RuleFor(command => command.ShippingParty!.Address)
                 .Must(value => Within(value, ShopifyPartyLimits.AddressMaxLength))
-                .WithMessage($"The address is required and cannot exceed {ShopifyPartyLimits.AddressMaxLength} characters.")
-                .OverridePropertyName("shippingParty.address");
+                .WithMessage($"The address is required and cannot exceed {ShopifyPartyLimits.AddressMaxLength} characters.");
             RuleFor(command => command.ShippingParty!.DepartmentId)
                 .Must(value => value is { } id && id != Guid.Empty)
-                .WithMessage("The department is required.")
-                .OverridePropertyName("shippingParty.departmentId");
+                .WithMessage("The department is required.");
             RuleFor(command => command.ShippingParty!.CityId)
                 .Must(value => value is { } id && id != Guid.Empty)
-                .WithMessage("The city is required.")
-                .OverridePropertyName("shippingParty.cityId");
+                .WithMessage("The city is required.");
         });
 
         RuleFor(command => command.BuyerNotes)
             .Must(value => (value?.Trim().Length ?? 0) <= ShopifyOrderCorrectionLimits.BuyerNotesMaxLength)
-            .WithMessage($"The buyer notes cannot exceed {ShopifyOrderCorrectionLimits.BuyerNotesMaxLength} characters.")
-            .OverridePropertyName("buyerNotes");
+            .WithMessage($"The buyer notes cannot exceed {ShopifyOrderCorrectionLimits.BuyerNotesMaxLength} characters.");
 
         RuleFor(command => command.Attributes)
             .Cascade(CascadeMode.Stop)
@@ -115,28 +108,23 @@ public sealed class CorrectShopifyOrderValidator : AbstractValidator<CorrectShop
                 .Where(key => !string.IsNullOrEmpty(key))
                 .GroupBy(key => key, StringComparer.Ordinal)
                 .All(group => group.Count() == 1))
-            .WithMessage("Two attributes cannot have the same key.")
-            .OverridePropertyName("attributes");
+            .WithMessage("Two attributes cannot have the same key.");
         // ChildRules salta los elementos null: sin esta regla, un [null] llega al handler y es un 500 (review Minor 4).
         RuleForEach(command => command.Attributes)
             .NotNull()
             .WithMessage("An attribute cannot be null.")
-            .When(command => command.Attributes is not null)
-            .OverridePropertyName("attributes");
+            .When(command => command.Attributes is not null);
         RuleForEach(command => command.Attributes)
             .ChildRules(attribute =>
             {
                 attribute.RuleFor(item => item.Key)
                     .Must(key => Within(key, ShopifyOrderCorrectionLimits.AttributeKeyMaxLength))
-                    .WithMessage($"The key is required and cannot exceed {ShopifyOrderCorrectionLimits.AttributeKeyMaxLength} characters.")
-                    .OverridePropertyName("key");
+                    .WithMessage($"The key is required and cannot exceed {ShopifyOrderCorrectionLimits.AttributeKeyMaxLength} characters.");
                 attribute.RuleFor(item => item.Value)
                     .Must(value => (value ?? string.Empty).Length <= ShopifyOrderCorrectionLimits.AttributeValueMaxLength)
-                    .WithMessage($"The value cannot exceed {ShopifyOrderCorrectionLimits.AttributeValueMaxLength} characters.")
-                    .OverridePropertyName("value");
+                    .WithMessage($"The value cannot exceed {ShopifyOrderCorrectionLimits.AttributeValueMaxLength} characters.");
             })
-            .When(command => command.Attributes is not null)
-            .OverridePropertyName("attributes");
+            .When(command => command.Attributes is not null);
     }
 
     private static bool Within(string? value, int maxLength)

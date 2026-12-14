@@ -1,7 +1,11 @@
 namespace Modules.Payroll.Domain.Engine;
 
 /// <summary>Lo que una ausencia pagó en el mes hasta una quincena y lo que aportó a su IBC.</summary>
-public sealed record MonthAbsence(Guid AbsenceId, decimal Paid, decimal IbcPart);
+/// <param name="TopUp">
+/// El complemento de la empresa pagado en el mes (spec 2026-12-13): la segunda quincena lo lee de lo guardado, como <c>Paid</c>. Va al
+/// final y en 0 por defecto: un mes guardado antes de que existiera se lee como 0.
+/// </param>
+public sealed record MonthAbsence(Guid AbsenceId, decimal Paid, decimal IbcPart, decimal TopUp = 0m);
 
 /// <summary>
 /// Lo acumulado del mes hasta una quincena (R-5). <c>SalaryRaw</c> y <c>TransportRaw</c> van sin redondear; <c>TransportRaw</c> es lo

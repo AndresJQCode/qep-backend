@@ -93,7 +93,7 @@ public sealed class TenantAccessVersionBumpTests
         f.Member.PullDomainEvents();
         var handler = new ReactivateMemberHandler(
             f.Memberships, f.Tenants, f.Users, f.UnitOfWork, f.Context, new RecordingAuditRecorder(), new NullOutbox(),
-            new FixedClock(Now), f.Version, new MembershipPhoneReader(new NoHrPhones()));
+            new FixedClock(Now), f.Version, new MembershipPhoneReader(new NoHrPhones()), new NoManagerRoles());
 
         await handler.HandleAsync(new ReactivateMemberCommand(f.Tenant.Id, f.Member.Id, "corr"), Ct);
 
@@ -163,6 +163,10 @@ public sealed class TenantAccessVersionBumpTests
         public Task<bool> AnyGrantsAsync(
             TenantId tenantId, IReadOnlyCollection<string> roles, string permission, CancellationToken cancellationToken) =>
             Task.FromResult(false);
+
+        public Task<IReadOnlyCollection<string>> EffectivePermissionsAsync(
+            TenantId tenantId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken) =>
+            Task.FromResult<IReadOnlyCollection<string>>([]);
     }
 
     private sealed class KnownRoles : IRoleReferenceValidator

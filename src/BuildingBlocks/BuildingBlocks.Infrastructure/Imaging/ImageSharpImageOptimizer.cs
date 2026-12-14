@@ -49,7 +49,7 @@ public sealed class ImageSharpImageOptimizer : IImageOptimizer
 
     // Tope de tiempo de una optimización, contado desde que tiene cupo. Una foto de 40 MP (el tope) se decodifica reducida y se
     // recodifica en uno a tres segundos en un pod; 30 s dejan diez veces de margen para un pod cargado y aun así devuelven el cupo
-    // antes de que la subida se dé por perdida. Configurable con Imaging:OptimizationTimeout (QepServiceCollectionExtensions).
+    // antes de que la subida se dé por perdida. Configurable con Imaging:OptimizationTimeout (PlatformCoreRegistration.AddPlatformCore).
     public static readonly TimeSpan DefaultTimeout = TimeSpan.FromSeconds(30);
 
     private readonly SemaphoreSlim _gate;

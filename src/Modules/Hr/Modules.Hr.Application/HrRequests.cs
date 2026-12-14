@@ -56,8 +56,17 @@ public sealed record CreateEmployeeRequest : EmployeeRequest
     public NewContractRequest? Contract { get; init; }
 }
 
-/// <summary>Los cuatro nulos limpian el pago.</summary>
-public sealed record PaymentRequest(string? PaymentMethod, string? BankName, string? BankAccountType, string? BankAccountNumber);
+/// <summary>Todos nulos limpian el pago.</summary>
+/// <param name="BankCode">
+/// Código del catálogo de bancos; con él, el nombre lo pone el catálogo y <paramref name="BankName"/> sobra. Sin él se
+/// sigue aceptando el nombre escrito, que queda enlazado si coincide exacto.
+/// </param>
+public sealed record PaymentRequest(
+    string? PaymentMethod,
+    string? BankName,
+    string? BankAccountType,
+    string? BankAccountNumber,
+    string? BankCode = null);
 
 public sealed record ContractTermsRequest(
     Guid? CompanyId,

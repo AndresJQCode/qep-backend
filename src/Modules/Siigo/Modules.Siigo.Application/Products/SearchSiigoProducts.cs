@@ -73,8 +73,8 @@ public sealed class SearchSiigoProductsValidator : AbstractValidator<SearchSiigo
 {
     public SearchSiigoProductsValidator()
     {
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null).OverridePropertyName("page");
-        RuleFor(query => query.Search).MaximumLength(200).OverridePropertyName("search");
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null);
+        RuleFor(query => query.Search).MaximumLength(200);
     }
 }
 

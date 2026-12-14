@@ -18,10 +18,9 @@ public sealed class ListSiigoVariantLinksValidator : AbstractValidator<ListSiigo
         RuleFor(query => query.Filter)
             .Must(filter => filter is SiigoProductLinksSupport.FilterAll or SiigoProductLinksSupport.FilterUnlinked or SiigoProductLinksSupport.FilterLinked)
             .When(query => query.Filter is not null)
-            .WithMessage("The filter must be all, unlinked or linked.")
-            .OverridePropertyName("filter");
-        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null).OverridePropertyName("page");
-        RuleFor(query => query.Search).MaximumLength(200).OverridePropertyName("search");
+            .WithMessage("The filter must be all, unlinked or linked.");
+        RuleFor(query => query.Page).GreaterThanOrEqualTo(1).When(query => query.Page is not null);
+        RuleFor(query => query.Search).MaximumLength(200);
     }
 }
 

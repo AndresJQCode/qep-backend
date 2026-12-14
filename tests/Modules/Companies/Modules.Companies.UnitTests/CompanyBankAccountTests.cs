@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Companies.Domain;
 
 namespace Modules.Companies.UnitTests;
@@ -28,8 +29,17 @@ public sealed class CompanyBankAccountTests
     private static CompanyBankAccount Account(
         string bankName = "Bancolombia",
         string accountNumber = "CTA-000123",
-        string currency = "COP") =>
-        new() { BankName = bankName, AccountNumber = accountNumber, Currency = currency };
+        string currency = "COP",
+        string? bankCode = null,
+        BankAccountType? accountType = null) =>
+        new()
+        {
+            BankName = bankName,
+            AccountNumber = accountNumber,
+            Currency = currency,
+            BankCode = bankCode,
+            AccountType = accountType,
+        };
 
     private static Company Create(params CompanyBankAccount[] accounts) =>
         Company.Create(
@@ -56,6 +66,46 @@ public sealed class CompanyBankAccountTests
             company.BankAccounts,
             first => Assert.Equal("CTA-1", first.AccountNumber),
             second => Assert.Equal("CTA-2", second.AccountNumber));
+    }
+
+    [Fact]
+    public void CreateWithAKnownBankCodeTakesTheCatalogName()
+    {
+        var company = Create(Account(bankName: "lo que sea", bankCode: " 1007 "));
+
+        var account = Assert.Single(company.BankAccounts);
+        Assert.Equal("Bancolombia", account.BankName);
+        Assert.Equal("1007", account.BankCode);
+    }
+
+    [Fact]
+    public void CreateWithAnUnknownBankCodeIsRejectedOnItsRow()
+    {
+        var exception = Assert.Throws<CompaniesDomainException>(() => Create(
+            Account(accountNumber: "CTA-1", bankCode: "1007"),
+            Account(accountNumber: "CTA-2", bankCode: "9999")));
+
+        Assert.Equal("companies.company.bank_code_unknown", exception.Code);
+        Assert.Equal("BankAccounts[1].BankCode", Assert.Single(exception.FieldErrors).Key);
+    }
+
+    [Fact]
+    public void CreateWithoutBankCodeKeepsTheFreeBankName()
+    {
+        var company = Create(Account(bankName: "  Banco de la esquina  "));
+
+        var account = Assert.Single(company.BankAccounts);
+        Assert.Equal("Banco de la esquina", account.BankName);
+        Assert.Null(account.BankCode);
+        Assert.Null(account.AccountType);
+    }
+
+    [Fact]
+    public void CreateKeepsTheAccountType()
+    {
+        var company = Create(Account(accountType: BankAccountType.Checking));
+
+        Assert.Equal(BankAccountType.Checking, Assert.Single(company.BankAccounts).AccountType);
     }
 
     // Recortar es parte del invariante y no higiene del llamador, por la misma razon que lo era

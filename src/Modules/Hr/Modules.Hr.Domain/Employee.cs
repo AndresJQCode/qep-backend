@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Banking;
+
 namespace Modules.Hr.Domain;
 
 /// <summary>
@@ -55,17 +57,20 @@ public sealed class Employee
 
     public IReadOnlyList<DayOfWeek> RestDays { get; private set; } = [];
 
-    // Los cuatro campos del pago son columnas propias; `Payment` los junta (nulo si nunca se cargó).
+    // Los cinco campos del pago son columnas propias; `Payment` los junta (nulo si nunca se cargó).
     public PaymentMethod? PaymentMethod { get; private set; }
 
     public string? BankName { get; private set; }
+
+    public string? BankCode { get; private set; }
 
     public BankAccountType? BankAccountType { get; private set; }
 
     public string? BankAccountNumber { get; private set; }
 
-    public PaymentDetails? Payment =>
-        PaymentMethod is { } method ? new PaymentDetails(method, BankName, BankAccountType, BankAccountNumber) : null;
+    public PaymentDetails? Payment => PaymentMethod is { } method
+        ? new PaymentDetails(method, BankName, BankAccountType, BankAccountNumber, BankCode)
+        : null;
 
     public EmployeeStatus Status { get; private set; }
 
@@ -369,6 +374,7 @@ public sealed class Employee
     {
         PaymentMethod = payment?.Method;
         BankName = payment?.BankName;
+        BankCode = payment?.BankCode;
         BankAccountType = payment?.BankAccountType;
         BankAccountNumber = payment?.BankAccountNumber;
     }

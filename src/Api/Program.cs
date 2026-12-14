@@ -117,7 +117,7 @@ builder.Services.AddRateLimiter(options =>
     options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
     // Spec 2026-10-30 §6.1: solo la API externa lleva cuerpo y Retry-After en su 429 por IP; el resto queda como hoy.
     options.OnRejected = ExternalRateLimitRejection.WriteAsync;
-    // Spec 2026-11-13, D-3: las siete ventanas fijas salen de SharedRateLimitPartitions, que las cuenta en memoria como
+    // Spec 2026-11-13, D-3: las once ventanas fijas salen de SharedRateLimitPartitions, que las cuenta en memoria como
     // siempre o, con Valkey:Areas:RateLimiting, en Valkey para todos los pods. Los números siguen acá. El webhook no pasa
     // por ahí: es concurrencia y protege al pod.
     static SharedRateLimitPartitions Shared(HttpContext httpContext) =>
@@ -167,13 +167,14 @@ builder.Services.AddRateLimiter(options =>
             }));
 
     // Spec 2026-10-09 §6.7 y §8.2: Meta manda desde pocas IPs compartidas y en ráfagas; con Public un
-    // 429 la haría reintentar hasta 7 días. Una sola partición: lo que se protege es el pod. Los valores
-    // salen de MessagingWebhookOptions ya bindeadas y validadas al arrancar (> 0); la fábrica de la
-    // partición corre una sola vez, con el primer request.
+    // 429 la haría reintentar hasta 7 días. Una partición por proveedor (patrón de ruta, como Credentials: el path admite
+    // variantes de mayúsculas que abrirían particiones nuevas; spec 2026-12-11): lo que se protege es el pod, y una ráfaga en
+    // una ruta no deja en 429 a las otras. Los valores salen de MessagingWebhookOptions ya bindeadas y validadas al arrancar
+    // (> 0) y valen por proveedor; la fábrica de la partición corre una sola vez por proveedor, con su primer request.
     options.AddPolicy(
         RateLimiterPolicies.Webhook,
         httpContext => RateLimitPartition.GetConcurrencyLimiter(
-            partitionKey: "webhook",
+            partitionKey: (httpContext.GetEndpoint() as RouteEndpoint)?.RoutePattern.RawText ?? "webhook",
             factory: _ =>
             {
                 var webhook = httpContext.RequestServices.GetRequiredService<IOptions<MessagingWebhookOptions>>().Value;
@@ -246,9 +247,10 @@ builder.Services.AddRateLimiter(options =>
     // abuso (spam de tickets y fuerza bruta del PIN, que además frena el bloqueo por radicado de SupportTicketAccess).
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicRead,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicRead,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 60,
                 Window = TimeSpan.FromMinutes(1),
@@ -256,9 +258,10 @@ builder.Services.AddRateLimiter(options =>
             }));
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicSubmit,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicSubmit,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 5,
                 Window = TimeSpan.FromMinutes(10),
@@ -266,9 +269,10 @@ builder.Services.AddRateLimiter(options =>
             }));
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicLookup,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicLookup,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 10,
                 Window = TimeSpan.FromMinutes(1),
@@ -277,9 +281,10 @@ builder.Services.AddRateLimiter(options =>
     // Plan F33: los adjuntos no piden Turnstile, así que el limitador es lo único que frena a quien abre sesiones de subida en serie.
     options.AddPolicy(
         RateLimiterPolicies.SupportPublicUpload,
-        httpContext => RateLimitPartition.GetFixedWindowLimiter(
-            partitionKey: httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-            factory: _ => new FixedWindowRateLimiterOptions
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.SupportPublicUpload,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
             {
                 PermitLimit = 20,
                 Window = TimeSpan.FromMinutes(10),
@@ -358,6 +363,7 @@ app.MapPasswordAuthEndpoints();
 app.MapAuthorizationCatalogEndpoints();
 app.MapWebTelemetryEndpoints();
 app.MapTenantModulesEndpoints();
+app.MapBankCatalogEndpoints();
 app.MapRoleEndpoints();
 app.MapTenantSettingsEndpoints();
 app.MapCurrencyEndpoints();
@@ -397,9 +403,9 @@ app.MapIntegrationsEndpoints();
 // Spec 2026-10-15 §4.3: el inicio anónimo de la instalación de Shopify, con el limitador por IP de las superficies públicas.
 app.MapShopifyInstallEndpoints(RateLimiterPolicies.Public);
 app.MapWhatsAppWebhook(RateLimiterPolicies.Webhook);
-// Spec 2026-10-14 §6.2: el webhook de Instagram, con el mismo limitador y la misma exención de CSRF (prefijo /api/webhooks/).
+// Spec 2026-10-14 §6.2: el webhook de Instagram, con la misma política de limitador (su propia partición) y la misma exención de CSRF (prefijo /api/webhooks/).
 app.MapInstagramWebhook(RateLimiterPolicies.Webhook);
-// Spec 2026-10-15 §5.1: el webhook de Shopify, con el mismo limitador y la misma exención de CSRF (prefijo /api/webhooks/).
+// Spec 2026-10-15 §5.1: el webhook de Shopify, con la misma política de limitador (su propia partición) y la misma exención de CSRF (prefijo /api/webhooks/).
 app.MapShopifyWebhook(RateLimiterPolicies.Webhook);
 // Spec 2026-10-15 §7: las rutas por tenant de Shopify: la configuración de la tienda, la bandeja y «Sincronizar ahora».
 app.MapShopifyEndpoints();

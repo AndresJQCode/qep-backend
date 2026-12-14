@@ -1,10 +1,14 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Pdf;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Support.Application;
+using Modules.Support.Infrastructure.Pdf;
 using Modules.Tenancy.Domain;
+using Qep.Testing;
 using Testcontainers.PostgreSql;
 using static Modules.Support.IntegrationTests.SupportApiHarness;
 using static Modules.Support.IntegrationTests.SupportMessagingSeed;
@@ -792,7 +796,7 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
             scenario, ticket, new { clientId = Guid.CreateVersion7(), channel = "Thread", text = new string('a', 1025), formal = FormalPart() });
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Text", await ErrorKeysAsync(response));
+        Assert.Contains("text", await ErrorKeysAsync(response));
         Assert.Empty(_renderer.Rendered);
         Assert.Equal(0, await RepliesCountAsync(Id(ticket)));
     }
@@ -815,6 +819,21 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
             beto.ToString(),
             await TextAsync(Factory, "SELECT signer_member_id::text FROM support.ticket_reply_documents WHERE reply_id = @id",
                 ("id", reply.GetProperty("id").GetGuid())));
+    }
+
+    // Spec 2026-12-13, regla hacia el cliente: la firma sale sólo del nombre de la membresía; el correo nunca llega al cliente.
+    [Fact]
+    public async Task AFormalReplyOfAnAssigneeWithoutNameIsSignedSinNombreNeverTheEmail()
+    {
+        var scenario = await StartAsync(Factory);
+        var unnamed = await SeedMemberAsync(
+            Factory, $"sin-nombre-{Guid.CreateVersion7():N}@example.com", null, "advisor", tenantId: scenario.Tenant);
+        var ticket = await scenario.CreateAsync(Body(await scenario.TypeIdAsync("Petición general"), assignee: unnamed));
+
+        await ReplyCreatedAsync(
+            scenario, ticket, new { clientId = Guid.CreateVersion7(), channel = "Email", text = FormalText, formal = FormalPart() });
+
+        Assert.Equal("Sin nombre", Assert.Single(_renderer.Rendered).SignerName);
     }
 
     // H3 (owner 2026-11-16, Q-7): sin responsable no hay quién firme; nada se genera ni se guarda.
@@ -959,7 +978,7 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
 
     // H7: si qcode-pdf no devuelve el PDF, no queda respuesta, documento ni objeto.
     [Fact]
-    public async Task ARenderFailureIs422AndLeavesNothing()
+    public async Task ARenderFailureIs502AndLeavesNothing()
     {
         var scenario = await StartAsync(Factory);
         _renderer.Fail = true;
@@ -968,8 +987,47 @@ public sealed class SupportTicketRepliesApiTests : IAsyncLifetime
         var response = await ReplyAsync(
             scenario, ticket, new { clientId = Guid.CreateVersion7(), channel = "Email", text = FormalText, formal = FormalPart() });
 
-        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
         Assert.Equal("support.reply.document_render_failed", await CodeOfAsync(response));
+        Assert.Empty(_storage.Objects);
+        Assert.Empty(_email.Sent);
+        Assert.Equal(0, await RepliesCountAsync(Id(ticket)));
+        Assert.Equal(0, await DocumentsCountAsync(Id(ticket)));
+    }
+
+    // Spec 2026-12-11 criterios 2 y 4: con el adaptador real y el cliente compartido real (sólo el borde de `qcode-pdf` es falso),
+    // un servicio caído es un 502 con el status como único detalle, y no queda respuesta, documento ni objeto.
+    [Fact]
+    public async Task AQCodePdfServerErrorIs502WithTheRealRenderer()
+    {
+        var scenario = await StartAsync(Factory);
+        var ticket = await scenario.CreateAsync(Body(await scenario.TypeIdAsync("Petición general"), assignee: scenario.CallerMemberId));
+        var handler = QCodePdfStubHandler.Responding(HttpStatusCode.ServiceUnavailable, """{"error":"Error compilando documento Typst"}""");
+        using var host = Factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<ISupportFormalReplyRenderer>();
+            services.AddSingleton<ISupportFormalReplyRenderer, SupportPdfRenderer>();
+            services.AddHttpClient(QCodePdfClient.HttpClientName).ConfigurePrimaryHttpMessageHandler(() => handler);
+        }));
+        using var client = host.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Subject-Id", scenario.SubjectId);
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", scenario.Tenant);
+        client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', SupportPermissions.Read, SupportPermissions.Manage));
+        var body = new { clientId = Guid.CreateVersion7(), channel = "Email", text = FormalText, formal = FormalPart() };
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{scenario.Url}/tickets/{Id(ticket)}/replies")
+        {
+            Content = JsonContent.Create(body),
+        };
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{SupportTicketScenario.Version(ticket)}\"");
+
+        using var response = await client.SendAsync(request, Ct);
+
+        await ApiEvidence.WriteAsync("Soporte_respuesta_formal_qcode_caido_502.json", request, body, response);
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        var problem = await JsonAsync(response);
+        Assert.Equal("support.reply.document_render_failed", problem.GetProperty("code").GetString());
+        Assert.Equal("qcode-pdf responded 503.", problem.GetProperty("detail").GetString());
+        Assert.Equal(1, handler.Calls);
         Assert.Empty(_storage.Objects);
         Assert.Empty(_email.Sent);
         Assert.Equal(0, await RepliesCountAsync(Id(ticket)));

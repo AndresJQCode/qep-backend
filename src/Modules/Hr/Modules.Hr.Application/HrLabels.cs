@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Hr.Domain;
 
 namespace Modules.Hr.Application;

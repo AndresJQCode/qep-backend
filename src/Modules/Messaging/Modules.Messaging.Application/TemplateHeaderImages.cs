@@ -34,7 +34,7 @@ public sealed record CreateTemplateHeaderImageSessionCommand(Guid TenantId, Guid
 /// <see cref="MediaUploadSessionDto"/>. El front las manda tal cual; si el backend cambia lo que firma, el front no se entera.</summary>
 public sealed record TemplateHeaderImageSessionDto(Guid FileId, string UploadUrl, IReadOnlyDictionary<string, string> Headers);
 
-/// <summary>Forma del cuerpo, con las claves del JSON en <c>errors</c> (<c>OverridePropertyName</c>), como
+/// <summary>Forma del cuerpo, con las claves del JSON en <c>errors</c> (las normaliza <c>ApiExceptionHandler</c>), como
 /// <see cref="CreateMediaUploadSessionValidator"/>. Si el formato es JPEG o PNG y cuánto pesa lo decide el handler, con códigos de
 /// dominio sin mapa: es un error del formulario, no de un campo que el usuario escribió.</summary>
 public sealed class CreateTemplateHeaderImageSessionValidator : AbstractValidator<CreateTemplateHeaderImageSessionCommand>
@@ -43,10 +43,9 @@ public sealed class CreateTemplateHeaderImageSessionValidator : AbstractValidato
     {
         RuleFor(command => command.FileName)
             .NotEmpty().WithMessage("Escribe el nombre del archivo.")
-            .MaximumLength(CreateMediaUploadSessionValidator.MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.")
-            .OverridePropertyName("fileName");
-        RuleFor(command => command.MimeType).NotEmpty().WithMessage("Indica el tipo del archivo.").OverridePropertyName("mimeType");
-        RuleFor(command => command.SizeBytes).GreaterThan(0).WithMessage("El archivo está vacío.").OverridePropertyName("sizeBytes");
+            .MaximumLength(CreateMediaUploadSessionValidator.MaxFileNameLength).WithMessage("El nombre del archivo es demasiado largo.");
+        RuleFor(command => command.MimeType).NotEmpty().WithMessage("Indica el tipo del archivo.");
+        RuleFor(command => command.SizeBytes).GreaterThan(0).WithMessage("El archivo está vacío.");
     }
 }
 

@@ -1,13 +1,11 @@
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
-using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
-using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
-using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
+using static Modules.Tenancy.IntegrationTests.RoleTemplateTestSupport;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
 
 namespace Modules.Tenancy.IntegrationTests;
@@ -17,22 +15,10 @@ namespace Modules.Tenancy.IntegrationTests;
 /// ya creado cuando se le prende <c>wms</c> (consola del operador) o, si ya lo tenía, en el siguiente arranque; nunca duplican, nunca
 /// pisan un rol del tenant y no reviven uno borrado.
 /// </summary>
-/// <remarks>
-/// El stub de desarrollo toma los permisos de <c>X-Permissions</c> y no de los roles: las pruebas de endpoints resuelven los
-/// permisos efectivos de un miembro real con <see cref="IAuthorizationService"/> (rol sembrado más enmascarado por módulos) y esos
-/// son los que mandan en el header, que es lo que hace el esquema real de cookie.
-/// </remarks>
+/// <remarks>Los helpers comunes a las plantillas con módulo están en <see cref="RoleTemplateTestSupport"/>.</remarks>
 public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFixture<OwnTenancyHost>
 {
     // OwnTenancyHost y no el pool: esta fábrica fija operador y stub de auth, y un par del pool tiene un solo host.
-    private static readonly Guid OperatorTenantId = Guid.Parse("01900000-0000-7000-8000-00000000c0de");
-
-    private static readonly string[] OperatorConsolePermissions =
-        ["operator.tenants.read", "operator.modules.manage", "operator.tenants.manage"];
-
-    private static readonly string[] ManagerPermissions =
-        ["advisorship.invite", "advisorship.read", "advisorship.manage", "advisorship.roles.manage"];
-
     private static readonly string[] SupervisorPermissions =
     [
         "wms.document.read", "wms.stock.read", "wms.task.manage", "wms.discrepancy.resolve",
@@ -47,8 +33,6 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
     private static readonly string[] SupervisorRole = [RoleTemplateKeys.WarehouseSupervisor];
     private static readonly string[] OperatorRole = [RoleTemplateKeys.WarehouseOperator];
     private static readonly string[] WarehouseAdmin = ["wms.warehouse.manage"];
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
     public async Task TurningOnWmsCreatesTheTwoWarehouseRolesForAnExistingTenant()
@@ -167,13 +151,13 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         await using var database = await StartDatabaseAsync();
         Guid withWms;
         Guid withoutWms;
-        using (var first = new WarehouseFactory(database.GetConnectionString()))
+        using (var first = new RoleTemplatesFactory(database.GetConnectionString()))
         {
-            withWms = await InsertTenantAsync(first, withWms: true);
-            withoutWms = await InsertTenantAsync(first, withWms: false);
+            withWms = await InsertTenantAsync(first, TenantModuleKeys.All);
+            withoutWms = await InsertTenantAsync(first, TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Wms).ToArray());
         }
 
-        using var second = new WarehouseFactory(database.GetConnectionString());
+        using var second = new RoleTemplatesFactory(database.GetConnectionString());
 
         var withRoles = await ListRolesAsync(second, new Registered(withWms, Guid.CreateVersion7()));
         Assert.Contains(withRoles, role => role.Role == RoleTemplateKeys.WarehouseSupervisor);
@@ -182,7 +166,7 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         Assert.DoesNotContain(withoutRoles, role => IsWarehouse(role.Role));
 
         // Un tercer arranque no duplica.
-        using var third = new WarehouseFactory(database.GetConnectionString());
+        using var third = new RoleTemplatesFactory(database.GetConnectionString());
         var again = await ListRolesAsync(third, new Registered(withWms, Guid.CreateVersion7()));
         Assert.Single(again, role => role.Role == RoleTemplateKeys.WarehouseOperator);
     }
@@ -194,7 +178,7 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         var tenant = await RegisterAsync(factory);
         await ChangeWmsAsync(factory, tenant, "active");
         var warehouseId = await CreateWarehouseAsync(factory, tenant);
-        var member = await AddActiveMemberAsync(factory, tenant, OperatorRole);
+        var member = await AddActiveMemberAsync(factory, host.Database.GetConnectionString(), tenant, OperatorRole);
         using var client = await MemberClientAsync(factory, tenant, member);
 
         var next = await client.PostAsJsonAsync(
@@ -213,7 +197,7 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         var tenant = await RegisterAsync(factory);
         await ChangeWmsAsync(factory, tenant, "active");
         var warehouseId = await CreateWarehouseAsync(factory, tenant);
-        var member = await AddActiveMemberAsync(factory, tenant, SupervisorRole);
+        var member = await AddActiveMemberAsync(factory, host.Database.GetConnectionString(), tenant, SupervisorRole);
         using var client = await MemberClientAsync(factory, tenant, member);
         var wms = $"/api/v1/tenants/{tenant.TenantId}/wms";
 
@@ -240,7 +224,7 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         var factory = Factory();
         var tenant = await RegisterAsync(factory);
         await ChangeWmsAsync(factory, tenant, "active");
-        var member = await AddActiveMemberAsync(factory, tenant, OperatorRole);
+        var member = await AddActiveMemberAsync(factory, host.Database.GetConnectionString(), tenant, OperatorRole);
         Assert.Equal(
             OperatorPermissions.Order(StringComparer.Ordinal),
             (await ResolveAsync(factory, member, tenant)).Order(StringComparer.Ordinal));
@@ -265,89 +249,10 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
     private static bool IsWarehouse(string key) =>
         key is RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator;
 
-    private WarehouseFactory Factory() => host.Factory(connectionString => new WarehouseFactory(connectionString));
-
-    private static async Task<Registered> RegisterAsync(WebApplicationFactory<Program> factory)
-    {
-        using var bootstrap = StubClient(factory, Guid.CreateVersion7(), Guid.CreateVersion7());
-        bootstrap.DefaultRequestHeaders.Add("X-Email", $"owner-{Guid.NewGuid():N}@example.com");
-        bootstrap.DefaultRequestHeaders.Add("X-Email-Verified", "true");
-        var response = await bootstrap.PostAsJsonAsync(
-            "/api/v1/auth/register-tenant",
-            new
-            {
-                displayName = "Bodega Test Org",
-                slug = $"wh-{Guid.NewGuid():N}"[..12],
-                defaultCulture = "es-CO",
-                timeZone = "America/Bogota",
-                dateFormat = "yyyy-MM-dd",
-            },
-            Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        return (await response.Content.ReadFromJsonAsync<Registered>(Ct))!;
-    }
+    private RoleTemplatesFactory Factory() => host.Factory(connectionString => new RoleTemplatesFactory(connectionString));
 
     private static Task ChangeWmsAsync(WebApplicationFactory<Program> factory, Registered tenant, string status) =>
         ChangeModuleAsync(factory, tenant, "wms", status);
-
-    private static async Task ChangeModuleAsync(
-        WebApplicationFactory<Program> factory, Registered tenant, string key, string status)
-    {
-        using var client = StubClient(factory, Guid.CreateVersion7(), OperatorTenantId, OperatorConsolePermissions);
-        var response = await client.PostAsJsonAsync(
-            $"/api/v1/tenants/{OperatorTenantId}/operator/tenants/{tenant.TenantId}/modules/changes",
-            new
-            {
-                changes = new[] { new { key, status } },
-                reason = status == "active" ? "contract" : "cancellation",
-                note = (string?)null,
-            },
-            Ct);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-    }
-
-    private static async Task<RolePayload[]> ListRolesAsync(WebApplicationFactory<Program> factory, Registered tenant)
-    {
-        using var client = StubClient(factory, Guid.CreateVersion7(), tenant.TenantId, ManagerPermissions);
-        var roles = await client.GetFromJsonAsync<RolePayload[]>(
-            $"/api/v1/tenants/{tenant.TenantId}/authorization/roles", Ct);
-        Assert.NotNull(roles);
-        return roles;
-    }
-
-    // Saltea la vuelta de invitar-aceptar, como CachedAuthorizationTests: la aceptación tiene su propia prueba.
-    private async Task<Guid> AddActiveMemberAsync(
-        WebApplicationFactory<Program> factory, Registered tenant, IReadOnlyCollection<string> roles)
-    {
-        using var owner = StubClient(factory, Guid.CreateVersion7(), tenant.TenantId, ManagerPermissions);
-        var response = await owner.PostAsJsonAsync(
-            $"/api/v1/tenants/{tenant.TenantId}/memberships",
-            new { email = $"member-{Guid.NewGuid():N}@example.com", displayName = "Ana Pérez", roles, advisorCode = (int?)null },
-            Ct);
-        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
-        var member = (await response.Content.ReadFromJsonAsync<MemberPayload>(Ct))!;
-        await using var connection = new NpgsqlConnection(host.Database.GetConnectionString());
-        await connection.OpenAsync(Ct);
-        await using var command = new NpgsqlCommand(
-            "UPDATE tenancy.memberships SET state = 'Active', accepted_at = now() WHERE id = @id", connection);
-        command.Parameters.AddWithValue("id", member.Id);
-        await command.ExecuteNonQueryAsync(Ct);
-        return member.UserId;
-    }
-
-    private static async Task<IReadOnlyCollection<string>> ResolveAsync(
-        WebApplicationFactory<Program> factory, Guid userId, Registered tenant)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var permissions = await scope.ServiceProvider.GetRequiredService<IAuthorizationService>()
-            .ResolvePermissionsAsync(userId, tenant.TenantId, Ct);
-        Assert.NotNull(permissions);
-        return permissions;
-    }
-
-    private static async Task<HttpClient> MemberClientAsync(
-        WebApplicationFactory<Program> factory, Registered tenant, Guid userId) =>
-        StubClient(factory, userId, tenant.TenantId, [.. await ResolveAsync(factory, userId, tenant)]);
 
     private static async Task<Guid> CreateWarehouseAsync(WebApplicationFactory<Program> factory, Registered tenant)
     {
@@ -370,73 +275,5 @@ public sealed class WarehouseRoleTemplatesTests(OwnTenancyHost host) : IClassFix
         return Convert.ToInt64(await command.ExecuteScalarAsync(Ct), System.Globalization.CultureInfo.InvariantCulture);
     }
 
-    /// <summary>Un tenant escrito directo en la base, sin pasar por el alta, con el módulo <c>wms</c> prendido o no.</summary>
-    private static async Task<Guid> InsertTenantAsync(WarehouseFactory factory, bool withWms)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
-        var tenantId = TenantId.New();
-        var now = DateTimeOffset.UtcNow;
-        dbContext.Tenants.Add(Tenant.Create(
-            tenantId, $"t-{Guid.NewGuid():N}", "QCode Demo", "es-CO", "America/Bogota", "yyyy-MM-dd", MembershipId.New(), now));
-        foreach (var key in TenantModuleKeys.All.Where(key => withWms || key != TenantModuleKeys.Wms))
-        {
-            dbContext.Add(TenantModule.Create(tenantId, key, TenantModuleSources.Seed, now, note: null));
-        }
-
-        await dbContext.SaveChangesAsync(Ct);
-        return tenantId.Value;
-    }
-
-    private static HttpClient StubClient(
-        WebApplicationFactory<Program> factory, Guid subjectId, Guid tenantId, params string[] permissions)
-    {
-        var client = factory.CreateClient();
-        client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId.ToString());
-        client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId.ToString());
-        if (permissions.Length > 0)
-        {
-            client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
-        }
-
-        return client;
-    }
-
-    private sealed record Registered(Guid TenantId, Guid OwnerUserId);
-
-    private sealed record MemberPayload(Guid Id, Guid UserId);
-
     private sealed record WarehousePayload(Guid Id);
-
-    private sealed record RolePayload(
-        Guid? Id,
-        string Role,
-        string DisplayName,
-        IReadOnlyCollection<string> Permissions,
-        bool IsSystem,
-        long Version);
-
-    private sealed class WarehouseFactory(string connectionString) : WebApplicationFactory<Program>
-    {
-        protected override void ConfigureWebHost(IWebHostBuilder builder)
-        {
-            builder.UseEnvironment("Development");
-            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
-            // Pinned, never inherited: the developer's user-secrets may turn the seed on.
-            builder.UseSetting("Seed:Enabled", "false");
-            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
-            builder.UseSetting("Storage:R2:AccountId", "test-account");
-            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
-            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
-            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
-            builder.UseSetting("Notifications:EmailProvider", "log");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
-            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
-            builder.UseSetting("Registration:PublicTenantSignupEnabled", "true");
-            builder.UseSetting("Authentication:UseDevelopmentStub", "true");
-            builder.UseSetting("Platform:OperatorTenantId", OperatorTenantId.ToString());
-        }
-    }
 }

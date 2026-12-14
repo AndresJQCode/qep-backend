@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Store.Application;
 using Modules.Store.Domain;
@@ -11,7 +12,8 @@ internal sealed class OnlineStoreRepository(StoreDbContext dbContext) : IOnlineS
         var store = await dbContext.Stores.FirstOrDefaultAsync(value => value.TenantId == tenantId, cancellationToken);
         if (store is not null)
         {
-            RestoreCurrencyOrder(store);
+            RestoreSavedOrder(store, value => value.Currencies);
+            RestoreSavedOrder(store, value => value.PickupPoints);
         }
 
         return store;
@@ -24,20 +26,21 @@ internal sealed class OnlineStoreRepository(StoreDbContext dbContext) : IOnlineS
             .AsNoTracking()
             .AnyAsync(value => value.TenantId != tenantId && value.Slug == slug, cancellationToken);
 
-    // EF lee una colección owned ordenada por su clave (tenant, moneda), no por el orden que eligió quien configuró la tienda: ese
+    // EF lee una colección owned ordenada por su clave (la moneda o el id del punto), no por el orden que eligió quien configuró la tienda: ese
     // vive en `position`. Se reordena la lista que el agregado ya tiene en vez de pedirle al dominio un método que sólo sirve a
     // la persistencia. Sólo con la entidad sin cambios: una lista ya modificada en memoria no se toca.
-    private void RestoreCurrencyOrder(OnlineStore store)
+    private void RestoreSavedOrder<TItem>(OnlineStore store, Expression<Func<OnlineStore, IEnumerable<TItem>>> collection)
+        where TItem : class
     {
         if (dbContext.Entry(store).State != EntityState.Unchanged
-            || dbContext.Entry(store).Collection(value => value.Currencies).CurrentValue is not List<StoreCurrency> currencies)
+            || dbContext.Entry(store).Collection(collection).CurrentValue is not List<TItem> items)
         {
             return;
         }
 
-        var positions = currencies.ToDictionary(
-            currency => currency,
-            currency => dbContext.Entry(currency).Property<int>(StoreDbContext.CurrencyPositionColumn).CurrentValue);
-        currencies.Sort((left, right) => positions[left].CompareTo(positions[right]));
+        var positions = items.ToDictionary(
+            item => item,
+            item => dbContext.Entry(item).Property<int>(StoreDbContext.PositionColumn).CurrentValue);
+        items.Sort((left, right) => positions[left].CompareTo(positions[right]));
     }
 }

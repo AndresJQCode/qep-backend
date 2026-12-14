@@ -69,7 +69,7 @@ public sealed class ShiftSettingsTests
     {
         var result = new UpdateShiftSettingsValidator().Validate(new UpdateShiftSettingsCommand(TaskWorld.Tenant, -1, 961, 0));
 
-        Assert.Equal(["maxShiftMinutes", "shiftGraceMinutes"], result.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal));
+        Assert.Equal(["MaxShiftMinutes", "ShiftGraceMinutes"], result.Errors.Select(error => error.PropertyName).Order(StringComparer.Ordinal));
         Assert.True(new UpdateShiftSettingsValidator().Validate(new UpdateShiftSettingsCommand(TaskWorld.Tenant, 0, 60, 0)).IsValid);
         Assert.True(new UpdateShiftSettingsValidator().Validate(new UpdateShiftSettingsCommand(TaskWorld.Tenant, null, null, 3)).IsValid);
     }

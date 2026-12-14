@@ -128,7 +128,7 @@ public sealed class ProductKindApiTests(SharedCatalogHost sharedHost) : IClassFi
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var content = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
         Assert.Contains("catalog.product.packaging_not_allowed_for_service", content, StringComparison.Ordinal);
-        Assert.Contains("\"PackagingUnits\"", content, StringComparison.Ordinal);
+        Assert.Contains("\"packagingUnits\"", content, StringComparison.Ordinal);
     }
 
     // La regla también corre en la edición: volver servicio un producto que conserva empaques responde el mismo 422.
