@@ -17,6 +17,7 @@ public sealed class CreateLeaveRequestHandler(
     ITenantModules tenantModules,
     ITenantClock tenantClock,
     PayrollLinkedEmployees linkedEmployees,
+    LeaveRequestNotices notices,
     LeaveRequestRules rules,
     VacationBalanceComposer balanceComposer,
     MyRequestsComposer composer,
@@ -40,6 +41,8 @@ public sealed class CreateLeaveRequestHandler(
             ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
             : await CreateVacationAsync(command, employee, calendar, cancellationToken);
         requests.Add(created);
+        // El aviso viaja en la misma unidad de trabajo, y el tipo no lo conoce: una solicitud de tipo nuevo hereda el aviso.
+        await notices.SubmittedAsync(created, executionContext.SubjectId, calendar.UtcNow, cancellationToken);
 
         // Sólo nombres de campo, nunca valores (audit.entries). En una ausencia tampoco se nombran el tipo, las notas, la prórroga ni
         // el soporte: son datos de salud.
