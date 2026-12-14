@@ -17,6 +17,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     private static readonly ValueConverter<CompanyPayrollSettingsId, Guid> SettingsIdConverter =
         new(id => id.Value, value => new CompanyPayrollSettingsId(value));
 
+    private static readonly ValueConverter<VacationBalanceId, Guid> VacationBalanceIdConverter =
+        new(id => id.Value, value => new VacationBalanceId(value));
+
     private static readonly ValueConverter<PayrollConceptId, Guid> ConceptIdConverter =
         new(id => id.Value, value => new PayrollConceptId(value));
 
@@ -63,6 +66,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
 
     public DbSet<Absence> Absences => Set<Absence>();
 
+    public DbSet<VacationBalance> VacationBalances => Set<VacationBalance>();
+
     internal DbSet<EmployeeResultRow> EmployeeResults => Set<EmployeeResultRow>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
@@ -82,6 +87,7 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigureRecurringConcept(modelBuilder);
         ConfigureVacation(modelBuilder);
         ConfigureAbsence(modelBuilder);
+        ConfigureVacationBalance(modelBuilder);
     }
 
     // `column IN ('A','B')` para un enum guardado como texto: la base no depende de quien escribe.
@@ -119,6 +125,30 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         settings.HasIndex(value => new { value.TenantId, value.CompanyId })
             .IsUnique()
             .HasDatabaseName("IX_company_settings_tenant_company");
+    }
+
+    private static void ConfigureVacationBalance(ModelBuilder modelBuilder)
+    {
+        var balance = modelBuilder.Entity<VacationBalance>();
+        balance.ToTable("vacation_balances", Schema, table =>
+            table.HasCheckConstraint(
+                "CK_vacation_balances_initial_days",
+                FormattableString.Invariant(
+                    $"initial_days >= 0 AND initial_days <= {VacationBalance.MaxInitialDays}")));
+        balance.HasKey(value => value.Id);
+        balance.Property(value => value.Id).HasColumnName("id").HasConversion(VacationBalanceIdConverter).ValueGeneratedNever();
+        balance.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // FK real a companies.companies, agregada a mano en la migración (R-19): EF no modela relaciones entre DbContext de módulos.
+        balance.Property(value => value.CompanyId).HasColumnName("company_id");
+        balance.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        balance.Property(value => value.InitialDays).HasColumnName("initial_days").HasColumnType("numeric(5,2)");
+        balance.Property(value => value.AsOfDate).HasColumnName("as_of_date");
+        balance.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        balance.Property(value => value.CreatedAt).HasColumnName("created_at");
+        balance.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        balance.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId })
+            .IsUnique()
+            .HasDatabaseName("IX_vacation_balances_tenant_company_employee");
     }
 
     private static void ConfigureConcept(ModelBuilder modelBuilder)

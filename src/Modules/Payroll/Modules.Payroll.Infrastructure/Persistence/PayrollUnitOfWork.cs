@@ -11,6 +11,7 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
     private const string ConceptNameIndex = "IX_concepts_tenant_company_kind_normalized_name";
     private const string CompanySettingsIndex = "IX_company_settings_tenant_company";
     private const string PeriodNoteKey = "PK_period_notes";
+    private const string VacationBalanceIndex = "IX_vacation_balances_tenant_company_employee";
     private const string PeriodStartIndex = "IX_periods_tenant_company_start";
     private const string VacationOverlapConstraint = "EX_vacations_no_overlap";
     private const string AbsenceOverlapConstraint = "EX_absences_no_overlap";
@@ -63,6 +64,14 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
             throw new RequestConcurrencyException(
                 "concurrency.conflict",
                 "The company payroll settings were saved by someone else.",
+                exception);
+        }
+        // Dos primeras cargas del saldo de vacaciones del mismo empleado a la vez: la segunda cargó «sin saldo» y ya no es cierto.
+        catch (DbUpdateException exception) when (UniqueViolation.Is(exception, VacationBalanceIndex))
+        {
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "The vacation balance was saved by someone else.",
                 exception);
         }
         // Dos primeras notas del mismo empleado a la vez: el INSERT de la segunda choca con la clave antes de que el UPDATE del período
