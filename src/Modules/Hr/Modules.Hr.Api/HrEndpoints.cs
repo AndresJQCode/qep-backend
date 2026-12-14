@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Modules.Hr.Application;
 using Modules.Hr.Application.BirthdayNotices;
 using Modules.Hr.Application.MedicalExams;
+using Modules.Tenancy.Application;
 
 namespace Modules.Hr.Api;
 
@@ -301,6 +302,17 @@ public static class HrEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // «Dar acceso» (spec 2026-12-13): invita el correo del trabajo con el rol «Empleado» y vincula la ficha. Pide los dos
+        // permisos del contrato; el handler exige además `hr.employee.read` (D-1).
+        group.MapPost("/employees/{employeeId:guid}/access", GrantEmployeeAccessAsync)
+            .RequireAuthorization(HrPermissions.EmployeeManage, TenancyPermissions.AdvisorshipInvite)
+            .Produces<EmployeeDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapDelete("/employees/{employeeId:guid}", DeleteEmployeeAsync)
             .RequireAuthorization(HrPermissions.EmployeeManage)
             .Produces(StatusCodes.Status204NoContent)
@@ -586,6 +598,11 @@ public static class HrEndpoints
     private static async Task<IResult> DeactivateEmployeeAsync(
         Guid tenantId, Guid employeeId, DeactivateRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new DeactivateEmployeeCommand(tenantId, employeeId, request), cancellationToken));
+
+    private static async Task<IResult> GrantEmployeeAccessAsync(
+        Guid tenantId, Guid employeeId, HttpContext httpContext, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new GrantEmployeeAccessCommand(tenantId, employeeId, httpContext.TraceIdentifier), cancellationToken));
 
     private static async Task<IResult> DeleteEmployeeAsync(
         Guid tenantId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken)

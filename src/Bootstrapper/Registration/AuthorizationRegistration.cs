@@ -261,6 +261,8 @@ internal static class AuthorizationRegistration
                 PayrollPermissions.PeriodManage,
                 PayrollPermissions.PeriodApprove,
                 PayrollPermissions.SettingsManage,
+                // Spec 2026-12-13: también lo lleva la plantilla «Empleado», que debe ser subconjunto de admin.
+                PayrollPermissions.RequestOwn,
                 // Spec 2026-11-21 (Agenda): admin lleva los cinco; las dos plantillas de la Agenda llevan los operativos y ninguna
                 // la configuración (servicios, reglas y estructura son del administrador).
                 SchedulingPermissions.AppointmentRead,
@@ -522,6 +524,14 @@ internal static class AuthorizationRegistration
                 WmsPermissions.ShipmentDispatch
             ],
             ModuleKeys.Wms));
+        // Se siembra al prender `hr` (contrato del owner, 2026-12-13). Su único permiso es de nómina, así que sin `payroll` el rol
+        // existe pero no es asignable (`RoleAssignability`).
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.Employee,
+            "Empleado",
+            "Pide vacaciones e incapacidades y consulta las suyas.",
+            [PayrollPermissions.RequestOwn],
+            ModuleKeys.Hr));
         services.AddTenancyModulePermissions();
         services.AddStorageModulePermissions();
         services.AddCatalogModulePermissions();

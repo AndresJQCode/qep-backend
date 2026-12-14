@@ -86,10 +86,10 @@ public sealed class TenantRoleSeedingTests(SharedTenancyHost host) : IClassFixtu
         using var second = new QepApiFactory(database.GetConnectionString());
 
         var roles = await ListRolesAsync(second, tenantId);
-        // InsertTenantAsync prende todos los módulos, `wms` incluido: el arranque siembra también las plantillas de bodega
-        // (spec 2026-11-28), con módulo y marca por plantilla.
+        // InsertTenantAsync prende todos los módulos, `wms` y `hr` incluidos: el arranque siembra también las plantillas de bodega
+        // (spec 2026-11-28) y la de `hr`, «Empleado» (spec 2026-12-13), con módulo y marca por plantilla.
         Assert.Equal(
-            ["admin", "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_operator", "warehouse_supervisor"],
+            ["admin", "advisor", "billing", "cashier", "employee", "scheduling_manager", "scheduling_provider", "warehouse_operator", "warehouse_supervisor"],
             roles.Select(role => role.Role).Order(StringComparer.Ordinal));
     }
 

@@ -7,8 +7,13 @@ namespace Modules.Hr.Application;
 // siempre, como null. Lo que la pantalla necesita saber (si está programado, si es el vigente, si hay aviso de vencimiento, si se puede
 // eliminar) se deriva acá y nunca se calcula en el navegador: Backend for Frontend.
 
-/// <summary>Mismo criterio que <c>LoanMemberDto</c>: la membresía con el nombre que tiene hoy.</summary>
-public sealed record MemberRefDto(Guid MemberId, string DisplayName, bool IsActive);
+/// <summary>
+/// Mismo criterio que <c>LoanMemberDto</c>: la membresía con el nombre que tiene hoy. <c>InvitationPending</c> es BFF: la ficha
+/// dibuja «invitación pendiente» (mesa 1b) sin conocer los estados de Tenancy; vencida cuenta como pendiente porque la persona
+/// todavía no entró. No promete un correo: repetir <c>POST …/access</c> sólo lo manda si la invitación venció, expiró o la
+/// membresía se quitó; con una vigente responde 200 sin correo.
+/// </summary>
+public sealed record MemberRefDto(Guid MemberId, string DisplayName, bool IsActive, bool InvitationPending);
 
 public sealed record FileRefDto(Guid FileId, string FileName);
 

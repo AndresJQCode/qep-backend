@@ -477,7 +477,8 @@ public sealed class CompositionRootTests
         // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
         // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
-        Assert.Equal(146, PermissionConstants().Length);
+        // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
+        Assert.Equal(147, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1219,7 +1220,7 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>Spec 2026-11-28 §6.1 y §6.3: los conjuntos exactos de las dos plantillas de bodega, y que se siembran sólo al prender
-    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo.</summary>
+    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo; la de Empleado lleva <c>hr</c>.</summary>
     [Fact]
     public void TheWarehouseTemplatesCarryExactlyTheAgreedPermissionsAndRequireTheWmsModule()
     {
@@ -1263,8 +1264,23 @@ public sealed class CompositionRootTests
         Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);
         Assert.Equal(ModuleKeys.Wms, operatorTemplate.RequiredModule);
         Assert.All(
-            templates.Values.Where(template => template.Key is not (RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator)),
+            templates.Values.Where(template => template.Key is not (
+                RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator or RoleTemplateKeys.Employee)),
             template => Assert.Null(template.RequiredModule));
+    }
+
+    /// <summary>Spec 2026-12-13: la plantilla «Empleado» sólo pide lo propio y se siembra al prender <c>hr</c>.</summary>
+    [Fact]
+    public void TheEmployeeTemplateCarriesOnlyPayrollRequestOwnAndRequiresTheHrModule()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var template = provider.GetServices<RoleTemplate>()
+            .Single(candidate => candidate.Key == RoleTemplateKeys.Employee);
+
+        Assert.Equal("Empleado", template.DisplayName);
+        Assert.Equal([PayrollPermissions.RequestOwn], template.Permissions);
+        Assert.Equal(ModuleKeys.Hr, template.RequiredModule);
     }
 
     /// <summary>Guarda de la ceguera del conteo (spec 2026-11-28 §6.1): el operario no lleva existencias, ni proponer ajustes,
@@ -1359,6 +1375,31 @@ public sealed class CompositionRootTests
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "billing"));
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
         }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-13: el permiso de las solicitudes propias exige <c>payroll</c> como los demás de nómina; sólo ve lo suyo, así
+    /// que de fábrica lo llevan <c>admin</c> y la plantilla «Empleado», no el resto.
+    /// </summary>
+    [Fact]
+    public void ThePayrollRequestOwnPermissionRequiresPayrollAndGoesToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var definition = RegisteredPermissionDefinitions()
+            .Single(candidate => candidate.Permission == PayrollPermissions.RequestOwn);
+
+        Assert.Equal("payroll.request.own", definition.Permission);
+        Assert.Equal("Nómina", definition.Category);
+        Assert.Equal("low", definition.RiskLevel);
+        Assert.Equal([ModuleKeys.Payroll], definition.RequiredModules!.ToArray());
+        Assert.Equal(
+            ("payroll.request", "Solicitudes del empleado", "use"),
+            (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
+        Assert.Contains(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "cashier"));
     }
 
     /// <summary>
@@ -2392,10 +2433,10 @@ public sealed class CompositionRootTests
         Assert.Equal("admin", Assert.Single(catalog.ListRoles()).Role);
     }
 
-    /// <summary>Las siete plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
-    /// <c>wms</c>), con los mismos nombres de siempre y los nuevos.</summary>
+    /// <summary>Las ocho plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
+    /// <c>wms</c>; spec 2026-12-13: la de «Empleado», al prender <c>hr</c>), con los mismos nombres de siempre y los nuevos.</summary>
     [Fact]
-    public void TheSevenTemplatesAreRegisteredWithTheirNames()
+    public void TheEightTemplatesAreRegisteredWithTheirNames()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
 
@@ -2407,6 +2448,7 @@ public sealed class CompositionRootTests
                 (RoleTemplateKeys.Advisor, "Asesor"),
                 (RoleTemplateKeys.Billing, "Facturación"),
                 (RoleTemplateKeys.Cashier, "Cajero"),
+                (RoleTemplateKeys.Employee, "Empleado"),
                 (RoleTemplateKeys.SchedulingManager, "Gestor de agenda"),
                 (RoleTemplateKeys.SchedulingProvider, "Profesional de agenda"),
                 (RoleTemplateKeys.WarehouseOperator, "Operario de bodega"),
