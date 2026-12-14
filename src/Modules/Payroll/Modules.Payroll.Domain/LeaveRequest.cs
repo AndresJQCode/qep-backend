@@ -12,6 +12,8 @@ public sealed class LeaveRequest
 
     public const int MaxNotesLength = 500;
 
+    public const int MaxRejectionReasonLength = 500;
+
     public LeaveRequestId Id { get; private set; }
 
     public Guid TenantId { get; private set; }
@@ -39,6 +41,22 @@ public sealed class LeaveRequest
 
     /// <summary>Se fija al pedir: quien aprueba la ve aunque el saldo cambie después.</summary>
     public bool ExceedsBalance { get; private set; }
+
+    /// <summary>La <see cref="Vacation"/> que creó la aprobación; nula si no está aprobada o si RRHH la borró después.</summary>
+    public VacationId? VacationId { get; private set; }
+
+    /// <summary>Quién aprobó o rechazó y cuándo; se conservan al anular.</summary>
+    public Guid? ReviewedBy { get; private set; }
+
+    public string? ReviewedByName { get; private set; }
+
+    public DateTimeOffset? ReviewedAt { get; private set; }
+
+    public Guid? AnnulledBy { get; private set; }
+
+    public string? AnnulledByName { get; private set; }
+
+    public DateTimeOffset? AnnulledAt { get; private set; }
 
     public long Version { get; private set; }
 
@@ -99,6 +117,74 @@ public sealed class LeaveRequest
         }
 
         Status = LeaveRequestStatus.Cancelled;
+        Version++;
+        UpdatedAt = now;
+    }
+
+    /// <summary>La regla que también decide <c>can.approve</c>: pendiente y no es la propia.</summary>
+    public bool CanBeApprovedBy(Guid? reviewerEmployeeId) =>
+        Status == LeaveRequestStatus.Pending && reviewerEmployeeId != EmployeeId;
+
+    public void Approve(VacationId vacationId, PayrollActor reviewer, Guid? reviewerEmployeeId, DateTimeOffset now)
+    {
+        EnsurePending("approved");
+        if (!CanBeApprovedBy(reviewerEmployeeId))
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestSelfApproval, "Nobody can approve their own request.");
+        }
+
+        VacationId = vacationId;
+        Review(LeaveRequestStatus.Approved, reviewer, now);
+    }
+
+    public void Reject(string reason, PayrollActor reviewer, DateTimeOffset now)
+    {
+        EnsurePending("rejected");
+
+        var trimmed = reason.Trim();
+        if (trimmed.Length is 0 or > MaxRejectionReasonLength)
+        {
+            throw new ArgumentException(
+                $"The rejection reason is required and goes up to {MaxRejectionReasonLength} characters.", nameof(reason));
+        }
+
+        RejectionReason = trimmed;
+        Review(LeaveRequestStatus.Rejected, reviewer, now);
+    }
+
+    public void Annul(PayrollActor annuller, DateTimeOffset now)
+    {
+        if (Status != LeaveRequestStatus.Approved)
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestNotApproved, "Only an approved request can be annulled.");
+        }
+
+        Status = LeaveRequestStatus.Annulled;
+        VacationId = null;
+        AnnulledBy = annuller.SubjectId;
+        AnnulledByName = annuller.DisplayName;
+        AnnulledAt = now;
+        Version++;
+        UpdatedAt = now;
+    }
+
+    private void EnsurePending(string action)
+    {
+        if (Status != LeaveRequestStatus.Pending)
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestNotPending, $"Only a pending request can be {action}.");
+        }
+    }
+
+    private void Review(LeaveRequestStatus status, PayrollActor reviewer, DateTimeOffset now)
+    {
+        Status = status;
+        ReviewedBy = reviewer.SubjectId;
+        ReviewedByName = reviewer.DisplayName;
+        ReviewedAt = now;
         Version++;
         UpdatedAt = now;
     }

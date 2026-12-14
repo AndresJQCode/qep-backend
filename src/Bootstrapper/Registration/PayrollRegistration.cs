@@ -79,6 +79,7 @@ internal static class PayrollRegistration
         services.AddScoped<Modules.Payroll.Application.VacationRules>();
         services.AddScoped<Modules.Payroll.Application.VacationComposer>();
         services.AddScoped<Modules.Payroll.Application.VacationLocks>();
+        services.AddScoped<Modules.Payroll.Application.VacationRegistrar>();
         services.AddScoped<Modules.Payroll.Application.VacationPayments>();
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.CreateVacationCommand, IReadOnlyList<Modules.Payroll.Application.VacationDto>>,
@@ -118,6 +119,23 @@ internal static class PayrollRegistration
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.CancelLeaveRequestCommand, Modules.Payroll.Application.MyRequestsDto>,
             Modules.Payroll.Application.CancelLeaveRequestHandler>();
+        // Revisión de solicitudes (spec 2026-12-14).
+        services.AddScoped<Modules.Payroll.Application.LeaveRequestReviewComposer>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetLeaveRequestInboxQuery, Modules.Payroll.Application.LeaveRequestInboxDto>,
+            Modules.Payroll.Application.GetLeaveRequestInboxHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetLeaveRequestQuery, Modules.Payroll.Application.LeaveRequestDetailDto>,
+            Modules.Payroll.Application.GetLeaveRequestHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.ApproveLeaveRequestCommand, Modules.Payroll.Application.LeaveRequestDetailDto>,
+            Modules.Payroll.Application.ApproveLeaveRequestHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.RejectLeaveRequestCommand, Modules.Payroll.Application.LeaveRequestDetailDto>,
+            Modules.Payroll.Application.RejectLeaveRequestHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.AnnulLeaveRequestCommand, Modules.Payroll.Application.LeaveRequestDetailDto>,
+            Modules.Payroll.Application.AnnulLeaveRequestHandler>();
         services.AddScoped<Modules.Payroll.Application.AbsenceInputBuilder>();
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();

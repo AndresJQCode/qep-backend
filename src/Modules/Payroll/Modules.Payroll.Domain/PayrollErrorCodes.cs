@@ -48,6 +48,8 @@ public static class PayrollErrorCodes
 
     // 422 de las solicitudes (spec 2026-12-14).
     public const string RequestNotPending = "payroll.request.not_pending";
+    public const string RequestSelfApproval = "payroll.request.self_approval";
+    public const string RequestNotApproved = "payroll.request.not_approved";
 
     // 422 de las vacaciones disfrutadas (spec 2026-11-23): los dos primeros sólo con origen Qep.
     public const string VacationStartsOnRestDay = "payroll.vacation.starts_on_rest_day";

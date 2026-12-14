@@ -27,9 +27,99 @@ public static class PayrollEndpoints
         MapVacations(group);
         MapAbsences(group);
         MapVacationBalance(group);
+        MapLeaveRequests(group);
 
         return endpoints;
     }
+
+    // Revisión de solicitudes (spec 2026-12-14): todo exige `request.manage`; las escrituras, además, `If-Match`.
+    private static void MapLeaveRequests(RouteGroupBuilder group)
+    {
+        group.MapGet("/requests", GetLeaveRequestInboxAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestInboxDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/requests/{requestId:guid}", GetLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/requests/{requestId:guid}/approve", ApproveLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/requests/{requestId:guid}/reject", RejectLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<LeaveRequestRejectRequest>("application/json")
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+
+        group.MapPost("/requests/{requestId:guid}/annul", AnnulLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
+    }
+
+    private static async Task<IResult> AnnulLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new AnnulLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> RejectLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        LeaveRequestRejectRequest? request,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new RejectLeaveRequestCommand(
+                tenantId, requestId, request ?? new LeaveRequestRejectRequest(null), IfMatchOf(httpContext)),
+            cancellationToken));
+
+    private static async Task<IResult> ApproveLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new ApproveLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
+
+    private static async Task<IResult> GetLeaveRequestAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetLeaveRequestQuery(tenantId, requestId), cancellationToken));
+
+    private static async Task<IResult> GetLeaveRequestInboxAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        string? view = null,
+        int page = 1,
+        int pageSize = LeaveRequestInboxPaging.DefaultPageSize) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new GetLeaveRequestInboxQuery(tenantId, view, page, pageSize), cancellationToken));
 
     // Saldo de vacaciones (spec 2026-12-13). Por empleado, `request.manage` (RRHH); el propio empleado usa `/my/requests`, que no
     // recibe id. El `PUT` exige `If-Match` desde `"0"` y lleva `companyId` en el cuerpo: el saldo es por compañía.

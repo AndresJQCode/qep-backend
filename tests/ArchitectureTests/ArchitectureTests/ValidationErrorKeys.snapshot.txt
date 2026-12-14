@@ -990,6 +990,7 @@ Modules.Payroll.Application.ConceptRequestValidator | . | name
 Modules.Payroll.Application.EmployeeInputsRequestValidator | . | <sin nombre>
 Modules.Payroll.Application.LeaveRequestCreateRequestValidator | . | <sin nombre>
 Modules.Payroll.Application.LeaveRequestPreviewRequestValidator | . | <sin nombre>
+Modules.Payroll.Application.LeaveRequestRejectRequestValidator | . | rejectionReason
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | dualControl
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | exonerated
 Modules.Payroll.Application.PayrollSettingsRequestValidator | . | generalIllnessTopUp

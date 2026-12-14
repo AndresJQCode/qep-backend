@@ -81,4 +81,22 @@ public sealed class LeaveRequestValidatorsTests
     [Fact]
     public void TheNotesRejectTheNullCharacter() =>
         Assert.Equal(["Notes"], FailedCreate(Valid() with { Notes = "a\0b" }));
+
+    private static string[] FailedReject(string? reason) =>
+        Failed(new LeaveRequestRejectRequestValidator(), new LeaveRequestRejectRequest(reason));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("a\0b")]
+    public void TheRejectionNeedsAReason(string? reason) =>
+        Assert.Equal(["RejectionReason"], FailedReject(reason));
+
+    [Fact]
+    public void TheReasonGoesUpTo500Characters() =>
+        Assert.Equal(["RejectionReason"], FailedReject(new string('a', 501)));
+
+    [Fact]
+    public void AReasonOf500Passes() => Assert.Empty(FailedReject(new string('a', 500)));
 }

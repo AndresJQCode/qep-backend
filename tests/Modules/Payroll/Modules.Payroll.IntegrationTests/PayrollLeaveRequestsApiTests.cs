@@ -14,8 +14,6 @@ namespace Modules.Payroll.IntegrationTests;
 /// </summary>
 public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixture>
 {
-    private static readonly DateTimeOffset ThirteenthOfDecember = new(2026, 12, 13, 15, 0, 0, TimeSpan.Zero);
-
     private const string Manage = "payroll.request.manage";
 
     private const string Own = "payroll.request.own";
@@ -26,36 +24,14 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
 
     public PayrollLeaveRequestsApiTests(PayrollApiFixture fixture) => _fixture = fixture;
 
-    private sealed record Scene(PayrollTenant Tenant, SeededSetup Setup, Guid EmployeeId, Guid ContractId, HttpClient Employee)
-        : IDisposable
-    {
-        public string Url => $"{Tenant.Url}/my/requests";
-
-        public void Dispose()
-        {
-            Employee.Dispose();
-            Tenant.Dispose();
-        }
-    }
-
-    // Una empleada vinculada a su membresía, contratada en la compañía del setup.
-    private async Task<Scene> NewSceneAsync(string startDate = "2025-06-13", string contractType = "Employee")
-    {
-        var tenant = await NewTenantAsync(_fixture);
-        var setup = await SeedSetupAsync(tenant);
-        _fixture.Clock.UtcNow = ThirteenthOfDecember;
-        var linked = await HireLinkedAsync(
-            tenant,
-            HireBody(setup, contractType: contractType, startDate: startDate, restDays: ["Saturday", "Sunday"]));
-        return new Scene(
-            tenant, setup, linked.EmployeeId, linked.ContractId, ClientOf(tenant, linked.SubjectId));
-    }
+    private Task<LeaveScene> NewSceneAsync(string startDate = "2025-06-13", string contractType = "Employee") =>
+        NewLeaveSceneAsync(_fixture, startDate, contractType);
 
     private HttpClient ClientOf(PayrollTenant tenant, string subjectId) =>
         CreateClient(_fixture.Factory, subjectId, tenant.IdText, Own);
 
     // Cierra el contrato en la compañía del setup el 2025-06-12 y reincorpora a la empleada en otra el día siguiente.
-    private static async Task<SeededCompany> MoveToASecondCompanyAsync(Scene scene)
+    private static async Task<SeededCompany> MoveToASecondCompanyAsync(LeaveScene scene)
     {
         var second = await SeedSecondCompanyAsync(scene.Tenant);
         var employeeUrl = $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}";
@@ -76,13 +52,13 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
         string? startDate, string? endDate, Guid? companyId = null, string? notes = null, string? type = "Vacation") =>
         new { type, companyId, startDate, endDate, notes };
 
-    private static Task<HttpResponseMessage> RequestAsync(Scene scene, object body) =>
+    private static Task<HttpResponseMessage> RequestAsync(LeaveScene scene, object body) =>
         scene.Employee.PostAsJsonAsync(scene.Url, body, Ct);
 
     private static object Preview(string startDate, string endDate, Guid? companyId = null) =>
         new { type = "Vacation", companyId, startDate, endDate };
 
-    private static Task<HttpResponseMessage> PreviewAsync(Scene scene, object body) =>
+    private static Task<HttpResponseMessage> PreviewAsync(LeaveScene scene, object body) =>
         scene.Employee.PostAsJsonAsync($"{scene.Url}/preview", body, Ct);
 
     private static async Task<JsonElement> OkAsync(HttpResponseMessage response)
@@ -408,13 +384,13 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
     }
 
     // Pide del 14 al 18 y devuelve el id de la solicitud.
-    private static async Task<Guid> PendingRequestAsync(Scene scene)
+    private static async Task<Guid> PendingRequestAsync(LeaveScene scene)
     {
         var mine = await AcceptedRequestAsync(await RequestAsync(scene, Request("2026-12-14", "2026-12-18")));
         return OnlyRequest(mine).GetProperty("id").GetGuid();
     }
 
-    private static Task<HttpResponseMessage> CancelAsync(Scene scene, Guid requestId, string? ifMatch, HttpClient? client = null) =>
+    private static Task<HttpResponseMessage> CancelAsync(LeaveScene scene,Guid requestId, string? ifMatch, HttpClient? client = null) =>
         PostAsync(client ?? scene.Employee, $"{scene.Url}/{requestId}/cancel", ifMatch);
 
     [Fact]

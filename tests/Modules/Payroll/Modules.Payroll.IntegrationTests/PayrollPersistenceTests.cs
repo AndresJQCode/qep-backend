@@ -758,6 +758,171 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
     }
 
     [Fact]
+    public async Task TheInboxSearchFiltersOrdersAndPages()
+    {
+        var tenant = Guid.NewGuid();
+        // One employee per request: two pending requests of the same employee cannot share days.
+        async Task<LeaveRequest> AskAsync(Guid tenantId, int createdMinute)
+        {
+            var request = LeaveRequest.CreateVacation(
+                LeaveRequestId.New(), tenantId, _world.CompanyId, Guid.NewGuid(), new DateOnly(2026, 12, 14),
+                new DateOnly(2026, 12, 18), 5, null, false, Now.AddMinutes(createdMinute));
+            await AddAsync(request);
+            return request;
+        }
+
+        var newest = await AskAsync(tenant, 3);
+        var oldest = await AskAsync(tenant, 1);
+        var middle = await AskAsync(tenant, 2);
+        var approved = await AskAsync(tenant, 4);
+        var annulled = await AskAsync(tenant, 5);
+        var cancelled = await AskAsync(tenant, 6);
+        await AskAsync(Guid.NewGuid(), 0);
+        var vacation = NewVacation(tenant, approved.EmployeeId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        await ReviewAsync(tenant, approved.Id, tracked => tracked.Approve(vacation.Id, Ana, null, Now.AddHours(1)));
+        var other = NewVacation(tenant, annulled.EmployeeId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(other);
+        await ReviewAsync(tenant, annulled.Id, tracked => tracked.Approve(other.Id, Ana, null, Now.AddHours(1)));
+        // The annulment is the latest change, so it comes first among the closed ones although it was asked before the cancelled one.
+        await ReviewAsync(tenant, cancelled.Id, tracked => tracked.Cancel(Now.AddHours(2)));
+        await ReviewAsync(tenant, annulled.Id, tracked => tracked.Annul(Ana, Now.AddHours(3)));
+
+        Task<(IReadOnlyList<LeaveRequest> Items, int Total)> SearchAsync(
+            IReadOnlyList<LeaveRequestStatus> statuses, bool oldestFirst, int page) =>
+            InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+                .SearchAsync(new LeaveRequestSearch(tenant, statuses, oldestFirst, page, 2), Ct));
+
+        var first = await SearchAsync([LeaveRequestStatus.Pending], oldestFirst: true, page: 1);
+        var second = await SearchAsync([LeaveRequestStatus.Pending], oldestFirst: true, page: 2);
+        var closed = await SearchAsync(
+            [LeaveRequestStatus.Cancelled, LeaveRequestStatus.Annulled], oldestFirst: false, page: 1);
+        var counts = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .CountByStatusAsync(tenant, Ct));
+
+        Assert.Equal([oldest.Id, middle.Id], first.Items.Select(item => item.Id));
+        Assert.Equal(3, first.Total);
+        Assert.Equal([newest.Id], second.Items.Select(item => item.Id));
+        Assert.Equal([annulled.Id, cancelled.Id], closed.Items.Select(item => item.Id));
+        Assert.Equal(2, closed.Total);
+        Assert.Equal(
+            new Dictionary<LeaveRequestStatus, int>
+            {
+                [LeaveRequestStatus.Pending] = 3,
+                [LeaveRequestStatus.Approved] = 1,
+                [LeaveRequestStatus.Cancelled] = 1,
+                [LeaveRequestStatus.Annulled] = 1,
+            },
+            counts);
+    }
+
+    private async Task ReviewAsync(Guid tenantId, LeaveRequestId id, Action<LeaveRequest> review) =>
+        await InScopeAsync(async provider =>
+        {
+            var tracked = await provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenantId, id, Ct);
+            review(tracked!);
+            await SaveAsync(provider);
+        });
+
+    private Task<LeaveRequest?> LoadRequestAsync(Guid tenantId, LeaveRequestId id) =>
+        InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenantId, id, Ct));
+
+    [Fact]
+    public async Task AReviewedRequestRoundTripsItsReview()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var vacation = NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+        var reviewedAt = Now.AddHours(1);
+        var annulledAt = Now.AddHours(2);
+
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Approve(vacation.Id, Ana, null, reviewedAt));
+        var approved = await LoadRequestAsync(tenant, request.Id);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Annul(Ana, annulledAt));
+        var annulled = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(approved);
+        Assert.Equal(LeaveRequestStatus.Approved, approved.Status);
+        Assert.Equal(vacation.Id, approved.VacationId);
+        Assert.Equal(Ana.SubjectId, approved.ReviewedBy);
+        Assert.Equal("Ana Gómez", approved.ReviewedByName);
+        Assert.Equal(reviewedAt, approved.ReviewedAt);
+        Assert.NotNull(annulled);
+        Assert.Equal(LeaveRequestStatus.Annulled, annulled.Status);
+        Assert.Null(annulled.VacationId);
+        Assert.Equal(Ana.SubjectId, annulled.AnnulledBy);
+        Assert.Equal("Ana Gómez", annulled.AnnulledByName);
+        Assert.Equal(annulledAt, annulled.AnnulledAt);
+        Assert.Equal(reviewedAt, annulled.ReviewedAt);
+    }
+
+    [Fact]
+    public async Task DeletingTheVacationOfAnApprovedRequestLeavesItWithoutVacation()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var vacation = NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Approve(vacation.Id, Ana, null, Now));
+
+        await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IVacationRepository>();
+            repository.Remove((await repository.FindAsync(tenant, vacation.Id, Ct))!);
+            await SaveAsync(provider);
+        });
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestStatus.Approved, found.Status);
+        Assert.Null(found.VacationId);
+    }
+
+    // The CHECKs back the invariants of the entity for a write that does not go through it.
+    private async Task<string?> ViolatedByAReviewRowAsync(
+        string status, Guid? vacationId = null, DateTimeOffset? reviewedAt = null)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days,
+                     exceeds_balance, version, created_at, updated_at, vacation_id, reviewed_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, 'Vacation', {status},
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)}, 5, false, 1, now(), now(), {vacationId}::uuid,
+                    {reviewedAt}::timestamptz)
+                """,
+                Ct)));
+        return exception.ConstraintName;
+    }
+
+    [Fact]
+    public async Task ARejectedRequestWithoutReasonViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_rejected_reason", await ViolatedByAReviewRowAsync("Rejected", reviewedAt: Now));
+
+    [Fact]
+    public async Task AVacationOnAPendingRequestViolatesTheCheck()
+    {
+        var vacation = NewVacation(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+
+        Assert.Equal("CK_leave_requests_vacation", await ViolatedByAReviewRowAsync("Pending", vacation.Id.Value));
+    }
+
+    [Fact]
+    public async Task AnApprovedRequestWithoutReviewViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_reviewed", await ViolatedByAReviewRowAsync("Approved"));
+
+    [Fact]
+    public async Task AnAnnulledRequestWithoutAnnulmentViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_annulled", await ViolatedByAReviewRowAsync("Annulled", reviewedAt: Now));
+
+    [Fact]
     public async Task AResultKeepsItsVacationDaysAndPhotos()
     {
         var tenant = Guid.NewGuid();

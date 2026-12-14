@@ -6,11 +6,12 @@ namespace Modules.Payroll.Application;
 /// </summary>
 public sealed class PayrollLinkedEmployees(IPayrollMemberDirectory members, IPayrollHrDirectory hr)
 {
-    public async Task<HrEmployeeContracts> RequireAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken)
-    {
-        var membershipId = await members.FindMembershipIdAsync(tenantId, subjectId, cancellationToken)
-            ?? throw PayrollNotFound.EmployeeNotLinked();
-        return await hr.FindEmployeeContractsByMemberAsync(tenantId, membershipId, cancellationToken)
-            ?? throw PayrollNotFound.EmployeeNotLinked();
-    }
+    /// <summary>Nulo sin membresía o sin ficha vinculada.</summary>
+    public async Task<HrEmployeeContracts?> FindAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken) =>
+        await members.FindMembershipIdAsync(tenantId, subjectId, cancellationToken) is { } membershipId
+            ? await hr.FindEmployeeContractsByMemberAsync(tenantId, membershipId, cancellationToken)
+            : null;
+
+    public async Task<HrEmployeeContracts> RequireAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken) =>
+        await FindAsync(tenantId, subjectId, cancellationToken) ?? throw PayrollNotFound.EmployeeNotLinked();
 }

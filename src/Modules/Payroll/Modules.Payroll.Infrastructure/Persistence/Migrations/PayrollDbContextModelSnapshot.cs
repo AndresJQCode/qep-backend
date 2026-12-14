@@ -254,6 +254,19 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
+                    b.Property<DateTimeOffset?>("AnnulledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("annulled_at");
+
+                    b.Property<Guid?>("AnnulledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("annulled_by");
+
+                    b.Property<string>("AnnulledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("annulled_by_name");
+
                     b.Property<Guid>("CompanyId")
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
@@ -288,6 +301,19 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("rejection_reason");
 
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<string>("ReviewedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reviewed_by_name");
+
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date")
                         .HasColumnName("start_date");
@@ -312,6 +338,10 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<Guid?>("VacationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vacation_id");
+
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
                         .HasColumnType("bigint")
@@ -319,20 +349,35 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("VacationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_leave_requests_vacation_id");
+
                     b.HasIndex("TenantId", "EmployeeId", "StartDate")
                         .HasDatabaseName("IX_leave_requests_tenant_employee_start");
 
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("IX_leave_requests_tenant_status_created");
+
                     b.ToTable("leave_requests", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_leave_requests_annulled", "(status = 'Annulled') = (annulled_at IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
 
                             t.HasCheckConstraint("CK_leave_requests_days", "days >= 1");
 
+                            t.HasCheckConstraint("CK_leave_requests_rejected_reason", "status <> 'Rejected' OR rejection_reason IS NOT NULL");
+
                             t.HasCheckConstraint("CK_leave_requests_rejection_reason", "rejection_reason IS NULL OR status = 'Rejected'");
+
+                            t.HasCheckConstraint("CK_leave_requests_reviewed", "(status IN ('Pending','Cancelled')) = (reviewed_at IS NULL)");
 
                             t.HasCheckConstraint("CK_leave_requests_status", "status IN ('Pending','Approved','Rejected','Cancelled','Annulled')");
 
                             t.HasCheckConstraint("CK_leave_requests_type", "type IN ('Vacation')");
+
+                            t.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
                         });
                 });
 
@@ -1039,6 +1084,14 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ExtensionOf")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_absences_absences_extension_of");
+                });
+
+            modelBuilder.Entity("Modules.Payroll.Domain.LeaveRequest", b =>
+                {
+                    b.HasOne("Modules.Payroll.Domain.Vacation", null)
+                        .WithMany()
+                        .HasForeignKey("VacationId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Modules.Payroll.Domain.PeriodEvent", b =>

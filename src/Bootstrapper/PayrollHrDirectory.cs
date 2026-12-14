@@ -68,6 +68,14 @@ internal sealed class PayrollHrDirectory(
             ? ToContracts(employee)
             : null;
 
+    public async Task<IReadOnlyList<HrEmployeeName>> ListEmployeeNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken)
+    {
+        var found = await employees.ListByIdsAsync(
+            tenantId, employeeIds.Select(id => new EmployeeId(id)).ToList(), cancellationToken);
+        return found.Select(employee => new HrEmployeeName(employee.Id.Value, employee.FirstName, employee.LastName)).ToList();
+    }
+
     public async Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken)
     {

@@ -51,6 +51,27 @@ public sealed class VacationRules(
             tenantId, companyId, employeeId, VacationOrigin.Qep, start, end, VacationKind.Enjoyed, checkLiquidable: false,
             cancellationToken);
 
+    /// <summary>
+    /// La fecha de regreso que daría hoy ese rango, sólo para mostrar: no valida nada ni lanza. Nulo si Hr ya no tiene al empleado
+    /// en la compañía para esas fechas.
+    /// </summary>
+    public async Task<DateOnly?> ProjectReturnDateAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken cancellationToken)
+    {
+        var employee = (await hr.ListEmployeesAsync(tenantId, companyId, start, end, cancellationToken))
+            .FirstOrDefault(candidate => candidate.EmployeeId == employeeId);
+        return employee is null
+            ? null
+            : VacationBusinessDays.ReturnDate(end, employee.RestDays, await HolidaysThroughReturnAsync(start, end, cancellationToken));
+    }
+
+    // The holidays of the range, plus the days after its end where the employee may come back.
+    private Task<IReadOnlySet<DateOnly>> HolidaysThroughReturnAsync(DateOnly start, DateOnly end, CancellationToken cancellationToken) =>
+        holidays.HolidaysAsync(
+            start,
+            end.DayNumber > DateOnly.MaxValue.DayNumber - ReturnLookAheadDays ? DateOnly.MaxValue : end.AddDays(ReturnLookAheadDays),
+            cancellationToken);
+
     private async Task<VacationFacts> CheckDatesAsync(
         Guid tenantId,
         Guid companyId,
@@ -93,7 +114,7 @@ public sealed class VacationRules(
             }
         }
 
-        var holidaysInRange = await holidays.HolidaysAsync(start, (end.DayNumber > DateOnly.MaxValue.DayNumber - ReturnLookAheadDays ? DateOnly.MaxValue : end.AddDays(ReturnLookAheadDays)), cancellationToken);
+        var holidaysInRange = await HolidaysThroughReturnAsync(start, end, cancellationToken);
         if (origin == VacationOrigin.Qep)
         {
             // A compensated vacation is paid on any day of the contract: it is not a rest that starts.
