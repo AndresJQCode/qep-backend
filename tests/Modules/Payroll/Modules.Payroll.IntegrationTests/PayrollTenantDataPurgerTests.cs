@@ -186,6 +186,12 @@ public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixtu
             $"{tenant.Url}/my/requests", new { type = "Vacation", startDate = "2026-12-16", endDate = "2026-12-17" }, Ct);
         Assert.True(requested.StatusCode == HttpStatusCode.Created, await BodyAsync(requested));
 
+        // Aprobada: la solicitud queda apuntando a sus vacaciones (FK interna con SET NULL).
+        var requestId = (await JsonOfAsync(requested)).GetProperty("requests")[0].GetProperty("id").GetGuid();
+        var approved = await PostAsync(
+            tenant.Client("payroll.request.manage"), $"{tenant.Url}/requests/{requestId}/approve", "\"1\"");
+        Assert.True(approved.StatusCode == HttpStatusCode.OK, await BodyAsync(approved));
+
         // Saldo inicial de vacaciones.
         var balance = await PutAsync(
             tenant.Client("payroll.request.manage"),
