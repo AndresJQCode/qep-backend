@@ -1,5 +1,8 @@
 # Glosario
 
+**Archivo plano** (`PayrollBankFile`):
+Archivo de texto con el que el banco dispersa los pagos de una quincena.
+
 **Catálogo de bancos** (`BankCatalog`):
 Lista de bancos con su código de compensación.
 
@@ -26,6 +29,9 @@ _Evitar:_ bono de incapacidad.
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 
+**Cuenta pagadora** (`PayingAccount`):
+Cuenta de la **Compañía** de la que sale el dinero.
+
 **Eliminación de empresa** (`TenantDeletion`):
 Borrado irreversible de una **Empresa**, distinto de inactivarla.
 
@@ -40,6 +46,9 @@ Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferen
 
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del tenant; 0 es envío gratis.
+
+**Secuencia de lote** (`BatchSequence`):
+Carácter que distingue los envíos de un mismo día.
 
 **Transferencia** (`Transfer`):
 Método de pago en que el comprador paga a la cuenta de la moneda del pedido (`StoreCurrency.BillingAccount`).

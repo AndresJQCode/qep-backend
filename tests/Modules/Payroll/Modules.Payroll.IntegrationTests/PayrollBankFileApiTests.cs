@@ -370,6 +370,29 @@ public sealed class PayrollBankFileApiTests : IClassFixture<PayrollApiFixture>
     }
 
     [Fact]
+    public async Task WithoutApproveBothRoutesAre403()
+    {
+        var scene = await NewSceneAsync();
+        await ApprovedAsync(scene);
+        using var manager = scene.Tenant.Client(PayrollPermissions.PeriodRead, PayrollPermissions.PeriodManage);
+        // Aprobar sin poder leer tampoco basta: el handler exige las dos.
+        using var approverOnly = scene.Tenant.Client(PayrollPermissions.PeriodApprove);
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await PreviewAsync(scene, manager)).Response.StatusCode);
+        var body = FileRequest();
+        var (request, denied) = await DownloadAsync(scene, body, manager);
+        Assert.Equal(HttpStatusCode.Forbidden, denied.StatusCode);
+        await ApiEvidence.WriteAsync("Payroll_bank_file_post_sin_permiso_devuelve_403.json", request, body, denied);
+
+        await AssertProblemAsync((await PreviewAsync(scene, approverOnly)).Response, HttpStatusCode.Forbidden, "authorization.denied");
+        await AssertProblemAsync(
+            (await DownloadAsync(scene, client: approverOnly)).Response, HttpStatusCode.Forbidden, "authorization.denied");
+
+        Assert.Equal(0, await DownloadAuditsAsync(scene));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
     public async Task ExportBankFileFollowsTheStatusAndThePermission()
     {
         var scene = await NewSceneAsync();

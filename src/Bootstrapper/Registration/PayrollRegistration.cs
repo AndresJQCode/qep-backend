@@ -195,7 +195,7 @@ internal static class PayrollRegistration
         services.AddSingleton(new PermissionDefinition(
             PayrollPermissions.PeriodApprove,
             "Aprobar nómina",
-            "Permite aprobar una quincena liquidada.",
+            "Permite aprobar una quincena liquidada y descargar su archivo plano para el banco.",
             "Nómina",
             "high",
             RequiredModules: [ModuleKeys.Payroll])
