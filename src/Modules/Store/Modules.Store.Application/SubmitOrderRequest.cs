@@ -294,7 +294,7 @@ public sealed partial class SubmitOrderRequestHandler(
         var body = command.Body;
 
         var (store, tenant) = await resolver.ResolveAsync(command.Host, cancellationToken);
-        await validator.ValidateAndThrowAsync(body, cancellationToken);
+        await PublicOrderRequestValidation.ValidateAsync(validator, body, store.CheckoutFields, cancellationToken);
         var currency = StorefrontResolver.RequireCurrency(store, body.Currency);
         if (!body.AcceptsDataPolicy)
         {
@@ -581,12 +581,12 @@ public sealed partial class SubmitOrderRequestHandler(
     // Pedidos del comprador §4.2(1): con sesión, la cuenta va en el pedido. Se mira siempre, no sólo con updateProfile, y antes de
     // crearlo. Una sesión que no sirve no marca el recibo (eso sigue siendo cosa de updateProfile). Sin una sesión que resuelva, va la
     // cuenta verificada del correo de facturación (spec 2026-11-15 §3.1); la sesión gana siempre, aunque el correo sea de otra cuenta.
-    // Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
+    // Sin correo (spec 2026-12-14) no hay cuenta que buscar. Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
     private async Task<Guid?> ResolveBuyerAccountAsync(
         string storeHost, string? sessionToken, string? billingEmail, CancellationToken cancellationToken)
     {
         return await ResolveSessionAccountAsync(storeHost, sessionToken, cancellationToken)
-            ?? await FindVerifiedAccountAsync(billingEmail!, cancellationToken);
+            ?? (string.IsNullOrWhiteSpace(billingEmail) ? null : await FindVerifiedAccountAsync(billingEmail, cancellationToken));
     }
 
     private async Task<Guid?> ResolveSessionAccountAsync(string storeHost, string? sessionToken, CancellationToken cancellationToken)

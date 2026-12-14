@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.Extensions.Logging;
 using Modules.Store.Application;
 using Modules.Store.Domain;
@@ -442,6 +443,63 @@ public sealed class SubmitOrderRequestHandlerTests
         var warning = Assert.Single(rig.Logger.At(LogLevel.Warning));
         Assert.Contains(nameof(InvalidOperationException), warning, StringComparison.Ordinal);
         Assert.DoesNotContain("ana@test.co", warning, StringComparison.Ordinal);
+    }
+
+    // ---- El correo opcional (spec 2026-12-14) -------------------------------------------------------------------------------
+
+    private static CheckoutRig StoreWithOptionalEmail() =>
+        new(ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(EmailRequired: false) }));
+
+    private static PublicOrderRequestBody BodyWithEmail(string? email) =>
+        CheckoutRig.Body() with { Billing = CheckoutRig.Billing() with { Email = email } };
+
+    [Fact]
+    public async Task WithTheEmailOptionalAnOrderWithoutEmailIsCreatedWithoutEmail()
+    {
+        var rig = StoreWithOptionalEmail();
+
+        var (_, created) = await rig.SubmitAsync(BodyWithEmail(null));
+
+        Assert.True(created);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Null(draft.Billing.Email);
+        Assert.Null(draft.Shipping.Email);
+        Assert.Null(Assert.Single(rig.Customers.CreateCalls).Data.Email);
+    }
+
+    [Fact]
+    public async Task WithTheEmailRequiredAnOrderWithoutEmailIs422AndCallsNoCaptcha()
+    {
+        var rig = new CheckoutRig();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithEmail(null)));
+
+        Assert.Equal("Billing.Email", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal(0, rig.Captcha.Calls);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Fact]
+    public async Task WithoutAnEmailTheVerifiedAccountIsNotAsked()
+    {
+        var rig = StoreWithOptionalEmail();
+        rig.Buyers.VerifiedAccountId = Guid.CreateVersion7();
+
+        await rig.SubmitAsync(BodyWithEmail(null));
+
+        Assert.Null(Assert.Single(rig.Orders.Drafts).BuyerAccountId);
+        Assert.Empty(rig.Buyers.FindVerifiedCalls);
+    }
+
+    [Fact]
+    public async Task WithTheEmailOptionalAMalformedEmailIs422()
+    {
+        var rig = StoreWithOptionalEmail();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithEmail("x@")));
+
+        Assert.Equal("Billing.Email", Assert.Single(error.Errors).PropertyName);
+        Assert.Empty(rig.Orders.Drafts);
     }
 
     private static CheckoutRig StoreWithBothPaymentMethods() =>
