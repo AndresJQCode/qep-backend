@@ -148,7 +148,7 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   `AfterReferrers` es de quien otro módulo referencia por FK (hoy `CompaniesTenantDataPurger`, que `pos.cash_sessions.company_id`,
   `support.form_versions.organization_company_id`, `hr.sites.company_id`, `hr.employment_contracts.company_id`,
   `payroll.company_settings.company_id`, `payroll.periods.company_id`, `payroll.vacations.company_id`, `payroll.absences.company_id`
-  y `payroll.vacation_balances.company_id` referencian con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
+  `payroll.vacation_balances.company_id` y `payroll.leave_requests.company_id` referencian con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
   reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
   proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
   `Guid.Empty` (ver `mayorista-compras`).

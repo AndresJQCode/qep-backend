@@ -39,7 +39,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `siigo.settings.company_id`, `payroll.concepts.company_id`, `payroll.recurring_concepts.company_id`, y la ruta
   `quotationDraft.billingAccount.companyId` de `ai.agents.draft_config` y `ai.agent_versions.config` (la escribe
   `AgentConfig.ToJson`, camelCase; se compara como texto). Son las que **no** tienen FK a `companies.companies`; las que sí (`pos`,
-  `hr`, `payroll.company_settings/periods/vacations/absences`, `payroll.vacation_balances`, `support.form_versions`) las frena PostgreSQL y
+  `hr`, `payroll.company_settings/periods/vacations/absences`, `payroll.vacation_balances`, `payroll.leave_requests`, `support.form_versions`) las frena PostgreSQL y
   `CompaniesUnitOfWork` traduce la violación (también en la carrera). La consulta corre dos veces en el borrado, la segunda ya bajo
   el candado exclusivo `CompanyReferenceLock`; **la carrera de las tablas sin FK la cierra ese candado** (que toma el compartido cada
   escritor en su unidad de trabajo, `companies.md`), no la FK ni la transacción por sí solas, y el jsonb de `ai` queda sin candado.

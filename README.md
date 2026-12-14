@@ -3198,11 +3198,11 @@ con el módulo `payroll` activo.
 - **`PUT` a la misma ruta** (`payroll.request.manage`): cuerpo `{ companyId, initialDays, asOfDate }` e `If-Match` con la
   `version` cargada (`"0"` la primera vez); responde la misma colección entera. `initialDays` va de 0 a 360 con máximo 2 decimales;
   `asOfDate` no puede ser futura ni anterior al primer contrato de esa compañía.
-- **`GET /my/requests`** (`payroll.request.own`): el mismo `{ employeeId, balances }` de la ficha vinculada a quien llama; no
-  recibe `employeeId`.
+- **`GET /my/requests`** (`payroll.request.own`): `{ employeeId, balances, requests }` de la ficha vinculada a quien llama; no
+  recibe `employeeId` (las solicitudes, en «Nómina: solicitudes del empleado»).
 - **Cada entrada:** `companyId`, `companyName`, `initialDays`, `asOfDate` (ambos `null` sin saldo cargado), `accruedDays`,
-  `takenDays`, `availableDays`, `pendingDays` (0 hasta que existan solicitudes), `enjoyedThisYearDays`, `calculatedOn` y
-  `version`.
+  `takenDays`, `availableDays`, `pendingDays` (suma de los días de las solicitudes `Pending` de esa compañía; no se resta del
+  disponible), `enjoyedThisYearDays`, `calculatedOn` y `version`.
 - **Cálculo** (se hace al leer, el disponible no se guarda):
   - `availableDays` = saldo inicial + causados − tomados; puede ser negativo.
   - Causan 15 días hábiles por año trabajado, en año comercial (30E/360), sólo los contratos `Employee`.
@@ -3221,6 +3221,50 @@ con el módulo `payroll` activo.
 
 Sin el permiso, con otro tenant o con `payroll` apagado responde `403`. Con un saldo guardado, el empleado y la compañía dejan de
 poder borrarse (`hr.employee.not_deletable`, `companies.company.in_use`).
+
+### Nómina: solicitudes del empleado
+
+Spec `docs/superpowers/specs/2026-12-14-payroll-leave-requests-design.md`. El empleado vinculado pide vacaciones disfrutadas y
+cancela lo pendiente; nada entra a nómina hasta que se apruebe. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con
+`payroll.request.own` y el módulo `payroll` activo; ninguna recibe `employeeId`.
+
+| Ruta                                        | Cuerpo                                          | Respuesta                                                                      |
+| ------------------------------------------- | ----------------------------------------------- | ------------------------------------------------------------------------------ |
+| `GET /my/requests`                          | —                                               | `200` `{ employeeId, balances, requests }`                                     |
+| `POST /my/requests`                         | `{ type, companyId, startDate, endDate, notes }` | `201` con `Location` y el mismo objeto del `GET`                               |
+| `POST /my/requests/preview`                 | `{ type, companyId, startDate, endDate }`       | `200` `{ companyId, businessDays, returnDate, availableDays, pendingDays, exceedsBalance }`, sin escribir |
+| `POST /my/requests/{requestId}/cancel`      | — con `If-Match: "<version>"`                   | `200` con el mismo objeto del `GET`                                            |
+
+- **Cada solicitud** (`requests`, las de todas las compañías, por `startDate` y `createdAt` descendentes, sin paginar): `id`,
+  `type` (hoy sólo `Vacation`), `status` (`Pending`, `Approved`, `Rejected`, `Cancelled`, `Annulled`; hoy sólo se producen
+  `Pending` y `Cancelled`), `companyId`, `companyName`, `startDate`, `endDate`, `days` (hábiles), `notes` (`null` sin nota),
+  `rejectionReason` (`null` salvo rechazada), `hasAttachment` (siempre `false` por ahora), `exceedsBalance`, `createdAt`,
+  `version` y `can.cancel` (sólo `Pending`).
+- **`notes`** hasta 500 caracteres, recortadas; vacío es `null`.
+- **Compañía:** candidatas son las de los contratos `Employee`. Con una sola, `companyId` es opcional; con dos o más es
+  obligatorio.
+- **Fechas:** no puede empezar antes de hoy; se revisan como unas vacaciones `Qep` disfrutadas (compañía activa, contrato que
+  cubre el rango, primera quincena, primer día hábil), sin exigir liquidabilidad: eso lo revisará la aprobación.
+- **Solapamiento** (sólo el `POST`): contra vacaciones y ausencias registradas en esa compañía y contra otras solicitudes
+  `Pending`.
+- **Saldo:** pedir más de `availableDays − pendingDays` se acepta y deja `exceedsBalance: true`, fijado al pedir.
+
+| Código                                 | Estado | Cuándo                                                                                    |
+| -------------------------------------- | ------ | ----------------------------------------------------------------------------------------- |
+| `payroll.request.employee_not_linked`  | 404    | quien llama no tiene ficha vinculada                                                      |
+| `payroll.request.not_found`            | 404    | `cancel` de un id inexistente, de otro tenant o de otro empleado                          |
+| `payroll.request.not_pending`          | 422    | `cancel` de una solicitud que no está `Pending`                                           |
+| `payroll.vacation.starts_on_rest_day`  | 422    | el primer día es de descanso o festivo del empleado                                       |
+| `payroll.vacation.outside_contract`    | 422    | el rango no cabe en el contrato vigente el primer día                                     |
+| `payroll.vacation.before_first_period` | 422    | empieza antes de la primera quincena de la compañía en QEP                                |
+| `payroll.vacation.overlap`             | 409    | se cruza con vacaciones, ausencias u otra solicitud pendiente (sólo `POST`)               |
+| `payroll.company.inactive`             | 422    | la compañía está inactiva                                                                 |
+| `validation.failed`                    | 422    | forma del cuerpo, `companyId` (sin contrato, falta o no es suya) o `startDate` pasada     |
+| `concurrency.conflict`                 | 412    | la `version` de `If-Match` ya no es la guardada                                           |
+| `precondition.if_match_required`       | 428    | `cancel` sin `If-Match`                                                                   |
+
+Sin el permiso, con otro tenant o con `payroll` apagado responde `403`. Con solicitudes, el empleado y la compañía dejan de poder
+borrarse (`hr.employee.not_deletable`, `companies.company.in_use`), y eliminar la empresa las borra.
 
 ## Arquitectura y persistencia
 
