@@ -33,6 +33,7 @@ public static class PayrollAuditActions
     public const string LeaveRequestCreated = "payroll.leave_request.created";
     public const string LeaveRequestCancelled = "payroll.leave_request.cancelled";
     public const string LeaveRequestApproved = "payroll.leave_request.approved";
+    public const string LeaveRequestRejected = "payroll.leave_request.rejected";
 
     public static class Resources
     {

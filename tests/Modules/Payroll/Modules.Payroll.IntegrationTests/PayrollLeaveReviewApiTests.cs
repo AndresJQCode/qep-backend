@@ -470,6 +470,121 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
         await AssertStillPendingAsync(reviewer, scene, requestId);
     }
 
+    // El cuerpo nulo manda la petición sin contenido.
+    private static Task<HttpResponseMessage> RejectAsync(
+        HttpClient reviewer, LeaveScene scene, Guid requestId, object? body, string? ifMatch = "\"1\"") =>
+        PostAsync(reviewer, $"{RequestsUrl(scene)}/{requestId}/reject", ifMatch, body);
+
+    [Fact]
+    public async Task RejectingWithoutReasonIs422()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+        var emptyBody = new { };
+
+        var response = await RejectAsync(reviewer, scene, requestId, emptyBody);
+        var blank = await RejectAsync(reviewer, scene, requestId, new { rejectionReason = "   " });
+        var noBody = await RejectAsync(reviewer, scene, requestId, body: null);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        await ApiEvidence.WriteAsync(
+            "PayrollLeaveReview_rechazar_sin_motivo_422.json", response.RequestMessage!, emptyBody, response);
+        foreach (var rejected in new[]
+        {
+            problem,
+            await ProblemAsync(blank, HttpStatusCode.UnprocessableEntity),
+            await ProblemAsync(noBody, HttpStatusCode.UnprocessableEntity),
+        })
+        {
+            Assert.Equal("validation.failed", CodeOf(rejected));
+            Assert.True(HasError(rejected, "rejectionReason"), rejected.GetRawText());
+        }
+
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+    }
+
+    [Fact]
+    public async Task RejectingStoresTheReasonAndFreesTheDays()
+    {
+        using var scene = await NewSceneAsync();
+        var (reviewer, reviewerId) = await NamedReviewerAsync(scene);
+        using var client = reviewer;
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+        var body = new { rejectionReason = "Cierre de inventario" };
+
+        var response = await RejectAsync(reviewer, scene, requestId, body);
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveReview_rechaza_con_motivo.json", response.RequestMessage!, body, response);
+        Assert.Equal("Rejected", detail.GetProperty("status").GetString());
+        Assert.Equal(2, detail.GetProperty("version").GetInt64());
+        Assert.Equal("Cierre de inventario", detail.GetProperty("rejectionReason").GetString());
+        Assert.Equal(reviewerId, detail.GetProperty("reviewedBy").GetProperty("subjectId").GetString());
+        Assert.Equal("Rosa Gómez", detail.GetProperty("reviewedBy").GetProperty("displayName").GetString());
+        Assert.Equal(ThirteenthOfDecember, detail.GetProperty("reviewedAt").GetDateTimeOffset());
+        AssertCan(detail, approve: false, reject: false, annul: false);
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("availableAfterDays").ValueKind);
+
+        var mine = await MineAsync(scene);
+        var own = Assert.Single(mine.GetProperty("requests").EnumerateArray());
+        Assert.Equal("Rejected", own.GetProperty("status").GetString());
+        Assert.Equal("Cierre de inventario", own.GetProperty("rejectionReason").GetString());
+        Assert.Equal(0m, BalanceOf(mine, scene.Setup.Company.Id).GetProperty("pendingDays").GetDecimal());
+        Assert.Empty(await VacationsOfAsync(scene));
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.rejected", requestId.ToString()));
+
+        Assert.NotEqual(requestId, await RequestAsync(scene, "2026-12-14", "2026-12-18"));
+    }
+
+    [Fact]
+    public async Task ARejectionReasonOver500Is422()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+
+        var problem = await ProblemAsync(
+            await RejectAsync(reviewer, scene, requestId, new { rejectionReason = new string('a', 501) }),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(HasError(problem, "rejectionReason"), problem.GetRawText());
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+    }
+
+    [Fact]
+    public async Task RejectingANonPendingIs422NotPending()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+        await OkAsync(await ApproveAsync(reviewer, scene, requestId, "\"1\""));
+
+        var problem = await ProblemAsync(
+            await RejectAsync(reviewer, scene, requestId, new { rejectionReason = "Tarde" }, "\"2\""),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.request.not_pending", CodeOf(problem));
+        var detail = await OkAsync(await DetailAsync(reviewer, scene, requestId));
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task RejectingWithAStaleVersionIs412()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+
+        var problem = await ProblemAsync(
+            await RejectAsync(reviewer, scene, requestId, new { rejectionReason = "Tarde" }, "\"7\""),
+            HttpStatusCode.PreconditionFailed);
+
+        Assert.Equal("concurrency.conflict", CodeOf(problem));
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+    }
+
     private static async Task TerminateContractAsync(LeaveScene scene, string date)
     {
         var response = await scene.Tenant.Payroll.PostAsJsonAsync(
@@ -496,6 +611,7 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
     [Theory]
     [InlineData("GET", "/{id}", null)]
     [InlineData("POST", "/{id}/approve", null)]
+    [InlineData("POST", "/{id}/reject", """{ "rejectionReason": "Cierre de inventario" }""")]
     public async Task AnUnknownRequestIs404NotFound(string method, string path, string? body)
     {
         using var scene = await NewSceneAsync();
@@ -516,6 +632,7 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
     [InlineData("GET", "")]
     [InlineData("GET", "/{id}")]
     [InlineData("POST", "/{id}/approve")]
+    [InlineData("POST", "/{id}/reject")]
     public async Task WithoutRequestManageIs403(string method, string path)
     {
         using var scene = await NewSceneAsync();
