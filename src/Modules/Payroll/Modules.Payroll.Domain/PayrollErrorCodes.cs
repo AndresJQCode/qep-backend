@@ -15,6 +15,7 @@ public static class PayrollErrorCodes
     public const string RecurringNotFound = "payroll.recurring.not_found";
     public const string VacationNotFound = "payroll.vacation.not_found";
     public const string AbsenceNotFound = "payroll.absence.not_found";
+    public const string RequestEmployeeNotLinked = "payroll.request.employee_not_linked";
 
     // 409
     public const string ConceptNameTaken = "payroll.concept.name_taken";

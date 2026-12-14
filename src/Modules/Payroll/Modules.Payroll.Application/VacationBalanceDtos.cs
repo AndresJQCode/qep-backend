@@ -28,3 +28,9 @@ public sealed record VacationBalanceDto(
 
 /// <summary>La colección entera, una entrada por compañía: el formulario del saldo la repinta tal cual tras el <c>PUT</c>.</summary>
 public sealed record EmployeeVacationBalanceDto(Guid EmployeeId, IReadOnlyList<VacationBalanceDto> Balances);
+
+/// <summary>
+/// Mis solicitudes. BFF: la raíz es un objeto para que las solicitudes se agreguen junto a <see cref="Balances"/> sin cambiar lo
+/// que la pantalla ya lee.
+/// </summary>
+public sealed record MyRequestsDto(Guid EmployeeId, IReadOnlyList<VacationBalanceDto> Balances);

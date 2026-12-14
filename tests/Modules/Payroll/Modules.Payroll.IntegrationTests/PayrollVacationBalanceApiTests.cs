@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -349,5 +350,159 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
             HttpStatusCode.UnprocessableEntity);
 
         Assert.Equal("companies.company.in_use", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task OneYearAndAHalfWithoutInitialNorVacationsSeesTwentyTwoAndAHalfDays()
+    {
+        var scene = await NewSceneAsync(startDate: "2025-06-13");
+        using var _ = scene.Tenant;
+        using var employee = EmployeeClient(scene);
+
+        var response = await employee.GetAsync(scene.MyRequestsUrl, Ct);
+
+        var body = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollVacationBalance_anio_y_medio_22_5.json", response.RequestMessage!, null, response);
+        Assert.Equal(scene.EmployeeId, body.GetProperty("employeeId").GetGuid());
+        var balance = Single(body);
+        Assert.Equal(22.5m, balance.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(0m, balance.GetProperty("pendingDays").GetDecimal());
+        Assert.Equal(0m, balance.GetProperty("enjoyedThisYearDays").GetDecimal());
+    }
+
+    // Registrar vacaciones por la API de nómina exige la quincena abierta, como en PayrollVacationsApiTests.
+    private static async Task RegisterVacationAsync(Scene scene, object vacation)
+    {
+        var companyUrl = $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}";
+        var ensured = await scene.Tenant.Payroll.PostAsync($"{companyUrl}/periods/ensure-current", null, Ct);
+        Assert.True(ensured.StatusCode == HttpStatusCode.OK, await BodyAsync(ensured));
+
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{companyUrl}/employees/{scene.EmployeeId}/vacations", vacation, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+    }
+
+    [Fact]
+    public async Task AVacationRegisteredInPayrollIsSubtracted()
+    {
+        var scene = await NewSceneAsync(restDays: ["Saturday", "Sunday"]);
+        using var _ = scene.Tenant;
+        await RegisterVacationAsync(scene, new { origin = "Qep", startDate = "2026-12-14", endDate = "2026-12-18" });
+        using var employee = EmployeeClient(scene);
+
+        var response = await employee.GetAsync(scene.MyRequestsUrl, Ct);
+
+        var balance = Single(await OkAsync(response));
+        await ApiEvidence.WriteAsync("PayrollVacationBalance_vacaciones_descuentan.json", response.RequestMessage!, null, response);
+        Assert.Equal(5m, balance.GetProperty("takenDays").GetDecimal());
+        Assert.Equal(17.5m, balance.GetProperty("availableDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ACompensatedVacationIsSubtracted()
+    {
+        var scene = await NewSceneAsync(restDays: ["Saturday", "Sunday"]);
+        using var _ = scene.Tenant;
+        await RegisterVacationAsync(
+            scene,
+            new { kind = "Compensated", origin = "Qep", startDate = "2026-12-14", endDate = (string?)null, compensatedDays = 2.5m });
+        using var employee = EmployeeClient(scene);
+
+        var balance = Single(await OkAsync(await employee.GetAsync(scene.MyRequestsUrl, Ct)));
+
+        Assert.Equal(20.0m, balance.GetProperty("availableDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task TheEmployeeCannotReadAnotherEmployeesBalance()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        var other = EmployeeIdOf(await HireAsync(scene.Tenant, scene.Setup, documentNumber: "2020304050"));
+        using var employee = EmployeeClient(scene);
+
+        var mine = await OkAsync(await employee.GetAsync(scene.MyRequestsUrl, Ct));
+        var response = await employee.GetAsync(scene.BalanceUrl(other), Ct);
+
+        Assert.Equal(scene.EmployeeId, mine.GetProperty("employeeId").GetGuid());
+        await ApiEvidence.WriteAsync("PayrollVacationBalance_saldo_ajeno_403.json", response.RequestMessage!, null, response);
+        // La política de la ruta lo frena antes del handler: un 403 sin cuerpo, sin nada del otro empleado.
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.Empty(await BodyAsync(response));
+    }
+
+    [Fact]
+    public async Task WithoutALinkedFileIs404EmployeeNotLinked()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        var (_, subjectId) = await SeedEmployeeMemberAsync(scene.Tenant, "sin-ficha");
+        using var member = CreateClient(_fixture.Factory, subjectId, scene.Tenant.IdText, Own);
+
+        var problem = await ProblemAsync(await member.GetAsync(scene.MyRequestsUrl, Ct), HttpStatusCode.NotFound);
+
+        Assert.Equal("payroll.request.employee_not_linked", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task AStrangerToTheTenantIs404EmployeeNotLinked()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        using var stranger = CreateClient(_fixture.Factory, Guid.CreateVersion7().ToString(), scene.Tenant.IdText, Own);
+
+        var problem = await ProblemAsync(await stranger.GetAsync(scene.MyRequestsUrl, Ct), HttpStatusCode.NotFound);
+
+        Assert.Equal("payroll.request.employee_not_linked", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task WithoutRequestOwnIs403()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        using var client = CreateClient(_fixture.Factory, scene.MemberSubjectId, scene.Tenant.IdText, Manage);
+
+        var response = await client.GetAsync(scene.MyRequestsUrl, Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task WithPayrollOffIs403()
+    {
+        using var tenant = await NewTenantAsync(_fixture, TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Payroll));
+        using var client = tenant.Client(Own);
+
+        var response = await client.GetAsync($"{tenant.Url}/my/requests", Ct);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task ASecondCompanyAfterReincorporationIsItsOwnEntry()
+    {
+        var scene = await NewSceneAsync(startDate: "2024-01-01");
+        using var _ = scene.Tenant;
+        var second = await SeedSecondCompanyAsync(scene.Tenant);
+        var employeeUrl = $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}";
+        var terminated = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{employeeUrl}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date = "2025-06-12", notes = (string?)null },
+            Ct);
+        Assert.True(terminated.StatusCode == HttpStatusCode.OK, await BodyAsync(terminated));
+        var back = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{employeeUrl}/reincorporate",
+            HireBody(scene.Setup, companyId: second.Company.Id, startDate: "2025-06-13", workplaceId: second.WorkplaceId)["contract"],
+            Ct);
+        Assert.True(back.IsSuccessStatusCode, await BodyAsync(back));
+        using var employee = EmployeeClient(scene);
+
+        var balances = (await OkAsync(await employee.GetAsync(scene.MyRequestsUrl, Ct))).GetProperty("balances");
+
+        // A: del 2024-01-01 al 2025-06-12 son 522 días comerciales (21,75); B: del 2025-06-13 a hoy, 540 (22,5).
+        Assert.Equal(
+            [(scene.Setup.Company.Id, 21.75m), (second.Company.Id, 22.5m)],
+            balances.EnumerateArray().Select(item => (item.GetProperty("companyId").GetGuid(), item.GetProperty("availableDays").GetDecimal())));
     }
 }

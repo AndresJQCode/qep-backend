@@ -102,6 +102,9 @@ internal static class PayrollRegistration
         services.AddScoped<
             ICommandHandler<Modules.Payroll.Application.UpdateVacationBalanceCommand, Modules.Payroll.Application.EmployeeVacationBalanceDto>,
             Modules.Payroll.Application.UpdateVacationBalanceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetMyRequestsQuery, Modules.Payroll.Application.MyRequestsDto>,
+            Modules.Payroll.Application.GetMyRequestsHandler>();
         services.AddScoped<Modules.Payroll.Application.AbsenceInputBuilder>();
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();
