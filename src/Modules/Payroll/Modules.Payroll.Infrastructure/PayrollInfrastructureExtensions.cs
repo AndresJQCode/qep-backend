@@ -38,6 +38,7 @@ public static class PayrollInfrastructureExtensions
         services.AddScoped<IAbsenceRepository, AbsenceRepository>();
         services.AddScoped<IVacationBalanceRepository, VacationBalanceRepository>();
         services.AddScoped<ILeaveRequestRepository, LeaveRequestRepository>();
+        services.AddScoped<ILeaveRequestNoticePublisher, LeaveRequestNoticePublisher>();
         services.AddScoped<IPayrollEmployeeRecords, PayrollEmployeeRecords>();
         services.AddScoped<IExcelInputsImporter, ClosedXmlInputsImporter>();
         services.AddScoped<IInputsImportTemplateBuilder, ClosedXmlInputsImportTemplateBuilder>();

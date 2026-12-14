@@ -108,6 +108,8 @@ internal static class PayrollRegistration
             Modules.Payroll.Application.GetMyRequestsHandler>();
         // Solicitudes del empleado (spec 2026-12-14): la ficha de quien llama, las reglas y el compositor las comparten sus casos de uso.
         services.AddScoped<Modules.Payroll.Application.PayrollLinkedEmployees>();
+        // Los avisos de las solicitudes al outbox (spec 2026-12-14): destinatarios por los puertos de Payroll, mensaje en la misma unidad de trabajo.
+        services.AddScoped<Modules.Payroll.Application.LeaveRequestNotices>();
         // El Soporte de la incapacidad sobre Storage (spec 2026-12-14): Payroll no referencia Storage.
         services.AddScoped<Modules.Payroll.Application.ILeaveAttachmentStore, LeaveAttachmentStore>();
         services.AddScoped<Modules.Payroll.Application.LeaveRequestRules>();

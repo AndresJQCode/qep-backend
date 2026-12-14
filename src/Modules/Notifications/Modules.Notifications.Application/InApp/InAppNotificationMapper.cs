@@ -132,6 +132,14 @@ internal static class InAppNotificationMapper
         // El número es inmutable y quien ve la campana ya puede leer la tarea por HTTP; cantidades, productos y ubicaciones no viajan.
         InAppNotificationKind.WmsTaskAssigned or InAppNotificationKind.WmsTaskUnassigned or InAppNotificationKind.WmsTaskUrgent =>
             ["taskId", "taskNumber", "warehouseId"],
+        // Nunca el tipo de la solicitud, sus notas ni su archivo: la campana sólo dice qué pasó y cuándo es.
+        // compensatedDays sólo viaja en una compensada en dinero (no tiene fechas propias: la campana nombra sus días); nulo en el resto.
+        InAppNotificationKind.PayrollLeaveRequestSubmitted =>
+            ["requestId", "employeeId", "employeeName", "startDate", "endDate", "compensatedDays"],
+        InAppNotificationKind.PayrollLeaveRequestApproved or InAppNotificationKind.PayrollLeaveRequestAnnulled =>
+            ["requestId", "startDate", "endDate", "compensatedDays"],
+        InAppNotificationKind.PayrollLeaveRequestRejected =>
+            ["requestId", "startDate", "endDate", "rejectionReason", "compensatedDays"],
         _ => [],
     };
 

@@ -32,5 +32,11 @@ public sealed record EmailRegionalFormat(TimeZoneInfo TimeZone, string DateForma
         TimeZoneInfo.ConvertTime(instant, TimeZone)
             .ToString(DateFormat + " HH:mm", CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// Un día sin hora (las fechas de una solicitud) con el patrón del tenant. No pasa por el huso: una fecha no es un instante. Con
+    /// <c>InvariantCulture</c> por la misma razón que <see cref="Expiry"/>.
+    /// </summary>
+    public string Date(DateOnly date) => date.ToString(DateFormat, CultureInfo.InvariantCulture);
+
     public string Count(int value) => value.ToString("N0", Numbers);
 }

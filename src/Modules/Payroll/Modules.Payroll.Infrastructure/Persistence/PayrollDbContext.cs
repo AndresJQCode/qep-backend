@@ -78,10 +78,14 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
+    // Write projection of platform.outbox_messages (ExcludeFromMigrations): Tenancy owns the table.
+    internal DbSet<PayrollOutboxMessage> Outbox => Set<PayrollOutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
+        ConfigureOutboxProjection(modelBuilder);
         ConfigureCompanySettings(modelBuilder);
         ConfigureConcept(modelBuilder);
         ConfigurePeriod(modelBuilder);
@@ -94,6 +98,21 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigureAbsence(modelBuilder);
         ConfigureVacationBalance(modelBuilder);
         ConfigureLeaveRequest(modelBuilder);
+    }
+
+    private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
+    {
+        var outbox = modelBuilder.Entity<PayrollOutboxMessage>();
+        outbox.ToTable("outbox_messages", "platform", table => table.ExcludeFromMigrations());
+        outbox.HasKey(value => value.Id);
+        outbox.Property(value => value.Id).HasColumnName("id");
+        outbox.Property(value => value.EventName).HasColumnName("event_name").HasMaxLength(200);
+        outbox.Property(value => value.PayloadJson).HasColumnName("payload").HasColumnType("jsonb");
+        outbox.Property(value => value.CorrelationId).HasColumnName("correlation_id").HasMaxLength(100);
+        outbox.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        outbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
+        outbox.Property(value => value.Attempts).HasColumnName("attempts");
+        outbox.Property(value => value.LastError).HasColumnName("last_error");
     }
 
     // `column IN ('A','B')` para un enum guardado como texto: la base no depende de quien escribe.

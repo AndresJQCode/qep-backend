@@ -8,4 +8,10 @@ public interface IPayrollMemberDirectory
 
     /// <summary>La membresía del usuario en el tenant: con ella se llega a su ficha de Hr. Nulo si no tiene ninguna.</summary>
     Task<Guid?> FindMembershipIdAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken);
+
+    /// <summary>Los usuarios de las membresías <b>activas</b> del tenant cuyo rol da el permiso: una suspendida o quitada no recibe avisos.</summary>
+    Task<IReadOnlyList<Guid>> ListUserIdsWithPermissionAsync(Guid tenantId, string permission, CancellationToken cancellationToken);
+
+    /// <summary>El usuario de la membresía, sólo si está activa en el tenant; nulo si no existe, es de otro tenant o no está activa.</summary>
+    Task<Guid?> FindActiveUserIdAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 }

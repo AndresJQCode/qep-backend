@@ -105,6 +105,9 @@ public class PayrollApiFixture : IAsyncLifetime
             Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
             inner.FindEmployeeContractsByMemberAsync(tenantId, memberId, cancellationToken);
 
+        public Task<Guid?> FindEmployeeMemberIdAsync(Guid tenantId, Guid employeeId, CancellationToken cancellationToken) =>
+            inner.FindEmployeeMemberIdAsync(tenantId, employeeId, cancellationToken);
+
         public Task<IReadOnlyList<HrEmployeeName>> ListEmployeeNamesAsync(
             Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken) =>
             inner.ListEmployeeNamesAsync(tenantId, employeeIds, cancellationToken);

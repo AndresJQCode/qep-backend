@@ -21,6 +21,20 @@ public sealed class ExportReadyLinkTests
     public void TheExportLinkIsTheAppBaseUrlTheFileIdAndTheTenant(string appBaseUrl) =>
         Assert.Equal(Expected, AccountLinks.ExportDownload(appBaseUrl, TenantId, FileId));
 
+    // Spec 2026-12-14: las pantallas de la SPA a las que apuntan los correos de las solicitudes.
+    [Theory]
+    [InlineData("https://app.qep.co")]
+    [InlineData("https://app.qep.co/")]
+    public void TheLeaveRequestLinksPointToTheScreensOfTheApp(string appBaseUrl)
+    {
+        var requestId = Guid.Parse("01900000-0000-7000-8000-0000000000a1");
+
+        Assert.Equal(
+            "https://app.qep.co/hr/requests/01900000-0000-7000-8000-0000000000a1",
+            AccountLinks.PayrollLeaveRequest(appBaseUrl, requestId));
+        Assert.Equal("https://app.qep.co/payroll/my-requests", AccountLinks.PayrollMyRequests(appBaseUrl));
+    }
+
     [Fact]
     public void APayloadWithFileIdResolvesToTheAppLink()
     {

@@ -40,6 +40,8 @@ public sealed class CancelLeaveRequestHandler(
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         found.Cancel(calendar.UtcNow);
+        // No avisa a nadie (spec 2026-12-14): lo hace el propio empleado sobre su pendiente, y el contrato sólo nombra crear, aprobar,
+        // rechazar y anular. Los aprobadores conservan el aviso de la creación; al abrirlo, el detalle dice Cancelled.
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestCancelled,
             PayrollAuditActions.Resources.LeaveRequest, found.Id.ToString(), ["status"], calendar.UtcNow);
