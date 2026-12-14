@@ -263,6 +263,8 @@ internal static class AuthorizationRegistration
                 PayrollPermissions.SettingsManage,
                 // Spec 2026-12-13: también lo lleva la plantilla «Empleado», que debe ser subconjunto de admin.
                 PayrollPermissions.RequestOwn,
+                // Spec 2026-12-13: cargar saldos de vacaciones de cualquier empleado; sólo admin.
+                PayrollPermissions.RequestManage,
                 // Spec 2026-11-21 (Agenda): admin lleva los cinco; las dos plantillas de la Agenda llevan los operativos y ninguna
                 // la configuración (servicios, reglas y estructura son del administrador).
                 SchedulingPermissions.AppointmentRead,

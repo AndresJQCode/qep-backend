@@ -478,7 +478,8 @@ public sealed class CompositionRootTests
         // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
         // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
-        Assert.Equal(147, PermissionConstants().Length);
+        // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
+        Assert.Equal(148, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1400,6 +1401,32 @@ public sealed class CompositionRootTests
         Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "advisor"));
         Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "billing"));
         Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "cashier"));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-13: cargar saldos y ver los de todos es de RRHH; de fábrica sólo lo lleva <c>admin</c>, nunca la plantilla
+    /// «Empleado», que sólo ve lo suyo.
+    /// </summary>
+    [Fact]
+    public void ThePayrollRequestManagePermissionRequiresPayrollAndGoesOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var definition = RegisteredPermissionDefinitions()
+            .Single(candidate => candidate.Permission == PayrollPermissions.RequestManage);
+
+        Assert.Equal("payroll.request.manage", definition.Permission);
+        Assert.Equal("Nómina", definition.Category);
+        Assert.Equal("medium", definition.RiskLevel);
+        Assert.Equal([ModuleKeys.Payroll], definition.RequiredModules!.ToArray());
+        Assert.Equal(
+            ("payroll.request", "Solicitudes del empleado", "manage"),
+            (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
+        Assert.Contains(PayrollPermissions.RequestManage, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, "cashier"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, RoleTemplateKeys.Employee));
     }
 
     /// <summary>
