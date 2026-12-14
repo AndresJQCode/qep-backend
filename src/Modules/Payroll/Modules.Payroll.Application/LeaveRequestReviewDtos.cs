@@ -39,5 +39,38 @@ public sealed record LeaveRequestInboxItemDto(
     long Version,
     LeaveRequestReviewCanDto Can);
 
+/// <summary>
+/// El detalle de la revisión, y lo que responden aprobar, rechazar y anular. BFF: la pantalla no calcula nada.
+/// <see cref="ReturnDate"/> es la de las vacaciones registradas o, sin ellas, la que daría hoy (nula si Hr ya no tiene al empleado
+/// en esas fechas); <see cref="AvailableDays"/> es el disponible hoy en la compañía y <see cref="AvailableAfterDays"/> cómo quedaría
+/// al aprobar, sólo en una pendiente (en una aprobada el disponible ya lo descuenta). Ambos nulos si la compañía ya no está en los
+/// saldos del empleado.
+/// </summary>
+public sealed record LeaveRequestDetailDto(
+    Guid Id,
+    string Type,
+    string Status,
+    Guid EmployeeId,
+    string EmployeeName,
+    Guid CompanyId,
+    string CompanyName,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int Days,
+    DateTimeOffset CreatedAt,
+    bool ExceedsBalance,
+    bool HasAttachment,
+    long Version,
+    LeaveRequestReviewCanDto Can,
+    string? Notes,
+    string? RejectionReason,
+    DateOnly? ReturnDate,
+    decimal? AvailableDays,
+    decimal? AvailableAfterDays,
+    ActorDto? ReviewedBy,
+    DateTimeOffset? ReviewedAt,
+    ActorDto? AnnulledBy,
+    DateTimeOffset? AnnulledAt);
+
 /// <summary>Lo que quien revisa puede hacer hoy: aprobar la propia no.</summary>
 public sealed record LeaveRequestReviewCanDto(bool Approve, bool Reject, bool Annul);

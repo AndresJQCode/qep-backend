@@ -40,7 +40,17 @@ public static class PayrollEndpoints
             .Produces<LeaveRequestInboxDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/requests/{requestId:guid}", GetLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<LeaveRequestDetailDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
+
+    private static async Task<IResult> GetLeaveRequestAsync(
+        Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetLeaveRequestQuery(tenantId, requestId), cancellationToken));
 
     private static async Task<IResult> GetLeaveRequestInboxAsync(
         Guid tenantId,

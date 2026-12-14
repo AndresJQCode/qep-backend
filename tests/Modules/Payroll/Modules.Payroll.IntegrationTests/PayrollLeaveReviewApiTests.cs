@@ -159,18 +159,120 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    private static Task<HttpResponseMessage> DetailAsync(HttpClient reviewer, LeaveScene scene, Guid requestId) =>
+        reviewer.GetAsync($"{RequestsUrl(scene)}/{requestId}", Ct);
+
+    [Fact]
+    public async Task TheDetailGivesWhatTheReviewNeeds()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18", "Viaje familiar");
+
+        var response = await DetailAsync(reviewer, scene, requestId);
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveReview_detalle_solicitud.json", response.RequestMessage!, null, response);
+        Assert.Equal(requestId, detail.GetProperty("id").GetGuid());
+        Assert.Equal("Vacation", detail.GetProperty("type").GetString());
+        Assert.Equal("Pending", detail.GetProperty("status").GetString());
+        Assert.Equal(scene.EmployeeId, detail.GetProperty("employeeId").GetGuid());
+        Assert.Equal("Ana Pérez", detail.GetProperty("employeeName").GetString());
+        Assert.Equal("Comercializadora QEP S.A.S.", detail.GetProperty("companyName").GetString());
+        Assert.Equal("2026-12-14", detail.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-18", detail.GetProperty("endDate").GetString());
+        Assert.Equal(5, detail.GetProperty("days").GetInt32());
+        Assert.Equal(1, detail.GetProperty("version").GetInt64());
+        AssertCan(detail, approve: true, reject: true, annul: false);
+        Assert.Equal("Viaje familiar", detail.GetProperty("notes").GetString());
+        Assert.Equal("2026-12-21", detail.GetProperty("returnDate").GetString());
+        Assert.Equal(22.5m, detail.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(17.5m, detail.GetProperty("availableAfterDays").GetDecimal());
+        foreach (var empty in (string[])["rejectionReason", "reviewedBy", "reviewedAt", "annulledBy", "annulledAt"])
+        {
+            Assert.Equal(JsonValueKind.Null, detail.GetProperty(empty).ValueKind);
+        }
+    }
+
+    [Fact]
+    public async Task TheDetailOfAnExceedingRequestGoesNegative()
+    {
+        using var scene = await NewSceneAsync(startDate: "2026-06-13");
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-24");
+
+        var detail = await OkAsync(await DetailAsync(reviewer, scene, requestId));
+
+        Assert.Equal(7.5m, detail.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(-1.5m, detail.GetProperty("availableAfterDays").GetDecimal());
+        Assert.Equal("2026-12-28", detail.GetProperty("returnDate").GetString());
+        Assert.True(detail.GetProperty("exceedsBalance").GetBoolean());
+    }
+
+    [Fact]
+    public async Task TheDetailHasNoReturnDateOnceHrNoLongerHasTheEmployeeForThoseDays()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+        await TerminateContractAsync(scene, "2026-12-13");
+
+        var detail = await OkAsync(await DetailAsync(reviewer, scene, requestId));
+
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("returnDate").ValueKind);
+    }
+
+    private static async Task TerminateContractAsync(LeaveScene scene, string date)
+    {
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date, notes = (string?)null },
+            Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
+
+    private static async Task<HttpResponseMessage> SendAsync(
+        HttpClient client, LeaveScene scene, string method, string path, Guid requestId, string? body)
+    {
+        using var request = new HttpRequestMessage(
+            new HttpMethod(method), RequestsUrl(scene) + path.Replace("{id}", requestId.ToString(), StringComparison.Ordinal));
+        request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
+        if (body is not null)
+        {
+            request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+        }
+
+        return await client.SendAsync(request, Ct);
+    }
+
+    [Theory]
+    [InlineData("GET", "/{id}", null)]
+    public async Task AnUnknownRequestIs404NotFound(string method, string path, string? body)
+    {
+        using var scene = await NewSceneAsync();
+        using var other = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var foreignId = await RequestAsync(other, "2026-12-14", "2026-12-18");
+
+        var unknown = await ProblemAsync(
+            await SendAsync(reviewer, scene, method, path, Guid.CreateVersion7(), body), HttpStatusCode.NotFound);
+        var foreign = await ProblemAsync(
+            await SendAsync(reviewer, scene, method, path, foreignId, body), HttpStatusCode.NotFound);
+
+        Assert.Equal("payroll.request.not_found", CodeOf(unknown));
+        Assert.Equal("payroll.request.not_found", CodeOf(foreign));
+    }
+
     [Theory]
     [InlineData("GET", "")]
+    [InlineData("GET", "/{id}")]
     public async Task WithoutRequestManageIs403(string method, string path)
     {
         using var scene = await NewSceneAsync();
         var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
         using var client = scene.Tenant.Client(Own);
-        using var request = new HttpRequestMessage(
-            new HttpMethod(method), RequestsUrl(scene) + path.Replace("{id}", requestId.ToString(), StringComparison.Ordinal));
-        request.Headers.TryAddWithoutValidation("If-Match", "\"1\"");
 
-        var response = await client.SendAsync(request, Ct);
+        var response = await SendAsync(client, scene, method, path, requestId, body: null);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
