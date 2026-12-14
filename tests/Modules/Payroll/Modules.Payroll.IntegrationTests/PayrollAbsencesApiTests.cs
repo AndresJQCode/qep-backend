@@ -417,6 +417,66 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    private static object PreviewBody(
+        string start, string end, string? choice = null, Guid? absenceId = null, string type = "GeneralIllness", Guid? extensionOf = null) =>
+        new { type, startDate = start, endDate = end, extensionOf, previousMonthIbc = (decimal?)null, notes = (string?)null, absenceId, topUpChoice = choice };
+
+    private static async Task<JsonElement> PreviewAsync(Scene scene, object body) =>
+        await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync($"{AbsencesUrl(scene)}/preview", body, Ct));
+
+    // Company without top-up: 133,340 + 200,010 of legal subsidy, plus 66,660 of days 1 and 2 only when the choice completes them.
+    [Fact]
+    public async Task ThePreviewFollowsTheChoice()
+    {
+        var scene = await NewSceneAsync();
+        var chosen = PreviewBody("2026-12-14", "2026-12-18", "FirstTwoDays");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{AbsencesUrl(scene)}/preview") { Content = JsonContent.Create(chosen) };
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("PayrollAbsences_preview_top_up_choice.json", request, chosen, response);
+        var first = await OkAsync(response);
+        Assert.Equal((400_010m, "None"), (first.GetProperty("estimatedAmount").GetDecimal(), first.GetProperty("companyTopUp").GetString()));
+
+        await SaveTopUpAsync(scene);
+        var none = await PreviewAsync(scene, PreviewBody("2026-12-14", "2026-12-18", "None"));
+        Assert.Equal((333_350m, "FirstTwoDays"), (none.GetProperty("estimatedAmount").GetDecimal(), none.GetProperty("companyTopUp").GetString()));
+        var absent = await PreviewAsync(scene, PreviewBody("2026-12-14", "2026-12-18"));
+        Assert.Equal(400_010m, absent.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ThePreviewOfASavedAbsenceKeepsItsChoiceWhenTheFieldIsAbsent()
+    {
+        var scene = await NewSceneAsync();
+        var saved = Single(await CreateAsync(scene, TopUpBody("2026-12-14", "2026-12-18", "FirstTwoDays", TopUpReason)));
+
+        var preview = await PreviewAsync(scene, PreviewBody("2026-12-14", "2026-12-18", absenceId: saved.GetProperty("id").GetGuid()));
+
+        Assert.Equal(400_010m, preview.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // The one-day initial (15 December) pays 66,670 and completes 33,330; its extension (16 to 18) pays 3 × 66,670 and day 2 completes 33,330.
+    [Fact]
+    public async Task ThePreviewOfAnExtensionFollowsItsInitial()
+    {
+        var scene = await NewSceneAsync();
+        var initial = ByStart(await CreateAsync(scene, TopUpBody("2026-12-15", "2026-12-15", "FirstTwoDays", TopUpReason)), "2026-12-15");
+        var initialId = initial.GetProperty("id").GetGuid();
+
+        var preview = await PreviewAsync(scene, PreviewBody("2026-12-16", "2026-12-18", extensionOf: initialId));
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("companyTopUp").ValueKind);
+        Assert.Equal(233_340m, preview.GetProperty("estimatedAmount").GetDecimal());
+
+        var rejected = await ProblemAsync(
+            await scene.Tenant.Payroll.PostAsJsonAsync(
+                $"{AbsencesUrl(scene)}/preview", PreviewBody("2026-12-16", "2026-12-18", "None", extensionOf: initialId), Ct),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.True(HasError(rejected, "topUpChoice"));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task PreviewOfAnExtensionContinuesTheDayNumber()
     {
