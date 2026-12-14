@@ -433,6 +433,30 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
     }
 
     [Fact]
+    public async Task AnnullingAnApprovedCompensationRemovesItAndRestoresTheBalance()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestedAsync(scene, 11.25m);
+        await OkAsync(await ApproveAsync(reviewer, scene, requestId, "\"1\""));
+        var vacationId = Assert.Single(await VacationsOfAsync(scene)).GetProperty("id").GetGuid().ToString();
+
+        var response = await PostAsync(reviewer, $"{RequestsUrl(scene)}/{requestId}/annul", "\"2\"");
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_anula.json", response.RequestMessage!, null, response);
+        Assert.Equal("Annulled", detail.GetProperty("status").GetString());
+        Assert.Equal(3, detail.GetProperty("version").GetInt64());
+        Assert.Empty(await VacationsOfAsync(scene));
+        var balance = BalanceOf(await MineAsync(scene), scene.Setup.Company.Id);
+        Assert.Equal(0m, balance.GetProperty("takenDays").GetDecimal());
+        Assert.Equal(22.5m, balance.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(11.25m, balance.GetProperty("compensableDays").GetDecimal());
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "payroll.vacation.deleted", vacationId));
+    }
+
+    [Fact]
     public async Task ThePreviewOfACompensationIs422OnType()
     {
         using var scene = await NewSceneAsync();
