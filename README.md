@@ -3215,6 +3215,7 @@ con el módulo `payroll` activo.
 | `payroll.request.employee_not_linked` | 404    | quien pide `/my/requests` no tiene ficha vinculada                          |
 | `payroll.employee.not_found`          | 404    | el empleado del `GET`/`PUT` por id no existe en el tenant                   |
 | `validation.failed`                   | 422    | cuerpo inválido, compañía sin contrato o fecha fuera de rango (`errors`)    |
+| `payroll.company.inactive`            | 422    | `PUT` sobre una compañía inactiva (su saldo sólo se lee)                    |
 | `concurrency.conflict`                | 412    | la `version` de `If-Match` ya no es la guardada                             |
 | `precondition.if_match_required`      | 428    | `PUT` sin `If-Match`                                                        |
 

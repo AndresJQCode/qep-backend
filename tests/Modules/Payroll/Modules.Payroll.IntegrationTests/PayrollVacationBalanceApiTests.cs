@@ -109,6 +109,21 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
     }
 
     [Fact]
+    public async Task AnInactiveCompanyKeepsItsBalanceReadableButNotEditable()
+    {
+        var scene = await NewSceneAsync();
+        using var _ = scene.Tenant;
+        await DeactivateCompanyAsync(scene.Tenant.Admin, scene.Tenant.Id, scene.Setup.Company.Id);
+
+        var problem = await ProblemAsync(
+            await SaveAsync(scene, Body(scene.Setup.Company.Id, 10m, "2026-06-13"), "\"0\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.company.inactive", CodeOf(problem));
+        var balance = Single(await OkAsync(await scene.Tenant.Client(Manage).GetAsync(scene.BalanceUrl(), Ct)));
+        Assert.Equal(0, balance.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
     public async Task ReadingTheBalanceOfAnEmployeeWithoutInitialGivesTheContractAccrual()
     {
         var scene = await NewSceneAsync();

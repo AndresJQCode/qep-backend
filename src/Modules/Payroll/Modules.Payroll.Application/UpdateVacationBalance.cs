@@ -18,6 +18,7 @@ public sealed class UpdateVacationBalanceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
+    PayrollCompanies companies,
     IPayrollHrDirectory hr,
     IVacationBalanceRepository balances,
     IPayrollUnitOfWork unitOfWork,
@@ -41,6 +42,9 @@ public sealed class UpdateVacationBalanceHandler(
         var initialDays = command.Request.InitialDays!.Value;
         var asOfDate = command.Request.AsOfDate!.Value;
         EnsureFitsTheContracts(employee, companyId, asOfDate, calendar.Today);
+        PayrollCompanies.EnsureActive(
+            await companies.RequireAsync(command.TenantId, companyId, cancellationToken),
+            "An inactive company cannot change its vacation balances.");
 
         var saved = await balances.FindAsync(command.TenantId, companyId, employee.EmployeeId, cancellationToken);
         var changed = new List<string>(2);
