@@ -441,6 +441,34 @@ public sealed class LeaveRequestTests
     public void APendingCompensationTakesNoDays() =>
         Assert.False(CreateCompensation(6m).Overlaps(new DateOnly(2026, 12, 13), new DateOnly(2026, 12, 13)));
 
+    [Theory]
+    [InlineData(0.5, "El saldo ya no alcanza para pagar estos días: hoy se puede compensar hasta 0,25 días.")]
+    [InlineData(22.49, "El saldo ya no alcanza para pagar estos días: hoy se puede compensar hasta 11,24 días.")]
+    [InlineData(-3, "El saldo ya no alcanza para pagar estos días: hoy se puede compensar hasta 0 días.")]
+    public void ApprovingACompensationThatNoLongerFitsThrowsExceedsHalf(double available, string message)
+    {
+        var request = CreateCompensation(11.25m);
+
+        var exception = Assert.Throws<PayrollDomainException>(() => request.EnsureCompensableOnApproval((decimal)available));
+
+        Assert.Equal("payroll.request.compensation_exceeds_half", exception.Code);
+        Assert.Equal(message, exception.Message);
+        Assert.Empty(exception.FieldErrors);
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Equal(1L, request.Version);
+    }
+
+    [Fact]
+    public void ApprovingACompensationThatStillFitsPasses()
+    {
+        var request = CreateCompensation(11.25m);
+
+        request.EnsureCompensableOnApproval(22.5m);
+
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Equal(1L, request.Version);
+    }
+
     [Fact]
     public void ApprovingAndAnnullingACompensationKeepsItsVacation()
     {
