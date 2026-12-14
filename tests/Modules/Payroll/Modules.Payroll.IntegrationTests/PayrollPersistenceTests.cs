@@ -757,6 +757,65 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal("CK_leave_requests_rejection_reason", exception.ConstraintName);
     }
 
+    [Fact]
+    public async Task TheInboxSearchFiltersOrdersAndPages()
+    {
+        var tenant = Guid.NewGuid();
+        // One employee per request: two pending requests of the same employee cannot share days.
+        async Task<LeaveRequest> AskAsync(Guid tenantId, int createdMinute)
+        {
+            var request = LeaveRequest.CreateVacation(
+                LeaveRequestId.New(), tenantId, _world.CompanyId, Guid.NewGuid(), new DateOnly(2026, 12, 14),
+                new DateOnly(2026, 12, 18), 5, null, false, Now.AddMinutes(createdMinute));
+            await AddAsync(request);
+            return request;
+        }
+
+        var newest = await AskAsync(tenant, 3);
+        var oldest = await AskAsync(tenant, 1);
+        var middle = await AskAsync(tenant, 2);
+        var approved = await AskAsync(tenant, 4);
+        var annulled = await AskAsync(tenant, 5);
+        var cancelled = await AskAsync(tenant, 6);
+        await AskAsync(Guid.NewGuid(), 0);
+        var vacation = NewVacation(tenant, approved.EmployeeId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        await ReviewAsync(tenant, approved.Id, tracked => tracked.Approve(vacation.Id, Ana, null, Now.AddHours(1)));
+        var other = NewVacation(tenant, annulled.EmployeeId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(other);
+        await ReviewAsync(tenant, annulled.Id, tracked => tracked.Approve(other.Id, Ana, null, Now.AddHours(1)));
+        // The annulment is the latest change, so it comes first among the closed ones although it was asked before the cancelled one.
+        await ReviewAsync(tenant, cancelled.Id, tracked => tracked.Cancel(Now.AddHours(2)));
+        await ReviewAsync(tenant, annulled.Id, tracked => tracked.Annul(Ana, Now.AddHours(3)));
+
+        Task<(IReadOnlyList<LeaveRequest> Items, int Total)> SearchAsync(
+            IReadOnlyList<LeaveRequestStatus> statuses, bool oldestFirst, int page) =>
+            InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+                .SearchAsync(new LeaveRequestSearch(tenant, statuses, oldestFirst, page, 2), Ct));
+
+        var first = await SearchAsync([LeaveRequestStatus.Pending], oldestFirst: true, page: 1);
+        var second = await SearchAsync([LeaveRequestStatus.Pending], oldestFirst: true, page: 2);
+        var closed = await SearchAsync(
+            [LeaveRequestStatus.Cancelled, LeaveRequestStatus.Annulled], oldestFirst: false, page: 1);
+        var counts = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .CountByStatusAsync(tenant, Ct));
+
+        Assert.Equal([oldest.Id, middle.Id], first.Items.Select(item => item.Id));
+        Assert.Equal(3, first.Total);
+        Assert.Equal([newest.Id], second.Items.Select(item => item.Id));
+        Assert.Equal([annulled.Id, cancelled.Id], closed.Items.Select(item => item.Id));
+        Assert.Equal(2, closed.Total);
+        Assert.Equal(
+            new Dictionary<LeaveRequestStatus, int>
+            {
+                [LeaveRequestStatus.Pending] = 3,
+                [LeaveRequestStatus.Approved] = 1,
+                [LeaveRequestStatus.Cancelled] = 1,
+                [LeaveRequestStatus.Annulled] = 1,
+            },
+            counts);
+    }
+
     private async Task ReviewAsync(Guid tenantId, LeaveRequestId id, Action<LeaveRequest> review) =>
         await InScopeAsync(async provider =>
         {
