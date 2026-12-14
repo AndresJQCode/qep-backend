@@ -84,6 +84,7 @@ public sealed record PublicStorePickupDto(IReadOnlyList<PublicPickupPointDto> Po
 /// null con el envío a domicilio apagado.
 /// </param>
 /// <param name="StorePickup">Los puntos donde se puede recoger; null con recoger en tienda apagado.</param>
+/// <param name="CheckoutFields">Qué exige el checkout; viaja siempre (BFF).</param>
 public sealed record PublicStoreDto(
     string Name,
     string? LogoUrl,
@@ -101,7 +102,8 @@ public sealed record PublicStoreDto(
     PublicRegionalFormatDto RegionalFormat,
     IReadOnlyList<string> PaymentMethods,
     PublicHomeDeliveryDto? HomeDelivery,
-    PublicStorePickupDto? StorePickup);
+    PublicStorePickupDto? StorePickup,
+    StoreCheckoutFieldsDto CheckoutFields);
 
 /// <summary>La cuenta a la que el comprador transfiere. <c>HolderName</c> es la empresa dueña de la cuenta (vacío si ya no existe) y
 /// <c>Amount</c> el total del pedido: viaja todo junto para que la confirmación no arme nada (BFF).</summary>
