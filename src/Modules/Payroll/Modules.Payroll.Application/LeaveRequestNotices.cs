@@ -29,11 +29,13 @@ public sealed class LeaveRequestNotices(
         var names = await hr.ListEmployeeNamesAsync(request.TenantId, [request.EmployeeId], cancellationToken);
         if (names.Count == 0)
         {
-            return;
+            // The request was just read in this tenant, so a missing employee is a broken directory, not a request without recipients.
+            throw new InvalidOperationException(
+                $"The employee {request.EmployeeId} of leave request {request.Id.Value} was not found, so its notice cannot be written.");
         }
 
         var employee = names[0];
-        var name = $"{employee.FirstName} {employee.LastName}";
+        var name = $"{employee.FirstName} {employee.LastName}".Trim();
         foreach (var approver in approvers)
         {
             publisher.AddSubmitted(new LeaveRequestSubmittedNotice(
