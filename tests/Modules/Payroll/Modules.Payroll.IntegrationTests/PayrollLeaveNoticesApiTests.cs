@@ -18,7 +18,11 @@ namespace Modules.Payroll.IntegrationTests;
 /// </summary>
 public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixture>
 {
+    private const string Manage = "payroll.request.manage";
+
     private const string SubmittedEvent = "payroll.leave-request.submitted.v1";
+
+    private const string ReviewedEvent = "payroll.leave-request.reviewed.v1";
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -80,6 +84,104 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
 
     private static IEnumerable<string> KeysOf(Notice notice) =>
         notice.Root.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal);
+
+    private static readonly string[] ReviewedKeys =
+        ["endDate", "occurredAt", "outcome", "rejectionReason", "requestId", "startDate", "subjectId", "tenantId"];
+
+    // Quien llama como empleada: su usuario es el destinatario de lo que se le avisa.
+    private static Guid EmployeeUserId(LeaveScene scene) =>
+        Guid.Parse(scene.Employee.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
+
+    private static string ReviewUrl(LeaveScene scene, Guid requestId, string action) =>
+        $"{scene.Tenant.Url}/requests/{requestId}/{action}";
+
+    private static async Task OkAsync(HttpResponseMessage response) =>
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+
+    [Fact]
+    public async Task ApprovingNoticesTheEmployee()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"1\""));
+
+        var notice = Assert.Single(await NoticesAsync(scene, ReviewedEvent));
+        var root = notice.Root;
+        Assert.Equal(EmployeeUserId(scene), notice.SubjectId);
+        Assert.Equal(scene.Tenant.Id, root.GetProperty("tenantId").GetGuid());
+        Assert.Equal(requestId, root.GetProperty("requestId").GetGuid());
+        Assert.Equal("Approved", root.GetProperty("outcome").GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("rejectionReason").ValueKind);
+        Assert.Equal("2026-12-14", root.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-18", root.GetProperty("endDate").GetString());
+        Assert.Equal(ThirteenthOfDecember, root.GetProperty("occurredAt").GetDateTimeOffset());
+        Assert.Equal(ReviewedKeys, KeysOf(notice));
+        Assert.Equal($"{requestId:N}:Approved", notice.CorrelationId);
+    }
+
+    [Fact]
+    public async Task RejectingNoticesTheEmployeeWithTheReason()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+
+        await OkAsync(await PostAsync(
+            reviewer, ReviewUrl(scene, requestId, "reject"), "\"1\"", new { rejectionReason = "  Cierre de inventario  " }));
+
+        var notice = Assert.Single(await NoticesAsync(scene, ReviewedEvent));
+        Assert.Equal(EmployeeUserId(scene), notice.SubjectId);
+        Assert.Equal("Rejected", notice.Root.GetProperty("outcome").GetString());
+        Assert.Equal("Cierre de inventario", notice.Root.GetProperty("rejectionReason").GetString());
+        Assert.Equal(ReviewedKeys, KeysOf(notice));
+        Assert.Equal($"{requestId:N}:Rejected", notice.CorrelationId);
+    }
+
+    [Fact]
+    public async Task AnnullingNoticesTheEmployee()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"1\""));
+
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "annul"), "\"2\""));
+
+        var notices = await NoticesAsync(scene, ReviewedEvent);
+        Assert.Equal(["Annulled", "Approved"], notices.Select(notice => notice.Root.GetProperty("outcome").GetString()).Order());
+        var annulled = notices.Single(notice => notice.Root.GetProperty("outcome").GetString() == "Annulled");
+        Assert.Equal(EmployeeUserId(scene), annulled.SubjectId);
+        Assert.Equal(JsonValueKind.Null, annulled.Root.GetProperty("rejectionReason").ValueKind);
+        Assert.Equal($"{requestId:N}:Annulled", annulled.CorrelationId);
+    }
+
+    [Fact]
+    public async Task ApprovingAnAbsenceCarriesNoType()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        var fileId = _fixture.Attachments.Seed(
+            scene.Tenant.Id, scene.EmployeeId, ThirteenthOfDecember, "soporte-clinica-cardiologia.pdf",
+            LeaveAttachmentState.Available);
+        const string notes = "Cirugía de rodilla programada";
+        var requestId = await RequestIdOfAsync(
+            await scene.Employee.PostAsJsonAsync(
+                scene.Url,
+                new { type = "GeneralIllness", startDate = "2026-12-14", endDate = "2026-12-16", fileId, isExtension = false, notes },
+                Ct),
+            "2026-12-14");
+
+        await OkAsync(await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"1\""));
+
+        var notice = Assert.Single(await NoticesAsync(scene, ReviewedEvent));
+        Assert.Equal(ReviewedKeys, KeysOf(notice));
+        foreach (var forbidden in new[] { "GeneralIllness", notes, fileId.ToString(), "soporte-clinica-cardiologia.pdf" })
+        {
+            Assert.DoesNotContain(forbidden, notice.Payload, StringComparison.OrdinalIgnoreCase);
+        }
+    }
 
     [Fact]
     public async Task CreatingARequestNoticesEachApproverButTheCreator()

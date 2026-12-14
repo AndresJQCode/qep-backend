@@ -40,4 +40,28 @@ public sealed class LeaveRequestNotices(
                 request.TenantId, approver, request.Id.Value, request.EmployeeId, name, request.StartDate, request.EndDate, now));
         }
     }
+
+    /// <summary>
+    /// Una solicitud aprobada, rechazada o anulada avisa al empleado: al usuario de la membresía activa vinculada a su ficha. Sin
+    /// membresía activa vinculada no hay a quién, y quien actúa no se avisa a sí mismo (puede rechazar o anular su propia solicitud).
+    /// El motivo viaja sólo en un rechazo.
+    /// </summary>
+    public async Task ReviewedAsync(
+        LeaveRequest request,
+        LeaveRequestNoticeOutcome outcome,
+        Guid actorSubjectId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (await hr.FindEmployeeMemberIdAsync(request.TenantId, request.EmployeeId, cancellationToken) is not { } memberId
+            || await members.FindActiveUserIdAsync(request.TenantId, memberId, cancellationToken) is not { } userId
+            || userId == actorSubjectId)
+        {
+            return;
+        }
+
+        publisher.AddReviewed(new LeaveRequestReviewedNotice(
+            request.TenantId, userId, request.Id.Value, outcome, request.StartDate, request.EndDate,
+            outcome == LeaveRequestNoticeOutcome.Rejected ? request.RejectionReason : null, now));
+    }
 }

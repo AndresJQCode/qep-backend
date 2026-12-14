@@ -84,6 +84,9 @@ public interface IPayrollHrDirectory
     /// <summary>Los contratos del empleado vinculado a la membresía; nulo si ninguna ficha del tenant la tiene.</summary>
     Task<HrEmployeeContracts?> FindEmployeeContractsByMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
+    /// <summary>La membresía vinculada a la ficha del empleado; nulo si la ficha no existe en el tenant o no tiene ninguna vinculada.</summary>
+    Task<Guid?> FindEmployeeMemberIdAsync(Guid tenantId, Guid employeeId, CancellationToken cancellationToken);
+
     /// <summary>Los nombres de los empleados pedidos; un id de otro tenant o inexistente no sale.</summary>
     Task<IReadOnlyList<HrEmployeeName>> ListEmployeeNamesAsync(
         Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken);

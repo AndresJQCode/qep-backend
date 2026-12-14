@@ -20,6 +20,7 @@ public sealed class RejectLeaveRequestHandler(
     ITenantClock tenantClock,
     PayrollLinkedEmployees linkedEmployees,
     PeriodActors actors,
+    LeaveRequestNotices notices,
     ILeaveRequestRepository requests,
     LeaveRequestReviewComposer composer,
     IPayrollUnitOfWork unitOfWork,
@@ -40,6 +41,7 @@ public sealed class RejectLeaveRequestHandler(
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
         found.Reject(command.Request.RejectionReason!.Trim(), actor, now);
+        await notices.ReviewedAsync(found, LeaveRequestNoticeOutcome.Rejected, executionContext.SubjectId, now, cancellationToken);
 
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestRejected,
@@ -64,6 +66,7 @@ public sealed class AnnulLeaveRequestHandler(
     ITenantClock tenantClock,
     PayrollLinkedEmployees linkedEmployees,
     PeriodActors actors,
+    LeaveRequestNotices notices,
     ILeaveRequestRepository requests,
     IVacationRepository vacations,
     IAbsenceRepository absences,
@@ -109,6 +112,8 @@ public sealed class AnnulLeaveRequestHandler(
                 PayrollAuditActions.Resources.Absence, absence.Id.ToString(), [], now);
         }
 
+        await notices.ReviewedAsync(found, LeaveRequestNoticeOutcome.Annulled, executionContext.SubjectId, now, cancellationToken);
+
         string[] fields = ["status", LeaveRequestTypes.IsAbsence(found.Type) ? "absenceId" : "vacationId"];
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestAnnulled,
@@ -131,6 +136,7 @@ public sealed class ApproveLeaveRequestHandler(
     ITenantClock tenantClock,
     PayrollLinkedEmployees linkedEmployees,
     PeriodActors actors,
+    LeaveRequestNotices notices,
     ILeaveRequestRepository requests,
     VacationRegistrar registrar,
     AbsenceRegistrar absenceRegistrar,
@@ -161,6 +167,8 @@ public sealed class ApproveLeaveRequestHandler(
             await RegisterVacationAsync(command, found, actor, caller?.EmployeeId, now, cancellationToken);
         }
 
+        // Fuera de los métodos por tipo: el aviso no conoce el tipo, así que uno nuevo lo hereda.
+        await notices.ReviewedAsync(found, LeaveRequestNoticeOutcome.Approved, executionContext.SubjectId, now, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.DetailAsync(command.TenantId, found, caller?.EmployeeId, cancellationToken);
