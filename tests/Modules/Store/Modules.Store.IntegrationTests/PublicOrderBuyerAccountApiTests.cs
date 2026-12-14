@@ -538,6 +538,50 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Empty(await rig.SignupPayloadsAsync());
     }
 
+    // Spec 2026-12-14 (correo opcional, D2): la cuenta siempre tiene correo, así que el perfil nunca queda sin él.
+    private static Task<Rig> OpenRigWithOptionalEmailAsync() =>
+        OpenRigAsync(settings: body => body["checkoutFields"] = new { emailRequired = false });
+
+    private static Dictionary<string, object?> UpdatingProfileWithoutEmail(Rig rig, string name)
+    {
+        var body = UpdatingProfile(rig);
+        var billing = (Dictionary<string, object?>)body["billing"]!;
+        billing["email"] = null;
+        billing["name"] = name;
+        return body;
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutEmailKeepsTheSavedProfileEmail()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+        await CreatedAsync(await SubmitAsync(rig, UpdatingProfile(rig), session: session));
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, UpdatingProfileWithoutEmail(rig, "Ana Sin Correo"), session: session));
+
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var profile = (await BuyerAsync(rig, session))["profile"]!;
+        Assert.Equal("Ana Sin Correo", (string)profile["billing"]!["name"]!);
+        Assert.Equal("facturas@empresa.co", (string)profile["billing"]!["email"]!);
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutEmailAndWithoutProfileUsesTheAccountEmail()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, UpdatingProfileWithoutEmail(rig, "Ana Sin Correo"), session: session));
+
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var profile = (await BuyerAsync(rig, session))["profile"]!;
+        Assert.Equal("Ana Sin Correo", (string)profile["billing"]!["name"]!);
+        Assert.Equal("ana@test.co", (string)profile["billing"]!["email"]!);
+    }
+
     // Spec 2026-12-13 (recoger en tienda): un pedido de recogida no trae envío, y eso no es «envío igual a la facturación»: la
     // dirección de envío guardada se queda como estaba.
     [Fact]
