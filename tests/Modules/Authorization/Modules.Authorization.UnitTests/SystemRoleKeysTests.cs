@@ -24,6 +24,7 @@ public sealed class SystemRoleKeysTests
         Assert.Equal("cashier", RoleTemplateKeys.Cashier);
         Assert.Equal("scheduling_manager", RoleTemplateKeys.SchedulingManager);
         Assert.Equal("scheduling_provider", RoleTemplateKeys.SchedulingProvider);
+        Assert.Equal("employee", RoleTemplateKeys.Employee);
     }
 
     [Fact]

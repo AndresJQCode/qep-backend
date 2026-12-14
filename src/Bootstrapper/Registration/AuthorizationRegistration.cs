@@ -524,6 +524,14 @@ internal static class AuthorizationRegistration
                 WmsPermissions.ShipmentDispatch
             ],
             ModuleKeys.Wms));
+        // Se siembra al prender `hr` (contrato del owner, 2026-12-13). Su único permiso es de nómina, así que sin `payroll` el rol
+        // existe pero no es asignable (`RoleAssignability`).
+        services.AddSingleton(new RoleTemplate(
+            RoleTemplateKeys.Employee,
+            "Empleado",
+            "Pide vacaciones e incapacidades y consulta las suyas.",
+            [PayrollPermissions.RequestOwn],
+            ModuleKeys.Hr));
         services.AddTenancyModulePermissions();
         services.AddStorageModulePermissions();
         services.AddCatalogModulePermissions();
