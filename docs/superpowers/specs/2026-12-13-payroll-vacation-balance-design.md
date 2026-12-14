@@ -102,7 +102,8 @@ Para una compañía, con `today` = día del tenant:
    `[desde, hasta)`: `desde = max(StartDate, B)` (o `StartDate` sin base); `hasta = min(today, EndedOn + 1 día)` (o `today` sin
    `EndedOn`). Un tramo con `hasta <= desde` no suma.
 3. **Días trabajados:** suma de `Days360(desde, hasta)` de los tramos, con la convención 30E/360 (año comercial de 360 días y meses de
-   30): `d1 = min(día1, 30)`, `d2 = min(día2, 30)`, `(a2 − a1)·360 + (m2 − m1)·30 + (d2 − d1)`. Es la que da exactamente 22,5 en el
+   30): `d1 = min(día1, 30)`, `d2 = día2` (el extremo final es exclusivo y no se recorta:
+   del 1 al 30 de enero son 30 días), `(a2 − a1)·360 + (m2 − m1)·30 + (d2 − d1)`. Es la que da exactamente 22,5 en el
    criterio 2 (2025-06-13 → 2026-12-13 = 540 días). Con días reales daría 22,52.
 4. **Causados:** `accrued = round(15 × días / 360, 2, AwayFromZero)`.
 5. **Tomados desde la base:** `taken` = Σ `BusinessDays` de las `Enjoyed` + Σ `CompensatedDays` de las `Compensated` de esa compañía
@@ -175,7 +176,8 @@ Para una compañía, con `today` = día del tenant:
   `tenancy.module_not_enabled` sin `payroll`) → `hr.FindEmployeeContractsAsync(tenantId, employeeId)`; nulo → 404
   `payroll.employee.not_found` → `composer.ComposeAsync(tenantId, employee, today)`.
 - **`UpdateVacationBalanceHandler`** (`PUT`): autoriza igual → `PayrollIfMatch.RequireAllowingZero` (428) → validador → empleado (404)
-  → checks de datos de § Validación → `balances.FindAsync(tenantId, companyId, employeeId)`; sin fila: `EnsureVersion(0, esperado)` y
+  → checks de datos de § Validación → `PayrollCompanies.EnsureActive` (422 `payroll.company.inactive`: una compañía inactiva
+  se lee pero no se cambia) → `balances.FindAsync(tenantId, companyId, employeeId)`; sin fila: `EnsureVersion(0, esperado)` y
   `VacationBalance.Create`; con fila: `EnsureVersion(saved.Version, esperado)` y `Update` (sube `Version`) → auditoría
   `VacationBalanceUpdated` con los campos cambiados (`initialDays`, `asOfDate`) y recurso id = id del saldo → `SaveChangesAsync` →
   responde el `EmployeeVacationBalanceDto` entero (la colección que el formulario repinta).
@@ -212,7 +214,8 @@ Para una compañía, con `today` = día del tenant:
    «disfrutados» del contrato es el «en el año» de la mesa 2), `calculatedOn` y `version`. Aditivos, para que el total cierre y para el
    `If-Match`.
 3. **Códigos existentes no listados en el contrato:** 404 `payroll.employee.not_found` (empleado inexistente u otro tenant en el `GET`
-   y el `PUT` por id), 428 `precondition.if_match_required` (sin `If-Match`), 403 `authorization.denied` / `tenancy.module_not_enabled`.
+   y el `PUT` por id), 428 `precondition.if_match_required` (sin `If-Match`), 403 `authorization.denied` / `tenancy.module_not_enabled`, 422
+   `payroll.company.inactive` (`PUT` sobre una compañía inactiva).
 4. **Efectos nuevos en otros flujos:** un empleado con saldo guardado ya no se puede borrar (422 `hr.employee.not_deletable`, porque
    `PayrollEmployeeRecords` mira la tabla nueva) y una compañía con saldos no se puede borrar (422 `companies.company.in_use`, por la FK).
 5. **Sólo los contratos `Employee` causan** (decisión abierta 1).
@@ -345,11 +348,12 @@ RED: `VacationBalanceCalculatorTests` (Payroll.UnitTests). Firma esperada:
 - `VacationsOnOrBeforeTheBaseDateAreAlreadyInTheInitialBalance`: `Enjoyed` que empieza 2026-06-13 con base 2026-06-13 → taken `0`.
 - `AFutureRegisteredVacationIsSubtracted`: `Enjoyed` de 5 días desde 2026-12-21, hoy 2026-12-13, desde 2025-06-13 → available `17.5`.
 - `AnEndedContractStopsAccruingTheDayAfterItsEnd`: 2025-01-01 terminado 2025-12-31, hoy 2026-12-13 → accrued `15`.
+- `AContractWorkingAWholeMonthAccruesThirtyDays` (Theory): 2026-01-01 terminado el 30 o el 31 de enero → accrued `1.25`.
 - `OnlyEmployeeContractsAccrue`: `Contractor` desde 2025-06-13 → accrued `0`.
 - `TwoSuccessiveContractsOfTheCompanyAddUp`: 2024-01-01→2024-06-30 y 2025-01-01 vigente, hoy 2025-07-01 → 180 + 180 días → `15`.
 - `EnjoyedThisYearCountsEnjoyedOnesStartedThisYearUpToToday`: `Enjoyed` 2025-12-20 (3 días), 2026-03-02 (5), 2026-12-21 (4) y
   `Compensated` 2026-05-04 (2) con hoy 2026-12-13 → `5`.
-- `Days360UsesThirtyDayMonths` (Theory): (2025-06-13, 2026-12-13) → 540; (2025-01-31, 2025-03-01) → 31; (2026-02-28, 2026-03-31) → 32;
+- `Days360UsesThirtyDayMonths` (Theory): (2025-06-13, 2026-12-13) → 540; (2025-01-31, 2025-03-01) → 31; (2026-02-28, 2026-03-31) → 33;
   (2026-01-01, 2026-01-01) → 0.
 - `TheAvailableCanBeNegative`: contrato 2020-01-15, inicial 0 a 2026-12-01, `Enjoyed` de 10 desde 2026-12-07, hoy 2026-12-13 →
   12 días comerciales, accrued `0.5`, available `-9.5`.
@@ -490,7 +494,7 @@ La segunda mitad de `HrSavesTheInitialBalanceAndTheEmployeeSeesTheSameAvailable`
 `docs/glosario.md`, en orden alfabético (después de «Recoger en tienda»): `**Saldo de vacaciones** (`VacationBalance`):` /
 `Días hábiles que un **Empleado** tiene disponibles.`. `README.md`: sección «Nómina: saldo de vacaciones» con las tres rutas, permisos,
 cuerpo del `PUT`, campos del DTO, la regla de cálculo en cinco líneas y la tabla de códigos (`payroll.request.employee_not_linked`
-404, `payroll.employee.not_found` 404, `validation.failed` 422, `concurrency.conflict` 412, `precondition.if_match_required` 428).
+404, `payroll.employee.not_found` 404, `validation.failed` 422, `payroll.company.inactive` 422, `concurrency.conflict` 412, `precondition.if_match_required` 428).
 Reglas: la línea de FK de `tenancy-y-servicios.md` y la de `sql-entre-modulos.md` suman `payroll.vacation_balances`.
 
 Evidencia (cinco archivos, cada uno con `ApiEvidence.WriteAsync(nombre, response.RequestMessage!, cuerpo, response)`, contrato

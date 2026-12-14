@@ -39,7 +39,7 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                 columns: new[] { "tenant_id", "company_id", "employee_id" },
                 unique: true);
 
-            // FK real a la empresa (R-19): una empresa con saldos no se borra; CompaniesUnitOfWork traduce el RESTRICT a 422
+            // FK real a la compañía (R-19): una compañía con saldos no se borra; CompaniesUnitOfWork traduce el RESTRICT a 422
             // companies.company.in_use. A mano porque EF no modela relaciones entre DbContext de módulos distintos.
             migrationBuilder.AddForeignKey(
                 name: "FK_vacation_balances_companies_company_id",

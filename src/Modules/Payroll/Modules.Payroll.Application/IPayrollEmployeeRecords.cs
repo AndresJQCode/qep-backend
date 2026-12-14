@@ -10,7 +10,7 @@ public interface IPayrollEmployeeRecords
 {
     /// <summary>
     /// Si el empleado tiene alguna fila en Payroll (ausencia, vacación, saldo de vacaciones, concepto recurrente, novedad, nota o
-    /// resultado de un período), en cualquier empresa del tenant, con cualquier fecha y con el período en cualquier estado.
+    /// resultado de un período), en cualquier compañía del tenant, con cualquier fecha y con el período en cualquier estado.
     /// </summary>
     Task<bool> AnyOfEmployeeAsync(Guid tenantId, Guid employeeId, CancellationToken cancellationToken);
 }

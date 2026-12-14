@@ -57,7 +57,7 @@ public sealed record HrPaymentSource(
 /// <summary>Un tramo de contrato sin su historial: lo que el saldo de vacaciones necesita para saber cuánto causa.</summary>
 public sealed record HrEmploymentSpan(Guid CompanyId, string ContractType, DateOnly StartDate, DateOnly? EndedOn);
 
-/// <summary>Todos los contratos de un empleado, en todas sus empresas.</summary>
+/// <summary>Todos los contratos de un empleado, en todas sus compañías.</summary>
 public sealed record HrEmployeeContracts(Guid EmployeeId, IReadOnlyList<HrEmploymentSpan> Contracts);
 
 /// <summary>
