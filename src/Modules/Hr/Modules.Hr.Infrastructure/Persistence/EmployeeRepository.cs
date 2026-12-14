@@ -11,6 +11,12 @@ internal sealed class EmployeeRepository(HrDbContext dbContext) : IEmployeeRepos
             .AsSplitQuery()
             .SingleOrDefaultAsync(employee => employee.TenantId == tenantId && employee.Id == id, cancellationToken);
 
+    public Task<Employee?> FindByMemberIdAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        dbContext.Employees
+            .AsNoTracking()
+            .Include(employee => employee.Contracts)
+            .SingleOrDefaultAsync(employee => employee.TenantId == tenantId && employee.MemberId == memberId, cancellationToken);
+
     public void Add(Employee employee) => dbContext.Employees.Add(employee);
 
     public void AddRange(IEnumerable<Employee> employees) => dbContext.Employees.AddRange(employees);

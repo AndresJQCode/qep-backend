@@ -56,6 +56,18 @@ internal sealed class PayrollHrDirectory(
             .ToList();
     }
 
+    public async Task<HrEmployeeContracts?> FindEmployeeContractsAsync(
+        Guid tenantId, Guid employeeId, CancellationToken cancellationToken) =>
+        await employees.FindAsync(tenantId, new EmployeeId(employeeId), cancellationToken) is { } employee
+            ? ToContracts(employee)
+            : null;
+
+    public async Task<HrEmployeeContracts?> FindEmployeeContractsByMemberAsync(
+        Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        await employees.FindByMemberIdAsync(tenantId, memberId, cancellationToken) is { } employee
+            ? ToContracts(employee)
+            : null;
+
     public async Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken)
     {
@@ -73,6 +85,13 @@ internal sealed class PayrollHrDirectory(
                 employee.BankAccountNumber))
             .ToList();
     }
+
+    private static HrEmployeeContracts ToContracts(Employee employee) => new(
+        employee.Id.Value,
+        employee.Contracts
+            .Select(contract => new HrEmploymentSpan(
+                contract.CompanyId, contract.ContractType.ToString(), contract.StartDate, contract.EndedOn))
+            .ToList());
 
     private static HrContractSource ToSource(
         EmploymentContract contract,

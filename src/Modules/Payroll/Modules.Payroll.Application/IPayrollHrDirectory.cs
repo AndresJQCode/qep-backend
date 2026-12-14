@@ -54,6 +54,12 @@ public sealed record HrPaymentSource(
     BankAccountType? BankAccountType,
     string? BankAccountNumber);
 
+/// <summary>Un tramo de contrato sin su historial: lo que el saldo de vacaciones necesita para saber cuánto causa.</summary>
+public sealed record HrEmploymentSpan(Guid CompanyId, string ContractType, DateOnly StartDate, DateOnly? EndedOn);
+
+/// <summary>Todos los contratos de un empleado, en todas sus empresas.</summary>
+public sealed record HrEmployeeContracts(Guid EmployeeId, IReadOnlyList<HrEmploymentSpan> Contracts);
+
 /// <summary>
 /// El puerto por el que Payroll lee empresas, empleados y contratos de Hr (<c>PayrollLayerTests.NoPayrollLayerReferencesHr</c>): el
 /// adaptador vive en Bootstrapper. Payroll no conoce los enums de Hr; recibe sus nombres como texto.
@@ -68,6 +74,12 @@ public interface IPayrollHrDirectory
     /// <summary>Sólo los contratos de <paramref name="companyId"/> que cubren algún día de [periodStart, periodEnd]; sin uno, el empleado no sale.</summary>
     Task<IReadOnlyList<HrEmployeeSource>> ListEmployeesAsync(
         Guid tenantId, Guid companyId, DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken);
+
+    /// <summary>Todos los contratos del empleado; nulo si no existe en el tenant.</summary>
+    Task<HrEmployeeContracts?> FindEmployeeContractsAsync(Guid tenantId, Guid employeeId, CancellationToken cancellationToken);
+
+    /// <summary>Los contratos del empleado vinculado a la membresía; nulo si ninguna ficha del tenant la tiene.</summary>
+    Task<HrEmployeeContracts?> FindEmployeeContractsByMemberAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
     /// <summary>Identidad y pago actuales de los empleados pedidos; un id de otro tenant o inexistente no sale.</summary>
     Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(

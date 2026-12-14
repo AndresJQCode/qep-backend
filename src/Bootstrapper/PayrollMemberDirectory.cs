@@ -13,13 +13,21 @@ namespace Bootstrapper;
 /// </summary>
 internal sealed class PayrollMemberDirectory(TenancyDbContext tenancy, IUserDirectory users) : IPayrollMemberDirectory
 {
-    public async Task<string?> FindDisplayNameAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken)
+    private Task<Membership?> FindMembershipAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken)
     {
         var tenant = new TenantId(tenantId);
-        var membership = await tenancy.Memberships.AsNoTracking()
+        return tenancy.Memberships.AsNoTracking()
             .Where(candidate => candidate.TenantId == tenant && candidate.UserId == subjectId)
             .OrderBy(candidate => candidate.State)
             .FirstOrDefaultAsync(cancellationToken);
+    }
+
+    public async Task<Guid?> FindMembershipIdAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken) =>
+        (await FindMembershipAsync(tenantId, subjectId, cancellationToken))?.Id.Value;
+
+    public async Task<string?> FindDisplayNameAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken)
+    {
+        var membership = await FindMembershipAsync(tenantId, subjectId, cancellationToken);
         if (membership is null)
         {
             return null;
