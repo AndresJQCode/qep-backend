@@ -80,6 +80,9 @@ public static class NotificationsInfrastructureExtensions
         // La exportación asíncrona de Quotations (spec 2026-09-12, D12): una definición por evento.
         services.AddSingleton<OutboxDeliveryWorker, QuotationsExportReadyDeliveryWorker>();
         services.AddSingleton<OutboxDeliveryWorker, QuotationsExportFailedDeliveryWorker>();
+        // Spec Payroll 2026-12-14: los correos de una solicitud, uno por evento. Reciben IOptions por constructor porque arman el enlace con AppBaseUrl.
+        services.AddSingleton<OutboxDeliveryWorker, PayrollLeaveRequestSubmittedDeliveryWorker>();
+        services.AddSingleton<OutboxDeliveryWorker, PayrollLeaveRequestReviewedDeliveryWorker>();
         // Spec 2026-11-22 §12: the bell's consumers, drained by the same loop. One definition per source.
         services.AddSingleton<InAppOutboxConsumer, ExportsInAppConsumer>();
         services.AddSingleton<InAppOutboxConsumer, ConversationsInAppConsumer>();
