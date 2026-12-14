@@ -166,6 +166,54 @@ public sealed class StoreSettingsHandlerTests
         Assert.Contains("paymentMethods", Assert.Single(rig.Audit.Entries).ChangedFields);
     }
 
+    // ----- Correo del checkout opcional (spec 2026-12-14)
+
+    [Fact]
+    public async Task TheSettingsCarryTheCheckoutFields()
+    {
+        var rig = new SettingsRig();
+
+        var settings = await rig.GetHandler().HandleAsync(new GetStoreSettingsQuery(TenantId), Ct);
+
+        Assert.True(settings.CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public async Task AnAbsentCheckoutFieldsKeepsTheSavedValue()
+    {
+        var rig = new SettingsRig(ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(false) }));
+
+        var saved = await rig.UpdateHandler().HandleAsync(Update(Body(name: "Nueva"), 1), Ct);
+
+        Assert.False(saved.CheckoutFields.EmailRequired);
+        Assert.DoesNotContain("checkoutFields", Assert.Single(rig.Audit.Entries).ChangedFields);
+    }
+
+    [Fact]
+    public async Task CheckoutFieldsWithoutEmailRequiredKeepsTheSavedValue()
+    {
+        var rig = new SettingsRig(ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(false) }));
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body(name: "Nueva") with { CheckoutFields = new StoreCheckoutFieldsRequest(EmailRequired: null) }, 1), Ct);
+
+        Assert.False(saved.CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public async Task ChangingTheCheckoutEmailAuditsTheField()
+    {
+        var rig = new SettingsRig(ConfiguredStore());
+
+        var saved = await rig.UpdateHandler().HandleAsync(
+            Update(Body() with { CheckoutFields = new StoreCheckoutFieldsRequest(EmailRequired: false) }, 1), Ct);
+
+        Assert.False(saved.CheckoutFields.EmailRequired);
+        var changedFields = Assert.Single(rig.Audit.Entries).ChangedFields;
+        Assert.Contains("checkoutFields", changedFields);
+        Assert.DoesNotContain(changedFields, field => field.Contains("False", StringComparison.OrdinalIgnoreCase));
+    }
+
     [Fact]
     public async Task TurningTransferOnWithoutAnAccountIsRejectedBeforeSaving()
     {
