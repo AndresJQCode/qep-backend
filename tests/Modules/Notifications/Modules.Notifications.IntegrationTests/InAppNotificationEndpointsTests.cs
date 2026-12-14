@@ -411,6 +411,26 @@ public sealed class InAppNotificationEndpointsTests
         Assert.Null(Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId)).DismissedAt);
     }
 
+    [Fact]
+    public async Task ADeletedEntryIs404OnRead()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var now = DateTimeOffset.UtcNow;
+        var entry = await InsertEntryAsync(
+            database.GetConnectionString(), tenantId, owner, "ExportFailed", """{"exportKind":"Orders"}""", now.AddMinutes(-1), readAt: now);
+        using var client = ClientFor(factory, tenantId, ownerUserId);
+        await PostJsonAsync(client, $"/api/v1/tenants/{tenantId}/notifications/delete-read");
+
+        var response = await client.PostAsync($"/api/v1/tenants/{tenantId}/notifications/{entry}/read", null, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("notifications.notification.not_found", problem.GetProperty("code").GetString());
+    }
+
     private static string ExportReadyData(DateTimeOffset expiresAt) =>
         JsonSerializer.Serialize(new
         {

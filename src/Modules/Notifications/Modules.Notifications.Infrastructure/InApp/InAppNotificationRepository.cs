@@ -46,7 +46,8 @@ internal sealed class InAppNotificationRepository(NotificationsDbContext dbConte
         Guid tenantId, Guid memberId, Guid notificationId, DateTimeOffset now, CancellationToken cancellationToken)
     {
         var entry = await dbContext.InAppNotifications.SingleOrDefaultAsync(
-            candidate => candidate.Id == notificationId && candidate.TenantId == tenantId && candidate.MemberId == memberId,
+            candidate => candidate.Id == notificationId && candidate.TenantId == tenantId && candidate.MemberId == memberId
+                && candidate.DismissedAt == null,
             cancellationToken);
         if (entry is not null && entry.MarkRead(now))
         {
