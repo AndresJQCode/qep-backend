@@ -1,6 +1,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Application;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Npgsql;
 using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
@@ -489,6 +493,93 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
 
         var detail = await OkAsync(await ApproveAsync(reviewer, scene, enjoyedId, "\"1\""));
 
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        Assert.Equal("Enjoyed", Assert.Single(await VacationsOfAsync(scene)).GetProperty("kind").GetString());
+    }
+
+    // El candado del empleado, tomado a mano con la misma clave que PayrollUnitOfWork.LockCompensationRequestsAsync, en su propia
+    // conexión y transacción. Mientras la prueba lo tiene, una aprobación que gasta saldo tiene que esperar; si el handler no lo
+    // pidiera, terminaría sin esperar y la prueba falla.
+    private async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldTheEmployeeLockAsync(LeaveScene scene)
+    {
+        var connectionString =
+            _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(@namespace, hashtext(@key))", connection, transaction);
+        command.Parameters.AddWithValue("namespace", AdvisoryLockNamespaces.PayrollCompensationRequest);
+        command.Parameters.AddWithValue("key", $"{scene.Tenant.Id}:{scene.Setup.Company.Id}:{scene.EmployeeId}");
+        await command.ExecuteNonQueryAsync(Ct);
+        return (connection, transaction);
+    }
+
+    // La aprobación está en vuelo cuando algún backend espera ese candado; si termina antes, no lo pidió y la prueba lo dice.
+    private async Task WaitUntilApprovalWaitsOnTheEmployeeLockAsync(Task pending)
+    {
+        var connectionString =
+            _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase")!;
+        await using var probe = new NpgsqlConnection(connectionString);
+        await probe.OpenAsync(Ct);
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (DateTime.UtcNow < deadline)
+        {
+            Assert.False(pending.IsCompleted, "The approval finished without waiting for the employee lock.");
+            await using var command = new NpgsqlCommand(
+                "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted AND classid::bigint = @namespace", probe);
+            command.Parameters.AddWithValue("namespace", (long)AdvisoryLockNamespaces.PayrollCompensationRequest);
+            if ((long)(await command.ExecuteScalarAsync(Ct))! > 0)
+            {
+                return;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        Assert.Fail("The approval never waited on the employee lock.");
+    }
+
+    [Fact]
+    public async Task ApprovingACompensationWaitsForTheEmployeeLock()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestedAsync(scene, 11.25m);
+        // Calentamiento: la primera petición arma el modelo de EF; sin esto la aprobación podría tardar por arranque en frío.
+        await DetailAsync(reviewer, scene, requestId);
+        var (connection, transaction) = await HoldTheEmployeeLockAsync(scene);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var approval = ApproveAsync(reviewer, scene, requestId, "\"1\"");
+
+        await WaitUntilApprovalWaitsOnTheEmployeeLockAsync(approval);
+        await transaction.RollbackAsync(Ct);
+        var detail = await OkAsync(await approval);
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        Assert.Equal("Compensated", Assert.Single(await VacationsOfAsync(scene)).GetProperty("kind").GetString());
+    }
+
+    [Fact]
+    public async Task ApprovingAnEnjoyedVacationWaitsForTheEmployeeLock()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var response = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "Vacation", startDate = "2026-12-14", endDate = "2026-12-18" }, Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var requestId = (await JsonOfAsync(response)).GetProperty("requests")[0].GetProperty("id").GetGuid();
+        await DetailAsync(reviewer, scene, requestId);
+        var (connection, transaction) = await HoldTheEmployeeLockAsync(scene);
+        await using var _c = connection;
+        await using var _t = transaction;
+
+        var approval = ApproveAsync(reviewer, scene, requestId, "\"1\"");
+
+        await WaitUntilApprovalWaitsOnTheEmployeeLockAsync(approval);
+        await transaction.RollbackAsync(Ct);
+        var detail = await OkAsync(await approval);
         Assert.Equal("Approved", detail.GetProperty("status").GetString());
         Assert.Equal("Enjoyed", Assert.Single(await VacationsOfAsync(scene)).GetProperty("kind").GetString());
     }
