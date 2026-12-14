@@ -385,14 +385,22 @@ public sealed class LeaveRequestTests
             new DateOnly(2026, 12, 13), days, compensable, "Viaje familiar", Created);
 
     [Theory]
-    [InlineData(22.5, 0, 11.25)]
-    [InlineData(22.5, 6, 5.25)]
-    [InlineData(11.25, 0, 5.62)]
-    [InlineData(12, 0, 6)]
-    [InlineData(-3, 0, 0)]
-    [InlineData(10, 8, 0)]
-    public void TheCompensableDaysAreHalfTheAvailableTruncatedMinusThePending(double available, double pending, double expected) =>
-        Assert.Equal((decimal)expected, LeaveRequest.CompensableDays((decimal)available, (decimal)pending));
+    [InlineData(22.5, 0, 0, 11.25)]
+    [InlineData(22.5, 0, 6, 5.25)]
+    [InlineData(11.25, 0, 0, 5.62)]
+    [InlineData(12, 0, 0, 6)]
+    [InlineData(-3, 0, 0, 0)]
+    [InlineData(10, 0, 8, 0)]
+    [InlineData(15, 15, 0, 0)]
+    [InlineData(22.5, 5, 0, 11.25)]
+    [InlineData(22.5, 15, 0, 7.5)]
+    [InlineData(22.5, 15, 6, 1.5)]
+    [InlineData(22.5, 25, 0, 0)]
+    public void TheCompensableDaysAreHalfTheAvailableCappedByWhatThePendingLeave(
+        double available, double pendingEnjoyed, double pendingCompensated, double expected) =>
+        Assert.Equal(
+            (decimal)expected,
+            LeaveRequest.CompensableDays((decimal)available, (decimal)pendingEnjoyed, (decimal)pendingCompensated));
 
     [Fact]
     public void RequestingUpToTheCompensableDaysLeavesItPending()

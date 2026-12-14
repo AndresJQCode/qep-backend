@@ -3203,7 +3203,8 @@ con el módulo `payroll` activo.
 - **Cada entrada:** `companyId`, `companyName`, `initialDays`, `asOfDate` (ambos `null` sin saldo cargado), `accruedDays`,
   `takenDays`, `availableDays`, `pendingDays` (suma de los días de las solicitudes `Pending` de esa compañía, también los
   `compensatedDays` de las compensadas; no se resta del disponible), `compensableDays` (lo que todavía se puede pedir en
-  dinero: la mitad del disponible truncada a 2 decimales, menos lo ya pedido en compensadas `Pending`, nunca negativo),
+  dinero: la mitad del disponible truncada a 2 decimales, menos lo ya pedido en compensadas `Pending`, sin pasar de lo que
+  queda tras las vacaciones disfrutadas y compensadas `Pending`, nunca negativo),
   `enjoyedThisYearDays`, `calculatedOn` y `version`.
 - **Cálculo** (se hace al leer, el disponible no se guarda):
   - `availableDays` = saldo inicial + causados − tomados; puede ser negativo.
@@ -3270,7 +3271,8 @@ reporta una incapacidad o pide una licencia, con su soporte, y cancela lo pendie
   `2026-12-14-payroll-compensated-vacation-design.md`): el cuerpo es `{ type, compensatedDays, notes }` (y `companyId` con dos
   compañías). **No lleva** `startDate`, `endDate`, `fileId` ni `isExtension` (`422` con `errors` por campo), y `compensatedDays`
   va de 0 (exclusivo) a 360 con máximo 2 decimales; en otro tipo no va. Se pide hasta la mitad del disponible, truncada a 2
-  decimales, menos lo ya pedido en compensadas `Pending` (`compensableDays` del saldo): más responde `422`
+  decimales, menos lo ya pedido en compensadas `Pending` y sin pasar de lo que queda tras las vacaciones disfrutadas y compensadas `Pending`
+  (`compensableDays` del saldo): más responde `422`
   `payroll.request.compensation_exceeds_half` en `errors.compensatedDays`. Se revisan compañía activa, contrato vigente hoy y
   primera quincena (sin día hábil ni liquidabilidad: la aprobación). La solicitud queda con `type` `CompensatedVacation`,
   `startDate = endDate` = el día en que se pidió, `days` 0 y `compensatedDays`; no ocupa días (no choca con nada) y su
