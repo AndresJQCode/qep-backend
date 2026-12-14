@@ -5,9 +5,10 @@ using Modules.Storage.Domain;
 namespace Modules.Storage.Infrastructure.UnreferencedFiles;
 
 /// <summary>
-/// Suelta un archivo que ya nadie usa: lo reclama bajo candado, vuelve a preguntar si lo usan, retira sus copias públicas, lo borra lógico,
-/// audita <c>storage.file.deleted</c> como el sistema con el motivo y confirma. Lo comparten los barridos diarios
-/// (<see cref="UnreferencedFileSweep"/>) y el consumidor del aviso de un chatbot borrado.
+/// Suelta un archivo que ya nadie usa: lo reclama bajo candado, vuelve a preguntar si lo usan y, con <see cref="ReleaseAsync"/>, retira sus
+/// copias públicas, lo borra lógico y audita <c>storage.file.deleted</c>; con <see cref="PurgeAsync"/>, borra además sus objetos de R2,
+/// lo deja <c>Purged</c> y audita <c>storage.file.purged</c>. En los dos casos audita como el sistema con el motivo y confirma. Lo comparten
+/// los barridos diarios (<see cref="UnreferencedFileSweep"/>) y el consumidor del aviso de un chatbot borrado.
 /// </summary>
 /// <remarks>
 /// Devuelve <c>false</c> si no hubo nada que soltar (otra réplica lo tiene o ya lo soltó, ya no es de ese dueño, o lo usan otra vez) y
@@ -17,6 +18,7 @@ namespace Modules.Storage.Infrastructure.UnreferencedFiles;
 internal sealed partial class UnreferencedFileReleaser(
     IUnreferencedFileCandidates files,
     FilePublication filePublication,
+    FileObjectPurge fileObjectPurge,
     IStorageAuditPublisher auditPublisher,
     ILogger<UnreferencedFileReleaser> logger)
 {
@@ -30,12 +32,65 @@ internal sealed partial class UnreferencedFileReleaser(
         Message = "Released {OwnerType} file {FileId} of tenant {TenantId} ({Reason}).")]
     private static partial void LogReleased(ILogger logger, FileOwnerType ownerType, Guid fileId, Guid tenantId, string reason);
 
-    public async Task<bool> ReleaseAsync(
+    public Task<bool> ReleaseAsync(
         FileOwnerType ownerType,
         Guid tenantId,
         FileResourceId id,
         string reason,
         Func<Task<bool>> stillReferenced,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        ClaimAndDisposeAsync(
+            ownerType,
+            tenantId,
+            id,
+            reason,
+            stillReferenced,
+            "storage.file.deleted",
+            async resource =>
+            {
+                // Primero las copias públicas y después el guardado: borrar una clave que no existe no falla, así que un guardado fallido
+                // sólo repite el retiro la próxima vez. Al revés, un retiro fallido con el borrado ya guardado dejaría el archivo público
+                // para siempre.
+                await filePublication.RemovePublicCopiesAsync(resource, cancellationToken);
+                resource.SoftDelete(now);
+            },
+            now,
+            cancellationToken);
+
+    /// <summary>Lo mismo que <see cref="ReleaseAsync"/>, pero borra para siempre: para un archivo que no puede quedar en R2 (un dato de
+    /// salud). R2 antes que la base: si el guardado falla, la fila queda <c>Available</c> sin objeto y el barrido siguiente la termina.</summary>
+    public Task<bool> PurgeAsync(
+        FileOwnerType ownerType,
+        Guid tenantId,
+        FileResourceId id,
+        string reason,
+        Func<Task<bool>> stillReferenced,
+        DateTimeOffset now,
+        CancellationToken cancellationToken) =>
+        ClaimAndDisposeAsync(
+            ownerType,
+            tenantId,
+            id,
+            reason,
+            stillReferenced,
+            "storage.file.purged",
+            async resource =>
+            {
+                await fileObjectPurge.DeleteAllObjectsAsync(resource, cancellationToken);
+                resource.PurgeUnreferencedLeaveAttachment(now);
+            },
+            now,
+            cancellationToken);
+
+    private async Task<bool> ClaimAndDisposeAsync(
+        FileOwnerType ownerType,
+        Guid tenantId,
+        FileResourceId id,
+        string reason,
+        Func<Task<bool>> stillReferenced,
+        string auditAction,
+        Func<FileResource, Task> dispose,
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
@@ -57,11 +112,8 @@ internal sealed partial class UnreferencedFileReleaser(
                 return false;
             }
 
-            // Primero las copias públicas y después el guardado: borrar una clave que no existe no falla, así que un guardado fallido sólo
-            // repite el retiro la próxima vez. Al revés, un retiro fallido con el borrado ya guardado dejaría el archivo público para siempre.
-            await filePublication.RemovePublicCopiesAsync(resource, cancellationToken);
-            resource.SoftDelete(now);
-            auditPublisher.PublishSystem(tenantId, "storage.file.deleted", "file", resource.Id.ToString(), reason, now);
+            await dispose(resource);
+            auditPublisher.PublishSystem(tenantId, auditAction, "file", resource.Id.ToString(), reason, now);
             await files.CommitAsync(cancellationToken);
             LogReleased(logger, ownerType, id.Value, tenantId, reason);
             return true;

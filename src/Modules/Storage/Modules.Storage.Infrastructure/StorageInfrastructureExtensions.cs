@@ -108,6 +108,10 @@ public static class StorageInfrastructureExtensions
         // Spec 2026-11-28: los PDF de RRHH huérfanos; purga con la misma HrDocumentPurge del consumidor del aviso.
         services.AddScoped<HrDocumentOrphanSweep>();
         services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<HrDocumentOrphanSweep>());
+        // Spec 2026-12-14 (incapacidades y licencias): el Soporte que ninguna Solicitud nombra se purga, no queda Deleted.
+        // ILeaveAttachmentReferences lo registra Bootstrapper (Storage no conoce a Payroll).
+        services.AddScoped<LeaveAttachmentSweep>();
+        services.AddScoped<IUnreferencedFileSweep>(provider => provider.GetRequiredService<LeaveAttachmentSweep>());
         services.AddHostedService<UnreferencedFileSweepWorker>();
         // Spec 2026-09-16, D12: la reconciliación de payment-proofs/, en modo solo-registrar hasta
         // que alguien apague Storage:PaymentProofOrphanCleanup:DryRun.

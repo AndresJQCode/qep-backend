@@ -101,6 +101,10 @@ public sealed class ChatbotMediaSweepTests
             _files,
             _references,
             new UnreferencedFileReleaser(
-                _files, new FilePublication(_publicStorage, new FixedClock(Now)), _audit, NullLogger<UnreferencedFileReleaser>.Instance),
+                _files,
+                new FilePublication(_publicStorage, new FixedClock(Now)),
+                new FileObjectPurge(new UntouchableObjectStorage(), new FilePublication(_publicStorage, new FixedClock(Now))),
+                _audit,
+                NullLogger<UnreferencedFileReleaser>.Instance),
             NullLogger<ChatbotMediaSweep>.Instance);
 }
