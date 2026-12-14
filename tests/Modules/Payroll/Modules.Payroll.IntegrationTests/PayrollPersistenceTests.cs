@@ -622,6 +622,125 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal("CK_vacation_balances_initial_days", exception.ConstraintName);
     }
 
+    private LeaveRequest NewLeaveRequest(
+        Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, Guid? companyId = null) =>
+        LeaveRequest.CreateVacation(
+            LeaveRequestId.New(), tenantId, companyId ?? _world.CompanyId, employeeId, start, end, 5, "Viaje familiar", true, Now);
+
+    private async Task AddAsync(LeaveRequest request) =>
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<ILeaveRequestRepository>().Add(request);
+            await SaveAsync(provider);
+        });
+
+    [Fact]
+    public async Task ALeaveRequestOfAnUnknownCompanyViolatesTheForeignKey()
+    {
+        var request = NewLeaveRequest(
+            Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18), Guid.NewGuid());
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => AddAsync(request));
+
+        var postgres = Assert.IsType<PostgresException>(exception.InnerException);
+        Assert.Equal("FK_leave_requests_companies_company_id", postgres.ConstraintName);
+    }
+
+    [Fact]
+    public async Task ALeaveRequestRoundTripsItsFields()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .FindAsync(tenant, request.Id, Ct));
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        var foreignFound = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .FindAsync(Guid.NewGuid(), request.Id, Ct));
+        var foreignListed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(Guid.NewGuid(), employee, Ct));
+
+        Assert.NotNull(found);
+        Assert.Equal(_world.CompanyId, found.CompanyId);
+        Assert.Equal(employee, found.EmployeeId);
+        Assert.Equal(LeaveRequestType.Vacation, found.Type);
+        Assert.Equal(LeaveRequestStatus.Pending, found.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), found.StartDate);
+        Assert.Equal(new DateOnly(2026, 12, 18), found.EndDate);
+        Assert.Equal(5, found.Days);
+        Assert.Equal("Viaje familiar", found.Notes);
+        Assert.Null(found.RejectionReason);
+        Assert.True(found.ExceedsBalance);
+        Assert.Equal(1, found.Version);
+        Assert.Equal(Now, found.CreatedAt);
+        Assert.Equal(request.Id, Assert.Single(listed).Id);
+        Assert.Null(foreignFound);
+        Assert.Empty(foreignListed);
+    }
+
+    [Fact]
+    public async Task TwoPendingRequestsThatShareADayConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 18), new DateOnly(2026, 12, 22))));
+
+        Assert.Equal(PayrollErrorCodes.VacationOverlap, exception.Code);
+        var database = Assert.IsType<DbUpdateException>(exception.InnerException);
+        var postgres = Assert.IsType<PostgresException>(database.InnerException);
+        Assert.Equal("23P01", postgres.SqlState);
+        Assert.Equal("EX_leave_requests_no_overlap", postgres.ConstraintName);
+        // The day after the end does not overlap.
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 19), new DateOnly(2026, 12, 22)));
+    }
+
+    [Fact]
+    public async Task ACancelledRequestDoesNotBlockTheSameDays()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var first = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(first);
+        await InScopeAsync(async provider =>
+        {
+            var tracked = await provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenant, first.Id, Ct);
+            tracked!.Cancel(Now);
+            await SaveAsync(provider);
+        });
+
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        Assert.Equal(2, listed.Count);
+        Assert.Single(listed, item => item.Status == LeaveRequestStatus.Cancelled);
+        Assert.Single(listed, item => item.Status == LeaveRequestStatus.Pending);
+    }
+
+    // The CHECK backs the rule that only a rejected request carries a reason: the entity has no way to set one yet.
+    [Fact]
+    public async Task ARejectionReasonOnAPendingRequestViolatesTheCheck()
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days, rejection_reason,
+                     exceeds_balance, version, created_at, updated_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, 'Vacation', 'Pending',
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)}, 5, 'No alcanza', false, 1, now(), now())
+                """,
+                Ct)));
+
+        Assert.Equal("CK_leave_requests_rejection_reason", exception.ConstraintName);
+    }
+
     [Fact]
     public async Task AResultKeepsItsVacationDaysAndPhotos()
     {

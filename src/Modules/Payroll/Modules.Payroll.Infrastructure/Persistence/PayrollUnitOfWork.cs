@@ -17,6 +17,7 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
     private const string AbsenceOverlapConstraint = "EX_absences_no_overlap";
     private const string AbsenceExtensionIndex = "UX_absences_extension_of";
     private const string AbsenceExtensionForeignKey = "FK_absences_absences_extension_of";
+    private const string LeaveRequestOverlapConstraint = "EX_leave_requests_no_overlap";
 
     // Spec 2026-12-12: payroll.concepts.company_id y payroll.recurring_concepts.company_id nombran una compañía sin llave foránea
     // (las demás tablas de nómina sí la tienen y las frena PostgreSQL). Crear uno toma el candado compartido de esa compañía y
@@ -94,6 +95,12 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
         {
             throw new ResourceConflictException(
                 PayrollErrorCodes.VacationOverlap, "Se cruzan con otras vacaciones de este empleado.", exception);
+        }
+        // Two requests of the same days sent at once: the handler check misses the concurrent insert, the constraint does not.
+        catch (DbUpdateException exception) when (UniqueViolation.IsExclusion(exception, LeaveRequestOverlapConstraint))
+        {
+            throw new ResourceConflictException(
+                PayrollErrorCodes.VacationOverlap, "Ya tienes una solicitud pendiente que se cruza con esas fechas.", exception);
         }
         // Same for two absences that overlap at once.
         catch (DbUpdateException exception) when (UniqueViolation.IsExclusion(exception, AbsenceOverlapConstraint))
