@@ -350,8 +350,11 @@ app.MapScalarApiReference("/scalar/v1")
 // La liveness NO toca la base, a propósito: si dependiera de ella, una caída de PostgreSQL haría
 // que el kubelet reiniciara todos los pods en cadena, y reiniciar no arregla la base. Esa
 // dependencia la mira la readiness, que sólo saca al pod del Service hasta que la base vuelva.
+// Las dos sondas cortan el pipeline al rutear (ShortCircuit): el kubelet pega cada pocos segundos y no tiene nada que hacer en la
+// autenticación, la autorización, CORS ni el limitador. Sin esto, la política de respaldo corría el esquema ApiKey en cada sonda.
 app.MapGet("/health/live", () => Results.Ok(new { status = "healthy" }))
-    .AllowAnonymous();
+    .AllowAnonymous()
+    .ShortCircuit();
 app.MapQepReadiness();
 // Junto a los health checks y no con los módulos: es infraestructura, como ellos. Ver VersionEndpoints.
 app.MapVersionEndpoint();
