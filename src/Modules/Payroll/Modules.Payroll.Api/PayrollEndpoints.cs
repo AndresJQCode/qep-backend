@@ -26,9 +26,27 @@ public static class PayrollEndpoints
         MapRecurring(group);
         MapVacations(group);
         MapAbsences(group);
+        MapVacationBalance(group);
 
         return endpoints;
     }
+
+    // Saldo de vacaciones (spec 2026-12-13). Por empleado, `request.manage` (RRHH); el propio empleado usa `/my/requests`, que no
+    // recibe id. El `PUT` exige `If-Match` desde `"0"` y lleva `companyId` en el cuerpo: el saldo es por compañía.
+    private static void MapVacationBalance(RouteGroupBuilder group)
+    {
+        const string route = "/employees/{employeeId:guid}/vacation-balance";
+
+        group.MapGet(route, GetVacationBalanceAsync)
+            .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Produces<EmployeeVacationBalanceDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static async Task<IResult> GetVacationBalanceAsync(
+        Guid tenantId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetEmployeeVacationBalanceQuery(tenantId, employeeId), cancellationToken));
 
     // Vacaciones disfrutadas de un empleado. Leer es `period.read`; previsualizar y escribir, `period.read` + `period.manage`
     // (una novedad de nómina, no la ficha del empleado). El `PUT` y el `DELETE` exigen `If-Match`; crear y previsualizar, no.
