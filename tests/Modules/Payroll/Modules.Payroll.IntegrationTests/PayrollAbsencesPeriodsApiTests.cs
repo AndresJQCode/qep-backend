@@ -239,6 +239,145 @@ public sealed class PayrollAbsencesPeriodsApiTests : IClassFixture<PayrollApiFix
         scene.Tenant.Dispose();
     }
 
+    private const string TopUpReason = "Política interna de prueba";
+
+    private static object TopUpBody(string start, string end, string? choice, string? reason, Guid? extensionOf = null) => new
+    {
+        type = "GeneralIllness",
+        startDate = start,
+        endDate = end,
+        extensionOf,
+        previousMonthIbc = (decimal?)null,
+        notes = (string?)null,
+        topUpChoice = choice,
+        topUpReason = reason,
+    };
+
+    private static JsonElement ByStart(JsonElement list, string start) =>
+        list.EnumerateArray().Single(item => item.GetProperty("startDate").GetString() == start);
+
+    // Spec 2026-12-14. Company without top-up, one absence that chooses days 1 and 2: 2 × 100,000 − 133,340 = 66,660.
+    [Fact]
+    public async Task ACompanyWithoutTopUpCompletesDaysOneAndTwoWhenTheAbsenceChoosesIt()
+    {
+        var scene = await NewSceneAsync();
+        var absence = Single(await CreateAsync(scene, TopUpBody("2026-12-14", "2026-12-18", "FirstTwoDays", TopUpReason)));
+        await LiquidatedAsync(scene);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"{scene.PeriodUrl}/employees/{scene.EmployeeId}");
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("PayrollLiquidation_top_up_choice_line.json", request, null, response);
+        var employee = await OkAsync(response);
+        var period = await PeriodAsync(scene);
+
+        var line = Assert.Single(ComplementLines(employee));
+        Assert.Equal($"absence_complement:{absence.GetProperty("id").GetGuid()}", line.GetProperty("code").GetString());
+        Assert.Equal((133_340m, 66_660m), (AbsenceAmount(employee), line.GetProperty("amount").GetDecimal()));
+        Assert.Equal(200_000m, employee.GetProperty("employee").GetProperty("summary").GetProperty("absencePay").GetDecimal());
+        Assert.False(period.GetProperty("sourceChanged").GetBoolean());
+        scene.Tenant.Dispose();
+    }
+
+    // Company with the top-up, absence that chooses none: the legal subsidy only, 2 × 66,670.
+    [Fact]
+    public async Task ACompanyWithTopUpPaysNoComplementWhenTheAbsenceChoosesNone()
+    {
+        var scene = await NewSceneAsync();
+        await SaveTopUpAsync(scene);
+        await CreateAsync(scene, TopUpBody("2026-12-14", "2026-12-18", "None", TopUpReason));
+
+        await LiquidatedAsync(scene);
+
+        var employee = await EmployeeAsync(scene);
+        Assert.Empty(ComplementLines(employee));
+        Assert.Equal(133_340m, employee.GetProperty("employee").GetProperty("summary").GetProperty("absencePay").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // The initial lasts one day (15 December: 66,670, completed with 33,330); day 2 is the first of its extension (16 to 18: 200,010) and
+    // follows the choice of the initial: 100,000 − 66,670 = 33,330.
+    [Fact]
+    public async Task AOneDayInitialsChoicePaysDayTwoInItsExtension()
+    {
+        var scene = await NewSceneAsync();
+        var initial = Single(await CreateAsync(scene, TopUpBody("2026-12-15", "2026-12-15", "FirstTwoDays", TopUpReason)));
+        var initialId = initial.GetProperty("id").GetGuid();
+        var list = await CreateAsync(scene, Body("2026-12-16", "2026-12-18", extensionOf: initialId));
+        var extensionId = ByStart(list, "2026-12-16").GetProperty("id").GetGuid();
+
+        await LiquidatedAsync(scene);
+        var first = await EmployeeAsync(scene);
+        var firstLine = Assert.Single(ComplementLines(first));
+        Assert.Equal(($"absence_complement:{initialId}", 33_330m), (firstLine.GetProperty("code").GetString(), firstLine.GetProperty("amount").GetDecimal()));
+
+        await ApprovedAsync(scene);
+        var second = await OpenSecondHalfAsync(scene);
+        await LiquidatedAsync(scene, second);
+        var last = await EmployeeAsync(scene, second);
+        var lastLine = Assert.Single(ComplementLines(last));
+        Assert.Equal(($"absence_complement:{extensionId}", 33_330m), (lastLine.GetProperty("code").GetString(), lastLine.GetProperty("amount").GetDecimal()));
+        Assert.Equal(200_010m, AbsenceAmount(last));
+        scene.Tenant.Dispose();
+    }
+
+    // Changing the choice outdates the quincena that reads days 1 and 2 (14 and 15), not the one of the extension (16 to 18).
+    [Fact]
+    public async Task ChangingTheChoiceOutdatesOnlyTheLiquidatedQuincenaThatReadsDaysOneAndTwo()
+    {
+        var scene = await NewSceneAsync();
+        var initial = Single(await CreateAsync(scene, Body("2026-12-14", "2026-12-15")));
+        await CreateAsync(scene, Body("2026-12-16", "2026-12-18", extensionOf: initial.GetProperty("id").GetGuid()));
+        await LiquidatedAsync(scene);
+        var second = await OpenSecondHalfAsync(scene);
+        await LiquidatedAsync(scene, second);
+        Assert.False((await PeriodAsync(scene)).GetProperty("sourceChanged").GetBoolean());
+        Assert.False((await PeriodAsync(scene, second)).GetProperty("sourceChanged").GetBoolean());
+
+        await OkAsync(await UpdateAsync(scene, initial, TopUpBody("2026-12-14", "2026-12-15", "FirstTwoDays", TopUpReason)));
+
+        var firstHalf = await PeriodAsync(scene);
+        var secondHalf = await PeriodAsync(scene, second);
+        Assert.Equal((true, true), (firstHalf.GetProperty("outdated").GetBoolean(), firstHalf.GetProperty("sourceChanged").GetBoolean()));
+        Assert.Equal((false, false), (secondHalf.GetProperty("outdated").GetBoolean(), secondHalf.GetProperty("sourceChanged").GetBoolean()));
+
+        await LiquidatedAsync(scene);
+        var line = Assert.Single(ComplementLines(await EmployeeAsync(scene)));
+        Assert.Equal($"absence_complement:{initial.GetProperty("id").GetGuid()}", line.GetProperty("code").GetString());
+        Assert.Equal(66_660m, line.GetProperty("amount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // The first quincena is approved or closed and the absence has days 1 and 2 in it: the choice cannot move, the notes can.
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ChangingTheChoiceWithDayOneInAFrozenQuincenaIsNotEditable(bool close)
+    {
+        var scene = await ApprovedSceneAsync();
+        await SaveRowAsync(scene, "2026-12-14", "2026-12-18");
+        if (close)
+        {
+            await OkAsync(await ActionAsync(scene, "close"));
+        }
+
+        var absence = Single(await ListAsync(scene));
+        var body = TopUpBody("2026-12-14", "2026-12-18", "FirstTwoDays", TopUpReason);
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{AbsencesUrl(scene)}/{absence.GetProperty("id").GetGuid()}") { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", Etag(absence));
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        if (!close)
+        {
+            await ApiEvidence.WriteAsync("PayrollAbsences_put_top_up_frozen_quincena_422.json", request, body, response);
+        }
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "payroll.period.not_editable");
+        var still = Single(await ListAsync(scene));
+        Assert.Equal("CompanyPolicy", still.GetProperty("topUp").GetProperty("choice").GetString());
+        var notes = await UpdateAsync(scene, still, Body("2026-12-14", "2026-12-18", notes: "Solo texto"));
+        Assert.Equal(HttpStatusCode.OK, notes.StatusCode);
+        scene.Tenant.Dispose();
+    }
+
     // The first quincena is approved, the second one only has the extension (days 3 to 5): neither is touched by the setting.
     [Fact]
     public async Task TheTopUpLeavesAnApprovedQuincenaAndAnExtensionsQuincenaAlone()
