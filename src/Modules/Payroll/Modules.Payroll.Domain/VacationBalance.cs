@@ -11,6 +11,9 @@ public sealed class VacationBalance
     {
     }
 
+    /// <summary>Tope del saldo que se carga a mano; el disponible calculado puede pasarlo o ser negativo.</summary>
+    public const decimal MaxInitialDays = 360m;
+
     public VacationBalanceId Id { get; private set; }
 
     public Guid TenantId { get; private set; }
@@ -37,7 +40,10 @@ public sealed class VacationBalance
         Guid employeeId,
         decimal initialDays,
         DateOnly asOfDate,
-        DateTimeOffset now) => new()
+        DateTimeOffset now)
+    {
+        Ensure(initialDays);
+        return new VacationBalance
         {
             Id = id,
             TenantId = tenantId,
@@ -49,4 +55,24 @@ public sealed class VacationBalance
             CreatedAt = now,
             UpdatedAt = now,
         };
+    }
+
+    public void Update(decimal initialDays, DateOnly asOfDate, DateTimeOffset now)
+    {
+        Ensure(initialDays);
+        InitialDays = initialDays;
+        AsOfDate = asOfDate;
+        Version++;
+        UpdatedAt = now;
+    }
+
+    // El validador de la solicitud responde 422 por campo; esto sólo defiende los invariantes.
+    private static void Ensure(decimal initialDays)
+    {
+        if (initialDays < 0m || initialDays > MaxInitialDays || decimal.Round(initialDays, 2) != initialDays)
+        {
+            throw new ArgumentException(
+                "The initial balance goes from 0 to 360 days, with at most 2 decimals.", nameof(initialDays));
+        }
+    }
 }
