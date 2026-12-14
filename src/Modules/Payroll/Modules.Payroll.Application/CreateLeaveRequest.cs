@@ -42,7 +42,7 @@ public sealed class CreateLeaveRequestHandler(
         await using var transaction = LeaveRequestTypes.IsCompensation(type)
             ? await unitOfWork.BeginTransactionAsync(cancellationToken)
             : null;
-        var created =LeaveRequestTypes.IsCompensation(type)
+        var created = LeaveRequestTypes.IsCompensation(type)
             ? await CreateCompensationAsync(command, employee, calendar, cancellationToken)
             : LeaveRequestTypes.IsAbsence(type)
                 ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
