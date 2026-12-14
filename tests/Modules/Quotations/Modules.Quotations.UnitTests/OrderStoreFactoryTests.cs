@@ -163,13 +163,15 @@ public sealed class OrderStoreFactoryTests
             order.Parties.Select(party => party.Role).Order());
     }
 
+    // Spec 2026-12-14 (correo opcional, D1): el pedido de la tienda vive sin correo.
     [Fact]
-    public void AStoreOrderWithoutAPartyEmailIsRejected()
+    public void AStoreOrderWithoutAPartyEmailIsCreated()
     {
-        var error = Assert.Throws<QuotationsDomainException>(() =>
-            NewStoreOrder(Parties(Shipping() with { Email = null })));
+        var order = NewStoreOrder(new QuotationParties(
+            Billing() with { Email = null }, Shipping() with { Email = null }, BillingVatSurplus: false));
 
-        Assert.Equal(ExternalOrderErrors.ShippingPartyIncomplete, error.Code);
+        Assert.Equal(2, order.Parties.Count);
+        Assert.All(order.Parties, party => Assert.Null(party.Email));
     }
 
     [Fact]

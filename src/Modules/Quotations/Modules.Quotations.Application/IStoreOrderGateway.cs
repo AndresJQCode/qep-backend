@@ -41,12 +41,12 @@ public sealed record StoreQuote(
     decimal FreightAmount = 0m);
 
 /// <summary>Una parte del pedido de la tienda. La identificación va sólo en facturación; <c>Email</c> es el de
-/// facturación en las dos. Ciudad por carril: Colombia con <c>DepartmentId</c> + <c>CityId</c>, otro país con
-/// <c>CityName</c>.</summary>
+/// facturación en las dos; <c>null</c> cuando la tienda tiene el correo opcional y el comprador no lo dio. Ciudad por carril:
+/// Colombia con <c>DepartmentId</c> + <c>CityId</c>, otro país con <c>CityName</c>.</summary>
 public sealed record StoreOrderParty(
     string Name,
     string Phone,
-    string Email,
+    string? Email,
     string Address,
     string Country,
     Guid? DepartmentId,
