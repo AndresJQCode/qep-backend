@@ -107,6 +107,20 @@ public sealed class FileOwnerModulesTests
         Assert.True(SystemOwnedFiles.Includes(FileOwnerType.HrDocument));
     }
 
+    // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad es de Nómina y es dato de salud.
+    [Fact]
+    public void ALeaveAttachmentBelongsToPayroll()
+    {
+        Assert.Equal(TenantModuleKeys.Payroll, FileOwnerModules.ModuleOf(FileOwnerType.LeaveAttachment));
+    }
+
+    // Sólo llega por las rutas de la Solicitud: la consola de Storage no lo ve ni lo crea.
+    [Fact]
+    public void ALeaveAttachmentIsSystemOwned()
+    {
+        Assert.True(SystemOwnedFiles.Includes(FileOwnerType.LeaveAttachment));
+    }
+
     // owner_type es character varying(20) y se persiste por nombre: un nombre más largo no cabe.
     [Fact]
     public void TheOwnerTypeNameFitsItsColumn()
@@ -203,7 +217,8 @@ public sealed class FileOwnerModulesTests
             [FileOwnerType.Product, FileOwnerType.PaymentProof, FileOwnerType.Store, FileOwnerType.SupportTicket,
                 FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument, FileOwnerType.WmsEvidence,
                 FileOwnerType.WmsExport, FileOwnerType.StoreIcon, FileOwnerType.StoreMobileBanner, FileOwnerType.CustomerExport,
-                FileOwnerType.ProductExport, FileOwnerType.SupplierExport, FileOwnerType.QuotationExport, FileOwnerType.OrderExport],
+                FileOwnerType.ProductExport, FileOwnerType.SupplierExport, FileOwnerType.QuotationExport, FileOwnerType.OrderExport,
+                FileOwnerType.LeaveAttachment],
             FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.Empty).Order());
         Assert.Empty(FileOwnerModules.OwnerTypesDisabledIn(TenantModuleSet.FromStored(TenantModuleKeys.All)));
     }

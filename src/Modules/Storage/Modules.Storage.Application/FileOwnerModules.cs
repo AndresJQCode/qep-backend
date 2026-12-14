@@ -41,6 +41,7 @@ public static class FileOwnerModules
             [FileOwnerType.SupplierExport] = TenantModuleKeys.Suppliers,
             [FileOwnerType.QuotationExport] = TenantModuleKeys.Quotations,
             [FileOwnerType.OrderExport] = TenantModuleKeys.Orders,
+            [FileOwnerType.LeaveAttachment] = TenantModuleKeys.Payroll,
         }.ToFrozenDictionary();
 
     public static TenantModuleKey? ModuleOf(FileOwnerType ownerType) => ByOwnerType[ownerType];

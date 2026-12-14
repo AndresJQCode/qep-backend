@@ -88,7 +88,12 @@ public enum FileOwnerType
     // (ServerGeneratedFiles) y se descarga por download-url con el permiso del endpoint que lo pidió. Se persiste por nombre en
     // character varying(20), así que no hay migración.
     QuotationExport = 19,
-    OrderExport = 20
+    OrderExport = 20,
+
+    // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad. Es dato de salud. OwnerId es el employeeId (no el
+    // tenantId). Sube sólo por la Solicitud (ILeaveAttachmentStore, con payroll.request.own), nunca por POST /files: por eso es dueño
+    // de sistema. Se persiste por nombre en character varying(20) (15 caracteres), así que no hay migración.
+    LeaveAttachment = 21
 }
 
 /// <summary>
@@ -101,7 +106,11 @@ public enum FileOwnerType
 public static class SystemOwnedFiles
 {
     public static IReadOnlySet<FileOwnerType> OwnerTypes { get; } =
-        System.Collections.Frozen.FrozenSet.ToFrozenSet(new[] { FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument });
+        System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
+        {
+            FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument,
+            FileOwnerType.LeaveAttachment,
+        });
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
 }
