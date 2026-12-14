@@ -13,7 +13,8 @@ namespace Modules.Payroll.IntegrationTests;
 /// <summary>
 /// Spec 2026-12-10 §2.3 (rebanada 4, tarea 1): el purgador de nómina deja sin filas lo de la empresa que se elimina y no toca nada de
 /// la otra. Cada empresa tiene, sembrado por las API de Empresas, Hr y Nómina: los ajustes de nómina de su empresa, un concepto propio,
-/// un concepto recurrente, la quincena de noviembre con novedad, nota y liquidación, unas vacaciones y una ausencia con su prórroga.
+/// un concepto recurrente, la quincena de noviembre con novedad, nota y liquidación, unas vacaciones, una solicitud del empleado y una
+/// ausencia con su prórroga.
 /// </summary>
 public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixture>
 {
@@ -126,7 +127,8 @@ public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixtu
         var tenant = await NewTenantAsync(_fixture);
         await SeedIllnessRatesAsync(_fixture);
         var setup = await SeedSetupAsync(tenant);
-        var employeeId = EmployeeIdOf(await HireAsync(tenant, HireBody(setup, startDate: "2025-01-01", restDays: ["Saturday", "Sunday"])));
+        var linked = await HireLinkedAsync(tenant, HireBody(setup, startDate: "2025-01-01", restDays: ["Saturday", "Sunday"]));
+        var employeeId = linked.EmployeeId;
         var companyUrl = $"{tenant.Url}/companies/{setup.Company.Id}";
 
         // Ajustes de la empresa y un concepto propio.
@@ -177,6 +179,12 @@ public sealed class PayrollTenantDataPurgerTests : IClassFixture<PayrollApiFixtu
         var vacation = await tenant.Payroll.PostAsJsonAsync(
             $"{companyUrl}/employees/{employeeId}/vacations", new { origin = "Qep", startDate = "2026-12-14", endDate = "2026-12-15" }, Ct);
         Assert.True(vacation.StatusCode == HttpStatusCode.Created, await BodyAsync(vacation));
+
+        // Una solicitud del empleado, en días que no chocan con esas vacaciones.
+        using var employee = CreateClient(_fixture.Factory, linked.SubjectId, tenant.IdText, "payroll.request.own");
+        var requested = await employee.PostAsJsonAsync(
+            $"{tenant.Url}/my/requests", new { type = "Vacation", startDate = "2026-12-16", endDate = "2026-12-17" }, Ct);
+        Assert.True(requested.StatusCode == HttpStatusCode.Created, await BodyAsync(requested));
 
         // Saldo inicial de vacaciones.
         var balance = await PutAsync(
