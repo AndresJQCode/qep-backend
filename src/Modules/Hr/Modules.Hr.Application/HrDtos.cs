@@ -9,8 +9,9 @@ namespace Modules.Hr.Application;
 
 /// <summary>
 /// Mismo criterio que <c>LoanMemberDto</c>: la membresía con el nombre que tiene hoy. <c>InvitationPending</c> es BFF: la ficha
-/// dibuja «invitación pendiente» y «Reenviar invitación» (mesa 1b) sin conocer los estados de Tenancy; vencida cuenta como
-/// pendiente porque la persona todavía no entró.
+/// dibuja «invitación pendiente» (mesa 1b) sin conocer los estados de Tenancy; vencida cuenta como pendiente porque la persona
+/// todavía no entró. No promete un correo: repetir <c>POST …/access</c> sólo lo manda si la invitación venció, expiró o la
+/// membresía se quitó; con una vigente responde 200 sin correo.
 /// </summary>
 public sealed record MemberRefDto(Guid MemberId, string DisplayName, bool IsActive, bool InvitationPending);
 

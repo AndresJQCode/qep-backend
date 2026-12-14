@@ -9,7 +9,8 @@ public sealed record GrantEmployeeAccessCommand(Guid TenantId, Guid EmployeeId, 
 
 /// <summary>
 /// «Dar acceso» (spec 2026-12-13): invita el correo del trabajo de la ficha con el rol «Empleado» y deja el vínculo, igual que el
-/// manual. Si la ficha ya está vinculada a esa persona, es «Reenviar invitación» y Hr no se toca.
+/// manual. Si la ficha ya está vinculada a esa persona, repetirlo no toca Hr y sólo manda correo de nuevo cuando la invitación
+/// venció, expiró o la membresía se quitó; con una invitación vigente o un miembro activo responde 200 sin correo.
 /// </summary>
 /// <remarks>
 /// Cruza dos unidades de trabajo (Tenancy y Hr) sin compensación: primero se rechaza en Hr todo lo que se pueda, después se invita

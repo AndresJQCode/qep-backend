@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Hr.Application;
@@ -8,6 +9,7 @@ using Modules.Identity.Domain;
 using Modules.Identity.Infrastructure.Persistence;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
+using Npgsql;
 using Qep.Testing;
 using static Modules.Hr.IntegrationTests.HrApiHarness;
 using static Modules.Hr.IntegrationTests.HrApiSeeds;
@@ -61,7 +63,7 @@ public sealed class EmployeeAccessApiTests : IClassFixture<HrApiFixture>
     }
 
     [Fact]
-    public async Task GrantingAccessAgainResendsWithoutChangingTheLink()
+    public async Task GrantingAccessAgainWithALiveInvitationKeepsTheLinkAndSendsNoMail()
     {
         using var tenant = await NewTenantAsync(_fixture);
         await SeedEmployeeRoleAsync(tenant);
@@ -71,6 +73,7 @@ public sealed class EmployeeAccessApiTests : IClassFixture<HrApiFixture>
         await AssertStatusAsync(HttpStatusCode.OK, first);
         var memberId = MemberIdOf(await JsonOfAsync(first));
         var membershipsBefore = await CountMembershipsAsync(tenant);
+        Assert.Equal(1, await CountInvitationMailsAsync(memberId));
 
         var second = await client.PostAsync(AccessUrl(tenant, hired), null, Ct);
 
@@ -78,6 +81,29 @@ public sealed class EmployeeAccessApiTests : IClassFixture<HrApiFixture>
         Assert.Equal(memberId, MemberIdOf(await JsonOfAsync(second)));
         Assert.Equal(membershipsBefore, await CountMembershipsAsync(tenant));
         Assert.Equal(["employee"], (await MembershipAsync(memberId)).Roles);
+        Assert.Equal(1, await CountInvitationMailsAsync(memberId));
+    }
+
+    [Fact]
+    public async Task GrantingAccessWithALapsedInvitationRenewsItAndSendsTheMail()
+    {
+        using var tenant = await NewTenantAsync(_fixture);
+        await SeedEmployeeRoleAsync(tenant);
+        var hired = await HireWithWorkEmailAsync(tenant, WorkEmailOf(tenant));
+        using var client = tenant.Client(Granting);
+        var first = await client.PostAsync(AccessUrl(tenant, hired), null, Ct);
+        await AssertStatusAsync(HttpStatusCode.OK, first);
+        var memberId = MemberIdOf(await JsonOfAsync(first));
+        await LapseInvitationAsync(memberId);
+
+        var second = await client.PostAsync(AccessUrl(tenant, hired), null, Ct);
+
+        await AssertStatusAsync(HttpStatusCode.OK, second);
+        Assert.Equal(memberId, MemberIdOf(await JsonOfAsync(second)));
+        var membership = await MembershipAsync(memberId);
+        Assert.Equal(MembershipState.Invited, membership.State);
+        Assert.True(membership.ExpiresAt > DateTimeOffset.UtcNow);
+        Assert.Equal(2, await CountInvitationMailsAsync(memberId));
     }
 
     [Fact]
@@ -250,6 +276,38 @@ public sealed class EmployeeAccessApiTests : IClassFixture<HrApiFixture>
         (await tenancy.Memberships.SingleAsync(membership => membership.Id == new MembershipId(memberId), Ct))
             .Suspend(row, DateTimeOffset.UtcNow);
         await tenancy.SaveChangesAsync(Ct);
+    }
+
+    // El correo sale del outbox: cada evento `membership-invited` es un correo que se le manda a la persona.
+    private async Task<long> CountInvitationMailsAsync(Guid memberId)
+    {
+        await using var connection = await OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT COUNT(*) FROM platform.outbox_messages
+            WHERE event_name = 'tenancy.membership-invited.v1' AND payload::text LIKE '%' || @membershipId || '%'
+            """,
+            connection);
+        command.Parameters.AddWithValue("membershipId", memberId.ToString());
+        return (long)(await command.ExecuteScalarAsync(Ct))!;
+    }
+
+    private async Task LapseInvitationAsync(Guid memberId)
+    {
+        await using var connection = await OpenConnectionAsync();
+        await using var command = new NpgsqlCommand(
+            "UPDATE tenancy.memberships SET expires_at = @expiresAt WHERE id = @id", connection);
+        command.Parameters.AddWithValue("expiresAt", DateTimeOffset.UtcNow.AddHours(-1));
+        command.Parameters.AddWithValue("id", memberId);
+        await command.ExecuteNonQueryAsync(Ct);
+    }
+
+    private async Task<NpgsqlConnection> OpenConnectionAsync()
+    {
+        var connection = new NpgsqlConnection(
+            _fixture.Factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase"));
+        await connection.OpenAsync(Ct);
+        return connection;
     }
 
     // El cuerpo solo no dice nada cuando la respuesta viene vacía: el mensaje lleva también el estado.
