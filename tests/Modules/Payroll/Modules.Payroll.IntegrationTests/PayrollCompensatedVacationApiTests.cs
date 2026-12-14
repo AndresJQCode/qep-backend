@@ -168,6 +168,36 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
     }
 
     [Fact]
+    public async Task APendingVacationCapsTheCompensableDays()
+    {
+        using var scene = await NewSceneAsync();
+        var vacation = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "Vacation", startDate = "2026-12-14", endDate = "2026-12-31" }, Ct);
+        Assert.True(vacation.StatusCode == HttpStatusCode.Created, await BodyAsync(vacation));
+        var created = await JsonOfAsync(vacation);
+        // 13 días hábiles disfrutados pendientes dejan 22,5 - 13 = 9,5, por debajo de la mitad (11,25).
+        Assert.Equal(13, Assert.Single(created.GetProperty("requests").EnumerateArray()).GetProperty("days").GetInt32());
+
+        var balance = BalanceOf(await MineAsync(scene), scene.Setup.Company.Id);
+        Assert.Equal(13m, balance.GetProperty("pendingDays").GetDecimal());
+        Assert.Equal(9.5m, balance.GetProperty("compensableDays").GetDecimal());
+
+        var body = CompensationBody(9.51m);
+        var tooMuch = await scene.Employee.PostAsJsonAsync(scene.Url, body, Ct);
+        var problem = await ProblemAsync(tooMuch, HttpStatusCode.UnprocessableEntity);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_tope_por_disfrutadas.json", tooMuch.RequestMessage!, body, tooMuch);
+        Assert.Equal("payroll.request.compensation_exceeds_half", CodeOf(problem));
+        Assert.True(HasError(problem, "compensatedDays"), problem.ToString());
+        Assert.Single((await MineAsync(scene)).GetProperty("requests").EnumerateArray());
+
+        var exact = await CompensateAsync(scene, 9.5m);
+        Assert.True(exact.StatusCode == HttpStatusCode.Created, await BodyAsync(exact));
+        var after = BalanceOf(await JsonOfAsync(exact), scene.Setup.Company.Id);
+        Assert.Equal(0m, after.GetProperty("compensableDays").GetDecimal());
+    }
+
+    [Fact]
     public async Task TwoSimultaneousCompensationsCannotAddUpPastHalf()
     {
         using var scene = await NewSceneAsync();
