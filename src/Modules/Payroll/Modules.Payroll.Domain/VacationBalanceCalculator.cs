@@ -64,11 +64,14 @@ public static class VacationBalanceCalculator
             enjoyedThisYear);
     }
 
-    /// <summary>Días de <paramref name="from"/> a <paramref name="to"/> (sin incluirlo) en año de 360 días y meses de 30.</summary>
+    /// <summary>
+    /// Días de <paramref name="from"/> a <paramref name="to"/> (sin incluirlo) en año de 360 días y meses de 30. Sólo se recorta a 30 el
+    /// inicio: recortar el extremo exclusivo le quitaría un día al tramo que termina el 30.
+    /// </summary>
     public static int Days360(DateOnly from, DateOnly to) =>
         (to.Year - from.Year) * 360
         + (to.Month - from.Month) * 30
-        + (Math.Min(to.Day, 30) - Math.Min(from.Day, 30));
+        + (to.Day - Math.Min(from.Day, 30));
 
     // El tramo es [desde, hasta): el contrato terminado causa hasta su último día inclusive.
     private static int WorkedDays(VacationAccrualSpan contract, DateOnly? baseDate, DateOnly today)

@@ -87,6 +87,15 @@ public sealed class VacationBalanceCalculatorTests
     public void AnEndedContractStopsAccruingTheDayAfterItsEnd() =>
         Assert.Equal(15m, Compute(Employee(new DateOnly(2025, 1, 1), new DateOnly(2025, 12, 31))).AccruedDays);
 
+    // El extremo final es exclusivo: terminar el 30 o el 31 deja el mes comercial completo.
+    [Theory]
+    [InlineData(30)]
+    [InlineData(31)]
+    public void AContractWorkingAWholeMonthAccruesThirtyDays(int lastDay) =>
+        Assert.Equal(
+            1.25m,
+            Compute(Employee(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, lastDay))).AccruedDays);
+
     [Fact]
     public void OnlyEmployeeContractsAccrue() =>
         Assert.Equal(0m, Compute(new VacationAccrualSpan("Contractor", new DateOnly(2025, 6, 13), null)).AccruedDays);
@@ -120,7 +129,7 @@ public sealed class VacationBalanceCalculatorTests
     [Theory]
     [InlineData("2025-06-13", "2026-12-13", 540)]
     [InlineData("2025-01-31", "2025-03-01", 31)]
-    [InlineData("2026-02-28", "2026-03-31", 32)]
+    [InlineData("2026-02-28", "2026-03-31", 33)]
     [InlineData("2026-01-01", "2026-01-01", 0)]
     public void Days360UsesThirtyDayMonths(string from, string to, int expected) =>
         Assert.Equal(
