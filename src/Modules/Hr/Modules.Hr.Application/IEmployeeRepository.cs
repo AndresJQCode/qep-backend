@@ -50,4 +50,11 @@ public interface IEmployeeRepository
     /// </summary>
     Task<IReadOnlyList<Employee>> ListForPayrollAsync(
         Guid tenantId, Guid companyId, DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Los empleados pedidos que son del tenant; un id de otro tenant o inexistente no sale. Sin seguimiento y sin contratos: sirve a
+    /// quien sólo necesita los datos del empleado (identidad y pago).
+    /// </summary>
+    Task<IReadOnlyList<Employee>> ListByIdsAsync(
+        Guid tenantId, IReadOnlyCollection<EmployeeId> ids, CancellationToken cancellationToken);
 }

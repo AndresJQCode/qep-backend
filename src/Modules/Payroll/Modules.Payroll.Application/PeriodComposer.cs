@@ -308,7 +308,9 @@ public sealed class PeriodComposer(
             Approve: blockers.Count == 0 && permissions.Contains(PayrollPermissions.PeriodApprove),
             Close: period.Status == PayrollPeriodStatus.Approved && !period.Outdated && manage,
             Reopen: period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed && manage,
-            Export: period.Status != PayrollPeriodStatus.Draft && permissions.Contains(PayrollPermissions.PeriodRead));
+            Export: period.Status != PayrollPeriodStatus.Draft && permissions.Contains(PayrollPermissions.PeriodRead),
+            ExportBankFile: period.Status is PayrollPeriodStatus.Approved or PayrollPeriodStatus.Closed
+                && permissions.Contains(PayrollPermissions.PeriodApprove));
 
         return new PayrollPeriodDto(
             period.Id.Value,

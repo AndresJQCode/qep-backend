@@ -38,7 +38,9 @@ internal static class ApiEvidence
             .ToDictionary(header => header.Key, header => string.Join(", ", header.Value));
 
         var text = await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
-        object? responseBody = text.Length == 0 ? null : JsonSerializer.Deserialize<JsonElement>(text);
+        // Una descarga (el archivo plano del banco, `text/plain`) no es JSON: va como texto.
+        var isJson = response.Content.Headers.ContentType?.MediaType is "application/json" or "application/problem+json";
+        object? responseBody = text.Length == 0 ? null : isJson ? JsonSerializer.Deserialize<JsonElement>(text) : text;
 
         var evidence = new
         {

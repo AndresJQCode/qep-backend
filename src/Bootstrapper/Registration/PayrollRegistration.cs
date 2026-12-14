@@ -141,6 +141,13 @@ internal static class PayrollRegistration
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.ExportPeriodQuery, Modules.Payroll.Application.PayrollExportFile>,
             Modules.Payroll.Application.ExportPeriodHandler>();
+        services.AddScoped<Modules.Payroll.Application.BankFileSources>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.PreviewBankFileQuery, Modules.Payroll.Application.PayrollBankFilePreviewDto>,
+            Modules.Payroll.Application.PreviewBankFileHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.GenerateBankFileCommand, Modules.Payroll.Application.PayrollBankFileDownload>,
+            Modules.Payroll.Application.GenerateBankFileHandler>();
         // Payroll: igual que Hr, PayrollPermissions es estática y no sirve de argumento de tipo.
         services.AddValidatorsFromAssembly(typeof(PayrollPermissions).Assembly);
         return services;
@@ -155,6 +162,8 @@ internal static class PayrollRegistration
         services.AddScoped<Modules.Payroll.Application.IPayrollHrDirectory, PayrollHrDirectory>();
         services.AddScoped<Modules.Payroll.Application.IPayrollHolidayCalendar, PayrollHolidayCalendar>();
         services.AddScoped<Modules.Payroll.Application.IPayrollMemberDirectory, PayrollMemberDirectory>();
+        // La compañía que paga y sus cuentas, contra Companies: para el archivo plano del banco.
+        services.AddScoped<Modules.Payroll.Application.IPayrollCompanyBanking, PayrollCompanyBanking>();
         return services;
     }
 
@@ -186,7 +195,7 @@ internal static class PayrollRegistration
         services.AddSingleton(new PermissionDefinition(
             PayrollPermissions.PeriodApprove,
             "Aprobar nómina",
-            "Permite aprobar una quincena liquidada.",
+            "Permite aprobar una quincena liquidada y descargar su archivo plano para el banco.",
             "Nómina",
             "high",
             RequiredModules: [ModuleKeys.Payroll])

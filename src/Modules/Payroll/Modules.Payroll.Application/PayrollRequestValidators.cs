@@ -1,5 +1,6 @@
 using FluentValidation;
 using Modules.Payroll.Domain;
+using Modules.Payroll.Domain.BankFile;
 
 namespace Modules.Payroll.Application;
 
@@ -23,6 +24,21 @@ public sealed class PayrollSettingsRequestValidator : AbstractValidator<PayrollS
         RuleFor(request => request.GeneralIllnessTopUp)
             .Must(value => value is null || EnumNames.TryParse<GeneralIllnessTopUp>(value, out _))
             .WithMessage("Elige una opción válida para completar la incapacidad (None o FirstTwoDays).");
+    }
+}
+
+/// <summary>
+/// Sólo la forma del cuerpo: el rango de la fecha depende del «hoy» del tenant y la cuenta de las de la compañía, así que las dos
+/// las revisa el handler.
+/// </summary>
+public sealed class BankFileRequestValidator : AbstractValidator<BankFileRequest>
+{
+    public BankFileRequestValidator()
+    {
+        RuleFor(request => request.ApplicationDate).NotNull().WithMessage("Elige la fecha de aplicación.");
+        RuleFor(request => request.Sequence)
+            .Must(value => BatchSequence.TryParse(value, out _))
+            .WithMessage("Escribe la secuencia: un solo carácter, una letra mayúscula (A a Z) o un número.");
     }
 }
 

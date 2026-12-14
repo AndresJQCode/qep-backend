@@ -18,6 +18,7 @@ public static class PayrollAuditActions
     public const string PeriodApproved = "payroll.period.approved";
     public const string PeriodClosed = "payroll.period.closed";
     public const string PeriodReopened = "payroll.period.reopened";
+    public const string BankFileDownloaded = "payroll.period.bank_file_downloaded";
     public const string RecurringCreated = "payroll.recurring.created";
     public const string RecurringUpdated = "payroll.recurring.updated";
     public const string RecurringActivated = "payroll.recurring.activated";

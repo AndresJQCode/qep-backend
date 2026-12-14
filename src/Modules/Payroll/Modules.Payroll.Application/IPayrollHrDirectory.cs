@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Payroll.Domain.Engine;
 
 namespace Modules.Payroll.Application;
@@ -39,6 +40,21 @@ public sealed record HrEmployeeSource(
     IReadOnlyList<DayOfWeek> RestDays);
 
 /// <summary>
+/// La identidad y el pago que un empleado tiene <b>hoy</b> en Hr: lo que el banco necesita para girarle. Los enums propios de Hr
+/// viajan con su nombre; sin pago cargado, los cuatro campos del pago son nulos.
+/// </summary>
+public sealed record HrPaymentSource(
+    Guid EmployeeId,
+    string FirstName,
+    string LastName,
+    string DocumentType,
+    string DocumentNumber,
+    string? PaymentMethod,
+    string? BankCode,
+    BankAccountType? BankAccountType,
+    string? BankAccountNumber);
+
+/// <summary>
 /// El puerto por el que Payroll lee empresas, empleados y contratos de Hr (<c>PayrollLayerTests.NoPayrollLayerReferencesHr</c>): el
 /// adaptador vive en Bootstrapper. Payroll no conoce los enums de Hr; recibe sus nombres como texto.
 /// </summary>
@@ -52,4 +68,8 @@ public interface IPayrollHrDirectory
     /// <summary>Sólo los contratos de <paramref name="companyId"/> que cubren algún día de [periodStart, periodEnd]; sin uno, el empleado no sale.</summary>
     Task<IReadOnlyList<HrEmployeeSource>> ListEmployeesAsync(
         Guid tenantId, Guid companyId, DateOnly periodStart, DateOnly periodEnd, CancellationToken cancellationToken);
+
+    /// <summary>Identidad y pago actuales de los empleados pedidos; un id de otro tenant o inexistente no sale.</summary>
+    Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken);
 }
