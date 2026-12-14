@@ -12,7 +12,17 @@ public sealed class LeaveRequestCreateRequestValidator : AbstractValidator<Leave
     public LeaveRequestCreateRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
         {
-            LeaveRequestShape.Validate(context, request.Type, request.StartDate, request.EndDate);
+            var type = LeaveRequestShape.Validate(context, request.Type, request.StartDate, request.EndDate);
+
+            if (request.IsExtension is true && type is { } extended && !LeaveRequestTypes.CanBeExtension(extended))
+            {
+                context.AddFailure("IsExtension", "Sólo una incapacidad puede ser prórroga.");
+            }
+
+            if (request.FileId is not null && type is LeaveRequestType.Vacation)
+            {
+                context.AddFailure("FileId", "Las vacaciones no llevan soporte.");
+            }
 
             if (request.Notes is { Length: > LeaveRequest.MaxNotesLength })
             {
@@ -29,7 +39,40 @@ public sealed class LeaveRequestPreviewRequestValidator : AbstractValidator<Leav
 {
     public LeaveRequestPreviewRequestValidator() =>
         RuleFor(request => request).Custom((request, context) =>
-            LeaveRequestShape.Validate(context, request.Type, request.StartDate, request.EndDate));
+        {
+            var type = LeaveRequestShape.Validate(context, request.Type, request.StartDate, request.EndDate);
+            if (type is { } absence && LeaveRequestTypes.IsAbsence(absence))
+            {
+                context.AddFailure("Type", "La vista previa sólo calcula vacaciones.");
+            }
+        });
+}
+
+/// <summary>El cuerpo de la sesión de subida del Soporte de la incapacidad.</summary>
+public sealed class LeaveAttachmentUploadRequestValidator : AbstractValidator<LeaveAttachmentUploadRequest>
+{
+    private const int MaxFileNameLength = LeaveRequest.MaxAttachmentFileNameLength;
+
+    public LeaveAttachmentUploadRequestValidator() =>
+        RuleFor(request => request).Custom((request, context) =>
+        {
+            var name = request.FileName?.Trim();
+
+            // El carácter nulo no lo guarda PostgreSQL, y una ruta la rechazaría Storage.
+            if (string.IsNullOrEmpty(name) || name.Length > MaxFileNameLength || name.IndexOfAny(['/', '\\', '\0']) >= 0)
+            {
+                context.AddFailure("FileName", "Escribe un nombre de archivo válido.");
+            }
+            else if (!LeaveAttachmentPolicy.IsAllowedType(name, request.MimeType))
+            {
+                context.AddFailure("FileName", "Sube un PDF o una imagen (JPG, PNG o WEBP).");
+            }
+
+            if (request.SizeBytes is not (> 0 and <= LeaveAttachmentPolicy.MaxSizeBytes))
+            {
+                context.AddFailure("SizeBytes", "El soporte puede pesar hasta 10 MB.");
+            }
+        });
 }
 
 public sealed class LeaveRequestRejectRequestValidator : AbstractValidator<LeaveRequestRejectRequest>
@@ -46,14 +89,17 @@ public sealed class LeaveRequestRejectRequestValidator : AbstractValidator<Leave
 
 internal static class LeaveRequestShape
 {
-    public static void Validate<T>(
+    /// <returns>El tipo, o nulo si no es uno de los siete.</returns>
+    public static LeaveRequestType? Validate<T>(
         FluentValidation.ValidationContext<T> context, string? type, DateOnly? start, DateOnly? end)
     {
-        if (!EnumNames.TryParse<LeaveRequestType>(type, out _))
+        LeaveRequestType? parsed = EnumNames.TryParse<LeaveRequestType>(type, out var value) ? value : null;
+        if (parsed is null)
         {
-            context.AddFailure("Type", "Elige un tipo válido (Vacation).");
+            context.AddFailure("Type", "Elige un tipo válido.");
         }
 
         VacationDates.Validate(context, start, end);
+        return parsed;
     }
 }

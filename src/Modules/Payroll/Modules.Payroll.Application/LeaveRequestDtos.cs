@@ -2,10 +2,21 @@ namespace Modules.Payroll.Application;
 
 /// <summary>
 /// El cuerpo del <c>POST</c> de una solicitud. No lleva empleado: la ficha sale de la membresía de quien llama.
-/// <see cref="CompanyId"/> sólo es obligatorio con contrato en dos compañías. Todo es nullable para que el validador responda 422
-/// por campo.
+/// <see cref="CompanyId"/> sólo es obligatorio con contrato en dos compañías. <see cref="IsExtension"/> sólo aplica a una
+/// incapacidad y <see cref="FileId"/> es el Soporte de la incapacidad ya subido (nulo sin soporte). Todo es nullable para que el
+/// validador responda 422 por campo.
 /// </summary>
-public sealed record LeaveRequestCreateRequest(string? Type, Guid? CompanyId, DateOnly? StartDate, DateOnly? EndDate, string? Notes);
+public sealed record LeaveRequestCreateRequest(
+    string? Type,
+    Guid? CompanyId,
+    DateOnly? StartDate,
+    DateOnly? EndDate,
+    string? Notes,
+    bool? IsExtension,
+    Guid? FileId);
+
+/// <summary>Lo que se declara para abrir la sesión de subida del Soporte de la incapacidad.</summary>
+public sealed record LeaveAttachmentUploadRequest(string? FileName, string? MimeType, long? SizeBytes);
 
 /// <summary>El mismo cuerpo que el alta, sin <c>notes</c>: el preview no las lee.</summary>
 public sealed record LeaveRequestPreviewRequest(string? Type, Guid? CompanyId, DateOnly? StartDate, DateOnly? EndDate);
