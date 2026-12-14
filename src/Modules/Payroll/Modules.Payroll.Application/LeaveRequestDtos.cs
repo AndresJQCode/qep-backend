@@ -32,10 +32,10 @@ public sealed record LeaveRequestPreviewRequest(string? Type, Guid? CompanyId, D
 
 /// <summary>
 /// Una solicitud en la lista de Mis solicitudes. BFF: la fila se pinta sin calcular nada. <see cref="Days"/> son días hábiles en
-/// <c>Vacation</c>; <see cref="CompanyName"/> evita que quien tiene dos compañías busque el nombre en los saldos;
-/// <see cref="HasAttachment"/> es siempre <c>false</c> hasta que las solicitudes lleven soporte, y viaja ya porque la pantalla
-/// dibuja la columna; <see cref="ExceedsBalance"/> es la marca fijada al pedir, la misma que ve quien aprueba;
-/// <see cref="Can"/> evita ofrecer lo que el backend rechaza.
+/// <c>Vacation</c> y calendario en una ausencia; <see cref="CompanyName"/> evita que quien tiene dos compañías busque el nombre en
+/// los saldos; <see cref="HasAttachment"/> dibuja «Soporte» en la lista y <see cref="AttachmentFileName"/> es el nombre que Storage
+/// verificó, para el botón de descarga (nulo sin soporte); <see cref="ExceedsBalance"/> es la marca fijada al pedir, la misma que
+/// ve quien aprueba; <see cref="Can"/> evita ofrecer lo que el backend rechaza.
 /// </summary>
 public sealed record LeaveRequestDto(
     Guid Id,
@@ -49,6 +49,8 @@ public sealed record LeaveRequestDto(
     string? Notes,
     string? RejectionReason,
     bool HasAttachment,
+    string? AttachmentFileName,
+    bool IsExtension,
     bool ExceedsBalance,
     DateTimeOffset CreatedAt,
     long Version,

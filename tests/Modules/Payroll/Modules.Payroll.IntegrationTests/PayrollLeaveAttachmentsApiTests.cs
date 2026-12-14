@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Payroll.Application;
 using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
 using static Modules.Payroll.IntegrationTests.PayrollApiSeeds;
@@ -44,6 +45,239 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
 
     private IEnumerable<(Guid TenantId, Guid EmployeeId, string FileName, string MimeType, long SizeBytes)> OpensOf(
         LeaveScene scene) => _fixture.Attachments.Opens.Where(open => open.TenantId == scene.Tenant.Id);
+
+    private Guid SeedFile(
+        LeaveScene scene, string fileName = "incapacidad-eps.pdf", Guid? employeeId = null, DateTimeOffset? uploadedAt = null,
+        LeaveAttachmentState state = LeaveAttachmentState.Available) =>
+        _fixture.Attachments.Seed(
+            scene.Tenant.Id, employeeId ?? scene.EmployeeId, uploadedAt ?? ThirteenthOfDecember, fileName, state);
+
+    private static object ReportBody(
+        string type, string startDate, string endDate, Guid? fileId = null, bool isExtension = false, string? notes = null) =>
+        new { type, startDate, endDate, isExtension, fileId, notes };
+
+    private static Task<HttpResponseMessage> ReportAsync(LeaveScene scene, object body) =>
+        scene.Employee.PostAsJsonAsync(scene.Url, body, Ct);
+
+    private static async Task<JsonElement> CreatedMineAsync(HttpResponseMessage response)
+    {
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        return await JsonOfAsync(response);
+    }
+
+    private static async Task<JsonElement> MineAsync(LeaveScene scene) =>
+        await OkAsync(await scene.Employee.GetAsync(scene.Url, Ct));
+
+    private static List<JsonElement> RequestsOf(JsonElement mine) => mine.GetProperty("requests").EnumerateArray().ToList();
+
+    private static decimal PendingDaysOf(JsonElement mine) =>
+        Assert.Single(mine.GetProperty("balances").EnumerateArray()).GetProperty("pendingDays").GetDecimal();
+
+    private static string AbsencesUrl(LeaveScene scene) =>
+        $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}/employees/{scene.EmployeeId}/absences";
+
+    private static async Task<List<JsonElement>> AbsencesOfAsync(LeaveScene scene) =>
+        (await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct))).EnumerateArray().ToList();
+
+    // RRHH registra por su ruta y devuelve el id de la ausencia nueva.
+    private static async Task<Guid> RegisterHrAbsenceAsync(
+        LeaveScene scene, string type, string startDate, string endDate, Guid? extensionOf = null)
+    {
+        var created = await CreatedAsync(
+            scene.Tenant.Payroll, AbsencesUrl(scene), new { type, startDate, endDate, extensionOf });
+        return created.EnumerateArray()
+            .Single(item => item.GetProperty("startDate").GetString() == startDate)
+            .GetProperty("id").GetGuid();
+    }
+
+    [Fact]
+    public async Task ReportingAnIllnessWithItsAttachmentCreatesAPendingRequest()
+    {
+        using var scene = await NewSceneAsync();
+        var fileId = SeedFile(scene);
+        var body = ReportBody("GeneralIllness", "2026-12-14", "2026-12-16", fileId);
+
+        var response = await ReportAsync(scene, body);
+
+        var mine = await CreatedMineAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_reporta_incapacidad.json", response.RequestMessage!, body, response);
+        var created = Assert.Single(RequestsOf(mine));
+        Assert.Equal("GeneralIllness", created.GetProperty("type").GetString());
+        Assert.Equal("Pending", created.GetProperty("status").GetString());
+        Assert.Equal(3, created.GetProperty("days").GetInt32());
+        Assert.True(created.GetProperty("hasAttachment").GetBoolean());
+        Assert.Equal("incapacidad-eps.pdf", created.GetProperty("attachmentFileName").GetString());
+        Assert.False(created.GetProperty("isExtension").GetBoolean());
+        Assert.False(created.GetProperty("exceedsBalance").GetBoolean());
+        Assert.Equal(1, created.GetProperty("version").GetInt64());
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.created", created.GetProperty("id").GetGuid().ToString()));
+    }
+
+    [Theory]
+    [InlineData("GeneralIllness")]
+    [InlineData("WorkAccident")]
+    [InlineData("Maternity")]
+    [InlineData("Paternity")]
+    public async Task AnIllnessWithoutAttachmentIs422AttachmentRequired(string type)
+    {
+        using var scene = await NewSceneAsync();
+        var body = ReportBody(type, "2026-12-14", "2026-12-16");
+
+        var response = await ReportAsync(scene, body);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        if (type == "GeneralIllness")
+        {
+            await ApiEvidence.WriteAsync(
+                "PayrollLeaveAttachments_incapacidad_sin_soporte_422.json", response.RequestMessage!, body, response);
+        }
+
+        Assert.Equal("payroll.request.attachment_required", CodeOf(problem));
+        Assert.True(HasError(problem, "fileId"), problem.GetRawText());
+        Assert.Empty(RequestsOf(await MineAsync(scene)));
+    }
+
+    [Theory]
+    [InlineData("PaidLeave")]
+    [InlineData("UnpaidLeave")]
+    public async Task ALeaveWithoutAttachmentIsAccepted(string type)
+    {
+        using var scene = await NewSceneAsync();
+        var body = ReportBody(type, "2027-01-11", "2027-01-12");
+
+        var response = await ReportAsync(scene, body);
+
+        var mine = await CreatedMineAsync(response);
+        if (type == "PaidLeave")
+        {
+            await ApiEvidence.WriteAsync(
+                "PayrollLeaveAttachments_licencia_sin_soporte.json", response.RequestMessage!, body, response);
+        }
+
+        var created = Assert.Single(RequestsOf(mine));
+        Assert.Equal(type, created.GetProperty("type").GetString());
+        Assert.Equal(2, created.GetProperty("days").GetInt32());
+        Assert.False(created.GetProperty("hasAttachment").GetBoolean());
+        Assert.Equal(JsonValueKind.Null, created.GetProperty("attachmentFileName").ValueKind);
+    }
+
+    [Fact]
+    public async Task APaidLeaveWithAnImageAttachmentKeepsIt()
+    {
+        using var scene = await NewSceneAsync();
+        var fileId = SeedFile(scene, "licencia.jpg");
+
+        var mine = await CreatedMineAsync(
+            await ReportAsync(scene, ReportBody("PaidLeave", "2026-12-14", "2026-12-14", fileId)));
+
+        var created = Assert.Single(RequestsOf(mine));
+        Assert.True(created.GetProperty("hasAttachment").GetBoolean());
+        Assert.Equal("licencia.jpg", created.GetProperty("attachmentFileName").GetString());
+    }
+
+    [Fact]
+    public async Task AnIllnessCanStartBeforeToday()
+    {
+        using var scene = await NewSceneAsync();
+        var fileId = SeedFile(scene);
+
+        var mine = await CreatedMineAsync(
+            await ReportAsync(scene, ReportBody("GeneralIllness", "2026-12-09", "2026-12-11", fileId)));
+
+        var created = Assert.Single(RequestsOf(mine));
+        Assert.Equal("2026-12-09", created.GetProperty("startDate").GetString());
+        Assert.Equal(3, created.GetProperty("days").GetInt32());
+    }
+
+    private static async Task AssertFileIdIsRejectedAsync(LeaveScene scene, Guid fileId)
+    {
+        var problem = await ProblemAsync(
+            await ReportAsync(scene, ReportBody("GeneralIllness", "2026-12-14", "2026-12-16", fileId)),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "fileId"), problem.GetRawText());
+        Assert.Empty(RequestsOf(await MineAsync(scene)));
+    }
+
+    [Fact]
+    public async Task AnAttachmentOfAnotherEmployeeIs422OnFileId()
+    {
+        using var scene = await NewSceneAsync();
+
+        await AssertFileIdIsRejectedAsync(scene, SeedFile(scene, employeeId: Guid.CreateVersion7()));
+    }
+
+    [Fact]
+    public async Task ARejectedAttachmentIs422OnFileId()
+    {
+        using var scene = await NewSceneAsync();
+
+        await AssertFileIdIsRejectedAsync(scene, SeedFile(scene, state: LeaveAttachmentState.Rejected));
+    }
+
+    [Fact]
+    public async Task AnAttachmentUploadedMoreThanTwelveHoursAgoIs422OnFileId()
+    {
+        using var scene = await NewSceneAsync();
+
+        await AssertFileIdIsRejectedAsync(scene, SeedFile(scene, uploadedAt: ThirteenthOfDecember.AddHours(-13)));
+    }
+
+    [Fact]
+    public async Task AnIllnessOverARegisteredAbsenceIs409()
+    {
+        using var scene = await NewSceneAsync();
+        await RegisterHrAbsenceAsync(scene, "PaidLeave", "2026-12-15", "2026-12-15");
+
+        var problem = await ProblemAsync(
+            await ReportAsync(scene, ReportBody("GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene))),
+            HttpStatusCode.Conflict);
+
+        Assert.Equal("payroll.absence.overlap", CodeOf(problem));
+        Assert.Empty(RequestsOf(await MineAsync(scene)));
+    }
+
+    [Fact]
+    public async Task AnIllnessOverAPendingRequestIs409()
+    {
+        using var scene = await NewSceneAsync();
+        await CreatedMineAsync(await ReportAsync(scene, ReportBody("PaidLeave", "2026-12-15", "2026-12-15")));
+
+        var problem = await ProblemAsync(
+            await ReportAsync(scene, ReportBody("GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene))),
+            HttpStatusCode.Conflict);
+
+        Assert.Equal("payroll.absence.overlap", CodeOf(problem));
+        Assert.Single(RequestsOf(await MineAsync(scene)));
+    }
+
+    [Fact]
+    public async Task AnIllnessOutsideTheContractIs422()
+    {
+        using var scene = await NewSceneAsync();
+
+        var problem = await ProblemAsync(
+            await ReportAsync(scene, ReportBody("GeneralIllness", "2024-12-14", "2024-12-16", SeedFile(scene))),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.absence.outside_contract", CodeOf(problem));
+        Assert.Empty(RequestsOf(await MineAsync(scene)));
+    }
+
+    [Fact]
+    public async Task AnExtensionOfAPaidLeaveIs422OnIsExtension()
+    {
+        using var scene = await NewSceneAsync();
+
+        var problem = await ProblemAsync(
+            await ReportAsync(scene, ReportBody("PaidLeave", "2026-12-14", "2026-12-14", isExtension: true)),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(HasError(problem, "isExtension"), problem.GetRawText());
+        Assert.Empty(RequestsOf(await MineAsync(scene)));
+    }
 
     [Fact]
     public async Task OpensAnUploadSessionForTheLinkedEmployee()

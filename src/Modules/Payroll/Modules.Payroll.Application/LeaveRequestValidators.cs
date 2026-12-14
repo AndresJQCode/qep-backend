@@ -106,7 +106,16 @@ internal static class LeaveRequestShape
             context.AddFailure("Type", "Elige un tipo válido.");
         }
 
-        VacationDates.Validate(context, start, end);
+        // Las dos reglas de fechas son las mismas (hasta 366 días); cambia cómo se nombra lo que se pide.
+        if (parsed is { } known && LeaveRequestTypes.IsAbsence(known))
+        {
+            AbsenceShape.Validate(context, type, start, end, previousMonthIbc: null);
+        }
+        else
+        {
+            VacationDates.Validate(context, start, end);
+        }
+
         return parsed;
     }
 }

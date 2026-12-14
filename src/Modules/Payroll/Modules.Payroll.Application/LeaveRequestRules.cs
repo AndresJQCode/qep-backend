@@ -7,9 +7,10 @@ namespace Modules.Payroll.Application;
 /// <summary>Lo que las fechas de una solicitud dan para una compañía.</summary>
 public sealed record LeaveRequestFacts(Guid CompanyId, int BusinessDays, DateOnly ReturnDate);
 
-/// <summary>Las reglas de una solicitud de vacaciones que comparten el preview y el alta.</summary>
+/// <summary>Las reglas de una Solicitud que comparten el preview y el alta.</summary>
 public sealed class LeaveRequestRules(
     VacationRules vacationRules,
+    AbsenceRules absenceRules,
     IVacationRepository vacations,
     IAbsenceRepository absences,
     ILeaveRequestRepository requests)
@@ -40,29 +41,61 @@ public sealed class LeaveRequestRules(
     }
 
     /// <summary>
-    /// 409 si los días se cruzan con vacaciones o ausencias de la compañía, o con otra solicitud pendiente del empleado. Sólo lo
-    /// usa el alta; la base lo respalda ante dos <c>POST</c> a la vez (<c>EX_leave_requests_no_overlap</c>).
+    /// Una incapacidad o una licencia: la compañía y las reglas del registro directo de una ausencia. No pide que empiece hoy o
+    /// después: una incapacidad se reporta cuando ya empezó.
+    /// </summary>
+    public async Task<Guid> CheckAbsenceAsync(
+        Guid tenantId,
+        HrEmployeeContracts employee,
+        Guid? companyId,
+        DateOnly start,
+        DateOnly end,
+        CancellationToken cancellationToken)
+    {
+        var chosen = ResolveCompany(employee, companyId, "No tienes un contrato laboral para reportar una ausencia.");
+        await absenceRules.CheckAsync(tenantId, chosen, employee.EmployeeId, start, end, cancellationToken);
+        return chosen;
+    }
+
+    /// <summary>
+    /// 409 si los días se cruzan con vacaciones o ausencias de la compañía, o con otra solicitud pendiente del empleado, con el
+    /// código del tipo que se pide. Sólo lo usa el alta; la base lo respalda ante dos <c>POST</c> a la vez
+    /// (<c>EX_leave_requests_no_overlap</c>).
     /// </summary>
     public async Task EnsureFreeDaysAsync(
-        Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken cancellationToken)
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        LeaveRequestType type,
+        DateOnly start,
+        DateOnly end,
+        CancellationToken cancellationToken)
     {
-        VacationWrites.EnsureNoOverlap(
-            await vacations.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken),
-            await absences.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken),
-            ignored: null, start, end, VacationKind.Enjoyed);
+        var taken = await vacations.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken);
+        var absent = await absences.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken);
+        var isAbsence = LeaveRequestTypes.IsAbsence(type);
+        if (isAbsence)
+        {
+            AbsenceWrites.EnsureNoOverlap(absent, taken, ignored: null, start, end);
+        }
+        else
+        {
+            VacationWrites.EnsureNoOverlap(taken, absent, ignored: null, start, end, VacationKind.Enjoyed);
+        }
+
         EnsureNoPendingOverlap(
-            await requests.ListByEmployeeAsync(tenantId, employeeId, cancellationToken), companyId, start, end);
+            await requests.ListByEmployeeAsync(tenantId, employeeId, cancellationToken), companyId, start, end,
+            isAbsence ? PayrollErrorCodes.AbsenceOverlap : PayrollErrorCodes.VacationOverlap);
     }
 
     /// <summary>Sólo las pendientes ocupan sus días, y cada compañía es un empleador distinto.</summary>
     public static void EnsureNoPendingOverlap(
-        IReadOnlyList<LeaveRequest> requests, Guid companyId, DateOnly start, DateOnly end) =>
+        IReadOnlyList<LeaveRequest> requests, Guid companyId, DateOnly start, DateOnly end, string overlapCode) =>
         PayrollConflicts.Run(() =>
         {
             if (requests.Any(request => request.CompanyId == companyId && request.Overlaps(start, end)))
             {
-                throw new PayrollDomainException(
-                    PayrollErrorCodes.VacationOverlap, "Ya tienes una solicitud pendiente que se cruza con esas fechas.");
+                throw new PayrollDomainException(overlapCode, "Ya tienes una solicitud pendiente que se cruza con esas fechas.");
             }
         });
 
@@ -70,7 +103,10 @@ public sealed class LeaveRequestRules(
     /// Candidatas son las compañías de los contratos que causan vacaciones (<c>Employee</c>), terminados o no. Con una sola,
     /// <paramref name="companyId"/> es opcional.
     /// </summary>
-    public static Guid ResolveCompany(HrEmployeeContracts employee, Guid? companyId)
+    public static Guid ResolveCompany(
+        HrEmployeeContracts employee,
+        Guid? companyId,
+        string noContractMessage = "No tienes un contrato que cause vacaciones.")
     {
         var candidates = employee.Contracts
             .Where(contract => contract.ContractType == "Employee")
@@ -80,7 +116,7 @@ public sealed class LeaveRequestRules(
 
         if (candidates.Count == 0)
         {
-            throw InvalidCompany("No tienes un contrato que cause vacaciones.");
+            throw InvalidCompany(noContractMessage);
         }
 
         if (companyId is not { } chosen)
