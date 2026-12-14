@@ -18,7 +18,7 @@ internal sealed class InAppNotificationRepository(NotificationsDbContext dbConte
     {
         var query = dbContext.InAppNotifications
             .AsNoTracking()
-            .Where(entry => entry.TenantId == tenantId && entry.MemberId == memberId);
+            .Where(entry => entry.TenantId == tenantId && entry.MemberId == memberId && entry.DismissedAt == null);
         if (unreadOnly)
         {
             query = query.Where(entry => entry.ReadAt == null);
@@ -74,4 +74,10 @@ internal sealed class InAppNotificationRepository(NotificationsDbContext dbConte
 
         return unread.ExecuteUpdateAsync(setters => setters.SetProperty(entry => entry.ReadAt, now), cancellationToken);
     }
+
+    public Task<int> DismissReadAsync(Guid tenantId, Guid memberId, DateTimeOffset now, CancellationToken cancellationToken) =>
+        dbContext.InAppNotifications
+            .Where(entry => entry.TenantId == tenantId && entry.MemberId == memberId
+                && entry.ReadAt != null && entry.DismissedAt == null)
+            .ExecuteUpdateAsync(setters => setters.SetProperty(entry => entry.DismissedAt, now), cancellationToken);
 }
