@@ -373,7 +373,11 @@ public sealed class LeaveRequest
         return normalized;
     }
 
-    private void EnsureApprovableBy(Guid? reviewerEmployeeId)
+    /// <summary>
+    /// Pendiente y no es la propia, o lanza. <c>Approve</c> y <c>ApproveAbsence</c> lo llaman; el caso de uso también lo llama antes
+    /// de tomar el candado y leer el saldo, para que el 422 de estado o de autoaprobación gane sobre el del tope.
+    /// </summary>
+    public void EnsureApprovableBy(Guid? reviewerEmployeeId)
     {
         EnsurePending("approved");
         if (!CanBeApprovedBy(reviewerEmployeeId))

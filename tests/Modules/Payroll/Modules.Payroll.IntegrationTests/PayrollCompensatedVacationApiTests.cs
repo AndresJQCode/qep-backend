@@ -484,6 +484,25 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
     }
 
     [Fact]
+    public async Task ApprovingYourOwnCompensationThatNoLongerFitsIs422SelfApprovalNotExceedsHalf()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var subjectId = scene.Employee.DefaultRequestHeaders.GetValues("X-Subject-Id").Single();
+        using var ownReviewer = CreateClient(
+            _fixture.Factory, subjectId, scene.Tenant.IdText, "payroll.request.own", Manage);
+        var compensationId = await RequestedAsync(scene, 11.25m);
+        var (enjoyedId, _) = await RequestedLongEnjoyedAsync(scene);
+        await OkAsync(await ApproveAsync(reviewer, scene, enjoyedId, "\"1\""));
+
+        var problem = await ProblemAsync(
+            await ApproveAsync(ownReviewer, scene, compensationId, "\"1\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.request.self_approval", CodeOf(problem));
+        await AssertStillPendingAsync(ownReviewer, scene, compensationId);
+    }
+
+    [Fact]
     public async Task ApprovingAnEnjoyedVacationOverTheBalanceStillWorks()
     {
         using var scene = await NewSceneAsync();

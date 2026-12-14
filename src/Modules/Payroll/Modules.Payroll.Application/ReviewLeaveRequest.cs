@@ -155,6 +155,9 @@ public sealed class ApproveLeaveRequestHandler(
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var now = calendar.UtcNow;
 
+        // El estado y la autoaprobación se validan antes del candado y del saldo: su 422 no puede quedar tapado por el del tope.
+        found.EnsureApprovableBy(caller?.EmployeeId);
+
         // Las dos aprobaciones que gastan saldo leen el disponible y luego registran: dos a la vez del mismo empleado pasarían las
         // dos el tope de la mitad. Abren la transacción y toman el candado antes de leer; guardar la confirma. Una ausencia no gasta
         // saldo y no lo toma.
