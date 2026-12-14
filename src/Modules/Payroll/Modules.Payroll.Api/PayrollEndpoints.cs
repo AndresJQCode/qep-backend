@@ -55,6 +55,7 @@ public static class PayrollEndpoints
 
         group.MapPost("/requests/{requestId:guid}/approve", ApproveLeaveRequestAsync)
             .RequireAuthorization(PayrollPermissions.RequestManage)
+            .Accepts<LeaveRequestApproveRequest>("application/json")
             .Produces<LeaveRequestDetailDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -107,11 +108,14 @@ public static class PayrollEndpoints
     private static async Task<IResult> ApproveLeaveRequestAsync(
         Guid tenantId,
         Guid requestId,
+        LeaveRequestApproveRequest? request,
         HttpContext httpContext,
         IRequestDispatcher dispatcher,
         CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(
-            new ApproveLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
+            new ApproveLeaveRequestCommand(
+                tenantId, requestId, request ?? new LeaveRequestApproveRequest(null), IfMatchOf(httpContext)),
+            cancellationToken));
 
     private static async Task<IResult> GetLeaveRequestAsync(
         Guid tenantId, Guid requestId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

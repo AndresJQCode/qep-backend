@@ -1,12 +1,14 @@
 using BuildingBlocks.Application;
 using FluentValidation;
+using FluentValidation.Results;
 using Modules.Payroll.Domain;
 using Modules.Tenancy.Application;
 
 namespace Modules.Payroll.Application;
 
 /// <param name="IfMatch">La versión de la solicitud que la pantalla cargó; crudo: el caso de uso lo lee ya autorizado.</param>
-public sealed record ApproveLeaveRequestCommand(Guid TenantId, Guid RequestId, string? IfMatch) : ICommand<LeaveRequestDetailDto>;
+public sealed record ApproveLeaveRequestCommand(
+    Guid TenantId, Guid RequestId, LeaveRequestApproveRequest Request, string? IfMatch) : ICommand<LeaveRequestDetailDto>;
 
 public sealed record RejectLeaveRequestCommand(
     Guid TenantId, Guid RequestId, LeaveRequestRejectRequest Request, string? IfMatch) : ICommand<LeaveRequestDetailDto>;
@@ -103,9 +105,9 @@ public sealed class AnnulLeaveRequestHandler(
 }
 
 /// <summary>
-/// Aprueba una solicitud de vacaciones y las registra en nómina con las mismas reglas y el mismo bloqueo del registro directo. Todo
-/// va en una sola unidad de trabajo: si algo falla antes de guardar, la solicitud sigue pendiente. Superar el saldo no la frena: la
-/// marca es para quien decide.
+/// Aprueba una solicitud y la registra en nómina (vacaciones o ausencia) con las mismas reglas y el mismo bloqueo del registro
+/// directo. Todo va en una sola unidad de trabajo: si algo falla antes de guardar, la solicitud sigue pendiente. Superar el saldo no
+/// frena unas vacaciones: la marca es para quien decide.
 /// </summary>
 public sealed class ApproveLeaveRequestHandler(
     IExecutionContext executionContext,
@@ -115,6 +117,7 @@ public sealed class ApproveLeaveRequestHandler(
     PeriodActors actors,
     ILeaveRequestRepository requests,
     VacationRegistrar registrar,
+    AbsenceRegistrar absenceRegistrar,
     LeaveRequestReviewComposer composer,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher)
@@ -133,8 +136,35 @@ public sealed class ApproveLeaveRequestHandler(
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
 
+        if (LeaveRequestTypes.IsAbsence(found.Type))
+        {
+            await RegisterAbsenceAsync(command, found, actor, caller?.EmployeeId, now, cancellationToken);
+        }
+        else
+        {
+            await RegisterVacationAsync(command, found, actor, caller?.EmployeeId, now, cancellationToken);
+        }
+
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return await composer.DetailAsync(command.TenantId, found, caller?.EmployeeId, cancellationToken);
+    }
+
+    private async Task RegisterVacationAsync(
+        ApproveLeaveRequestCommand command,
+        LeaveRequest found,
+        PayrollActor actor,
+        Guid? reviewerEmployeeId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        if (command.Request.ExtensionOf is not null)
+        {
+            throw InvalidExtensionOf("Sólo una prórroga lleva la incapacidad que prorroga.");
+        }
+
         var vacationId = VacationId.New();
-        found.Approve(vacationId, actor, caller?.EmployeeId, now);
+        found.Approve(vacationId, actor, reviewerEmployeeId, now);
         var vacation = await registrar.RegisterAsync(
             new VacationDraft(
                 command.TenantId, found.CompanyId, found.EmployeeId, vacationId, VacationKind.Enjoyed, VacationOrigin.Qep,
@@ -150,8 +180,46 @@ public sealed class ApproveLeaveRequestHandler(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.VacationCreated,
             PayrollAuditActions.Resources.Vacation, vacation.Id.ToString(),
             ["kind", "origin", "startDate", "endDate", "businessDays"], now);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
-
-        return await composer.DetailAsync(command.TenantId, found, caller?.EmployeeId, cancellationToken);
     }
+
+    // La ausencia nace sin IBC (RRHH lo escribe después si hace falta) y sin notas: el texto libre de salud se queda en la solicitud.
+    private async Task RegisterAbsenceAsync(
+        ApproveLeaveRequestCommand command,
+        LeaveRequest found,
+        PayrollActor actor,
+        Guid? reviewerEmployeeId,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
+    {
+        var absenceId = AbsenceId.New();
+        found.ApproveAbsence(absenceId, actor, reviewerEmployeeId, now);
+
+        var extensionOf = command.Request.ExtensionOf;
+        if (found.IsExtension && extensionOf is null)
+        {
+            throw InvalidExtensionOf("Elige la incapacidad que se prorroga.");
+        }
+
+        if (!found.IsExtension && extensionOf is not null)
+        {
+            throw InvalidExtensionOf("Sólo una prórroga lleva la incapacidad que prorroga.");
+        }
+
+        var absence = await absenceRegistrar.RegisterAsync(
+            new AbsenceDraft(
+                command.TenantId, found.CompanyId, found.EmployeeId, absenceId, LeaveRequestTypes.AbsenceTypeOf(found.Type),
+                found.StartDate, found.EndDate, extensionOf is { } previous ? new AbsenceId(previous) : null,
+                PreviousMonthIbc: null, Notes: null),
+            now, cancellationToken);
+
+        PayrollSupport.PublishAudit(
+            auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestApproved,
+            PayrollAuditActions.Resources.LeaveRequest, found.Id.ToString(), ["status", "absenceId"], now);
+        PayrollSupport.PublishAudit(
+            auditPublisher, executionContext, command.TenantId, PayrollAuditActions.AbsenceCreated,
+            PayrollAuditActions.Resources.Absence, absence.Id.ToString(), AbsenceWrites.CreatedFields, now);
+    }
+
+    private static ValidationException InvalidExtensionOf(string message) =>
+        new([new ValidationFailure("extensionOf", message)]);
 }

@@ -7,6 +7,12 @@ namespace Modules.Payroll.Application;
 public sealed record LeaveRequestRejectRequest(string? RejectionReason);
 
 /// <summary>
+/// El cuerpo, opcional, de la aprobación. BFF: <see cref="ExtensionOf"/> es la incapacidad que se prorroga, elegida entre las
+/// <c>extensionCandidates</c> del detalle; sólo va, y es obligatoria, en una solicitud marcada como prórroga.
+/// </summary>
+public sealed record LeaveRequestApproveRequest(Guid? ExtensionOf);
+
+/// <summary>
 /// La bandeja de revisión. BFF: <see cref="Counts"/> lleva las cuatro pestañas siempre, también en cero, para que cada pestaña
 /// pinte su número sin otra consulta; <see cref="Total"/> es el de la vista pedida.
 /// </summary>

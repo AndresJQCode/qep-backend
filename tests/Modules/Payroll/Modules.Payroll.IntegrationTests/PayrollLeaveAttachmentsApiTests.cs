@@ -502,6 +502,201 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         Assert.Equal([second], CandidateIdsOf(detail));
     }
 
+    private static Task<HttpResponseMessage> ApproveAsync(
+        HttpClient reviewer, LeaveScene scene, Guid requestId, Guid? extensionOf = null) =>
+        PostAsync(
+            reviewer, $"{ReviewUrl(scene, requestId)}/approve", "\"1\"",
+            extensionOf is null ? null : new { extensionOf });
+
+    private static string CompanyUrl(LeaveScene scene) => $"{scene.Tenant.Url}/companies/{scene.Setup.Company.Id}";
+
+    // La quincena del 1 al 15 de diciembre, liquidada y aprobada por RRHH.
+    private static async Task LiquidateAndApproveTheQuincenaAsync(LeaveScene scene)
+    {
+        var ensured = await OkAsync(
+            await scene.Tenant.Payroll.PostAsync($"{CompanyUrl(scene)}/periods/ensure-current", null, Ct));
+        var periodUrl = $"{scene.Tenant.Url}/periods/{ensured.GetProperty("items")[0].GetProperty("id").GetGuid()}";
+        foreach (var (action, body) in new (string, object?)[] { ("liquidate", new { confirmNoAbsences = true }), ("approve", null) })
+        {
+            var period = (await OkAsync(await scene.Tenant.Payroll.GetAsync(periodUrl, Ct))).GetProperty("period");
+            var version = period.GetProperty("version").GetInt64();
+            await OkAsync(await PostAsync(scene.Tenant.Payroll, $"{periodUrl}/{action}", $"\"{version}\"", body));
+        }
+    }
+
+    private static async Task AssertStillPendingAsync(HttpClient reviewer, LeaveScene scene, Guid requestId)
+    {
+        var detail = await DetailAsync(reviewer, scene, requestId);
+        Assert.Equal("Pending", detail.GetProperty("status").GetString());
+        Assert.Equal(1, detail.GetProperty("version").GetInt64());
+    }
+
+    [Fact]
+    public async Task ApprovingAnIllnessRegistersTheAbsence()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), notes: "Reposo indicado");
+
+        var response = await ApproveAsync(reviewer, scene, requestId);
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_aprueba_incapacidad.json", response.RequestMessage!, null, response);
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        Assert.Equal(2, detail.GetProperty("version").GetInt64());
+        Assert.True(detail.GetProperty("can").GetProperty("annul").GetBoolean());
+        var absence = Assert.Single(await AbsencesOfAsync(scene));
+        Assert.Equal("GeneralIllness", absence.GetProperty("type").GetString());
+        Assert.Equal("2026-12-14", absence.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-16", absence.GetProperty("endDate").GetString());
+        Assert.Equal(JsonValueKind.Null, absence.GetProperty("extensionOf").ValueKind);
+        Assert.Equal(JsonValueKind.Null, absence.GetProperty("notes").ValueKind);
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.approved", requestId.ToString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.absence.created", absence.GetProperty("id").GetGuid().ToString()));
+    }
+
+    [Fact]
+    public async Task ApprovingAnExtensionChainsItToTheChosenIllness()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var previous = await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-07", "2026-12-11");
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), isExtension: true);
+        var body = new { extensionOf = previous };
+
+        var response = await ApproveAsync(reviewer, scene, requestId, previous);
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_aprueba_prorroga.json", response.RequestMessage!, body, response);
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        var created = Assert.Single(
+            await AbsencesOfAsync(scene), absence => absence.GetProperty("startDate").GetString() == "2026-12-14");
+        Assert.Equal(previous, created.GetProperty("extensionOf").GetGuid());
+    }
+
+    private static async Task AssertExtensionOfIsRejectedAsync(HttpResponseMessage response)
+    {
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "extensionOf"), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task ApprovingAnExtensionWithoutChoosingIs422OnExtensionOf()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-07", "2026-12-11");
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), isExtension: true);
+
+        await AssertExtensionOfIsRejectedAsync(await ApproveAsync(reviewer, scene, requestId));
+
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+        Assert.Single(await AbsencesOfAsync(scene));
+    }
+
+    [Theory]
+    [InlineData("GeneralIllness")]
+    [InlineData("Vacation")]
+    public async Task ChoosingAnExtensionForANonExtensionIs422OnExtensionOf(string type)
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var previous = await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-07", "2026-12-11");
+        var fileId = type == "Vacation" ? (Guid?)null : SeedFile(scene);
+        var requestId = await ReportedAsync(scene, type, "2026-12-14", "2026-12-16", fileId);
+
+        await AssertExtensionOfIsRejectedAsync(await ApproveAsync(reviewer, scene, requestId, previous));
+
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+        Assert.Single(await AbsencesOfAsync(scene));
+    }
+
+    [Fact]
+    public async Task ApprovingAnExtensionOfAnIllnessTooFarAwayIs422ExtensionInvalid()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var previous = await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-10-01", "2026-10-02");
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), isExtension: true);
+
+        var problem = await ProblemAsync(
+            await ApproveAsync(reviewer, scene, requestId, previous), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.absence.extension_invalid", CodeOf(problem));
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+        Assert.Single(await AbsencesOfAsync(scene));
+    }
+
+    [Fact]
+    public async Task ApprovingOverARegisteredAbsenceIs409AndStaysPending()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+        await RegisterHrAbsenceAsync(scene, "PaidLeave", "2026-12-15", "2026-12-15");
+
+        var problem = await ProblemAsync(await ApproveAsync(reviewer, scene, requestId), HttpStatusCode.Conflict);
+
+        Assert.Equal("payroll.absence.overlap", CodeOf(problem));
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+        Assert.Equal("PaidLeave", Assert.Single(await AbsencesOfAsync(scene)).GetProperty("type").GetString());
+    }
+
+    [Fact]
+    public async Task ApprovingInAnApprovedQuincenaIs422AndStaysPending()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+        await LiquidateAndApproveTheQuincenaAsync(scene);
+
+        var problem = await ProblemAsync(
+            await ApproveAsync(reviewer, scene, requestId), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.period.not_editable", CodeOf(problem));
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+        Assert.Empty(await AbsencesOfAsync(scene));
+    }
+
+    [Fact]
+    public async Task ApprovingYourOwnIllnessIs422SelfApproval()
+    {
+        using var scene = await NewSceneAsync();
+        var subjectId = scene.Employee.DefaultRequestHeaders.GetValues("X-Subject-Id").Single();
+        using var ownReviewer = CreateClient(_fixture.Factory, subjectId, scene.Tenant.IdText, Own, Manage);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+
+        var problem = await ProblemAsync(
+            await ApproveAsync(ownReviewer, scene, requestId), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.request.self_approval", CodeOf(problem));
+        await AssertStillPendingAsync(ownReviewer, scene, requestId);
+        Assert.Empty(await AbsencesOfAsync(scene));
+    }
+
+    [Fact]
+    public async Task ApprovingAVacationStillRegistersTheVacation()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(scene, "Vacation", "2026-12-14", "2026-12-18");
+
+        var detail = await OkAsync(await ApproveAsync(reviewer, scene, requestId));
+
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        var vacations = await OkAsync(await scene.Tenant.Payroll.GetAsync(
+            $"{CompanyUrl(scene)}/employees/{scene.EmployeeId}/vacations", Ct));
+        Assert.Equal("2026-12-14", Assert.Single(vacations.EnumerateArray()).GetProperty("startDate").GetString());
+        Assert.Empty(await AbsencesOfAsync(scene));
+    }
+
     [Fact]
     public async Task OpensAnUploadSessionForTheLinkedEmployee()
     {
