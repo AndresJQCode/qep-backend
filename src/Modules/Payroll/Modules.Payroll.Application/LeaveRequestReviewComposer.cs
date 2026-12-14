@@ -20,9 +20,12 @@ public sealed class LeaveRequestReviewComposer(
         var item = (await ItemsAsync(tenantId, [request], callerEmployeeId, cancellationToken))[0];
 
         // El saldo y el día de regreso son de vacaciones: una ausencia no los lleva.
+        // Una compensada tiene el saldo pero no regreso: se paga, no se descansa.
         var isAbsence = LeaveRequestTypes.IsAbsence(request.Type);
         var available = isAbsence ? null : await AvailableDaysAsync(tenantId, request, cancellationToken);
-        var returnDate = isAbsence ? null : await ReturnDateAsync(tenantId, request, cancellationToken);
+        var returnDate = isAbsence || LeaveRequestTypes.IsCompensation(request.Type)
+            ? null
+            : await ReturnDateAsync(tenantId, request, cancellationToken);
         return new LeaveRequestDetailDto(
             item.Id,
             item.Type,
@@ -34,6 +37,7 @@ public sealed class LeaveRequestReviewComposer(
             item.StartDate,
             item.EndDate,
             item.Days,
+            item.CompensatedDays,
             item.CreatedAt,
             item.ExceedsBalance,
             item.HasAttachment,
@@ -46,7 +50,7 @@ public sealed class LeaveRequestReviewComposer(
             request.RejectionReason,
             returnDate,
             available,
-            request.Status == LeaveRequestStatus.Pending ? available - request.Days : null,
+            request.Status == LeaveRequestStatus.Pending ? available - (request.CompensatedDays ?? request.Days) : null,
             ActorOf(request.ReviewedBy, request.ReviewedByName),
             request.ReviewedAt,
             ActorOf(request.AnnulledBy, request.AnnulledByName),
@@ -79,6 +83,7 @@ public sealed class LeaveRequestReviewComposer(
                 request.StartDate,
                 request.EndDate,
                 request.Days,
+                request.CompensatedDays,
                 request.CreatedAt,
                 request.ExceedsBalance,
                 HasAttachment: request.AttachmentFileId is not null,

@@ -223,6 +223,45 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
     }
 
     [Fact]
+    public async Task TheReviewSeesTheCompensation()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestedAsync(scene, 6m);
+        var vacation = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "Vacation", startDate = "2026-12-14", endDate = "2026-12-18" }, Ct);
+        Assert.True(vacation.StatusCode == HttpStatusCode.Created, await BodyAsync(vacation));
+
+        var inboxResponse = await reviewer.GetAsync(RequestsUrl(scene), Ct);
+
+        var inbox = await OkAsync(inboxResponse);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_bandeja.json", inboxResponse.RequestMessage!, null, inboxResponse);
+        var items = inbox.GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal(2, items.Count);
+        var compensation = Assert.Single(items, item => item.GetProperty("type").GetString() == "CompensatedVacation");
+        Assert.Equal(requestId, compensation.GetProperty("id").GetGuid());
+        Assert.Equal(6m, compensation.GetProperty("compensatedDays").GetDecimal());
+        Assert.Equal(0, compensation.GetProperty("days").GetInt32());
+        Assert.Equal("Pending", compensation.GetProperty("status").GetString());
+        var enjoyed = Assert.Single(items, item => item.GetProperty("type").GetString() == "Vacation");
+        Assert.Equal(JsonValueKind.Null, enjoyed.GetProperty("compensatedDays").ValueKind);
+        Assert.Equal(5, enjoyed.GetProperty("days").GetInt32());
+
+        var detailResponse = await reviewer.GetAsync($"{RequestsUrl(scene)}/{requestId}", Ct);
+
+        var detail = await OkAsync(detailResponse);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_detalle.json", detailResponse.RequestMessage!, null, detailResponse);
+        Assert.Equal("CompensatedVacation", detail.GetProperty("type").GetString());
+        Assert.Equal(6m, detail.GetProperty("compensatedDays").GetDecimal());
+        Assert.Equal(0, detail.GetProperty("days").GetInt32());
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("returnDate").ValueKind);
+        Assert.Equal(22.5m, detail.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(16.5m, detail.GetProperty("availableAfterDays").GetDecimal());
+    }
+
+    [Fact]
     public async Task ThePreviewOfACompensationIs422OnType()
     {
         using var scene = await NewSceneAsync();
