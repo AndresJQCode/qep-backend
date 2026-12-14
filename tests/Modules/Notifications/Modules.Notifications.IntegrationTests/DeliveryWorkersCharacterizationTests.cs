@@ -23,6 +23,8 @@ public sealed class DeliveryWorkersCharacterizationTests
         { "quotations.export-failed.v1", QuotationsExportFailedEmailTemplate.TemplateRef },
         { "suppliers.export-ready.v1", SupplierExportEmailTemplate.TemplateRef },
         { "wms.export-ready.v1", WmsExportEmailTemplate.TemplateRef },
+        { "payroll.leave-request.submitted.v1", PayrollLeaveRequestSubmittedEmailTemplate.TemplateRef },
+        { "payroll.leave-request.reviewed.v1", PayrollLeaveRequestReviewedEmailTemplate.TemplateRef },
     };
 
     [Theory]
@@ -302,6 +304,28 @@ public sealed class DeliveryWorkersCharacterizationTests
                 fileName = "saldos.xlsx",
                 rowCount = count,
                 expiresAt = expiresAt ?? DateTimeOffset.UtcNow.AddHours(24),
+            }),
+            "payroll.leave-request.submitted.v1" => JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId,
+                requestId = Guid.CreateVersion7(),
+                employeeId = Guid.CreateVersion7(),
+                employeeName = "Ana Pérez",
+                startDate = "2027-01-04",
+                endDate = "2027-01-08",
+                occurredAt = DateTimeOffset.UtcNow,
+            }),
+            "payroll.leave-request.reviewed.v1" => JsonSerializer.Serialize(new
+            {
+                tenantId,
+                subjectId,
+                requestId = Guid.CreateVersion7(),
+                outcome = "Rejected",
+                startDate = "2027-01-04",
+                endDate = "2027-01-08",
+                rejectionReason = "No hay cupo",
+                occurredAt = DateTimeOffset.UtcNow,
             }),
             _ => throw new ArgumentOutOfRangeException(nameof(eventName), eventName, "No payload for this event."),
         };
