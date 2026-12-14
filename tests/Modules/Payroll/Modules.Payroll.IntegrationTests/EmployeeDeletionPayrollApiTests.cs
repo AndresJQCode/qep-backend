@@ -61,6 +61,19 @@ public sealed class EmployeeDeletionPayrollApiTests : IClassFixture<PayrollApiFi
     }
 
     [Fact]
+    public async Task AnEmployeeWithAVacationBalanceCannotBeDeleted()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        await OkAsync(await PutAsync(
+            scene.Tenant.Client("payroll.request.manage"),
+            $"{scene.Tenant.Url}/employees/{scene.EmployeeId}/vacation-balance",
+            new { companyId = scene.Setup.Company.Id, initialDays = 10m, asOfDate = "2026-06-13" },
+            "\"0\""));
+
+        await AssertNotDeletableAsync(scene);
+    }
+
+    [Fact]
     public async Task AnEmployeeWithARecurringConceptCannotBeDeleted()
     {
         var scene = await NewSceneAsync(_fixture);
