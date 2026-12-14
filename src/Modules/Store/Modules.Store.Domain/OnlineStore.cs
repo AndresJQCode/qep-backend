@@ -12,12 +12,14 @@ public sealed class OnlineStore
     private readonly List<StoreCurrency> _currencies = [];
     private readonly List<string> _salesCountries = [];
     private readonly List<Guid> _featuredCategoryIds = [];
+    private readonly List<StorePickupPoint> _pickupPoints = [];
 
     // EF Core materializa por acá; CreateEmpty es el único punto de entrada de código.
     private OnlineStore()
     {
         Contact = new StoreContact(null, null, null, null, null, null);
         PaymentMethods = StorePaymentMethods.Default;
+        DeliveryMethods = StoreDeliveryMethods.Default;
     }
 
     public Guid TenantId { get; private set; }
@@ -61,8 +63,14 @@ public sealed class OnlineStore
     /// <summary>Sólo visual: el pedido se sigue preciando con <see cref="PricingMode"/> (spec 2026-11-10, O4/O5).</summary>
     public bool ShowPrices { get; private set; }
 
-    /// <summary>Los métodos de pago prendidos (contra entrega prendida y transferencia apagada al nacer).</summary>
+    /// <summary>Los métodos de pago prendidos (al nacer, sólo contra entrega).</summary>
     public StorePaymentMethods PaymentMethods { get; private set; }
+
+    /// <summary>Los métodos de envío prendidos (al nacer, sólo envío a domicilio).</summary>
+    public StoreDeliveryMethods DeliveryMethods { get; private set; }
+
+    /// <summary>Los puntos de recogida, activos e inactivos, en el orden guardado.</summary>
+    public IReadOnlyList<StorePickupPoint> PickupPoints => _pickupPoints;
 
     /// <summary>Asesor de los pedidos de la tienda (spec 2026-11-09, D2); null = el owner del tenant, resuelto al crear el pedido.</summary>
     public Guid? AdvisorMembershipId { get; private set; }
@@ -127,6 +135,10 @@ public sealed class OnlineStore
         var currencies = input.Currencies.Select(NormalizeCurrency).ToList();
         var countries = input.SalesCountries.Select(StoreCountry.Normalize).ToList();
         var paymentMethods = input.PaymentMethods ?? PaymentMethods;
+        var deliveryMethods = input.DeliveryMethods ?? DeliveryMethods;
+        // Copia: sin puntos en el input es la propia lista, que abajo se vacía antes de volver a llenarse.
+        var pickupPoints = (input.PickupPoints ?? PickupPoints).ToList();
+        ValidateDeliveryMethods(deliveryMethods, paymentMethods, pickupPoints);
         ValidatePaymentMethods(paymentMethods, currencies);
         ValidateShippingPrices(currencies);
         currencies = currencies.Select(WithColumnScale).ToList();
@@ -167,11 +179,14 @@ public sealed class OnlineStore
         PricingMode = input.PricingMode;
         ShowPrices = input.ShowPrices;
         PaymentMethods = paymentMethods;
+        DeliveryMethods = deliveryMethods;
         AdvisorMembershipId = input.AdvisorMembershipId;
         PrimaryCurrency = currencies.Count == 0 ? null : input.PrimaryCurrency!.Trim().ToUpperInvariant();
 
         _currencies.Clear();
         _currencies.AddRange(currencies);
+        _pickupPoints.Clear();
+        _pickupPoints.AddRange(pickupPoints);
         _salesCountries.Clear();
         _salesCountries.AddRange(countries);
         _featuredCategoryIds.Clear();
@@ -190,7 +205,7 @@ public sealed class OnlineStore
     private string StateKey() => string.Join(
         '',
         Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices, PaymentMethods,
-        PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
+        DeliveryMethods, string.Join('|', _pickupPoints), PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
 
     /// <summary>Lo que falta para publicar, en el orden del contrato; vacío = publicable.</summary>
     public IReadOnlyList<StorePublishBlocker> PublishBlockers() =>
@@ -264,6 +279,47 @@ public sealed class OnlineStore
 
     public bool SellsTo(string country) =>
         _salesCountries.Any(c => string.Equals(c, country, StringComparison.OrdinalIgnoreCase));
+
+    /// <summary>El punto de recogida con ese id si está activo; null si no existe o está inactivo.</summary>
+    public StorePickupPoint? ActivePickupPoint(Guid id) =>
+        _pickupPoints.FirstOrDefault(point => point.Id == id && point.IsActive);
+
+    /// <summary>
+    /// Puro, como <see cref="ValidatePaymentMethods"/>: al menos un método de envío prendido; con recoger en tienda, al menos un
+    /// punto activo; y cada método de envío prendido con un pago prendido que lo admita (<see cref="StoreDeliveryPaymentRules"/>).
+    /// </summary>
+    public static void ValidateDeliveryMethods(
+        StoreDeliveryMethods delivery, StorePaymentMethods payment, IReadOnlyList<StorePickupPoint> points)
+    {
+        ArgumentNullException.ThrowIfNull(delivery);
+        ArgumentNullException.ThrowIfNull(payment);
+        ArgumentNullException.ThrowIfNull(points);
+
+        if (delivery.Enabled().Count == 0)
+        {
+            throw FieldError(StoreErrorCodes.DeliveryMethodRequired, "deliveryMethods", "Prende al menos un método de envío.");
+        }
+
+        if (delivery.StorePickup && !points.Any(point => point.IsActive))
+        {
+            throw FieldError(
+                StoreErrorCodes.PickupPointRequired,
+                "pickupPoints",
+                "Para recoger en tienda, activa al menos un punto de recogida.");
+        }
+
+        if (delivery.Enabled().Any(method => !payment.Enabled().Any(pay => StoreDeliveryPaymentRules.Allows(method, pay))))
+        {
+            throw FieldError(
+                StoreErrorCodes.PaymentMethodRequired,
+                "paymentMethods",
+                "Cada método de envío prendido necesita un método de pago compatible: contra entrega o transferencia para el "
+                + "envío a domicilio; pago en tienda o transferencia para recoger en tienda.");
+        }
+    }
+
+    private static StoreDomainException FieldError(string code, string field, string message) =>
+        new(code, message, new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
 
     /// <summary>
     /// Puro, y sin I/O para que Application lo corra antes de cualquier consulta. Cada chequeo

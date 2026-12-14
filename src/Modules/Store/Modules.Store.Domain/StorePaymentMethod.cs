@@ -8,4 +8,7 @@ public enum StorePaymentMethod
 
     /// <summary>Transferencia: el comprador paga a la cuenta de la moneda del pedido.</summary>
     Transfer,
+
+    /// <summary>Pago en tienda: se paga al recoger; sólo con recoger en tienda.</summary>
+    PayInStore,
 }

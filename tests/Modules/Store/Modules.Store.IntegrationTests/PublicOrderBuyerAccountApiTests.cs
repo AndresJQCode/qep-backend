@@ -123,7 +123,10 @@ public sealed class PublicOrderBuyerAccountApiTests
         }
     }
 
-    internal static async Task<Rig> OpenRigAsync(Action<IServiceCollection>? configure = null, string[]? salesCountries = null)
+    internal static async Task<Rig> OpenRigAsync(
+        Action<IServiceCollection>? configure = null,
+        string[]? salesCountries = null,
+        Action<Dictionary<string, object?>>? settings = null)
     {
         var fixture = await OpenAsync(
             (_, body) =>
@@ -133,6 +136,8 @@ public sealed class PublicOrderBuyerAccountApiTests
                 {
                     body["salesCountries"] = salesCountries;
                 }
+
+                settings?.Invoke(body);
             },
             configureServices: services =>
             {
@@ -236,7 +241,7 @@ public sealed class PublicOrderBuyerAccountApiTests
     private static void AssertSameReceiptShape(JsonNode expected, JsonNode actual)
     {
         Assert.Equal(
-            ["buyerSessionRejected", "currency", "id", "number", "paymentMethod", "total", "transfer"],
+            ["buyerSessionRejected", "currency", "id", "number", "paymentMethod", "pickupPoint", "total", "transfer"],
             actual.AsObject().Select(property => property.Key).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal((decimal)expected["total"]!, (decimal)actual["total"]!);
         Assert.Equal((string)expected["currency"]!, (string)actual["currency"]!);
@@ -428,7 +433,8 @@ public sealed class PublicOrderBuyerAccountApiTests
         public string HashPassword(string password) => throw new InvalidOperationException("hasher down");
 
         public Task<bool> ReplaceProfileAsync(
-            string host, string? sessionToken, PublicBillingInput billing, PublicShippingInput? shipping, CancellationToken cancellationToken) =>
+            string host, string? sessionToken, PublicBillingInput billing, PublicShippingInput? shipping, bool keepSavedShipping,
+            CancellationToken cancellationToken) =>
             throw new InvalidOperationException("buyers down");
 
         public Task<Guid?> ResolveAccountIdAsync(string host, string? sessionToken, CancellationToken cancellationToken) =>
@@ -530,6 +536,61 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal("Luis Gómez", (string)profile["shipping"]!["recipientName"]!);
         Assert.False((bool)profile["shippingSameAsBilling"]!);
         Assert.Empty(await rig.SignupPayloadsAsync());
+    }
+
+    // Spec 2026-12-13 (recoger en tienda): un pedido de recogida no trae envío, y eso no es «envío igual a la facturación»: la
+    // dirección de envío guardada se queda como estaba.
+    [Fact]
+    public async Task UpdateProfileFromAPickupOrderKeepsTheSavedShipping()
+    {
+        await using var rig = await OpenRigAsync(settings: body =>
+        {
+            body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+            body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+            body["pickupPoints"] = new[]
+            {
+                new
+                {
+                    id = (Guid?)null,
+                    name = "Bodega Centro",
+                    address = "100 Biscayne Blvd",
+                    country = "US",
+                    departmentId = (Guid?)null,
+                    cityId = (Guid?)null,
+                    cityName = "Miami",
+                    schedule = "Lunes a viernes 8:00 a 17:00",
+                    isActive = true,
+                },
+            };
+        });
+        var pointId = (Guid)(await JsonAsync(await rig.Fixture.Settings.GetAsync()))["pickupPoints"]![0]!["id"]!;
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+        Dictionary<string, object?> PickingUp(string name) => Body(rig, body =>
+        {
+            var billing = Billing(rig);
+            billing["name"] = name;
+            body["billing"] = billing;
+            body["deliveryMethod"] = "StorePickup";
+            body["pickupPointId"] = pointId;
+            body["paymentMethod"] = "PayInStore";
+            body["updateProfile"] = true;
+        });
+
+        await CreatedAsync(await SubmitAsync(rig, PickingUp("Ana Pérez"), session: session));
+        var first = (await BuyerAsync(rig, session))["profile"]!;
+        await CreatedAsync(await SubmitAsync(rig, UpdatingProfile(rig), session: session));
+        var receipt = await CreatedAsync(await SubmitAsync(rig, PickingUp("Ana Recoge"), session: session));
+
+        // Sin perfil previo no hay envío que conservar.
+        Assert.Null(first["shipping"]);
+        Assert.True((bool)first["shippingSameAsBilling"]!);
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var profile = (await BuyerAsync(rig, session))["profile"]!;
+        Assert.Equal("Ana Recoge", (string)profile["billing"]!["name"]!);
+        Assert.False((bool)profile["shippingSameAsBilling"]!);
+        Assert.Equal("Luis Gómez", (string?)profile["shipping"]?["recipientName"]);
+        Assert.Equal("Carrera 9 # 8-7", (string?)profile["shipping"]?["address"]);
     }
 
     [Fact]

@@ -85,7 +85,10 @@ internal static class OrderMapping
         order.Kind.ToString(),
         ProjectScopeDto.From(order.ProjectScope, order.Currency),
         order.PaymentMode.ToString(),
-        ItemizesTax: order.ItemizesTax);
+        ItemizesTax: order.ItemizesTax,
+        PickupPoint: order.PickupPoint is { } pickup
+            ? new OrderPickupPointDto(pickup.Name, pickup.Address, pickup.CityName, pickup.Schedule)
+            : null);
 
     /// <summary>Mayorista fase 3: el vínculo del pedido con la orden del distribuidor; null fuera de un pedido mayorista.</summary>
     public static OrderWholesaleState? WholesaleOf(Order order) =>

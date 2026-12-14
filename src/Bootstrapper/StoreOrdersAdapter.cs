@@ -7,6 +7,7 @@ using Modules.Store.Domain;
 using StoreOrderDraft = Modules.Store.Application.StoreOrderDraft;
 using StoreOrderFreight = Modules.Store.Application.StoreOrderFreight;
 using StoreOrderPayment = Modules.Store.Application.StoreOrderPayment;
+using StoreOrderPickupPoint = Modules.Store.Application.StoreOrderPickupPoint;
 
 namespace Bootstrapper;
 
@@ -137,7 +138,11 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             draft.BuyerAccountId,
             draft.CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
             draft.PaymentMethod,
-            ToGatewayFreight(draft.Freight));
+            ToGatewayFreight(draft.Freight),
+            draft.IsStorePickup,
+            draft.PickupPoint is { } point
+                ? new Modules.Quotations.Application.StoreOrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule)
+                : null);
 
     private static Modules.Quotations.Application.StoreOrderFreight? ToGatewayFreight(StoreOrderFreight? freight) =>
         freight is null ? null : new(freight.Amount, freight.TaxPercentage);
@@ -148,7 +153,10 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             result.AlreadyExisted,
             new StoreOrderPayment(
                 result.Payment.CashOnDelivery, result.Payment.PaymentMethod, result.Payment.BillingCompanyId,
-                result.Payment.BankName, result.Payment.AccountNumber));
+                result.Payment.BankName, result.Payment.AccountNumber),
+            result.PickupPoint is { } point
+                ? new StoreOrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule)
+                : null);
 
     private static StoreOrderParty ToParty(StoreOrderPartyInput party) =>
         new(

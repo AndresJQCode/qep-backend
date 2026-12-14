@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda ofrece recoger en tienda con puntos de recogida y pago en tienda, y el pedido guarda la copia del punto; migraciones aditivas.**
+  Rama `feature/store-pickup-points`, tarjeta Trello `yKlXtBZp`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el pago del empleado y su importación usan el catálogo de bancos (`bankCode`), requisito del archivo plano; el Excel rechaza bancos fuera del catálogo; migración aditiva.**
   Rama `feature/employee-bank-code`, tarjeta Trello `ZX0PQADv`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **todos los consumidores del outbox reclaman con lease fijo de 2 min y `CurveLease`/`ClaimMode` ya no existen; si el proceso muere a mitad, el reintento tarda 2 min.**

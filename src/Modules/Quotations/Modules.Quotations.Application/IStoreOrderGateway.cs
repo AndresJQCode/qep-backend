@@ -55,8 +55,12 @@ public sealed record StoreOrderParty(
     string? IdentificationType,
     string? IdentificationNumber);
 
+/// <summary>La copia del punto de recogida que escogió el comprador, ya validada por la tienda.</summary>
+public sealed record StoreOrderPickupPoint(string Name, string Address, string CityName, string Schedule);
+
 /// <summary>Lo que el checkout de la tienda entrega al motor de pedidos. <c>Shipping</c> nunca es null: la tienda
-/// pasa los datos de facturación cuando el visitante marcó «Usar los mismos datos». <c>ClientRequestId</c> es el id
+/// pasa los datos de facturación cuando el visitante marcó «Usar los mismos datos»; con <c>IsStorePickup</c> el pedido no
+/// lleva parte de entrega y guarda <c>PickupPoint</c>. <c>ClientRequestId</c> es el id
 /// que el navegador genera por checkout: de él sale la clave de idempotencia. No hay persona detrás: el pedido lo
 /// crea el sistema. <c>BuyerAccountId</c> es la cuenta de comprador de una sesión válida en el checkout; null =
 /// invitado. <c>PaymentMode</c> y <c>PaymentMethod</c> son el método de pago que eligió el comprador; las reglas de la
@@ -76,7 +80,9 @@ public sealed record StoreOrderDraft(
     Guid? BuyerAccountId = null,
     PaymentMode PaymentMode = PaymentMode.Prepaid,
     string? PaymentMethod = null,
-    StoreOrderFreight? Freight = null);
+    StoreOrderFreight? Freight = null,
+    bool IsStorePickup = false,
+    StoreOrderPickupPoint? PickupPoint = null);
 
 /// <summary>El pago que quedó guardado en el pedido. La cuenta es la que se congeló al crearlo.</summary>
 public sealed record StoreOrderPayment(
@@ -96,7 +102,8 @@ public sealed record StoreOrderResult(
     Guid ClientId,
     Guid AdvisorMembershipId,
     bool AlreadyExisted,
-    StoreOrderPayment Payment);
+    StoreOrderPayment Payment,
+    StoreOrderPickupPoint? PickupPoint = null);
 
 /// <summary>El puerto de la tienda pública hacia el motor de pedidos: cotiza el carrito y crea el pedido del
 /// checkout. Los totales salen siempre de acá; el navegador nunca los calcula.</summary>
@@ -220,7 +227,7 @@ public sealed class StoreOrderGateway(
                 Billing: ToParty(draft.Billing),
                 Shipping: ToParty(draft.Shipping),
                 BillingUsesBusinessName: false,
-                IsStorePickup: false,
+                IsStorePickup: draft.IsStorePickup,
                 BillsToFinalConsumer: false,
                 BillingVatSurplus: draft.BillingVatSurplus)
             .ToDomain();
@@ -233,7 +240,7 @@ public sealed class StoreOrderGateway(
                 var order = Order.CreateFromStore(
                     OrderId.New(), draft.TenantId, orderNumber, header, parties, billingAccount, lines, draft.Notes,
                     advisor, now, DocumentDates.LocalDate(calendar, now), externalKey, draft.BuyerAccountId, draft.PaymentMode,
-                    ShippingFor(draft.Freight));
+                    ShippingFor(draft.Freight), ToPickupPoint(draft.PickupPoint));
                 await OrderPricingRecalculation.ApplyAsync(
                     pricingLookup, settingsStore, priceRounding, draft.TenantId, order, now, cancellationToken);
                 return order;
@@ -288,7 +295,13 @@ public sealed class StoreOrderGateway(
             order.Id.Value, order.OrderNumber, order.Total, order.Currency, order.ClientId, order.AdvisorId.Value, alreadyExisted,
             new StoreOrderPayment(
                 order.PaymentMode == PaymentMode.CashOnDelivery, order.PaymentMethod, order.BillingAccount?.CompanyId,
-                order.BillingAccount?.BankName, order.BillingAccount?.AccountNumber));
+                order.BillingAccount?.BankName, order.BillingAccount?.AccountNumber),
+            order.PickupPoint is { } pickup
+                ? new StoreOrderPickupPoint(pickup.Name, pickup.Address, pickup.CityName, pickup.Schedule)
+                : null);
+
+    private static OrderPickupPoint? ToPickupPoint(StoreOrderPickupPoint? point) =>
+        point is null ? null : new OrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule);
 
     // El motor rechaza una variante repetida (CreateOrder); el carrito de la tienda las junta antes.
     private static List<OrderItemAddition> MergeRepeated(IReadOnlyList<StoreQuoteLine> lines) =>

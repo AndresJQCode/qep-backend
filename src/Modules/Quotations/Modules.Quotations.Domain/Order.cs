@@ -328,6 +328,11 @@ public sealed class Order
 
     public bool IsStorePickup { get; private set; }
 
+    /// <summary>La copia del punto de recogida de un pedido de la tienda que se recoge (spec 2026-12-13); null en un pedido que
+    /// se envía y en el que un asesor pasa a recoger, que no escoge punto. La escriben <see cref="CreateFromStore"/> y
+    /// <see cref="SetDelivery"/>, que la borra al pasar a envío.</summary>
+    public OrderPickupPoint? PickupPoint { get; private set; }
+
     public bool BillsToFinalConsumer { get; private set; }
 
     /// <summary>Código del 422 de <see cref="EnsureFinalConsumerWithinLimit"/>.</summary>
@@ -766,9 +771,10 @@ public sealed class Order
 
     /// <summary>
     /// El pedido que nace directo del checkout de la tienda pública (spec 2026-11-09). Se guarda con el cliente
-    /// ya resuelto en <paramref name="header"/>, entregado (nunca recogida), con las dos partes, pago pendiente
-    /// y sin comprobantes. El flete es el que arma la tienda (<paramref name="shipping"/>, sin transportadora);
-    /// <c>null</c> es sin envío. Pasa por <see cref="EnsureCreatable"/> sin cambios: el correo de la tienda es
+    /// ya resuelto en <paramref name="header"/>, pago pendiente y sin comprobantes. Se envía, con las dos partes, o se
+    /// recoge en tienda (<c>parties.IsStorePickup</c>), sin parte de entrega y con la copia del punto en
+    /// <paramref name="pickupPoint"/> (spec 2026-12-13); un punto sin recogida es un error de quien llama. El flete es el
+    /// que arma la tienda (<paramref name="shipping"/>, sin transportadora); <c>null</c> es sin envío. Pasa por <see cref="EnsureCreatable"/> sin cambios: el correo de la tienda es
     /// obligatorio, así que la regla completa de partes aplica tal cual. No hay solicitud detrás, así que no
     /// lleva referencia externa; la clave sale del <c>clientRequestId</c> del checkout y hace idempotente el
     /// reintento del navegador.
@@ -788,9 +794,16 @@ public sealed class Order
         string externalKey,
         Guid? buyerAccountId = null,
         PaymentMode paymentMode = PaymentMode.Prepaid,
-        ShippingDetails? shipping = null)
+        ShippingDetails? shipping = null,
+        OrderPickupPoint? pickupPoint = null)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
+        ArgumentNullException.ThrowIfNull(parties);
+        if (pickupPoint is not null && !parties.IsStorePickup)
+        {
+            throw new ArgumentException("Only a store pickup order carries a pickup point.", nameof(pickupPoint));
+        }
+
         var key = NormalizeExternalKey(externalKey);
         var order = Build(
             id, tenantId, orderNumber, OrderSource.Store, externalReference: null, header, parties, billingAccount,
@@ -799,6 +812,7 @@ public sealed class Order
         order.ExternalKey = key;
         order.BuyerAccountId = buyerAccountId;
         order.BuyerNotes = NormalizeNotes(notes);
+        order.PickupPoint = pickupPoint;
         return order;
     }
 
@@ -1123,6 +1137,11 @@ public sealed class Order
             AssignShipping(ShippingDetails.None);
             // La contraentrega se va con el envío: a recoger se paga antes (spec 2026-12-05).
             CashOnDelivery = false;
+        }
+        else
+        {
+            // La copia del punto es de la recogida (spec 2026-12-13): al enviar no queda nada que recoger.
+            PickupPoint = null;
         }
 
         Touch(updatedBy, occurredAt);

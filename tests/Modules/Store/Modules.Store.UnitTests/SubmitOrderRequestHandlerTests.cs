@@ -591,4 +591,144 @@ public sealed class SubmitOrderRequestHandlerTests
 
         Assert.Equal((existingId, 62_000m, false), (receipt.Id, receipt.Total, created));
     }
+
+    // ---- Recoger en tienda (spec 2026-12-13) ----------------------------------------------------------------------------------
+
+    private static readonly Guid ActivePointId = Guid.Parse("a1000000-0000-0000-0000-000000000001");
+
+    private static readonly Guid InactivePointId = Guid.Parse("a2000000-0000-0000-0000-000000000002");
+
+    private static readonly StoreOrderPickupPoint PickupCopy =
+        new("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00");
+
+    private static StorePickupPoint Point(Guid id, bool isActive) =>
+        StorePickupPoint.Create(id, PickupCopy.Name, PickupCopy.Address, Colombia(), PickupCopy.Schedule, isActive);
+
+    /// <summary>La tienda con los dos métodos de envío, los tres de pago y un punto activo y otro inactivo.</summary>
+    private static CheckoutRig PickupStore(
+        bool homeDelivery = true, bool storePickup = true, decimal shippingPrice = 0m) =>
+        new(ConfiguredStore(Input(currencies: [Cop with { ShippingPrice = shippingPrice }]) with
+        {
+            DeliveryMethods = new StoreDeliveryMethods(homeDelivery, storePickup),
+            PaymentMethods = new StorePaymentMethods(true, true, true),
+            PickupPoints = [Point(ActivePointId, isActive: true), Point(InactivePointId, isActive: false)],
+        }));
+
+    private static PublicOrderRequestBody PickupBody(Guid? pickupPointId = null, string paymentMethod = "PayInStore") =>
+        CheckoutRig.Body(
+            paymentMethod: paymentMethod, deliveryMethod: "StorePickup", pickupPointId: pickupPointId ?? ActivePointId);
+
+    [Theory]
+    [InlineData("Teleport", true, true)]
+    [InlineData("StorePickup", true, false)]
+    [InlineData("HomeDelivery", false, true)]
+    public async Task AnUnknownOrDisabledDeliveryMethodIs422AndWritesNothing(
+        string deliveryMethod, bool homeDelivery, bool storePickup)
+    {
+        var rig = PickupStore(homeDelivery, storePickup);
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => rig.SubmitAsync(CheckoutRig.Body(
+            paymentMethod: "Transfer", deliveryMethod: deliveryMethod, pickupPointId: ActivePointId)));
+
+        Assert.Equal(StoreErrorCodes.DeliveryMethodUnavailable, error.Code);
+        Assert.Equal(["deliveryMethod"], error.FieldErrors.Keys);
+        Assert.Empty(rig.Orders.Drafts);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Theory]
+    [InlineData("StorePickup", "CashOnDelivery")]
+    [InlineData("HomeDelivery", "PayInStore")]
+    public async Task APaymentThatDoesNotFitTheDeliveryIs422PaymentMethodNotAllowed(string deliveryMethod, string paymentMethod)
+    {
+        var rig = PickupStore();
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => rig.SubmitAsync(CheckoutRig.Body(
+            paymentMethod: paymentMethod, deliveryMethod: deliveryMethod, pickupPointId: ActivePointId)));
+
+        Assert.Equal(StoreErrorCodes.PaymentMethodNotAllowed, error.Code);
+        Assert.Equal(["paymentMethod"], error.FieldErrors.Keys);
+        Assert.Empty(rig.Orders.Drafts);
+        Assert.Empty(rig.Log.Entries);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("a3000000-0000-0000-0000-000000000003")]
+    [InlineData("a2000000-0000-0000-0000-000000000002")]
+    public async Task AMissingUnknownOrInactivePickupPointIs422PickupPointUnavailable(string? pointId)
+    {
+        var rig = PickupStore();
+
+        var error = await Assert.ThrowsAsync<StoreDomainException>(() => rig.SubmitAsync(CheckoutRig.Body(
+            paymentMethod: "PayInStore",
+            deliveryMethod: "StorePickup",
+            pickupPointId: pointId is null ? null : Guid.Parse(pointId))));
+
+        Assert.Equal(StoreErrorCodes.PickupPointUnavailable, error.Code);
+        Assert.Equal(["pickupPointId"], error.FieldErrors.Keys);
+        Assert.Empty(rig.Orders.Drafts);
+        Assert.Empty(rig.Customers.CreateCalls);
+        Assert.Empty(rig.Customers.IncompleteCalls);
+    }
+
+    // La recogida no lleva flete, así que no necesita la tasa de IVA del flete.
+    [Fact]
+    public async Task AStorePickupOrderGoesWithoutFreightWithTheCopyAndPagoEnTienda()
+    {
+        var rig = PickupStore(shippingPrice: 12_000m);
+        rig.FreightTaxRate.Percentage = null;
+
+        await rig.SubmitAsync(PickupBody());
+
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.True(draft.IsStorePickup);
+        Assert.Null(draft.Freight);
+        Assert.Equal(PickupCopy, draft.PickupPoint);
+        Assert.Equal((false, "Pago en tienda"), (draft.CashOnDelivery, draft.PaymentMethod));
+    }
+
+    [Fact]
+    public async Task APayInStoreReceiptHasNoTransferAndCarriesThePickupPoint()
+    {
+        var rig = PickupStore();
+
+        var (receipt, _) = await rig.SubmitAsync(PickupBody());
+
+        Assert.Equal("PayInStore", receipt.PaymentMethod);
+        Assert.Null(receipt.Transfer);
+        Assert.Equal(
+            new PublicReceiptPickupPointDto(PickupCopy.Name, PickupCopy.Address, PickupCopy.CityName, PickupCopy.Schedule),
+            receipt.PickupPoint);
+    }
+
+    [Fact]
+    public async Task ARetryReturnsThePickupOrderEvenIfThePointWasDeactivated()
+    {
+        var rig = PickupStore();
+        var existingId = Guid.Parse("88888888-8888-8888-8888-888888888888");
+        rig.Orders.Existing = new StoreOrderCreated(
+            existingId, "PED-0042", 50_000m, "COP", ExistingCustomerId, Member, true,
+            new StoreOrderPayment(false, "Pago en tienda", null, null, null),
+            PickupCopy);
+
+        var (receipt, created) = await rig.SubmitAsync(PickupBody(pickupPointId: InactivePointId));
+
+        Assert.False(created);
+        Assert.Equal((existingId, "PayInStore"), (receipt.Id, receipt.PaymentMethod));
+        Assert.Equal(PickupCopy.Name, receipt.PickupPoint?.Name);
+    }
+
+    [Fact]
+    public async Task AnAbsentDeliveryMethodIsHomeDelivery()
+    {
+        var rig = PickupStore(shippingPrice: 12_000m);
+
+        await rig.SubmitAsync(CheckoutRig.Body());
+
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.False(draft.IsStorePickup);
+        Assert.Null(draft.PickupPoint);
+        Assert.Equal(new StoreOrderFreight(12_000m, 19), draft.Freight);
+    }
 }

@@ -998,4 +998,151 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(23_800m, order.Total);
         Assert.All(order.Items, item => Assert.Equal(0, item.TaxPercentage));
     }
+
+    // ---- Recoger en tienda (spec 2026-12-13) ----------------------------------------------------------------------------------
+
+    private static Dictionary<string, object?> PickupPointBody(string name, bool isActive = true, Guid? id = null) => new()
+    {
+        ["id"] = id,
+        ["name"] = name,
+        ["address"] = "100 Biscayne Blvd",
+        ["country"] = "US",
+        ["departmentId"] = null,
+        ["cityId"] = null,
+        ["cityName"] = "Miami",
+        ["schedule"] = "Lunes a viernes 8:00 a 17:00",
+        ["isActive"] = isActive,
+    };
+
+    /// <summary>Los dos métodos de envío y los tres de pago prendidos, con envío a 12.000 y los puntos dados.</summary>
+    private static Action<StoreSettingsFixture, Dictionary<string, object?>> PickupSettings(
+        params Dictionary<string, object?>[] points) =>
+        (settings, body) =>
+        {
+            ShippingPrice(12_000m)(settings, body);
+            body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+            body["paymentMethods"] = new { cashOnDelivery = true, transfer = true, payInStore = true };
+            body["pickupPoints"] = points;
+        };
+
+    private static async Task<(JsonNode Settings, string Version)> ReadSettingsAsync(Rig rig)
+    {
+        var response = await rig.Fixture.Settings.GetAsync();
+        var version = response.Headers.ETag!.Tag.Trim('"');
+        return (await PublicStoreFixture.JsonAsync(response), version);
+    }
+
+    private static async Task<Guid> PointIdAsync(Rig rig, string name) =>
+        (Guid)(await ReadSettingsAsync(rig)).Settings["pickupPoints"]!.AsArray()
+            .Single(point => (string)point!["name"]! == name)!["id"]!;
+
+    private static Dictionary<string, object?> PickupOrderBody(Rig rig, Guid pointId, string paymentMethod = "PayInStore") =>
+        Body(rig, body =>
+        {
+            body["deliveryMethod"] = "StorePickup";
+            body["pickupPointId"] = pointId;
+            body["paymentMethod"] = paymentMethod;
+            body["lines"] = new[] { new { variantId = rig.Variant, quantity = 5 } };
+        });
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, string code, string field)
+    {
+        var problem = await PublicStoreFixture.JsonAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(code, (string)problem["code"]!);
+        Assert.Equal([field], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    // CA-4: el pedido queda como recogida, sin flete, con pago en tienda y la copia del punto; cambiar el punto después no lo toca.
+    [Fact]
+    public async Task AStorePickupPayInStoreOrderIsPrepaidPagoEnTiendaWithoutFreightAndKeepsTheCopy()
+    {
+        await using var rig = await OpenRigAsync(tweak: PickupSettings(PickupPointBody("Bodega Centro")));
+        var pointId = await PointIdAsync(rig, "Bodega Centro");
+        var copy = new Modules.Quotations.Domain.OrderPickupPoint(
+            "Bodega Centro", "100 Biscayne Blvd", "Miami", "Lunes a viernes 8:00 a 17:00");
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(
+            rig, "order_request_store_pickup_pay_in_store_receipt.json", PickupOrderBody(rig, pointId)));
+
+        Assert.Equal(50_000m, (decimal)receipt["total"]!);
+        Assert.Equal("PayInStore", (string)receipt["paymentMethod"]!);
+        Assert.True(receipt.AsObject().ContainsKey("transfer"));
+        Assert.Null(receipt["transfer"]);
+        Assert.Equal(
+            (copy.Name, copy.Address, copy.CityName, copy.Schedule),
+            ((string)receipt["pickupPoint"]!["name"]!, (string)receipt["pickupPoint"]!["address"]!,
+                (string)receipt["pickupPoint"]!["cityName"]!, (string)receipt["pickupPoint"]!["schedule"]!));
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.True(order.IsStorePickup);
+        Assert.Equal(Modules.Quotations.Domain.ShippingDetails.None, order.ShippingDetails);
+        Assert.Equal(
+            (Modules.Quotations.Domain.PaymentMode.Prepaid, "Pago en tienda"), (order.PaymentMode, order.PaymentMethod));
+        Assert.Equal(copy, order.PickupPoint);
+
+        var (_, version) = await ReadSettingsAsync(rig);
+        var renamed = PickupPointBody("Bodega Centro renombrada", isActive: false, id: pointId);
+        await rig.Fixture.Settings.SaveAsync(
+            rig.Fixture.Settings.Body(body => PickupSettings(renamed, PickupPointBody("Bodega Norte"))(rig.Fixture.Settings, body)),
+            ifMatch: version);
+
+        Assert.Equal(copy, (await LoadOrderAsync(rig, (Guid)receipt["id"]!)).PickupPoint);
+    }
+
+    // CA-5.
+    [Fact]
+    public async Task APaymentThatDoesNotFitTheDeliveryIs422AndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync(tweak: PickupSettings(PickupPointBody("Bodega Centro")));
+        var pointId = await PointIdAsync(rig, "Bodega Centro");
+
+        var cashOnPickup = await SubmitWithEvidenceAsync(
+            rig, "order_request_payment_method_not_allowed.json", PickupOrderBody(rig, pointId, "CashOnDelivery"));
+        var payInStoreAtHome = await SubmitAsync(rig, Body(rig, body => body["paymentMethod"] = "PayInStore"));
+
+        await AssertProblemAsync(cashOnPickup, "store.order.payment_method_not_allowed", "paymentMethod");
+        await AssertProblemAsync(payInStoreAtHome, "store.order.payment_method_not_allowed", "paymentMethod");
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    // CA-5.
+    [Fact]
+    public async Task AnInactivePickupPointIs422PickupPointUnavailableAndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync(tweak: PickupSettings(
+            PickupPointBody("Bodega Centro"), PickupPointBody("Bodega Sur", isActive: false)));
+        var inactive = await PointIdAsync(rig, "Bodega Sur");
+        var customers = await rig.Fixture.CustomerRowsAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_pickup_point_unavailable.json", PickupOrderBody(rig, inactive));
+
+        await AssertProblemAsync(response, "store.order.pickup_point_unavailable", "pickupPointId");
+        Assert.Equal(0, await OrdersAsync(rig));
+        Assert.Equal(customers, await rig.Fixture.CustomerRowsAsync());
+    }
+
+    // Un método de envío apagado no se crea: ni la recogida apagada ni el envío apagado.
+    [Fact]
+    public async Task ADisabledDeliveryMethodIs422DeliveryMethodUnavailable()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var pickupOff = await SubmitWithEvidenceAsync(
+            rig, "order_request_delivery_method_unavailable.json", PickupOrderBody(rig, Guid.CreateVersion7(), "CashOnDelivery"));
+
+        await AssertProblemAsync(pickupOff, "store.order.delivery_method_unavailable", "deliveryMethod");
+        Assert.Equal(0, await OrdersAsync(rig));
+
+        await using var homeOff = await OpenRigAsync(tweak: (settings, body) =>
+        {
+            PickupSettings(PickupPointBody("Bodega Centro"))(settings, body);
+            body["deliveryMethods"] = new { homeDelivery = false, storePickup = true };
+        });
+
+        var shipped = await SubmitAsync(homeOff, Body(homeOff));
+
+        await AssertProblemAsync(shipped, "store.order.delivery_method_unavailable", "deliveryMethod");
+        Assert.Equal(0, await OrdersAsync(homeOff));
+    }
 }

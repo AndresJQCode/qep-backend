@@ -832,6 +832,28 @@ public sealed class BuyerOrderGatewayTests
         Assert.NotNull(detail.Billing);
     }
 
+    // Recoger en tienda (spec 2026-12-13): el detalle trae la copia que guardó el pedido, no el punto de los ajustes.
+    [Fact]
+    public async Task TheDetailCarriesThePickupPointCopy()
+    {
+        var pickedUp = Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0010", Header(), Parties() with { IsStorePickup = true }, Account,
+            [Line("Aceite")], null, Advisor, Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:pickup",
+            buyerAccountId: Buyer,
+            pickupPoint: new OrderPickupPoint(
+                "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00"));
+        var shipped = StoreOrder(Buyer, "PED-2026-0011");
+        var gateway = Gateway(new StubOrderListRepository(pickedUp, shipped));
+
+        var pickedUpDetail = await DetailOf(gateway, pickedUp);
+        var shippedDetail = await DetailOf(gateway, shipped);
+
+        Assert.Equal(
+            new BuyerOrderPickupPoint("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00"),
+            pickedUpDetail.PickupPoint);
+        Assert.Null(shippedDetail.PickupPoint);
+    }
+
     [Fact]
     public async Task BuyerNotesComeFromTheCheckoutNotFromTheAdvisor()
     {

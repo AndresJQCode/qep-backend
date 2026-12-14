@@ -59,6 +59,15 @@ public sealed class SubmitOrderRequestValidatorTests
     [Fact]
     public void AColombianCcIsValid() => Assert.Empty(Errors(Body()));
 
+    // Spec 2026-12-13 (recoger en tienda): con recogida no viaja bloque de envío.
+    [Fact]
+    public void AStorePickupWithAShippingBlockIsAValidationError()
+    {
+        Assert.Equal(["Shipping"], Errors(Body(shipping: Shipping()) with { DeliveryMethod = "StorePickup" }));
+        Assert.Empty(Errors(Body(shipping: Shipping()) with { DeliveryMethod = "HomeDelivery" }));
+        Assert.Empty(Errors(Body() with { DeliveryMethod = "StorePickup" }));
+    }
+
     [Theory]
     [InlineData("CC", "ES")]
     [InlineData("NIT", "US")]

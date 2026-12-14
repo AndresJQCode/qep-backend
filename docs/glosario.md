@@ -41,11 +41,23 @@ Espacio de trabajo con sus propios datos y usuarios.
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
+**Método de envío**:
+Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Recoger en tienda**.
+
 **Método de pago**:
 Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferencia** o **Pago en tienda**.
 
+**Pago en tienda** (`PayInStore`):
+Método de pago en que se paga al recoger; sólo con recoger en tienda.
+
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del tenant; 0 es envío gratis.
+
+**Punto de recogida** (`pickupPoint`):
+Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horario, activo). El pedido guarda una copia. No es una sede de Agenda, un centro de trabajo de RR. HH. ni una bodega de WMS.
+
+**Recoger en tienda** (`StorePickup`, `IsStorePickup`):
+Método de envío en que el comprador recoge en un **Punto de recogida**, sin flete.
 
 **Secuencia de lote** (`BatchSequence`):
 Carácter que distingue los envíos de un mismo día.

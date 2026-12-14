@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Storage.Domain;
+using Modules.Store.Application;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Store.IntegrationTests.StoreApiHarness;
@@ -941,5 +942,218 @@ public sealed class StoreSettingsApiTests
         var named = await fixture.SaveAsync(fixture.Body(b => b["name"] = "Mi tienda"), ifMatch: "1");
         Assert.Equal("Mi tienda", (string)named["name"]!);
         Assert.Equal("Mi tienda", (string)named["effectiveName"]!);
+    }
+
+    // ----- Recoger en tienda: métodos de envío y puntos de recogida (spec 2026-12-13, rebanada 3)
+
+    private sealed record ColombianCity(Guid DepartmentId, string DepartmentName, Guid CityId, string CityName);
+
+    /// <summary>La primera ciudad de cada uno de dos departamentos, de la geografía sembrada.</summary>
+    private static async Task<(ColombianCity First, ColombianCity Second)> TwoCitiesAsync(StoreSettingsFixture fixture)
+    {
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var geography = scope.ServiceProvider.GetRequiredService<IStoreGeography>();
+        var found = new List<ColombianCity>();
+        foreach (var department in await geography.DepartmentsAsync(Ct))
+        {
+            if (await geography.CitiesAsync(department.Id, Ct) is [var city, ..])
+            {
+                found.Add(new ColombianCity(department.Id, department.Name, city.Id, city.Name));
+            }
+
+            if (found.Count == 2)
+            {
+                return (found[0], found[1]);
+            }
+        }
+
+        throw new InvalidOperationException("The geography seed has no two departments with cities.");
+    }
+
+    private static Dictionary<string, object?> ColombianPoint(
+        ColombianCity city, string name = "Bodega Centro", bool isActive = true) => new()
+        {
+            ["id"] = null,
+            ["name"] = name,
+            ["address"] = "Calle 10 # 5-20",
+            ["country"] = "CO",
+            ["departmentId"] = city.DepartmentId,
+            ["cityId"] = city.CityId,
+            ["cityName"] = null,
+            ["schedule"] = "Lunes a viernes 8:00 a 17:00",
+            ["isActive"] = isActive,
+        };
+
+    private static Dictionary<string, object?> MiamiPoint(bool isActive = false) => new()
+    {
+        ["id"] = null,
+        ["name"] = "Bodega Miami",
+        ["address"] = "100 Biscayne Blvd",
+        ["country"] = "US",
+        ["departmentId"] = null,
+        ["cityId"] = null,
+        ["cityName"] = "Miami",
+        ["schedule"] = "Lunes a viernes 9:00 a 16:00",
+        ["isActive"] = isActive,
+    };
+
+    private static Dictionary<string, object?> PickupBody(
+        StoreSettingsFixture fixture, params Dictionary<string, object?>[] points) =>
+        fixture.Body(b =>
+        {
+            b["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+            b["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+            b["pickupPoints"] = points;
+        });
+
+    private static void AssertDeliveryMethods(JsonNode settings, bool homeDelivery, bool storePickup)
+    {
+        Assert.Equal(homeDelivery, (bool?)settings["deliveryMethods"]!["homeDelivery"]);
+        Assert.Equal(storePickup, (bool?)settings["deliveryMethods"]!["storePickup"]);
+    }
+
+    private static string[] PointNames(JsonNode settings) =>
+        settings["pickupPoints"]!.AsArray().Select(point => (string)point!["name"]!).ToArray();
+
+    private static async Task<JsonNode> ProblemAsync(HttpResponseMessage response, string code, string field)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await StoreSettingsFixture.JsonAsync(response);
+        Assert.Equal(code, (string)problem["code"]!);
+        Assert.Equal([field], problem["errors"]!.AsObject().Select(pair => pair.Key));
+        return problem;
+    }
+
+    // CA-1.
+    [Fact]
+    public async Task StorePickupWithoutAnActivePointIs422PickupPointRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        await fixture.SaveAsync(fixture.Body());
+
+        var response = await PutWithEvidenceAsync(
+            fixture, PickupBody(fixture, MiamiPoint()), "1", "store_settings_pickup_point_required.json");
+
+        await ProblemAsync(response, "store.settings.pickup_point_required", "pickupPoints");
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertDeliveryMethods(read, homeDelivery: true, storePickup: false);
+        Assert.Empty(read["pickupPoints"]!.AsArray());
+        Assert.Equal(1, (int)read["version"]!);
+    }
+
+    // CA-1.
+    [Fact]
+    public async Task StorePickupWithAnActivePointSavesAndReturnsTheListWithIds()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var (city, _) = await TwoCitiesAsync(fixture);
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertDeliveryMethods(never, homeDelivery: true, storePickup: false);
+        Assert.False((bool)never["paymentMethods"]!["payInStore"]!);
+        Assert.Empty(never["pickupPoints"]!.AsArray());
+
+        var response = await PutWithEvidenceAsync(
+            fixture,
+            PickupBody(fixture, ColombianPoint(city), MiamiPoint()),
+            "0",
+            "store_settings_pickup_points_saved.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var saved = await StoreSettingsFixture.JsonAsync(response);
+        AssertDeliveryMethods(saved, homeDelivery: true, storePickup: true);
+        Assert.True((bool)saved["paymentMethods"]!["payInStore"]!);
+        Assert.Equal(["Bodega Centro", "Bodega Miami"], PointNames(saved));
+        var first = saved["pickupPoints"]![0]!;
+        var second = saved["pickupPoints"]![1]!;
+        Assert.NotEqual(Guid.Empty, (Guid)first["id"]!);
+        Assert.NotEqual(Guid.Empty, (Guid)second["id"]!);
+        Assert.Equal(city.DepartmentName, (string)first["departmentName"]!);
+        Assert.Equal(city.CityName, (string)first["cityName"]!);
+        Assert.Equal("Miami", (string)second["cityName"]!);
+        Assert.Null(second["departmentName"]);
+        Assert.False((bool)second["isActive"]!);
+
+        var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        Assert.Equal(saved["pickupPoints"]!.ToJsonString(), read["pickupPoints"]!.ToJsonString());
+
+        // Ausente conserva la lista y los métodos de envío.
+        var absent = await fixture.PutAsync(
+            fixture.Body(b => b["paymentMethods"] = new { cashOnDelivery = true, transfer = false }), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        var kept = await StoreSettingsFixture.JsonAsync(absent);
+        AssertDeliveryMethods(kept, homeDelivery: true, storePickup: true);
+        Assert.Equal(saved["pickupPoints"]!.ToJsonString(), kept["pickupPoints"]!.ToJsonString());
+
+        // El orden es el de la lista enviada, no el de los ids.
+        var keptFirst = ColombianPoint(city);
+        keptFirst["id"] = (Guid)first["id"]!;
+        var keptSecond = MiamiPoint();
+        keptSecond["id"] = (Guid)second["id"]!;
+        await fixture.SaveAsync(PickupBody(fixture, keptSecond, keptFirst), ifMatch: "1");
+        Assert.Equal(
+            ["Bodega Miami", "Bodega Centro"],
+            PointNames(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync())));
+
+        // Un id que no viene se borra; el que viene se actualiza.
+        keptFirst["name"] = "Bodega Principal";
+        await fixture.SaveAsync(PickupBody(fixture, keptFirst), ifMatch: "2");
+        var left = Assert.Single(
+            (await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()))["pickupPoints"]!.AsArray())!;
+        Assert.Equal((Guid)first["id"]!, (Guid)left["id"]!);
+        Assert.Equal("Bodega Principal", (string)left["name"]!);
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task BothDeliveryMethodsOffIs422DeliveryMethodRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var body = fixture.Body(b => b["deliveryMethods"] = new { homeDelivery = false, storePickup = false });
+
+        var response = await PutWithEvidenceAsync(fixture, body, "0", "store_settings_delivery_method_required.json");
+
+        await ProblemAsync(response, "store.settings.delivery_method_required", "deliveryMethods");
+    }
+
+    // CA-2.
+    [Fact]
+    public async Task StorePickupWithoutPayInStoreNorTransferIs422PaymentMethodRequired()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var (city, _) = await TwoCitiesAsync(fixture);
+        var body = PickupBody(fixture, ColombianPoint(city));
+        body["deliveryMethods"] = new { homeDelivery = false, storePickup = true };
+        body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = false };
+
+        var response = await PutWithEvidenceAsync(
+            fixture, body, "0", "store_settings_pickup_payment_method_required.json");
+
+        await ProblemAsync(response, "store.settings.payment_method_required", "paymentMethods");
+    }
+
+    [Theory]
+    [InlineData("name")]
+    [InlineData("cityId")]
+    public async Task AnInvalidPickupPointFieldIs422WithThatPointKey(string field)
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+        var (city, other) = await TwoCitiesAsync(fixture);
+        var point = ColombianPoint(city);
+        if (field == "name")
+        {
+            point["name"] = "";
+        }
+        else
+        {
+            point["cityId"] = other.CityId;
+        }
+
+        var body = PickupBody(fixture, point);
+        var response = field == "name"
+            ? await PutWithEvidenceAsync(fixture, body, "0", "store_settings_pickup_point_field_invalid.json")
+            : await fixture.PutAsync(body);
+
+        await ProblemAsync(response, "validation.failed", $"pickupPoints[0].{field}");
     }
 }
