@@ -245,6 +245,19 @@ public sealed class PayrollLeaveNoticesApiTests : IClassFixture<PayrollApiFixtur
         Assert.Empty(await NoticesAsync(scene, ReviewedEvent));
     }
 
+    [Fact]
+    public async Task AStaleApprovalWritesNoNotice()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = scene.Tenant.Client(Manage);
+        var requestId = await RequestVacationAsync(scene, "2026-12-14", "2026-12-18");
+
+        var response = await PostAsync(reviewer, ReviewUrl(scene, requestId, "approve"), "\"9\"");
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+        Assert.Empty(await NoticesAsync(scene, ReviewedEvent));
+    }
+
     private async Task RemoveMembershipOfAsync(LeaveScene scene, Guid userId)
     {
         await using var scope = _fixture.Factory.Services.CreateAsyncScope();
