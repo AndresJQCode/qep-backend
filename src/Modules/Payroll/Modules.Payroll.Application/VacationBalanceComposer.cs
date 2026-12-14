@@ -41,6 +41,7 @@ public sealed class VacationBalanceComposer(
             var ofCompany = pending.Where(request => request.CompanyId == companyId).ToList();
             // Una compensada pendiente trae Days 0 y sus días en CompensatedDays: se suman las dos formas.
             var compensatedPending = ofCompany.Sum(request => request.CompensatedDays ?? 0m);
+            var enjoyedPending = ofCompany.Sum(request => request.Days);
             result.Add(new VacationBalanceDto(
                 companyId,
                 company.Name,
@@ -49,8 +50,8 @@ public sealed class VacationBalanceComposer(
                 figures.AccruedDays,
                 figures.TakenDays,
                 figures.AvailableDays,
-                PendingDays: ofCompany.Sum(request => request.Days) + compensatedPending,
-                CompensableDays: LeaveRequest.CompensableDays(figures.AvailableDays, compensatedPending),
+                PendingDays: enjoyedPending + compensatedPending,
+                CompensableDays: LeaveRequest.CompensableDays(figures.AvailableDays, enjoyedPending, compensatedPending),
                 figures.EnjoyedThisYearDays,
                 today,
                 initial?.Version ?? 0));

@@ -19,7 +19,7 @@ public sealed class LeaveRequest
 
     private const string AttachmentRequiredMessage = "Adjunta el soporte para enviar el reporte.";
 
-    private const string CompensationExceedsHalfMessage = "Puedes compensar hasta la mitad de tus días disponibles.";
+    private const string CompensationExceedsHalfMessage = "Puedes compensar hasta la mitad de tus días disponibles, sin pasar de lo que te queda tras las vacaciones que ya pediste.";
 
     public LeaveRequestId Id { get; private set; }
 
@@ -184,11 +184,20 @@ public sealed class LeaveRequest
     }
 
     /// <summary>
-    /// Lo que todavía se puede pedir en dinero (CST art. 189): la mitad del disponible, truncada a 2 decimales, menos lo ya
-    /// pedido en compensadas pendientes; nunca negativo. Es el mismo número que compara <see cref="CreateCompensation"/>.
+    /// Lo que todavía se puede pedir en dinero (CST art. 189): la mitad del disponible menos las compensadas pendientes, sin
+    /// pasar de lo que queda tras las disfrutadas y compensadas pendientes (así aprobar todo no deja el saldo bajo cero);
+    /// truncado a 2 decimales y nunca negativo. El tope legal es la mitad del disponible, no de lo que queda tras las
+    /// disfrutadas: por eso es un mínimo. Es el mismo número que compara <see cref="CreateCompensation"/>.
     /// </summary>
-    public static decimal CompensableDays(decimal availableDays, decimal pendingCompensatedDays) =>
-        Math.Max(0m, decimal.Round(availableDays / 2m, 2, MidpointRounding.ToZero) - pendingCompensatedDays);
+    public static decimal CompensableDays(decimal availableDays, decimal pendingEnjoyedDays, decimal pendingCompensatedDays) =>
+        Math.Max(
+            0m,
+            decimal.Round(
+                Math.Min(
+                    decimal.Round(availableDays / 2m, 2, MidpointRounding.ToZero) - pendingCompensatedDays,
+                    availableDays - pendingEnjoyedDays - pendingCompensatedDays),
+                2,
+                MidpointRounding.ToZero));
 
     /// <summary>
     /// Vacaciones pagadas en dinero. No ocupan días: las dos fechas son el día en que se pidieron y la fecha de pago la fija la
