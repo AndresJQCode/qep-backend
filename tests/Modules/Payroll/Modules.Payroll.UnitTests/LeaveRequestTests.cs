@@ -378,4 +378,85 @@ public sealed class LeaveRequestTests
 
         return request;
     }
+
+    private static LeaveRequest CreateCompensation(decimal days, decimal compensable = 11.25m) =>
+        LeaveRequest.CreateCompensation(
+            LeaveRequestId.New(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(),
+            new DateOnly(2026, 12, 13), days, compensable, "Viaje familiar", Created);
+
+    [Theory]
+    [InlineData(22.5, 0, 0, 11.25)]
+    [InlineData(22.5, 0, 6, 5.25)]
+    [InlineData(11.25, 0, 0, 5.62)]
+    [InlineData(12, 0, 0, 6)]
+    [InlineData(-3, 0, 0, 0)]
+    [InlineData(10, 0, 8, 0)]
+    [InlineData(15, 15, 0, 0)]
+    [InlineData(22.5, 5, 0, 11.25)]
+    [InlineData(22.5, 15, 0, 7.5)]
+    [InlineData(22.5, 15, 6, 1.5)]
+    [InlineData(22.5, 25, 0, 0)]
+    public void TheCompensableDaysAreHalfTheAvailableCappedByWhatThePendingLeave(
+        double available, double pendingEnjoyed, double pendingCompensated, double expected) =>
+        Assert.Equal(
+            (decimal)expected,
+            LeaveRequest.CompensableDays((decimal)available, (decimal)pendingEnjoyed, (decimal)pendingCompensated));
+
+    [Fact]
+    public void RequestingUpToTheCompensableDaysLeavesItPending()
+    {
+        var request = CreateCompensation(11.25m);
+
+        Assert.Equal(LeaveRequestStatus.Pending, request.Status);
+        Assert.Equal(LeaveRequestType.CompensatedVacation, request.Type);
+        Assert.Equal(new DateOnly(2026, 12, 13), request.StartDate);
+        Assert.Equal(new DateOnly(2026, 12, 13), request.EndDate);
+        Assert.Equal(0, request.Days);
+        Assert.Equal(11.25m, request.CompensatedDays);
+        Assert.False(request.ExceedsBalance);
+        Assert.False(request.IsExtension);
+        Assert.Null(request.AttachmentFileId);
+        Assert.Equal("Viaje familiar", request.Notes);
+        Assert.Equal(1L, request.Version);
+    }
+
+    [Fact]
+    public void RequestingMoreThanTheCompensableDaysThrowsExceedsHalf()
+    {
+        var exception = Assert.Throws<PayrollDomainException>(() => CreateCompensation(11.26m));
+
+        Assert.Equal("payroll.request.compensation_exceeds_half", exception.Code);
+        Assert.Equal(["compensatedDays"], exception.FieldErrors.Keys);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(360.01)]
+    [InlineData(1.234)]
+    public void CompensatedDaysOutOfShapeAreRejected(double days) =>
+        Assert.ThrowsAny<ArgumentException>(() => CreateCompensation((decimal)days, compensable: 500m));
+
+    [Fact]
+    public void APendingCompensationTakesNoDays() =>
+        Assert.False(CreateCompensation(6m).Overlaps(new DateOnly(2026, 12, 13), new DateOnly(2026, 12, 13)));
+
+    [Fact]
+    public void ApprovingAndAnnullingACompensationKeepsItsVacation()
+    {
+        var request = CreateCompensation(6m);
+        var vacationId = VacationId.New();
+
+        request.Approve(vacationId, Reviewer, Guid.CreateVersion7(), Reviewed);
+
+        Assert.Equal(LeaveRequestStatus.Approved, request.Status);
+        Assert.Equal(vacationId, request.VacationId);
+        Assert.Equal(2L, request.Version);
+
+        request.Annul(Reviewer, Reviewed.AddDays(1));
+
+        Assert.Equal(LeaveRequestStatus.Annulled, request.Status);
+        Assert.Null(request.VacationId);
+        Assert.Equal(3L, request.Version);
+    }
 }

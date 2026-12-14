@@ -11,7 +11,11 @@ public sealed record VacationBalanceRequest(Guid? CompanyId, decimal? InitialDay
 /// <see cref="AccruedDays"/> y <see cref="TakenDays"/> van para que el total cierre; <see cref="CalculatedOn"/> es el día del
 /// «disponible hoy». <see cref="InitialDays"/> y <see cref="AsOfDate"/> son nulos y <see cref="Version"/> es 0 si nunca se cargó el
 /// saldo inicial (el primer <c>PUT</c> va con <c>If-Match: "0"</c>). <see cref="PendingDays"/> suma los días de las solicitudes
-/// <c>Pending</c> de esa compañía y no se resta del disponible.
+/// <c>Pending</c> de esa compañía (los hábiles de las vacaciones y los días compensados de las compensadas, que también gastarán
+/// saldo al aprobarse) y no se resta del disponible. <see cref="CompensableDays"/> es lo que todavía se puede pedir en dinero (art.
+/// 189 CST: hasta la mitad del disponible, menos lo ya pedido en compensadas pendientes y sin pasar de lo que queda tras las
+/// vacaciones disfrutadas pendientes, para que una compensada no lleve el saldo bajo cero): el diálogo dibuja «puedes compensar hasta
+/// N» sin conocer la regla ni sumar pendientes, y es el mismo número que compara el alta.
 /// </summary>
 public sealed record VacationBalanceDto(
     Guid CompanyId,
@@ -22,6 +26,7 @@ public sealed record VacationBalanceDto(
     decimal TakenDays,
     decimal AvailableDays,
     decimal PendingDays,
+    decimal CompensableDays,
     decimal EnjoyedThisYearDays,
     DateOnly CalculatedOn,
     long Version);

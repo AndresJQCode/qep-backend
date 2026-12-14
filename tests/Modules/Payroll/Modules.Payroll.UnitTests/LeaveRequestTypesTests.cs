@@ -25,6 +25,16 @@ public sealed class LeaveRequestTypesTests
         Assert.Throws<ArgumentException>(() => LeaveRequestTypes.AbsenceTypeOf(LeaveRequestType.Vacation));
     }
 
+    [Fact]
+    public void ACompensatedVacationIsNotAnAbsence()
+    {
+        Assert.False(LeaveRequestTypes.IsAbsence(LeaveRequestType.CompensatedVacation));
+        Assert.True(LeaveRequestTypes.IsCompensation(LeaveRequestType.CompensatedVacation));
+        Assert.False(LeaveRequestTypes.RequiresAttachment(LeaveRequestType.CompensatedVacation));
+        Assert.False(LeaveRequestTypes.CanBeExtension(LeaveRequestType.CompensatedVacation));
+        Assert.Throws<ArgumentException>(() => LeaveRequestTypes.AbsenceTypeOf(LeaveRequestType.CompensatedVacation));
+    }
+
     [Theory]
     [InlineData(LeaveRequestType.GeneralIllness, true)]
     [InlineData(LeaveRequestType.WorkAccident, true)]
@@ -33,6 +43,7 @@ public sealed class LeaveRequestTypesTests
     [InlineData(LeaveRequestType.PaidLeave, false)]
     [InlineData(LeaveRequestType.UnpaidLeave, false)]
     [InlineData(LeaveRequestType.Vacation, false)]
+    [InlineData(LeaveRequestType.CompensatedVacation, false)]
     public void TheAttachmentIsRequiredForIllnessesAndBirths(LeaveRequestType type, bool expected) =>
         Assert.Equal(expected, LeaveRequestTypes.RequiresAttachment(type));
 
@@ -44,6 +55,7 @@ public sealed class LeaveRequestTypesTests
     [InlineData(LeaveRequestType.PaidLeave, false)]
     [InlineData(LeaveRequestType.UnpaidLeave, false)]
     [InlineData(LeaveRequestType.Vacation, false)]
+    [InlineData(LeaveRequestType.CompensatedVacation, false)]
     public void OnlyAnIllnessOrAWorkAccidentCanBeAnExtension(LeaveRequestType type, bool expected) =>
         Assert.Equal(expected, LeaveRequestTypes.CanBeExtension(type));
 }

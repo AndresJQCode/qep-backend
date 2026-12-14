@@ -22,8 +22,9 @@ public sealed class VacationBalanceComposer(
             .Union(saved.Select(balance => balance.CompanyId))
             .ToList();
         var pending = (await leaveRequests.ListByEmployeeAsync(tenantId, employee.EmployeeId, cancellationToken))
-            // Sólo vacaciones: una incapacidad o una licencia pendiente no gasta saldo.
-            .Where(request => request.Status == LeaveRequestStatus.Pending && request.Type == LeaveRequestType.Vacation)
+            // Sólo vacaciones, disfrutadas o compensadas: una incapacidad o una licencia pendiente no gasta saldo.
+            .Where(request => request.Status == LeaveRequestStatus.Pending
+                && request.Type is LeaveRequestType.Vacation or LeaveRequestType.CompensatedVacation)
             .ToList();
 
         var result = new List<VacationBalanceDto>(companyIds.Count);
@@ -37,6 +38,10 @@ public sealed class VacationBalanceComposer(
                 .ToList();
             var taken = await vacations.ListByEmployeeAsync(tenantId, companyId, employee.EmployeeId, cancellationToken);
             var figures = VacationBalanceCalculator.Compute(spans, initial, taken, today);
+            var ofCompany = pending.Where(request => request.CompanyId == companyId).ToList();
+            // Una compensada pendiente trae Days 0 y sus días en CompensatedDays: se suman las dos formas.
+            var compensatedPending = ofCompany.Sum(request => request.CompensatedDays ?? 0m);
+            var enjoyedPending = ofCompany.Sum(request => request.Days);
             result.Add(new VacationBalanceDto(
                 companyId,
                 company.Name,
@@ -45,7 +50,8 @@ public sealed class VacationBalanceComposer(
                 figures.AccruedDays,
                 figures.TakenDays,
                 figures.AvailableDays,
-                PendingDays: pending.Where(request => request.CompanyId == companyId).Sum(request => request.Days),
+                PendingDays: enjoyedPending + compensatedPending,
+                CompensableDays: LeaveRequest.CompensableDays(figures.AvailableDays, enjoyedPending, compensatedPending),
                 figures.EnjoyedThisYearDays,
                 today,
                 initial?.Version ?? 0));

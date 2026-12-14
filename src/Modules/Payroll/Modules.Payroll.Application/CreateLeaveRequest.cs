@@ -37,18 +37,28 @@ public sealed class CreateLeaveRequestHandler(
         var employee = await linkedEmployees.RequireAsync(command.TenantId, executionContext.SubjectId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var type = Enum.Parse<LeaveRequestType>(command.Request.Type!);
-        var created = LeaveRequestTypes.IsAbsence(type)
-            ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
-            : await CreateVacationAsync(command, employee, calendar, cancellationToken);
+
+        // El tope de la mitad lee el saldo y luego inserta: dos altas a la vez pasarían las dos. Una compensada abre la transacción
+        // y toma el candado del empleado antes de leer; guardar la confirma. Sin guardar, se deshace al salir.
+        await using var transaction = LeaveRequestTypes.IsCompensation(type)
+            ? await unitOfWork.BeginTransactionAsync(cancellationToken)
+            : null;
+        var created = LeaveRequestTypes.IsCompensation(type)
+            ? await CreateCompensationAsync(command, employee, calendar, cancellationToken)
+            : LeaveRequestTypes.IsAbsence(type)
+                ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
+                : await CreateVacationAsync(command, employee, calendar, cancellationToken);
         requests.Add(created);
         // El aviso viaja en la misma unidad de trabajo, y el tipo no lo conoce: una solicitud de tipo nuevo hereda el aviso.
         await notices.SubmittedAsync(created, executionContext.SubjectId, calendar.UtcNow, cancellationToken);
 
         // Sólo nombres de campo, nunca valores (audit.entries). En una ausencia tampoco se nombran el tipo, las notas, la prórroga ni
-        // el soporte: son datos de salud.
-        string[] fields = LeaveRequestTypes.IsAbsence(type)
-            ? ["companyId", "startDate", "endDate"]
-            : ["type", "companyId", "startDate", "endDate", "notes"];
+        // el soporte: son datos de salud. Una compensada no lleva fechas: nombra sus días.
+        string[] fields = LeaveRequestTypes.IsCompensation(type)
+            ? ["type", "companyId", "compensatedDays", "notes"]
+            : LeaveRequestTypes.IsAbsence(type)
+                ? ["companyId", "startDate", "endDate"]
+                : ["type", "companyId", "startDate", "endDate", "notes"];
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestCreated,
             PayrollAuditActions.Resources.LeaveRequest, created.Id.ToString(), fields, calendar.UtcNow);
@@ -78,6 +88,27 @@ public sealed class CreateLeaveRequestHandler(
             LeaveRequestId.New(), command.TenantId, facts.CompanyId, employee.EmployeeId, start, end, facts.BusinessDays,
             request.Notes, LeaveRequestRules.ExceedsBalance(balance.AvailableDays, balance.PendingDays, facts.BusinessDays),
             calendar.UtcNow);
+    }
+
+    // Pedir parte de las vacaciones en dinero (CST art. 189): hasta la mitad de lo disponible, menos lo ya pedido. No ocupa días.
+    private async Task<LeaveRequest> CreateCompensationAsync(
+        CreateLeaveRequestCommand command,
+        HrEmployeeContracts employee,
+        TenantCalendar calendar,
+        CancellationToken cancellationToken)
+    {
+        var request = command.Request;
+        var companyId = await rules.CheckCompensationAsync(
+            command.TenantId, employee, request.CompanyId, calendar.Today, cancellationToken);
+
+        // Con el candado ya tomado: lo que otra alta confirmó antes se ve acá. Antes de agregar la nueva, el máximo descuenta las
+        // compensadas pendientes de las otras solicitudes.
+        await unitOfWork.LockCompensationRequestsAsync(command.TenantId, companyId, employee.EmployeeId, cancellationToken);
+        var balance = (await balanceComposer.ComposeAsync(command.TenantId, employee, calendar.Today, cancellationToken))
+            .Single(item => item.CompanyId == companyId);
+        return LeaveRequest.CreateCompensation(
+            LeaveRequestId.New(), command.TenantId, companyId, employee.EmployeeId, calendar.Today, request.CompensatedDays!.Value,
+            balance.CompensableDays, request.Notes, calendar.UtcNow);
     }
 
     private async Task<LeaveRequest> CreateAbsenceAsync(

@@ -184,7 +184,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
             table.HasCheckConstraint("CK_leave_requests_type", In<LeaveRequestType>("type"));
             table.HasCheckConstraint("CK_leave_requests_status", In<LeaveRequestStatus>("status"));
             table.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
-            table.HasCheckConstraint("CK_leave_requests_days", "days >= 1");
+            // A compensated vacation takes no days (CST art. 189): it has its compensated days instead.
+            table.HasCheckConstraint("CK_leave_requests_days", "days >= 1 OR type = 'CompensatedVacation'");
             table.HasCheckConstraint(
                 "CK_leave_requests_rejection_reason", "rejection_reason IS NULL OR status = 'Rejected'");
             table.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
@@ -198,12 +199,17 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
             table.HasCheckConstraint(
                 "CK_leave_requests_attachment", "(attachment_file_id IS NULL) = (attachment_file_name IS NULL)");
             table.HasCheckConstraint(
-                "CK_leave_requests_attachment_type", "attachment_file_id IS NULL OR type <> 'Vacation'");
+                "CK_leave_requests_attachment_type",
+                "attachment_file_id IS NULL OR type NOT IN ('Vacation','CompensatedVacation')");
             table.HasCheckConstraint(
                 "CK_leave_requests_attachment_required",
                 "type NOT IN ('GeneralIllness','WorkAccident','Maternity','Paternity') OR attachment_file_id IS NOT NULL");
             table.HasCheckConstraint(
                 "CK_leave_requests_extension", "NOT is_extension OR type IN ('GeneralIllness','WorkAccident')");
+            table.HasCheckConstraint(
+                "CK_leave_requests_compensated",
+                "(type = 'CompensatedVacation' AND compensated_days IS NOT NULL AND days = 0 AND start_date = end_date)"
+                + " OR (type <> 'CompensatedVacation' AND compensated_days IS NULL)");
         });
         request.HasKey(value => value.Id);
         request.Property(value => value.Id).HasColumnName("id").HasConversion(LeaveRequestIdConverter).ValueGeneratedNever();
@@ -216,6 +222,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         request.Property(value => value.StartDate).HasColumnName("start_date");
         request.Property(value => value.EndDate).HasColumnName("end_date");
         request.Property(value => value.Days).HasColumnName("days");
+        // Additive (expand/contract): nullable, a pod from the previous version does not name it.
+        request.Property(value => value.CompensatedDays).HasColumnName("compensated_days").HasPrecision(5, 2);
         request.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(LeaveRequest.MaxNotesLength);
         request.Property(value => value.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(500);
         request.Property(value => value.ExceedsBalance).HasColumnName("exceeds_balance");

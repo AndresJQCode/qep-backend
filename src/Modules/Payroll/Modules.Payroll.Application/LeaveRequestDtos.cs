@@ -3,8 +3,8 @@ namespace Modules.Payroll.Application;
 /// <summary>
 /// El cuerpo del <c>POST</c> de una solicitud. No lleva empleado: la ficha sale de la membresía de quien llama.
 /// <see cref="CompanyId"/> sólo es obligatorio con contrato en dos compañías. <see cref="IsExtension"/> sólo aplica a una
-/// incapacidad y <see cref="FileId"/> es el Soporte de la incapacidad ya subido (nulo sin soporte). Todo es nullable para que el
-/// validador responda 422 por campo.
+/// incapacidad y <see cref="FileId"/> es el Soporte de la incapacidad ya subido (nulo sin soporte). <see cref="CompensatedDays"/>
+/// sólo va en <c>CompensatedVacation</c>, que no lleva fechas. Todo es nullable para que el validador responda 422 por campo.
 /// </summary>
 public sealed record LeaveRequestCreateRequest(
     string? Type,
@@ -13,7 +13,8 @@ public sealed record LeaveRequestCreateRequest(
     DateOnly? EndDate,
     string? Notes,
     bool? IsExtension,
-    Guid? FileId);
+    Guid? FileId,
+    decimal? CompensatedDays);
 
 /// <summary>Lo que se declara para abrir la sesión de subida del Soporte de la incapacidad.</summary>
 public sealed record LeaveAttachmentUploadRequest(string? FileName, string? MimeType, long? SizeBytes);
@@ -35,7 +36,9 @@ public sealed record LeaveRequestPreviewRequest(string? Type, Guid? CompanyId, D
 /// <c>Vacation</c> y calendario en una ausencia; <see cref="CompanyName"/> evita que quien tiene dos compañías busque el nombre en
 /// los saldos; <see cref="HasAttachment"/> dibuja «Soporte» en la lista y <see cref="AttachmentFileName"/> es el nombre que Storage
 /// verificó, para el botón de descarga (nulo sin soporte); <see cref="ExceedsBalance"/> es la marca fijada al pedir, la misma que
-/// ve quien aprueba; <see cref="Can"/> evita ofrecer lo que el backend rechaza.
+/// ve quien aprueba; <see cref="Can"/> evita ofrecer lo que el backend rechaza. Una <c>CompensatedVacation</c> (la lista la
+/// distingue por <see cref="Type"/>) lleva <see cref="CompensatedDays"/> (nulo en los demás tipos), <see cref="Days"/> 0 porque no
+/// ocupa días, y como fechas el día en que se pidió: la fila no calcula nada ni cruza tipos.
 /// </summary>
 public sealed record LeaveRequestDto(
     Guid Id,
@@ -46,6 +49,7 @@ public sealed record LeaveRequestDto(
     DateOnly StartDate,
     DateOnly EndDate,
     int Days,
+    decimal? CompensatedDays,
     string? Notes,
     string? RejectionReason,
     bool HasAttachment,

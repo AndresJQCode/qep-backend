@@ -19,6 +19,8 @@ public sealed class LeaveRequest
 
     private const string AttachmentRequiredMessage = "Adjunta el soporte para enviar el reporte.";
 
+    private const string CompensationExceedsCompensableMessage = "Puedes compensar hasta la mitad de tus días disponibles, sin pasar de lo que te queda tras las vacaciones que ya pediste.";
+
     public LeaveRequestId Id { get; private set; }
 
     public Guid TenantId { get; private set; }
@@ -36,8 +38,13 @@ public sealed class LeaveRequest
 
     public DateOnly EndDate { get; private set; }
 
-    /// <summary>Días hábiles en <see cref="LeaveRequestType.Vacation"/>; calendario en una ausencia.</summary>
+    /// <summary>
+    /// Días hábiles en <see cref="LeaveRequestType.Vacation"/>; calendario en una ausencia; 0 en una compensada, que no ocupa días.
+    /// </summary>
     public int Days { get; private set; }
+
+    /// <summary>Días que se pagan en dinero; sólo en <see cref="LeaveRequestType.CompensatedVacation"/>.</summary>
+    public decimal? CompensatedDays { get; private set; }
 
     /// <summary>La marca el empleado; sólo en los tipos que <see cref="LeaveRequestTypes.CanBeExtension"/>.</summary>
     public bool IsExtension { get; private set; }
@@ -177,6 +184,78 @@ public sealed class LeaveRequest
     }
 
     /// <summary>
+    /// Lo que todavía se puede pedir en dinero (CST art. 189): la mitad del disponible menos las compensadas pendientes, sin
+    /// pasar de lo que queda tras las disfrutadas y compensadas pendientes (una compensada no lleva el saldo bajo cero; unas
+    /// vacaciones pedidas después sí pueden, y salen con <c>ExceedsBalance</c>);
+    /// truncado a 2 decimales y nunca negativo. El tope legal es la mitad del disponible, no de lo que queda tras las
+    /// disfrutadas: por eso es un mínimo. Es el mismo número que compara <see cref="CreateCompensation"/>.
+    /// </summary>
+    public static decimal CompensableDays(decimal availableDays, decimal pendingEnjoyedDays, decimal pendingCompensatedDays) =>
+        Math.Max(
+            0m,
+            decimal.Round(
+                Math.Min(
+                    decimal.Round(availableDays / 2m, 2, MidpointRounding.ToZero) - pendingCompensatedDays,
+                    availableDays - pendingEnjoyedDays - pendingCompensatedDays),
+                2,
+                MidpointRounding.ToZero));
+
+    /// <summary>
+    /// Vacaciones pagadas en dinero. No ocupan días: las dos fechas son el día en que se pidieron y la fecha de pago la fija la
+    /// aprobación. La mitad nunca excede el disponible.
+    /// </summary>
+    public static LeaveRequest CreateCompensation(
+        LeaveRequestId id,
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        DateOnly requestedOn,
+        decimal compensatedDays,
+        decimal compensableDays,
+        string? notes,
+        DateTimeOffset now)
+    {
+        if (compensatedDays <= 0m
+            || compensatedDays > Vacation.MaxCompensatedDays
+            || decimal.Round(compensatedDays, 2) != compensatedDays)
+        {
+            throw new ArgumentException(
+                $"The compensated days go from above 0 to {Vacation.MaxCompensatedDays} with up to 2 decimals.",
+                nameof(compensatedDays));
+        }
+
+        if (compensatedDays > compensableDays)
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestCompensationExceedsHalf,
+                CompensationExceedsCompensableMessage,
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["compensatedDays"] = [CompensationExceedsCompensableMessage],
+                });
+        }
+
+        return new LeaveRequest
+        {
+            Id = id,
+            TenantId = tenantId,
+            CompanyId = companyId,
+            EmployeeId = employeeId,
+            Type = LeaveRequestType.CompensatedVacation,
+            Status = LeaveRequestStatus.Pending,
+            StartDate = requestedOn,
+            EndDate = requestedOn,
+            Days = 0,
+            CompensatedDays = compensatedDays,
+            Notes = NormalizeNotes(notes),
+            ExceedsBalance = false,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>
     /// Incapacidades, maternidad y paternidad no se piden sin Soporte. El mensaje no nombra el tipo: es un dato de salud.
     /// </summary>
     public static void EnsureAttachment(LeaveRequestType type, bool hasAttachment)
@@ -305,7 +384,8 @@ public sealed class LeaveRequest
         UpdatedAt = now;
     }
 
-    /// <summary>Sólo una pendiente ocupa sus días; inclusivo en los dos extremos.</summary>
+    /// <summary>Sólo una pendiente ocupa sus días; inclusivo en los dos extremos. Una compensada no ocupa ninguno.</summary>
     public bool Overlaps(DateOnly start, DateOnly end) =>
-        Status == LeaveRequestStatus.Pending && StartDate <= end && EndDate >= start;
+        Status == LeaveRequestStatus.Pending && !LeaveRequestTypes.IsCompensation(Type)
+        && StartDate <= end && EndDate >= start;
 }

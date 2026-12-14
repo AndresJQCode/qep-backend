@@ -284,6 +284,11 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("company_id");
 
+                    b.Property<decimal?>("CompensatedDays")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("compensated_days");
+
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("created_at");
@@ -392,11 +397,13 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_leave_requests_attachment_required", "type NOT IN ('GeneralIllness','WorkAccident','Maternity','Paternity') OR attachment_file_id IS NOT NULL");
 
-                            t.HasCheckConstraint("CK_leave_requests_attachment_type", "attachment_file_id IS NULL OR type <> 'Vacation'");
+                            t.HasCheckConstraint("CK_leave_requests_attachment_type", "attachment_file_id IS NULL OR type NOT IN ('Vacation','CompensatedVacation')");
+
+                            t.HasCheckConstraint("CK_leave_requests_compensated", "(type = 'CompensatedVacation' AND compensated_days IS NOT NULL AND days = 0 AND start_date = end_date) OR (type <> 'CompensatedVacation' AND compensated_days IS NULL)");
 
                             t.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
 
-                            t.HasCheckConstraint("CK_leave_requests_days", "days >= 1");
+                            t.HasCheckConstraint("CK_leave_requests_days", "days >= 1 OR type = 'CompensatedVacation'");
 
                             t.HasCheckConstraint("CK_leave_requests_extension", "NOT is_extension OR type IN ('GeneralIllness','WorkAccident')");
 
@@ -408,7 +415,7 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                             t.HasCheckConstraint("CK_leave_requests_status", "status IN ('Pending','Approved','Rejected','Cancelled','Annulled')");
 
-                            t.HasCheckConstraint("CK_leave_requests_type", "type IN ('Vacation','GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave')");
+                            t.HasCheckConstraint("CK_leave_requests_type", "type IN ('Vacation','GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave','CompensatedVacation')");
 
                             t.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
                         });

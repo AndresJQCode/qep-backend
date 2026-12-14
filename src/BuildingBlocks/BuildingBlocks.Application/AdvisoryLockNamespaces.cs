@@ -57,6 +57,11 @@ public static class AdvisoryLockNamespaces
     /// Antes compartía el valor del copiloto (<see cref="CopilotAsk"/>); sigue la serie que no es fecha de los dos anteriores.</summary>
     public const int CompanyDefaultTaxRates = 20261133;
 
+    /// <summary>Alta de una solicitud de vacaciones compensadas (Payroll, <c>PayrollUnitOfWork</c>): segunda clave
+    /// <c>hashtext(tenantId:companyId:employeeId)</c>. Serializa las altas de un empleado en una compañía para que el tope de la mitad
+    /// no se pase leyendo el saldo a la vez. Sigue la serie que no es fecha.</summary>
+    public const int PayrollCompensationRequest = 20261134;
+
     /// <summary>Bodegas (Wms, <c>WmsUnitOfWork</c>): la numeración de ajustes la comparte con su propio candado bloqueante.</summary>
     public const int Wms = 7401;
 }

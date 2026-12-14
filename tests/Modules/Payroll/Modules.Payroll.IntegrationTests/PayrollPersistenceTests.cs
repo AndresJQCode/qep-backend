@@ -634,6 +634,87 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
             await SaveAsync(provider);
         });
 
+    private LeaveRequest NewCompensationRequest(Guid tenantId, Guid employeeId, DateOnly requestedOn) =>
+        LeaveRequest.CreateCompensation(
+            LeaveRequestId.New(), tenantId, _world.CompanyId, employeeId, requestedOn, 11.25m, 11.25m, "Viaje familiar", Now);
+
+    [Fact]
+    public async Task ACompensationRoundTripsItsDays()
+    {
+        var tenant = Guid.NewGuid();
+        var request = NewCompensationRequest(tenant, Guid.NewGuid(), new DateOnly(2026, 12, 14));
+        await AddAsync(request);
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestType.CompensatedVacation, found.Type);
+        Assert.Equal(11.25m, found.CompensatedDays);
+        Assert.Equal(0, found.Days);
+        Assert.Equal(new DateOnly(2026, 12, 14), found.StartDate);
+        Assert.Equal(new DateOnly(2026, 12, 14), found.EndDate);
+    }
+
+    private async Task<string?> RequestViolationOfAsync(string type, DateOnly end, int days, decimal? compensatedDays)
+    {
+        var exception = await Record.ExceptionAsync(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days, compensated_days,
+                     exceeds_balance, version, created_at, updated_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, {type}, 'Pending',
+                    {new DateOnly(2026, 12, 14)}, {end}, {days}, {compensatedDays}, false, 1, now(), now())
+                """,
+                Ct)));
+        return (exception as PostgresException)?.ConstraintName;
+    }
+
+    [Fact]
+    public async Task ACompensationWithoutDaysViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_compensated",
+            await RequestViolationOfAsync("CompensatedVacation", new DateOnly(2026, 12, 14), 0, null));
+
+    [Fact]
+    public async Task AVacationWithCompensatedDaysViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_compensated",
+            await RequestViolationOfAsync("Vacation", new DateOnly(2026, 12, 18), 5, 2m));
+
+    [Fact]
+    public async Task ACompensationSpanningDaysViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_compensated",
+            await RequestViolationOfAsync("CompensatedVacation", new DateOnly(2026, 12, 15), 0, 2m));
+
+    [Fact]
+    public async Task APendingCompensationAndAPendingVacationTheSameDayBothSave()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+
+        await AddAsync(NewCompensationRequest(tenant, employee, new DateOnly(2026, 12, 14)));
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        Assert.Equal(2, listed.Count);
+    }
+
+    [Fact]
+    public async Task TwoPendingVacationsTheSameDayStillViolateTheExclusion()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 14)));
+
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 14))));
+
+        Assert.Equal("payroll.vacation.overlap", exception.Code);
+    }
+
     [Fact]
     public async Task ALeaveRequestOfAnUnknownCompanyViolatesTheForeignKey()
     {

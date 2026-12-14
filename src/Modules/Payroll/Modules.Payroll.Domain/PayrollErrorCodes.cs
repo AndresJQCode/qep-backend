@@ -52,6 +52,7 @@ public static class PayrollErrorCodes
     public const string RequestSelfApproval = "payroll.request.self_approval";
     public const string RequestNotApproved = "payroll.request.not_approved";
     public const string RequestAttachmentRequired = "payroll.request.attachment_required";
+    public const string RequestCompensationExceedsHalf = "payroll.request.compensation_exceeds_half";
 
     // 422 de las vacaciones disfrutadas (spec 2026-11-23): los dos primeros sólo con origen Qep.
     public const string VacationStartsOnRestDay = "payroll.vacation.starts_on_rest_day";

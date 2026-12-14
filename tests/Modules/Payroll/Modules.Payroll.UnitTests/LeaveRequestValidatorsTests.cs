@@ -22,7 +22,7 @@ public sealed class LeaveRequestValidatorsTests
         }
     }
 
-    private static LeaveRequestCreateRequest Valid() => new("Vacation", null, Start, End, null, null, null);
+    private static LeaveRequestCreateRequest Valid() => new("Vacation", null, Start, End, null, null, null, null);
 
     private static string[] FailedCreate(LeaveRequestCreateRequest request) =>
         Failed(new LeaveRequestCreateRequestValidator(), request);
@@ -83,8 +83,49 @@ public sealed class LeaveRequestValidatorsTests
     }
 
     [Fact]
-    public void ThePreviewOnlyTakesVacations() =>
+    public void ThePreviewOnlyTakesVacations()
+    {
         Assert.Equal(["Type"], FailedPreview(Valid() with { Type = "GeneralIllness" }));
+        Assert.Equal(["Type"], FailedPreview(Valid() with { Type = "CompensatedVacation" }));
+    }
+
+    private static LeaveRequestCreateRequest Compensation() =>
+        new("CompensatedVacation", null, null, null, "Viaje familiar", null, null, 6m);
+
+    [Fact]
+    public void ACompensationWithDaysAndNoDatesIsValid() => Assert.Empty(FailedCreate(Compensation()));
+
+    [Theory]
+    [InlineData("StartDate")]
+    [InlineData("EndDate")]
+    [InlineData("FileId")]
+    [InlineData("IsExtension")]
+    public void ACompensationRejectsDatesAttachmentAndExtension(string field)
+    {
+        var request = field switch
+        {
+            "StartDate" => Compensation() with { StartDate = Start },
+            "EndDate" => Compensation() with { EndDate = End },
+            "FileId" => Compensation() with { FileId = Guid.CreateVersion7() },
+            _ => Compensation() with { IsExtension = true },
+        };
+
+        Assert.Equal([field], FailedCreate(request));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData(0.0)]
+    [InlineData(360.01)]
+    [InlineData(1.234)]
+    public void ACompensationNeedsValidDays(double? days) =>
+        Assert.Equal(["CompensatedDays"], FailedCreate(Compensation() with { CompensatedDays = (decimal?)days }));
+
+    [Theory]
+    [InlineData("Vacation")]
+    [InlineData("PaidLeave")]
+    public void OnlyACompensationCarriesCompensatedDays(string type) =>
+        Assert.Equal(["CompensatedDays"], FailedCreate(Valid() with { Type = type, CompensatedDays = 2m }));
 
     private static string[] FailedUpload(string? fileName, string? mimeType, long? sizeBytes) =>
         Failed(new LeaveAttachmentUploadRequestValidator(), new LeaveAttachmentUploadRequest(fileName, mimeType, sizeBytes));

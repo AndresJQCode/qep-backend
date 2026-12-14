@@ -52,6 +52,17 @@ public sealed class VacationRules(
             cancellationToken);
 
     /// <summary>
+    /// Lo mismo para pedir unas vacaciones compensadas el día <paramref name="day"/> (hoy): compañía activa, contrato vigente ese día
+    /// y primera quincena, sin día hábil (se paga, no se descansa) y sin liquidabilidad: la mira la aprobación, que las registra
+    /// por <see cref="CheckAsync"/> completo.
+    /// </summary>
+    public Task<VacationFacts> CheckCompensationRequestAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly day, CancellationToken cancellationToken) =>
+        CheckDatesAsync(
+            tenantId, companyId, employeeId, VacationOrigin.Qep, day, day, VacationKind.Compensated, checkLiquidable: false,
+            cancellationToken);
+
+    /// <summary>
     /// La fecha de regreso que daría hoy ese rango, sólo para mostrar: no valida nada ni lanza. Nulo si Hr ya no tiene al empleado
     /// en la compañía para esas fechas.
     /// </summary>
