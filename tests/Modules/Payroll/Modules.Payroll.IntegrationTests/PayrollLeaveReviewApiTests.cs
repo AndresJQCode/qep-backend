@@ -585,6 +585,172 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
         await AssertStillPendingAsync(reviewer, scene, requestId);
     }
 
+    private static Task<HttpResponseMessage> AnnulAsync(HttpClient reviewer, LeaveScene scene, Guid requestId, string? ifMatch) =>
+        PostAsync(reviewer, $"{RequestsUrl(scene)}/{requestId}/annul", ifMatch);
+
+    // Pide del 14 al 18 y la aprueba: queda en la versión 2, con sus vacaciones en nómina.
+    private static async Task<Guid> ApprovedRequestAsync(HttpClient reviewer, LeaveScene scene)
+    {
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+        await OkAsync(await ApproveAsync(reviewer, scene, requestId, "\"1\""));
+        return requestId;
+    }
+
+    [Fact]
+    public async Task AnnullingRemovesTheVacationAndLeavesItAnnulled()
+    {
+        using var scene = await NewSceneAsync();
+        var (reviewer, reviewerId) = await NamedReviewerAsync(scene);
+        using var client = reviewer;
+        var requestId = await ApprovedRequestAsync(reviewer, scene);
+        var vacationId = Assert.Single(await VacationsOfAsync(scene)).GetProperty("id").GetGuid().ToString();
+
+        var response = await AnnulAsync(reviewer, scene, requestId, "\"2\"");
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveReview_anula_aprobada.json", response.RequestMessage!, null, response);
+        Assert.Equal("Annulled", detail.GetProperty("status").GetString());
+        Assert.Equal(3, detail.GetProperty("version").GetInt64());
+        Assert.Equal(reviewerId, detail.GetProperty("annulledBy").GetProperty("subjectId").GetString());
+        Assert.Equal("Rosa Gómez", detail.GetProperty("annulledBy").GetProperty("displayName").GetString());
+        Assert.Equal(ThirteenthOfDecember, detail.GetProperty("annulledAt").GetDateTimeOffset());
+        Assert.Equal(reviewerId, detail.GetProperty("reviewedBy").GetProperty("subjectId").GetString());
+        Assert.Equal(ThirteenthOfDecember, detail.GetProperty("reviewedAt").GetDateTimeOffset());
+        AssertCan(detail, approve: false, reject: false, annul: false);
+
+        Assert.Empty(await VacationsOfAsync(scene));
+        var balance = BalanceOf(await MineAsync(scene), scene.Setup.Company.Id);
+        Assert.Equal(0m, balance.GetProperty("takenDays").GetDecimal());
+        Assert.Equal(22.5m, balance.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(0m, balance.GetProperty("pendingDays").GetDecimal());
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.annulled", requestId.ToString()));
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "payroll.vacation.deleted", vacationId));
+
+        var inbox = await InboxAsync(reviewer, scene, "?view=Cancelled");
+        var listed = Assert.Single(inbox.GetProperty("items").EnumerateArray());
+        Assert.Equal("Annulled", listed.GetProperty("status").GetString());
+        AssertCounts(inbox, pending: 0, approved: 0, rejected: 0, cancelled: 1);
+        Assert.NotEqual(requestId, await RequestAsync(scene, "2026-12-14", "2026-12-18"));
+    }
+
+    [Fact]
+    public async Task AnnullingInAnApprovedQuincenaIs422AndChangesNothing()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedRequestAsync(reviewer, scene);
+        await LiquidateAndApproveTheQuincenaAsync(scene);
+
+        var response = await AnnulAsync(reviewer, scene, requestId, "\"2\"");
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        await ApiEvidence.WriteAsync(
+            "PayrollLeaveReview_anular_quincena_aprobada_422.json", response.RequestMessage!, null, response);
+        Assert.Equal("payroll.period.not_editable", CodeOf(problem));
+        var detail = await OkAsync(await DetailAsync(reviewer, scene, requestId));
+        Assert.Equal("Approved", detail.GetProperty("status").GetString());
+        Assert.Equal(2, detail.GetProperty("version").GetInt64());
+        Assert.Equal("2026-12-14", Assert.Single(await VacationsOfAsync(scene)).GetProperty("startDate").GetString());
+        Assert.Equal(0, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.annulled", requestId.ToString()));
+    }
+
+    [Fact]
+    public async Task AnnullingAPendingRequestIs422NotApproved()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await RequestAsync(scene, "2026-12-14", "2026-12-18");
+
+        var problem = await ProblemAsync(
+            await AnnulAsync(reviewer, scene, requestId, "\"1\""), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.request.not_approved", CodeOf(problem));
+        await AssertStillPendingAsync(reviewer, scene, requestId);
+    }
+
+    [Fact]
+    public async Task AnnullingAfterHrDeletedTheVacationOnlyAnnuls()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedRequestAsync(reviewer, scene);
+        var vacation = Assert.Single(await VacationsOfAsync(scene));
+        var vacationId = vacation.GetProperty("id").GetGuid().ToString();
+        using var delete = new HttpRequestMessage(HttpMethod.Delete, $"{VacationsUrl(scene)}/{vacationId}");
+        delete.Headers.TryAddWithoutValidation("If-Match", $"\"{vacation.GetProperty("version").GetInt64()}\"");
+        await OkAsync(await scene.Tenant.Payroll.SendAsync(delete, Ct));
+        var stillApproved = await OkAsync(await DetailAsync(reviewer, scene, requestId));
+        Assert.Equal("Approved", stillApproved.GetProperty("status").GetString());
+
+        var detail = await OkAsync(await AnnulAsync(reviewer, scene, requestId, "\"2\""));
+
+        Assert.Equal("Annulled", detail.GetProperty("status").GetString());
+        // La única es la del borrado de RRHH: anular no escribe otra.
+        Assert.Equal(1, await CountAuditEntriesAsync(_fixture.Factory, "payroll.vacation.deleted", vacationId));
+    }
+
+    [Fact]
+    public async Task TheViewsSeparateEachDecision()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var approved = await ApprovedRequestAsync(reviewer, scene);
+        var rejected = await RequestAsync(scene, "2026-12-21", "2026-12-22");
+        await OkAsync(await RejectAsync(reviewer, scene, rejected, new { rejectionReason = "Cierre de inventario" }));
+        var cancelled = await RequestAsync(scene, "2026-12-23", "2026-12-24");
+        await OkAsync(await PostAsync(scene.Employee, $"{scene.Url}/{cancelled}/cancel", "\"1\""));
+        var annulled = await RequestAsync(scene, "2026-12-28", "2026-12-29");
+        await OkAsync(await ApproveAsync(reviewer, scene, annulled, "\"1\""));
+        await OkAsync(await AnnulAsync(reviewer, scene, annulled, "\"2\""));
+
+        var approvedView = await InboxAsync(reviewer, scene, "?view=Approved");
+        var rejectedView = await InboxAsync(reviewer, scene, "?view=Rejected");
+        var cancelledView = await InboxAsync(reviewer, scene, "?view=Cancelled");
+
+        Assert.Equal([approved], IdsOf(approvedView));
+        Assert.Equal([rejected], IdsOf(rejectedView));
+        Assert.Equal(new[] { cancelled, annulled }.Order(), IdsOf(cancelledView).Order());
+        Assert.Equal(
+            ["Annulled", "Cancelled"],
+            cancelledView.GetProperty("items").EnumerateArray()
+                .Select(item => item.GetProperty("status").GetString()!)
+                .Order(StringComparer.Ordinal));
+        AssertCounts(cancelledView, pending: 0, approved: 1, rejected: 1, cancelled: 2);
+    }
+
+    private static Guid[] IdsOf(JsonElement inbox) =>
+        inbox.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()).ToArray();
+
+    [Fact]
+    public async Task AnnullingWithAStaleVersionIs412()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedRequestAsync(reviewer, scene);
+
+        var problem = await ProblemAsync(
+            await AnnulAsync(reviewer, scene, requestId, "\"1\""), HttpStatusCode.PreconditionFailed);
+
+        Assert.Equal("concurrency.conflict", CodeOf(problem));
+        Assert.Single(await VacationsOfAsync(scene));
+    }
+
+    [Fact]
+    public async Task AnnullingWithoutIfMatchIs428()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ApprovedRequestAsync(reviewer, scene);
+
+        var problem = await ProblemAsync(
+            await AnnulAsync(reviewer, scene, requestId, null), HttpStatusCode.PreconditionRequired);
+
+        Assert.Equal("precondition.if_match_required", CodeOf(problem));
+        Assert.Single(await VacationsOfAsync(scene));
+    }
+
     private static async Task TerminateContractAsync(LeaveScene scene, string date)
     {
         var response = await scene.Tenant.Payroll.PostAsJsonAsync(
@@ -612,6 +778,7 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
     [InlineData("GET", "/{id}", null)]
     [InlineData("POST", "/{id}/approve", null)]
     [InlineData("POST", "/{id}/reject", """{ "rejectionReason": "Cierre de inventario" }""")]
+    [InlineData("POST", "/{id}/annul", null)]
     public async Task AnUnknownRequestIs404NotFound(string method, string path, string? body)
     {
         using var scene = await NewSceneAsync();
@@ -633,6 +800,7 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
     [InlineData("GET", "/{id}")]
     [InlineData("POST", "/{id}/approve")]
     [InlineData("POST", "/{id}/reject")]
+    [InlineData("POST", "/{id}/annul")]
     public async Task WithoutRequestManageIs403(string method, string path)
     {
         using var scene = await NewSceneAsync();
