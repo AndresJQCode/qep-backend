@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **quien tiene el permiso aprueba (registra las vacaciones), rechaza y anula solicitudes; migración aditiva.**
+  Rama `feature/payroll-leave-review`, tarjeta Trello `GSVr05ME`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **el empleado pide, previsualiza y cancela sus vacaciones (queda pendiente, sin tocar la nómina); migración aditiva.**
   Rama `feature/payroll-leave-requests`, tarjeta Trello `IdPotLyT`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **saldo de vacaciones por empleado y compañía, con saldo inicial cargado por RRHH y consulta propia del empleado; migración aditiva.**
