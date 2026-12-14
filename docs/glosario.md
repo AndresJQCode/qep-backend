@@ -35,6 +35,9 @@ Cuenta de la **Compañía** de la que sale el dinero.
 **Eliminación de empresa** (`TenantDeletion`):
 Borrado irreversible de una **Empresa**, distinto de inactivarla.
 
+**Empleado** (`Employee`):
+Persona con ficha en RRHH.
+
 **Empresa** (`Tenant`):
 Espacio de trabajo con sus propios datos y usuarios.
 

@@ -32,7 +32,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   que `TenantRoleSeeder` crea filas de `authorization.roles` en cada tenant: en el alta (`TenantRolesProvisioning`; si falla,
   queda un log `Error` y el alta sigue) y al arrancar (`SeedTenantRolesAsync`; si falla, el arranque falla). La marca de
   `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Las plantillas
-  con módulo** (`warehouse_supervisor` y `warehouse_operator`, módulo `wms`; spec 2026-11-28 plantillas de rol) no se siembran en
+  con módulo** (`warehouse_supervisor` y `warehouse_operator`, módulo `wms`, spec 2026-11-28 plantillas de rol; `employee`,
+  módulo `hr`, spec 2026-12-13: sin `payroll` el rol existe pero invitar con él da `422 tenancy.membership.role_unavailable`,
+  porque su único permiso es de nómina) no se siembran en
   el alta: se siembran al prender el módulo (`ITenantModulesActivated`; si falla, sólo log `Error`) y en la reparación al arrancar,
   con su propia marca en `authorization.role_template_seeds` por (tenant, plantilla). Una empresa que nace con `wms` ya prendido
   recibe esos roles en el siguiente arranque. **Un permiso nuevo
