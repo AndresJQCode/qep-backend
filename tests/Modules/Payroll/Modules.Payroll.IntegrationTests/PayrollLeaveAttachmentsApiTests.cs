@@ -422,6 +422,86 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         Assert.Equal("payroll.request.attachment_not_found", CodeOf(review));
     }
 
+    private static async Task<JsonElement> DetailAsync(HttpClient reviewer, LeaveScene scene, Guid requestId) =>
+        await OkAsync(await reviewer.GetAsync(ReviewUrl(scene, requestId), Ct));
+
+    private static Guid[] CandidateIdsOf(JsonElement detail) =>
+        detail.GetProperty("extensionCandidates").EnumerateArray()
+            .Select(candidate => candidate.GetProperty("absenceId").GetGuid())
+            .ToArray();
+
+    [Fact]
+    public async Task TheDetailShowsTheAttachmentAndTheExtensionCandidates()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var previous = await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-07", "2026-12-11");
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), isExtension: true);
+
+        var response = await reviewer.GetAsync(ReviewUrl(scene, requestId), Ct);
+
+        var detail = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveAttachments_detalle_con_soporte.json", response.RequestMessage!, null, response);
+        Assert.True(detail.GetProperty("isExtension").GetBoolean());
+        Assert.True(detail.GetProperty("hasAttachment").GetBoolean());
+        Assert.Equal("incapacidad-eps.pdf", detail.GetProperty("attachmentFileName").GetString());
+        var candidate = Assert.Single(detail.GetProperty("extensionCandidates").EnumerateArray());
+        Assert.Equal(previous, candidate.GetProperty("absenceId").GetGuid());
+        Assert.Equal("2026-12-07", candidate.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-11", candidate.GetProperty("endDate").GetString());
+        Assert.Equal(5, candidate.GetProperty("days").GetInt32());
+        foreach (var empty in (string[])["returnDate", "availableDays", "availableAfterDays"])
+        {
+            Assert.Equal(JsonValueKind.Null, detail.GetProperty(empty).ValueKind);
+        }
+
+        Assert.Equal(3, detail.GetProperty("days").GetInt32());
+    }
+
+    [Fact]
+    public async Task TheInboxMarksTheAttachment()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), isExtension: true);
+
+        var inbox = await OkAsync(await reviewer.GetAsync($"{scene.Tenant.Url}/requests", Ct));
+
+        var item = Assert.Single(inbox.GetProperty("items").EnumerateArray());
+        Assert.True(item.GetProperty("hasAttachment").GetBoolean());
+        Assert.True(item.GetProperty("isExtension").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ANonExtensionHasNoCandidates()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-07", "2026-12-11");
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+
+        var detail = await DetailAsync(reviewer, scene, requestId);
+
+        Assert.Empty(CandidateIdsOf(detail));
+    }
+
+    [Fact]
+    public async Task ACandidateAlreadyExtendedOrOfAnotherTypeIsLeftOut()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var first = await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-01", "2026-12-02");
+        await RegisterHrAbsenceAsync(scene, "WorkAccident", "2026-12-07", "2026-12-08");
+        var second = await RegisterHrAbsenceAsync(scene, "GeneralIllness", "2026-12-09", "2026-12-10", extensionOf: first);
+        var requestId = await ReportedAsync(
+            scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene), isExtension: true);
+
+        var detail = await DetailAsync(reviewer, scene, requestId);
+
+        Assert.Equal([second], CandidateIdsOf(detail));
+    }
+
     [Fact]
     public async Task OpensAnUploadSessionForTheLinkedEmployee()
     {
