@@ -12,10 +12,10 @@ public sealed class InAppPayrollKindsTests
 
     public static TheoryData<InAppNotificationKind, string[]> Kinds => new()
     {
-        { InAppNotificationKind.PayrollLeaveRequestSubmitted, ["employeeId", "employeeName", "endDate", "requestId", "startDate"] },
-        { InAppNotificationKind.PayrollLeaveRequestApproved, ["endDate", "requestId", "startDate"] },
-        { InAppNotificationKind.PayrollLeaveRequestRejected, ["endDate", "rejectionReason", "requestId", "startDate"] },
-        { InAppNotificationKind.PayrollLeaveRequestAnnulled, ["endDate", "requestId", "startDate"] },
+        { InAppNotificationKind.PayrollLeaveRequestSubmitted, ["compensatedDays", "employeeId", "employeeName", "endDate", "requestId", "startDate"] },
+        { InAppNotificationKind.PayrollLeaveRequestApproved, ["compensatedDays", "endDate", "requestId", "startDate"] },
+        { InAppNotificationKind.PayrollLeaveRequestRejected, ["compensatedDays", "endDate", "rejectionReason", "requestId", "startDate"] },
+        { InAppNotificationKind.PayrollLeaveRequestAnnulled, ["compensatedDays", "endDate", "requestId", "startDate"] },
     };
 
     private static async Task<JsonElement> DataOfAsync(InAppNotificationKind kind, string storedData)

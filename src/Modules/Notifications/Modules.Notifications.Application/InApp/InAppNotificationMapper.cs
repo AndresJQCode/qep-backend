@@ -133,10 +133,13 @@ internal static class InAppNotificationMapper
         InAppNotificationKind.WmsTaskAssigned or InAppNotificationKind.WmsTaskUnassigned or InAppNotificationKind.WmsTaskUrgent =>
             ["taskId", "taskNumber", "warehouseId"],
         // Nunca el tipo de la solicitud, sus notas ni su archivo: la campana sólo dice qué pasó y cuándo es.
-        InAppNotificationKind.PayrollLeaveRequestSubmitted => ["requestId", "employeeId", "employeeName", "startDate", "endDate"],
+        // compensatedDays sólo viaja en una compensada en dinero (no tiene fechas propias: la campana nombra sus días); nulo en el resto.
+        InAppNotificationKind.PayrollLeaveRequestSubmitted =>
+            ["requestId", "employeeId", "employeeName", "startDate", "endDate", "compensatedDays"],
         InAppNotificationKind.PayrollLeaveRequestApproved or InAppNotificationKind.PayrollLeaveRequestAnnulled =>
-            ["requestId", "startDate", "endDate"],
-        InAppNotificationKind.PayrollLeaveRequestRejected => ["requestId", "startDate", "endDate", "rejectionReason"],
+            ["requestId", "startDate", "endDate", "compensatedDays"],
+        InAppNotificationKind.PayrollLeaveRequestRejected =>
+            ["requestId", "startDate", "endDate", "rejectionReason", "compensatedDays"],
         _ => [],
     };
 
