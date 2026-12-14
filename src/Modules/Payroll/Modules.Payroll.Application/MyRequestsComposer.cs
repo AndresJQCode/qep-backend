@@ -41,6 +41,7 @@ public sealed class MyRequestsComposer(
             request.StartDate,
             request.EndDate,
             request.Days,
+            request.CompensatedDays,
             request.Notes,
             request.RejectionReason,
             HasAttachment: request.AttachmentFileId is not null,

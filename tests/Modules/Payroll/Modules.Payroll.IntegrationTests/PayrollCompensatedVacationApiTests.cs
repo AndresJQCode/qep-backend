@@ -44,9 +44,39 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
         return await JsonOfAsync(response);
     }
 
+    private static object CompensationBody(decimal days, string? notes = null) =>
+        new { type = "CompensatedVacation", compensatedDays = days, notes };
+
     // Pide la empleada por su ruta, siempre por el POST: nunca se siembra por SQL.
     private static Task<HttpResponseMessage> CompensateAsync(LeaveScene scene, decimal days, string? notes = null) =>
-        scene.Employee.PostAsJsonAsync(scene.Url, new { type = "CompensatedVacation", compensatedDays = days, notes }, Ct);
+        scene.Employee.PostAsJsonAsync(scene.Url, CompensationBody(days, notes), Ct);
+
+    private static async Task<Guid> RequestedAsync(LeaveScene scene, decimal days, string? notes = null)
+    {
+        var response = await CompensateAsync(scene, days, notes);
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        return IdOfNewestCompensation(await JsonOfAsync(response));
+    }
+
+    private static Guid IdOfNewestCompensation(JsonElement mine) =>
+        mine.GetProperty("requests").EnumerateArray()
+            .Where(item => item.GetProperty("type").GetString() == "CompensatedVacation"
+                && item.GetProperty("status").GetString() == "Pending")
+            .OrderByDescending(item => item.GetProperty("createdAt").GetDateTimeOffset())
+            .First()
+            .GetProperty("id").GetGuid();
+
+    private static async Task<List<JsonElement>> VacationsOfAsync(LeaveScene scene) =>
+        (await OkAsync(await scene.Tenant.Payroll.GetAsync(VacationsUrl(scene), Ct))).EnumerateArray().ToList();
+
+    private static async Task TerminateContractAsync(LeaveScene scene, string date)
+    {
+        var response = await scene.Tenant.Payroll.PostAsJsonAsync(
+            $"{scene.Tenant.HrBase}/employees/{scene.EmployeeId}/contracts/{scene.ContractId}/terminate",
+            new { reason = "Resignation", date, notes = (string?)null },
+            Ct);
+        Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
+    }
 
     private static async Task<JsonElement> MineAsync(LeaveScene scene) =>
         await OkAsync(await scene.Employee.GetAsync(scene.Url, Ct));
@@ -69,5 +99,139 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
         Assert.Equal(22.5m, balance.GetProperty("availableDays").GetDecimal());
         Assert.Equal(0m, balance.GetProperty("pendingDays").GetDecimal());
         Assert.Equal(11.25m, balance.GetProperty("compensableDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task RequestingUpToHalfCreatesAPendingCompensation()
+    {
+        using var scene = await NewSceneAsync();
+        var body = CompensationBody(11.25m, "Viaje familiar");
+
+        var response = await scene.Employee.PostAsJsonAsync(scene.Url, body, Ct);
+
+        Assert.True(response.StatusCode == HttpStatusCode.Created, await BodyAsync(response));
+        var mine = await JsonOfAsync(response);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_pide_hasta_la_mitad.json", response.RequestMessage!, body, response);
+        var request = Assert.Single(mine.GetProperty("requests").EnumerateArray());
+        Assert.Equal("CompensatedVacation", request.GetProperty("type").GetString());
+        Assert.Equal("Pending", request.GetProperty("status").GetString());
+        Assert.Equal(11.25m, request.GetProperty("compensatedDays").GetDecimal());
+        Assert.Equal(0, request.GetProperty("days").GetInt32());
+        Assert.Equal("2026-12-13", request.GetProperty("startDate").GetString());
+        Assert.Equal("2026-12-13", request.GetProperty("endDate").GetString());
+        Assert.Equal("Viaje familiar", request.GetProperty("notes").GetString());
+        Assert.False(request.GetProperty("exceedsBalance").GetBoolean());
+        Assert.False(request.GetProperty("hasAttachment").GetBoolean());
+        Assert.Equal(1, request.GetProperty("version").GetInt64());
+        var balance = BalanceOf(mine, scene.Setup.Company.Id);
+        Assert.Equal(11.25m, balance.GetProperty("pendingDays").GetDecimal());
+        Assert.Equal(0m, balance.GetProperty("compensableDays").GetDecimal());
+        Assert.Equal(22.5m, balance.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.created", request.GetProperty("id").GetGuid().ToString()));
+        Assert.Empty(await VacationsOfAsync(scene));
+    }
+
+    [Fact]
+    public async Task RequestingMoreThanHalfIs422OnCompensatedDays()
+    {
+        using var scene = await NewSceneAsync();
+        var body = CompensationBody(11.26m);
+
+        var response = await scene.Employee.PostAsJsonAsync(scene.Url, body, Ct);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        await ApiEvidence.WriteAsync(
+            "PayrollCompensatedVacation_excede_la_mitad_422.json", response.RequestMessage!, body, response);
+        Assert.Equal("payroll.request.compensation_exceeds_half", CodeOf(problem));
+        Assert.True(HasError(problem, "compensatedDays"), problem.ToString());
+        Assert.Empty((await MineAsync(scene)).GetProperty("requests").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task APendingCompensationLowersTheNextMaximum()
+    {
+        using var scene = await NewSceneAsync();
+        await RequestedAsync(scene, 6m);
+        var afterFirst = BalanceOf(await MineAsync(scene), scene.Setup.Company.Id);
+        Assert.Equal(5.25m, afterFirst.GetProperty("compensableDays").GetDecimal());
+
+        var tooMuch = await ProblemAsync(await CompensateAsync(scene, 5.26m), HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("payroll.request.compensation_exceeds_half", CodeOf(tooMuch));
+        Assert.True(HasError(tooMuch, "compensatedDays"), tooMuch.ToString());
+
+        await RequestedAsync(scene, 5.25m);
+        var balance = BalanceOf(await MineAsync(scene), scene.Setup.Company.Id);
+        Assert.Equal(0m, balance.GetProperty("compensableDays").GetDecimal());
+        Assert.Equal(11.25m, balance.GetProperty("pendingDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ACompensationDoesNotClashWithAVacationRequestOfToday()
+    {
+        using var scene = await NewSceneAsync();
+        var vacation = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "Vacation", startDate = "2026-12-14", endDate = "2026-12-18" }, Ct);
+        Assert.True(vacation.StatusCode == HttpStatusCode.Created, await BodyAsync(vacation));
+
+        var compensation = await CompensateAsync(scene, 2m);
+
+        Assert.True(compensation.StatusCode == HttpStatusCode.Created, await BodyAsync(compensation));
+        var balance = BalanceOf(await JsonOfAsync(compensation), scene.Setup.Company.Id);
+        Assert.Equal(7m, balance.GetProperty("pendingDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ACompensationWithDatesIs422OnStartDate()
+    {
+        using var scene = await NewSceneAsync();
+
+        var response = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "CompensatedVacation", compensatedDays = 2m, startDate = "2026-12-14" }, Ct);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "startDate"), problem.ToString());
+        Assert.Empty((await MineAsync(scene)).GetProperty("requests").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ACompensationWithAnAttachmentIs422OnFileId()
+    {
+        using var scene = await NewSceneAsync();
+
+        var response = await scene.Employee.PostAsJsonAsync(
+            scene.Url, new { type = "CompensatedVacation", compensatedDays = 2m, fileId = Guid.NewGuid() }, Ct);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "fileId"), problem.ToString());
+        Assert.Empty((await MineAsync(scene)).GetProperty("requests").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task AnEndedContractCannotRequestACompensation()
+    {
+        using var scene = await NewSceneAsync();
+        await TerminateContractAsync(scene, "2026-12-10");
+
+        var problem = await ProblemAsync(await CompensateAsync(scene, 2m), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.vacation.outside_contract", CodeOf(problem));
+        Assert.Empty((await MineAsync(scene)).GetProperty("requests").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ThePreviewOfACompensationIs422OnType()
+    {
+        using var scene = await NewSceneAsync();
+
+        var response = await scene.Employee.PostAsJsonAsync(
+            $"{scene.Url}/preview", new { type = "CompensatedVacation", startDate = (string?)null, endDate = (string?)null }, Ct);
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "type"), problem.ToString());
     }
 }

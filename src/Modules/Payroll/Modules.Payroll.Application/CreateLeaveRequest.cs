@@ -36,16 +36,20 @@ public sealed class CreateLeaveRequestHandler(
         var employee = await linkedEmployees.RequireAsync(command.TenantId, executionContext.SubjectId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var type = Enum.Parse<LeaveRequestType>(command.Request.Type!);
-        var created = LeaveRequestTypes.IsAbsence(type)
-            ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
-            : await CreateVacationAsync(command, employee, calendar, cancellationToken);
+        var created = LeaveRequestTypes.IsCompensation(type)
+            ? await CreateCompensationAsync(command, employee, calendar, cancellationToken)
+            : LeaveRequestTypes.IsAbsence(type)
+                ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
+                : await CreateVacationAsync(command, employee, calendar, cancellationToken);
         requests.Add(created);
 
         // Sólo nombres de campo, nunca valores (audit.entries). En una ausencia tampoco se nombran el tipo, las notas, la prórroga ni
-        // el soporte: son datos de salud.
-        string[] fields = LeaveRequestTypes.IsAbsence(type)
-            ? ["companyId", "startDate", "endDate"]
-            : ["type", "companyId", "startDate", "endDate", "notes"];
+        // el soporte: son datos de salud. Una compensada no lleva fechas: nombra sus días.
+        string[] fields = LeaveRequestTypes.IsCompensation(type)
+            ? ["type", "companyId", "compensatedDays", "notes"]
+            : LeaveRequestTypes.IsAbsence(type)
+                ? ["companyId", "startDate", "endDate"]
+                : ["type", "companyId", "startDate", "endDate", "notes"];
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestCreated,
             PayrollAuditActions.Resources.LeaveRequest, created.Id.ToString(), fields, calendar.UtcNow);
@@ -75,6 +79,25 @@ public sealed class CreateLeaveRequestHandler(
             LeaveRequestId.New(), command.TenantId, facts.CompanyId, employee.EmployeeId, start, end, facts.BusinessDays,
             request.Notes, LeaveRequestRules.ExceedsBalance(balance.AvailableDays, balance.PendingDays, facts.BusinessDays),
             calendar.UtcNow);
+    }
+
+    // Pedir parte de las vacaciones en dinero (CST art. 189): hasta la mitad de lo disponible, menos lo ya pedido. No ocupa días.
+    private async Task<LeaveRequest> CreateCompensationAsync(
+        CreateLeaveRequestCommand command,
+        HrEmployeeContracts employee,
+        TenantCalendar calendar,
+        CancellationToken cancellationToken)
+    {
+        var request = command.Request;
+        var companyId = await rules.CheckCompensationAsync(
+            command.TenantId, employee, request.CompanyId, calendar.Today, cancellationToken);
+
+        // Antes de agregar la nueva: el máximo descuenta las compensadas pendientes de las otras solicitudes.
+        var balance = (await balanceComposer.ComposeAsync(command.TenantId, employee, calendar.Today, cancellationToken))
+            .Single(item => item.CompanyId == companyId);
+        return LeaveRequest.CreateCompensation(
+            LeaveRequestId.New(), command.TenantId, companyId, employee.EmployeeId, calendar.Today, request.CompensatedDays!.Value,
+            balance.CompensableDays, request.Notes, calendar.UtcNow);
     }
 
     private async Task<LeaveRequest> CreateAbsenceAsync(
