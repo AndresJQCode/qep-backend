@@ -14,6 +14,11 @@ public sealed class LeaveRequest
 
     public const int MaxRejectionReasonLength = 500;
 
+    /// <summary>El tope de Storage para el nombre de un archivo.</summary>
+    public const int MaxAttachmentFileNameLength = 260;
+
+    private const string AttachmentRequiredMessage = "Adjunta el soporte para enviar el reporte.";
+
     public LeaveRequestId Id { get; private set; }
 
     public Guid TenantId { get; private set; }
@@ -31,8 +36,16 @@ public sealed class LeaveRequest
 
     public DateOnly EndDate { get; private set; }
 
-    /// <summary>Días hábiles en <see cref="LeaveRequestType.Vacation"/>.</summary>
+    /// <summary>Días hábiles en <see cref="LeaveRequestType.Vacation"/>; calendario en una ausencia.</summary>
     public int Days { get; private set; }
+
+    /// <summary>La marca el empleado; sólo en los tipos que <see cref="LeaveRequestTypes.CanBeExtension"/>.</summary>
+    public bool IsExtension { get; private set; }
+
+    /// <summary>El Soporte de la incapacidad: id y nombre, los dos nulos o los dos puestos.</summary>
+    public Guid? AttachmentFileId { get; private set; }
+
+    public string? AttachmentFileName { get; private set; }
 
     /// <summary>Recortadas; nunca nulo-vacío (vacío se guarda como nulo).</summary>
     public string? Notes { get; private set; }
@@ -44,6 +57,9 @@ public sealed class LeaveRequest
 
     /// <summary>La <see cref="Vacation"/> que creó la aprobación; nula si no está aprobada o si RRHH la borró después.</summary>
     public VacationId? VacationId { get; private set; }
+
+    /// <summary>La <see cref="Absence"/> que creó la aprobación; nula si no está aprobada o si RRHH la borró después.</summary>
+    public AbsenceId? AbsenceId { get; private set; }
 
     /// <summary>Quién aprobó o rechazó y cuándo; se conservan al anular.</summary>
     public Guid? ReviewedBy { get; private set; }
@@ -83,11 +99,7 @@ public sealed class LeaveRequest
 
         ArgumentOutOfRangeException.ThrowIfLessThan(days, 1);
 
-        var normalizedNotes = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
-        if (normalizedNotes?.Length > MaxNotesLength)
-        {
-            throw new ArgumentException($"The notes go up to {MaxNotesLength} characters.", nameof(notes));
-        }
+        var normalizedNotes = NormalizeNotes(notes);
 
         return new LeaveRequest
         {
@@ -106,6 +118,76 @@ public sealed class LeaveRequest
             CreatedAt = now,
             UpdatedAt = now,
         };
+    }
+
+    /// <summary>
+    /// Una incapacidad o una licencia. No tiene saldo, así que nunca lo excede; los días son calendario, como los de
+    /// <see cref="Absence.Days"/>.
+    /// </summary>
+    public static LeaveRequest CreateAbsence(
+        LeaveRequestId id,
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        LeaveRequestType type,
+        DateOnly startDate,
+        DateOnly endDate,
+        bool isExtension,
+        LeaveAttachment? attachment,
+        string? notes,
+        DateTimeOffset now)
+    {
+        if (!LeaveRequestTypes.IsAbsence(type))
+        {
+            throw new ArgumentException("A vacation is not created as an absence request.", nameof(type));
+        }
+
+        if (endDate < startDate)
+        {
+            throw new ArgumentException("A leave request cannot end before it starts.", nameof(endDate));
+        }
+
+        if (isExtension && !LeaveRequestTypes.CanBeExtension(type))
+        {
+            throw new ArgumentException("Only an illness can be an extension.", nameof(isExtension));
+        }
+
+        EnsureAttachment(type, attachment is not null);
+
+        return new LeaveRequest
+        {
+            Id = id,
+            TenantId = tenantId,
+            CompanyId = companyId,
+            EmployeeId = employeeId,
+            Type = type,
+            Status = LeaveRequestStatus.Pending,
+            StartDate = startDate,
+            EndDate = endDate,
+            Days = endDate.DayNumber - startDate.DayNumber + 1,
+            IsExtension = isExtension,
+            AttachmentFileId = attachment?.FileId,
+            AttachmentFileName = attachment?.FileName,
+            Notes = NormalizeNotes(notes),
+            ExceedsBalance = false,
+            Version = 1,
+            CreatedAt = now,
+            UpdatedAt = now,
+        };
+    }
+
+    /// <summary>
+    /// Incapacidades, maternidad y paternidad no se piden sin Soporte. El mensaje no nombra el tipo: es un dato de salud.
+    /// </summary>
+    public static void EnsureAttachment(LeaveRequestType type, bool hasAttachment)
+    {
+        if (LeaveRequestTypes.RequiresAttachment(type) && !hasAttachment)
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestAttachmentRequired,
+                AttachmentRequiredMessage,
+                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["fileId"] = [AttachmentRequiredMessage] });
+        }
     }
 
     public void Cancel(DateTimeOffset now)
@@ -127,14 +209,26 @@ public sealed class LeaveRequest
 
     public void Approve(VacationId vacationId, PayrollActor reviewer, Guid? reviewerEmployeeId, DateTimeOffset now)
     {
-        EnsurePending("approved");
-        if (!CanBeApprovedBy(reviewerEmployeeId))
+        if (LeaveRequestTypes.IsAbsence(Type))
         {
-            throw new PayrollDomainException(
-                PayrollErrorCodes.RequestSelfApproval, "Nobody can approve their own request.");
+            throw new InvalidOperationException("Only a vacation request is approved with a vacation.");
         }
 
+        EnsureApprovableBy(reviewerEmployeeId);
         VacationId = vacationId;
+        Review(LeaveRequestStatus.Approved, reviewer, now);
+    }
+
+    public void ApproveAbsence(
+        AbsenceId absenceId, PayrollActor reviewer, Guid? reviewerEmployeeId, DateTimeOffset now)
+    {
+        if (!LeaveRequestTypes.IsAbsence(Type))
+        {
+            throw new InvalidOperationException("A vacation request is not approved with an absence.");
+        }
+
+        EnsureApprovableBy(reviewerEmployeeId);
+        AbsenceId = absenceId;
         Review(LeaveRequestStatus.Approved, reviewer, now);
     }
 
@@ -163,11 +257,33 @@ public sealed class LeaveRequest
 
         Status = LeaveRequestStatus.Annulled;
         VacationId = null;
+        AbsenceId = null;
         AnnulledBy = annuller.SubjectId;
         AnnulledByName = annuller.DisplayName;
         AnnulledAt = now;
         Version++;
         UpdatedAt = now;
+    }
+
+    private static string? NormalizeNotes(string? notes)
+    {
+        var normalized = string.IsNullOrWhiteSpace(notes) ? null : notes.Trim();
+        if (normalized?.Length > MaxNotesLength)
+        {
+            throw new ArgumentException($"The notes go up to {MaxNotesLength} characters.", nameof(notes));
+        }
+
+        return normalized;
+    }
+
+    private void EnsureApprovableBy(Guid? reviewerEmployeeId)
+    {
+        EnsurePending("approved");
+        if (!CanBeApprovedBy(reviewerEmployeeId))
+        {
+            throw new PayrollDomainException(
+                PayrollErrorCodes.RequestSelfApproval, "Nobody can approve their own request.");
+        }
     }
 
     private void EnsurePending(string action)
