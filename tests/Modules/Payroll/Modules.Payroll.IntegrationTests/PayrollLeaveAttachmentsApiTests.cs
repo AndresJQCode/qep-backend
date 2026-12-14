@@ -811,6 +811,46 @@ public sealed class PayrollLeaveAttachmentsApiTests : IClassFixture<PayrollApiFi
         return texts;
     }
 
+    // The reviewer's absence follows the company; a choice made afterwards keeps its reason out of "Mis solicitudes", the audit and the failures.
+    [Fact]
+    public async Task TheReasonNeverReachesMyRequestsTheAuditNorTheFailures()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        var requestId = await ReportedAsync(scene, "GeneralIllness", "2026-12-14", "2026-12-16", SeedFile(scene));
+        await OkAsync(await ApproveAsync(reviewer, scene, requestId));
+        var absence = Assert.Single(await AbsencesOfAsync(scene));
+        Assert.Equal("CompanyPolicy", absence.GetProperty("topUp").GetProperty("choice").GetString());
+
+        var url = $"{AbsencesUrl(scene)}/{absence.GetProperty("id").GetGuid()}";
+        object Body(string reason) => new
+        {
+            type = "GeneralIllness",
+            startDate = "2026-12-14",
+            endDate = "2026-12-16",
+            extensionOf = (Guid?)null,
+            previousMonthIbc = (decimal?)null,
+            notes = (string?)null,
+            topUpChoice = "FirstTwoDays",
+            topUpReason = reason,
+        };
+        var saved = await PutAsync(scene.Tenant.Payroll, url, Body("Motivo reservado de prueba"), "\"1\"");
+        var rejected = await PutAsync(scene.Tenant.Payroll, url, Body("Motivo reservado de prueba" + new string('x', 200)), "\"2\"");
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        var mine = (await scene.Employee.GetAsync(scene.Url, Ct)).Content.ReadAsStringAsync(Ct);
+        var audit = await TenantTextsAsync(
+            "SELECT changed_fields::text || ' ' || outcome FROM audit.entries WHERE tenant_id = @tenant", scene.Tenant.Id);
+        var failures = await TenantTextsAsync(
+            "SELECT row_to_json(f)::text FROM platform.request_failures f WHERE tenant_id = @tenant", scene.Tenant.Id);
+
+        Assert.NotEmpty(audit);
+        Assert.NotEmpty(failures);
+        Assert.DoesNotContain("Motivo reservado", await mine, StringComparison.Ordinal);
+        Assert.All(audit.Concat(failures), text => Assert.DoesNotContain("Motivo reservado", text, StringComparison.Ordinal));
+    }
+
     [Fact]
     public async Task TheAuditAndTheFailuresNeverCarryTheTypeTheNotesOrTheFile()
     {

@@ -10,7 +10,8 @@ public sealed class AbsenceComposer(
     IAbsenceRepository absences,
     IVacationRepository vacations,
     IPayrollPeriodRepository periods,
-    IPayrollHrDirectory hr)
+    IPayrollHrDirectory hr,
+    ICompanyPayrollSettingsRepository settings)
 {
     private static readonly PayrollPeriodStatus[] FrozenStatuses = [PayrollPeriodStatus.Approved, PayrollPeriodStatus.Closed];
 
@@ -107,6 +108,8 @@ public sealed class AbsenceComposer(
         }
 
         var byStart = (await periods.ListAsync(tenantId, companyId, cancellationToken)).ToDictionary(period => period.StartDate);
+        var companySetting = ((await settings.FindAsync(tenantId, companyId, cancellationToken))?.GeneralIllnessTopUp
+            ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp).ToString();
         var employeeVacations = await vacations.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken);
         var contracts = (await hr.ListEmployeesAsync(
                 tenantId, companyId, all.Min(absence => absence.StartDate), all.Max(absence => absence.EndDate), cancellationToken))
@@ -136,7 +139,10 @@ public sealed class AbsenceComposer(
                     paidBy,
                     absence.Version,
                     // An absence that another one extends cannot be deleted (the chain would break): the screen does not offer it.
-                    new AbsenceCanDto(Update: !frozen, Delete: !frozen && !all.Any(item => item.ExtensionOf == absence.Id)));
+                    new AbsenceCanDto(Update: !frozen, Delete: !frozen && !all.Any(item => item.ExtensionOf == absence.Id)),
+                    Absence.TopUpApplies(absence.Type, absence.ExtensionOf)
+                        ? new AbsenceTopUpDto(absence.TopUpChoice.ToString(), absence.TopUpReason, companySetting)
+                        : null);
             })
             .ToList();
     }

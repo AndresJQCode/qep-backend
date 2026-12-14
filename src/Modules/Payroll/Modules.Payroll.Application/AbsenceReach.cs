@@ -5,10 +5,17 @@ namespace Modules.Payroll.Application;
 /// <summary>
 /// Lo que una quincena lee de una ausencia: tipo, fechas recortadas a [1.º del mes, fin de la quincena], el ordinal del primer día
 /// recortado en la cadena, el IBC tecleado de la inicial y la fecha en que ésta empieza: la base es el IBC del mes anterior a esa fecha.
-/// Las notas no se leen.
+/// Las notas no se leen. <paramref name="TopUpChoice"/> es la elección de la inicial, sólo si es una incapacidad común con su día 1 o 2
+/// en la quincena (spec 2026-12-14): se guarda la elección y no la resuelta, así cambiarla bloquea aunque coincida con la compañía.
 /// </summary>
 public sealed record AbsenceReading(
-    AbsenceType Type, DateOnly From, DateOnly To, int FirstDayNumber, decimal? ChainIbc, DateOnly ChainStart);
+    AbsenceType Type,
+    DateOnly From,
+    DateOnly To,
+    int FirstDayNumber,
+    decimal? ChainIbc,
+    DateOnly ChainStart,
+    GeneralIllnessTopUpChoice? TopUpChoice = null);
 
 /// <summary>
 /// Which quincenas an absence touches (spec «Períodos»): every quincena with days of it and the second half of a month whose first
@@ -73,7 +80,14 @@ public static class AbsenceReach
                 var to = absence.EndDate < periodEnd ? absence.EndDate : periodEnd;
                 var firstDay = offsets[absence.Id] + (from.DayNumber - absence.StartDate.DayNumber) + 1;
                 var head = byId[heads[absence.Id]];
-                return new AbsenceReading(absence.Type, from, to, firstDay, head.PreviousMonthIbc, head.StartDate);
+
+                // The same count as the input builder: day 1 or 2 of the chain falls inside the quincena.
+                var first = from > periodStart ? from : periodStart;
+                var choice = absence.Type == AbsenceType.GeneralIllness
+                    && AbsenceChain.HasDayOneOrTwo(absence, offsets[absence.Id], first, to)
+                        ? head.TopUpChoice
+                        : (GeneralIllnessTopUpChoice?)null;
+                return new AbsenceReading(absence.Type, from, to, firstDay, head.PreviousMonthIbc, head.StartDate, choice);
             })
             .OrderBy(reading => reading.From)
             .ThenBy(reading => reading.To)
@@ -106,6 +120,50 @@ public static class AbsenceReach
         result.AddRange(AbsenceChain.WithDescendants(before, changed).Where(beforeById.ContainsKey).Select(id => beforeById[id]));
         result.AddRange(AbsenceChain.WithDescendants(after, changed).Where(afterById.ContainsKey).Select(id => afterById[id]));
         return result;
+    }
+
+    /// <summary>
+    /// The quincenas of days 1 and 2 of the chains whose top-up choice changed, in the two lists. <see cref="Affected"/> does not
+    /// include the choice: the other quincenas of the chain do not read it. A change of only the reason reaches nothing.
+    /// </summary>
+    public static IReadOnlyList<DateOnly> TopUpStarts(IReadOnlyList<Absence> before, IReadOnlyList<Absence> after)
+    {
+        ArgumentNullException.ThrowIfNull(before);
+        ArgumentNullException.ThrowIfNull(after);
+        var beforeById = before.ToDictionary(absence => absence.Id);
+        var changed = after
+            .Where(absence => beforeById.TryGetValue(absence.Id, out var old) && old.TopUpChoice != absence.TopUpChoice)
+            .Select(absence => absence.Id)
+            .ToList();
+        if (changed.Count == 0)
+        {
+            return [];
+        }
+
+        var starts = new SortedSet<DateOnly>();
+        foreach (var list in new[] { before, after })
+        {
+            var offsets = AbsenceChain.Offsets(list);
+            foreach (var id in AbsenceChain.WithDescendants(list, changed))
+            {
+                var link = list.FirstOrDefault(absence => absence.Id == id);
+                if (link is null || link.Type != AbsenceType.GeneralIllness)
+                {
+                    continue;
+                }
+
+                // Only the first two days of the link can be day 1 or 2 of the chain.
+                for (var day = link.StartDate; day <= link.EndDate && day <= link.StartDate.AddDays(1); day = day.AddDays(1))
+                {
+                    if (AbsenceChain.HasDayOneOrTwo(link, offsets[id], day, day))
+                    {
+                        starts.Add(QuincenaCalendar.Containing(day).Start);
+                    }
+                }
+            }
+        }
+
+        return [.. starts];
     }
 
     /// <summary>Everything but the notes: what a quincena can read.</summary>

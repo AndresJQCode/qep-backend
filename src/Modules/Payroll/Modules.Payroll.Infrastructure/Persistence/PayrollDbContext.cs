@@ -507,6 +507,7 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         {
             table.HasCheckConstraint("CK_absences_type", In<AbsenceType>("type"));
             table.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+            table.HasCheckConstraint("CK_absences_top_up_choice", In<GeneralIllnessTopUpChoice>("top_up_choice"));
         });
         absence.HasKey(value => value.Id);
         absence.Property(value => value.Id).HasColumnName("id").HasConversion(AbsenceIdConverter).ValueGeneratedNever();
@@ -520,6 +521,10 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         absence.Property(value => value.ExtensionOf).HasColumnName("extension_of").HasConversion(AbsenceIdConverter);
         absence.Property(value => value.PreviousMonthIbc).HasColumnName("previous_month_ibc").HasPrecision(18, 2);
         absence.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(500);
+        // Additive (expand/contract): a pod from the previous version does not name the columns and the default fills them.
+        absence.Property(value => value.TopUpChoice).HasColumnName("top_up_choice").HasConversion<string>().HasMaxLength(32)
+            .HasDefaultValue(GeneralIllnessTopUpChoice.CompanyPolicy);
+        absence.Property(value => value.TopUpReason).HasColumnName("top_up_reason").HasMaxLength(Absence.MaxTopUpReasonLength);
         absence.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         absence.Property(value => value.CreatedAt).HasColumnName("created_at");
         absence.Property(value => value.UpdatedAt).HasColumnName("updated_at");

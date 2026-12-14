@@ -42,10 +42,12 @@ public sealed class PreviewAbsenceHandler(
 
         var existing = await absences.ListByEmployeeAsync(query.TenantId, query.CompanyId, query.EmployeeId, cancellationToken);
         AbsenceId? edited = null;
+        Absence? saved = null;
         if (request.AbsenceId is { } absenceId)
         {
             // The list is already tenant, company and employee: an id outside it is not this employee's.
-            edited = existing.Any(item => item.Id.Value == absenceId) ? new AbsenceId(absenceId) : throw PayrollNotFound.Absence(absenceId);
+            saved = existing.FirstOrDefault(item => item.Id.Value == absenceId) ?? throw PayrollNotFound.Absence(absenceId);
+            edited = saved.Id;
             existing = existing.Where(item => item.Id != edited).ToList();
         }
 
@@ -67,22 +69,35 @@ public sealed class PreviewAbsenceHandler(
             item.StartDate <= candidate.StartDate && (item.EndedOn is null || item.EndedOn >= candidate.StartDate));
 
         // The base of the chain, without its cap: the estimate and the response share it.
+        var headId = AbsenceChain.Heads(all)[candidate.Id];
         AbsenceBase? previous = null;
         if (AbsenceSupport.IsLiquidated(type, firstDayNumber) && contract.Salaries.Count > 0)
         {
-            var headId = AbsenceChain.Heads(all)[candidate.Id];
             previous = await absenceInputs.BaseAsync(all.First(item => item.Id == headId), contract, cancellationToken);
         }
 
         var byStart = (await periods.ListAsync(candidate.TenantId, candidate.CompanyId, cancellationToken))
             .ToDictionary(period => period.StartDate);
 
+        // The same rule as the liquidation (AbsencePayRule.TopUp): only the setting that goes into the rule changes. An extension follows
+        // the choice of its initial; an initial takes the body's, else the one it has saved, else the company's.
+        var companySetting = (await settings.FindAsync(candidate.TenantId, candidate.CompanyId, cancellationToken))?.GeneralIllnessTopUp
+            ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp;
+        var applies = Absence.TopUpApplies(type, extensionOf);
+        var choice = extensionOf is not null
+            ? all.First(item => item.Id == headId).TopUpChoice
+            : request.TopUpChoice is { } named
+                ? Enum.Parse<GeneralIllnessTopUpChoice>(named)
+                : applies && saved is not null ? saved.TopUpChoice : GeneralIllnessTopUpChoice.CompanyPolicy;
+        var topUp = type == AbsenceType.GeneralIllness ? choice.Resolve(companySetting) : GeneralIllnessTopUp.None;
+
         return new AbsencePreviewDto(
             days,
             paidBy,
             firstDayNumber,
-            await EstimateAsync(candidate, firstDayNumber, quincenas, contract, previous, byStart, cancellationToken),
-            await ShownBaseAsync(previous, candidate.StartDate, byStart, cancellationToken));
+            await EstimateAsync(candidate, firstDayNumber, quincenas, contract, previous, byStart, topUp, cancellationToken),
+            await ShownBaseAsync(previous, candidate.StartDate, byStart, cancellationToken),
+            applies ? companySetting.ToString() : null);
     }
 
     // The base as the engine uses it, capped with the legal values of the quincena where the absence starts. Without them there is no
@@ -126,6 +141,7 @@ public sealed class PreviewAbsenceHandler(
         HrContractSource contract,
         AbsenceBase? previous,
         Dictionary<DateOnly, PayrollPeriod> byStart,
+        GeneralIllnessTopUp topUp,
         CancellationToken cancellationToken)
     {
         List<AbsenceDay> DaysOf(AbsenceQuincena quincena) => quincena.Days.Where(day => day.Id == candidate.Id).ToList();
@@ -141,12 +157,7 @@ public sealed class PreviewAbsenceHandler(
             .Select(salary => new SalarySegmentSource(salary.EffectiveDate, salary.Amount, salary.Teleworker))
             .ToList();
 
-        // The company's setting goes on every general illness: the rule itself keeps only the days 1 and 2.
-        var saved = await settings.FindAsync(candidate.TenantId, candidate.CompanyId, cancellationToken);
-        var topUp = candidate.Type == AbsenceType.GeneralIllness
-            ? saved?.GeneralIllnessTopUp ?? CompanyPayrollSettings.DefaultGeneralIllnessTopUp
-            : GeneralIllnessTopUp.None;
-
+        // The setting (already resolved with the choice) goes on every general illness: the rule itself keeps only the days 1 and 2.
         try
         {
             var total = 0m;

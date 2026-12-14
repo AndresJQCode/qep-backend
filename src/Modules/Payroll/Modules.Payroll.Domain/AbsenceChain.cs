@@ -61,6 +61,17 @@ public static class AbsenceChain
         return offsets;
     }
 
+    /// <summary>
+    /// Si el día 1 o 2 de la cadena cae en [<paramref name="from"/>, <paramref name="to"/>] de este eslabón: el rango ya viene recortado
+    /// por quien llama (a la quincena, al contrato) y <paramref name="from"/> no es anterior al inicio del eslabón. Una sola cuenta para
+    /// la liquidación, para lo que lee una quincena y para el alcance de un cambio de elección (spec 2026-12-14).
+    /// </summary>
+    public static bool HasDayOneOrTwo(Absence link, int offset, DateOnly from, DateOnly to)
+    {
+        ArgumentNullException.ThrowIfNull(link);
+        return from <= to && offset + (from.DayNumber - link.StartDate.DayNumber) + 1 <= 2;
+    }
+
     /// <summary>Por ausencia, el id del primer eslabón de su cadena (el suyo si es la inicial o si su anterior no está en la lista).</summary>
     public static IReadOnlyDictionary<AbsenceId, AbsenceId> Heads(IEnumerable<Absence> absences)
     {

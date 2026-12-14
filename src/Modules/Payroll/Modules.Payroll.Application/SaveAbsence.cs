@@ -35,6 +35,28 @@ internal static class AbsenceWrites
 
     /// <summary>Field names only, never values, and never the type or the notes (they are health data).</summary>
     public static readonly string[] CreatedFields = ["startDate", "endDate", "extensionOf", "previousMonthIbc"];
+
+    /// <summary>The same plus the top-up fields, when the choice is explicit. Names only: the choice and the reason are health data.</summary>
+    public static readonly string[] CreatedFieldsWithTopUp = [.. CreatedFields, "topUpChoice", "topUpReason"];
+
+    /// <summary>
+    /// What the absence keeps of the top-up exception (spec 2026-12-14). A choice in the body wins, with its reason (none for
+    /// <c>CompanyPolicy</c>); without it the <c>POST</c> follows the company and the <c>PUT</c> keeps what was saved, unless the absence
+    /// no longer admits one (it became an extension or another type): then it is cleared.
+    /// </summary>
+    public static (GeneralIllnessTopUpChoice Choice, string? Reason) ResolveTopUp(
+        AbsenceRequest request, AbsenceType type, AbsenceId? extensionOf, Absence? saved)
+    {
+        if (request.TopUpChoice is { } name)
+        {
+            var choice = Enum.Parse<GeneralIllnessTopUpChoice>(name);
+            return (choice, choice == GeneralIllnessTopUpChoice.CompanyPolicy ? null : request.TopUpReason);
+        }
+
+        return saved is not null && Absence.TopUpApplies(type, extensionOf)
+            ? (saved.TopUpChoice, saved.TopUpReason)
+            : (GeneralIllnessTopUpChoice.CompanyPolicy, null);
+    }
 }
 
 public sealed class CreateAbsenceHandler(
@@ -57,16 +79,20 @@ public sealed class CreateAbsenceHandler(
 
         var request = command.Request;
         var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
+        var type = Enum.Parse<AbsenceType>(request.Type!);
+        var extensionOf = request.ExtensionOf is { } extension ? new AbsenceId(extension) : (AbsenceId?)null;
+        var topUp = AbsenceWrites.ResolveTopUp(request, type, extensionOf, null);
         var created = await registrar.RegisterAsync(
             new AbsenceDraft(
                 command.TenantId, command.CompanyId, command.EmployeeId, AbsenceId.New(),
-                Enum.Parse<AbsenceType>(request.Type!), request.StartDate!.Value, request.EndDate!.Value,
-                request.ExtensionOf is { } extension ? new AbsenceId(extension) : null, request.PreviousMonthIbc, request.Notes),
+                type, request.StartDate!.Value, request.EndDate!.Value,
+                extensionOf, request.PreviousMonthIbc, request.Notes, topUp.Choice, topUp.Reason),
             now, cancellationToken);
 
         PayrollSupport.PublishAudit(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.AbsenceCreated,
-            PayrollAuditActions.Resources.Absence, created.Id.ToString(), AbsenceWrites.CreatedFields, now);
+            PayrollAuditActions.Resources.Absence, created.Id.ToString(),
+            topUp.Choice == GeneralIllnessTopUpChoice.CompanyPolicy ? AbsenceWrites.CreatedFields : AbsenceWrites.CreatedFieldsWithTopUp, now);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ListAsync(command.TenantId, command.CompanyId, command.EmployeeId, cancellationToken);
@@ -111,8 +137,10 @@ public sealed class UpdateAbsenceHandler(
         var end = request.EndDate!.Value;
         var extensionOf = request.ExtensionOf is { } extension ? new AbsenceId(extension) : (AbsenceId?)null;
 
-        // Only the notes change: the contract and the eligibility are not read again (Hr may have moved them since), but the company
-        // must still be active. Anything else is checked as a new write.
+        // Only the notes, the top-up choice or its reason change: the contract and the eligibility are not read again (Hr may have moved
+        // them since), but the company must still be active, and the lock and the outdated mark below still see the new choice. Anything
+        // else is checked as a new write.
+        var topUp = AbsenceWrites.ResolveTopUp(request, type, extensionOf, found);
         var onlyNotes = found.Type == type && found.StartDate == start && found.EndDate == end
             && found.ExtensionOf == extensionOf && found.PreviousMonthIbc == request.PreviousMonthIbc;
         if (onlyNotes)
@@ -137,21 +165,23 @@ public sealed class UpdateAbsenceHandler(
         // The absence as it would be, not saved: the chain and the lock are checked with it before anything is written.
         var replacement = Absence.Create(
             found.Id, command.TenantId, command.CompanyId, command.EmployeeId, type, start, end, extensionOf,
-            request.PreviousMonthIbc, request.Notes, now);
+            request.PreviousMonthIbc, request.Notes, now, topUp.Choice, topUp.Reason);
         var others = today.Where(item => item.Id != found.Id).ToList();
         AbsenceRules.EnsureChain(others, replacement);
 
         IReadOnlyList<Absence> after = [.. others, replacement];
         await locks.EnsureUnlockedAsync(command.TenantId, command.CompanyId, today, after, cancellationToken);
 
-        // Notes and type are not audited: only the field names of the dates and the chain.
-        var changed = new List<string>(4);
+        // Notes and type are not audited: only the field names of the dates and the chain, and the top-up ones (never their values).
+        var changed = new List<string>(6);
         PayrollSupport.Diff(changed, "startDate", found.StartDate, start);
         PayrollSupport.Diff(changed, "endDate", found.EndDate, end);
         PayrollSupport.Diff(changed, "extensionOf", found.ExtensionOf, extensionOf);
         PayrollSupport.Diff(changed, "previousMonthIbc", found.PreviousMonthIbc, request.PreviousMonthIbc);
+        PayrollSupport.Diff(changed, "topUpChoice", found.TopUpChoice, topUp.Choice);
+        PayrollSupport.Diff(changed, "topUpReason", found.TopUpReason, topUp.Reason);
 
-        found.Update(type, start, end, extensionOf, request.PreviousMonthIbc, request.Notes, now);
+        found.Update(type, start, end, extensionOf, request.PreviousMonthIbc, request.Notes, topUp.Choice, topUp.Reason, now);
         await locks.MarkReachedOutdatedAsync(
             command.TenantId, command.CompanyId, today, after,
             await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);

@@ -14,7 +14,9 @@ public sealed record AbsenceRequest(
     DateOnly? EndDate,
     Guid? ExtensionOf,
     decimal? PreviousMonthIbc,
-    string? Notes);
+    string? Notes,
+    string? TopUpChoice = null,
+    string? TopUpReason = null);
 
 /// <summary><c>POST …/absences/preview</c>: el mismo cuerpo, sin escribir; <c>Notes</c> se ignora.</summary>
 /// <param name="AbsenceId">
@@ -28,7 +30,8 @@ public sealed record AbsencePreviewRequest(
     Guid? ExtensionOf,
     decimal? PreviousMonthIbc,
     string? Notes,
-    Guid? AbsenceId = null);
+    Guid? AbsenceId = null,
+    string? TopUpChoice = null);
 
 /// <param name="Days">Los días de nómina de esta ausencia en la quincena.</param>
 public sealed record AbsenceQuincenaDto(DateOnly StartDate, DateOnly EndDate, int Days);
@@ -39,8 +42,24 @@ public sealed record AbsencePaidByDto(string Payer, int Days);
 /// <summary>Falso si alguna quincena que la ausencia (o una prórroga suya) alcanza está Aprobada o Cerrada: la pantalla no ofrece lo que el backend rechazaría.</summary>
 public sealed record AbsenceCanDto(bool Update, bool Delete);
 
+/// <summary>La excepción de complemento de una incapacidad común (spec 2026-12-14).</summary>
+/// <param name="Choice"><c>CompanyPolicy</c>, <c>FirstTwoDays</c> o <c>None</c>.</param>
+/// <param name="Reason">
+/// Por qué se aparta de la compañía; nulo con <c>CompanyPolicy</c>. Dato de salud: sólo viaja aquí, nunca a auditoría, logs ni
+/// «Mis solicitudes».
+/// </param>
+/// <param name="CompanySetting">
+/// Lo que la compañía tiene configurado (<c>None</c> o <c>FirstTwoDays</c>), por nombre. Va en cada ausencia para que la pantalla
+/// escriba «según la empresa: …» sin otra petición.
+/// </param>
+public sealed record AbsenceTopUpDto(string Choice, string? Reason, string CompanySetting);
+
 /// <param name="Quincenas">Los días de nómina por quincena que tocan.</param>
 /// <param name="PaidBy">Suma los días de nómina de toda la ausencia; vacío en <c>UnpaidLeave</c>.</param>
+/// <param name="TopUp">
+/// Nulo si la ausencia no admite excepción de complemento (otro tipo, o una prórroga: la elección es la de su inicial). La pantalla
+/// no necesita saber que una prórroga sigue a su inicial: el nulo le dice que no ofrezca la elección.
+/// </param>
 public sealed record AbsenceDto(
     Guid Id,
     Guid EmployeeId,
@@ -53,7 +72,8 @@ public sealed record AbsenceDto(
     IReadOnlyList<AbsenceQuincenaDto> Quincenas,
     IReadOnlyList<AbsencePaidByDto> PaidBy,
     long Version,
-    AbsenceCanDto Can);
+    AbsenceCanDto Can,
+    AbsenceTopUpDto? TopUp = null);
 
 /// <param name="FirstDayNumber">El ordinal del primer día en la cadena de prórrogas (1 si es la inicial).</param>
 /// <param name="EstimatedAmount">Lo que pagarían las quincenas hoy; nulo si algún día no se liquida todavía (tipo cerrado o día 181) o faltan valores legales.</param>
@@ -62,12 +82,17 @@ public sealed record AbsenceDto(
 /// salario) y la capa con el tope de 25 SMMLV: la pantalla no puede reconstruirla. Nulo si el tipo no la usa (no se liquida desde su
 /// primer día) o faltan los valores legales de la quincena en que empieza. Va sin escribir nada en la ausencia guardada.
 /// </param>
+/// <param name="CompanyTopUp">
+/// El complemento que la compañía tiene configurado (<c>None</c> o <c>FirstTwoDays</c>), para el «según la empresa: …» del diálogo
+/// aun cuando se está creando. Nulo si la ausencia no admite excepción (otro tipo, o una prórroga).
+/// </param>
 public sealed record AbsencePreviewDto(
     IReadOnlyList<AbsenceQuincenaDto> Quincenas,
     IReadOnlyList<AbsencePaidByDto> PaidBy,
     int FirstDayNumber,
     decimal? EstimatedAmount,
-    AbsenceBaseDto? Base);
+    AbsenceBaseDto? Base,
+    string? CompanyTopUp = null);
 
 /// <param name="Ibc">
 /// El IBC mensual sobre <paramref name="Days"/>, ya capado con el tope de 25 SMMLV de la quincena en que empieza la ausencia.

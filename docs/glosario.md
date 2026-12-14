@@ -44,6 +44,10 @@ Espacio de trabajo con sus propios datos y usuarios.
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
+**Excepción de complemento** (`topUpChoice`):
+Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Compañía**.
+_Evitar:_ excepción por empleado.
+
 **Método de envío**:
 Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Recoger en tienda**.
 

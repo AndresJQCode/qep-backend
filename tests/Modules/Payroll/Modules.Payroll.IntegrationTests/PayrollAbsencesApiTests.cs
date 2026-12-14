@@ -266,6 +266,217 @@ public sealed class PayrollAbsencesApiTests : IClassFixture<PayrollApiFixture>
         scene.Tenant.Dispose();
     }
 
+    // --- The top-up exception (spec 2026-12-14) ---
+
+    private const string TopUpReason = "Política interna de prueba";
+
+    private static object TopUpBody(
+        string start, string end, string? choice, string? reason, string type = "GeneralIllness", Guid? extensionOf = null) =>
+        new { type, startDate = start, endDate = end, extensionOf, previousMonthIbc = (decimal?)null, notes = (string?)null, topUpChoice = choice, topUpReason = reason };
+
+    private static JsonElement ById(JsonElement list, Guid id) =>
+        list.EnumerateArray().Single(item => item.GetProperty("id").GetGuid() == id);
+
+    private static JsonElement TopUpOf(JsonElement absence) => absence.GetProperty("topUp");
+
+    [Fact]
+    public async Task TheTopUpFollowsTheCompanyUntilChosenAndIsNullWhereItDoesNotApply()
+    {
+        var scene = await NewSceneAsync();
+        var illness = ByStart(await CreateAsync(scene, Body("2026-12-14", "2026-12-18")), "2026-12-14");
+        var accident = ByStart(await CreateAsync(scene, Body("2026-12-02", "2026-12-04", type: "WorkAccident")), "2026-12-02");
+        var list = await CreateAsync(scene, Body("2026-12-21", "2026-12-22", type: "WorkAccident", extensionOf: accident.GetProperty("id").GetGuid()));
+
+        var topUp = TopUpOf(illness);
+        Assert.Equal(("CompanyPolicy", JsonValueKind.Null, "None"), (
+            topUp.GetProperty("choice").GetString(), topUp.GetProperty("reason").ValueKind, topUp.GetProperty("companySetting").GetString()));
+        Assert.Equal(JsonValueKind.Null, TopUpOf(ByStart(list, "2026-12-02")).ValueKind);
+        Assert.Equal(JsonValueKind.Null, TopUpOf(ByStart(list, "2026-12-21")).ValueKind);
+
+        await SaveTopUpAsync(scene);
+        var after = await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct));
+        Assert.Equal("FirstTwoDays", TopUpOf(ByStart(after, "2026-12-14")).GetProperty("companySetting").GetString());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ThePutSavesAnExplicitChoiceThatSurvivesTheCompanyPolicy()
+    {
+        var scene = await NewSceneAsync();
+        var absence = Single(await CreateAsync(scene, Body("2026-12-14", "2026-12-18")));
+        var id = absence.GetProperty("id").GetGuid();
+        var body = TopUpBody("2026-12-14", "2026-12-18", "None", TopUpReason);
+
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{AbsencesUrl(scene)}/{id}") { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", Etag(absence));
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("PayrollAbsences_put_top_up_choice.json", request, body, response);
+        var saved = Single(await OkAsync(response));
+
+        Assert.Equal(("None", TopUpReason, 2L), (
+            TopUpOf(saved).GetProperty("choice").GetString(), TopUpOf(saved).GetProperty("reason").GetString(), saved.GetProperty("version").GetInt64()));
+
+        await SaveTopUpAsync(scene);
+        var after = Single(await OkAsync(await scene.Tenant.Payroll.GetAsync(AbsencesUrl(scene), Ct)));
+        Assert.Equal(("None", "FirstTwoDays"), (
+            TopUpOf(after).GetProperty("choice").GetString(), TopUpOf(after).GetProperty("companySetting").GetString()));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task APutWithoutTheFieldsKeepsTheChoiceAndChangingTypeOrChainClearsIt()
+    {
+        var scene = await NewSceneAsync();
+        var created = Single(await CreateAsync(scene, TopUpBody("2026-12-14", "2026-12-18", "FirstTwoDays", TopUpReason)));
+        var id = created.GetProperty("id").GetGuid();
+
+        var longer = Single(await OkAsync(await UpdateAsync(scene, id, Body("2026-12-14", "2026-12-19"), Etag(created))));
+        Assert.Equal(("FirstTwoDays", TopUpReason), (TopUpOf(longer).GetProperty("choice").GetString(), TopUpOf(longer).GetProperty("reason").GetString()));
+
+        var accident = Single(await OkAsync(await UpdateAsync(scene, id, Body("2026-12-14", "2026-12-19", type: "WorkAccident"), Etag(longer))));
+        Assert.Equal(JsonValueKind.Null, TopUpOf(accident).ValueKind);
+
+        var back = Single(await OkAsync(await UpdateAsync(scene, id, Body("2026-12-14", "2026-12-19"), Etag(accident))));
+        Assert.Equal(("CompanyPolicy", JsonValueKind.Null), (TopUpOf(back).GetProperty("choice").GetString(), TopUpOf(back).GetProperty("reason").ValueKind));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task APutThatMakesTheAbsenceAnExtensionClearsTheChoice()
+    {
+        var scene = await NewSceneAsync();
+        var first = ByStart(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")), "2026-12-02");
+        var second = ByStart(await CreateAsync(scene, TopUpBody("2026-12-08", "2026-12-09", "FirstTwoDays", TopUpReason)), "2026-12-08");
+        var secondId = second.GetProperty("id").GetGuid();
+
+        var extension = ById(
+            await OkAsync(await UpdateAsync(
+                scene, secondId, Body("2026-12-08", "2026-12-09", extensionOf: first.GetProperty("id").GetGuid()), Etag(second))),
+            secondId);
+        Assert.Equal(JsonValueKind.Null, TopUpOf(extension).ValueKind);
+
+        var initial = ById(await OkAsync(await UpdateAsync(scene, secondId, Body("2026-12-08", "2026-12-09"), Etag(extension))), secondId);
+        Assert.Equal("CompanyPolicy", TopUpOf(initial).GetProperty("choice").GetString());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task AWrongChoiceOrReasonIs422OnItsField()
+    {
+        var scene = await NewSceneAsync();
+        var absence = Single(await CreateAsync(scene, Body("2026-12-14", "2026-12-18")));
+        var first = ByStart(await CreateAsync(scene, Body("2026-12-02", "2026-12-04")), "2026-12-02");
+
+        var body = TopUpBody("2026-12-14", "2026-12-18", "FirstTwoDays", null);
+        using var request = new HttpRequestMessage(HttpMethod.Put, $"{AbsencesUrl(scene)}/{absence.GetProperty("id").GetGuid()}") { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", Etag(absence));
+        var withoutReason = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("PayrollAbsences_put_top_up_without_reason_422.json", request, body, withoutReason);
+        Assert.True(HasError(await ProblemAsync(withoutReason, HttpStatusCode.UnprocessableEntity, "validation.failed"), "topUpReason"));
+
+        var tooLong = await ProblemAsync(
+            await CreateRawAsync(scene, TopUpBody("2026-12-21", "2026-12-22", "FirstTwoDays", new string('x', 201))),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+        var unknown = await ProblemAsync(
+            await CreateRawAsync(scene, TopUpBody("2026-12-21", "2026-12-22", "Always", TopUpReason)),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+        var accident = await ProblemAsync(
+            await CreateRawAsync(scene, TopUpBody("2026-12-21", "2026-12-22", "FirstTwoDays", TopUpReason, type: "WorkAccident")),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+        var extension = await ProblemAsync(
+            await CreateRawAsync(scene, TopUpBody("2026-12-08", "2026-12-09", "FirstTwoDays", TopUpReason, extensionOf: first.GetProperty("id").GetGuid())),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+
+        Assert.True(HasError(tooLong, "topUpReason"));
+        Assert.True(HasError(unknown, "topUpChoice"));
+        Assert.True(HasError(accident, "topUpChoice"));
+        Assert.True(HasError(extension, "topUpChoice"));
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task TheAuditNamesTheChoiceButNeverTheReason()
+    {
+        var scene = await NewSceneAsync();
+        var created = Single(await CreateAsync(scene, TopUpBody("2026-12-02", "2026-12-04", "FirstTwoDays", "Motivo reservado de prueba")));
+        var id = created.GetProperty("id").GetGuid();
+        await OkAsync(await UpdateAsync(scene, id, TopUpBody("2026-12-02", "2026-12-04", "None", "Otro motivo de prueba"), Etag(created)));
+
+        var fields = await AuditFieldsAsync(id);
+
+        Assert.Equal(2, fields.Count);
+        Assert.All(fields, text =>
+        {
+            Assert.Contains("topUpChoice", text, StringComparison.Ordinal);
+            Assert.Contains("topUpReason", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Motivo reservado", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("Otro motivo", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("FirstTwoDays", text, StringComparison.Ordinal);
+            Assert.DoesNotContain("None", text, StringComparison.Ordinal);
+        });
+        scene.Tenant.Dispose();
+    }
+
+    private static object PreviewBody(
+        string start, string end, string? choice = null, Guid? absenceId = null, string type = "GeneralIllness", Guid? extensionOf = null) =>
+        new { type, startDate = start, endDate = end, extensionOf, previousMonthIbc = (decimal?)null, notes = (string?)null, absenceId, topUpChoice = choice };
+
+    private static async Task<JsonElement> PreviewAsync(Scene scene, object body) =>
+        await OkAsync(await scene.Tenant.Payroll.PostAsJsonAsync($"{AbsencesUrl(scene)}/preview", body, Ct));
+
+    // Company without top-up: 133,340 + 200,010 of legal subsidy, plus 66,660 of days 1 and 2 only when the choice completes them.
+    [Fact]
+    public async Task ThePreviewFollowsTheChoice()
+    {
+        var scene = await NewSceneAsync();
+        var chosen = PreviewBody("2026-12-14", "2026-12-18", "FirstTwoDays");
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{AbsencesUrl(scene)}/preview") { Content = JsonContent.Create(chosen) };
+        var response = await scene.Tenant.Payroll.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("PayrollAbsences_preview_top_up_choice.json", request, chosen, response);
+        var first = await OkAsync(response);
+        Assert.Equal((400_010m, "None"), (first.GetProperty("estimatedAmount").GetDecimal(), first.GetProperty("companyTopUp").GetString()));
+
+        await SaveTopUpAsync(scene);
+        var none = await PreviewAsync(scene, PreviewBody("2026-12-14", "2026-12-18", "None"));
+        Assert.Equal((333_350m, "FirstTwoDays"), (none.GetProperty("estimatedAmount").GetDecimal(), none.GetProperty("companyTopUp").GetString()));
+        var absent = await PreviewAsync(scene, PreviewBody("2026-12-14", "2026-12-18"));
+        Assert.Equal(400_010m, absent.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    [Fact]
+    public async Task ThePreviewOfASavedAbsenceKeepsItsChoiceWhenTheFieldIsAbsent()
+    {
+        var scene = await NewSceneAsync();
+        var saved = Single(await CreateAsync(scene, TopUpBody("2026-12-14", "2026-12-18", "FirstTwoDays", TopUpReason)));
+
+        var preview = await PreviewAsync(scene, PreviewBody("2026-12-14", "2026-12-18", absenceId: saved.GetProperty("id").GetGuid()));
+
+        Assert.Equal(400_010m, preview.GetProperty("estimatedAmount").GetDecimal());
+        scene.Tenant.Dispose();
+    }
+
+    // The one-day initial (15 December) pays 66,670 and completes 33,330; its extension (16 to 18) pays 3 × 66,670 and day 2 completes 33,330.
+    [Fact]
+    public async Task ThePreviewOfAnExtensionFollowsItsInitial()
+    {
+        var scene = await NewSceneAsync();
+        var initial = ByStart(await CreateAsync(scene, TopUpBody("2026-12-15", "2026-12-15", "FirstTwoDays", TopUpReason)), "2026-12-15");
+        var initialId = initial.GetProperty("id").GetGuid();
+
+        var preview = await PreviewAsync(scene, PreviewBody("2026-12-16", "2026-12-18", extensionOf: initialId));
+        Assert.Equal(JsonValueKind.Null, preview.GetProperty("companyTopUp").ValueKind);
+        Assert.Equal(233_340m, preview.GetProperty("estimatedAmount").GetDecimal());
+
+        var rejected = await ProblemAsync(
+            await scene.Tenant.Payroll.PostAsJsonAsync(
+                $"{AbsencesUrl(scene)}/preview", PreviewBody("2026-12-16", "2026-12-18", "None", extensionOf: initialId), Ct),
+            HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.True(HasError(rejected, "topUpChoice"));
+        scene.Tenant.Dispose();
+    }
+
     [Fact]
     public async Task PreviewOfAnExtensionContinuesTheDayNumber()
     {

@@ -13,7 +13,9 @@ public sealed record AbsenceDraft(
     DateOnly End,
     AbsenceId? ExtensionOf,
     decimal? PreviousMonthIbc,
-    string? Notes);
+    string? Notes,
+    GeneralIllnessTopUpChoice TopUpChoice = GeneralIllnessTopUpChoice.CompanyPolicy,
+    string? TopUpReason = null);
 
 /// <summary>
 /// Registrar y quitar ausencias, compartido por el registro directo y por la revisión de solicitudes: mismas reglas, misma
@@ -40,7 +42,7 @@ public sealed class AbsenceRegistrar(
 
         var created = Absence.Create(
             draft.Id, draft.TenantId, draft.CompanyId, draft.EmployeeId, draft.Type, draft.Start, draft.End, draft.ExtensionOf,
-            draft.PreviousMonthIbc, draft.Notes, now);
+            draft.PreviousMonthIbc, draft.Notes, now, draft.TopUpChoice, draft.TopUpReason);
         AbsenceRules.EnsureChain(today, created);
 
         IReadOnlyList<Absence> after = [.. today, created];
