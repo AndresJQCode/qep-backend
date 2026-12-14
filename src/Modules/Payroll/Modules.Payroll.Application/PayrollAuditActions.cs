@@ -31,6 +31,7 @@ public static class PayrollAuditActions
     public const string AbsenceDeleted = "payroll.absence.deleted";
     public const string VacationBalanceUpdated = "payroll.vacation_balance.updated";
     public const string LeaveRequestCreated = "payroll.leave_request.created";
+    public const string LeaveRequestCancelled = "payroll.leave_request.cancelled";
 
     public static class Resources
     {

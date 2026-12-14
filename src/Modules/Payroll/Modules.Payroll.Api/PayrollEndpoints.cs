@@ -76,7 +76,25 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/my/requests/{requestId:guid}/cancel", CancelLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Produces<MyRequestsDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
+
+    private static async Task<IResult> CancelLeaveRequestAsync(
+        Guid tenantId,
+        Guid requestId,
+        HttpContext httpContext,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CancelLeaveRequestCommand(tenantId, requestId, IfMatchOf(httpContext)), cancellationToken));
 
     private static async Task<IResult> GetMyRequestsAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

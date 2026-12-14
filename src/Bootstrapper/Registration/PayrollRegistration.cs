@@ -115,6 +115,9 @@ internal static class PayrollRegistration
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewLeaveRequestQuery, Modules.Payroll.Application.LeaveRequestPreviewDto>,
             Modules.Payroll.Application.PreviewLeaveRequestHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.CancelLeaveRequestCommand, Modules.Payroll.Application.MyRequestsDto>,
+            Modules.Payroll.Application.CancelLeaveRequestHandler>();
         services.AddScoped<Modules.Payroll.Application.AbsenceInputBuilder>();
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();

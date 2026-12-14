@@ -407,6 +407,150 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
         Assert.True(HasError(problem, "endDate"), problem.GetRawText());
     }
 
+    // Pide del 14 al 18 y devuelve el id de la solicitud.
+    private static async Task<Guid> PendingRequestAsync(Scene scene)
+    {
+        var mine = await AcceptedRequestAsync(await RequestAsync(scene, Request("2026-12-14", "2026-12-18")));
+        return OnlyRequest(mine).GetProperty("id").GetGuid();
+    }
+
+    private static Task<HttpResponseMessage> CancelAsync(Scene scene, Guid requestId, string? ifMatch, HttpClient? client = null) =>
+        PostAsync(client ?? scene.Employee, $"{scene.Url}/{requestId}/cancel", ifMatch);
+
+    [Fact]
+    public async Task CancellingAPendingRequestCancelsIt()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+
+        var response = await CancelAsync(scene, requestId, "\"1\"");
+
+        var mine = await OkAsync(response);
+        await ApiEvidence.WriteAsync("PayrollLeaveRequests_cancela_pendiente.json", response.RequestMessage!, null, response);
+        var cancelled = OnlyRequest(mine);
+        Assert.Equal(requestId, cancelled.GetProperty("id").GetGuid());
+        Assert.Equal("Cancelled", cancelled.GetProperty("status").GetString());
+        Assert.Equal(2, cancelled.GetProperty("version").GetInt64());
+        Assert.False(cancelled.GetProperty("can").GetProperty("cancel").GetBoolean());
+        Assert.Equal(0m, BalanceOf(mine, scene.Setup.Company.Id).GetProperty("pendingDays").GetDecimal());
+        Assert.Equal(1, await CountAuditEntriesAsync(
+            _fixture.Factory, "payroll.leave_request.cancelled", requestId.ToString()));
+    }
+
+    [Fact]
+    public async Task CancellingARequestThatIsNotPendingIs422()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+        await OkAsync(await CancelAsync(scene, requestId, "\"1\""));
+
+        var response = await CancelAsync(scene, requestId, "\"2\"");
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity);
+        await ApiEvidence.WriteAsync(
+            "PayrollLeaveRequests_cancelar_no_pendiente_422.json", response.RequestMessage!, null, response);
+        Assert.Equal("payroll.request.not_pending", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task TheEmployeeOnlySeesAndCancelsTheirOwn()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+        var other = await HireLinkedAsync(
+            scene.Tenant,
+            HireBody(scene.Setup, documentNumber: "2020304050", restDays: ["Saturday", "Sunday"]),
+            "otra");
+        using var otherClient = ClientOf(scene.Tenant, other.SubjectId);
+
+        var seen = await OkAsync(await otherClient.GetAsync(scene.Url, Ct));
+        var response = await CancelAsync(scene, requestId, "\"1\"", otherClient);
+
+        Assert.Empty(seen.GetProperty("requests").EnumerateArray());
+        var problem = await ProblemAsync(response, HttpStatusCode.NotFound);
+        await ApiEvidence.WriteAsync("PayrollLeaveRequests_cancelar_ajena_404.json", response.RequestMessage!, null, response);
+        Assert.Equal("payroll.request.not_found", CodeOf(problem));
+        var mine = await OkAsync(await scene.Employee.GetAsync(scene.Url, Ct));
+        Assert.Equal("Pending", OnlyRequest(mine).GetProperty("status").GetString());
+    }
+
+    [Fact]
+    public async Task AnUnknownRequestIs404NotFound()
+    {
+        using var scene = await NewSceneAsync();
+
+        var problem = await ProblemAsync(
+            await CancelAsync(scene, Guid.CreateVersion7(), "\"1\""), HttpStatusCode.NotFound);
+
+        Assert.Equal("payroll.request.not_found", CodeOf(problem));
+    }
+
+    // La solicitud de otro tenant pedida por la ruta del propio responde como un id inventado, y la ruta ajena es 403.
+    [Fact]
+    public async Task ARequestOfAnotherTenantCannotBeReached()
+    {
+        using var scene = await NewSceneAsync();
+        using var other = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(other);
+
+        var problem = await ProblemAsync(await CancelAsync(scene, requestId, "\"1\""), HttpStatusCode.NotFound);
+        var foreignRoute = await CancelAsync(other, requestId, "\"1\"", scene.Employee);
+
+        Assert.Equal("payroll.request.not_found", CodeOf(problem));
+        Assert.Equal(HttpStatusCode.Forbidden, foreignRoute.StatusCode);
+    }
+
+    [Fact]
+    public async Task ACancelledRequestFreesItsDays()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+        await OkAsync(await CancelAsync(scene, requestId, "\"1\""));
+
+        var mine = await AcceptedRequestAsync(await RequestAsync(scene, Request("2026-12-14", "2026-12-18")));
+
+        Assert.Equal(
+            ["Cancelled", "Pending"],
+            mine.GetProperty("requests").EnumerateArray()
+                .Select(item => item.GetProperty("status").GetString()!)
+                .Order(StringComparer.Ordinal));
+        Assert.Equal(5m, BalanceOf(mine, scene.Setup.Company.Id).GetProperty("pendingDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task AStaleIfMatchIs412()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+
+        var problem = await ProblemAsync(await CancelAsync(scene, requestId, "\"7\""), HttpStatusCode.PreconditionFailed);
+
+        Assert.Equal("concurrency.conflict", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task WithoutIfMatchIs428()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+
+        var problem = await ProblemAsync(await CancelAsync(scene, requestId, null), HttpStatusCode.PreconditionRequired);
+
+        Assert.Equal("precondition.if_match_required", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task CancellingWithoutRequestOwnIs403()
+    {
+        using var scene = await NewSceneAsync();
+        var requestId = await PendingRequestAsync(scene);
+        using var client = scene.Tenant.Client(Manage);
+
+        var response = await CancelAsync(scene, requestId, "\"1\"", client);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     [Fact]
     public async Task WithoutALinkedFileIs404EmployeeNotLinked()
     {
@@ -419,9 +563,12 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
         var preview = await ProblemAsync(
             await member.PostAsJsonAsync($"{scene.Url}/preview", Preview("2026-12-14", "2026-12-18"), Ct),
             HttpStatusCode.NotFound);
+        var cancel = await ProblemAsync(
+            await CancelAsync(scene, Guid.CreateVersion7(), "\"1\"", member), HttpStatusCode.NotFound);
 
         Assert.Equal("payroll.request.employee_not_linked", CodeOf(request));
         Assert.Equal("payroll.request.employee_not_linked", CodeOf(preview));
+        Assert.Equal("payroll.request.employee_not_linked", CodeOf(cancel));
     }
 
     [Fact]
