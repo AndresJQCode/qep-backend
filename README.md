@@ -3139,7 +3139,7 @@ Spec `docs/superpowers/specs/2026-12-11-orphan-references-on-delete-design.md`. 
   que la fila en vuelo se ve y el borrado responde `422`, o el guardado espera al borrado y responde el «la compañía no existe» de su
   módulo sin guardar nada. La cuenta de cobro de los agentes (`ai`) no toma el candado.
 - **`DELETE …/hr/employees/{employeeId}`** responde `422 hr.employee.not_deletable` si, además de no ser un alta recién hecha, Payroll
-  guarda algo de él: ausencias, vacaciones, conceptos recurrentes, novedades, notas o resultados de un período, **en cualquier estado
+  guarda algo de él: ausencias, vacaciones, saldo de vacaciones, conceptos recurrentes, novedades, notas o resultados de un período, **en cualquier estado
   del período**. `canDelete` del detalle del empleado es `false` en los mismos casos. La salida es desactivarlo.
 - **Cerrar un contrato frente a la nómina:** `POST …/contracts/{contractId}/terminate`, `POST …/contracts/{contractId}/conversion` y
   `POST …/hr/employees/{employeeId}/deactivate` quitan los días posteriores a la fecha (en la conversión, desde el inicio del
@@ -3186,6 +3186,40 @@ whatsAppConnectionId, emailEnabled }` y la misma respuesta. El `PUT` reemplaza t
   `403` si el tenant de la ruta no es el activo o falta un permiso. Sin teléfono o sin correo **no** es error: el `GET` lo avisa con
   `hasPhone` / `hasEmail`.
 - **Auditoría:** `hr.birthday_notices.saved` (recurso `birthday_notices`, id = el tenant), sólo nombres de campo.
+
+### Nómina: saldo de vacaciones
+
+Spec `docs/superpowers/specs/2026-12-13-payroll-vacation-balance-design.md`. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`,
+con el módulo `payroll` activo.
+
+- **`GET /employees/{employeeId}/vacation-balance`** (`payroll.request.manage`, de fábrica sólo `admin`): `200` con
+  `{ employeeId, balances: [...] }`, una entrada por compañía en la que el empleado tiene o tuvo un contrato `Employee`, ordenada
+  por nombre.
+- **`PUT` a la misma ruta** (`payroll.request.manage`): cuerpo `{ companyId, initialDays, asOfDate }` e `If-Match` con la
+  `version` cargada (`"0"` la primera vez); responde la misma colección entera. `initialDays` va de 0 a 360 con máximo 2 decimales;
+  `asOfDate` no puede ser futura ni anterior al primer contrato de esa compañía.
+- **`GET /my/requests`** (`payroll.request.own`): el mismo `{ employeeId, balances }` de la ficha vinculada a quien llama; no
+  recibe `employeeId`.
+- **Cada entrada:** `companyId`, `companyName`, `initialDays`, `asOfDate` (ambos `null` sin saldo cargado), `accruedDays`,
+  `takenDays`, `availableDays`, `pendingDays` (0 hasta que existan solicitudes), `enjoyedThisYearDays`, `calculatedOn` y
+  `version`.
+- **Cálculo** (se hace al leer, el disponible no se guarda):
+  - `availableDays` = saldo inicial + causados − tomados; puede ser negativo.
+  - Causan 15 días hábiles por año trabajado, en año comercial (30E/360), sólo los contratos `Employee`.
+  - Con saldo inicial se cuenta desde `asOfDate`; sin él, desde el inicio de cada contrato.
+  - Tomados son los días hábiles disfrutados y los compensados con inicio posterior a `asOfDate` (todos sin saldo), también futuros.
+  - `enjoyedThisYearDays` son los disfrutados que empezaron este año hasta hoy; no entra en la cuenta.
+
+| Código                                | Estado | Cuándo                                                                      |
+| ------------------------------------- | ------ | --------------------------------------------------------------------------- |
+| `payroll.request.employee_not_linked` | 404    | quien pide `/my/requests` no tiene ficha vinculada                          |
+| `payroll.employee.not_found`          | 404    | el empleado del `GET`/`PUT` por id no existe en el tenant                   |
+| `validation.failed`                   | 422    | cuerpo inválido, compañía sin contrato o fecha fuera de rango (`errors`)    |
+| `concurrency.conflict`                | 412    | la `version` de `If-Match` ya no es la guardada                             |
+| `precondition.if_match_required`      | 428    | `PUT` sin `If-Match`                                                        |
+
+Sin el permiso, con otro tenant o con `payroll` apagado responde `403`. Con un saldo guardado, el empleado y la compañía dejan de
+poder borrarse (`hr.employee.not_deletable`, `companies.company.in_use`).
 
 ## Arquitectura y persistencia
 
