@@ -36,7 +36,13 @@ public sealed class CreateLeaveRequestHandler(
         var employee = await linkedEmployees.RequireAsync(command.TenantId, executionContext.SubjectId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var type = Enum.Parse<LeaveRequestType>(command.Request.Type!);
-        var created = LeaveRequestTypes.IsCompensation(type)
+
+        // El tope de la mitad lee el saldo y luego inserta: dos altas a la vez pasarían las dos. Una compensada abre la transacción
+        // y toma el candado del empleado antes de leer; guardar la confirma. Sin guardar, se deshace al salir.
+        await using var transaction = LeaveRequestTypes.IsCompensation(type)
+            ? await unitOfWork.BeginTransactionAsync(cancellationToken)
+            : null;
+        var created =LeaveRequestTypes.IsCompensation(type)
             ? await CreateCompensationAsync(command, employee, calendar, cancellationToken)
             : LeaveRequestTypes.IsAbsence(type)
                 ? await CreateAbsenceAsync(command, employee, type, calendar, cancellationToken)
@@ -92,7 +98,9 @@ public sealed class CreateLeaveRequestHandler(
         var companyId = await rules.CheckCompensationAsync(
             command.TenantId, employee, request.CompanyId, calendar.Today, cancellationToken);
 
-        // Antes de agregar la nueva: el máximo descuenta las compensadas pendientes de las otras solicitudes.
+        // Con el candado ya tomado: lo que otra alta confirmó antes se ve acá. Antes de agregar la nueva, el máximo descuenta las
+        // compensadas pendientes de las otras solicitudes.
+        await unitOfWork.LockCompensationRequestsAsync(command.TenantId, companyId, employee.EmployeeId, cancellationToken);
         var balance = (await balanceComposer.ComposeAsync(command.TenantId, employee, calendar.Today, cancellationToken))
             .Single(item => item.CompanyId == companyId);
         return LeaveRequest.CreateCompensation(

@@ -168,6 +168,26 @@ public sealed class PayrollCompensatedVacationApiTests : IClassFixture<PayrollAp
     }
 
     [Fact]
+    public async Task TwoSimultaneousCompensationsCannotAddUpPastHalf()
+    {
+        using var scene = await NewSceneAsync();
+
+        // Dos altas de 6 con máximo 11,25: juntas pasan de la mitad, así que sólo una puede quedar.
+        var responses = await Task.WhenAll(
+            Task.Run(() => CompensateAsync(scene, 6m), Ct), Task.Run(() => CompensateAsync(scene, 6m), Ct));
+
+        Assert.Equal(
+            [HttpStatusCode.Created, HttpStatusCode.UnprocessableEntity],
+            responses.Select(response => response.StatusCode).Order());
+        var rejected = responses.Single(response => response.StatusCode == HttpStatusCode.UnprocessableEntity);
+        Assert.Equal("payroll.request.compensation_exceeds_half", CodeOf(await JsonOfAsync(rejected)));
+        var mine = await MineAsync(scene);
+        var request = Assert.Single(mine.GetProperty("requests").EnumerateArray());
+        Assert.Equal(6m, request.GetProperty("compensatedDays").GetDecimal());
+        Assert.Equal(5.25m, BalanceOf(mine, scene.Setup.Company.Id).GetProperty("compensableDays").GetDecimal());
+    }
+
+    [Fact]
     public async Task ACompensationDoesNotClashWithAVacationRequestOfToday()
     {
         using var scene = await NewSceneAsync();

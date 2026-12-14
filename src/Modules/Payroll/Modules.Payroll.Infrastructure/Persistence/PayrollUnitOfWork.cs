@@ -37,11 +37,36 @@ internal sealed class PayrollUnitOfWork(PayrollDbContext dbContext) : IPayrollUn
                 PayrollErrorCodes.CompanyNotFound, $"Company '{reference.Id}' was not found."),
             cancellationToken);
 
+    public async Task<IAsyncDisposable> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+    // pg_advisory_xact_lock de dos claves (espacio aparte del de una clave, catálogo en AdvisoryLockNamespaces): el namespace y
+    // hashtext("<tenantId>:<companyId>:<employeeId>"), que es estable porque hashtext es determinista y los tres ids se escriben en
+    // su forma canónica (minúsculas, con guiones). Se libera con el commit o el rollback de la transacción abierta.
+    public async Task LockCompensationRequestsAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("LockCompensationRequestsAsync exige la transacción de BeginTransactionAsync.");
+        }
+
+        var key = $"{tenantId}:{companyId}:{employeeId}";
+        await dbContext.Database.ExecuteSqlAsync(
+            $"SELECT pg_advisory_xact_lock({AdvisoryLockNamespaces.PayrollCompensationRequest}, hashtext({key}))",
+            cancellationToken);
+    }
+
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
         try
         {
             await SaveHoldingCompanyReferencesAsync(cancellationToken);
+            // Con la transacción de BeginTransactionAsync abierta, guardar es confirmar (y soltar el candado).
+            if (dbContext.Database.CurrentTransaction is { } transaction)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
         }
         // Traducido acá y no en Application, que no referencia EF Core. La versión del período (y la de la configuración) es el
         // token de concurrencia de toda escritura (412).
