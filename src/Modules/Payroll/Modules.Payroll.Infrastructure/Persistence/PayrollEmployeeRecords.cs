@@ -15,6 +15,8 @@ internal sealed class PayrollEmployeeRecords(PayrollDbContext dbContext) : IPayr
             .AnyAsync(absence => absence.TenantId == tenantId && absence.EmployeeId == employeeId, cancellationToken)
         || await dbContext.Vacations.AsNoTracking()
             .AnyAsync(vacation => vacation.TenantId == tenantId && vacation.EmployeeId == employeeId, cancellationToken)
+        || await dbContext.VacationBalances.AsNoTracking()
+            .AnyAsync(balance => balance.TenantId == tenantId && balance.EmployeeId == employeeId, cancellationToken)
         || await dbContext.RecurringConcepts.AsNoTracking()
             .AnyAsync(recurring => recurring.TenantId == tenantId && recurring.EmployeeId == employeeId, cancellationToken)
         || await dbContext.PeriodInputs.AsNoTracking()

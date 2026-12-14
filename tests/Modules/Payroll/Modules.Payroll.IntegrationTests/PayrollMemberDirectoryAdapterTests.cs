@@ -28,4 +28,34 @@ public sealed class PayrollMemberDirectoryAdapterTests
 
         Assert.Equal("sin-nombre@example.com", await directory.FindDisplayNameAsync(Guid.Parse(PayrollApiHarness.TenantId), subject, Ct));
     }
+
+    [Fact]
+    public async Task FindMembershipIdOfTheSubjectIsItsMembership()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        var member = await SeedMemberAsync(factory, "empleada@example.com", "Ana Pérez", "admin");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var subject = (await scope.ServiceProvider.GetRequiredService<TenancyDbContext>().Memberships.AsNoTracking()
+            .SingleAsync(membership => membership.Id == new MembershipId(member), Ct)).UserId;
+        var directory = scope.ServiceProvider.GetRequiredService<IPayrollMemberDirectory>();
+
+        Assert.Equal(member, await directory.FindMembershipIdAsync(Guid.Parse(PayrollApiHarness.TenantId), subject, Ct));
+        Assert.Null(await directory.FindMembershipIdAsync(Guid.NewGuid(), subject, Ct));
+    }
+
+    [Fact]
+    public async Task FindMembershipIdOfAStrangerIsNull()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<IPayrollMemberDirectory>();
+
+        Assert.Null(await directory.FindMembershipIdAsync(Guid.Parse(PayrollApiHarness.TenantId), Guid.NewGuid(), Ct));
+    }
 }

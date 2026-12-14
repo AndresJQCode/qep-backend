@@ -16,6 +16,9 @@ internal static class PayrollNotFound
     public static ResourceNotFoundException Employee(Guid id) =>
         new(PayrollErrorCodes.EmployeeNotFound, $"Employee '{id}' was not found.");
 
+    public static ResourceNotFoundException EmployeeNotLinked() =>
+        new(PayrollErrorCodes.RequestEmployeeNotLinked, "The caller has no employee file linked in this tenant.");
+
     public static ResourceNotFoundException EmployeeNotInPeriod(Guid id) =>
         new(PayrollErrorCodes.EmployeeNotInPeriod, $"Employee '{id}' is not part of this payroll period.");
 

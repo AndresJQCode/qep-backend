@@ -779,6 +779,57 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.VacationBalance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<decimal>("InitialDays")
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("initial_days");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CompanyId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_vacation_balances_tenant_company_employee");
+
+                    b.ToTable("vacation_balances", "payroll", t =>
+                        {
+                            t.HasCheckConstraint("CK_vacation_balances_initial_days", "initial_days >= 0 AND initial_days <= 360");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Payroll.Infrastructure.Persistence.EmployeeResultRow", b =>
                 {
                     b.Property<Guid>("Id")

@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
 using Modules.Payroll.Domain.Engine;
+using Modules.Payroll.Infrastructure.Persistence;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
@@ -542,6 +543,83 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
 
         var postgres = Assert.IsType<PostgresException>(exception.InnerException);
         Assert.Equal("FK_vacations_companies_company_id", postgres.ConstraintName);
+    }
+
+    private VacationBalance NewBalance(Guid tenantId, Guid employeeId, Guid? companyId = null, decimal initialDays = 10.25m) =>
+        VacationBalance.Create(
+            VacationBalanceId.New(), tenantId, companyId ?? _world.CompanyId, employeeId, initialDays, new DateOnly(2026, 6, 13), Now);
+
+    private async Task AddAsync(VacationBalance balance) =>
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IVacationBalanceRepository>().Add(balance);
+            await SaveAsync(provider);
+        });
+
+    [Fact]
+    public async Task AVacationBalanceOfAnUnknownCompanyViolatesTheForeignKey()
+    {
+        var balance = NewBalance(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => AddAsync(balance));
+
+        var postgres = Assert.IsType<PostgresException>(exception.InnerException);
+        Assert.Equal("FK_vacation_balances_companies_company_id", postgres.ConstraintName);
+    }
+
+    // La segunda primera escritura llega con «sin saldo guardado», que ya no es cierto: el índice único la frena y es un 412.
+    [Fact]
+    public async Task TwoBalancesOfTheSameEmployeeAndCompanyViolateTheUniqueIndex()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewBalance(tenant, employee));
+
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => AddAsync(NewBalance(tenant, employee)));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
+        var database = Assert.IsType<DbUpdateException>(exception.InnerException);
+        var postgres = Assert.IsType<PostgresException>(database.InnerException);
+        Assert.Equal("23505", postgres.SqlState);
+        Assert.Equal("IX_vacation_balances_tenant_company_employee", postgres.ConstraintName);
+    }
+
+    [Fact]
+    public async Task ABalanceRoundTripsItsDaysAndDate()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewBalance(tenant, employee));
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IVacationBalanceRepository>()
+            .FindAsync(tenant, _world.CompanyId, employee, Ct));
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<IVacationBalanceRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        var foreign = await InScopeAsync(provider => provider.GetRequiredService<IVacationBalanceRepository>()
+            .ListByEmployeeAsync(Guid.NewGuid(), employee, Ct));
+
+        Assert.NotNull(found);
+        Assert.Equal(10.25m, found.InitialDays);
+        Assert.Equal(new DateOnly(2026, 6, 13), found.AsOfDate);
+        Assert.Equal(1, found.Version);
+        Assert.Equal(10.25m, Assert.Single(listed).InitialDays);
+        Assert.Empty(foreign);
+    }
+
+    // El CHECK es el respaldo del invariante de la entidad: una escritura que no pase por ella tampoco guarda un saldo fuera de rango.
+    [Theory]
+    [InlineData(-0.01)]
+    [InlineData(360.01)]
+    public async Task ABalanceOutOfRangeViolatesTheCheck(double initialDays)
+    {
+        var balance = NewBalance(Guid.NewGuid(), Guid.NewGuid());
+        await AddAsync(balance);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE payroll.vacation_balances SET initial_days = {(decimal)initialDays} WHERE id = {balance.Id.Value}", Ct)));
+
+        Assert.Equal("CK_vacation_balances_initial_days", exception.ConstraintName);
     }
 
     [Fact]

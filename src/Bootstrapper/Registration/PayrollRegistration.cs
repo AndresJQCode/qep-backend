@@ -95,6 +95,16 @@ internal static class PayrollRegistration
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.PreviewVacationQuery, Modules.Payroll.Application.VacationPreviewDto>,
             Modules.Payroll.Application.PreviewVacationHandler>();
+        services.AddScoped<Modules.Payroll.Application.VacationBalanceComposer>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetEmployeeVacationBalanceQuery, Modules.Payroll.Application.EmployeeVacationBalanceDto>,
+            Modules.Payroll.Application.GetEmployeeVacationBalanceHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.UpdateVacationBalanceCommand, Modules.Payroll.Application.EmployeeVacationBalanceDto>,
+            Modules.Payroll.Application.UpdateVacationBalanceHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.GetMyRequestsQuery, Modules.Payroll.Application.MyRequestsDto>,
+            Modules.Payroll.Application.GetMyRequestsHandler>();
         services.AddScoped<Modules.Payroll.Application.AbsenceInputBuilder>();
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();
@@ -223,6 +233,17 @@ internal static class PayrollRegistration
         {
             Shape = new("payroll.request", "Solicitudes del empleado", "use"),
         });
+        // Spec 2026-12-13: RRHH carga saldos de cualquier empleado; de fábrica sólo admin.
+        services.AddSingleton(new PermissionDefinition(
+            PayrollPermissions.RequestManage,
+            "Gestionar saldos y solicitudes",
+            "Permite cargar el saldo inicial de vacaciones de un empleado y ver el de todos.",
+            "Nómina",
+            "medium",
+            RequiredModules: [ModuleKeys.Payroll])
+        {
+            Shape = new("payroll.request", "Solicitudes del empleado", "manage"),
+        });
         return services;
     }
 
@@ -245,6 +266,9 @@ internal static class PayrollRegistration
             .AddPolicy(
                 PayrollPermissions.RequestOwn,
                 policy => AddPermissionRequirement(policy, PayrollPermissions.RequestOwn))
+            .AddPolicy(
+                PayrollPermissions.RequestManage,
+                policy => AddPermissionRequirement(policy, PayrollPermissions.RequestManage))
             // Spec 2026-11-21 (nómina): leer empresas y configuración basta con ver períodos o con configurar; no es un permiso.
             .AddPolicy(
                 PayrollPolicies.SettingsView,

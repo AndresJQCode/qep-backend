@@ -62,6 +62,9 @@ Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horari
 **Recoger en tienda** (`StorePickup`, `IsStorePickup`):
 Método de envío en que el comprador recoge en un **Punto de recogida**, sin flete.
 
+**Saldo de vacaciones** (`VacationBalance`):
+Días hábiles que un **Empleado** tiene disponibles.
+
 **Secuencia de lote** (`BatchSequence`):
 Carácter que distingue los envíos de un mismo día.
 

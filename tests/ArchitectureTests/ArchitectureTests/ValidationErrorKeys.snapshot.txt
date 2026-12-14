@@ -1002,6 +1002,9 @@ Modules.Payroll.Application.RecurringConceptRequestValidator | . | conceptId
 Modules.Payroll.Application.RecurringConceptRequestValidator | . | frequency
 Modules.Payroll.Application.RecurringConceptRequestValidator | . | mode
 Modules.Payroll.Application.ReopenRequestValidator | . | reason
+Modules.Payroll.Application.VacationBalanceRequestValidator | . | asOfDate
+Modules.Payroll.Application.VacationBalanceRequestValidator | . | companyId
+Modules.Payroll.Application.VacationBalanceRequestValidator | . | initialDays
 Modules.Payroll.Application.VacationPreviewRequestValidator | . | <sin nombre>
 Modules.Payroll.Application.VacationRequestValidator | . | <sin nombre>
 Modules.Pipeline.Application.CreateDealValidator | . | amount

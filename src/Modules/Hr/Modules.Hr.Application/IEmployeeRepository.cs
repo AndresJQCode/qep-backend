@@ -16,6 +16,9 @@ public interface IEmployeeRepository
     /// <summary>Con contratos, registros y prórrogas, rastreado: lo que se le haga se guarda con el unit of work.</summary>
     Task<Employee?> FindAsync(Guid tenantId, EmployeeId id, CancellationToken cancellationToken);
 
+    /// <summary>La ficha vinculada a la membresía, sin seguimiento y con sus contratos; nula si el tenant no tiene ninguna.</summary>
+    Task<Employee?> FindByMemberIdAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
+
     void Add(Employee employee);
 
     void AddRange(IEnumerable<Employee> employees);
