@@ -26,7 +26,8 @@ public sealed record LeaveRequestInboxCountsDto(int Pending, int Approved, int R
 /// Una fila de la bandeja. BFF: <see cref="EmployeeName"/> y <see cref="CompanyName"/> evitan cruzar ids con otras pantallas;
 /// <see cref="ExceedsBalance"/> es la marca fijada al pedir (el saldo vivo va en el detalle); <see cref="HasAttachment"/> dibuja la
 /// marca de soporte y <see cref="IsExtension"/> avisa que quien aprueba debe elegir de cuál incapacidad; <see cref="Can"/> evita
-/// ofrecer lo que el backend rechaza.
+/// ofrecer lo que el backend rechaza. En una <c>CompensatedVacation</c> <see cref="CompensatedDays"/> trae los días que pide en
+/// dinero (nulo en los demás tipos) y <see cref="Days"/> es 0: no ocupa días, y la fila se distingue por <see cref="Type"/>.
 /// </summary>
 public sealed record LeaveRequestInboxItemDto(
     Guid Id,
@@ -39,6 +40,7 @@ public sealed record LeaveRequestInboxItemDto(
     DateOnly StartDate,
     DateOnly EndDate,
     int Days,
+    decimal? CompensatedDays,
     DateTimeOffset CreatedAt,
     bool ExceedsBalance,
     bool HasAttachment,
@@ -54,7 +56,9 @@ public sealed record LeaveRequestInboxItemDto(
 /// saldos del empleado. En una ausencia los tres van nulos (el saldo y el regreso son de vacaciones) y <see cref="Days"/> son días
 /// calendario. <see cref="AttachmentFileName"/> es el nombre que Storage verificó, para el botón de descarga.
 /// <see cref="ExtensionCandidates"/> sólo trae algo en una prórroga pendiente: quien aprueba no tiene <c>period.read</c> para listar
-/// ausencias y la pantalla no conoce la regla de la cadena.
+/// ausencias y la pantalla no conoce la regla de la cadena. En una <c>CompensatedVacation</c>: <see cref="CompensatedDays"/> son los
+/// días que pide en dinero (nulo en los demás tipos), <see cref="Days"/> es 0, <see cref="ReturnDate"/> va nulo (no hay regreso: se
+/// paga, no se descansa) y <see cref="AvailableAfterDays"/> resta los días compensados.
 /// </summary>
 public sealed record LeaveRequestDetailDto(
     Guid Id,
@@ -67,6 +71,7 @@ public sealed record LeaveRequestDetailDto(
     DateOnly StartDate,
     DateOnly EndDate,
     int Days,
+    decimal? CompensatedDays,
     DateTimeOffset CreatedAt,
     bool ExceedsBalance,
     bool HasAttachment,

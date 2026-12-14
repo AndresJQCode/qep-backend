@@ -58,6 +58,18 @@ public sealed class LeaveRequestRules(
     }
 
     /// <summary>
+    /// Unas vacaciones compensadas: la compañía de un contrato <c>Employee</c> y las reglas de fecha de un pago en <paramref name="today"/>.
+    /// No ocupa días: no pasa por <see cref="EnsureFreeDaysAsync"/>.
+    /// </summary>
+    public async Task<Guid> CheckCompensationAsync(
+        Guid tenantId, HrEmployeeContracts employee, Guid? companyId, DateOnly today, CancellationToken cancellationToken)
+    {
+        var chosen = ResolveCompany(employee, companyId);
+        await vacationRules.CheckCompensationRequestAsync(tenantId, chosen, employee.EmployeeId, today, cancellationToken);
+        return chosen;
+    }
+
+    /// <summary>
     /// 409 si los días se cruzan con vacaciones o ausencias de la compañía, o con otra solicitud pendiente del empleado, con el
     /// código del tipo que se pide. Sólo lo usa el alta; la base lo respalda ante dos <c>POST</c> a la vez
     /// (<c>EX_leave_requests_no_overlap</c>).

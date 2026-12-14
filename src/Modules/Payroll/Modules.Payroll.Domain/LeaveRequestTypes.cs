@@ -3,7 +3,11 @@ namespace Modules.Payroll.Domain;
 /// <summary>Las reglas que dependen sólo del tipo de una Solicitud (spec 2026-12-14).</summary>
 public static class LeaveRequestTypes
 {
-    public static bool IsAbsence(LeaveRequestType type) => type != LeaveRequestType.Vacation;
+    public static bool IsAbsence(LeaveRequestType type) =>
+        type is not (LeaveRequestType.Vacation or LeaveRequestType.CompensatedVacation);
+
+    /// <summary>Vacaciones pagadas en dinero (CST art. 189): no ocupan días ni son una ausencia.</summary>
+    public static bool IsCompensation(LeaveRequestType type) => type == LeaveRequestType.CompensatedVacation;
 
     /// <summary>La ausencia en nómina que crea la aprobación: la del mismo nombre.</summary>
     public static AbsenceType AbsenceTypeOf(LeaveRequestType type) => type switch

@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **el empleado pide vacaciones compensadas en dinero hasta la mitad del disponible; al aprobar quedan en nómina; migración aditiva.**
+  Rama `feature/payroll-compensated-vacation`, tarjeta Trello `WeBX8ljn`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **el empleado reporta incapacidades y pide licencias con soporte; al aprobar quedan como ausencias; migración aditiva.**
   Rama `feature/payroll-leave-attachments`, tarjeta Trello `eUVl5CM4`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **quien tiene el permiso aprueba (registra las vacaciones), rechaza y anula solicitudes; migración aditiva.**

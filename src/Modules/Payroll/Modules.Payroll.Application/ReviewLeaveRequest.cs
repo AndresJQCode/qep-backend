@@ -150,9 +150,14 @@ public sealed class ApproveLeaveRequestHandler(
 
         var caller = await linkedEmployees.FindAsync(command.TenantId, executionContext.SubjectId, cancellationToken);
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
-        var now = (await tenantClock.GetAsync(command.TenantId, cancellationToken)).UtcNow;
+        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
+        var now = calendar.UtcNow;
 
-        if (LeaveRequestTypes.IsAbsence(found.Type))
+        if (LeaveRequestTypes.IsCompensation(found.Type))
+        {
+            await RegisterCompensationAsync(command, found, actor, caller?.EmployeeId, calendar, cancellationToken);
+        }
+        else if (LeaveRequestTypes.IsAbsence(found.Type))
         {
             await RegisterAbsenceAsync(command, found, actor, caller?.EmployeeId, now, cancellationToken);
         }
@@ -196,6 +201,41 @@ public sealed class ApproveLeaveRequestHandler(
             auditPublisher, executionContext, command.TenantId, PayrollAuditActions.VacationCreated,
             PayrollAuditActions.Resources.Vacation, vacation.Id.ToString(),
             ["kind", "origin", "startDate", "endDate", "businessDays"], now);
+    }
+
+    // Unas vacaciones compensadas se pagan el día en que se aprueban (la quincena en curso): el diálogo no pide fecha y una fecha de
+    // la solicitud ya pasada caería en una quincena aprobada. Sin la regla de la mitad: el contrato dice «las reglas que ya
+    // existen» y el registro directo de RRHH no la tiene; se pidió bajo ese tope y el saldo pudo cambiar después.
+    private async Task RegisterCompensationAsync(
+        ApproveLeaveRequestCommand command,
+        LeaveRequest found,
+        PayrollActor actor,
+        Guid? reviewerEmployeeId,
+        TenantCalendar calendar,
+        CancellationToken cancellationToken)
+    {
+        if (command.Request.ExtensionOf is not null)
+        {
+            throw InvalidExtensionOf("Sólo una prórroga lleva la incapacidad que prorroga.");
+        }
+
+        var now = calendar.UtcNow;
+        var vacationId = VacationId.New();
+        found.Approve(vacationId, actor, reviewerEmployeeId, now);
+        var vacation = await registrar.RegisterAsync(
+            new VacationDraft(
+                command.TenantId, found.CompanyId, found.EmployeeId, vacationId, VacationKind.Compensated, VacationOrigin.Qep,
+                calendar.Today, calendar.Today, TypedBusinessDays: null, PreviousMonthIbc: null, ExternalMonths: [],
+                found.CompensatedDays),
+            now, cancellationToken);
+
+        PayrollSupport.PublishAudit(
+            auditPublisher, executionContext, command.TenantId, PayrollAuditActions.LeaveRequestApproved,
+            PayrollAuditActions.Resources.LeaveRequest, found.Id.ToString(), ["status", "vacationId"], now);
+        PayrollSupport.PublishAudit(
+            auditPublisher, executionContext, command.TenantId, PayrollAuditActions.VacationCreated,
+            PayrollAuditActions.Resources.Vacation, vacation.Id.ToString(),
+            ["kind", "origin", "startDate", "endDate", "compensatedDays"], now);
     }
 
     // La ausencia nace sin IBC (RRHH lo escribe después si hace falta) y sin notas: el texto libre de salud se queda en la solicitud.
