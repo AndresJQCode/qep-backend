@@ -39,8 +39,15 @@ public sealed class GrantEmployeeAccessHandler(
         var tenantId = command.TenantId;
         var employee = await employees.FindAsync(tenantId, new EmployeeId(command.EmployeeId), cancellationToken)
             ?? throw HrNotFound.Employee(command.EmployeeId);
+        if (string.IsNullOrWhiteSpace(employee.WorkEmail))
+        {
+            HrFieldErrors.Throw("workEmail", "La ficha no tiene correo del trabajo: agrégalo para dar acceso.");
+        }
+
+        var workEmail = employee.WorkEmail!;
+        await EnsureCanInviteAsync(employee, workEmail, cancellationToken);
         var memberId = await invitations.InviteEmployeeAsync(
-            tenantId, employee.WorkEmail!, $"{employee.FirstName} {employee.LastName}", command.CorrelationId, cancellationToken);
+            tenantId, workEmail, $"{employee.FirstName} {employee.LastName}", command.CorrelationId, cancellationToken);
 
         var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
         if (employee.MemberId != memberId)
@@ -50,6 +57,30 @@ public sealed class GrantEmployeeAccessHandler(
 
         return await composer.ComposeAsync(
             employee, executionContext.HasPermission(HrPermissions.ContractRead), calendar.Today, cancellationToken);
+    }
+
+    // Todo rechazo que Hr puede decidir va antes de invitar: invitar es otra transacción y manda un correo.
+    private async Task EnsureCanInviteAsync(Employee employee, string workEmail, CancellationToken cancellationToken)
+    {
+        var existing = await members.FindByEmailAsync(employee.TenantId, workEmail, cancellationToken);
+        // Sin esto saldría `tenancy.membership.not_reinvitable` desde Tenancy.
+        if (existing?.Status == HrMemberStatus.Suspended)
+        {
+            throw new HrDomainException(HrErrorCodes.MemberInvalid, "The member does not exist in this tenant or is not active.");
+        }
+
+        if (employee.MemberId is not null && existing?.MemberId != employee.MemberId)
+        {
+            throw new ResourceConflictException(HrErrorCodes.MemberTaken, "La ficha ya está vinculada a otra persona.");
+        }
+
+        // El índice `IX_employees_tenant_member_id` sigue siendo la red para la carrera.
+        if (existing is not null
+            && existing.MemberId != employee.MemberId
+            && (await employees.ListLinkedMemberIdsAsync(employee.TenantId, cancellationToken)).Contains(existing.MemberId))
+        {
+            throw new ResourceConflictException(HrErrorCodes.MemberTaken, "Esa persona ya está vinculada a otro empleado.");
+        }
     }
 
     // El mismo registro que deja el vínculo manual por `PUT /employees/{id}`: historial, auditoría y una sola transacción.
