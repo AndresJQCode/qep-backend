@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **quien aprueba recibe correo y campana al llegar una solicitud, y el empleado al aprobarla, rechazarla o anularla; ningún aviso dice el tipo de incapacidad.**
+  Rama `feature/payroll-leave-request-notices`, tarjeta Trello `k72stsIc`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **el máximo compensable también resta las vacaciones disfrutadas pendientes (decisión del owner), para que una compensada no deje el saldo negativo.**
   Rama `feature/payroll-compensable-minus-pending`, tarjeta Trello `WeBX8ljn`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **el empleado pide vacaciones compensadas en dinero hasta la mitad del disponible; al aprobar quedan en nómina; migración aditiva.**
