@@ -189,15 +189,15 @@ subió hace más de 12 horas. Súbelo de nuevo.»; lo demás → `fileId` «El s
   `LeaveAttachmentReferences` (Bootstrapper) sobre `ILeaveRequestRepository.FindNamedAttachmentsAsync` (nuevo, acotado al tenant, LINQ,
   `AsNoTracking`): toda solicitud que lo nombra lo usa, en cualquier estado (una rechazada o anulada conserva su soporte como registro).
 - **Purga, no borrado lógico** (criterio 5: «se purga»; es dato de salud). `FileResource.PurgeUnreferencedLeaveAttachment(DateTimeOffset)`
-  (sólo `LeaveAttachment` y `Available` → `Purged`, `DeletedAt`; otro dueño o estado → `StorageDomainException storage.file.invalid_state`),
-  calco de `PurgeUnclaimedSupportAttachment`. `UnreferencedFileReleaser.PurgeAsync(ownerType, tenantId, id, reason, stillReferenced, now, ct)`:
+  (sólo `LeaveAttachment` en cualquier estado vivo, incluido sin subir o en cuarentena → `Purged`, `DeletedAt`; otro dueño, `Deleted` o
+  `Purged` → `StorageDomainException storage.file.invalid_state`). `UnreferencedFileReleaser.PurgeAsync(ownerType, tenantId, id, reason, stillReferenced, now, ct)`:
   el mismo reclamo bajo candado y la misma segunda pregunta que `ReleaseAsync`, pero `FileObjectPurge.DeleteAllObjectsAsync(resource)` →
   `PurgeUnreferencedLeaveAttachment(now)` → auditoría de sistema `storage.file.purged` con el motivo → `CommitAsync`. `UnreferencedFileSweep`
   gana `protected virtual bool PurgesObjects => false;` y llama `PurgeAsync` cuando es `true`; los barridos existentes no cambian.
 - `LeaveAttachmentSweep : UnreferencedFileSweep` (Storage.Infrastructure/UnreferencedFiles), `OwnerType = LeaveAttachment`,
   `Reason = "leave_attachment_unreferenced"`, `PurgesObjects = true`, pregunta a `ILeaveAttachmentReferences`. Se registra como
   `ChatbotMediaSweep` (por su tipo y como `IUnreferencedFileSweep`). R2 antes que la base: si el guardado falla tras borrar, la fila queda
-  `Available` sin objeto y el barrido siguiente la termina; ninguna escritura la puede nombrar entretanto porque tiene más de 24 h y Payroll
+  viva sin objeto y el barrido siguiente la termina; ninguna escritura la puede nombrar entretanto porque tiene más de 24 h y Payroll
   no toma archivos de más de 12 h.
 - Eliminar la empresa: `StorageTenantDataPurger` ya borra estos archivos (cualquier dueño). Se prueba, no se cambia.
 

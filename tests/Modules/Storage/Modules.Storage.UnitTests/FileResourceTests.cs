@@ -311,6 +311,34 @@ public sealed class FileResourceTests
         Assert.Equal(now, resource.UpdatedAt);
     }
 
+    // Cualquier estado vivo: un soporte sin subir, a medio revisar o en cuarentena también es dato de salud.
+    [Theory]
+    [InlineData(FileResourceStatus.PendingUpload)]
+    [InlineData(FileResourceStatus.PendingScan)]
+    [InlineData(FileResourceStatus.Quarantined)]
+    public void ALeaveAttachmentThatNeverBecameAvailableIsPurged(FileResourceStatus status)
+    {
+        var resource = FileResource.CreatePendingUpload(
+            FileResourceId.New(), Guid.NewGuid(), Guid.NewGuid(), FileOwnerType.LeaveAttachment,
+            "incapacidad-eps.pdf", "application/pdf", 1024, "staging/incapacidad", DateTimeOffset.UtcNow);
+        if (status is not FileResourceStatus.PendingUpload)
+        {
+            resource.CompleteUpload("abc", 1024, DateTimeOffset.UtcNow);
+        }
+
+        if (status is FileResourceStatus.Quarantined)
+        {
+            resource.Quarantine(DateTimeOffset.UtcNow);
+        }
+
+        Assert.Equal(status, resource.Status);
+
+        resource.PurgeUnreferencedLeaveAttachment(DateTimeOffset.UtcNow);
+
+        Assert.Equal(FileResourceStatus.Purged, resource.Status);
+        Assert.NotNull(resource.DeletedAt);
+    }
+
     [Theory]
     [InlineData(FileOwnerType.ChatbotMedia, false)]
     [InlineData(FileOwnerType.LeaveAttachment, true)]

@@ -48,6 +48,26 @@ public sealed class LeaveAttachmentSweepTests
         Assert.All(_references.Calls, call => Assert.DoesNotContain(chatbot.Id.Value, call.FileIds));
     }
 
+    // Es dato de salud: un huérfano se purga aunque nunca haya quedado disponible (sin subir, a medio revisar o en cuarentena).
+    [Theory]
+    [InlineData(FileResourceStatus.PendingUpload)]
+    [InlineData(FileResourceStatus.PendingScan)]
+    [InlineData(FileResourceStatus.Quarantined)]
+    public async Task AnUnnamedLeaveAttachmentThatNeverBecameAvailableIsPurged(FileResourceStatus status)
+    {
+        var file = _files.Seed(TenantA, FileOwnerType.LeaveAttachment, Now.AddDays(-2), status);
+
+        var purged = await NewSweep().SweepAsync(Now, Ct);
+
+        Assert.Equal(1, purged);
+        Assert.Equal(FileResourceStatus.Purged, file.Status);
+        Assert.Contains(file.StorageKey, _objects.DeletedKeys);
+        Assert.Contains($"staging/tenants/{TenantA:N}/{file.Id.Value:N}", _objects.DeletedKeys);
+        Assert.Contains($"staging/tenants/{TenantA:N}/{file.Id.Value:N}.processed", _objects.DeletedKeys);
+        Assert.Equal([file.Id], _files.Committed);
+        Assert.Equal("storage.file.purged", Assert.Single(_audit.Entries).Action);
+    }
+
     [Fact]
     public async Task ANamedOneIsKept()
     {

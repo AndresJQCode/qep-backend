@@ -59,7 +59,7 @@ internal sealed partial class UnreferencedFileReleaser(
             cancellationToken);
 
     /// <summary>Lo mismo que <see cref="ReleaseAsync"/>, pero borra para siempre: para un archivo que no puede quedar en R2 (un dato de
-    /// salud). R2 antes que la base: si el guardado falla, la fila queda <c>Available</c> sin objeto y el barrido siguiente la termina.</summary>
+    /// salud). R2 antes que la base: si el guardado falla, la fila queda viva sin objeto y el barrido siguiente la termina.</summary>
     public Task<bool> PurgeAsync(
         FileOwnerType ownerType,
         Guid tenantId,

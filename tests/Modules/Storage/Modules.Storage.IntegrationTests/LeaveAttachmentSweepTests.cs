@@ -51,6 +51,36 @@ public sealed class LeaveAttachmentSweepTests
             (audit.ResourceId, audit.ResourceType, audit.Outcome, audit.ActorType, audit.TenantId));
     }
 
+    // Es dato de salud: el que la revisión rechazó y el que nunca se subió también se purgan.
+    [Fact]
+    public async Task AStaleQuarantinedOrNeverUploadedLeaveAttachmentIsPurged()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new StorageApiFactory(database.GetConnectionString());
+        var quarantined = await OpenAsync(factory, Pdf().Length);
+        var quarantinedKey = (await ReadFileAsync(database.GetConnectionString(), quarantined)).StorageKey;
+        factory.ObjectStorage.Upload(quarantinedKey, new byte[Pdf().Length]);
+        Assert.Equal(SystemUploadOutcome.Rejected, await CompleteAsync(factory, quarantined));
+        var neverUploaded = await OpenAsync(factory, Pdf().Length);
+        Assert.Equal("Quarantined", (await ReadFileAsync(database.GetConnectionString(), quarantined)).Status);
+        Assert.Equal("PendingUpload", (await ReadFileAsync(database.GetConnectionString(), neverUploaded)).Status);
+        Assert.True(factory.ObjectStorage.Exists(quarantinedKey));
+        foreach (var stale in new[] { quarantined, neverUploaded })
+        {
+            await ExecuteAsync(
+                database.GetConnectionString(),
+                "UPDATE storage.file_resources SET created_at = now() - interval '2 days' WHERE id = @id",
+                stale);
+        }
+
+        var purged = await SweepAsync(factory, new FixedReferences([]));
+
+        Assert.Equal(2, purged);
+        Assert.Equal("Purged", (await ReadFileAsync(database.GetConnectionString(), quarantined)).Status);
+        Assert.Equal("Purged", (await ReadFileAsync(database.GetConnectionString(), neverUploaded)).Status);
+        Assert.False(factory.ObjectStorage.Exists(quarantinedKey));
+    }
+
     private static async Task<int> SweepAsync(StorageApiFactory factory, FixedReferences references)
     {
         using var host = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
@@ -75,15 +105,25 @@ public sealed class LeaveAttachmentSweepTests
     private static async Task<Guid> LeaveAttachmentAsync(StorageApiFactory factory, string connectionString)
     {
         var content = Pdf();
+        var fileId = await OpenAsync(factory, content.Length);
+        factory.ObjectStorage.Upload((await ReadFileAsync(connectionString, fileId)).StorageKey, content);
+        Assert.Equal(SystemUploadOutcome.Available, await CompleteAsync(factory, fileId));
+        return fileId;
+    }
+
+    private static async Task<Guid> OpenAsync(StorageApiFactory factory, long sizeBytes)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var session = await scope.ServiceProvider.GetRequiredService<IStorageSystemUploads>().OpenAsync(
+            TenantId, FileOwnerType.LeaveAttachment, EmployeeId, "incapacidad-eps.pdf", "application/pdf", sizeBytes, 10 * 1024 * 1024, Ct);
+        return session.FileId;
+    }
+
+    private static async Task<SystemUploadOutcome> CompleteAsync(StorageApiFactory factory, Guid fileId)
+    {
         await using var scope = factory.Services.CreateAsyncScope();
         var uploads = scope.ServiceProvider.GetRequiredService<IStorageSystemUploads>();
-        var session = await uploads.OpenAsync(
-            TenantId, FileOwnerType.LeaveAttachment, EmployeeId, "incapacidad-eps.pdf", "application/pdf", content.Length, 10 * 1024 * 1024, Ct);
-        factory.ObjectStorage.Upload((await ReadFileAsync(connectionString, session.FileId)).StorageKey, content);
-        Assert.Equal(
-            SystemUploadOutcome.Available,
-            (await uploads.CompleteAsync(TenantId, session.FileId, FileOwnerType.LeaveAttachment, EmployeeId, Ct)).Outcome);
-        return session.FileId;
+        return (await uploads.CompleteAsync(TenantId, fileId, FileOwnerType.LeaveAttachment, EmployeeId, Ct)).Outcome;
     }
 
     /// <summary>Payroll de mentira: responde con los ids nombrados.</summary>

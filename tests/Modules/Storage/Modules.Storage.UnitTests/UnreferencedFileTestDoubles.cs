@@ -21,13 +21,27 @@ internal sealed class FakeUnreferencedFiles : IUnreferencedFileCandidates
 
     public List<FileResourceId> Abandoned { get; } = [];
 
-    public FileResource Seed(Guid tenantId, FileOwnerType ownerType, DateTimeOffset createdAt)
+    public FileResource Seed(
+        Guid tenantId, FileOwnerType ownerType, DateTimeOffset createdAt, FileResourceStatus status = FileResourceStatus.Available)
     {
         var file = FileResource.CreatePendingUpload(
             FileResourceId.New(), tenantId, tenantId, ownerType,
             "banner.png", "image/png", 2048, $"staging/tenants/{tenantId:N}/{Guid.NewGuid():N}", createdAt);
-        file.CompleteUpload("checksum", 2048, createdAt);
-        file.MarkClean(createdAt);
+        if (status is not FileResourceStatus.PendingUpload)
+        {
+            file.CompleteUpload("checksum", 2048, createdAt);
+        }
+
+        if (status is FileResourceStatus.Available)
+        {
+            file.MarkClean(createdAt);
+        }
+        else if (status is FileResourceStatus.Quarantined)
+        {
+            file.Quarantine(createdAt);
+        }
+
+        Assert.Equal(status, file.Status);
         _resources.Add(file);
         return file;
     }
