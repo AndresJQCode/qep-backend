@@ -151,7 +151,7 @@ public sealed class UpdateAbsenceHandler(
         PayrollSupport.Diff(changed, "extensionOf", found.ExtensionOf, extensionOf);
         PayrollSupport.Diff(changed, "previousMonthIbc", found.PreviousMonthIbc, request.PreviousMonthIbc);
 
-        found.Update(type, start, end, extensionOf, request.PreviousMonthIbc, request.Notes, now);
+        found.Update(type, start, end, extensionOf, request.PreviousMonthIbc, request.Notes, found.TopUpChoice, found.TopUpReason, now);
         await locks.MarkReachedOutdatedAsync(
             command.TenantId, command.CompanyId, today, after,
             await actors.CurrentAsync(command.TenantId, cancellationToken), now, cancellationToken);

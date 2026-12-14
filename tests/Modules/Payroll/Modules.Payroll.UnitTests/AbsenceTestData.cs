@@ -20,7 +20,10 @@ internal static class AbsenceTestData
         Absence? extensionOf = null,
         decimal? previousIbc = null,
         string? notes = null,
-        AbsenceId? id = null) =>
+        AbsenceId? id = null,
+        GeneralIllnessTopUpChoice topUpChoice = GeneralIllnessTopUpChoice.CompanyPolicy,
+        string? topUpReason = null) =>
         Absence.Create(
-            id ?? AbsenceId.New(), Tenant, Company, Employee, type, D(start), D(end), extensionOf?.Id, previousIbc, notes, Now);
+            id ?? AbsenceId.New(), Tenant, Company, Employee, type, D(start), D(end), extensionOf?.Id, previousIbc, notes, Now,
+            topUpChoice, topUpReason);
 }
