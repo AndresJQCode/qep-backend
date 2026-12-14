@@ -28,8 +28,10 @@ internal sealed class LeaveRequestRepository(PayrollDbContext dbContext) : ILeav
         var ordered = search.OldestFirst
             ? matching.OrderBy(request => request.CreatedAt).ThenBy(request => request.Id)
             : matching.OrderByDescending(request => request.UpdatedAt).ThenBy(request => request.Id);
+        // En long: page no tiene tope y el producto en int se desborda a un OFFSET negativo.
+        var skip = (long)(search.Page - 1) * search.PageSize;
         var items = await ordered
-            .Skip((search.Page - 1) * search.PageSize)
+            .Skip((int)Math.Min(skip, int.MaxValue))
             .Take(search.PageSize)
             .ToListAsync(cancellationToken);
         return (items, total);

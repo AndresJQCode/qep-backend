@@ -135,6 +135,20 @@ public sealed class PayrollLeaveReviewApiTests : IClassFixture<PayrollApiFixture
     }
 
     [Fact]
+    public async Task APageBeyondTheLastIsEmptyEvenWhenHuge()
+    {
+        using var scene = await NewSceneAsync();
+        using var reviewer = Reviewer(scene);
+        await RequestAsync(scene, "2026-12-14", "2026-12-15");
+
+        // Con pageSize par el salto en int da negativo; con el 25 por defecto da la vuelta a un positivo y no falla.
+        var inbox = await InboxAsync(reviewer, scene, $"?page={int.MaxValue}&pageSize=2");
+
+        Assert.Empty(inbox.GetProperty("items").EnumerateArray());
+        Assert.Equal(1, inbox.GetProperty("total").GetInt32());
+    }
+
+    [Fact]
     public async Task AnUnknownViewIs422OnView()
     {
         using var scene = await NewSceneAsync();
