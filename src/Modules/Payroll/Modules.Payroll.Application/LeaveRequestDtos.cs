@@ -1,0 +1,51 @@
+namespace Modules.Payroll.Application;
+
+/// <summary>
+/// El cuerpo del <c>POST</c> de una solicitud. No lleva empleado: la ficha sale de la membresía de quien llama.
+/// <see cref="CompanyId"/> sólo es obligatorio con contrato en dos compañías. Todo es nullable para que el validador responda 422
+/// por campo.
+/// </summary>
+public sealed record LeaveRequestCreateRequest(string? Type, Guid? CompanyId, DateOnly? StartDate, DateOnly? EndDate, string? Notes);
+
+/// <summary>El mismo cuerpo que el alta, sin <c>notes</c>: el preview no las lee.</summary>
+public sealed record LeaveRequestPreviewRequest(string? Type, Guid? CompanyId, DateOnly? StartDate, DateOnly? EndDate);
+
+/// <summary>
+/// Una solicitud en la lista de Mis solicitudes. BFF: la fila se pinta sin calcular nada. <see cref="Days"/> son días hábiles en
+/// <c>Vacation</c>; <see cref="CompanyName"/> evita que quien tiene dos compañías busque el nombre en los saldos;
+/// <see cref="HasAttachment"/> es siempre <c>false</c> hasta que las solicitudes lleven soporte, y viaja ya porque la pantalla
+/// dibuja la columna; <see cref="ExceedsBalance"/> es la marca fijada al pedir, la misma que ve quien aprueba;
+/// <see cref="Can"/> evita ofrecer lo que el backend rechaza.
+/// </summary>
+public sealed record LeaveRequestDto(
+    Guid Id,
+    string Type,
+    string Status,
+    Guid CompanyId,
+    string CompanyName,
+    DateOnly StartDate,
+    DateOnly EndDate,
+    int Days,
+    string? Notes,
+    string? RejectionReason,
+    bool HasAttachment,
+    bool ExceedsBalance,
+    DateTimeOffset CreatedAt,
+    long Version,
+    LeaveRequestCanDto Can);
+
+/// <summary>Lo que quien llama puede hacer con la solicitud hoy.</summary>
+public sealed record LeaveRequestCanDto(bool Cancel);
+
+/// <summary>
+/// El preview de una solicitud. BFF: la pantalla dice «5 días hábiles, regresa el 21» sin contar; <see cref="CompanyId"/> es la
+/// compañía que quedó cuando el cuerpo no la trae; <see cref="AvailableDays"/>, <see cref="PendingDays"/> y
+/// <see cref="ExceedsBalance"/> arman el aviso «pides más días de los que tienes».
+/// </summary>
+public sealed record LeaveRequestPreviewDto(
+    Guid CompanyId,
+    int BusinessDays,
+    DateOnly ReturnDate,
+    decimal AvailableDays,
+    decimal PendingDays,
+    bool ExceedsBalance);

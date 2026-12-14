@@ -20,6 +20,9 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     private static readonly ValueConverter<VacationBalanceId, Guid> VacationBalanceIdConverter =
         new(id => id.Value, value => new VacationBalanceId(value));
 
+    private static readonly ValueConverter<LeaveRequestId, Guid> LeaveRequestIdConverter =
+        new(id => id.Value, value => new LeaveRequestId(value));
+
     private static readonly ValueConverter<PayrollConceptId, Guid> ConceptIdConverter =
         new(id => id.Value, value => new PayrollConceptId(value));
 
@@ -68,6 +71,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
 
     public DbSet<VacationBalance> VacationBalances => Set<VacationBalance>();
 
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+
     internal DbSet<EmployeeResultRow> EmployeeResults => Set<EmployeeResultRow>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
@@ -88,6 +93,7 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigureVacation(modelBuilder);
         ConfigureAbsence(modelBuilder);
         ConfigureVacationBalance(modelBuilder);
+        ConfigureLeaveRequest(modelBuilder);
     }
 
     // `column IN ('A','B')` para un enum guardado como texto: la base no depende de quien escribe.
@@ -149,6 +155,39 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         balance.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId })
             .IsUnique()
             .HasDatabaseName("IX_vacation_balances_tenant_company_employee");
+    }
+
+    private static void ConfigureLeaveRequest(ModelBuilder modelBuilder)
+    {
+        var request = modelBuilder.Entity<LeaveRequest>();
+        request.ToTable("leave_requests", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_leave_requests_type", In<LeaveRequestType>("type"));
+            table.HasCheckConstraint("CK_leave_requests_status", In<LeaveRequestStatus>("status"));
+            table.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
+            table.HasCheckConstraint("CK_leave_requests_days", "days >= 1");
+            table.HasCheckConstraint(
+                "CK_leave_requests_rejection_reason", "rejection_reason IS NULL OR status = 'Rejected'");
+        });
+        request.HasKey(value => value.Id);
+        request.Property(value => value.Id).HasColumnName("id").HasConversion(LeaveRequestIdConverter).ValueGeneratedNever();
+        request.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // FK real a companies.companies, agregada a mano en la migración (R-19): EF no modela relaciones entre DbContext de módulos.
+        request.Property(value => value.CompanyId).HasColumnName("company_id");
+        request.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        request.Property(value => value.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(32);
+        request.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
+        request.Property(value => value.StartDate).HasColumnName("start_date");
+        request.Property(value => value.EndDate).HasColumnName("end_date");
+        request.Property(value => value.Days).HasColumnName("days");
+        request.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(LeaveRequest.MaxNotesLength);
+        request.Property(value => value.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(500);
+        request.Property(value => value.ExceedsBalance).HasColumnName("exceeds_balance");
+        request.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        request.Property(value => value.CreatedAt).HasColumnName("created_at");
+        request.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        request.HasIndex(value => new { value.TenantId, value.EmployeeId, value.StartDate })
+            .HasDatabaseName("IX_leave_requests_tenant_employee_start");
     }
 
     private static void ConfigureConcept(ModelBuilder modelBuilder)

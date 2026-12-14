@@ -16,6 +16,7 @@ public static class PayrollErrorCodes
     public const string VacationNotFound = "payroll.vacation.not_found";
     public const string AbsenceNotFound = "payroll.absence.not_found";
     public const string RequestEmployeeNotLinked = "payroll.request.employee_not_linked";
+    public const string RequestNotFound = "payroll.request.not_found";
 
     // 409
     public const string ConceptNameTaken = "payroll.concept.name_taken";
@@ -44,6 +45,9 @@ public static class PayrollErrorCodes
     public const string LiquidationBlocked = "payroll.liquidation.blocked";
     public const string LiquidationNobodyToLiquidate = "payroll.liquidation.nobody_to_liquidate";
     public const string LegalParameterMissing = "payroll.legal_parameter.missing";
+
+    // 422 de las solicitudes (spec 2026-12-14).
+    public const string RequestNotPending = "payroll.request.not_pending";
 
     // 422 de las vacaciones disfrutadas (spec 2026-11-23): los dos primeros sólo con origen Qep.
     public const string VacationStartsOnRestDay = "payroll.vacation.starts_on_rest_day";

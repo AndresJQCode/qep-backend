@@ -73,6 +73,20 @@ public sealed class EmployeeDeletionPayrollApiTests : IClassFixture<PayrollApiFi
         await AssertNotDeletableAsync(scene);
     }
 
+    // Una segunda ficha, vinculada y sin nada más en nómina: lo único que la retiene es su solicitud.
+    [Fact]
+    public async Task AnEmployeeWithALeaveRequestCannotBeDeleted()
+    {
+        var scene = await NewSceneAsync(_fixture);
+        var linked = await HireLinkedAsync(scene.Tenant, HireBody(scene.Setup, documentNumber: "2020304050"));
+        using var employee = CreateClient(_fixture.Factory, linked.SubjectId, scene.Tenant.IdText, "payroll.request.own");
+        var requested = await employee.PostAsJsonAsync(
+            $"{scene.Tenant.Url}/my/requests", new { type = "Vacation", startDate = "2026-12-14", endDate = "2026-12-15" }, Ct);
+        Assert.True(requested.StatusCode == HttpStatusCode.Created, await BodyAsync(requested));
+
+        await AssertNotDeletableAsync(scene with { EmployeeId = linked.EmployeeId });
+    }
+
     [Fact]
     public async Task AnEmployeeWithARecurringConceptCannotBeDeleted()
     {

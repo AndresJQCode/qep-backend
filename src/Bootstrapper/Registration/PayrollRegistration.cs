@@ -105,6 +105,19 @@ internal static class PayrollRegistration
         services.AddScoped<
             IQueryHandler<Modules.Payroll.Application.GetMyRequestsQuery, Modules.Payroll.Application.MyRequestsDto>,
             Modules.Payroll.Application.GetMyRequestsHandler>();
+        // Solicitudes del empleado (spec 2026-12-14): la ficha de quien llama, las reglas y el compositor las comparten sus casos de uso.
+        services.AddScoped<Modules.Payroll.Application.PayrollLinkedEmployees>();
+        services.AddScoped<Modules.Payroll.Application.LeaveRequestRules>();
+        services.AddScoped<Modules.Payroll.Application.MyRequestsComposer>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.CreateLeaveRequestCommand, Modules.Payroll.Application.MyRequestsDto>,
+            Modules.Payroll.Application.CreateLeaveRequestHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Payroll.Application.PreviewLeaveRequestQuery, Modules.Payroll.Application.LeaveRequestPreviewDto>,
+            Modules.Payroll.Application.PreviewLeaveRequestHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Payroll.Application.CancelLeaveRequestCommand, Modules.Payroll.Application.MyRequestsDto>,
+            Modules.Payroll.Application.CancelLeaveRequestHandler>();
         services.AddScoped<Modules.Payroll.Application.AbsenceInputBuilder>();
         services.AddScoped<Modules.Payroll.Application.AbsenceRules>();
         services.AddScoped<Modules.Payroll.Application.AbsenceLocks>();

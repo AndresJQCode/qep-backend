@@ -6,16 +6,15 @@ namespace Modules.Payroll.Application;
 public sealed record GetMyRequestsQuery(Guid TenantId) : IQuery<MyRequestsDto>;
 
 /// <summary>
-/// El saldo de quien llama. No recibe <c>employeeId</c>: la ficha sale de su membresía, así que no hay forma de pedir la de otro.
-/// Sin membresía o sin ficha vinculada es el mismo 404.
+/// El saldo y las solicitudes de quien llama. No recibe <c>employeeId</c>: la ficha sale de su membresía
+/// (<see cref="PayrollLinkedEmployees"/>).
 /// </summary>
 public sealed class GetMyRequestsHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ITenantClock tenantClock,
-    IPayrollMemberDirectory members,
-    IPayrollHrDirectory hr,
-    VacationBalanceComposer composer)
+    PayrollLinkedEmployees linkedEmployees,
+    MyRequestsComposer composer)
     : IQueryHandler<GetMyRequestsQuery, MyRequestsDto>
 {
     public async Task<MyRequestsDto> HandleAsync(GetMyRequestsQuery query, CancellationToken cancellationToken)
@@ -23,13 +22,9 @@ public sealed class GetMyRequestsHandler(
         await PayrollAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, cancellationToken, PayrollPermissions.RequestOwn);
 
-        var membershipId = await members.FindMembershipIdAsync(query.TenantId, executionContext.SubjectId, cancellationToken)
-            ?? throw PayrollNotFound.EmployeeNotLinked();
-        var employee = await hr.FindEmployeeContractsByMemberAsync(query.TenantId, membershipId, cancellationToken)
-            ?? throw PayrollNotFound.EmployeeNotLinked();
+        var employee = await linkedEmployees.RequireAsync(query.TenantId, executionContext.SubjectId, cancellationToken);
         var today = (await tenantClock.GetAsync(query.TenantId, cancellationToken)).Today;
 
-        return new MyRequestsDto(
-            employee.EmployeeId, await composer.ComposeAsync(query.TenantId, employee, today, cancellationToken));
+        return await composer.ComposeAsync(query.TenantId, employee, today, cancellationToken);
     }
 }
