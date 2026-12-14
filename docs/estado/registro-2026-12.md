@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-13 — Mergeado a `develop`, sin push: **la nómina aprobada o cerrada descarga el archivo plano de Bancolombia para pagar la quincena, con vista previa de quién queda por fuera y auditoría.**
+  Rama `feature/payroll-bank-file`, tarjeta Trello `HOO55Edx`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **la tienda ofrece recoger en tienda con puntos de recogida y pago en tienda, y el pedido guarda la copia del punto; migraciones aditivas.**
   Rama `feature/store-pickup-points`, tarjeta Trello `yKlXtBZp`.
 - 2026-12-13 — Mergeado a `develop`, sin push: **el pago del empleado y su importación usan el catálogo de bancos (`bankCode`), requisito del archivo plano; el Excel rechaza bancos fuera del catálogo; migración aditiva.**
