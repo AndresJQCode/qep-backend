@@ -20,6 +20,7 @@ public sealed class OnlineStore
         Contact = new StoreContact(null, null, null, null, null, null);
         PaymentMethods = StorePaymentMethods.Default;
         DeliveryMethods = StoreDeliveryMethods.Default;
+        CheckoutFields = StoreCheckoutFields.Default;
     }
 
     public Guid TenantId { get; private set; }
@@ -68,6 +69,9 @@ public sealed class OnlineStore
 
     /// <summary>Los métodos de envío prendidos (al nacer, sólo envío a domicilio).</summary>
     public StoreDeliveryMethods DeliveryMethods { get; private set; }
+
+    /// <summary>Qué campos exige el checkout (al nacer, el correo).</summary>
+    public StoreCheckoutFields CheckoutFields { get; private set; }
 
     /// <summary>Los puntos de recogida, activos e inactivos, en el orden guardado.</summary>
     public IReadOnlyList<StorePickupPoint> PickupPoints => _pickupPoints;
@@ -136,6 +140,7 @@ public sealed class OnlineStore
         var countries = input.SalesCountries.Select(StoreCountry.Normalize).ToList();
         var paymentMethods = input.PaymentMethods ?? PaymentMethods;
         var deliveryMethods = input.DeliveryMethods ?? DeliveryMethods;
+        var checkoutFields = input.CheckoutFields ?? CheckoutFields;
         // Copia: sin puntos en el input es la propia lista, que abajo se vacía antes de volver a llenarse.
         var pickupPoints = (input.PickupPoints ?? PickupPoints).ToList();
         ValidateDeliveryMethods(deliveryMethods, paymentMethods, pickupPoints);
@@ -180,6 +185,7 @@ public sealed class OnlineStore
         ShowPrices = input.ShowPrices;
         PaymentMethods = paymentMethods;
         DeliveryMethods = deliveryMethods;
+        CheckoutFields = checkoutFields;
         AdvisorMembershipId = input.AdvisorMembershipId;
         PrimaryCurrency = currencies.Count == 0 ? null : input.PrimaryCurrency!.Trim().ToUpperInvariant();
 
@@ -205,7 +211,7 @@ public sealed class OnlineStore
     private string StateKey() => string.Join(
         '',
         Slug, Name, PrimaryColor, OnPrimaryColor, AccentTextColor, DesktopBannerFileId, MobileBannerFileId, BannerText, IconFileId, Contact, DataPolicyUrl, PricingMode, AdvisorMembershipId, ShowPrices, PaymentMethods,
-        DeliveryMethods, string.Join('|', _pickupPoints), PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
+        DeliveryMethods, CheckoutFields, string.Join('|', _pickupPoints),PrimaryCurrency, string.Join('|', _currencies), string.Join('|', _salesCountries), string.Join('|', _featuredCategoryIds));
 
     /// <summary>Lo que falta para publicar, en el orden del contrato; vacío = publicable.</summary>
     public IReadOnlyList<StorePublishBlocker> PublishBlockers() =>
