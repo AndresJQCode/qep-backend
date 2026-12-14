@@ -129,6 +129,9 @@ internal static class HrRegistration
             ICommandHandler<Modules.Hr.Application.DeactivateEmployeeCommand, EmployeeDetailDto>,
             Modules.Hr.Application.DeactivateEmployeeHandler>();
         services.AddScoped<
+            ICommandHandler<Modules.Hr.Application.GrantEmployeeAccessCommand, EmployeeDetailDto>,
+            Modules.Hr.Application.GrantEmployeeAccessHandler>();
+        services.AddScoped<
             ICommandHandler<Modules.Hr.Application.DeleteEmployeeCommand, bool>,
             Modules.Hr.Application.DeleteEmployeeHandler>();
         services.AddScoped<
