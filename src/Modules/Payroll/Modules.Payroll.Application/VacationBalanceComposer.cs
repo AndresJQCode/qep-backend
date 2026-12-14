@@ -9,7 +9,8 @@ namespace Modules.Payroll.Application;
 public sealed class VacationBalanceComposer(
     PayrollCompanies companies,
     IVacationBalanceRepository balances,
-    IVacationRepository vacations)
+    IVacationRepository vacations,
+    ILeaveRequestRepository leaveRequests)
 {
     public async Task<IReadOnlyList<VacationBalanceDto>> ComposeAsync(
         Guid tenantId, HrEmployeeContracts employee, DateOnly today, CancellationToken cancellationToken)
@@ -19,6 +20,9 @@ public sealed class VacationBalanceComposer(
             .Where(contract => contract.ContractType == "Employee")
             .Select(contract => contract.CompanyId)
             .Union(saved.Select(balance => balance.CompanyId))
+            .ToList();
+        var pending = (await leaveRequests.ListByEmployeeAsync(tenantId, employee.EmployeeId, cancellationToken))
+            .Where(request => request.Status == LeaveRequestStatus.Pending)
             .ToList();
 
         var result = new List<VacationBalanceDto>(companyIds.Count);
@@ -40,7 +44,7 @@ public sealed class VacationBalanceComposer(
                 figures.AccruedDays,
                 figures.TakenDays,
                 figures.AvailableDays,
-                PendingDays: 0m,
+                PendingDays: pending.Where(request => request.CompanyId == companyId).Sum(request => request.Days),
                 figures.EnjoyedThisYearDays,
                 today,
                 initial?.Version ?? 0));

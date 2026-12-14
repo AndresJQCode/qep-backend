@@ -1,5 +1,6 @@
 using FluentValidation;
 using FluentValidation.Results;
+using Modules.Payroll.Domain;
 
 namespace Modules.Payroll.Application;
 
@@ -7,8 +8,64 @@ namespace Modules.Payroll.Application;
 public sealed record LeaveRequestFacts(Guid CompanyId, int BusinessDays, DateOnly ReturnDate);
 
 /// <summary>Las reglas de una solicitud de vacaciones que comparten el preview y el alta.</summary>
-public sealed class LeaveRequestRules
+public sealed class LeaveRequestRules(
+    VacationRules vacationRules,
+    IVacationRepository vacations,
+    IAbsenceRepository absences,
+    ILeaveRequestRepository requests)
 {
+    /// <summary>
+    /// En orden: la compañía, que no empiece antes de hoy, y las fechas como unas vacaciones <c>Qep</c> disfrutadas. Una solicitud
+    /// es una petición previa: registrar unas vacaciones pasadas sigue siendo de RRHH.
+    /// </summary>
+    public async Task<LeaveRequestFacts> CheckVacationAsync(
+        Guid tenantId,
+        HrEmployeeContracts employee,
+        Guid? companyId,
+        DateOnly start,
+        DateOnly end,
+        DateOnly today,
+        CancellationToken cancellationToken)
+    {
+        var chosen = ResolveCompany(employee, companyId);
+        if (start < today)
+        {
+            throw new ValidationException(
+                [new ValidationFailure("startDate", "Las vacaciones no pueden empezar antes de hoy.")]);
+        }
+
+        var facts = await vacationRules.CheckRequestAsync(
+            tenantId, chosen, employee.EmployeeId, start, end, cancellationToken);
+        return new LeaveRequestFacts(chosen, facts.ComputedBusinessDays, facts.ReturnDate);
+    }
+
+    /// <summary>
+    /// 409 si los días se cruzan con vacaciones o ausencias de la compañía, o con otra solicitud pendiente del empleado. Sólo lo
+    /// usa el alta; la base lo respalda ante dos <c>POST</c> a la vez (<c>EX_leave_requests_no_overlap</c>).
+    /// </summary>
+    public async Task EnsureFreeDaysAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken cancellationToken)
+    {
+        VacationWrites.EnsureNoOverlap(
+            await vacations.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken),
+            await absences.ListByEmployeeAsync(tenantId, companyId, employeeId, cancellationToken),
+            ignored: null, start, end, VacationKind.Enjoyed);
+        EnsureNoPendingOverlap(
+            await requests.ListByEmployeeAsync(tenantId, employeeId, cancellationToken), companyId, start, end);
+    }
+
+    /// <summary>Sólo las pendientes ocupan sus días, y cada compañía es un empleador distinto.</summary>
+    public static void EnsureNoPendingOverlap(
+        IReadOnlyList<LeaveRequest> requests, Guid companyId, DateOnly start, DateOnly end) =>
+        PayrollConflicts.Run(() =>
+        {
+            if (requests.Any(request => request.CompanyId == companyId && request.Overlaps(start, end)))
+            {
+                throw new PayrollDomainException(
+                    PayrollErrorCodes.VacationOverlap, "Ya tienes una solicitud pendiente que se cruza con esas fechas.");
+            }
+        });
+
     /// <summary>
     /// Candidatas son las compañías de los contratos que causan vacaciones (<c>Employee</c>), terminados o no. Con una sola,
     /// <paramref name="companyId"/> es opcional.

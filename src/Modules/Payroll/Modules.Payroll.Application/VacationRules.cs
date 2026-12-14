@@ -28,7 +28,7 @@ public sealed class VacationRules(
     /// paying quincena. With Qep the start is a business
     /// day, so the range has at least one: <c>no_business_days</c> cannot happen and is not checked.
     /// </summary>
-    public async Task<VacationFacts> CheckAsync(
+    public Task<VacationFacts> CheckAsync(
         Guid tenantId,
         Guid companyId,
         Guid employeeId,
@@ -36,7 +36,31 @@ public sealed class VacationRules(
         DateOnly start,
         DateOnly end,
         CancellationToken cancellationToken,
-        VacationKind kind = VacationKind.Enjoyed)
+        VacationKind kind = VacationKind.Enjoyed) =>
+        CheckDatesAsync(
+            tenantId, companyId, employeeId, origin, start, end, kind, checkLiquidable: origin == VacationOrigin.Qep,
+            cancellationToken);
+
+    /// <summary>
+    /// Las mismas fechas de unas vacaciones <c>Qep</c> disfrutadas, sin liquidabilidad: una solicitud a futuro puede caer en una
+    /// quincena cuyos valores legales aún no existen. La aprobación las registra por <see cref="CheckAsync"/> completo.
+    /// </summary>
+    public Task<VacationFacts> CheckRequestAsync(
+        Guid tenantId, Guid companyId, Guid employeeId, DateOnly start, DateOnly end, CancellationToken cancellationToken) =>
+        CheckDatesAsync(
+            tenantId, companyId, employeeId, VacationOrigin.Qep, start, end, VacationKind.Enjoyed, checkLiquidable: false,
+            cancellationToken);
+
+    private async Task<VacationFacts> CheckDatesAsync(
+        Guid tenantId,
+        Guid companyId,
+        Guid employeeId,
+        VacationOrigin origin,
+        DateOnly start,
+        DateOnly end,
+        VacationKind kind,
+        bool checkLiquidable,
+        CancellationToken cancellationToken)
     {
         var company = await companies.RequireAsync(tenantId, companyId, cancellationToken);
         PayrollCompanies.EnsureActive(company, "An inactive company cannot change its vacations.");
@@ -78,7 +102,10 @@ public sealed class VacationRules(
                 throw new PayrollDomainException(
                     PayrollErrorCodes.VacationStartsOnRestDay, "The vacation starts on a rest day or a holiday of the employee.");
             }
+        }
 
+        if (checkLiquidable)
+        {
             await EnsureLiquidableAsync(tenantId, companyId, employeeId, start, cancellationToken);
         }
 
