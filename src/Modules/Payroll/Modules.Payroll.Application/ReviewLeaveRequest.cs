@@ -141,6 +141,8 @@ public sealed class ApproveLeaveRequestHandler(
     VacationRegistrar registrar,
     AbsenceRegistrar absenceRegistrar,
     LeaveRequestReviewComposer composer,
+    IPayrollHrDirectory hr,
+    VacationBalanceComposer balanceComposer,
     IPayrollUnitOfWork unitOfWork,
     IPayrollAuditPublisher auditPublisher)
     : ICommandHandler<ApproveLeaveRequestCommand, LeaveRequestDetailDto>
@@ -158,6 +160,16 @@ public sealed class ApproveLeaveRequestHandler(
         var actor = await actors.CurrentAsync(command.TenantId, cancellationToken);
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         var now = calendar.UtcNow;
+
+        // El estado y la autoaprobación se validan antes del candado y del saldo: su 422 no puede quedar tapado por el del tope.
+        found.EnsureApprovableBy(caller?.EmployeeId);
+
+        // Las dos aprobaciones que gastan saldo leen el disponible y luego registran: dos a la vez del mismo empleado pasarían las
+        // dos el tope de la mitad. Abren la transacción y toman el candado antes de leer; guardar la confirma. Una ausencia no gasta
+        // saldo y no lo toma.
+        await using var transaction = LeaveRequestTypes.IsAbsence(found.Type)
+            ? null
+            : await unitOfWork.BeginTransactionAsync(cancellationToken);
 
         if (LeaveRequestTypes.IsCompensation(found.Type))
         {
@@ -192,6 +204,9 @@ public sealed class ApproveLeaveRequestHandler(
             throw InvalidExtensionOf("Sólo una prórroga lleva la incapacidad que prorroga.");
         }
 
+        // Sólo toma el candado: unas disfrutadas no se frenan por el saldo, pero lo que registran baja el disponible que lee una
+        // compensada que se apruebe a la vez.
+        await unitOfWork.LockCompensationRequestsAsync(command.TenantId, found.CompanyId, found.EmployeeId, cancellationToken);
         var vacationId = VacationId.New();
         found.Approve(vacationId, actor, reviewerEmployeeId, now);
         var vacation = await registrar.RegisterAsync(
@@ -212,8 +227,9 @@ public sealed class ApproveLeaveRequestHandler(
     }
 
     // Unas vacaciones compensadas se pagan el día en que se aprueban (la quincena en curso): el diálogo no pide fecha y una fecha de
-    // la solicitud ya pasada caería en una quincena aprobada. Sin la regla de la mitad: el contrato dice «las reglas que ya
-    // existen» y el registro directo de RRHH no la tiene; se pidió bajo ese tope y el saldo pudo cambiar después.
+    // la solicitud ya pasada caería en una quincena aprobada. Con la regla de la mitad vuelta a mirar: se pidió bajo ese tope, pero
+    // unas disfrutadas aprobadas después pudieron dejar el saldo sin lo causado, y pagar en dinero días no causados no cabe en el
+    // art. 189 CST. El registro directo de RRHH no la tiene (RRHH decide); lo que se aprueba aquí sí se revisa.
     private async Task RegisterCompensationAsync(
         ApproveLeaveRequestCommand command,
         LeaveRequest found,
@@ -228,6 +244,19 @@ public sealed class ApproveLeaveRequestHandler(
         }
 
         var now = calendar.UtcNow;
+        await unitOfWork.LockCompensationRequestsAsync(command.TenantId, found.CompanyId, found.EmployeeId, cancellationToken);
+        // Si Hr ya no devuelve al empleado, o su saldo ya no trae la compañía de la solicitud, no hay disponible que comparar: la
+        // guarda se salta y responde el registro de abajo. Es seguro porque ese camino nunca registra: sin contrato en la compañía
+        // las reglas de VacationRules lanzan 422 payroll.vacation.outside_contract antes de guardar nada, y la transacción se
+        // deshace al salir.
+        if (await hr.FindEmployeeContractsAsync(command.TenantId, found.EmployeeId, cancellationToken) is { } employee
+            && (await balanceComposer.ComposeAsync(command.TenantId, employee, calendar.Today, cancellationToken))
+                .SingleOrDefault(item => item.CompanyId == found.CompanyId) is { } balance)
+        {
+            // El disponible de hoy sólo cuenta lo aprobado; los pendientes no se restan (el tope se compara contra lo causado).
+            found.EnsureCompensableOnApproval(balance.AvailableDays);
+        }
+
         var vacationId = VacationId.New();
         found.Approve(vacationId, actor, reviewerEmployeeId, now);
         var vacation = await registrar.RegisterAsync(

@@ -3339,7 +3339,11 @@ empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request
 - **Aprobar una compensada** (`CompensatedVacation`, spec `2026-12-14-payroll-compensated-vacation-design.md`): registra
   unas vacaciones `Compensated` `Qep` con `compensatedDays` de la solicitud, pagadas **el día en que se aprueba** (hoy del
   tenant, en la quincena en curso: `startDate = endDate`), con las reglas del registro directo (contrato vigente ese día,
-  primera quincena, empleado liquidable, bloqueo por quincena). No vuelve a mirar la mitad. `extensionOf` no va. En la
+  primera quincena, empleado liquidable, bloqueo por quincena). Vuelve a mirar el tope de la mitad (art. 189 CST) con el disponible de ese momento, que sólo
+  cuenta lo aprobado (no resta pendientes): si los días ya no caben, `422` `payroll.request.compensation_exceeds_half`, sin
+  `errors` (el `approve` no tiene campo de días), y la solicitud sigue `Pending`. El registro directo de RRHH no cambia.
+  Las dos aprobaciones que gastan saldo (compensadas y disfrutadas) toman el mismo candado por empleado y compañía.
+  `extensionOf` no va. En la
   bandeja y el detalle trae `compensatedDays` (`null` en los demás tipos) y `days` 0; el detalle va con `returnDate` `null`
   y `availableAfterDays = availableDays − compensatedDays`. Anular la quita de nómina y el saldo vuelve a subir. La
   auditoría de nómina nombra `compensatedDays`.
@@ -3358,6 +3362,7 @@ empleados. Rutas bajo `/api/v1/tenants/{tenantId}/payroll`, con `payroll.request
 | `payroll.absence.overlap`              | 409    | `approve` de una ausencia: se cruza con ausencias o vacaciones ya registradas           |
 | `payroll.absence.extension_invalid`    | 422    | `approve` con un `extensionOf` que no cumple la cadena; `annul` de una que otra prorroga |
 | `payroll.request.self_approval`        | 422    | `approve` de la solicitud propia                                                        |
+| `payroll.request.compensation_exceeds_half` | 422 | `approve` de una compensada cuyos días ya no caben en la mitad del disponible de hoy |
 | `payroll.request.not_pending`          | 422    | `approve` o `reject` de una que no está `Pending`                                       |
 | `payroll.request.not_approved`         | 422    | `annul` de una que no está `Approved`                                                   |
 | `payroll.vacation.outside_contract`    | 422    | `approve`: las fechas ya no caben en el contrato                                        |
