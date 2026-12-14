@@ -132,6 +132,9 @@ public sealed class LegalParameterWriterTests
                 tenantId == OperatorTenant && subjectId == Operator && world.ActorName is not null
                     ? new HrMemberRef(Guid.NewGuid(), world.ActorName, true, HrMemberStatus.Active)
                     : null);
+
+        public Task<HrMemberRef?> FindByEmailAsync(Guid tenantId, string email, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeClock : IClock

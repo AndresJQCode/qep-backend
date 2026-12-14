@@ -29,4 +29,8 @@ public interface IHrMemberDirectory
 
     /// <summary>La membresía del tenant de un usuario (<c>Membership.UserId</c>): es el actor del historial de acciones.</summary>
     Task<HrMemberRef?> FindBySubjectAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken);
+
+    /// <summary>La membresía del tenant del usuario de ese correo, en cualquier estado; <c>null</c> si no hay usuario o no es
+    /// miembro.</summary>
+    Task<HrMemberRef?> FindByEmailAsync(Guid tenantId, string email, CancellationToken cancellationToken);
 }

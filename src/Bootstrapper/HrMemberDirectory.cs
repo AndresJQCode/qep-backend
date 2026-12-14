@@ -81,6 +81,11 @@ internal sealed class HrMemberDirectory(TenancyDbContext tenancy, IUserDirectory
         return membership is null ? null : (await ToRefsAsync([membership], cancellationToken))[0];
     }
 
+    public async Task<HrMemberRef?> FindByEmailAsync(Guid tenantId, string email, CancellationToken cancellationToken) =>
+        await users.FindUserIdByEmailAsync(email, cancellationToken) is { } userId
+            ? await FindBySubjectAsync(tenantId, userId, cancellationToken)
+            : null;
+
     private async Task<List<HrMemberRef>> ToRefsAsync(IReadOnlyList<Membership> memberships, CancellationToken cancellationToken)
     {
         var emails = await MemberDisplayName.EmailsOfUnnamedAsync(

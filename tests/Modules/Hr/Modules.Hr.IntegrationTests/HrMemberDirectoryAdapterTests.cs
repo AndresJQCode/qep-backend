@@ -82,6 +82,38 @@ public sealed class HrMemberDirectoryAdapterTests
         Assert.False(found.IsActive);
     }
 
+    [Fact]
+    public async Task FindByEmailReturnsTheMembershipOfThatEmailInTheTenant()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        var member = await SeedMemberAsync(factory, "ana@example.com", "Ana Pérez", "advisor");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<IHrMemberDirectory>();
+
+        var inTenant = await directory.FindByEmailAsync(Guid.Parse(HrApiHarness.TenantId), "ana@example.com", Ct);
+        var inOtherTenant = await directory.FindByEmailAsync(Guid.Parse(OtherTenantId), "ana@example.com", Ct);
+
+        Assert.Equal(member, inTenant!.MemberId);
+        Assert.Null(inOtherTenant);
+    }
+
+    [Fact]
+    public async Task FindByEmailOfAnUnknownEmailIsNull()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<IHrMemberDirectory>();
+
+        Assert.Null(await directory.FindByEmailAsync(Guid.Parse(HrApiHarness.TenantId), "nadie@example.com", Ct));
+    }
+
     private static async Task<Guid> SeedInvitedMemberAsync(QepApiFactory factory, string email)
     {
         await using var scope = factory.Services.CreateAsyncScope();

@@ -61,6 +61,9 @@ public sealed class ActivityWriterTests
 
         public Task<HrMemberRef?> FindBySubjectAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken) =>
             Task.FromResult<HrMemberRef?>(new HrMemberRef(Guid.NewGuid(), name, true, HrMemberStatus.Active));
+
+        public Task<HrMemberRef?> FindByEmailAsync(Guid tenantId, string email, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     private sealed class FakeClock : IClock
