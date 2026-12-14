@@ -36,3 +36,16 @@ public sealed record LeaveRequestDto(
 
 /// <summary>Lo que quien llama puede hacer con la solicitud hoy.</summary>
 public sealed record LeaveRequestCanDto(bool Cancel);
+
+/// <summary>
+/// El preview de una solicitud. BFF: la pantalla dice «5 días hábiles, regresa el 21» sin contar; <see cref="CompanyId"/> es la
+/// compañía que quedó cuando el cuerpo no la trae; <see cref="AvailableDays"/>, <see cref="PendingDays"/> y
+/// <see cref="ExceedsBalance"/> arman el aviso «pides más días de los que tienes».
+/// </summary>
+public sealed record LeaveRequestPreviewDto(
+    Guid CompanyId,
+    int BusinessDays,
+    DateOnly ReturnDate,
+    decimal AvailableDays,
+    decimal PendingDays,
+    bool ExceedsBalance);

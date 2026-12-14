@@ -60,6 +60,14 @@ public static class PayrollEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound);
 
         // Solicitudes del empleado (spec 2026-12-14): ninguna ruta recibe empleado; la ficha sale de quien llama.
+        group.MapPost("/my/requests/preview", PreviewLeaveRequestAsync)
+            .RequireAuthorization(PayrollPermissions.RequestOwn)
+            .Accepts<LeaveRequestPreviewRequest>("application/json")
+            .Produces<LeaveRequestPreviewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapPost("/my/requests", CreateLeaveRequestAsync)
             .RequireAuthorization(PayrollPermissions.RequestOwn)
             .Accepts<LeaveRequestCreateRequest>("application/json")
@@ -73,6 +81,13 @@ public static class PayrollEndpoints
     private static async Task<IResult> GetMyRequestsAsync(
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetMyRequestsQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> PreviewLeaveRequestAsync(
+        Guid tenantId,
+        LeaveRequestPreviewRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new PreviewLeaveRequestQuery(tenantId, request), cancellationToken));
 
     private static async Task<IResult> CreateLeaveRequestAsync(
         Guid tenantId,

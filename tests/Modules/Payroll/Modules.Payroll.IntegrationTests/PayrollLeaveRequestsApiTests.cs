@@ -79,6 +79,12 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
     private static Task<HttpResponseMessage> RequestAsync(Scene scene, object body) =>
         scene.Employee.PostAsJsonAsync(scene.Url, body, Ct);
 
+    private static object Preview(string startDate, string endDate, Guid? companyId = null) =>
+        new { type = "Vacation", companyId, startDate, endDate };
+
+    private static Task<HttpResponseMessage> PreviewAsync(Scene scene, object body) =>
+        scene.Employee.PostAsJsonAsync($"{scene.Url}/preview", body, Ct);
+
     private static async Task<JsonElement> OkAsync(HttpResponseMessage response)
     {
         Assert.True(response.StatusCode == HttpStatusCode.OK, await BodyAsync(response));
@@ -316,16 +322,106 @@ public sealed class PayrollLeaveRequestsApiTests : IClassFixture<PayrollApiFixtu
     }
 
     [Fact]
+    public async Task ThePreviewGivesBusinessDaysReturnDateAndAvailable()
+    {
+        using var scene = await NewSceneAsync();
+        var request = Preview("2026-12-14", "2026-12-18");
+
+        var response = await PreviewAsync(scene, request);
+
+        var preview = await OkAsync(response);
+        await ApiEvidence.WriteAsync(
+            "PayrollLeaveRequests_preview_dias_y_regreso.json", response.RequestMessage!, request, response);
+        Assert.Equal(scene.Setup.Company.Id, preview.GetProperty("companyId").GetGuid());
+        Assert.Equal(5, preview.GetProperty("businessDays").GetInt32());
+        Assert.Equal("2026-12-21", preview.GetProperty("returnDate").GetString());
+        Assert.Equal(22.5m, preview.GetProperty("availableDays").GetDecimal());
+        Assert.Equal(0m, preview.GetProperty("pendingDays").GetDecimal());
+        Assert.False(preview.GetProperty("exceedsBalance").GetBoolean());
+
+        var mine = await OkAsync(await scene.Employee.GetAsync(scene.Url, Ct));
+        Assert.Empty(mine.GetProperty("requests").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task ThePreviewWarnsWhenTheDaysExceedTheBalance()
+    {
+        using var scene = await NewSceneAsync(startDate: "2026-06-13");
+
+        var preview = await OkAsync(await PreviewAsync(scene, Preview("2026-12-14", "2026-12-24")));
+
+        Assert.Equal(9, preview.GetProperty("businessDays").GetInt32());
+        Assert.Equal("2026-12-28", preview.GetProperty("returnDate").GetString());
+        Assert.Equal(7.5m, preview.GetProperty("availableDays").GetDecimal());
+        Assert.True(preview.GetProperty("exceedsBalance").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ThePreviewCountsOtherPendingRequests()
+    {
+        using var scene = await NewSceneAsync();
+        await AcceptedRequestAsync(await RequestAsync(scene, Request("2026-12-14", "2026-12-18")));
+
+        var preview = await OkAsync(await PreviewAsync(scene, Preview("2026-12-21", "2026-12-28")));
+
+        Assert.Equal(5, preview.GetProperty("businessDays").GetInt32());
+        Assert.Equal(5m, preview.GetProperty("pendingDays").GetDecimal());
+        Assert.Equal(22.5m, preview.GetProperty("availableDays").GetDecimal());
+    }
+
+    [Fact]
+    public async Task ThePreviewRequiresTheCompanyWithTwoCompanies()
+    {
+        using var scene = await NewSceneAsync(startDate: "2024-01-01");
+        await MoveToASecondCompanyAsync(scene);
+
+        var problem = await ProblemAsync(
+            await PreviewAsync(scene, Preview("2026-12-14", "2026-12-18")), HttpStatusCode.UnprocessableEntity);
+
+        Assert.True(HasError(problem, "companyId"), problem.GetRawText());
+    }
+
+    [Fact]
+    public async Task ThePreviewOfARestDayIs422()
+    {
+        using var scene = await NewSceneAsync();
+
+        var problem = await ProblemAsync(
+            await PreviewAsync(scene, Preview("2026-12-19", "2026-12-23")), HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("payroll.vacation.starts_on_rest_day", CodeOf(problem));
+    }
+
+    [Fact]
+    public async Task ThePreviewOfAnInvalidBodyIs422WithEachField()
+    {
+        using var scene = await NewSceneAsync();
+
+        var problem = await ProblemAsync(
+            await PreviewAsync(scene, new { type = "Illness", startDate = (string?)null, endDate = (string?)null }),
+            HttpStatusCode.UnprocessableEntity);
+
+        Assert.Equal("validation.failed", CodeOf(problem));
+        Assert.True(HasError(problem, "type"), problem.GetRawText());
+        Assert.True(HasError(problem, "startDate"), problem.GetRawText());
+        Assert.True(HasError(problem, "endDate"), problem.GetRawText());
+    }
+
+    [Fact]
     public async Task WithoutALinkedFileIs404EmployeeNotLinked()
     {
         using var scene = await NewSceneAsync();
         var (_, subjectId) = await SeedEmployeeMemberAsync(_fixture, scene.Tenant, "sin-ficha");
         using var member = ClientOf(scene.Tenant, subjectId);
 
-        var problem = await ProblemAsync(
+        var request = await ProblemAsync(
             await member.PostAsJsonAsync(scene.Url, Request("2026-12-14", "2026-12-18"), Ct), HttpStatusCode.NotFound);
+        var preview = await ProblemAsync(
+            await member.PostAsJsonAsync($"{scene.Url}/preview", Preview("2026-12-14", "2026-12-18"), Ct),
+            HttpStatusCode.NotFound);
 
-        Assert.Equal("payroll.request.employee_not_linked", CodeOf(problem));
+        Assert.Equal("payroll.request.employee_not_linked", CodeOf(request));
+        Assert.Equal("payroll.request.employee_not_linked", CodeOf(preview));
     }
 
     [Fact]
