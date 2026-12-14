@@ -8,7 +8,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Domain;
 using Modules.Payroll.Infrastructure.Persistence;
 using Modules.Tenancy.Domain;
-using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
@@ -47,24 +46,9 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
         var tenant = await NewTenantAsync(_fixture);
         var setup = await SeedSetupAsync(tenant);
         _fixture.Clock.UtcNow = ThirteenthOfDecember;
-        var (memberId, subjectId) = await SeedEmployeeMemberAsync(tenant, "empleada");
-        var body = HireBody(setup, contractType: contractType, startDate: startDate, restDays: restDays);
-        body["memberId"] = memberId;
-        var hired = await HireAsync(tenant, body);
-        return new Scene(tenant, setup, EmployeeIdOf(hired), hired.GetProperty("contract").GetProperty("id").GetGuid(), subjectId);
-    }
-
-    private async Task<(Guid MemberId, string SubjectId)> SeedEmployeeMemberAsync(PayrollTenant tenant, string alias)
-    {
-        var memberId = await SeedMemberAsync(
-            _fixture.Factory, $"{alias}-{tenant.IdText[^12..]}@example.com", "Ana Pérez", "admin", tenantId: tenant.IdText);
-        await using var scope = _fixture.Factory.Services.CreateAsyncScope();
-        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
-        var userId = await tenancy.Memberships
-            .Where(membership => membership.Id == new MembershipId(memberId))
-            .Select(membership => membership.UserId)
-            .SingleAsync(Ct);
-        return (memberId, userId.ToString());
+        var linked = await HireLinkedAsync(
+            tenant, HireBody(setup, contractType: contractType, startDate: startDate, restDays: restDays));
+        return new Scene(tenant, setup, linked.EmployeeId, linked.ContractId, linked.SubjectId);
     }
 
     private static async Task<JsonElement> OkAsync(HttpResponseMessage response)
@@ -451,7 +435,7 @@ public sealed class PayrollVacationBalanceApiTests : IClassFixture<PayrollApiFix
     {
         var scene = await NewSceneAsync();
         using var _ = scene.Tenant;
-        var (_, subjectId) = await SeedEmployeeMemberAsync(scene.Tenant, "sin-ficha");
+        var (_, subjectId) = await SeedEmployeeMemberAsync(_fixture, scene.Tenant, "sin-ficha");
         using var member = CreateClient(_fixture.Factory, subjectId, scene.Tenant.IdText, Own);
 
         var problem = await ProblemAsync(await member.GetAsync(scene.MyRequestsUrl, Ct), HttpStatusCode.NotFound);

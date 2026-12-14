@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -8,6 +9,7 @@ using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
@@ -331,4 +333,32 @@ internal static class PayrollApiSeeds
     }
 
     public static Guid EmployeeIdOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("id").GetGuid();
+
+    /// <summary>Un miembro del tenant «Ana Pérez», sin ficha. Devuelve la membresía y el sujeto con el que llama.</summary>
+    public static async Task<(Guid MemberId, string SubjectId)> SeedEmployeeMemberAsync(
+        PayrollApiFixture fixture, PayrollTenant tenant, string alias)
+    {
+        var memberId = await SeedMemberAsync(
+            fixture.Factory, $"{alias}-{tenant.IdText[^12..]}@example.com", "Ana Pérez", "admin", tenantId: tenant.IdText);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var userId = await tenancy.Memberships
+            .Where(membership => membership.Id == new MembershipId(memberId))
+            .Select(membership => membership.UserId)
+            .SingleAsync(Ct);
+        return (memberId, userId.ToString());
+    }
+
+    /// <summary>Contrata con la ficha ya vinculada a un miembro nuevo (<c>memberId</c> del cuerpo).</summary>
+    public static async Task<LinkedEmployee> HireLinkedAsync(
+        PayrollTenant tenant, Dictionary<string, object?> body, string alias = "empleada")
+    {
+        var (memberId, subjectId) = await SeedEmployeeMemberAsync(tenant.Fixture, tenant, alias);
+        body["memberId"] = memberId;
+        var hired = await HireAsync(tenant, body);
+        return new LinkedEmployee(EmployeeIdOf(hired), hired.GetProperty("contract").GetProperty("id").GetGuid(), subjectId);
+    }
 }
+
+/// <summary>Una ficha contratada y vinculada: <see cref="SubjectId"/> es quien llama a las rutas <c>/my/*</c>.</summary>
+internal sealed record LinkedEmployee(Guid EmployeeId, Guid ContractId, string SubjectId);
