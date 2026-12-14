@@ -757,6 +757,112 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal("CK_leave_requests_rejection_reason", exception.ConstraintName);
     }
 
+    private async Task ReviewAsync(Guid tenantId, LeaveRequestId id, Action<LeaveRequest> review) =>
+        await InScopeAsync(async provider =>
+        {
+            var tracked = await provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenantId, id, Ct);
+            review(tracked!);
+            await SaveAsync(provider);
+        });
+
+    private Task<LeaveRequest?> LoadRequestAsync(Guid tenantId, LeaveRequestId id) =>
+        InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenantId, id, Ct));
+
+    [Fact]
+    public async Task AReviewedRequestRoundTripsItsReview()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var vacation = NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+        var reviewedAt = Now.AddHours(1);
+        var annulledAt = Now.AddHours(2);
+
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Approve(vacation.Id, Ana, null, reviewedAt));
+        var approved = await LoadRequestAsync(tenant, request.Id);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Annul(Ana, annulledAt));
+        var annulled = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(approved);
+        Assert.Equal(LeaveRequestStatus.Approved, approved.Status);
+        Assert.Equal(vacation.Id, approved.VacationId);
+        Assert.Equal(Ana.SubjectId, approved.ReviewedBy);
+        Assert.Equal("Ana Gómez", approved.ReviewedByName);
+        Assert.Equal(reviewedAt, approved.ReviewedAt);
+        Assert.NotNull(annulled);
+        Assert.Equal(LeaveRequestStatus.Annulled, annulled.Status);
+        Assert.Null(annulled.VacationId);
+        Assert.Equal(Ana.SubjectId, annulled.AnnulledBy);
+        Assert.Equal("Ana Gómez", annulled.AnnulledByName);
+        Assert.Equal(annulledAt, annulled.AnnulledAt);
+        Assert.Equal(reviewedAt, annulled.ReviewedAt);
+    }
+
+    [Fact]
+    public async Task DeletingTheVacationOfAnApprovedRequestLeavesItWithoutVacation()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var vacation = NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Approve(vacation.Id, Ana, null, Now));
+
+        await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IVacationRepository>();
+            repository.Remove((await repository.FindAsync(tenant, vacation.Id, Ct))!);
+            await SaveAsync(provider);
+        });
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestStatus.Approved, found.Status);
+        Assert.Null(found.VacationId);
+    }
+
+    // The CHECKs back the invariants of the entity for a write that does not go through it.
+    private async Task<string?> ViolatedByAReviewRowAsync(
+        string status, Guid? vacationId = null, DateTimeOffset? reviewedAt = null)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days,
+                     exceeds_balance, version, created_at, updated_at, vacation_id, reviewed_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, 'Vacation', {status},
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)}, 5, false, 1, now(), now(), {vacationId}::uuid,
+                    {reviewedAt}::timestamptz)
+                """,
+                Ct)));
+        return exception.ConstraintName;
+    }
+
+    [Fact]
+    public async Task ARejectedRequestWithoutReasonViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_rejected_reason", await ViolatedByAReviewRowAsync("Rejected", reviewedAt: Now));
+
+    [Fact]
+    public async Task AVacationOnAPendingRequestViolatesTheCheck()
+    {
+        var vacation = NewVacation(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+
+        Assert.Equal("CK_leave_requests_vacation", await ViolatedByAReviewRowAsync("Pending", vacation.Id.Value));
+    }
+
+    [Fact]
+    public async Task AnApprovedRequestWithoutReviewViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_reviewed", await ViolatedByAReviewRowAsync("Approved"));
+
+    [Fact]
+    public async Task AnAnnulledRequestWithoutAnnulmentViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_annulled", await ViolatedByAReviewRowAsync("Annulled", reviewedAt: Now));
+
     [Fact]
     public async Task AResultKeepsItsVacationDaysAndPhotos()
     {

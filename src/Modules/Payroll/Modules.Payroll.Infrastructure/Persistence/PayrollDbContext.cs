@@ -168,6 +168,13 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
             table.HasCheckConstraint("CK_leave_requests_days", "days >= 1");
             table.HasCheckConstraint(
                 "CK_leave_requests_rejection_reason", "rejection_reason IS NULL OR status = 'Rejected'");
+            table.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
+            table.HasCheckConstraint(
+                "CK_leave_requests_rejected_reason", "status <> 'Rejected' OR rejection_reason IS NOT NULL");
+            table.HasCheckConstraint(
+                "CK_leave_requests_reviewed", "(status IN ('Pending','Cancelled')) = (reviewed_at IS NULL)");
+            table.HasCheckConstraint(
+                "CK_leave_requests_annulled", "(status = 'Annulled') = (annulled_at IS NOT NULL)");
         });
         request.HasKey(value => value.Id);
         request.Property(value => value.Id).HasColumnName("id").HasConversion(LeaveRequestIdConverter).ValueGeneratedNever();
@@ -183,9 +190,24 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         request.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(LeaveRequest.MaxNotesLength);
         request.Property(value => value.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(500);
         request.Property(value => value.ExceedsBalance).HasColumnName("exceeds_balance");
+        // Additive (expand/contract): the review columns are nullable, a pod from the previous version does not name them.
+        request.Property(value => value.VacationId).HasColumnName("vacation_id").HasConversion(VacationIdConverter);
+        request.Property(value => value.ReviewedBy).HasColumnName("reviewed_by");
+        request.Property(value => value.ReviewedByName).HasColumnName("reviewed_by_name").HasMaxLength(200);
+        request.Property(value => value.ReviewedAt).HasColumnName("reviewed_at");
+        request.Property(value => value.AnnulledBy).HasColumnName("annulled_by");
+        request.Property(value => value.AnnulledByName).HasColumnName("annulled_by_name").HasMaxLength(200);
+        request.Property(value => value.AnnulledAt).HasColumnName("annulled_at");
         request.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         request.Property(value => value.CreatedAt).HasColumnName("created_at");
         request.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        // SET NULL: HR can still delete that vacation through its own route, the request is left without the link.
+        request.HasOne<Vacation>().WithMany().HasForeignKey(value => value.VacationId).OnDelete(DeleteBehavior.SetNull);
+        request.HasIndex(value => value.VacationId)
+            .IsUnique()
+            .HasDatabaseName("IX_leave_requests_vacation_id");
+        request.HasIndex(value => new { value.TenantId, value.Status, value.CreatedAt })
+            .HasDatabaseName("IX_leave_requests_tenant_status_created");
         request.HasIndex(value => new { value.TenantId, value.EmployeeId, value.StartDate })
             .HasDatabaseName("IX_leave_requests_tenant_employee_start");
     }
