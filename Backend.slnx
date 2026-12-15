@@ -255,6 +255,9 @@
     <Project Path="tests/Modules/Coordinadora/Modules.Coordinadora.UnitTests/Modules.Coordinadora.UnitTests.csproj" />
     <Project Path="tests/Modules/Coordinadora/Modules.Coordinadora.IntegrationTests/Modules.Coordinadora.IntegrationTests.csproj" />
   </Folder>
+  <Folder Name="/tests/Modules/Invoicing/">
+    <Project Path="tests/Modules/Invoicing/Modules.Invoicing.UnitTests/Modules.Invoicing.UnitTests.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Invoicing/">
     <Project Path="src/Modules/Invoicing/Modules.Invoicing.Api/Modules.Invoicing.Api.csproj" />
     <Project Path="src/Modules/Invoicing/Modules.Invoicing.Application/Modules.Invoicing.Application.csproj" />
