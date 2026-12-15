@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **el informe de cotizaciones (y el copiloto) deja fuera las cotizaciones de proyecto a quien no tenga `projects.manage`: ya no ve sus precios.**
+  Rama `feature/report-hides-project-prices`, tarjeta Trello `TicIpCjq`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se envía por correo con un enlace secreto y el cliente la aprueba sin sesión; migración aditiva `AddProjectApprovalLinks`.**
   Rama `feature/projects-quotation-send`, tarjeta Trello `5IKp5tWO`.
 
