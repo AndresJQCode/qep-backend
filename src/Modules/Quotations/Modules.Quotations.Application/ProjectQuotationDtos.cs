@@ -152,7 +152,10 @@ public sealed record ProjectPlanProgressDto(
 
 public sealed record ProjectPlanRoleHoursDto(Guid RoleId, string RoleName, decimal Hours);
 
-/// <summary>Un hueco de «Para pasarla a precio»: el código por nombre, la fase (o <c>null</c> en los ítems sueltos) y cuántos.</summary>
+/// <summary>Un hueco de «Para pasarla a precio» o «Para dejarla lista»: el código por nombre, la fase (o <c>null</c> en los ítems sueltos
+/// y en los huecos de todo el documento) y cuántos. Nota BFF: <c>MilestonesInvalid</c> existe aparte de <c>MilestonesMissing</c> porque
+/// el alcance puede cambiar tras devolver a estimación y el plan de pagos, que sí tiene hitos, ya no cuadra con él (no suma el total, un
+/// hito de entrega apunta a una fase que no existe): la pantalla tiene que decir que el plan ya no cuadra, no que falta.</summary>
 public sealed record ProjectPlanGapDto(string Code, Guid? PhaseId, int Count);
 
 /// <summary>

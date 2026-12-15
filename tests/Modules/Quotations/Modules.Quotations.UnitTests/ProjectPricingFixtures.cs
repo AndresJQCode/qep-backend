@@ -162,8 +162,7 @@ internal sealed class ProjectPricingFixtures
         ProjectClientView.Build(
             quotation,
             "Verde Esencial S.A.S.",
-            "Ferretería El Tornillo",
-            ProjectMilestoneAllocation.Allocate(quotation.ProjectPlan!, quotation.ProjectPricing!, new HashSet<Guid>(), itemizesVat: true));
+            "Ferretería El Tornillo");
 
     public static ProjectMilestone Percent(string name, decimal percent, ProjectMilestoneTrigger trigger = ProjectMilestoneTrigger.Approval, Guid? phaseId = null) =>
         new(Guid.CreateVersion7(), name, trigger, phaseId, null, ProjectMilestoneUnit.Percent, percent);

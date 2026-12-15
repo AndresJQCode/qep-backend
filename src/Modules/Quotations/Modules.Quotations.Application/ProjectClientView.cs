@@ -11,10 +11,10 @@ namespace Modules.Quotations.Application;
 public static class ProjectClientView
 {
     public static ProjectClientViewDto Build(
-        Quotation quotation, string tenantName, string? customerName, ProjectMilestoneAmounts amounts)
+        Quotation quotation, string tenantName, string? customerName)
     {
         ArgumentNullException.ThrowIfNull(quotation);
-        ArgumentNullException.ThrowIfNull(amounts);
+        var amounts = quotation.AllocateProjectMilestones();
         var plan = quotation.ProjectPlan
             ?? throw new InvalidOperationException("Only a quotation with a project plan has a client view.");
         var pricing = quotation.ProjectPricing;

@@ -228,8 +228,15 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   repreciando desde el precio con IVA, así que cambiar la cuenta o la moneda no pierde nada (`ChangingTheCurrencyRebuildsTheLinesFromThePlan`).
   Las tarifas se congelan en el primer guardado de precio y el detalle las lee de ahí: cambiar la del rol en Configuración no mueve la cotización
   (`ARoleRateChangedInSettingsDoesNotMoveTheQuotation`). La columna es aditiva y nula, y el `project_plan` de una rebanada anterior queda
-  intacto (`ThePricingMigrationOnlyAddsANullableColumn`). El IVA de cada hito sale de lo que falta por asignar y el último toma el resto:
-  calcularlo con la mezcla del documento entero (1.855.294 en vez de 760.000 + 570.000) rompe `Σ hitos == IVA del documento`. La vista del
+  intacto (`ThePricingMigrationOnlyAddsANullableColumn`). La base de cada hito sale de lo que falta por asignar y el último toma el resto;
+  el IVA del documento sin opcionales se reparte en centavos por mayor residuo (`ProjectPricingMath.Distribute`, pesos = IVA sin redondear)
+  entre los hitos y el soporte con precio: ninguno queda negativo y `Σ hitos + soporte == IVA del documento`. **Nunca** tapar el último con
+  `Math.Max(0, …)` (rompe esa suma) ni calcularlo con la mezcla del documento entero (1.855.294 en vez de 760.000 + 570.000). Una opcional
+  aceptada se lleva `DocumentTax(con aceptadas) − IVA₀` y no mueve los demás. Lo amarran `TheVatOfTheLastMilestoneIsNeverNegative`,
+  `EveryMilestoneVatIsNonNegativeAndAddsUpToTheDocument` y `AnAcceptedTaxableOptionalPhaseMovesNoOtherMilestone`. El IVA del documento se
+  suma sólo en `ProjectPlanLines.DocumentTax` y los hitos salen sólo de `Quotation.AllocateProjectMilestones()`. «Lista» revalida el plan de
+  pagos con `ProjectMilestoneAllocation.Validate` y lo dice como el hueco `MilestonesInvalid` de `missing[]` (mismo `422
+  pricing_incomplete`, no un código nuevo): `ReadyRejectsAPaymentPlanThatNoLongerFitsTheScope`. La vista del
   cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
   `APlanPrintsPhasesMilestonesSupportAndAssumptions`), y `quotation.typ` inserta todo texto del plan como cadena
   (`TheTemplateNeverEvaluatesTheTextOfAProjectPlan`). `QuotationPdfSectionsBuilder.Fingerprint` no cambió (`TheFingerprintOfAQuotationWithoutAPlanDoesNotChange`).

@@ -472,6 +472,169 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         Assert.Equal((68_000_000m, 1_330_000m), (stored.Subtotal, stored.TaxAmount));
     }
 
+    // «Lista» revalida el plan de pagos: tras devolver a estimación y quitar la fase que un hito nombra, el plan ya no cuadra y el 422
+    // lo dice con el valor nuevo de `missing[]`, el mismo que el detalle trae para dejarla lista.
+    [Fact]
+    public async Task ReadyRejectsAPaymentPlanThatNoLongerFitsTheScope()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var prototype = setup.Prototype;
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        object[] milestones =
+        [
+            ProjectPrototype.Milestone("Entrega de descubrimiento", "PhaseDelivery", prototype.Discovery, "Amount", 12_000_000m),
+            ProjectPrototype.Milestone("Al cierre", "Closing", null, "Amount", 56_000_000m),
+        ];
+        var saved = await SavePricingAsync(setup, quotation, prototype.PricingBody(milestones, AccountOf(company), InDays(30)));
+        var url = $"{QuotationsOf(setup.TenantId)}/{quotation.Id}";
+        using var readied = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/ready", ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
+        var ready = await ReadAsync(readied, HttpStatusCode.OK);
+        using var returned = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/return-to-estimation", new { note = "Se quita el descubrimiento" }, ifMatch: ready.Version.ToString(CultureInfo.InvariantCulture));
+        var estimating = await ReadAsync(returned, HttpStatusCode.OK);
+        using var rescoped = await SendAsync(
+            setup.Manager, HttpMethod.Put, $"{url}/scope", prototype.ScopeBody(withoutDiscovery: true), ifMatch: estimating.Version.ToString(CultureInfo.InvariantCulture));
+        var scoped = await ReadAsync(rescoped, HttpStatusCode.OK);
+        using var submitted = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/submit-scope", ifMatch: scoped.Version.ToString(CultureInfo.InvariantCulture));
+        var pricing = await ReadAsync(submitted, HttpStatusCode.OK);
+        var rowBefore = await StoredAsync(setup.Factory, quotation.Id);
+
+        using var response = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{url}/ready",
+            evidence: "projects_quotation_ready_milestones_invalid.json",
+            ifMatch: pricing.Version.ToString(CultureInfo.InvariantCulture));
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "quotation.project.pricing_incomplete");
+        Assert.Equal(["MilestonesInvalid"], problem.GetProperty("missing").EnumerateArray().Select(gap => gap.GetProperty("code").GetString()));
+        Assert.Equal(["MilestonesInvalid"], pricing.Missing.Select(gap => gap.Code));
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var detail = await ReadAsync(fetched, HttpStatusCode.OK);
+        Assert.Equal((pricing.Version, "Pricing"), (detail.Version, detail.Stage));
+        Assert.Equal(["MilestonesInvalid"], detail.Missing.Select(gap => gap.Code));
+        var rowAfter = await StoredAsync(setup.Factory, quotation.Id);
+        Assert.Equal((rowBefore.Version, rowBefore.Items.Count, rowBefore.Subtotal), (rowAfter.Version, rowAfter.Items.Count, rowAfter.Subtotal));
+    }
+
+    // D-13: una vigencia anterior a hoy en la zona del tenant marca `validUntil` y no guarda nada; la de hoy sí se guarda.
+    [Fact]
+    public async Task AValidUntilBeforeTodayInTheTenantZoneMarksValidUntil()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var prototype = setup.Prototype;
+
+        using var yesterday = await PutPricingAsync(
+            setup, quotation, prototype.PricingBody(prototype.FortyThirtyThirty(), validUntil: InDays(-1)));
+
+        var problem = await ProblemAsync(yesterday, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.Equal(["validUntil"], problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{quotation.Id}");
+        Assert.Equal(quotation.Version, (await ReadAsync(fetched, HttpStatusCode.OK)).Version);
+        Assert.Empty((await StoredAsync(setup.Factory, quotation.Id)).Items);
+
+        var today = await SavePricingAsync(setup, quotation, prototype.PricingBody(prototype.FortyThirtyThirty(), validUntil: InDays(0)));
+
+        Assert.Equal(InDays(0), today.Pricing!.ValidUntil!.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+    }
+
+    // Con el módulo `projects` apagado, todas las rutas del precio responden 403 `tenancy.module_not_enabled` y no cambian nada.
+    [Fact]
+    public async Task EveryPricingRouteWithTheModuleOffIs403ModuleNotEnabled()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var saved = await SavePricingAsync(
+            setup, quotation, setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+        var url = $"{QuotationsOf(setup.TenantId)}/{quotation.Id}";
+        var version = saved.Version.ToString(CultureInfo.InvariantCulture);
+        var body = setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30));
+        await DisableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Projects);
+
+        using var save = await SendAsync(setup.Manager, HttpMethod.Put, $"{url}/pricing", body, ifMatch: version);
+        using var preview = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/pricing/preview", body);
+        using var ready = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/ready", ifMatch: version);
+        using var viewRead = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/client-view");
+        using var viewWrite = await SendAsync(
+            setup.Manager, HttpMethod.Put, $"{url}/client-view", new { showPhasePrices = true, showHours = true }, ifMatch: version);
+        using var pdf = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/pdf");
+
+        foreach (var response in new[] { save, preview, ready, viewRead, viewWrite, pdf })
+        {
+            await ProblemAsync(response, HttpStatusCode.Forbidden, "tenancy.module_not_enabled");
+        }
+
+        var stored = await StoredAsync(setup.Factory, quotation.Id);
+        Assert.Equal(saved.Version, stored.Version);
+        Assert.Equal(ProjectQuotationStage.Pricing, stored.ProjectStage);
+    }
+
+    // La modalidad `Global`: el precio de todo el alcance y los hitos se reparten sobre él, sin precio por fase.
+    [Fact]
+    public async Task AGlobalPriceSplitsTheMilestonesOverTheWholeScope()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var prototype = setup.Prototype;
+        object[] milestones =
+        [
+            ProjectPrototype.Milestone("Al aprobar", "Approval", null, "Percent", 50m),
+            ProjectPrototype.Milestone("Al cierre", "Closing", null, "Percent", 50m),
+        ];
+
+        var saved = await SavePricingAsync(setup, quotation, prototype.GlobalPricingBody(milestones));
+
+        var pricing = saved.Pricing!;
+        Assert.Equal(("Global", 77_500_000m), (pricing.PricingMode, pricing.GlobalPrice));
+        Assert.All(pricing.Phases, phase => Assert.Null(phase.Price));
+        Assert.Equal(
+            (77_500_000m, 7_000_000m, 70_500_000m, 1_330_000m, 78_830_000m, 77_500_000m),
+            (pricing.Totals.Base, pricing.Totals.TaxableBase, pricing.Totals.ExemptBase, pricing.Totals.Tax, pricing.Totals.Total, pricing.Totals.TotalWithOptional));
+        Assert.Equal([38_750_000m, 38_750_000m], pricing.Milestones.Select(milestone => milestone.Base));
+        Assert.Equal([3_500_000m, 3_500_000m], pricing.Milestones.Select(milestone => milestone.TaxableBase));
+        Assert.Equal([665_000m, 665_000m], pricing.Milestones.Select(milestone => milestone.TaxAmount));
+    }
+
+    // El cobro por lo ejecutado: sólo cabe un anticipo, que cobra su parte con su IVA; el documento sigue siendo el del caso 1.
+    [Fact]
+    public async Task ExecutedBillingChargesOnlyTheAdvance()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var prototype = setup.Prototype;
+        object[] advance = [ProjectPrototype.Milestone("Anticipo", "Approval", null, "Percent", 20m)];
+        object[] two =
+        [
+            ProjectPrototype.Milestone("Anticipo", "Approval", null, "Percent", 20m),
+            ProjectPrototype.Milestone("Cierre", "Closing", null, "Percent", 10m),
+        ];
+
+        using var rejected = await PutPricingAsync(
+            setup, quotation, prototype.PricingBody(two, billing: ProjectBillingModeBody.Executed));
+        var problem = await ProblemAsync(rejected, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.Equal(["milestones"], problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+        var saved = await SavePricingAsync(setup, quotation, prototype.PricingBody(advance, billing: ProjectBillingModeBody.Executed));
+
+        var pricing = saved.Pricing!;
+        Assert.Equal("Executed", pricing.BillingMode);
+        var milestone = Assert.Single(pricing.Milestones);
+        Assert.Equal((13_600_000m, 1_400_000m, 266_000m), (milestone.Base, milestone.TaxableBase, milestone.TaxAmount));
+        Assert.Equal((68_000_000m, 1_330_000m), (pricing.Totals.Base, pricing.Totals.Tax));
+    }
+
     // Devolver a estimación no pierde el precio guardado, y volver a pasar a precio lo encuentra.
     [Fact]
     public async Task ReturningFromReadyKeepsThePricing()

@@ -862,8 +862,8 @@ public sealed class Quotation
     /// <summary>
     /// «Lista para enviar»: el líder deja la cotización lista para el cliente. Sólo en borrador y desde
     /// <see cref="ProjectQuotationStage.Pricing"/> (si no, <c>stage_invalid</c>). Con huecos lanza
-    /// <see cref="ProjectPricingIncompleteException"/> con la misma lista que el detalle trae en <c>missing[]</c> y no cambia nada.
-    /// Rehace las líneas desde el plan, porque el alcance pudo cambiar al volver de estimación.
+    /// <see cref="ProjectPricingIncompleteException"/> con la misma lista que el detalle trae en <c>missing[]</c> y no cambia nada;
+    /// entre esos huecos está un plan de pagos que ya no cuadra con el alcance. Rehace las líneas desde el plan, porque el alcance pudo cambiar al volver de estimación.
     /// </summary>
     public void MarkProjectReady(MemberId markedBy, DateTimeOffset occurredAt)
     {
@@ -982,7 +982,8 @@ public sealed class Quotation
     /// <summary>
     /// Lo que le falta al precio para quedar lista, en el orden de <see cref="ProjectPricingGapCode"/>: sin empresa, sin vigencia,
     /// fase (por fase) o global sin precio, ítems sin tipo y sin tipo por defecto, fase cuyos ítems no suman su precio (pasa tras
-    /// devolver a estimación y sumar ítems) y cobro fijo sin hitos.
+    /// devolver a estimación y sumar ítems), cobro fijo sin hitos y un plan de pagos que ya no cuadra con el alcance
+    /// (<see cref="ProjectPricingGapCode.MilestonesInvalid"/>, un solo hueco con lo que <see cref="ProjectMilestoneAllocation.Validate"/> encuentre).
     /// </summary>
     public IReadOnlyList<ProjectPricingGap> ProjectPricingGaps()
     {
@@ -1048,8 +1049,30 @@ public sealed class Quotation
             gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.MilestonesMissing, null, 1));
         }
 
+        if (pricing.Milestones.Count > 0 && ProjectMilestoneAllocation.Validate(plan, pricing).Count > 0)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.MilestonesInvalid, null, 1));
+        }
+
         return gaps;
     }
+
+    /// <summary>
+    /// Lo que cobra cada hito del documento y el soporte (base, parte gravada y exenta e IVA), con el IVA que discrimina el documento
+    /// (<c>ChargesVat &amp;&amp; ItemizesTax</c>, el mismo con que se arman sus líneas) y sin las opcionales aceptadas, que las
+    /// acepta el cliente al aprobar. Vacío si no hay precio. Es el único que decide con qué IVA se reparten los hitos: la consola
+    /// del líder y la vista del cliente lo leen de aquí. Una aprobada devuelve lo que congeló al aprobar (con el hito de cada fase
+    /// opcional aceptada al final) y no recalcula.
+    /// </summary>
+    public ProjectMilestoneAmounts AllocateProjectMilestones() =>
+        ProjectApproval is { } approval
+            ? new ProjectMilestoneAmounts(
+                [.. approval.Milestones.Select(milestone => new ProjectMilestoneAmount(
+                    milestone.Id, milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount))],
+                approval.Support)
+            : ProjectPricing is { } pricing
+                ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)
+                : new ProjectMilestoneAmounts([], null);
 
     /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
     /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de
