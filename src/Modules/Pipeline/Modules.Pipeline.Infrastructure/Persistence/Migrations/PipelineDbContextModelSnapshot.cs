@@ -17,7 +17,7 @@ namespace Modules.Pipeline.Infrastructure.Persistence.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.11")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -329,7 +329,7 @@ namespace Modules.Pipeline.Infrastructure.Persistence.Migrations
 
                     b.ToTable("deal_quotations", "pipeline", t =>
                         {
-                            t.HasCheckConstraint("CK_deal_quotations_status", "status IN ('Sent','Converted')");
+                            t.HasCheckConstraint("CK_deal_quotations_status", "status IN ('Sent','Converted','Approved')");
                         });
                 });
 

@@ -34,6 +34,11 @@ internal static class PipelineMapping
             .Select(reason => new ReasonDto(reason.Id, reason.Name, reason.Position))]);
 }
 
+/// <summary>
+/// Una cotización enlazada al negocio. <c>Status</c> viaja por nombre: <c>Sent</c>, <c>Converted</c> (con <c>OrderId</c>) y
+/// <c>Approved</c> (spec 2026-12-15 de aprobación: una cotización de proyecto que el cliente aprobó; no tiene pedido, así que
+/// <c>OrderId</c> es <c>null</c> y <c>OrderCancelled</c> es <c>false</c>, y la pantalla no dice «convertida»).
+/// </summary>
 public sealed record DealQuotationDto(
     Guid QuotationId, string QuotationNumber, decimal Total, string Currency, string Status, bool IsPrimary, Guid? OrderId, bool OrderCancelled);
 

@@ -15,7 +15,7 @@ namespace Modules.Pipeline.Infrastructure.Messaging;
 
 /// <summary>
 /// Spec 2026-10-13 D6: consume del outbox de plataforma los eventos del ciclo de una cotización y de un pedido (spec 2026-10-15
-/// §7: <c>order.created</c>) y delega en
+/// §7: <c>order.created</c>; spec 2026-12-15 de aprobación: <c>project-quotation.approved</c>) y delega en
 /// <see cref="QuotationEventApplier"/>. El efecto (negocio, foto, historial y auditoría) y la marca del inbox se confirman en la
 /// misma transacción: un mensaje procesado nunca queda sin marcar, ni uno marcado sin su efecto. Singleton: el estado es del proceso.
 /// La curva es la de <c>SessionRevocationWorker</c> (5 s, 30 s, 5 minutos): la falla más probable es una carrera de versión con
@@ -26,6 +26,10 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
     internal const string Consumer = "pipeline.quotation-events";
     internal const string SentEvent = "quotations.quotation.sent.v1";
     internal const string ConvertedEvent = "quotations.quotation.converted.v1";
+
+    /// <summary>Spec 2026-12-15 de aprobación: el líder registró que el cliente aprobó una cotización de proyecto. Mismo payload que
+    /// <see cref="SentEvent"/>, así que el lector no cambia; gana el negocio sin pedido.</summary>
+    internal const string ApprovedEvent = "quotations.project-quotation.approved.v1";
     internal const string OrderCreatedEvent = "quotations.order.created.v1";
     internal const string OrderCancelledEvent = "quotations.order.cancelled.v1";
 
@@ -37,7 +41,7 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
 
     private readonly PipelineClaimedOutboxConsumer claims = new(
         scopeFactory,
-        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays));
+        new ClaimedOutboxOptions(Consumer, [SentEvent, ConvertedEvent, ApprovedEvent, OrderCreatedEvent, OrderCancelledEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -75,6 +79,9 @@ internal sealed partial class QuotationEventsProcessor(IServiceScopeFactory scop
                 break;
             case ConvertedEvent when QuotationEventPayloads.TryReadQuotation(record.PayloadJson, out var converted):
                 await applier.ApplyConvertedAsync(converted, message.Now, cancellationToken);
+                break;
+            case ApprovedEvent when QuotationEventPayloads.TryReadQuotation(record.PayloadJson, out var approved):
+                await applier.ApplyApprovedAsync(approved, message.Now, cancellationToken);
                 break;
             default:
                 readable = false;
