@@ -31,7 +31,7 @@ public sealed class SendProjectQuotationApiTests(SharedQuotationsHost sharedHost
 {
     private const string SentEvent = "quotations.quotation.sent.v1";
 
-    private static readonly Regex TokenInLink = new(@"/cotizacion/[^?\s]+\?token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])", RegexOptions.Compiled);
+    private static readonly Regex TokenInLink = new(@"/cotizacion/[^#?\s]+#token=([A-Za-z0-9_-]{43})(?![A-Za-z0-9_-])", RegexOptions.Compiled);
 
     private async Task<Setup> SetUpAsync() => await ProjectPricingSupport.SetUpAsync(await sharedHost.StartTestAsync());
 
@@ -119,7 +119,8 @@ public sealed class SendProjectQuotationApiTests(SharedQuotationsHost sharedHost
         var message = Assert.Single(setup.Factory.Email.SentTo(address));
         var slug = await SlugOfAsync(setup.Factory, setup.TenantId);
         var token = TokenOf(message);
-        Assert.Contains($"{AppBaseUrlOf(setup.Factory)}/cotizacion/{slug}?token={token}", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains($"{AppBaseUrlOf(setup.Factory)}/cotizacion/{slug}#token={token}", message.TextBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("?token=", message.TextBody, StringComparison.Ordinal);
         Assert.DoesNotContain(token, message.Subject, StringComparison.Ordinal);
         var link = Assert.Single(await LinksOfAsync(setup.Factory, ready.Id));
         Assert.Equal(Sha256Of(token), link.TokenHash);
