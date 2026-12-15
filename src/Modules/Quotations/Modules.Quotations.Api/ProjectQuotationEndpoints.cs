@@ -49,6 +49,18 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Política de lectura a propósito: el estimador sólo tiene projects.read. La regla fina (gestor o estimador de esa cotización,
+        // CA-1) la aplica el handler, y a cualquier otro lector lo devuelve con 403.
+        group.MapPut("/{quotationId:guid}/scope", SaveScopeAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Accepts<SaveProjectScopeRequest>("application/json")
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
 
@@ -101,6 +113,20 @@ public static class ProjectQuotationEndpoints
         var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
         var quotation = await dispatcher.SendAsync(
             new UpdateProjectQuotationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> SaveScopeAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectScopeRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new SaveProjectScopeCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
     }
 

@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -157,6 +158,117 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(("Estimating", "Draft", 1L), (detail.Stage, detail.Status, detail.Version));
         Assert.Equal([new ProjectPlanGapDto("ScopeEmpty", null, 1)], detail.Missing);
         Assert.True(detail.TasksAvailable);
+    }
+
+    private static readonly Guid OtherMember = Guid.CreateVersion7();
+
+    private static SaveProjectScopeRequest ScopeWith(Guid roleId) =>
+        new(
+            [
+                new ProjectPlanPhaseRequest(
+                    Guid.CreateVersion7(), "Diseño", false,
+                    [new ProjectPlanItemRequest(Guid.CreateVersion7(), "Prototipo", null, [new(roleId, 4m)])])
+            ],
+            [],
+            string.Empty,
+            string.Empty);
+
+    private static SaveProjectScopeHandler NewSaveScopeHandler(
+        Quotation quotation,
+        IExecutionContext context,
+        Guid callerMembershipId,
+        TokenAwareQuotationsUnitOfWork unitOfWork,
+        RecordingQuotationAuditPublisher audit,
+        params ProjectRoleFacts[] roles) =>
+        new(
+            new StubQuotationRepository(quotation),
+            unitOfWork,
+            audit,
+            new StubProjectRoleDirectory(roles),
+            new StubMembershipDirectory(callerMembershipId),
+            context,
+            new FixedClock(Now),
+            FixedTenantModules.Simulated,
+            new ProjectPlanScopeValidator(),
+            new ProjectQuotationComposer(
+                Customer(),
+                new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
+                new StubProjectRoleDirectory(roles),
+                FixedTenantModules.Simulated,
+                new StubMembershipDirectory(callerMembershipId),
+                context));
+
+    [Fact]
+    public async Task AnotherReaderCannotEditTheScope()
+    {
+        var quotation = NewPlan();
+        var onlyRead = new StubExecutionContext(SubjectId, TenantId, QuotationsPermissions.ProjectManage);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        // Un lector que no es el estimador de la cotización.
+        var denied = await Assert.ThrowsAsync<RequestForbiddenException>(() =>
+            NewSaveScopeHandler(quotation, onlyRead, OtherMember, unitOfWork, audit, Roles).HandleAsync(
+                new SaveProjectScopeCommand(TenantId, quotation.Id.Value, 1, ScopeWith(Development)),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("authorization.denied", denied.Code);
+        Assert.Equal((0, 1L), (unitOfWork.Saves, quotation.Version));
+        Assert.Empty(audit.Actions);
+        Assert.Empty(quotation.ProjectPlan!.Scope.Phases);
+
+        // El estimador, con el mismo permiso y nada más, guarda.
+        var saved = await NewSaveScopeHandler(quotation, onlyRead, Estimator.Value, unitOfWork, audit, Roles).HandleAsync(
+            new SaveProjectScopeCommand(TenantId, quotation.Id.Value, 1, ScopeWith(Development)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((1, 2L), (unitOfWork.Saves, saved.Version));
+        Assert.Equal(["quotation.project.scope_saved"], audit.Actions);
+        Assert.Null(saved.Pricing);
+        Assert.Equal("Diseño", Assert.Single(saved.Scope.Phases).Name);
+    }
+
+    [Fact]
+    public async Task AnUnknownOrNewlyArchivedRoleIsRoleInvalid()
+    {
+        var archived = new ProjectRoleFacts(Guid.CreateVersion7(), "Soporte", 90_000m, true, 3);
+        ProjectRoleFacts[] catalog = [.. Roles, archived];
+        var manager = new StubExecutionContext(SubjectId, TenantId);
+
+        async Task<QuotationsDomainException> SaveAsync(Quotation quotation, Guid roleId) =>
+            await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+                NewSaveScopeHandler(
+                    quotation, manager, Lead.Value, new TokenAwareQuotationsUnitOfWork(),
+                    new RecordingQuotationAuditPublisher(), catalog).HandleAsync(
+                    new SaveProjectScopeCommand(TenantId, quotation.Id.Value, quotation.Version, ScopeWith(roleId)),
+                    TestContext.Current.CancellationToken));
+
+        var unknown = await SaveAsync(NewPlan(), Guid.CreateVersion7());
+        var newlyArchived = await SaveAsync(NewPlan(), archived.Id);
+
+        foreach (var error in new[] { unknown, newlyArchived })
+        {
+            Assert.Equal("quotation.project.role_invalid", error.Code);
+            Assert.Equal(["Phases[0].Items[0].Estimates[0].RoleId"], error.FieldErrors.Keys);
+        }
+
+        // Un rol archivado que el alcance guardado ya traía sigue valiendo.
+        var saved = NewPlan();
+        saved.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [new ProjectPlanPhase(Guid.CreateVersion7(), "Fase", false,
+                    [new ProjectPlanItem(Guid.CreateVersion7(), "Uno", null, [new ProjectPlanEstimate(archived.Id, 2m)])])],
+                [], string.Empty, string.Empty),
+            Estimator,
+            Now);
+
+        var kept = await NewSaveScopeHandler(
+            saved, manager, Lead.Value, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(), catalog)
+            .HandleAsync(
+                new SaveProjectScopeCommand(TenantId, saved.Id.Value, saved.Version, ScopeWith(archived.Id)),
+                TestContext.Current.CancellationToken);
+
+        Assert.Equal(3L, kept.Version);
     }
 
     private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>

@@ -39,3 +39,117 @@ public sealed class CreateProjectQuotationValidator : ProjectQuotationHeaderVali
 }
 
 public sealed class UpdateProjectQuotationValidator : ProjectQuotationHeaderValidator<UpdateProjectQuotationRequest>;
+
+/// <summary>
+/// El alcance que guarda el estimador (spec 2026-12-15 §2). Las claves son la ruta CLR del cuerpo
+/// (<c>Phases[0].Items[1].Estimates[0].Hours</c>); <c>ApiExceptionHandler</c> las baja a camelCase. Un nombre de fase o un texto de
+/// ítem vacíos valen (D-7): el alcance se guarda mientras se escribe, y <c>missing[]</c> los reporta. El dominio
+/// (<see cref="ProjectPlanScope.Create"/>) es la red de estas mismas reglas.
+/// </summary>
+public sealed class ProjectPlanScopeValidator : AbstractValidator<SaveProjectScopeRequest>
+{
+    public ProjectPlanScopeValidator()
+    {
+        RuleFor(request => request.Phases).NotNull().WithMessage("Falta la lista de fases del alcance.");
+        RuleFor(request => request.Items).NotNull().WithMessage("Falta la lista de ítems sueltos del alcance.");
+        RuleFor(request => request.Phases)
+            .Must(phases => phases is null || phases.Count <= ProjectPlanLimits.Phases)
+            .WithMessage($"El alcance admite hasta {ProjectPlanLimits.Phases} fases.");
+        // El tope cuenta los ítems de las fases más los sueltos, y se marca en la lista de sueltos, que es la que se pasa.
+        RuleFor(request => request.Items)
+            .Must((request, _) => CountItems(request) <= ProjectPlanLimits.Items)
+            .WithMessage($"El alcance admite hasta {ProjectPlanLimits.Items} ítems en total.");
+        RuleFor(request => request.Assumptions).MaximumLength(ProjectPlanLimits.NotesMaxLength)
+            .WithMessage($"Los supuestos admiten hasta {ProjectPlanLimits.NotesMaxLength} caracteres.");
+        RuleFor(request => request.Exclusions).MaximumLength(ProjectPlanLimits.NotesMaxLength)
+            .WithMessage($"Las exclusiones admiten hasta {ProjectPlanLimits.NotesMaxLength} caracteres.");
+
+        RuleForEach(request => request.Phases)
+            .NotNull().WithMessage("Una fase del alcance viene vacía.")
+            .ChildRules(phase =>
+            {
+                phase.RuleFor(value => value!.Id)
+                    .Must(id => id is { } value && value != Guid.Empty).WithMessage("Falta el identificador de la fase.");
+                phase.RuleFor(value => value!.Name)
+                    .Must(name => name is null || name.Trim().Length <= ProjectPlanLimits.PhaseNameMaxLength)
+                    .WithMessage($"El nombre de la fase admite hasta {ProjectPlanLimits.PhaseNameMaxLength} caracteres.");
+                phase.RuleFor(value => value!.Optional).NotNull().WithMessage("Indica si la fase es opcional.");
+                phase.RuleFor(value => value!.Items).NotNull().WithMessage("Falta la lista de ítems de la fase.");
+                phase.RuleForEach(value => value!.Items).NotNull().WithMessage("Un ítem del alcance viene vacío.")
+                    .ChildRules(AddItemRules);
+            });
+        RuleForEach(request => request.Items)
+            .NotNull().WithMessage("Un ítem del alcance viene vacío.")
+            .ChildRules(AddItemRules);
+
+        // El id de una fase o de un ítem aparece una sola vez en todo el alcance: se marca la segunda aparición.
+        RuleFor(request => request).Custom((request, context) =>
+        {
+            var seen = new HashSet<Guid>();
+            void Check(Guid? id, string path)
+            {
+                if (id is { } value && value != Guid.Empty && !seen.Add(value))
+                {
+                    context.AddFailure(path, "Ese identificador ya está en otra fase o en otro ítem del alcance.");
+                }
+            }
+
+            for (var phaseIndex = 0; phaseIndex < (request.Phases?.Count ?? 0); phaseIndex++)
+            {
+                var phase = request.Phases![phaseIndex];
+                Check(phase?.Id, $"Phases[{phaseIndex}].Id");
+                for (var itemIndex = 0; itemIndex < (phase?.Items?.Count ?? 0); itemIndex++)
+                {
+                    Check(phase!.Items![itemIndex]?.Id, $"Phases[{phaseIndex}].Items[{itemIndex}].Id");
+                }
+            }
+
+            for (var itemIndex = 0; itemIndex < (request.Items?.Count ?? 0); itemIndex++)
+            {
+                Check(request.Items![itemIndex]?.Id, $"Items[{itemIndex}].Id");
+            }
+        });
+    }
+
+    private static int CountItems(SaveProjectScopeRequest request) =>
+        (request.Phases?.Sum(phase => phase?.Items?.Count ?? 0) ?? 0) + (request.Items?.Count ?? 0);
+
+    private static void AddItemRules(InlineValidator<ProjectPlanItemRequest?> item)
+    {
+        item.RuleFor(value => value!.Id)
+            .Must(id => id is { } value && value != Guid.Empty).WithMessage("Falta el identificador del ítem.");
+        item.RuleFor(value => value!.Text)
+            .Must(text => text is null || text.Trim().Length <= ProjectPlanLimits.ItemTextMaxLength)
+            .WithMessage($"El texto del ítem admite hasta {ProjectPlanLimits.ItemTextMaxLength} caracteres.");
+        item.RuleFor(value => value!.Detail).MaximumLength(ProjectPlanLimits.ItemDetailMaxLength)
+            .WithMessage($"El detalle del ítem admite hasta {ProjectPlanLimits.ItemDetailMaxLength} caracteres.");
+        item.RuleFor(value => value!.Estimates).NotNull().WithMessage("Falta la lista de estimaciones del ítem.");
+        item.RuleForEach(value => value!.Estimates)
+            .NotNull().WithMessage("Una estimación viene vacía.")
+            .ChildRules(estimate =>
+            {
+                estimate.RuleFor(value => value!.RoleId)
+                    .Must(id => id is { } value && value != Guid.Empty).WithMessage("Elige el rol de la estimación.");
+                estimate.RuleFor(value => value!.Hours)
+                    .Cascade(CascadeMode.Stop)
+                    .NotNull().WithMessage("Escribe las horas de la estimación.")
+                    .GreaterThan(0m).WithMessage("Las horas deben ser mayores que cero.")
+                    .LessThanOrEqualTo(ProjectPlanLimits.MaxHours)
+                    .WithMessage($"Las horas admiten hasta {ProjectPlanLimits.MaxHours:0}.")
+                    .Must(hours => decimal.Round(hours!.Value, 2) == hours)
+                    .WithMessage("Las horas admiten hasta dos decimales.");
+            });
+        // Un rol a lo sumo una vez por ítem: se marca la segunda aparición.
+        item.RuleFor(value => value!.Estimates).Custom((estimates, context) =>
+        {
+            var seen = new HashSet<Guid>();
+            for (var index = 0; index < (estimates?.Count ?? 0); index++)
+            {
+                if (estimates![index]?.RoleId is { } roleId && roleId != Guid.Empty && !seen.Add(roleId))
+                {
+                    context.AddFailure($"Estimates[{index}].RoleId", "Ese rol ya tiene horas en este ítem.");
+                }
+            }
+        });
+    }
+}

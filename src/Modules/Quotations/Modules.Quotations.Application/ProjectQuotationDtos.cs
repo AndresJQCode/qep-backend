@@ -34,6 +34,31 @@ public interface IProjectQuotationHeaderRequest
 }
 
 /// <summary>
+/// El alcance que arma el estimador (mesa 3): fases, ítems sueltos, supuestos y exclusiones, completo, porque la pantalla guarda
+/// mientras se escribe y el servidor lo reemplaza entero. Notas BFF: no tiene ningún campo de precio, valor ni tipo de servicio, a
+/// propósito: el estimador no los ve ni los manda, y lo que el cuerpo traiga de más lo descarta el deserializador. El precio de una
+/// fase y el valor y el tipo de servicio de un ítem se conservan por id de lo ya guardado (CA-3). Los campos son nulos para que un
+/// cuerpo incompleto sea un 422 de campo y no un error de lectura del JSON; un nombre o un texto vacíos sí se guardan (D-7), y
+/// <c>missing[]</c> del detalle los reporta.
+/// </summary>
+public sealed record SaveProjectScopeRequest(
+    IReadOnlyList<ProjectPlanPhaseRequest?>? Phases,
+    IReadOnlyList<ProjectPlanItemRequest?>? Items,
+    string? Assumptions,
+    string? Exclusions);
+
+/// <summary>Una fase del alcance. El <c>Id</c> lo pone quien arma la pantalla (el mismo en cada guardado): por él se conserva el
+/// precio que le puso el líder.</summary>
+public sealed record ProjectPlanPhaseRequest(
+    Guid? Id, string? Name, bool? Optional, IReadOnlyList<ProjectPlanItemRequest?>? Items);
+
+/// <summary>Un ítem del alcance, con sus horas por rol. Su <c>Id</c> sigue al ítem aunque cambie de fase.</summary>
+public sealed record ProjectPlanItemRequest(
+    Guid? Id, string? Text, string? Detail, IReadOnlyList<ProjectPlanEstimateRequest?>? Estimates);
+
+public sealed record ProjectPlanEstimateRequest(Guid? RoleId, decimal? Hours);
+
+/// <summary>
 /// La cotización de proyecto con plan, completa, tal como la pinta la pantalla (mesas 1 y 3 del prototipo). Notas BFF:
 /// <list type="bullet">
 /// <item><c>Pricing</c> es <c>null</c> sin <c>projects.manage</c>, nunca omitido ni en cero: el estimador y los demás lectores no ven

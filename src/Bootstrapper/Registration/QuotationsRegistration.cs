@@ -248,6 +248,9 @@ internal static class QuotationsRegistration
         services.AddScoped<
             IQueryHandler<ListProjectQuotationsQuery, ProjectQuotationPage>,
             ListProjectQuotationsHandler>();
+        services.AddScoped<
+            ICommandHandler<SaveProjectScopeCommand, ProjectQuotationDto>,
+            SaveProjectScopeHandler>();
         services.AddScoped<ProjectQuotationComposer>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;

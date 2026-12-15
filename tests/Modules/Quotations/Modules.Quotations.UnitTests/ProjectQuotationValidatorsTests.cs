@@ -69,6 +69,86 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.Equal("ClientRequest", Assert.Single(result.Errors).PropertyName);
     }
 
+    // El alcance de un ítem completo: una fase con un ítem estimado y uno suelto, lo que cada caso de la teoría rompe en un punto.
+    private static SaveProjectScopeRequest ValidScope() =>
+        new(
+            [
+                new ProjectPlanPhaseRequest(
+                    Guid.CreateVersion7(), "Diseño", false,
+                    [new ProjectPlanItemRequest(Guid.CreateVersion7(), "Prototipo", "Detalle", [new(Someone, 4m)])])
+            ],
+            [new ProjectPlanItemRequest(Guid.CreateVersion7(), "Reunión", null, [new(Someone, 1.5m)])],
+            "Supuestos",
+            "Exclusiones");
+
+    public static TheoryData<string, string> ScopeOutOfShape => new()
+    {
+        { "thirtyOnePhases", "Phases" },
+        { "threeHundredOneItems", "Items" },
+        { "phaseWithoutId", "Phases[0].Id" },
+        { "phaseWithoutOptional", "Phases[0].Optional" },
+        { "longItemText", "Phases[0].Items[0].Text" },
+        { "longItemDetail", "Items[0].Detail" },
+        { "zeroHours", "Items[0].Estimates[0].Hours" },
+        { "threeDecimalHours", "Items[0].Estimates[0].Hours" },
+        { "repeatedRole", "Items[0].Estimates[1].RoleId" },
+        { "repeatedId", "Items[0].Id" },
+        { "longAssumptions", "Assumptions" },
+    };
+
+    [Theory]
+    [MemberData(nameof(ScopeOutOfShape))]
+    public async Task AScopeOutOfShapeIsAValidationErrorOnItsPath(string shape, string path)
+    {
+        var valid = ValidScope();
+        var phaseId = valid.Phases![0]!.Id!.Value;
+        var request = shape switch
+        {
+            "thirtyOnePhases" => valid with
+            {
+                Phases = [.. Enumerable.Range(0, 31).Select(_ => new ProjectPlanPhaseRequest(Guid.CreateVersion7(), "F", false, []))],
+                Items = [],
+            },
+            "threeHundredOneItems" => valid with
+            {
+                Phases = [],
+                Items = [.. Enumerable.Range(0, 301).Select(_ => new ProjectPlanItemRequest(Guid.CreateVersion7(), "I", null, []))],
+            },
+            "phaseWithoutId" => valid with { Phases = [valid.Phases[0]! with { Id = null }] },
+            "phaseWithoutOptional" => valid with { Phases = [valid.Phases[0]! with { Optional = null }] },
+            "longItemText" => valid with
+            {
+                Phases = [valid.Phases[0]! with { Items = [valid.Phases[0]!.Items![0]! with { Text = new string('a', 2001) }] }],
+            },
+            "longItemDetail" => valid with { Items = [valid.Items![0]! with { Detail = new string('d', 4001) }] },
+            "zeroHours" => valid with { Items = [valid.Items![0]! with { Estimates = [new(Someone, 0m)] }] },
+            "threeDecimalHours" => valid with { Items = [valid.Items![0]! with { Estimates = [new(Someone, 1.005m)] }] },
+            "repeatedRole" => valid with { Items = [valid.Items![0]! with { Estimates = [new(Someone, 1m), new(Someone, 2m)] }] },
+            "repeatedId" => valid with { Items = [valid.Items![0]! with { Id = phaseId }] },
+            "longAssumptions" => valid with { Assumptions = new string('s', 4001) },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var result = await new ProjectPlanScopeValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(path, Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Fact]
+    public async Task AnEmptyPhaseNameAndAnEmptyItemTextAreSavedWhileTheEstimatorTypes()
+    {
+        var valid = ValidScope();
+        var request = valid with
+        {
+            Phases = [valid.Phases![0]! with { Name = string.Empty, Items = [valid.Phases[0]!.Items![0]! with { Text = string.Empty }] }],
+        };
+
+        var result = await new ProjectPlanScopeValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+        Assert.True((await new ProjectPlanScopeValidator().ValidateAsync(ValidScope(), TestContext.Current.CancellationToken)).IsValid);
+    }
+
     private static string Describe(ValidationResult result) =>
         string.Join("; ", result.Errors.Select(error => $"{error.PropertyName}: {error.ErrorMessage}"));
 }

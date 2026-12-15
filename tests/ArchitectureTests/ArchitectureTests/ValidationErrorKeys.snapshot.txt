@@ -1393,6 +1393,36 @@ Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeR
 Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | <sin nombre>
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | assumptions
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | exclusions
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | items
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | items
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | items[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | phases
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | phases
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | phases[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules > estimates[] ChildRules | hours
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules > estimates[] ChildRules | roleId
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | detail
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | estimates[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | id
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | text
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules > estimates[] ChildRules | hours
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules > estimates[] ChildRules | roleId
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | detail
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | id
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | text
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | id
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | name
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | optional
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | <sin nombre>
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | globalPrice
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | items[]
