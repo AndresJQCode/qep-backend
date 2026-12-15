@@ -83,8 +83,16 @@ public sealed class QuotationsReportProjectPlansApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var summary = await ReadSummaryAsync(response);
         Assert.Equal(3, summary.QuotationCount);
+        MoneyAmount[] totals = [new("COP", seed.Standard.Total + seed.November.Total + seed.Plan.Total)];
+        Assert.Equal(totals, summary.Totals);
         Assert.Equal(
-            [new MoneyAmount("COP", seed.Standard.Total + seed.November.Total + seed.Plan.Total)], summary.Totals);
+            [new MoneyAmount("COP", seed.Standard.Subtotal + seed.November.Subtotal + seed.Plan.Subtotal)],
+            summary.Subtotals);
+        Assert.Equal(
+            [new MoneyAmount("COP", seed.Standard.TaxAmount + seed.November.TaxAmount + seed.Plan.TaxAmount)],
+            summary.TaxAmounts);
+        Assert.Equal(3, summary.Monthly.Sum(month => month.Count));
+        Assert.Equal(totals[0].Amount, summary.Monthly.Sum(month => month.Totals.Single().Amount));
         Assert.Equal(3, Assert.Single(summary.ByStatus, slice => slice.Status == "Sent").Count);
         Assert.Equal(3, Assert.Single(summary.ByAdvisor).Count);
         Assert.Equal(3, summary.Validity.WithinSevenDays.Count);
@@ -132,8 +140,14 @@ public sealed class QuotationsReportProjectPlansApiTests
         await using var connection = new NpgsqlConnection(database.GetConnectionString());
         await connection.OpenAsync(TestContext.Current.CancellationToken);
 
-        // De noviembre: tipo proyecto y sin plan (project_stage nulo).
-        await UpdateAsync(connection, "kind = 'Project'", november.Id);
+        // De noviembre: tipo proyecto, con su alcance y precio global (project_scope y su espejo), y sin plan (project_stage nulo).
+        var novemberScope =
+            $$"""{"serviceVariantId":"{{productId}}","pricingMode":"Global","globalPrice":100000,"phases":[],"items":[]}""";
+        await UpdateAsync(
+            connection,
+            "kind = 'Project', project_scope = @scope::jsonb, project_pricing_mode = 'Global'",
+            november.Id,
+            new NpgsqlParameter("scope", novemberScope));
         // Con plan y con precio: etapa Ready.
         const string withPlan = "kind = 'Project', project_stage = 'Ready', project_name = 'Portal de prueba'";
         await UpdateAsync(connection, withPlan, plan.Id);
