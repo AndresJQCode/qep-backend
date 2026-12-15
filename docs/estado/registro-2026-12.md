@@ -3,6 +3,9 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se envía por correo con un enlace secreto y el cliente la aprueba sin sesión; migración aditiva `AddProjectApprovalLinks`.**
+  Rama `feature/projects-quotation-send`, tarjeta Trello `5IKp5tWO`.
+
 - 2026-12-15 — Mergeado a `develop`, sin push: **la emisión y la reasignación de proveedor se serializan con un candado por empresa (no queda factura abierta en la conexión soltada), el `PUT` viejo vuelve a dar 412 y `siigo` o `invoicing` activan la guarda; sin migración.**
   Rama `feature/invoicing-assignment-debt`, tarjeta Trello `jdmQk0yy`.
 
