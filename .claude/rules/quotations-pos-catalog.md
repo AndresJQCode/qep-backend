@@ -168,3 +168,29 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   producción corre con `Seed__Enabled: "true"`, así que borrar la fila del tenant sembrado y reiniciar el pod lo recrea desde
   `QuotationsSeeder.OrdersExportColumns`, **perdiendo lo editado a mano**; el borrado va **después** de desplegar la imagen con
   el seeder nuevo, o se recrea con el viejo (2026-10-03, «Valor Unit» pasó a neto).
+- **Un handler nuevo de `/quotations/{id}` llama `ProjectPlanGuard.EnsureNone` justo después de `ProjectModuleGuard`, y un lector nuevo de
+  la lista, el histórico o el Excel filtra `project_stage IS NULL` en `QuotationRepository.FilteredQuery`** (spec 2026-12-15, CA-2
+  y CA-6). Una cotización con plan (`Kind = Project`, `ProjectScope = null`, `project_stage` no nulo) guarda las tarifas, el sugerido
+  y los precios de fase y de ítem dentro de su `jsonb` `project_plan`, y las rutas de noviembre no saben ocultarlos: sin la guarda
+  los devolverían a quien sólo tiene `quotations.quotation.read`. Con el módulo `projects` apagado sigue saliendo `403
+  tenancy.module_not_enabled` (la guarda de plan va después de la del módulo); con él prendido, `422 quotation.project.plan_required`.
+  El historial de una cotización va por `FindHeaderAsync` y no carga el agregado. Lo amarran `ProjectPlanNovemberRoutesApiTests`
+  (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, y
+  `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos (`/projects/quotations`) hacen lo
+  inverso: una cotización sin plan es 404. **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
+  también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta a propósito).
+- **El estado `Approved` existe antes de que alguien lo escriba** (spec 2026-12-15, D-16). `status` se guarda como texto sin `CHECK`, así
+  que agregar un valor no necesita migración, pero un pod que no lo conozca falla al leer la fila: esta versión tiene que estar en
+  producción antes de la rebanada que lo escribe. Un valor nuevo de `QuotationStatus` se agrega también a `ExportStatusLabels`
+  (la rama por defecto tira), a `QuotationStatusFilter` y `QuotationsReportSource.MapStatus` del informe; lo amarran
+  `ExportStatusLabelsTests` y `QuotationsReportSummaryApiTests`.
+- **El archivo de un comentario de una cotización con plan es de dueño de sistema `FileOwnerType.ProjectQuotation` con el id de la
+  cotización como `OwnerId`** (spec 2026-12-15, D-14): ningún `fileId` se adjunta, se completa ni se descarga sin el par (empresa,
+  cotización) que Storage exige en cada operación, y la descarga además exige que un comentario de esa cotización nombre el archivo.
+  Un dueño nuevo entra en `SystemOwnedFiles`, en `FileOwnerModules.ByOwnerType` y en las listas de las pruebas de Storage que
+  enumeran los dueños de sistema. Una subida que nunca se adjunta queda sin barrido de huérfanos (no hay `ProjectQuotation`
+  en `UnreferencedFileReleaser`): si molesta, es una rebanada nueva. Un `fileId` en dos comentarios lo frena
+  `IX_project_quotation_comment_files_file`, traducido por nombre de índice en `QuotationsUnitOfWork`.
+- **`CountProjectPlansByRoleAsync` lee el `jsonb` `project_plan` por la ruta de sus nombres camelCase** (`scope.phases[*].items[*].estimates[*].roleId`
+  y `scope.items[*].estimates[*].roleId`). Renombrar un campo del plan compila y deja la columna «cotizaciones» de los roles en cero
+  sin fallar: se cambian juntos, y lo ata `ProjectRoleQuotationCountApiTests`.

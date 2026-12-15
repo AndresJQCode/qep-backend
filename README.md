@@ -6792,7 +6792,9 @@ con `OfferedWith = [projects]`, para que con el módulo apagado cada ruta respon
 | `PUT /service-types/{id}` · `POST /{id}/archive` · `/{id}/restore` | `projects.manage` | Edita, archiva (desmarca el por defecto) y restaura |
 | `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios |
 
-`quotationCount` responde 0 hasta la rebanada 2. El IVA (`taxPercentage`, `taxKind`) de un tipo sale del catálogo vigente y `siigoCode`
+`quotationCount` es cuántas cotizaciones con plan no anuladas usan el rol en alguna estimación (puerto `IProjectRoleQuotationCounts`,
+adaptador `ProjectRoleQuotationCounts`; ver [Cotización de proyecto](#cotización-de-proyecto-alcance-y-horas)); con o sin `projects.manage`
+viaja igual. El IVA (`taxPercentage`, `taxKind`) de un tipo sale del catálogo vigente y `siigoCode`
 de `siigo.variant_links` (el vínculo más reciente; `null` con el módulo `siigo` apagado o sin vínculo); ninguno se guarda. Un tipo cuya
 variante ya no está disponible sale con `variantAvailable: false`. Errores 422: `projects.role.name_taken`,
 `projects.service_type.name_taken`, `projects.service_type.variant_invalid` y `validation.failed` con el mapa `errors`; las claves salen
@@ -6801,6 +6803,74 @@ en minúscula inicial (`roles[1].name`).
 **Migración:** `Projects` `InitialProjects` (esquema `projects`, tablas `roles`, `service_types` y `scope_templates`), aditiva.
 **Eliminar una empresa:** las tres tablas van en `ProjectsTenantDataPurger`. **Avisos para quien opera:** el backend se despliega antes
 que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver `.claude/rules/sql-entre-modulos.md`).
+
+### Cotización de proyecto (alcance y horas)
+
+Rebanada 2 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-alcance-design.md`, tarjeta 489 del
+tablero). **Vive en `Modules.Quotations`**, no en `Modules.Projects`: la cotización ya tiene numeración, impuestos e historial, y
+`QuotationsLayerTests` impide que `Quotations.Application` referencie `Projects.*` (y al revés), así que todo lo que cruza va por
+puertos con adaptador en Bootstrapper (`ProjectRoleDirectory`, `PipelineActiveMembers` como `IQuotationActiveMembers`,
+`ProjectCommentAttachmentStorage`, `ProjectRoleQuotationCounts`). El líder crea la cotización directamente, sin ticket, y el estimador
+arma fases, ítems y horas **sin ver precios**.
+
+**Qué es.** Una `Quotation` con `Kind = Project`, `ProjectScope = null` y un `ProjectPlan` (`jsonb` `project_plan`): cabecera
+(nombre, lo que pidió el cliente, estimador, fecha prometida), etapa y alcance (`ProjectPlanScope`: fases —opcionales o no—, ítems
+sueltos, supuestos y exclusiones; cada ítem con horas por rol). El líder es `Quotation.AdvisorId`. Las columnas `project_stage`,
+`project_name` y `project_estimator_id` son espejos que sólo escribe el agregado (filtro y discriminador, búsqueda, sonda de usuarios).
+**Etapas** (`ProjectQuotationStage`): `Estimating` → «Pasar a precio» → `Pricing`; el líder la devuelve a `Estimating` (`Ready` existe
+para la rebanada 4). Los precios (`Price` de la fase, `ServiceTypeId` y `Value` del ítem) viven en el mismo `jsonb`, nulos hasta la
+rebanada 4: guardar el alcance los conserva por id e ignora los que traiga el cuerpo (CA-3).
+
+**Permisos.** Los de Proyectos, repetidos como literal en `QuotationsPermissions.ProjectRead`/`ProjectManage` (la definición y la
+política siguen siendo las de `ProjectsRegistration`; las ata `ProjectsPermissionsParityTests`). Cada handler revalida el tenant y el
+permiso y después el módulo `projects` (403 `tenancy.module_not_enabled` si está apagado); otra empresa es 403, nunca 404. El estimador
+edita el alcance y lo pasa a precio **con sólo `projects.read`**; cualquier otro lector es 403 (CA-1). **Sin `projects.manage` ninguna
+ruta devuelve tarifa, sugerido, precio ni total** (`pricing: null`, no omitido; CA-2).
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects/quotations`. Las escrituras de la cotización llevan `If-Match` (428 sin él, 412 con
+la versión vieja) y toda respuesta con el detalle trae su `ETag`; comentar y adjuntar no cambian la versión y no lo llevan.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /` | `projects.read` | Lista paginada con `search`, `stage`, `status`, `leadMemberId`; cada fila trae el avance (y `pricing.suggestedTotal` sólo con `manage`) |
+| `GET /{id}` · `GET /{id}/history` | `projects.read` | Detalle (`stage`, `status`, `scope`, `pricing`, `progress`, `missing[]`, `allowedActions[]`, `tasksAvailable`, `version`) e historial |
+| `POST /` · `PUT /{id}` | `projects.manage` | Crea (201) y edita la cabecera; líder y estimador tienen que ser membresías `Active` |
+| `PUT /{id}/scope` · `POST /{id}/submit-scope` | `projects.read` + regla del handler | El alcance entero y «Pasar a precio»: `manage` o el estimador de esa cotización |
+| `POST /{id}/return-to-estimation` `{ note }` · `POST /{id}/void` | `projects.manage` | Devuelve a estimación (con nota en el historial) y anula |
+| `GET`, `POST /{id}/comments` | `projects.read` | El hilo, del más nuevo al más viejo; comentar (201) con hasta 5 archivos, en cualquier estado |
+| `POST /{id}/comments/attachments` · `…/{fileId}/complete` · `GET …/{fileId}/download` | `projects.read` | Abrir la subida (201), completarla (`available` o `rejected`) y la URL firmada de 5 minutos |
+
+**Vocabulario cerrado** (viaja por nombre; el diccionario lo tiene el frontend). `missing[].code`: `ScopeEmpty`, `PhaseNameMissing`,
+`PhaseWithoutItems`, `ItemTextMissing`, `ItemWithoutEstimate`. `allowedActions`: `Update`, `EditScope`, `SubmitScope`,
+`ReturnToEstimation`, `Void`, `Comment`. «Pasar a precio» con huecos es `422 quotation.project.scope_incomplete` con el mismo `missing` en
+el cuerpo. Otros 422: `quotation.project.stage_invalid`, `role_invalid`, `member_invalid`, `comment_file_invalid`, `plan_required` y
+`validation.failed` con el mapa `errors` (claves en minúscula inicial: `phases[0].items[0].estimates[0].roleId`). 404:
+`quotation.quotation.not_found` (un id sin plan) y `quotation.project.comment_file_not_found`.
+
+**Archivos de los comentarios.** El dueño del archivo en Storage es la cotización (`FileOwnerType.ProjectQuotation`, dueño de sistema:
+la consola de Storage no lo ve), así que un archivo de otra cotización no se completa, no se adjunta ni se descarga (CA-5); sólo se baja
+uno que un comentario de esa cotización nombra. PDF, JPEG, PNG o WebP de hasta 10 MB (`ProjectCommentAttachmentRules`). No hay barrido de
+subidas que nunca se adjuntaron.
+
+**Aviso al líder.** «Pasar a precio» escribe `quotations.project-quotation.scope-submitted.v1` en el outbox, en la misma transacción;
+`ProjectsInAppConsumer` (Notifications) lo vuelve una entrada de la campanita del líder, una por cada pasada (`dedupeKey` con la versión)
+y ninguna si quien pasa es el líder. Sin correo todavía.
+
+**Las rutas de noviembre no ven estas cotizaciones.** Los quince handlers por id de `/quotations/{id}` responden
+`422 quotation.project.plan_required` (`ProjectPlanGuard`, después de la guarda del módulo), y la lista, el histórico por cliente y el
+Excel las dejan fuera (`QuotationRepository.FilteredQuery`, `project_stage IS NULL`). Una cotización de proyecto de noviembre sigue
+con su precio con IVA y su paso a pedido (CA-6). El informe de cotizaciones **sí** cuenta las de plan.
+
+**`Approved`.** `QuotationStatus.Approved` existe pero nadie lo escribe todavía (lo escribirá la rebanada 5): una fila sembrada en ese
+estado se lee, se lista y sale en el informe (sexta parte, en cero) y el embudo no se rompe (CA-7). Su etiqueta del Excel es «Aprobada».
+
+**Migración:** Quotations `AddProjectQuotationPlan`, aditiva: su `Up` agrega cuatro columnas nulas a `quotations.quotations`
+(`project_plan`, `project_stage`, `project_name`, `project_estimator_id`), un `CHECK` sobre `project_stage` y las tablas
+`project_quotation_comments` y `project_quotation_comment_files` con sus índices; ni `UPDATE`, `DELETE`, `DROP` ni conversión de
+columnas. **Eliminar una empresa:** `project_quotation_comments` va en `QuotationsTenantDataPurger.Tables` (el borrado de las
+cotizaciones arrastra el hilo y sus archivos); `QuotationUserReferenceProbe` retiene al usuario que sólo es estimador o autor de un
+comentario. **Orden de despliegue:** esta versión tiene que estar en producción antes que la rebanada 5, porque un pod sin ella falla al
+leer una cotización `Approved`.
 
 ### Soporte
 
