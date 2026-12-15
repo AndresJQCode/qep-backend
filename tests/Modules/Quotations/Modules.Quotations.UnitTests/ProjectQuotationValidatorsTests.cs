@@ -149,6 +149,23 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.True((await new ProjectPlanScopeValidator().ValidateAsync(ValidScope(), TestContext.Current.CancellationToken)).IsValid);
     }
 
+    [Fact]
+    public async Task AReturnNoteLongerThan2000IsAValidationError()
+    {
+        var validator = new ReturnToEstimationValidator();
+
+        var tooLong = await validator.ValidateAsync(
+            new ReturnToEstimationRequest(new string('n', 2001)), TestContext.Current.CancellationToken);
+        var edge = await validator.ValidateAsync(
+            new ReturnToEstimationRequest(new string('n', 2000)), TestContext.Current.CancellationToken);
+        var withoutNote = await validator.ValidateAsync(
+            new ReturnToEstimationRequest(null), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Note", Assert.Single(tooLong.Errors).PropertyName);
+        Assert.True(edge.IsValid, Describe(edge));
+        Assert.True(withoutNote.IsValid, Describe(withoutNote));
+    }
+
     private static string Describe(ValidationResult result) =>
         string.Join("; ", result.Errors.Select(error => $"{error.PropertyName}: {error.ErrorMessage}"));
 }

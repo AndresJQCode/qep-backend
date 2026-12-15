@@ -1439,6 +1439,7 @@ Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRule
 Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | name
 Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | price
 Modules.Quotations.Application.RecognizeOrderCarrierValidator | . | carrierId
+Modules.Quotations.Application.ReturnToEstimationValidator | . | note
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.country
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.identificationNumber
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.identificationNumber

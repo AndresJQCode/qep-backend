@@ -417,4 +417,143 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
         await ProblemAsync(submitAgain, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
         Assert.Single(await SubmittedEventsOfAsync(setup.Factory, created.Id));
     }
+
+    // El camino hasta «en precio»: el estimador guarda un alcance completo (versión 2) y lo pasa a precio (versión 3).
+    private static async Task PassToPricingAsync(Setup setup, string url)
+    {
+        using var saved = await SendAsync(
+            setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup, complete: true), ifMatch: "1");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+        using var submitted = await SendAsync(setup.Estimator, HttpMethod.Post, $"{url}/submit-scope", ifMatch: "2");
+        await JsonOfAsync(submitted, HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task ReturningToEstimationReopensTheScope()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        await PassToPricingAsync(setup, url);
+        var note = new { note = "Falta el módulo de pagos." };
+
+        using var forbidden = await SendAsync(setup.Estimator, HttpMethod.Post, $"{url}/return-to-estimation", note, ifMatch: "3");
+        using var returned = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/return-to-estimation", note, "projects_quotation_returned_to_estimation.json", ifMatch: "3");
+        using var again = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/return-to-estimation", note, ifMatch: "4");
+
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+        var detail = await JsonOfAsync(returned, HttpStatusCode.OK);
+        Assert.Equal("\"4\"", returned.Headers.ETag?.Tag);
+        Assert.Equal(("Estimating", 4), (detail.GetProperty("stage").GetString(), detail.GetProperty("version").GetInt32()));
+        Assert.Contains(
+            "EditScope", detail.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        await ProblemAsync(again, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        // Lo guardado: la fila de historial lleva la nota y el estimador puede editar de nuevo.
+        Assert.Equal(["Created", "ScopeSubmitted", "ReturnedToEstimation"], await HistoryOfAsync(setup.Factory, created.Id));
+        using var history = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/history");
+        var entries = (await JsonOfAsync(history, HttpStatusCode.OK)).EnumerateArray().ToArray();
+        Assert.Contains("Falta el módulo de pagos.", entries.First().GetProperty("details").GetString(), StringComparison.Ordinal);
+        Assert.Contains("quotation.project.returned_to_estimation", await AuditActionsOfAsync(setup.Factory, created.Id));
+        using var reopened = await SendAsync(
+            setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup, complete: true), ifMatch: "4");
+        await JsonOfAsync(reopened, HttpStatusCode.OK);
+    }
+
+    [Fact]
+    public async Task VoidingNeedsTheCurrentVersionAndFreezesTheQuotation()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        var header = new
+        {
+            name = "Portal de pacientes v2",
+            clientRequest = "Un portal con citas.",
+            leadMemberId = setup.LeadId,
+            estimatorMemberId = setup.EstimatorId,
+            promisedOn = (string?)null,
+        };
+        using var edited = await SendAsync(setup.Manager, HttpMethod.Put, url, header, ifMatch: "1");
+        await JsonOfAsync(edited, HttpStatusCode.OK);
+
+        using var stale = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/void", ifMatch: "1");
+        using var withoutIfMatch = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/void");
+        using var voided = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/void", evidence: "projects_quotation_voided.json", ifMatch: "2");
+
+        await ProblemAsync(stale, HttpStatusCode.PreconditionFailed, "concurrency.conflict");
+        await ProblemAsync(withoutIfMatch, HttpStatusCode.PreconditionRequired, "precondition.if_match_required");
+        var detail = await JsonOfAsync(voided, HttpStatusCode.OK);
+        Assert.Equal(("Voided", 3), (detail.GetProperty("status").GetString(), detail.GetProperty("version").GetInt32()));
+        Assert.Equal(["Comment"], detail.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(["Created", "Edited", "Voided"], await HistoryOfAsync(setup.Factory, created.Id));
+        Assert.Contains("quotation.quotation.voided", await AuditActionsOfAsync(setup.Factory, created.Id));
+        // Una anulada queda de sólo lectura: ni el alcance ni la cabecera se pueden tocar.
+        using var scope = await SendAsync(
+            setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup), ifMatch: "3");
+        using var headerAgain = await SendAsync(setup.Manager, HttpMethod.Put, url, header, ifMatch: "3");
+        await ProblemAsync(scope, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        await ProblemAsync(headerAgain, HttpStatusCode.UnprocessableEntity, "quotation.quotation.not_editable");
+    }
+
+    [Fact]
+    public async Task TheHistoryListsTheMilestonesWithoutScopeSaves()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var edited = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            url,
+            new
+            {
+                name = "Portal de pacientes v2",
+                clientRequest = "Un portal con citas.",
+                leadMemberId = setup.LeadId,
+                estimatorMemberId = setup.EstimatorId,
+                promisedOn = (string?)null,
+            },
+            ifMatch: "1");
+        await JsonOfAsync(edited, HttpStatusCode.OK);
+        // Dos guardados del alcance (versiones 3 y 4), «Pasar a precio» (5) y devolver (6).
+        foreach (var version in new[] { "2", "3" })
+        {
+            using var saved = await SendAsync(
+                setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup, complete: true), ifMatch: version);
+            await JsonOfAsync(saved, HttpStatusCode.OK);
+        }
+
+        using var submitted = await SendAsync(setup.Estimator, HttpMethod.Post, $"{url}/submit-scope", ifMatch: "4");
+        await JsonOfAsync(submitted, HttpStatusCode.OK);
+        using var returned = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/return-to-estimation", new { note = "Revisa las horas." }, ifMatch: "5");
+        await JsonOfAsync(returned, HttpStatusCode.OK);
+
+        using var response = await SendAsync(
+            setup.Manager, HttpMethod.Get, $"{url}/history", evidence: "projects_quotation_history.json");
+
+        var entries = (await JsonOfAsync(response, HttpStatusCode.OK)).EnumerateArray().ToArray();
+        // La línea de tiempo trae lo más reciente primero, como la de las cotizaciones de noviembre.
+        Assert.Equal(
+            ["ReturnedToEstimation", "ScopeSubmitted", "Edited", "Created"],
+            entries.Select(entry => entry.GetProperty("eventType").GetString()));
+        // Las filas de quien gestiona traen su correo; el resumen dice qué cambió, no los valores.
+        Assert.All(
+            entries.Where(entry => entry.GetProperty("memberId").GetGuid() == setup.LeadId),
+            entry => Assert.False(string.IsNullOrEmpty(entry.GetProperty("memberEmail").GetString())));
+        Assert.Contains("el nombre del proyecto", entries[2].GetProperty("details").GetString(), StringComparison.Ordinal);
+        using var asReader = await SendAsync(setup.OtherReader, HttpMethod.Get, $"{url}/history");
+        Assert.Equal(HttpStatusCode.OK, asReader.StatusCode);
+    }
 }

@@ -254,6 +254,15 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<SubmitProjectScopeCommand, ProjectQuotationDto>,
             SubmitProjectScopeHandler>();
+        services.AddScoped<
+            ICommandHandler<ReturnProjectToEstimationCommand, ProjectQuotationDto>,
+            ReturnProjectToEstimationHandler>();
+        services.AddScoped<
+            ICommandHandler<VoidProjectQuotationCommand, ProjectQuotationDto>,
+            VoidProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
+            ListProjectQuotationHistoryHandler>();
         services.AddScoped<ProjectQuotationComposer>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;

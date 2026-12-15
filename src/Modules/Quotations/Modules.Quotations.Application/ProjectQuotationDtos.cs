@@ -58,6 +58,10 @@ public sealed record ProjectPlanItemRequest(
 
 public sealed record ProjectPlanEstimateRequest(Guid? RoleId, decimal? Hours);
 
+/// <summary>La nota con la que el líder devuelve la cotización al estimador (mesa 4): qué falta o qué revisar. Es opcional y queda
+/// en el historial; nulo es «sin nota».</summary>
+public sealed record ReturnToEstimationRequest(string? Note);
+
 /// <summary>
 /// La cotización de proyecto con plan, completa, tal como la pinta la pantalla (mesas 1 y 3 del prototipo). Notas BFF:
 /// <list type="bullet">

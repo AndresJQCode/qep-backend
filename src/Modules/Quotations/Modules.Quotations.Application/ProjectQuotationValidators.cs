@@ -153,3 +153,12 @@ public sealed class ProjectPlanScopeValidator : AbstractValidator<SaveProjectSco
         });
     }
 }
+
+/// <summary>La nota de «devolver a estimación»: opcional, hasta <see cref="ProjectPlanLimits.ReturnNoteMaxLength"/> caracteres.</summary>
+public sealed class ReturnToEstimationValidator : AbstractValidator<ReturnToEstimationRequest>
+{
+    public ReturnToEstimationValidator() =>
+        RuleFor(request => request.Note)
+            .Must(note => note is null || note.Trim().Length <= ProjectPlanLimits.ReturnNoteMaxLength)
+            .WithMessage($"La nota admite hasta {ProjectPlanLimits.ReturnNoteMaxLength} caracteres.");
+}
