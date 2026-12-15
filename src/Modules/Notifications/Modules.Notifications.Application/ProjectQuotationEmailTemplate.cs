@@ -6,7 +6,7 @@ namespace Modules.Notifications.Application;
 /// <summary>
 /// Lo que necesita el correo de una cotización de proyecto: destinatario, el nombre de la empresa, el número de la cotización, el
 /// nombre del proyecto (lo escribió el líder), la vigencia ya formateada con el formato regional de la empresa y el enlace de
-/// aprobación (<c>{AppBaseUrl}/cotizacion/{slug}?token=…</c>). El enlace lleva el token: nunca va a un log ni a una evidencia.
+/// aprobación (<c>{AppBaseUrl}/cotizacion/{slug}#token=…</c>). El enlace lleva el token: nunca va a un log ni a una evidencia.
 /// </summary>
 public sealed record ProjectQuotationEmailInput(
     string ToAddress,

@@ -272,7 +272,8 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
   guarda **sólo el SHA-256** del token (`ProjectApprovalTokens`): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
   una ruta, la respuesta de `send`, un evento, la auditoría, el historial o un log (`TheTokenIsNowhereButInTheEmail`,
-  `AChannelFailureIsFailedAndLogsOnlyTheExceptionType`). **El orden del envío** (`SendProjectQuotationHandler`): guardado A (enviada y enlace),
+  `AChannelFailureIsFailedAndLogsOnlyTheExceptionType`). En el enlace del correo el token viaja en el fragmento `#token=`, nunca en la query: el
+  fragmento no llega al servidor de la SPA ni a su log de acceso (`TheLinkOfTheApprovalIsBuiltEscapedFromTheAppBaseUrl`). **El orden del envío** (`SendProjectQuotationHandler`): guardado A (enviada y enlace),
   correo, y guardado B (`sent.v1`, sólo con el envío aceptado) o guardado C (deshace estado y `SentAt` con `RevertProjectSend`, revoca; si cae
   por concurrencia, revoca el enlace aparte). Lo que sigue a que el proveedor aceptó guarda con `CancellationToken.None` y es
   `quotation.send.unrecorded` si falla (`ARejectedEmailGoesBackRevokesTheLinkAndCanBeRetried`, `AnAcceptedEmailWhoseEventIsNotSavedIsUnrecorded`).

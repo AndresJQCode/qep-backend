@@ -130,6 +130,16 @@ public sealed class RequestFailureCaptureTests
         Assert.False(ShouldCapture(
             "POST", "/api/v1/public/stores/mitienda/no-existe", status, authenticated: false));
 
+    // Las páginas públicas por slug (formulario de Soporte y cotización de proyecto): su 429 anónimo es ruido gratis; un 422 sí se
+    // guarda para depurar.
+    [Theory]
+    [InlineData("/api/v1/public/support/x/form", 429, false)]
+    [InlineData("/api/v1/public/projects/x/quotation/approve", 429, false)]
+    [InlineData("/api/v1/public/support/x/form", 422, true)]
+    [InlineData("/api/v1/public/projects/x/quotation/approve", 422, true)]
+    public void ThePublicPagesKeepNoRowForTheir429(string path, int status, bool expected) =>
+        Assert.Equal(expected, ShouldCapture("POST", path, status, authenticated: false));
+
     // Spec 2026-12-11 D-2: el limitador corre antes de autenticar; su 429 de un usuario con sesión también llega «anónimo».
     [Fact]
     public void AnAnonymousRateLimitIsStillCapturedOutsideTheExcludedSurfaces() =>

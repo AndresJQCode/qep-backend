@@ -10,7 +10,7 @@ namespace Modules.Notifications.UnitTests;
 /// </summary>
 public sealed class ProjectQuotationEmailTemplateTests
 {
-    private static readonly Uri ApprovalUrl = new("https://app.example.com/cotizacion/acme?token=abc_DEF-123");
+    private static readonly Uri ApprovalUrl = new("https://app.example.com/cotizacion/acme#token=abc_DEF-123");
 
     private static ProjectQuotationEmailInput Input(string language = SupportedLanguages.Default, string projectName = "Portal <b>&") =>
         new("ana@example.com", "Acme", "COT-000123", projectName, "15/01/2027", ApprovalUrl, language);
@@ -26,10 +26,10 @@ public sealed class ProjectQuotationEmailTemplateTests
         Assert.DoesNotContain("abc_DEF-123", message.Subject, StringComparison.Ordinal);
         Assert.Null(message.Attachments);
         Assert.Contains(
-            "href=\"https://app.example.com/cotizacion/acme?token=abc_DEF-123\"", message.HtmlBody, StringComparison.Ordinal);
+            "href=\"https://app.example.com/cotizacion/acme#token=abc_DEF-123\"", message.HtmlBody, StringComparison.Ordinal);
         Assert.Contains("Portal &lt;b&gt;&amp;", message.HtmlBody, StringComparison.Ordinal);
         Assert.DoesNotContain("Portal <b>", message.HtmlBody, StringComparison.Ordinal);
-        Assert.Contains("https://app.example.com/cotizacion/acme?token=abc_DEF-123", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("https://app.example.com/cotizacion/acme#token=abc_DEF-123", message.TextBody, StringComparison.Ordinal);
         Assert.Contains("15/01/2027", message.TextBody, StringComparison.Ordinal);
         Assert.Contains("cotización", message.TextBody, StringComparison.Ordinal);
         // «Cotización» es femenino: la concordancia va con ella.
@@ -77,10 +77,13 @@ public sealed class ProjectQuotationEmailTemplateTests
     public void TheLinkOfTheApprovalIsBuiltEscapedFromTheAppBaseUrl()
     {
         Assert.Equal(
-            "http://localhost:3002/cotizacion/acme?token=a%2Bb",
+            "http://localhost:3002/cotizacion/acme#token=a%2Bb",
             AccountLinks.ProjectQuotationApproval("http://localhost:3002/", "acme", "a+b"));
         Assert.Equal(
-            "https://app.example.com/cotizacion/a%2Fb?token=abc_DEF-123",
+            "https://app.example.com/cotizacion/a%2Fb#token=abc_DEF-123",
             AccountLinks.ProjectQuotationApproval("https://app.example.com", "a/b", "abc_DEF-123"));
+        // El token nunca va en la query: la query llega al servidor de la SPA y el fragmento no.
+        Assert.DoesNotContain(
+            "?", AccountLinks.ProjectQuotationApproval("https://app.example.com", "acme", "abc_DEF-123"), StringComparison.Ordinal);
     }
 }

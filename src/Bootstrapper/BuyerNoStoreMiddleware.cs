@@ -3,24 +3,22 @@ using Microsoft.AspNetCore.Http;
 namespace Bootstrapper;
 
 /// <summary>
-/// Toda respuesta de <c>/api/v1/public/stores/{host}/buyer/…</c> lleva <c>Cache-Control: no-store</c>: tienen cuentas, sesiones y
-/// tokens. Va ANTES del limitador, a propósito, para cubrir también lo que no llega al endpoint (el 429, el 401 de la clave, el 400 y
+/// Toda respuesta de las rutas del comprador (<c>/api/v1/public/stores/{host}/buyer/…</c>) y de las páginas públicas por slug
+/// (<see cref="PublicPagePaths"/>) lleva <c>Cache-Control: no-store</c>: tienen cuentas, sesiones, tokens y trámites. Va ANTES
+/// del limitador, a propósito, para cubrir también lo que no llega al endpoint (el 429, el 401 de la clave, el 400 y
 /// el 413 del cuerpo) y lo que sale por excepción. Se fija con <c>OnStarting</c> y no con un set directo: el manejador de excepciones
 /// limpia la respuesta, y los callbacks corren al revés de como se registran, así que el de este middleware (registrado antes) es el
 /// último en tocar la cabecera.
 /// </summary>
 public sealed class BuyerNoStoreMiddleware(RequestDelegate next)
 {
-    private const string BuyerSegment = "buyer";
-
     public Task InvokeAsync(HttpContext context)
     {
-        // El formulario público de Soporte también (plan fase 3, Global Constraints): sus respuestas llevan el radicado, el PIN recién
-        // emitido y el estado de un trámite. Mismo motivo para ir antes del limitador: el 429, el 413 y el 404 también.
-        // La página pública de las cotizaciones de proyecto (spec 2026-12-15 de envío) también: lleva la cotización del cliente y su token.
-        if (IsBuyerPath(context.Request.Path)
-            || SupportPublicPaths.IsSupportPublic(context.Request.Path)
-            || ProjectPublicPaths.IsProjectPublic(context.Request.Path))
+        // Las rutas del comprador y las páginas públicas por slug: el formulario de Soporte (plan fase 3, Global Constraints) responde con
+        // el radicado, el PIN recién emitido y el estado de un trámite, y la cotización de proyecto (spec 2026-12-15 de envío) con la
+        // cotización del cliente. Por eso va antes del limitador: el 429, el 413 y el 404 también.
+        if (PublicPagePaths.IsBuyer(context.Request.Path)
+            || PublicPagePaths.IsTenantPublicPage(context.Request.Path))
         {
             context.Response.OnStarting(
                 static state =>
@@ -32,25 +30,5 @@ public sealed class BuyerNoStoreMiddleware(RequestDelegate next)
         }
 
         return next(context);
-    }
-
-    // Misma regla ordinal que StorefrontPaths: /api/v1/public/stores/{host}/buyer o /buyer/…
-    internal static bool IsBuyerPath(PathString path)
-    {
-        if (!StorefrontPaths.IsStorefront(path))
-        {
-            return false;
-        }
-
-        var rest = path.Value!.AsSpan(StorefrontPaths.Prefix.Length);
-        var slash = rest.IndexOf('/');
-        if (slash <= 0)
-        {
-            return false;
-        }
-
-        var afterHost = rest[(slash + 1)..];
-        return afterHost.StartsWith(BuyerSegment, StringComparison.Ordinal)
-            && (afterHost.Length == BuyerSegment.Length || afterHost[BuyerSegment.Length] == '/');
     }
 }

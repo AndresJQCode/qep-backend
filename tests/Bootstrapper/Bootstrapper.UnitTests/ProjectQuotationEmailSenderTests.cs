@@ -20,7 +20,7 @@ public sealed class ProjectQuotationEmailSenderTests
         "COT-000123",
         "Portal de pacientes",
         "15/01/2027",
-        new Uri($"https://app.example.com/cotizacion/verde?token={Token}"),
+        new Uri($"https://app.example.com/cotizacion/verde#token={Token}"),
         "es-419");
 
     [Fact]
@@ -35,7 +35,7 @@ public sealed class ProjectQuotationEmailSenderTests
         var message = Assert.Single(channel.Sent);
         Assert.Equal(Address, message.ToAddress);
         Assert.Equal("Verde SAS te envía la cotización COT-000123", message.Subject);
-        Assert.Contains($"/cotizacion/verde?token={Token}", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains($"/cotizacion/verde#token={Token}", message.TextBody, StringComparison.Ordinal);
     }
 
     [Fact]

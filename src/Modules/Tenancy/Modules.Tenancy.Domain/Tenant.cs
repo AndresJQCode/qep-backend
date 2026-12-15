@@ -7,6 +7,11 @@ namespace Modules.Tenancy.Domain;
 
 public sealed class Tenant
 {
+    /// <summary>Los límites de largo del slug: la regla es de aquí y los demás la leen (<c>TenantSlugs</c> en Application).</summary>
+    public const int SlugMinLength = 3;
+
+    public const int SlugMaxLength = 63;
+
     private static readonly HashSet<string> AllowedDateFormats =
     [
         TenantDateFormats.IsoDate,
@@ -552,12 +557,12 @@ public sealed class Tenant
     private static string ValidateSlug(string value)
     {
         var normalized = value.Trim().ToLowerInvariant();
-        if (normalized.Length is < 3 or > 63 ||
+        if (normalized.Length is < SlugMinLength or > SlugMaxLength ||
             normalized.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-'))
         {
             throw new TenantDomainException(
                 "tenancy.slug.invalid",
-                "Tenant slug must contain 3-63 lowercase letters, digits or hyphens.");
+                $"Tenant slug must contain {SlugMinLength}-{SlugMaxLength} lowercase letters, digits or hyphens.");
         }
 
         return normalized;

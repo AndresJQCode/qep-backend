@@ -1,4 +1,3 @@
-using Microsoft.AspNetCore.Http;
 using Modules.Quotations.Api;
 
 namespace Bootstrapper.UnitTests;
@@ -14,15 +13,5 @@ public sealed class ProjectPublicPathsTests
     public void ThePrefixMatchesThePublicGroup()
     {
         Assert.Equal(ProjectPublicPaths.Prefix + "{tenantSlug}", PublicProjectQuotationEndpoints.GroupPattern);
-        Assert.True(ProjectPublicPaths.IsProjectPublic(new PathString("/api/v1/public/projects/mi-empresa/quotation/lookup")));
     }
-
-    [Theory]
-    [InlineData("/api/v1/public/projects")]
-    [InlineData("/api/v1/public/projectsx/a/quotation/lookup")]
-    [InlineData("/API/v1/public/projects/a/quotation/lookup")]
-    [InlineData("/api/v1/tenants/x/projects/quotations")]
-    [InlineData("/api/v1/public/support/a/form")]
-    public void ANearMissIsNotThePublicGroup(string path) =>
-        Assert.False(ProjectPublicPaths.IsProjectPublic(new PathString(path)));
 }

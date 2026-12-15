@@ -9,7 +9,7 @@ namespace Modules.Quotations.Api;
 
 /// <summary>
 /// La página pública del cliente de una cotización de proyecto (spec 2026-12-15 de envío, D-6): rutas anónimas que la SPA llama desde
-/// <c>{App}/cotizacion/{slug}?token=…</c>. Sin sesión: el tenant sale del slug y ningún handler del grupo lee el contexto de ejecución
+/// <c>{App}/cotizacion/{slug}#token=…</c>. Sin sesión: el tenant sale del slug y ningún handler del grupo lee el contexto de ejecución
 /// ni la cookie. <b>Con</b> la defensa CSRF puesta: la página vive en la SPA y manda <c>X-Qep-Client</c> como el resto de la API
 /// (no hay excepción por prefijo, a diferencia de Soporte, cuya página es otro sitio), y tampoco tiene política CORS propia: la de la
 /// SPA ya cubre su origen. El token viaja en el cuerpo, nunca en la ruta. Tope del cuerpo de 16 KB, limitador por IP del visitante y

@@ -156,7 +156,9 @@ public sealed class QuotationLifecycleEventsApiTests(SharedQuotationsHost shared
     }
 
     // Spec 2026-10-13 §7: el evento va en el mismo SaveChanges que el Sent. Si guardar falla después de publicar, no queda ni el
-    // evento ni la cotización enviada. El handler de envío envuelve la falla en quotation.send.failed (422).
+    // evento ni la cotización enviada. El mensaje ya salió por WhatsApp cuando falla el guardado, así que la respuesta es
+    // quotation.send.unrecorded (422) y nunca send.failed, que invitaría a reenviar (CA4 del spec 2026-12-11 de robustez del
+    // worker); la línea de tiempo termina en SendFailed, que se anota fuera de la transacción.
     [Fact]
     public async Task ASendWhoseSaveFailsLeavesNoEventAndTheQuotationInDraft()
     {
@@ -181,10 +183,13 @@ public sealed class QuotationLifecycleEventsApiTests(SharedQuotationsHost shared
         factory.SaveFailure.FailWhenSaving = null;
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         using var problem = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
-        Assert.Equal("quotation.send.failed", problem.RootElement.GetProperty("code").GetString());
+        Assert.Equal("quotation.send.unrecorded", problem.RootElement.GetProperty("code").GetString());
         Assert.Empty(await OutboxMessagesAsync(factory, Sent));
         var current = await client.GetFromJsonAsync<QuotationResponse>($"{QuotationsUrl(tenantId)}/{quotation.Id}", Ct);
         Assert.Equal("Draft", current!.Status);
+        var history = await client.GetFromJsonAsync<QuotationHistoryResponse>($"{QuotationsUrl(tenantId)}/{quotation.Id}/history", Ct);
+        // El historial viene del más reciente al más viejo.
+        Assert.Equal("SendFailed", history!.Items.First().EventType);
     }
 
     // Spec 2026-10-13 §7: la conversión publica dentro de la transacción del contador. Si guardar falla, no queda evento, la
