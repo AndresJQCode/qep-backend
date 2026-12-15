@@ -156,6 +156,14 @@ public sealed class Quotation
     /// </summary>
     public ProjectPlan? ProjectPlan { get; private set; }
 
+    /// <summary>
+    /// El precio del líder de una cotización con plan (spec 2026-12-15 de precio, D-1): modalidad, forma de cobro, tarifas y tipos
+    /// de servicio congelados, soporte, plan de pagos y vista del cliente. Va en su propia columna (<c>project_plan_pricing</c>) y no
+    /// dentro de <see cref="ProjectPlan"/>: un pod anterior que reescriba el plan no puede perderlo. <c>null</c> mientras nadie
+    /// haya guardado precio ni vista del cliente. Lo cambian <see cref="ApplyProjectPricing"/> y <see cref="SetProjectClientView"/>.
+    /// </summary>
+    public ProjectPricing? ProjectPricing { get; private set; }
+
     /// <summary>Espejo de <see cref="ProjectPlan"/>: la etapa. Es el discriminador de las cotizaciones con plan
     /// (<c>project_stage IS NOT NULL</c>) y lo que filtra la lista. Sólo lo escribe <see cref="AssignProjectPlan"/>.</summary>
     public ProjectQuotationStage? ProjectStage { get; private set; }
@@ -168,6 +176,11 @@ public sealed class Quotation
     public MemberId? ProjectEstimatorId { get; private set; }
 
     public bool HasProjectPlan => ProjectPlan is not null;
+
+    /// <summary>Espejo de <see cref="Domain.ProjectPlan.EstimationTaskId"/>: la tarea de estimación, que el consumidor de
+    /// Soporte busca por ella. Sólo lo escribe <see cref="AssignProjectPlan"/>; <see cref="UpdateProjectPlanHeader"/> lo deja
+    /// <c>null</c> al desenlazar la tarea con Soporte apagado.</summary>
+    public Guid? ProjectEstimationTaskId { get; private set; }
 
     /// <summary>
     /// El piso de escala que el asesor eligió para toda la cotización, o <c>null</c> si no
@@ -375,7 +388,8 @@ public sealed class Quotation
     /// </summary>
     public void UsePriceRounding(PriceRounding rounding, DateTimeOffset occurredAt)
     {
-        if (rounding == PriceRounding)
+        // Una cotización con plan siempre redondea a dos decimales (D-4): la base que escribe el líder es la que factura.
+        if (rounding == PriceRounding || HasProjectPlan)
         {
             return;
         }
@@ -631,21 +645,37 @@ public sealed class Quotation
     /// Cambia la cabecera de la cotización con plan: el líder (el asesor), el nombre, lo que pidió el cliente, el estimador
     /// y la fecha prometida. Editar exige <see cref="QuotationStatus.Draft"/> o <see cref="QuotationStatus.Sent"/> y sube la
     /// versión. Que el líder y el estimador sean membresías activas lo comprueba la aplicación.
+    /// <para><paramref name="tasksAvailable"/> es el hecho que el dominio no puede saber: si el módulo de Soporte está
+    /// prendido. Con tarea de estimación y otro estimador: prendido, es la red del dominio (el estimador sigue al
+    /// responsable de la tarea); apagado, nadie puede reasignar la tarea, así que el cambio desenlaza la tarea de la
+    /// cotización (<see cref="Domain.ProjectPlan.EstimationTaskId"/>, su espejo y <see cref="Domain.ProjectPlan.EstimationStartedAt"/>)
+    /// en este mismo guardado, con una sola subida de versión.</para>
     /// </summary>
     public void UpdateProjectPlanHeader(
-        ProjectPlanHeader header, MemberId leadId, MemberId updatedBy, DateTimeOffset occurredAt)
+        ProjectPlanHeader header, MemberId leadId, MemberId updatedBy, DateTimeOffset occurredAt, bool tasksAvailable)
     {
         ArgumentNullException.ThrowIfNull(header);
         var plan = RequireProjectPlan();
         EnsureEditable();
+        var estimatorChanges = plan.EstimationTaskId is not null && plan.EstimatorMemberId != header.EstimatorMemberId;
+        if (estimatorChanges && tasksAvailable)
+        {
+            // Con tarea de estimación el estimador es el responsable de la tarea: se cambia reasignándola en Soporte. La
+            // aplicación lo revisa antes y responde 422; esto es la red del dominio.
+            throw new InvalidOperationException(
+                "The estimator of a quotation with an estimation task follows the task assignee.");
+        }
+
         AdvisorId = leadId;
-        AssignProjectPlan(plan with
+        var updated = plan with
         {
             Name = header.Name,
             ClientRequest = header.ClientRequest,
             EstimatorMemberId = header.EstimatorMemberId,
             PromisedOn = header.PromisedOn
-        });
+        };
+        // «Una vez por tarea» (D-12): el inicio describe a la tarea que se desenlaza, la próxima lo marca de nuevo.
+        AssignProjectPlan(estimatorChanges ? updated with { EstimationTaskId = null, EstimationStartedAt = null } : updated);
         Touch(updatedBy, occurredAt);
     }
 
@@ -654,12 +684,77 @@ public sealed class Quotation
     /// valores y los tipos de servicio no vienen de quien guarda: se conservan por id de lo ya guardado
     /// (<see cref="ProjectPlanScope.WithPricingOf"/>, CA-3). Cada guardado sube la versión.
     /// </summary>
-    public void ReplaceProjectPlanScope(ProjectPlanScope scope, MemberId updatedBy, DateTimeOffset occurredAt)
+    public bool ReplaceProjectPlanScope(ProjectPlanScope scope, MemberId updatedBy, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(scope);
         var plan = EnsurePlanStage(ProjectQuotationStage.Estimating);
-        AssignProjectPlan(plan with { Scope = scope.WithPricingOf(plan.Scope) });
+        var replaced = scope.WithPricingOf(plan.Scope);
+        // «El primer guardado con horas» (D-12): una vez por tarea de estimación, aunque el alcance ya trajera horas.
+        var started = plan.EstimationTaskId is not null
+            && plan.EstimationStartedAt is null
+            && replaced.Progress().Hours > 0;
+        AssignProjectPlan(plan with
+        {
+            Scope = replaced,
+            EstimationStartedAt = started ? occurredAt : plan.EstimationStartedAt
+        });
         Touch(updatedBy, occurredAt);
+        return started;
+    }
+
+    /// <summary>Cualquier tarea que se genera desde la cotización exige que siga en borrador (D-5): anulada o en otro estado es
+    /// <c>stage_invalid</c>. No cambia nada.</summary>
+    public void EnsureAcceptsTasks()
+    {
+        RequireProjectPlan();
+        if (Status != QuotationStatus.Draft)
+        {
+            throw StageInvalid();
+        }
+    }
+
+    /// <summary>La tarea de estimación sólo se pide en borrador y en <see cref="ProjectQuotationStage.Estimating"/> (D-5): fuera de
+    /// eso es <c>stage_invalid</c>. No cambia nada; la llama la aplicación antes de crear la tarea en Soporte.</summary>
+    public void EnsureAcceptsEstimationTask() => EnsurePlanStage(ProjectQuotationStage.Estimating);
+
+    /// <summary>
+    /// Enlaza la tarea de estimación (spec 2026-12-15, D-5): una sola por cotización, en borrador y en
+    /// <see cref="ProjectQuotationStage.Estimating"/>. Su responsable pasa a ser el estimador y sube la versión. Que ya haya
+    /// una lo revisa la aplicación antes; aquí es la red del dominio.
+    /// </summary>
+    public void AssignEstimationTask(Guid taskId, MemberId estimator, MemberId by, DateTimeOffset occurredAt)
+    {
+        var plan = EnsurePlanStage(ProjectQuotationStage.Estimating);
+        if (plan.EstimationTaskId is not null)
+        {
+            throw new InvalidOperationException("The quotation already has an estimation task.");
+        }
+
+        AssignProjectPlan(plan with
+        {
+            EstimationTaskId = taskId,
+            EstimatorMemberId = estimator.Value,
+            EstimationStartedAt = null
+        });
+        Touch(by, occurredAt);
+    }
+
+    /// <summary>
+    /// El responsable de la tarea de estimación cambió en Soporte: el estimador lo sigue. Con el mismo estimador no cambia
+    /// nada (<c>false</c>). Vale en cualquier estado y etapa, porque refleja un hecho de Soporte; lo atribuye al nuevo
+    /// estimador, que es a quien el sistema se lo hizo.
+    /// </summary>
+    public bool ReassignEstimator(MemberId estimator, DateTimeOffset occurredAt)
+    {
+        var plan = RequireProjectPlan();
+        if (plan.EstimatorMemberId == estimator.Value)
+        {
+            return false;
+        }
+
+        AssignProjectPlan(plan with { EstimatorMemberId = estimator.Value });
+        Touch(estimator, occurredAt);
+        return true;
     }
 
     /// <summary>
@@ -693,6 +788,192 @@ public sealed class Quotation
         AssignProjectPlan(plan with { Stage = ProjectQuotationStage.Estimating });
         Touch(returnedBy, occurredAt);
     }
+
+    /// <summary>
+    /// El líder guarda el precio (spec 2026-12-15 de precio): modalidad, forma de cobro, tarifas, precio de fases y valor de ítems,
+    /// soporte y plan de pagos, más la empresa facturadora y la vigencia. Exige borrador y la etapa <see cref="ProjectQuotationStage.Pricing"/>
+    /// o <see cref="ProjectQuotationStage.Ready"/> (si no, <c>stage_invalid</c>). Reparte lo que venga sin valor
+    /// (<see cref="ProjectPlanPricer"/>), fija el redondeo a dos decimales y rehace las líneas desde el plan, una por variante, con
+    /// el precio con IVA que deja la base exacta. Cambiar la cuenta cambia la moneda sin repreciar. Guardado con huecos en
+    /// <c>Ready</c> vuelve a <c>Pricing</c>. Sube la versión. La aplicación ya validó el cuerpo, resolvió los tipos de servicio
+    /// (<paramref name="serviceTypes"/> es su foto) y el municipio; la vista previa llama este mismo método sobre una copia sin
+    /// rastreo, así que da lo mismo que el guardado.
+    /// </summary>
+    public void ApplyProjectPricing(
+        ProjectPricingEdit edit,
+        QuotationBillingAccount? billingAccount,
+        DateOnly? validUntil,
+        MunicipalContext municipal,
+        IReadOnlyList<ProjectServiceTypeSnapshot> serviceTypes,
+        MemberId updatedBy,
+        DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(municipal);
+        ArgumentNullException.ThrowIfNull(serviceTypes);
+        var plan = EnsureProjectPricingStageCore();
+        // Antes de asignar nada: un precio rechazado no puede quedar aplicado a medias.
+        var scope = ProjectPlanPricer.Price(plan.Scope, edit);
+        var known = serviceTypes.Select(type => type.Id).ToHashSet();
+        var referenced = edit.Items.Select(item => item.ServiceTypeId)
+            .Append(edit.DefaultServiceTypeId)
+            .Append(edit.Support.ServiceTypeId);
+        if (referenced.Any(id => id is { } typeId && !known.Contains(typeId)))
+        {
+            throw new ArgumentException("Every service type of the pricing needs its snapshot.", nameof(serviceTypes));
+        }
+
+        var previousCompanyId = BillingAccount?.CompanyId;
+        ApplyBillingAccount(billingAccount, null, null, occurredAt);
+        ReResolveMunicipal(previousCompanyId, municipal);
+        ValidUntil = validUntil;
+        _priceRoundingDecimals = 2;
+        _priceRoundingMode = PriceRoundingMode.Nearest;
+        var pricing = new ProjectPricing(
+            edit.Mode,
+            edit.Mode == Domain.ProjectPricingMode.Global ? edit.GlobalPrice : null,
+            edit.DefaultServiceTypeId,
+            edit.BillingMode,
+            [.. edit.Rates],
+            [.. serviceTypes],
+            edit.Support,
+            [.. edit.Milestones],
+            (ProjectPricing ?? Domain.ProjectPricing.Initial).ClientView);
+        var priced = plan with { Scope = scope };
+        ProjectPricing = pricing;
+        AssignProjectPlan(priced);
+        RebuildProjectPlanLines(priced, pricing, occurredAt);
+        if (plan.Stage == ProjectQuotationStage.Ready && ProjectPricingGaps().Count > 0)
+        {
+            AssignProjectPlan(priced with { Stage = ProjectQuotationStage.Pricing });
+        }
+
+        Touch(updatedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// «Lista para enviar»: el líder deja la cotización lista para el cliente. Sólo en borrador y desde
+    /// <see cref="ProjectQuotationStage.Pricing"/> (si no, <c>stage_invalid</c>). Con huecos lanza
+    /// <see cref="ProjectPricingIncompleteException"/> con la misma lista que el detalle trae en <c>missing[]</c> y no cambia nada.
+    /// Rehace las líneas desde el plan, porque el alcance pudo cambiar al volver de estimación.
+    /// </summary>
+    public void MarkProjectReady(MemberId markedBy, DateTimeOffset occurredAt)
+    {
+        var plan = EnsurePlanStage(ProjectQuotationStage.Pricing);
+        var gaps = ProjectPricingGaps();
+        if (gaps.Count > 0)
+        {
+            throw new ProjectPricingIncompleteException(gaps);
+        }
+
+        RebuildProjectPlanLines(plan, ProjectPricing!, occurredAt);
+        AssignProjectPlan(plan with { Stage = ProjectQuotationStage.Ready });
+        Touch(markedBy, occurredAt);
+    }
+
+    /// <summary>Lo que el cliente ve de la vista: el precio de cada fase y las horas. Sólo en borrador y en
+    /// <see cref="ProjectQuotationStage.Pricing"/> o <see cref="ProjectQuotationStage.Ready"/>. Sube la versión.</summary>
+    public void SetProjectClientView(ProjectClientViewSettings settings, MemberId updatedBy, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        EnsureProjectPricingStageCore();
+        ProjectPricing = (ProjectPricing ?? Domain.ProjectPricing.Initial) with { ClientView = settings };
+        Touch(updatedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// Lo que le falta al precio para quedar lista, en el orden de <see cref="ProjectPricingGapCode"/>: sin empresa, sin vigencia,
+    /// fase (por fase) o global sin precio, ítems sin tipo y sin tipo por defecto, fase cuyos ítems no suman su precio (pasa tras
+    /// devolver a estimación y sumar ítems) y cobro fijo sin hitos.
+    /// </summary>
+    public IReadOnlyList<ProjectPricingGap> ProjectPricingGaps()
+    {
+        var plan = RequireProjectPlan();
+        var gaps = new List<ProjectPricingGap>();
+        if (BillingAccount is null)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.BillingAccountMissing, null, 1));
+        }
+
+        if (ValidUntil is null)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.ValidUntilMissing, null, 1));
+        }
+
+        if (ProjectPricing is not { } pricing)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.PriceMissing, null, 1));
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.MilestonesMissing, null, 1));
+            return gaps;
+        }
+
+        var perPhase = pricing.Mode == Domain.ProjectPricingMode.PerPhase;
+        var items = plan.Scope.Phases.SelectMany(phase => phase.Items).Concat(plan.Scope.Items).ToList();
+        if (perPhase)
+        {
+            gaps.AddRange(plan.Scope.Phases
+                .Where(phase => phase.Price is null)
+                .Select(phase => new ProjectPricingGap(ProjectPricingGapCode.PriceMissing, phase.Id, 1)));
+        }
+        else if (pricing.GlobalPrice is null)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.PriceMissing, null, 1));
+        }
+
+        if (pricing.DefaultServiceTypeId is null)
+        {
+            foreach (var phase in plan.Scope.Phases)
+            {
+                AddMissingTypes(gaps, phase.Id, phase.Items);
+            }
+
+            AddMissingTypes(gaps, null, plan.Scope.Items);
+            if (pricing.Support is { Price: > 0m, ServiceTypeId: null })
+            {
+                gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.ServiceTypeMissing, null, 1));
+            }
+        }
+
+        if (perPhase)
+        {
+            gaps.AddRange(plan.Scope.Phases
+                .Where(phase => phase.Price is { } price && phase.Items.Sum(item => item.Value ?? 0m) != price)
+                .Select(phase => new ProjectPricingGap(ProjectPricingGapCode.ItemValuesUnbalanced, phase.Id, 1)));
+        }
+        else if (pricing.GlobalPrice is { } global && items.Sum(item => item.Value ?? 0m) != global)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.ItemValuesUnbalanced, null, 1));
+        }
+
+        if (pricing.BillingMode == ProjectBillingMode.Fixed && pricing.Milestones.Count == 0)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.MilestonesMissing, null, 1));
+        }
+
+        return gaps;
+    }
+
+    /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
+    /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de
+    /// leer lo caro.</summary>
+    public void EnsureProjectPricingStage() => EnsureProjectPricingStageCore();
+
+    /// <summary>El PDF del plan sale en borrador con la etapa <see cref="ProjectQuotationStage.Ready"/> y en
+    /// <see cref="QuotationStatus.Sent"/> o <see cref="QuotationStatus.Approved"/>; si no, <c>stage_invalid</c>. No cambia nada.</summary>
+    public void EnsureProjectPdfAvailable()
+    {
+        RequireProjectPlan();
+        if (!IsProjectPdfAvailable)
+        {
+            throw StageInvalid();
+        }
+    }
+
+    /// <summary>Si el PDF del plan está disponible (<see cref="EnsureProjectPdfAvailable"/> sin lanzar): lo usa la lista de acciones.</summary>
+    public bool IsProjectPdfAvailable =>
+        ProjectPlan is { } plan
+        && (Status is QuotationStatus.Sent or QuotationStatus.Approved
+            || (Status == QuotationStatus.Draft && plan.Stage == ProjectQuotationStage.Ready));
 
     /// <summary>La guarda de las rutas de noviembre: una cotización con plan no se atiende por ellas, sus precios y su
     /// estructura son otros. Una de proyecto de noviembre o una estándar pasan.</summary>
@@ -1258,6 +1539,11 @@ public sealed class Quotation
                 item.ChangeUnitPrice(0m, ChargesVat, currency, BillingAccount?.Country, rounding, occurredAt);
             }
         }
+        else if (HasProjectPlan)
+        {
+            // Las líneas de una cotización con plan se rehacen desde el plan a continuación (ApplyProjectPricing): no hay un
+            // precio con IVA en la moneda vieja que repreciar ni que borrar.
+        }
         else
         {
             foreach (var item in _items)
@@ -1755,6 +2041,7 @@ public sealed class Quotation
         ProjectStage = plan.Stage;
         ProjectName = plan.Name;
         ProjectEstimatorId = new MemberId(plan.EstimatorMemberId);
+        ProjectEstimationTaskId = plan.EstimationTaskId;
     }
 
     private ProjectPlan RequireProjectPlan() =>
@@ -1772,6 +2059,42 @@ public sealed class Quotation
         }
 
         return plan;
+    }
+
+    private ProjectPlan EnsureProjectPricingStageCore()
+    {
+        var plan = RequireProjectPlan();
+        if (Status != QuotationStatus.Draft || plan.Stage is not (ProjectQuotationStage.Pricing or ProjectQuotationStage.Ready))
+        {
+            throw StageInvalid();
+        }
+
+        return plan;
+    }
+
+    // Una línea por variante del plan, cantidad 1 y el precio con IVA que deja la base exacta con la tasa efectiva del documento
+    // (la del tipo de servicio si la empresa cobra IVA y la moneda es la de su país; si no, 0). Con las opcionales sin aceptar:
+    // las acepta el cliente al aprobar (rebanada 5).
+    private void RebuildProjectPlanLines(ProjectPlan plan, ProjectPricing pricing, DateTimeOffset occurredAt)
+    {
+        _items.Clear();
+        foreach (var line in ProjectPlanLines.Build(plan, pricing, new HashSet<Guid>()))
+        {
+            var effective = ItemizesVat ? line.TaxPercentage : 0;
+            _items.Add(QuotationItem.Create(
+                QuotationItemId.New(), Id, line.VariantId, line.ProductId, 1m,
+                ProjectPlanLines.PriceWithVat(line.Base, effective), 0m, line.TaxPercentage, ChargesVat,
+                _items.Count + 1, Currency, BillingAccount?.Country, PriceRounding, line.Kind, line.SalesUnit, occurredAt));
+        }
+    }
+
+    private static void AddMissingTypes(List<ProjectPricingGap> gaps, Guid? phaseId, IReadOnlyList<ProjectPlanItem> items)
+    {
+        var missing = items.Count(item => item.ServiceTypeId is null);
+        if (missing > 0)
+        {
+            gaps.Add(new ProjectPricingGap(ProjectPricingGapCode.ServiceTypeMissing, phaseId, missing));
+        }
     }
 
     private static QuotationsDomainException StageInvalid() =>

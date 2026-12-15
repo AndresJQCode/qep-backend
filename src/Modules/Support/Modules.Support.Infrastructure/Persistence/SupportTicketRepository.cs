@@ -27,6 +27,14 @@ internal sealed class SupportTicketRepository(SupportDbContext dbContext) : ISup
     public Task<SupportTicket?> FindAsync(Guid tenantId, SupportTicketId id, CancellationToken cancellationToken) =>
         dbContext.Tickets.FirstOrDefaultAsync(ticket => ticket.TenantId == tenantId && ticket.Id == id, cancellationToken);
 
+    public async Task<IReadOnlyList<SupportTicket>> ListByOriginAsync(
+        Guid tenantId, SupportTaskOriginKind kind, Guid originId, CancellationToken cancellationToken) =>
+        await dbContext.Tickets
+            .AsNoTracking()
+            .Where(ticket => ticket.TenantId == tenantId && ticket.Origin!.Kind == kind && ticket.Origin.Id == originId)
+            .OrderBy(ticket => ticket.Number)
+            .ToListAsync(cancellationToken);
+
     public Task<SupportTicket?> FindByClientRequestAsync(Guid tenantId, Guid clientRequestId, CancellationToken cancellationToken) =>
         dbContext.Tickets
             .AsNoTracking()

@@ -116,3 +116,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   Es el único vocabulario del `failureCode` de una respuesta, del `ConsultAccess.FailureCode`, del `reason` de `reply-options` y del
   `cannotCreateReason` de la pestaña de Soporte de una conversación (`no_permission`, `messaging_disabled`): un
   literal suelto en `Modules.Support.*` es un código que la pantalla no conoce.
+- **Una tarea con origen sólo nace por `ISupportOriginTasks`, y su estado lo mueve también el consumidor `support.project-quotation-events`**
+  (spec 2026-12-15). `POST /support/tasks` no acepta `origin` (cualquiera podría apuntar una tarea a una cotización ajena) y nada lo
+  cambia después; el alta con origen y `clientRequestId` pasa por `SupportOriginTasks`, que comparte con `CreateTaskHandler` el cuerpo
+  del alta (`SupportTaskFiling`: no se copia). La cotización de proyecto mueve la tarea de estimación por eventos del outbox
+  (`SupportOriginTaskApplier`, con la tabla de `SupportOriginTaskTransitions`: empezar sólo mueve `New`, pasar a precio resuelve `New`,
+  `Open` y `WaitingInternal`, devolver sólo reabre `Resolved`, `Closed` nunca cambia) con actor nulo (el sistema). **Un cambio de estado
+  del sistema publica la liberación del responsable como uno manual** (`SupportTicketReleases.OnFinished`, la misma regla de
+  `ChangeTicketStatusHandler`): si se lo salta, la campanita y el escalamiento del responsable quedan abiertos. El consumidor pregunta
+  `ITenantDeletionState` (sin caché) antes de escribir. Lo amarran `SupportProjectQuotationEventsConsumerTests`,
+  `SupportOriginTaskTransitionsTests` (el esperado escrito a mano, no calculado con el mismo `switch`), `SupportOriginTasksTests` y
+  `ProjectQuotationTaskEventsParityTests` (Bootstrapper, nombres en los dos sentidos). Un `origin_kind` nuevo va al final del enum,
+  en el `CHECK` `CK_tickets_origin` y con su prueba de migración.

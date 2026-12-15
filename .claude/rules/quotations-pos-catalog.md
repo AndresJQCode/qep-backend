@@ -194,3 +194,43 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **`CountProjectPlansByRoleAsync` lee el `jsonb` `project_plan` por la ruta de sus nombres camelCase** (`scope.phases[*].items[*].estimates[*].roleId`
   y `scope.items[*].estimates[*].roleId`). Renombrar un campo del plan compila y deja la columna «cotizaciones» de los roles en cero
   sin fallar: se cambian juntos, y lo ata `ProjectRoleQuotationCountApiTests`.
+- **El estimador de una cotización con tarea de estimación lo escribe el consumidor `quotations.support-events` releyendo Soporte; la
+  cabecera no lo cambia con `support` prendido** (spec 2026-12-15, D-9, D-11). Con `ProjectPlan.EstimationTaskId` y `support`
+  prendido, `PUT /projects/quotations/{id}` con otro `estimatorMemberId` es `422 validation.failed` en `estimatorMemberId` (el mismo
+  valor pasa) y el dominio lo repite como red (`UpdateProjectPlanHeader`, con `tasksAvailable` obligatorio). **Con `support` apagado**
+  nadie puede reasignar la tarea, así que la cabecera sí lo cambia y **desenlaza la tarea en el mismo guardado**
+  (`EstimationTaskId`, su espejo `project_estimation_task_id` y `EstimationStartedAt` en `null`, una sola subida de versión; tarjeta
+  512, spec 2026-12-15 estimador-soporte-apagado); el detalle trae `estimationTaskId` `null` mientras `support` esté apagado
+  (`ProjectQuotationComposer`), sin tocar la tarea vieja ni avisar a Soporte. Si se prende de nuevo tras el cambio, la tarea vieja
+  queda suelta (reasignarla no mueve al estimador y se puede generar otra de estimación); si no hubo cambio, el enlace y el candado
+  vuelven. **Reenviar el POST con el `clientRequestId` original la vuelve a enlazar** (ruta `Repeated`, D-2; tarjeta 513): desde la
+  cotización «sin enlazar por un fallo» y «sin enlazar por 512» son el mismo estado, y distinguirlos pide una columna nueva y cambia
+  el contrato de la rebanada 3. El estimador pasa a ser el responsable que la tarea tiene en ese momento (no el del cuerpo ni el de la
+  cabecera), con las guardas de `Repeated` (de estimación, no terminada, responsable elegible). La integración
+  `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee` fija el reenlace y que la cabecera cede; que el
+  cuerpo no manda lo fija la unitaria `ProjectQuotationHandlerTests.RepeatingAnUnlinkedEstimationTaskLinksItsCurrentAssignee`. Cuando la tarea enlazada se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
+  `ProjectEstimationTaskReassignedApplier`, que **no usa el payload de `assignee-released`** para el nuevo estimador sino
+  `IProjectQuotationTasks.FindAssigneeAsync`: así dos reasignaciones fuera de orden terminan en el responsable vigente. Si el cambio
+  de estimador pasara a leerse del payload, o la cabecera volviera a escribirlo, hay dos escritores del mismo dato. El nuevo
+  estimador lo es aunque no tenga `projects.read` (le responde 403 hasta que se lo den). El consumidor sólo toma `isInternal` con
+  `reason == Reassigned` y pregunta `ITenantDeletionState` antes de escribir; `project_estimator_id` sigue siendo el espejo que lee
+  `ProjectQuotationAccess.EnsureScopeEditorAsync`. Lo amarran `QuotationsSupportEventsConsumerTests` (CA-3, relectura fuera de orden,
+  mensajes ajenos, empresa en eliminación), `WithAnEstimationTaskTheHeaderKeepsTheEstimator`, `WithSupportOffTheLeadChangesTheEstimatorOfAQuotationWithAnEstimationTask`,
+  `TurningSupportBackOnWithoutChangingTheEstimatorRestoresTheLock`,
+  `AfterChangingTheEstimatorWithSupportOffTheOldTaskNoLongerMovesIt`,
+  `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee` y
+  `ProjectQuotationTaskEventsParityTests.QuotationsConsumesTheReleaseSupportPublishes`. Las tareas se leen y se crean sólo por el puerto
+  `IProjectQuotationTasks` (nunca `support.tickets` por SQL), y sólo la de estimación sube la versión de la cotización.
+- **Una cotización con plan fija `PriceRounding(2, Nearest)` y rehace sus líneas desde el plan (`ProjectPlanLines`) en `ApplyProjectPricing` y
+  `MarkProjectReady`; su precio vive en `project_plan_pricing`, aparte de `project_plan`, para que un pod viejo no lo pise** (spec 2026-12-15
+  de precio, D-1 y D-4). La regla de redondeo del tenant **no** aplica a estas cotizaciones: en COP movería a pesos enteros la base que
+  escribió el líder, y `UsePriceRounding` no la cambia (`ATenantRoundingRuleDoesNotMoveTheBase`). Las líneas se rehacen desde el plan, no
+  repreciando desde el precio con IVA, así que cambiar la cuenta o la moneda no pierde nada (`ChangingTheCurrencyRebuildsTheLinesFromThePlan`).
+  Las tarifas se congelan en el primer guardado de precio y el detalle las lee de ahí: cambiar la del rol en Configuración no mueve la cotización
+  (`ARoleRateChangedInSettingsDoesNotMoveTheQuotation`). La columna es aditiva y nula, y el `project_plan` de una rebanada anterior queda
+  intacto (`ThePricingMigrationOnlyAddsANullableColumn`). El IVA de cada hito sale de lo que falta por asignar y el último toma el resto:
+  calcularlo con la mezcla del documento entero (1.855.294 en vez de 760.000 + 570.000) rompe `Σ hitos == IVA del documento`. La vista del
+  cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
+  `APlanPrintsPhasesMilestonesSupportAndAssumptions`), y `quotation.typ` inserta todo texto del plan como cadena
+  (`TheTemplateNeverEvaluatesTheTextOfAProjectPlan`). `QuotationPdfSectionsBuilder.Fingerprint` no cambió (`TheFingerprintOfAQuotationWithoutAPlanDoesNotChange`).
+

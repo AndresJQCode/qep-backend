@@ -80,6 +80,9 @@ Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferen
 **Pago en tienda** (`PayInStore`):
 Método de pago en que se paga al recoger; sólo con recoger en tienda.
 
+**Plan de pagos** e **Hito** (`ProjectMilestone`):
+Cobros acordados de un proyecto y cada uno de ellos.
+
 **Plantilla de alcance** (`ScopeTemplate`):
 Fases, ítems y horas reutilizables, sin precios.
 
@@ -111,6 +114,9 @@ Petición de un **Empleado** de vacaciones, licencia o reporte de incapacidad, q
 
 **Soporte de la incapacidad** (`attachment`):
 Archivo que respalda una **Solicitud**.
+
+**Tarea de estimación** (`EstimationTaskId`):
+Tarea interna cuyo responsable es el estimador de la cotización.
 
 **Tarifa** (`HourlyRate`):
 Valor de una hora de un **Rol**.

@@ -19,6 +19,8 @@ public sealed class ProjectQuotationsMigrationTests
 {
     private const string LastMigrationBeforeProjects = "AddOrdersExportLayoutPhoneDialCode";
     private const string LastMigrationBeforeProjectPlan = "AddOrderPickupPoint";
+    private const string LastMigrationBeforeEstimationTask = "AddProjectQuotationPlan";
+    private const string LastMigrationBeforePricing = "AddProjectEstimationTask";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -252,6 +254,231 @@ public sealed class ProjectQuotationsMigrationTests
                 "SELECT project_stage || '|' || project_name || '|' || (project_plan ->> 'stage') || '|' "
                 + "|| (SELECT string_agg(key, ',' ORDER BY key) FROM jsonb_object_keys(project_plan) AS key "
                 + "WHERE key IN ('scope','stage')) FROM quotations.quotations")));
+    }
+
+    /// <summary><c>AddProjectEstimationTask</c> (spec 2026-12-15 §2): sólo agrega una columna nula y su índice único parcial. Una
+    /// cotización con plan de antes se lee igual (la tarea de estimación en <c>NULL</c>) y dos cotizaciones del mismo tenant no
+    /// comparten tarea.</summary>
+    [Fact]
+    public async Task TheEstimationTaskMigrationOnlyAddsANullableColumn()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeEstimationTask}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Estimating', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Estimating\","
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || coalesce(project_stage, '-') || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(
+            Enumerable.Repeat("-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_estimation_task_id::text, '-') FROM quotations.quotations ORDER BY id"));
+        await using var reading = NewContext(connectionString);
+        var reloaded = await reading.Quotations.SingleAsync(
+            value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+        Assert.Null(reloaded.ProjectEstimationTaskId);
+        Assert.Null(reloaded.ProjectPlan!.EstimationTaskId);
+        Assert.Null(reloaded.ProjectPlan.EstimationStartedAt);
+
+        // Las dos cotizaciones son del mismo tenant: la misma tarea de estimación en las dos choca con el índice único.
+        var taken = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_estimation_task_id = '01900000-0000-7000-8000-000000007c01' "
+            + $"WHERE tenant_id = '{TenantId}'"));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, taken.SqlState);
+        Assert.Equal("IX_quotations_tenant_estimation_task", taken.ConstraintName);
+    }
+
+    [Fact]
+    public async Task APlanWithItsEstimationTaskRoundTripsAndIsFoundByTask()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var member = new MemberId(Guid.Parse(MemberId));
+        var estimator = new MemberId(Guid.CreateVersion7());
+        var taskId = Guid.CreateVersion7();
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0012", Guid.CreateVersion7(), member,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal", member.Value, null),
+            "COP", false, [], member, Now);
+        quotation.AssignEstimationTask(taskId, estimator, member, Now);
+        await using (var context = NewContext(connectionString))
+        {
+            await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            context.Add(quotation);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var reading = NewContext(connectionString);
+        var repository = new QuotationRepository(reading);
+        var found = await repository.FindByEstimationTaskAsync(
+            quotation.TenantId, taskId, TestContext.Current.CancellationToken);
+        var elsewhere = await repository.FindByEstimationTaskAsync(
+            Guid.CreateVersion7(), taskId, TestContext.Current.CancellationToken);
+        var unknown = await repository.FindByEstimationTaskAsync(
+            quotation.TenantId, Guid.CreateVersion7(), TestContext.Current.CancellationToken);
+
+        Assert.NotNull(found);
+        Assert.Equal(quotation.Id, found.Id);
+        Assert.Equal(taskId, found.ProjectEstimationTaskId);
+        Assert.Equal(taskId, found.ProjectPlan!.EstimationTaskId);
+        Assert.Equal(estimator, found.ProjectEstimatorId);
+        Assert.Null(elsewhere);
+        Assert.Null(unknown);
+        Assert.Equal(
+            taskId.ToString(),
+            Assert.Single(await ListAsync(
+                connectionString,
+                "SELECT project_estimation_task_id::text FROM quotations.quotations")));
+    }
+
+    /// <summary><c>AddProjectPlanPricing</c> (spec 2026-12-15 de precio, D-1): sólo agrega una columna <c>jsonb</c> nula. Una cotización
+    /// con plan de la rebanada anterior se lee igual, con el precio en <c>NULL</c>, y su <c>project_plan</c> queda intacto byte a byte:
+    /// ningún <c>UPDATE</c> ni relleno en el <c>Up</c>.</summary>
+    [Fact]
+    public async Task ThePricingMigrationOnlyAddsANullableColumn()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforePricing}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Pricing', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Pricing\",\"estimationTaskId\":null,\"estimationStartedAt\":null,"
+            + "\"scope\":{\"phases\":[{\"id\":\"01900000-0000-7000-8000-000000007b01\",\"name\":\"Fase\",\"optional\":false,"
+            + "\"price\":null,\"items\":[]}],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || coalesce(project_stage, '-') || '|' "
+            + "|| coalesce(project_plan::text, '-') FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(
+            Enumerable.Repeat("-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_plan_pricing::text, '-') FROM quotations.quotations ORDER BY id"));
+        Assert.Equal(
+            ["jsonb|YES"],
+            await ListAsync(
+                connectionString,
+                "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'quotations' AND table_name = 'quotations' AND column_name = 'project_plan_pricing'"));
+        await using var reading = NewContext(connectionString);
+        var reloaded = await reading.Quotations.SingleAsync(
+            value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+        Assert.Null(reloaded.ProjectPricing);
+        Assert.Equal(ProjectQuotationStage.Pricing, reloaded.ProjectPlan!.Stage);
+    }
+
+    /// <summary>El precio va y vuelve por su columna (D-1): tarifas, fotos de tipos, soporte, hitos y vista del cliente se leen iguales,
+    /// los valores de ítem viven en <c>project_plan</c> como siempre y éste no gana campos de precio nuevos.</summary>
+    [Fact]
+    public async Task APricedPlanRoundTrips()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var member = new MemberId(Guid.Parse(MemberId));
+        var role = Guid.CreateVersion7();
+        var phaseId = Guid.CreateVersion7();
+        var itemId = Guid.CreateVersion7();
+        var typeId = Guid.CreateVersion7();
+        var variantId = Guid.CreateVersion7();
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0013", Guid.CreateVersion7(), member,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal", member.Value, null),
+            "COP", false, [], member, Now);
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [new ProjectPlanPhase(phaseId, "Fase", false, [new ProjectPlanItem(itemId, "Ítem", null, [new ProjectPlanEstimate(role, 10m)])])],
+                [],
+                string.Empty,
+                string.Empty),
+            member,
+            Now);
+        quotation.SubmitProjectScope(member, Now);
+        var milestone = new ProjectMilestone(
+            Guid.CreateVersion7(), "Al aprobar", ProjectMilestoneTrigger.Approval, null, null, ProjectMilestoneUnit.Percent, 100m);
+        var snapshot = new ProjectServiceTypeSnapshot(typeId, "Implantación", variantId, variantId, 19, ProductKind.Service, SalesUnit.Service);
+        quotation.ApplyProjectPricing(
+            new ProjectPricingEdit(
+                ProjectPricingMode.PerPhase,
+                null,
+                typeId,
+                ProjectBillingMode.Fixed,
+                [new ProjectRoleRate(role, "Desarrollo", 120_000m)],
+                [new ProjectPhasePriceEdit(phaseId, false, 1_000_000m)],
+                [new ProjectItemPriceEdit(itemId, null, null)],
+                new ProjectSupport(30, 500_000m, typeId),
+                [milestone]),
+            null,
+            new DateOnly(2027, 1, 20),
+            MunicipalContext.None,
+            [snapshot],
+            member,
+            Now);
+        quotation.SetProjectClientView(new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true), member, Now);
+        await using (var context = NewContext(connectionString))
+        {
+            await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            context.Add(quotation);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var reading = NewContext(connectionString);
+        var reloaded = await reading.Quotations.SingleAsync(
+            value => value.Id == quotation.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(quotation.ProjectPricing, reloaded.ProjectPricing);
+        Assert.Equal(ProjectBillingMode.Fixed, reloaded.ProjectPricing!.BillingMode);
+        Assert.Equal([snapshot], reloaded.ProjectPricing.ServiceTypes);
+        Assert.Equal([milestone], reloaded.ProjectPricing.Milestones);
+        Assert.Equal(new ProjectSupport(30, 500_000m, typeId), reloaded.ProjectPricing.Support);
+        Assert.Equal(new ProjectClientViewSettings(false, true), reloaded.ProjectPricing.ClientView);
+        Assert.Equal(quotation.ProjectPlan, reloaded.ProjectPlan);
+        Assert.Equal(1_000_000m, reloaded.ProjectPlan!.Scope.Phases.Single().Items.Single().Value);
+        Assert.Equal(quotation.Subtotal, reloaded.Subtotal);
+        // El plan no gana campos de precio: el precio de la fase y el valor del ítem ya eran suyos, y lo nuevo vive en su columna.
+        string[] planKeys = ["estimationStartedAt", "estimationTaskId", "name", "clientRequest", "estimatorMemberId", "promisedOn", "scope", "stage"];
+        Assert.Equal(
+            planKeys.Order(StringComparer.Ordinal),
+            (await ListAsync(
+                connectionString,
+                "SELECT key FROM quotations.quotations, jsonb_object_keys(project_plan) AS key")).Order(StringComparer.Ordinal));
+        Assert.StartsWith(
+            "{",
+            Assert.Single(await ListAsync(
+                connectionString, "SELECT project_plan_pricing::text FROM quotations.quotations")));
     }
 
     // Las dos tablas de comentarios (spec 2026-12-15 §2, D-14): un comentario con sus archivos se guarda y se relee en su orden, un archivo

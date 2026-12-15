@@ -7,6 +7,15 @@ namespace Modules.Quotations.Application;
 /// </summary>
 public static class ProjectQuotationEventNames
 {
-    /// <summary>«Pasar a precio»: el estimador entregó el alcance al líder.</summary>
+    /// <summary>«Pasar a precio»: el estimador entregó el alcance al líder. Lo leen la campanita del líder (Notifications) y Soporte,
+    /// que resuelve la tarea de estimación; su payload suma <c>estimationTaskId</c> (nulo sin tarea).</summary>
     public const string ScopeSubmitted = "quotations.project-quotation.scope-submitted.v1";
+
+    /// <summary>El primer guardado con horas después de asignar la tarea de estimación: Soporte la pone en curso. Payload
+    /// <c>{ tenantId, quotationId, estimationTaskId, version, occurredAt }</c>.</summary>
+    public const string EstimationStarted = "quotations.project-quotation.estimation-started.v1";
+
+    /// <summary>El líder devolvió la cotización a estimación: Soporte reabre la tarea de estimación resuelta. Mismo payload que
+    /// <see cref="EstimationStarted"/>; sólo sale si la cotización tiene tarea de estimación.</summary>
+    public const string ReturnedToEstimation = "quotations.project-quotation.returned-to-estimation.v1";
 }

@@ -6914,6 +6914,114 @@ cotizaciones arrastra el hilo y sus archivos); `QuotationUserReferenceProbe` ret
 comentario. **Orden de despliegue:** esta versión tiene que estar en producción antes que la rebanada 5, porque un pod sin ella falla al
 leer una cotización `Approved`.
 
+### Cotización de proyecto (tareas)
+
+Rebanada 3 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-tareas-design.md`, tarjeta 491 del tablero).
+Desde la cotización de proyecto el líder reparte tareas (estimar, revisar, preparar algo) con **el motor de tareas internas de Soporte**:
+no hay ticket de cotización ni tabla de tareas en Quotations, la tarea es un `SupportTicket` interno que **señala a la cotización** por su
+origen (`ProjectQuotation`, ver [Tareas internas y su origen](#tareas-internas-y-su-origen)). Quotations no referencia a Soporte: usa el
+puerto `IProjectQuotationTasks`, con adaptador `ProjectQuotationTasks` en Bootstrapper sobre `ISupportOriginTasks`,
+`ISupportMemberDirectory` e `IRolePermissionChecker`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects/quotations`. Ninguna lleva `If-Match` (no cambian la versión de la cotización, salvo
+la tarea de estimación).
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /{id}/tasks` | `projects.read` | `{ tasks[{ id, number, title, assigneeMemberId, assigneeName, dueOn, state, doneAt, isEstimation }], assignees[{ memberId, name }] }`; las dos listas siempre presentes, las tareas por número |
+| `POST /{id}/tasks` | `projects.manage` | `{ clientRequestId, title, detail, assigneeMemberId, dueOn, isEstimation }` → 201 con la tarea y `Location` a `/support/tickets/{id}` (también en el reintento) |
+
+**`clientRequestId` es obligatorio** y es la clave de idempotencia: repetirlo devuelve la misma tarea con el mismo 201 y no repite la
+auditoría; la misma clave con otra cotización es `422 validation.failed` en `clientRequestId`. Las dos escrituras (la tarea en Soporte y
+el id en la cotización) no comparten transacción: si la segunda falla, el reintento encuentra la tarea y la vuelve a enlazar.
+
+**Estados** (`state`, por nombre; la traducción vive en `ProjectQuotationTasks`): `New` → `Pending`; `Open`, `WaitingInternal` y
+`WaitingOnCustomer` → `InProgress`; `Resolved` y `Closed` → `Done`, con `doneAt = ClosedAt ?? ResolvedAt` sólo en `Done`.
+
+**A quién se ofrece (CA-4).** `assignees` y la validación del alta son el mismo filtro, calculado con los **roles en la base** (no con
+los claims de quien llama): membresía activa que puede recibir tareas (`support.task.use` o `support.ticket.manage`) **y** tiene
+`projects.read`. Fuera de esa lista: `422 quotation.project.member_invalid` con `errors.assigneeMemberId`. Sin caché.
+
+**Tarea de estimación (`EstimationTaskId`).** Con `isEstimation: true` (sólo en `Draft` y etapa `Estimating`, una por cotización) el
+responsable de la tarea pasa a ser el **estimador** (`AssignEstimationTask`: sube la versión y audita
+`quotation.project.estimation_task_assigned`); por eso el estimador ya no se cambia en la cabecera: `PUT /{id}` con otro
+`estimatorMemberId` es `422 validation.failed` en esa clave. Las demás tareas sólo auditan `quotation.project.task_created`.
+
+**Los eventos mueven la tarea (CA-2), sin que el handler toque Soporte.** La cotización escribe en el outbox, en el mismo guardado:
+`quotations.project-quotation.estimation-started.v1` (el primer `PUT /scope` con horas > 0 después de asignar la tarea, una sola vez),
+`…scope-submitted.v1` (ahora con `estimationTaskId`; Notifications ignora el campo) y `…returned-to-estimation.v1`. El consumidor
+`support.project-quotation-events` de Soporte (`SupportOriginTaskTransitions`) mueve la tarea: empezar sólo pasa `New` a `Open`; pasar a
+precio resuelve `New`, `Open` y `WaitingInternal`; devolver sólo reabre `Resolved`; una `Closed` nunca cambia.
+
+**La reasignación mueve al estimador (CA-3).** El consumidor `quotations.support-events` (`QuotationsSupportEventsProcessor`) lee
+`support.ticket.assignee-released.v1` con `reason: Reassigned` e `isInternal`, y **relee el responsable vigente en Soporte**
+(`FindAssigneeAsync`) en vez de confiar en el payload: dos reasignaciones fuera de orden terminan en el responsable de ahora. El nuevo
+responsable edita el alcance y el anterior recibe 403; audita `quotation.project.estimator_reassigned`. Es estimador aunque no tenga
+`projects.read` (reasignar es de Soporte): la ruta le responde 403 hasta que se lo den.
+
+**Empresa en eliminación (CA-6).** Los dos consumidores preguntan `ITenantDeletionState` (sin caché) antes de escribir y marcan el mensaje
+procesado sin efecto; los dos entran en `MultiReplicaInventory` como `Claimed` (`ClaimedOutboxConsumer` de BuildingBlocks).
+
+**Con `support` apagado (CA-5)** la cotización funciona igual (`tasksAvailable: false` en el detalle) y `GET`/`POST /tasks` responden
+`422 quotation.project.tasks_unavailable`. Otros 422: `quotation.project.stage_invalid` (una tarea exige `Draft`; la de estimación, etapa
+`Estimating`), `validation.failed` en `isEstimation` (ya hay una), `dueOn` (anterior a hoy en la zona del espacio de trabajo) y `clientRequestId`.
+404 `quotation.quotation.not_found` con un id inexistente o sin plan.
+
+**Migraciones, las dos aditivas:** Support `AddTaskOrigin` (tres columnas nulas en `support.tickets`, un `CHECK`, un índice y la tabla
+`support.inbox_messages`) y Quotations `AddProjectEstimationTask` (la columna nula `project_estimation_task_id` y un índice único
+parcial); ni `UPDATE`, `DELETE`, `DROP` ni conversión. **Orden de despliegue:** backend antes que frontend.
+
+### Cotización de proyecto (precio y plan de pagos)
+
+Rebanada 4 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-precio-design.md`, tarjeta 493 del tablero).
+El líder pone precio antes de IVA, por fase o global, y arma el plan de pagos; el sistema calcula el IVA de cada cobro y lo que ve el
+cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuotationAccess.EnsureManagerAsync` en cada handler: otro tenant es
+403, nunca 404; con `projects` apagado, `403 tenancy.module_not_enabled`).
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects/quotations/{id}`:
+
+| Método y ruta | `If-Match` | Qué hace |
+| --- | --- | --- |
+| `PUT /pricing` | sí | Guarda el precio. Cuerpo: `{ pricingMode: PerPhase\|Global, globalPrice, defaultServiceTypeId, billingMode: Fixed\|Executed, rates[{ roleId, hourlyRate }], phases[{ id, optional, price }], items[{ id, serviceTypeId, value }], support { days, price, serviceTypeId }, milestones[{ id, name, trigger: Approval\|PhaseDelivery\|Closing\|Date, phaseId, date, unit: Percent\|Amount, amount }], billingAccount, validUntil, pricesCurrency }`. 200 con el detalle y `ETag` |
+| `POST /pricing/preview` | no | El mismo cuerpo y los mismos pasos (`ProjectPricingApplication`) sobre un agregado leído sin rastreo; devuelve el `pricing` que quedaría. No escribe, no audita, no sube la versión |
+| `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
+| `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours }` en el `PUT`). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
+| `POST /pdf` | no | El PDF de lo que ve el cliente, en `Ready`, `Sent` y `Approved` (si no, `422 quotation.project.stage_invalid`). `{ url, generatedAt }` |
+
+**Reglas de cálculo** (`ProjectPricingMath`, `ProjectPlanLines`, `ProjectMilestoneAllocation`, funciones puras con sus pruebas):
+
+- Los precios van **antes de IVA**, en la moneda del documento; `pricesCurrency` distinta de la que queda es `validation.failed` en ese campo y
+  nada se convierte. El IVA sale del catálogo, por el tipo de servicio de cada ítem (`IProjectServiceTypeDirectory`, con adaptador en
+  Bootstrapper; la tasa, si la variante está activa y si es un servicio salen de `IQuotationProductPricingLookup`). Un tipo ya fotografiado en
+  el precio guardado no se revalida (uno archivado después no bloquea); uno nuevo sí: `422 quotation.project.service_type_invalid` con el
+  campo en `errors`.
+- **El precio manda y el valor de los ítems lo reparte**: sin valores, en proporción al sugerido (en partes iguales si es 0) y el residuo en el
+  último; con valores, tienen que sumar el precio de la fase (o el global). En `PerPhase` no hay ítems sueltos; en `Global`, fases opcionales no.
+- **Una línea del documento por variante**, cantidad 1 y la suma de sus ítems y del soporte con precio. El precio de la línea es
+  `Round(base × (100 + tasa) / 100, 2)` con la tasa **efectiva** (0 si la empresa no cobra IVA o la moneda no es la de su país), y la cotización
+  con plan fija `PriceRounding(2, Nearest)` (la regla del tenant no la mueve): `Subtotal` da exacta la base que escribió el líder.
+- **Plan de pagos** (`Fixed`): los porcentajes van sobre el total sin opcionales y sin soporte; el último por porcentaje absorbe una diferencia
+  que no pase de 0,01 % del total por cada hito de porcentaje (si no, `validation.failed` en `milestones`). El IVA de cada hito sale de lo que
+  falta por asignar: los de monto atados a una fase toman la mezcla de tasas de esa fase, los demás la de lo que queda, y el último toma el
+  resto, así `Σ hitos + soporte == IVA del documento`. El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
+  `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
+- **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
+  la tarifa de un rol no mueve una cotización con precio guardado.
+- `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
+
+**Lo que ve el cliente** (`ProjectClientView`, pantalla 5 y PDF): fases (precio sólo con `showPhasePrices`, salvo las opcionales, que lo traen
+siempre; horas sólo con `showHours`), ítems con su detalle, hitos con base, IVA y total, soporte, supuestos, exclusiones y totales. **Nunca**
+tarifas, sugerido, roles, comentarios, lo que pidió el cliente, estimador, tareas ni tipos de servicio: el DTO no tiene dónde ponerlos.
+`quotation.typ` pinta el plan (con «Opcional», plan de pagos, soporte, supuestos y exclusiones) insertando todo texto del tenant como
+cadena, nunca con `eval`. La huella de `QuotationPdfSectionsBuilder.Fingerprint` no cambia (no se regeneran los PDF ya guardados): una
+cotización con plan se regenera por su `Version`.
+
+**Persistencia.** El precio vive en `quotations.quotations.project_plan_pricing` (`jsonb`, nula), **aparte de `project_plan`** a propósito:
+un pod de la rebanada 3 que reescribe el plan durante el rollout no la conoce y no la pierde. La migración `AddProjectPlanPricing` sólo
+agrega esa columna nula (sin `UPDATE`, `DELETE`, `DROP` ni conversión); las tarifas no se rellenan en las cotizaciones vivas. El estado
+`MarkedReady` del historial se guarda como texto: un pod viejo que lea esa fila falla hasta que termine el despliegue (mismo riesgo
+aceptado que `ScopeSubmitted`). **Orden de despliegue:** backend antes que frontend.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,
@@ -7570,6 +7678,19 @@ default 0`, `extension_reason varchar(1000)`, `extended_at timestamptz`, el CHEC
 - **«El doble del término» se mide contra el término vigente al prorrogar** (P-3 y P-5). Si después le cambias el tipo a uno de
   término menor, la prórroga se conserva y el total puede pasar del doble del término nuevo. Es lo decidido: no lo «arregles»
   recortando la prórroga.
+
+#### Tareas internas y su origen
+
+Una tarea interna (`SupportTicket` con `IsInternal`) puede **señalar a otra cosa**: `origin { kind, id, label }` (`SupportTaskOrigin`),
+o `null`. Hoy el único `kind` es `ProjectQuotation` (la cotización de proyecto; un valor nuevo va al final del enum); `label` es la foto
+del nombre al crear la tarea y el frontend arma el enlace con `kind` e `id`. Sale en el detalle y en la bandeja (`SupportTaskOriginDto`).
+Se guarda en `origin_kind`, `origin_id` y `origin_label` de `support.tickets` (las tres nulas o las tres con valor y la tarea interna:
+`CK_tickets_origin`) y nada lo cambia después. **`POST /support/tasks` no acepta origen** (un campo `origin` en el cuerpo se ignora): una
+tarea con origen sólo nace por el contrato de servicio `ISupportOriginTasks` (alta con `clientRequestId`, lista por origen y búsqueda),
+que comparte con `CreateTaskHandler` el alta (`SupportTaskFiling`: radicado, auditoría, `task-assigned` y aviso en tiempo real).
+El estado de una tarea con origen lo mueve además el consumidor `support.project-quotation-events` (`SupportOriginTaskApplier`,
+`SupportOriginTaskTransitions`), con actor nulo (el sistema); un cambio de estado del sistema publica la liberación del responsable
+(`support.ticket.assignee-released.v1`) como uno manual (`SupportTicketReleases`).
 
 #### PIN nuevo de un ticket anónimo
 

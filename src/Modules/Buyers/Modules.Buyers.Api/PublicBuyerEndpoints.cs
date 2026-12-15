@@ -407,7 +407,7 @@ public static class PublicBuyerEndpoints
 
     // El tope se aplica leyendo, igual que en el pedido de la tienda: RequestSizeLimitAttribute es sólo metadato que Kestrel convierte
     // en límite, y un servidor que no lo hace o un cuerpo sin Content-Length lo dejarían pasar. Un JSON ilegible o null es un 400
-    // (el binder de minimal API lo dejaría salir como 500 por el manejador de excepciones).
+    // con el mismo cuerpo en todos los entornos (el binder de minimal API lanza en Development y responde solo en producción).
     private static async Task<(T? Body, IResult? Rejection)> ReadBodyAsync<T>(
         HttpContext httpContext, CancellationToken cancellationToken)
         where T : class

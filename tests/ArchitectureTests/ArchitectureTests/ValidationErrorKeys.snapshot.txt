@@ -1223,6 +1223,11 @@ Modules.Quotations.Application.CreateProjectQuotationValidator | . | clientReque
 Modules.Quotations.Application.CreateProjectQuotationValidator | . | estimatorMemberId
 Modules.Quotations.Application.CreateProjectQuotationValidator | . | leadMemberId
 Modules.Quotations.Application.CreateProjectQuotationValidator | . | name
+Modules.Quotations.Application.CreateProjectTaskValidator | . | assigneeMemberId
+Modules.Quotations.Application.CreateProjectTaskValidator | . | clientRequestId
+Modules.Quotations.Application.CreateProjectTaskValidator | . | detail
+Modules.Quotations.Application.CreateProjectTaskValidator | . | isEstimation
+Modules.Quotations.Application.CreateProjectTaskValidator | . | title
 Modules.Quotations.Application.CreateQuotationValidator | . | clientId
 Modules.Quotations.Application.CreateQuotationValidator | . | items
 Modules.Quotations.Application.CreateQuotationValidator | . | items[]
@@ -1404,6 +1409,8 @@ Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeR
 Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.ProjectClientViewValidator | . | showHours
+Modules.Quotations.Application.ProjectClientViewValidator | . | showPhasePrices
 Modules.Quotations.Application.ProjectPlanScopeValidator | . | <sin nombre>
 Modules.Quotations.Application.ProjectPlanScopeValidator | . | assumptions
 Modules.Quotations.Application.ProjectPlanScopeValidator | . | exclusions
@@ -1434,6 +1441,37 @@ Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules |
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items[]
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | name
 Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | optional
+Modules.Quotations.Application.ProjectPricingValidator | . | <sin nombre>
+Modules.Quotations.Application.ProjectPricingValidator | . | billingMode
+Modules.Quotations.Application.ProjectPricingValidator | . | globalPrice
+Modules.Quotations.Application.ProjectPricingValidator | . | items
+Modules.Quotations.Application.ProjectPricingValidator | . | items[]
+Modules.Quotations.Application.ProjectPricingValidator | . | milestones
+Modules.Quotations.Application.ProjectPricingValidator | . | milestones
+Modules.Quotations.Application.ProjectPricingValidator | . | milestones[]
+Modules.Quotations.Application.ProjectPricingValidator | . | phases
+Modules.Quotations.Application.ProjectPricingValidator | . | phases[]
+Modules.Quotations.Application.ProjectPricingValidator | . | pricesCurrency
+Modules.Quotations.Application.ProjectPricingValidator | . | pricingMode
+Modules.Quotations.Application.ProjectPricingValidator | . | rates
+Modules.Quotations.Application.ProjectPricingValidator | . | rates[]
+Modules.Quotations.Application.ProjectPricingValidator | . | support
+Modules.Quotations.Application.ProjectPricingValidator | items[] ChildRules | id
+Modules.Quotations.Application.ProjectPricingValidator | items[] ChildRules | value
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | amount
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | date
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | id
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | name
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | phaseId
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | trigger
+Modules.Quotations.Application.ProjectPricingValidator | milestones[] ChildRules | unit
+Modules.Quotations.Application.ProjectPricingValidator | phases[] ChildRules | id
+Modules.Quotations.Application.ProjectPricingValidator | phases[] ChildRules | optional
+Modules.Quotations.Application.ProjectPricingValidator | phases[] ChildRules | price
+Modules.Quotations.Application.ProjectPricingValidator | rates[] ChildRules | hourlyRate
+Modules.Quotations.Application.ProjectPricingValidator | rates[] ChildRules | roleId
+Modules.Quotations.Application.ProjectPricingValidator | support ChildRules | days
+Modules.Quotations.Application.ProjectPricingValidator | support ChildRules | price
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | <sin nombre>
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | globalPrice
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | items[]

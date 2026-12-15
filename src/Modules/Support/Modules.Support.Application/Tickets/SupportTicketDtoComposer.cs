@@ -166,8 +166,12 @@ public sealed class SupportTicketDtoComposer(
             Surveys: (await tickets.ListSurveysAsync(ticket.TenantId, ticket.Id, cancellationToken)).Select(ToSurveyDto).ToList(),
             ConsultUrl: null,
             IsInternal: ticket.IsInternal,
-            CreatedBy: ticket.CreatedByMemberId is { } creatorId ? ToMemberDto(creatorId, membersById, context.ViewerMemberId) : null);
+            CreatedBy: ticket.CreatedByMemberId is { } creatorId ? ToMemberDto(creatorId, membersById, context.ViewerMemberId) : null,
+            Origin: ToOriginDto(ticket.Origin));
     }
+
+    private static SupportTaskOriginDto? ToOriginDto(SupportTaskOrigin? origin) =>
+        origin is null ? null : new SupportTaskOriginDto(origin.Kind.ToString(), origin.Id, origin.Label);
 
     // Plan F21: sin cliente y con documento en la foto, los clientes con ese documento (si customers está prendido): al radicar no se
     // vinculó porque había cero o varios. Con cliente, o sin documento, no hay candidatos; un anónimo nunca los tiene, porque no se le
@@ -258,7 +262,8 @@ public sealed class SupportTicketDtoComposer(
                     dueState.ToString(),
                     daysLeft,
                     ticket.IsInternal,
-                    ticket.CreatedByMemberId is { } creatorId ? ToMemberDto(creatorId, membersById, context.ViewerMemberId) : null);
+                    ticket.CreatedByMemberId is { } creatorId ? ToMemberDto(creatorId, membersById, context.ViewerMemberId) : null,
+                    ToOriginDto(ticket.Origin));
             })
             .ToList();
     }

@@ -115,6 +115,8 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<PrepareOrderCommand, OrderDto>, PrepareOrderHandler>();
         // Spec WMS T7 §5.6: lo que hace el empaque terminado del WMS (lo usa QuotationsWmsEventsProcessor).
         services.AddScoped<WmsOrderPackedApplier>();
+        // Spec 2026-12-15 (CA-3): lo que hace la reasignación de la tarea de estimación en Soporte (lo usa QuotationsSupportEventsProcessor).
+        services.AddScoped<ProjectEstimationTaskReassignedApplier>();
         // Mayorista fase 3 (D-1, D-2): aprobar el pedido de un distribuidor.
         services.AddScoped<ICommandHandler<ApproveWholesaleOrderCommand, OrderDto>, ApproveWholesaleOrderHandler>();
         services.AddScoped<ICommandHandler<UndoOrderPreparationCommand, OrderDto>, UndoOrderPreparationHandler>();
@@ -263,6 +265,33 @@ internal static class QuotationsRegistration
         services.AddScoped<
             IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
             ListProjectQuotationHistoryHandler>();
+        // El precio del líder, su vista previa y «lista para enviar» (spec 2026-12-15 de precio).
+        services.AddScoped<
+            ICommandHandler<SaveProjectPricingCommand, ProjectQuotationDto>,
+            SaveProjectPricingHandler>();
+        services.AddScoped<
+            IQueryHandler<PreviewProjectPricingQuery, ProjectPlanPricingDto>,
+            PreviewProjectPricingHandler>();
+        services.AddScoped<
+            ICommandHandler<MarkProjectReadyCommand, ProjectQuotationDto>,
+            MarkProjectReadyHandler>();
+        // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
+        services.AddScoped<
+            IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,
+            GetProjectClientViewHandler>();
+        services.AddScoped<
+            ICommandHandler<SaveProjectClientViewCommand, ProjectClientViewDto>,
+            SaveProjectClientViewHandler>();
+        services.AddScoped<
+            ICommandHandler<ExportProjectQuotationPdfCommand, QuotationPdfExportDto>,
+            ExportProjectQuotationPdfHandler>();
+        // Las tareas que se generan desde la cotización (spec 2026-12-15 §2): se leen y se radican por IProjectQuotationTasks.
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationTasksQuery, ProjectQuotationTasksDto>,
+            ListProjectQuotationTasksHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateProjectQuotationTaskCommand, ProjectQuotationTaskDto>,
+            CreateProjectQuotationTaskHandler>();
         // Los comentarios del hilo y sus archivos (D-14).
         services.AddScoped<
             IQueryHandler<ListProjectCommentsQuery, IReadOnlyList<ProjectQuotationCommentDto>>,
@@ -313,6 +342,10 @@ internal static class QuotationsRegistration
         // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
         // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
         services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        // Spec 2026-12-15 de precio: los tipos de servicio de Proyectos para facturar cada ítem (Quotations no referencia Projects).
+        services.AddScoped<IProjectServiceTypeDirectory, ProjectServiceTypeDirectory>();
+        // Spec 2026-12-15 §2: las tareas de una cotización de proyecto sobre el motor de Soporte (Quotations no referencia Support).
+        services.AddScoped<IProjectQuotationTasks, ProjectQuotationTasks>();
         services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();
         // Spec 2026-12-15 §2: los adjuntos de los comentarios de una cotización de proyecto sobre la subida sin miembro de Storage
         // (Quotations no referencia Storage). El dueño del archivo es la cotización.

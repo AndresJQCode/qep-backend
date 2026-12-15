@@ -111,8 +111,8 @@ internal static class MedicalExamEndpoints
         Guid tenantId, Guid employeeId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new GetEmployeeMedicalExamsQuery(tenantId, employeeId), cancellationToken));
 
-    // The numbers arrive as text and the validator answers 422 on the field: an automatic binding of `page=abc` would throw a
-    // BadHttpRequestException, which ApiExceptionHandler reduces to 500 (same as the employee list).
+    // The numbers arrive as text and the validator answers 422 on the field: an automatic binding of `page=abc` would answer a
+    // 400 without the `errors` map (same as the employee list).
     private static async Task<IResult> OverviewAsync(
         Guid tenantId,
         IRequestDispatcher dispatcher,

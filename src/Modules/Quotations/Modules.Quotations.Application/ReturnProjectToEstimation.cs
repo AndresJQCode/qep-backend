@@ -12,12 +12,14 @@ public sealed record ReturnProjectToEstimationCommand(
 
 /// <summary>
 /// El líder devuelve la cotización al estimador (spec 2026-12-15 §2): sólo en borrador y desde «en precio» o «lista». Reabre el
-/// alcance para que el estimador lo edite, y la nota queda en la fila de historial. No avisa en esta rebanada (D-13).
+/// alcance para que el estimador lo edite, y la nota queda en la fila de historial. No avisa a nadie (D-13); con tarea de estimación
+/// publica <see cref="ProjectQuotationEventNames.ReturnedToEstimation"/> para que Soporte la reabra.
 /// </summary>
 public sealed class ReturnProjectToEstimationHandler(
     IQuotationRepository repository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
+    IQuotationLifecycleEventPublisher lifecycleEvents,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
     IClock clock,
@@ -52,6 +54,11 @@ public sealed class ReturnProjectToEstimationHandler(
             returnedBy,
             QuotationChangeSummary.ProjectReturnedToEstimation(command.Request.Note),
             now));
+        if (quotation.ProjectEstimationTaskId is not null)
+        {
+            lifecycleEvents.PublishProjectReturnedToEstimation(quotation, now);
+        }
+
         auditPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,

@@ -402,6 +402,10 @@ public sealed class SupportOpeningSenderTests
         public Task<SupportTicket?> FindByClientRequestAsync(Guid tenantId, Guid clientRequestId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<SupportTicket>> ListByOriginAsync(
+            Guid tenantId, SupportTaskOriginKind kind, Guid originId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<bool> AnyOfTypeAsync(Guid tenantId, SupportTicketTypeId typeId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

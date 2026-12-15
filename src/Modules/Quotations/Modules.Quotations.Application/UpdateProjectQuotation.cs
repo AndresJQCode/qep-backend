@@ -42,6 +42,21 @@ public sealed class UpdateProjectQuotationHandler(
 
         var leadId = request.LeadMemberId!.Value;
         var estimatorId = request.EstimatorMemberId!.Value;
+        var tasksAvailable = await ProjectTaskAvailability.IsAvailableAsync(
+            tenantModules, command.TenantId, cancellationToken);
+        if (tasksAvailable
+            && quotation.ProjectPlan!.EstimationTaskId is not null
+            && quotation.ProjectPlan.EstimatorMemberId != estimatorId)
+        {
+            // D-11: con tarea de estimación el estimador es el responsable de la tarea, y un solo escritor lo cambia: el consumidor de
+            // Soporte, cuando la tarea se reasigna. Antes de tocar el agregado. Con Soporte apagado nadie reasigna la tarea: la
+            // cabecera cambia al estimador y el dominio desenlaza la tarea (tarjeta 512).
+            throw new ValidationException(
+                [new FluentValidation.Results.ValidationFailure(
+                    nameof(UpdateProjectQuotationRequest.EstimatorMemberId),
+                    "Cambia el responsable de la tarea de estimación en Tareas.")]);
+        }
+
         await ProjectPlanMembers.EnsureActiveAsync(
             activeMembers, command.TenantId, leadId, estimatorId, cancellationToken);
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(
@@ -52,7 +67,7 @@ public sealed class UpdateProjectQuotationHandler(
 
         var header = new ProjectPlanHeader(
             request.Name!.Trim(), request.ClientRequest!.Trim(), estimatorId, request.PromisedOn);
-        quotation.UpdateProjectPlanHeader(header, new MemberId(leadId), updatedBy, now);
+        quotation.UpdateProjectPlanHeader(header, new MemberId(leadId), updatedBy, now, tasksAvailable);
 
         // Guardar sin cambiar nada de la cabecera no deja fila: una lista de «editó» vacíos esconde las ediciones que sí importan.
         var summary = QuotationChangeSummary.ProjectHeaderChanged(

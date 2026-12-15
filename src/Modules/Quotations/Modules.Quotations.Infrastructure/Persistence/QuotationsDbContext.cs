@@ -450,6 +450,23 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                         ? null
                         : JsonSerializer.Deserialize<ProjectPlan>(
                             JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
+        // Spec 2026-12-15 de precio, D-1: el precio del líder va en su propia columna jsonb, nula y sin default, y no dentro de
+        // project_plan: un pod de la rebanada anterior que reescriba el plan no puede perderlo. Mismo conversor y comparador por JSON.
+        quotation.Property(value => value.ProjectPricing)
+            .HasColumnName("project_plan_pricing")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<ProjectPricing?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectPlanJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<ProjectPricing>(json, ProjectPlanJson)),
+                new ValueComparer<ProjectPricing?>(
+                    (left, right) => JsonSerializer.Serialize(left, ProjectPlanJson)
+                        == JsonSerializer.Serialize(right, ProjectPlanJson),
+                    value => JsonSerializer.Serialize(value, ProjectPlanJson).GetHashCode(StringComparison.Ordinal),
+                    value => value == null
+                        ? null
+                        : JsonSerializer.Deserialize<ProjectPricing>(
+                            JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
         quotation.Property(value => value.ProjectStage)
             .HasColumnName("project_stage")
             .HasConversion<string>();
@@ -461,6 +478,13 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasConversion(
                 id => id.HasValue ? id.Value.Value : (Guid?)null,
                 value => value.HasValue ? new MemberId(value.Value) : null);
+        // Espejo de ProjectPlan.EstimationTaskId (spec 2026-12-15 §2): el consumidor de Soporte busca la cotización por la
+        // tarea. Nula y sin default; el índice único parcial impide que dos cotizaciones compartan tarea.
+        quotation.Property(value => value.ProjectEstimationTaskId).HasColumnName("project_estimation_task_id");
+        quotation.HasIndex(value => new { value.TenantId, value.ProjectEstimationTaskId })
+            .IsUnique()
+            .HasFilter("project_estimation_task_id IS NOT NULL")
+            .HasDatabaseName("IX_quotations_tenant_estimation_task");
         quotation.Ignore(value => value.HasProjectPlan);
     }
 

@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Domain.Catalog;
 using FluentValidation;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -36,14 +37,15 @@ public sealed class ProjectQuotationHandlerTests
     private static StubQuotationCustomerLookup Customer() =>
         new(new QuotationCustomerRef(ClientId, TenantId, "CUC-1", true, "Ferretería El Tornillo", null, null, false, false));
 
-    private static ProjectQuotationComposer NewComposer(IExecutionContext context) =>
+    private static ProjectQuotationComposer NewComposer(IExecutionContext context, ITenantModules? modules = null) =>
         new(
             Customer(),
             new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
             new StubProjectRoleDirectory(Roles),
-            FixedTenantModules.Simulated,
+            modules ?? FixedTenantModules.Simulated,
             new StubMembershipDirectory(Lead.Value),
-            context);
+            context,
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()));
 
     [Fact]
     public async Task AnInactiveLeadOrEstimatorIsMemberInvalid()
@@ -184,6 +186,7 @@ public sealed class ProjectQuotationHandlerTests
             new StubQuotationRepository(quotation),
             unitOfWork,
             audit,
+            new RecordingQuotationLifecycleEventPublisher(),
             new StubProjectRoleDirectory(roles),
             new StubMembershipDirectory(callerMembershipId),
             context,
@@ -196,7 +199,8 @@ public sealed class ProjectQuotationHandlerTests
                 new StubProjectRoleDirectory(roles),
                 FixedTenantModules.Simulated,
                 new StubMembershipDirectory(callerMembershipId),
-                context));
+                context,
+                new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>())));
 
     [Fact]
     public async Task AnotherReaderCannotEditTheScope()
@@ -269,6 +273,595 @@ public sealed class ProjectQuotationHandlerTests
                 TestContext.Current.CancellationToken);
 
         Assert.Equal(3L, kept.Version);
+    }
+
+    private static readonly Guid TaskAssignee = Guid.CreateVersion7();
+
+    private static CreateProjectTaskRequest TaskRequest(Guid? assignee = null) =>
+        new(Guid.CreateVersion7(), "Estimar alcance y horas", null, assignee ?? TaskAssignee, null, false);
+
+    private static CreateProjectQuotationTaskHandler NewCreateTaskHandler(
+        Quotation quotation,
+        StubProjectQuotationTasks tasks,
+        TokenAwareQuotationsUnitOfWork unitOfWork,
+        RecordingQuotationAuditPublisher audit,
+        FixedTenantModules modules) =>
+        new(
+            new StubQuotationRepository(quotation),
+            tasks,
+            unitOfWork,
+            audit,
+            new StubMembershipDirectory(Lead.Value),
+            new StubExecutionContext(SubjectId, TenantId),
+            new FixedTenantClock(Now),
+            modules,
+            new CreateProjectTaskValidator());
+
+    // CA-4: sólo se acepta a quien el puerto ofrece (puede recibir tareas y tiene projects.read), con el campo en el 422.
+    [Fact]
+    public async Task AnAssigneeOutsideTheOfferedListIsMemberInvalid()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest(Guid.CreateVersion7())),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.member_invalid", error.Code);
+        Assert.Equal(["AssigneeMemberId"], error.FieldErrors.Keys);
+        Assert.Empty(tasks.Created);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+    }
+
+    // CA-5: con el módulo de tareas apagado la cotización funciona y las rutas de tareas lo dicen, sin tocar Soporte.
+    [Fact]
+    public async Task WithSupportOffTasksAreUnavailable()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        var created = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            NewCreateTaskHandler(
+                quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.WithoutSupport).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest()),
+                TestContext.Current.CancellationToken));
+        var listed = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            new ListProjectQuotationTasksHandler(
+                new StubQuotationRepository(quotation), tasks, context, FixedTenantModules.WithoutSupport).HandleAsync(
+                new ListProjectQuotationTasksQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.tasks_unavailable", created.Code);
+        // Glosario: lo que el usuario lee del tenant dice «espacio de trabajo», no «empresa».
+        Assert.Contains("espacio de trabajo", created.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("empresa", created.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal("quotation.project.tasks_unavailable", listed.Code);
+        Assert.Equal(0, tasks.Calls);
+    }
+
+    [Fact]
+    public async Task AKeyTakenByAnotherQuotationIsAValidationError()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.KeyTaken,
+        };
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest()),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("ClientRequestId", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+    }
+
+    // D-5: una sola tarea de estimación por cotización; la segunda se rechaza antes de pedirle nada a Soporte.
+    [Fact]
+    public async Task ASecondEstimationTaskIsRejectedBeforeSupportIsAsked()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), new MemberId(TaskAssignee), Lead, Now);
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, new RecordingQuotationAuditPublisher(), FixedTenantModules.Simulated)
+                .HandleAsync(
+                    new CreateProjectQuotationTaskCommand(
+                        TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                    TestContext.Current.CancellationToken));
+
+        Assert.Equal("IsEstimation", Assert.Single(error.Errors).PropertyName);
+        Assert.Empty(tasks.Created);
+        Assert.Equal(0, unitOfWork.Saves);
+    }
+
+    // D-2: si la tarea quedó creada en Soporte y el enlace no se guardó, el reintento con la misma clave la encuentra (Repeated) y la
+    // vuelve a enlazar: el estimador es su responsable y la cotización sube de versión.
+    [Fact]
+    public async Task RepeatingAnEstimationTaskThatWasNeverLinkedLinksIt()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+        };
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var task = await NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+            new CreateProjectQuotationTaskCommand(
+                TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+            TestContext.Current.CancellationToken);
+
+        Assert.True(task.IsEstimation);
+        Assert.Equal(tasks.TaskId, quotation.ProjectPlan!.EstimationTaskId);
+        Assert.Equal(new MemberId(TaskAssignee), quotation.ProjectEstimatorId);
+        Assert.Equal(2L, quotation.Version);
+        Assert.Equal(["quotation.project.estimation_task_assigned"], audit.Actions);
+        Assert.Equal(1, unitOfWork.Saves);
+    }
+
+    private static async Task<ValidationException> RepeatedEstimationFailsAsync(StubProjectQuotationTasks tasks, Quotation quotation)
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken));
+        Assert.Null(quotation.ProjectPlan!.EstimationTaskId);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+        return error;
+    }
+
+    // D-2: al volver a enlazar la tarea que quedó sin enlazar, el estimador es su responsable de ahora (lo que devuelve el puerto) y no el
+    // que traiga el cuerpo del reintento.
+    [Fact]
+    public async Task RepeatingAnUnlinkedEstimationTaskLinksItsCurrentAssignee()
+    {
+        var current = Guid.CreateVersion7();
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(
+            new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"), new ProjectTaskAssignee(current, "Camila Ortiz"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+            TaskAssignee = current,
+        };
+
+        await NewCreateTaskHandler(quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.Simulated)
+            .HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken);
+
+        Assert.Equal(new MemberId(current), quotation.ProjectEstimatorId);
+        Assert.Equal(tasks.TaskId, quotation.ProjectPlan!.EstimationTaskId);
+    }
+
+    // D-2: una tarea que ya terminó no se enlaza como la de estimación.
+    [Fact]
+    public async Task RepeatingAnEstimationTaskThatIsDoneIsAValidationError()
+    {
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+            TaskState = ProjectTaskState.Done,
+        };
+
+        var error = await RepeatedEstimationFailsAsync(tasks, NewPlan());
+
+        Assert.Equal("IsEstimation", Assert.Single(error.Errors).PropertyName);
+    }
+
+    // D-2: la clave de una tarea que no se pidió de estimación no la convierte en la de estimación.
+    [Fact]
+    public async Task RepeatingAKeyOfATaskNotAskedAsEstimationIsAValidationError()
+    {
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+            RequestedAsEstimation = false,
+        };
+
+        var error = await RepeatedEstimationFailsAsync(tasks, NewPlan());
+
+        Assert.Equal("IsEstimation", Assert.Single(error.Errors).PropertyName);
+    }
+
+    // D-3: reenviar el mismo POST de la tarea de estimación ya enlazada responde la misma tarea, sin radicar otra, sin guardar ni auditar:
+    // la guarda de D-5 sólo aplica a una clave distinta.
+    [Fact]
+    public async Task RepeatingTheRequestOfTheLinkedEstimationTaskAnswersTheSameTask()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        quotation.AssignEstimationTask(tasks.TaskId, new MemberId(TaskAssignee), Lead, Now);
+        tasks.ByKey = new ProjectTaskView(
+            tasks.TaskId, "TAR-0001", "Estimar alcance y horas", TaskAssignee, "Tomás Rueda", null, ProjectTaskState.Pending, null);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var task = await NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+            new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(tasks.TaskId, task.Id);
+        Assert.True(task.IsEstimation);
+        Assert.Empty(tasks.Created);
+        Assert.Equal(2L, quotation.Version);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+    }
+
+    // D-3: tampoco importa que la cotización ya haya pasado a precio: el reintento no es una tarea de estimación nueva.
+    [Fact]
+    public async Task RepeatingTheLinkedEstimationTaskAfterPricingAnswersTheSameTask()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        quotation.AssignEstimationTask(tasks.TaskId, new MemberId(TaskAssignee), Lead, Now);
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [new ProjectPlanPhase(Guid.CreateVersion7(), "Fase", false,
+                    [new ProjectPlanItem(Guid.CreateVersion7(), "Uno", null, [new ProjectPlanEstimate(Development, 4m)])])],
+                [], string.Empty, string.Empty),
+            new MemberId(TaskAssignee),
+            Now);
+        quotation.SubmitProjectScope(new MemberId(TaskAssignee), Now);
+        tasks.ByKey = new ProjectTaskView(
+            tasks.TaskId, "TAR-0001", "Estimar alcance y horas", TaskAssignee, "Tomás Rueda", null, ProjectTaskState.Done, Now);
+
+        var task = await NewCreateTaskHandler(
+                quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.Simulated)
+            .HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken);
+
+        Assert.Equal(tasks.TaskId, task.Id);
+        Assert.True(task.IsEstimation);
+        Assert.Empty(tasks.Created);
+    }
+
+    // CA-4 y D-5: la estimación se pide en «Estimating»; en precio la cotización ya no la acepta, y Soporte no se entera.
+    [Fact]
+    public async Task AnEstimationTaskOutsideEstimatingIsStageInvalid()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [new ProjectPlanPhase(Guid.CreateVersion7(), "Fase", false,
+                    [new ProjectPlanItem(Guid.CreateVersion7(), "Uno", null, [new ProjectPlanEstimate(Development, 4m)])])],
+                [], string.Empty, string.Empty),
+            Estimator,
+            Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            NewCreateTaskHandler(
+                quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(
+                    TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.stage_invalid", error.Code);
+        Assert.Empty(tasks.Created);
+    }
+
+    [Fact]
+    public async Task WithAnEstimationTaskAnotherEstimatorInTheHeaderIsAValidationError()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var other = Guid.CreateVersion7();
+        var handler = new UpdateProjectQuotationHandler(
+            new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
+            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new FixedClock(Now), FixedTenantModules.Simulated, new UpdateProjectQuotationValidator(), NewComposer(context));
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
+            new UpdateProjectQuotationCommand(
+                TenantId, quotation.Id.Value, quotation.Version,
+                new UpdateProjectQuotationRequest("Portal", "Un portal", Lead.Value, other, null)),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("EstimatorMemberId", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal((0, Estimator), (unitOfWork.Saves, quotation.ProjectEstimatorId!.Value));
+    }
+
+    [Fact]
+    public async Task WithSupportOffAnotherEstimatorInTheHeaderUnlinksTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var other = Guid.CreateVersion7();
+        var handler = new UpdateProjectQuotationHandler(
+            new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
+            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new FixedClock(Now), FixedTenantModules.WithoutSupport, new UpdateProjectQuotationValidator(),
+            NewComposer(context, FixedTenantModules.WithoutSupport));
+
+        var dto = await handler.HandleAsync(
+            new UpdateProjectQuotationCommand(
+                TenantId, quotation.Id.Value, quotation.Version,
+                new UpdateProjectQuotationRequest("Portal", "Un portal", Lead.Value, other, null)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, unitOfWork.Saves);
+        Assert.Null(quotation.ProjectEstimationTaskId);
+        Assert.Equal(other, dto.EstimatorMemberId);
+        Assert.Null(dto.EstimationTaskId);
+    }
+
+    [Fact]
+    public async Task WithSupportOffTheDetailHidesTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        var taskId = Guid.CreateVersion7();
+        quotation.AssignEstimationTask(taskId, Estimator, Lead, Now);
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        var off = await new GetProjectQuotationHandler(
+            new StubQuotationRepository(quotation), context, FixedTenantModules.WithoutSupport,
+            NewComposer(context, FixedTenantModules.WithoutSupport))
+            .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+        var on = await GetAsync(quotation, context);
+
+        Assert.Null(off.EstimationTaskId);
+        Assert.False(off.TasksAvailable);
+        Assert.Equal(taskId, quotation.ProjectEstimationTaskId);
+        Assert.Equal(taskId, on.EstimationTaskId);
+    }
+
+    // CA-2: el aviso sale una sola vez, con el primer guardado con horas de una cotización que tiene tarea de estimación.
+    [Fact]
+    public async Task OnlyTheFirstSaveWithHoursOfAnEstimationTaskPublishesTheStart()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+        var events = new RecordingQuotationLifecycleEventPublisher();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new SaveProjectScopeHandler(
+            new StubQuotationRepository(quotation), new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+            events, new StubProjectRoleDirectory(Roles), new StubMembershipDirectory(Estimator.Value), context, new FixedClock(Now),
+            FixedTenantModules.Simulated, new ProjectPlanScopeValidator(), NewComposer(context));
+
+        async Task SaveAsync(SaveProjectScopeRequest request) =>
+            await handler.HandleAsync(
+                new SaveProjectScopeCommand(TenantId, quotation.Id.Value, quotation.Version, request),
+                TestContext.Current.CancellationToken);
+
+        await SaveAsync(new SaveProjectScopeRequest([], [], string.Empty, string.Empty));
+        Assert.Empty(events.ProjectEstimationTaskEvents);
+
+        await SaveAsync(ScopeWith(Development));
+        await SaveAsync(ScopeWith(Design));
+
+        Assert.Equal(
+            [("estimation-started", quotation.Id.Value, quotation.ProjectEstimationTaskId)],
+            events.ProjectEstimationTaskEvents);
+    }
+
+    // --- Precio del líder (spec 2026-12-15 de precio) ---
+
+    private readonly ProjectPricingFixtures _prices = new();
+
+    private Quotation InPricing()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(_prices.UnpricedScope(), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        return quotation;
+    }
+
+    // Los dos tipos del prototipo en la configuración, sobre variantes de servicio activas del catálogo (sin tipo de otro tenant).
+    private ProjectServiceTypeFacts[] ConfiguredTypes(bool archivedImplantation = false) =>
+    [
+        new(_prices.DevelopmentType, "Desarrollo", _prices.DevelopmentVariant, true, false),
+        new(_prices.ImplantationType, "Implantación", _prices.ImplantationVariant, false, archivedImplantation),
+    ];
+
+    private QuotationVariantPricingRef[] CatalogVariants(
+        bool implantationActive = true, ProductKind implantationKind = ProductKind.Service) =>
+    [
+        new(_prices.DevelopmentVariant, _prices.DevelopmentVariant, TenantId, "Desarrollo", "DEV", true,
+            new Dictionary<string, decimal>(), [], 0, ProductKind.Service, SalesUnit.Hour),
+        new(_prices.ImplantationVariant, _prices.ImplantationVariant, TenantId, "Implantación", "IMP", implantationActive,
+            new Dictionary<string, decimal>(), [], 19, implantationKind, SalesUnit.Service),
+    ];
+
+    private static StubQuotationCompanyLookup CompanyWithAccount(Guid companyId, string currency) =>
+        new(new Dictionary<Guid, QuotationCompanyRef>
+        {
+            [companyId] = new(
+                companyId, "QEP Comercial S.A.S.", "901.555.444-2", "NIT", "CO", true, null, null,
+                [new QuotationCompanyAccountRef("Bancolombia", "000123", currency)]),
+        });
+
+    private SaveProjectPricingRequest PricingRequest(
+        string currency = "COP", QuotationBillingAccountRequest? account = null, Guid? itemType = null) =>
+        new(
+            "PerPhase",
+            null,
+            _prices.DevelopmentType,
+            "Fixed",
+            [.. _prices.Rates.Select(rate => new ProjectRoleRateRequest(rate.RoleId, rate.HourlyRate))],
+            [.. _prices.Edit().Phases.Select(phase => new ProjectPhasePriceRequest(phase.Id, phase.Optional, phase.Price))],
+            [
+                // Todos con el tipo por defecto salvo «Levantamiento», el segundo del cuerpo, que toma el que la prueba pida.
+                .. _prices.Edit().Items.Select(item => new ProjectItemPriceRequest(
+                    item.Id, item.Id == _prices.Survey ? itemType : null, item.Value))
+            ],
+            new ProjectSupportRequest(0, null, null),
+            [new ProjectMilestoneRequest(Guid.CreateVersion7(), "Al aprobar", "Approval", null, null, "Percent", 100m)],
+            account,
+            null,
+            currency);
+
+    private static SaveProjectPricingHandler NewPricingHandler(
+        ProjectPricingFixtures prices,
+        Quotation quotation,
+        IProjectServiceTypeDirectory types,
+        IQuotationProductPricingLookup products,
+        IQuotationCompanyLookup companies,
+        IExecutionContext context,
+        IQuotationsUnitOfWork? unitOfWork = null,
+        IQuotationAuditPublisher? audit = null) =>
+        new(
+            new StubQuotationRepository(quotation),
+            unitOfWork ?? new TokenAwareQuotationsUnitOfWork(),
+            audit ?? new RecordingQuotationAuditPublisher(),
+            companies,
+            products,
+            types,
+            new StubProjectRoleDirectory(
+                new ProjectRoleFacts(prices.DevelopmentRole, "Desarrollo", 120_000m, false, 1),
+                new ProjectRoleFacts(prices.DesignRole, "Diseño", 110_000m, false, 2)),
+            new StubQuotationWithholdingLookup(),
+            new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+            new FixedTenantClock(Now),
+            new StubMembershipDirectory(Lead.Value),
+            context,
+            new FixedClock(Now),
+            FixedTenantModules.Simulated,
+            new ProjectPricingValidator(),
+            NewComposer(context));
+
+    // CA-5: precios escritos en otra moneda no se aceptan en silencio ni se convierten: 68 millones de pesos serían 68 millones de dólares.
+    [Fact]
+    public async Task PricesInAnotherCurrencyArePricesCurrency()
+    {
+        var quotation = InPricing();
+        var company = Guid.CreateVersion7();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()), CompanyWithAccount(company, "USD"), context, unitOfWork);
+        var versionBefore = quotation.Version;
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, versionBefore,
+                PricingRequest("COP", new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD"))),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("PricesCurrency", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal((versionBefore, "COP", 0), (quotation.Version, quotation.Currency, unitOfWork.Saves));
+        Assert.Null(quotation.ProjectPricing);
+    }
+
+    [Fact]
+    public async Task PricesInTheCurrencyOfTheAccountAreAccepted()
+    {
+        var quotation = InPricing();
+        var company = Guid.CreateVersion7();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()), CompanyWithAccount(company, "USD"), context);
+
+        var saved = await handler.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version,
+                PricingRequest("USD", new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD"))),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("USD", quotation.Currency);
+        Assert.Equal(68_000_000m, saved.Pricing!.Totals.Base);
+        Assert.Equal("USD", saved.Pricing.PricesCurrency);
+    }
+
+    public static TheoryData<string> UnavailableServiceTypes => new()
+    {
+        { "archived" },
+        { "foreign" },
+        { "inactiveVariant" },
+        { "notAService" },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnavailableServiceTypes))]
+    public async Task AnArchivedOrForeignServiceTypeIsInvalid(string shape)
+    {
+        var quotation = InPricing();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var types = shape switch
+        {
+            "archived" => ConfiguredTypes(archivedImplantation: true),
+            "foreign" => [.. ConfiguredTypes().Where(type => type.Id != _prices.ImplantationType)],
+            _ => ConfiguredTypes(),
+        };
+        var products = shape switch
+        {
+            "inactiveVariant" => CatalogVariants(implantationActive: false),
+            "notAService" => CatalogVariants(implantationKind: ProductKind.Physical),
+            _ => CatalogVariants(),
+        };
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(types), new StubQuotationProductPricingLookup(products),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), context, unitOfWork);
+
+        // El ítem «Levantamiento» (el segundo del cuerpo) se factura con «Implantación».
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => handler.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version, PricingRequest(itemType: _prices.ImplantationType)),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.service_type_invalid", error.Code);
+        Assert.Equal(["Items[1].ServiceTypeId"], error.FieldErrors.Keys);
+        Assert.Equal((0, null), (unitOfWork.Saves, quotation.ProjectPricing));
+    }
+
+    // Como el servicio de noviembre: uno archivado después de guardar no bloquea el documento.
+    [Fact]
+    public async Task AServiceTypeAlreadyPhotographedIsNotRevalidated()
+    {
+        var quotation = InPricing();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var first = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), context);
+        await first.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version, PricingRequest(itemType: _prices.ImplantationType)),
+            TestContext.Current.CancellationToken);
+        Assert.Contains(quotation.ProjectPricing!.ServiceTypes, type => type.Id == _prices.ImplantationType);
+        var photographed = quotation.ProjectPricing.ServiceTypes;
+
+        // La variante de «Implantación» se desactiva y el tipo se archiva en Configuración: guardar otra vez lo sigue aceptando.
+        var second = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes(archivedImplantation: true)),
+            new StubQuotationProductPricingLookup(CatalogVariants(implantationActive: false)),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), context);
+        await second.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version, PricingRequest(itemType: _prices.ImplantationType)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(photographed, quotation.ProjectPricing!.ServiceTypes);
+        Assert.Equal(68_000_000m, quotation.Subtotal);
     }
 
     private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>

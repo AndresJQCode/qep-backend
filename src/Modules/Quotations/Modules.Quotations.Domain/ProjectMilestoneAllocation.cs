@@ -1,0 +1,287 @@
+namespace Modules.Quotations.Domain;
+
+/// <summary>Lo que cobra un hito: su base antes de IVA partida en la parte gravada y la exenta, y el IVA. <paramref name="Id"/> es el
+/// del hito; <c>null</c> en el del soporte, y el de la fase en el hito de una fase opcional aceptada.</summary>
+public sealed record ProjectMilestoneAmount(Guid? Id, decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+
+/// <summary>El resultado de repartir el documento en su plan de pagos: un monto por hito, en el orden en que el líder los escribió y
+/// con los de las fases opcionales aceptadas al final, y el del soporte aparte.</summary>
+public sealed record ProjectMilestoneAmounts(IReadOnlyList<ProjectMilestoneAmount> Milestones, ProjectMilestoneAmount? Support);
+
+/// <summary>
+/// La base y el IVA de cada hito del plan de pagos (spec 2026-12-15 de precio, §2; spec base §5). Función pura. El IVA de un hito
+/// sale de lo que falta por asignar, para que la suma dé el IVA del documento:
+/// <list type="number">
+/// <item>los hitos por monto atados a una fase toman la mezcla de tasas de los ítems de esa fase, hasta agotar su base (lo que se
+/// pase sale de la mezcla de lo que queda);</item>
+/// <item>los demás por monto, y después los de porcentaje, en orden, toman la mezcla de lo que queda;</item>
+/// <item>el último toma todo el resto, base e IVA.</item>
+/// </list>
+/// El soporte con precio va aparte, con el IVA de su tipo, y una fase opcional aceptada agrega su propio hito sin mover los demás.
+/// Con <see cref="ProjectBillingMode.Executed"/> el anticipo toma sólo su parte: no hay «último».
+/// </summary>
+public static class ProjectMilestoneAllocation
+{
+    public static ProjectMilestoneAmounts Allocate(
+        ProjectPlan plan, ProjectPricing pricing, IReadOnlySet<Guid> acceptedOptionalPhaseIds, bool itemizesVat)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(pricing);
+        ArgumentNullException.ThrowIfNull(acceptedOptionalPhaseIds);
+        var none = new HashSet<Guid>();
+        int RateOf(ProjectValuedEntry entry) => itemizesVat && entry.Type is { } type ? type.TaxPercentage : 0;
+
+        // La mezcla de tasas de lo que se reparte en hitos: los ítems de las fases no opcionales y los sueltos, sin soporte ni
+        // opcionales. Cada fase guarda la suya para los hitos atados a ella.
+        var remaining = new Bag();
+        var byPhase = new Dictionary<Guid, Bag>();
+        foreach (var entry in ProjectPlanLines.Entries(plan, pricing, none).Where(entry => !entry.IsSupport))
+        {
+            remaining.Add(RateOf(entry), entry.Value);
+            if (entry.PhaseId is { } phaseId)
+            {
+                if (!byPhase.TryGetValue(phaseId, out var bag))
+                {
+                    byPhase[phaseId] = bag = new Bag();
+                }
+
+                bag.Add(RateOf(entry), entry.Value);
+            }
+        }
+
+        var total = remaining.Sum;
+
+        // El IVA del documento, el de las líneas que arma el plan: lo que el último hito tiene que cerrar.
+        var documentTax = ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds)
+            .Sum(line => ProjectPlanLines.TaxOf(line.Base, itemizesVat ? line.TaxPercentage : 0));
+
+        var support = SupportOf(plan, pricing, itemizesVat);
+        var optional = OptionalOf(plan, pricing, acceptedOptionalPhaseIds, RateOf);
+        var distributableTax = documentTax - (support?.TaxAmount ?? 0m) - optional.Sum(amount => amount.TaxAmount);
+
+        var milestones = pricing.Milestones;
+        var executed = pricing.BillingMode == ProjectBillingMode.Executed;
+        var results = new ProjectMilestoneAmount?[milestones.Count];
+        var order = ProcessingOrder(milestones);
+        var taxSoFar = 0m;
+        for (var position = 0; position < order.Count; position++)
+        {
+            var index = order[position];
+            var milestone = milestones[index];
+            var isLast = !executed && position == order.Count - 1;
+            Dictionary<int, decimal> parts;
+            if (isLast)
+            {
+                parts = remaining.Snapshot();
+            }
+            else
+            {
+                var requested = milestone.Unit == ProjectMilestoneUnit.Amount
+                    ? milestone.Amount
+                    : Math.Round(milestone.Amount * total / 100m, 2, MidpointRounding.AwayFromZero);
+                parts = Take(requested, milestone, remaining, byPhase);
+            }
+
+            var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
+            var exempt = parts.GetValueOrDefault(0);
+            var tax = isLast ? distributableTax - taxSoFar : TaxOf(parts);
+            taxSoFar += tax;
+            results[index] = new ProjectMilestoneAmount(milestone.Id, taxable + exempt, taxable, exempt, tax);
+        }
+
+        return new ProjectMilestoneAmounts([.. results.Select(result => result!), .. optional], support);
+    }
+
+    /// <summary>
+    /// Lo que está mal del plan de pagos, por campo: lo que no suma el total sin opcionales ni soporte (el último porcentaje
+    /// absorbe una diferencia que no pase de 0,01 % del total por cada hito de porcentaje), un hito de entrega de una fase opcional
+    /// o que no existe, y en <see cref="ProjectBillingMode.Executed"/> más de un hito o uno que no es <see cref="ProjectMilestoneTrigger.Approval"/>.
+    /// Sin hitos no hay nada que validar: «lista» pide que existan, no el guardado.
+    /// </summary>
+    public static IReadOnlyList<(string Field, string Message)> Validate(ProjectPlan plan, ProjectPricing pricing)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(pricing);
+        var problems = new List<(string Field, string Message)>();
+        var milestones = pricing.Milestones;
+        if (milestones.Count == 0)
+        {
+            return problems;
+        }
+
+        var phases = plan.Scope.Phases.ToDictionary(phase => phase.Id);
+        for (var index = 0; index < milestones.Count; index++)
+        {
+            if (milestones[index].Trigger == ProjectMilestoneTrigger.PhaseDelivery
+                && (milestones[index].PhaseId is not { } phaseId
+                    || !phases.TryGetValue(phaseId, out var phase)
+                    || phase.Optional))
+            {
+                problems.Add((
+                    $"Milestones[{index}].PhaseId",
+                    "El hito de entrega tiene que apuntar a una fase del alcance que no sea opcional."));
+            }
+        }
+
+        if (pricing.BillingMode == ProjectBillingMode.Executed)
+        {
+            if (milestones.Count > 1 || milestones.Any(milestone => milestone.Trigger != ProjectMilestoneTrigger.Approval))
+            {
+                problems.Add((
+                    "Milestones",
+                    "Con cobro por lo ejecutado sólo cabe un anticipo, que se cobra al aprobar."));
+            }
+
+            return problems;
+        }
+
+        var total = plan.Scope.Phases
+            .Where(phase => !phase.Optional)
+            .SelectMany(phase => phase.Items)
+            .Concat(plan.Scope.Items)
+            .Sum(item => item.Value ?? 0m);
+        var amounts = milestones.Where(milestone => milestone.Unit == ProjectMilestoneUnit.Amount).Sum(milestone => milestone.Amount);
+        var percents = milestones.Where(milestone => milestone.Unit == ProjectMilestoneUnit.Percent).ToList();
+        var difference = Math.Abs(total - amounts - percents.Sum(milestone => milestone.Amount) * total / 100m);
+        var tolerance = percents.Count * ProjectPricingLimits.PercentTolerancePerMilestone * total / 100m;
+        if (difference > tolerance)
+        {
+            problems.Add((
+                "Milestones",
+                "Los hitos tienen que sumar el total del proyecto antes de IVA, sin opcionales ni soporte."));
+        }
+
+        return problems;
+    }
+
+    // Sólo un hito de entrega de una fase, por monto, se ata a ella: un phaseId en otro disparador no cuenta.
+    private static bool IsPhaseBound(ProjectMilestone milestone) =>
+        milestone.Unit == ProjectMilestoneUnit.Amount
+        && milestone.Trigger == ProjectMilestoneTrigger.PhaseDelivery
+        && milestone.PhaseId is not null;
+
+    // Los atados a una fase primero, después el resto de los de monto y al final los de porcentaje, cada grupo en el orden en que
+    // se escribieron.
+    private static List<int> ProcessingOrder(IReadOnlyList<ProjectMilestone> milestones)
+    {
+        static int Group(ProjectMilestone milestone) =>
+            milestone.Unit == ProjectMilestoneUnit.Percent ? 2 : IsPhaseBound(milestone) ? 0 : 1;
+
+        return [.. Enumerable.Range(0, milestones.Count).OrderBy(index => Group(milestones[index])).ThenBy(index => index)];
+    }
+
+    // Un monto atado a una fase se toma primero de la mezcla de esa fase; lo que se pase, y todo lo demás, de la de lo que queda.
+    private static Dictionary<int, decimal> Take(
+        decimal requested, ProjectMilestone milestone, Bag remaining, Dictionary<Guid, Bag> byPhase)
+    {
+        var parts = new Dictionary<int, decimal>();
+        if (IsPhaseBound(milestone)
+            && milestone.PhaseId is { } phaseId
+            && byPhase.TryGetValue(phaseId, out var phaseBag))
+        {
+            var first = phaseBag.Take(requested);
+            foreach (var (rate, value) in first)
+            {
+                remaining.Subtract(rate, value);
+                parts[rate] = parts.GetValueOrDefault(rate) + value;
+            }
+
+            requested -= first.Values.Sum();
+        }
+
+        foreach (var (rate, value) in remaining.Take(requested))
+        {
+            parts[rate] = parts.GetValueOrDefault(rate) + value;
+        }
+
+        return parts;
+    }
+
+    private static decimal TaxOf(Dictionary<int, decimal> parts) =>
+        parts.Where(pair => pair.Key > 0).Sum(pair => Math.Round(pair.Value * pair.Key / 100m, 2, MidpointRounding.AwayFromZero));
+
+    private static ProjectMilestoneAmount? SupportOf(ProjectPlan plan, ProjectPricing pricing, bool itemizesVat)
+    {
+        var entry = ProjectPlanLines.Entries(plan, pricing, new HashSet<Guid>()).SingleOrDefault(entry => entry.IsSupport);
+        if (entry is null)
+        {
+            return null;
+        }
+
+        var rate = itemizesVat && entry.Type is { } type ? type.TaxPercentage : 0;
+        var tax = Math.Round(entry.Value * rate / 100m, 2, MidpointRounding.AwayFromZero);
+        return new ProjectMilestoneAmount(null, entry.Value, rate > 0 ? entry.Value : 0m, rate > 0 ? 0m : entry.Value, tax);
+    }
+
+    private static List<ProjectMilestoneAmount> OptionalOf(
+        ProjectPlan plan,
+        ProjectPricing pricing,
+        IReadOnlySet<Guid> accepted,
+        Func<ProjectValuedEntry, int> rateOf)
+    {
+        var result = new List<ProjectMilestoneAmount>();
+        foreach (var phase in plan.Scope.Phases.Where(phase => phase.Optional && accepted.Contains(phase.Id)))
+        {
+            var bag = new Bag();
+            foreach (var entry in ProjectPlanLines.OptionalEntries(plan, pricing).Where(entry => entry.PhaseId == phase.Id))
+            {
+                bag.Add(rateOf(entry), entry.Value);
+            }
+
+            var parts = bag.Snapshot();
+            var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
+            result.Add(new ProjectMilestoneAmount(phase.Id, bag.Sum, taxable, parts.GetValueOrDefault(0), TaxOf(parts)));
+        }
+
+        return result;
+    }
+
+    /// <summary>Una mezcla de bases por tasa. Se parte de a poco, en proporción, con la tasa exenta de última para que lo exento
+    /// sea lo que sobra y lo gravado salga redondeado.</summary>
+    private sealed class Bag
+    {
+        private readonly Dictionary<int, decimal> _byRate = [];
+
+        public decimal Sum => _byRate.Values.Sum();
+
+        public void Add(int rate, decimal value) => _byRate[rate] = _byRate.GetValueOrDefault(rate) + value;
+
+        public void Subtract(int rate, decimal value) =>
+            _byRate[rate] = Math.Max(0m, _byRate.GetValueOrDefault(rate) - value);
+
+        public Dictionary<int, decimal> Snapshot() => _byRate.Where(pair => pair.Value > 0m).ToDictionary(pair => pair.Key, pair => pair.Value);
+
+        /// <summary>Toma <paramref name="requested"/> en proporción (nunca más de lo que hay), y lo descuenta de la mezcla.</summary>
+        public Dictionary<int, decimal> Take(decimal requested)
+        {
+            var parts = new Dictionary<int, decimal>();
+            var available = Sum;
+            if (requested <= 0m || available <= 0m)
+            {
+                return parts;
+            }
+
+            var amount = Math.Min(requested, available);
+            var rates = _byRate.Where(pair => pair.Value > 0m).Select(pair => pair.Key).OrderBy(rate => rate == 0 ? 1 : 0)
+                .ThenByDescending(rate => rate).ToList();
+            var taken = 0m;
+            for (var position = 0; position < rates.Count; position++)
+            {
+                var rate = rates[position];
+                var part = position == rates.Count - 1
+                    ? amount - taken
+                    : Math.Round(amount * _byRate[rate] / available, 2, MidpointRounding.AwayFromZero);
+                part = Math.Clamp(part, 0m, _byRate[rate]);
+                parts[rate] = part;
+                taken += part;
+            }
+
+            foreach (var (rate, part) in parts)
+            {
+                Subtract(rate, part);
+            }
+
+            return parts;
+        }
+    }
+}
