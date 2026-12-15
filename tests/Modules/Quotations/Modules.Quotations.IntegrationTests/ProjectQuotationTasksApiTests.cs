@@ -489,6 +489,102 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         Assert.Equal(setup.TomasId, detail.GetProperty("estimatorMemberId").GetGuid());
     }
 
+    internal static object HeaderBody(Setup setup, Guid estimatorId, string name = "Portal de pacientes") => new
+    {
+        name,
+        clientRequest = "Un portal para que los pacientes agenden y consulten sus citas.",
+        leadMemberId = setup.LeadId,
+        estimatorMemberId = estimatorId,
+        promisedOn = "2027-02-01",
+    };
+
+    // Tarjeta 512 (a): con support apagado el estimador de una cotización con tarea de estimación lo cambia el líder desde la cabecera.
+    [Fact]
+    public async Task WithSupportOffTheLeadChangesTheEstimatorOfAQuotationWithAnEstimationTask()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var task = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/tasks", TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true));
+        await JsonOfAsync(task, HttpStatusCode.Created);
+        await DisableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+
+        using var detail = await SendAsync(
+            setup.Manager, HttpMethod.Get, url, evidence: "projects_quotation_detail_support_off_hides_estimation_task.json");
+        var hidden = await JsonOfAsync(detail, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, hidden.GetProperty("estimationTaskId").ValueKind);
+        Assert.Equal(setup.TomasId, hidden.GetProperty("estimatorMemberId").GetGuid());
+
+        using var invalid = await SendAsync(
+            setup.Manager, HttpMethod.Put, url, HeaderBody(setup, Guid.CreateVersion7()), ifMatch: "2");
+        await ProblemAsync(invalid, HttpStatusCode.UnprocessableEntity, "quotation.project.member_invalid");
+        using var stale = await SendAsync(
+            setup.Manager, HttpMethod.Put, url, HeaderBody(setup, setup.CamilaId), ifMatch: "1");
+        await ProblemAsync(stale, HttpStatusCode.PreconditionFailed, "concurrency.conflict");
+
+        using var changed = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            url,
+            HeaderBody(setup, setup.CamilaId),
+            "projects_quotation_header_estimator_changed_support_off.json",
+            ifMatch: "2");
+        var after = await JsonOfAsync(changed, HttpStatusCode.OK);
+        Assert.Equal(setup.CamilaId, after.GetProperty("estimatorMemberId").GetGuid());
+        Assert.Equal(JsonValueKind.Null, after.GetProperty("estimationTaskId").ValueKind);
+        Assert.Equal(3, after.GetProperty("version").GetInt64());
+
+        // Camila, con sólo projects.read, edita el alcance; Tomás ya no.
+        using var current = CreateClient(
+            setup.Factory, setup.CamilaUserId.ToString(), setup.TenantId.ToString(), ProjectReaderPermissions);
+        using var saved = await SendAsync(
+            current, HttpMethod.Put, $"{url}/scope", CompleteScope(setup.Development), ifMatch: "3");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+        using var former = CreateClient(
+            setup.Factory, setup.TomasUserId.ToString(), setup.TenantId.ToString(), ProjectReaderPermissions);
+        using var forbidden = await SendAsync(
+            former,
+            HttpMethod.Put,
+            $"{url}/scope",
+            CompleteScope(setup.Development),
+            "projects_quotation_scope_former_estimator_support_off_forbidden.json",
+            ifMatch: "4");
+        await ProblemAsync(forbidden, HttpStatusCode.Forbidden, "authorization.denied");
+    }
+
+    // Tarjeta 512 (c): si el estimador no cambió, volver a prender support deja el candado como estaba.
+    [Fact]
+    public async Task TurningSupportBackOnWithoutChangingTheEstimatorRestoresTheLock()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var task = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/tasks", TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true));
+        var taskId = (await JsonOfAsync(task, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await DisableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+
+        using var renamed = await SendAsync(
+            setup.Manager, HttpMethod.Put, url, HeaderBody(setup, setup.TomasId, "Portal nuevo"), ifMatch: "2");
+        var off = await JsonOfAsync(renamed, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, off.GetProperty("estimationTaskId").ValueKind);
+
+        await EnableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+
+        using var detail = await SendAsync(
+            setup.Manager, HttpMethod.Get, url, evidence: "projects_quotation_detail_support_back_on_linked.json");
+        Assert.Equal(taskId, (await JsonOfAsync(detail, HttpStatusCode.OK)).GetProperty("estimationTaskId").GetGuid());
+        using var locked = await SendAsync(
+            setup.Manager, HttpMethod.Put, url, HeaderBody(setup, setup.CamilaId, "Portal nuevo"), ifMatch: "3");
+        var problem = await ProblemAsync(locked, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.True(problem.GetProperty("errors").TryGetProperty("estimatorMemberId", out _));
+    }
+
     // CA-2, lectura: el estado de la tarea de estimación en la cotización es el de Soporte, traducido. El movimiento automático lo
     // cubren los eventos de la cotización (productor) y los de Soporte (consumidor); acá se mueve a mano, como lo haría el responsable.
     [Fact]
