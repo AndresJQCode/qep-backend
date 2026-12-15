@@ -44,6 +44,13 @@ public static class ProjectErrors
     /// <summary>Descargar un archivo que ningún comentario de esta cotización nombra (404).</summary>
     public const string CommentFileNotFound = "quotation.project.comment_file_not_found";
 
+    /// <summary>Dejar la cotización lista con huecos en el precio; el 422 trae <c>missing</c> (spec 2026-12-15 de precio).</summary>
+    public const string PricingIncomplete = "quotation.project.pricing_incomplete";
+
+    /// <summary>Un tipo de servicio del precio no existe, es de otra empresa, está archivado o su variante no es un servicio
+    /// activo.</summary>
+    public const string ServiceTypeInvalid = "quotation.project.service_type_invalid";
+
     /// <summary>El mensaje de <see cref="ItemsLocked"/>: lo lanzan el agregado y la edición del pedido.</summary>
     public const string ItemsLockedMessage =
         "En un pedido de proyecto no puedes cambiar productos ni regalos. Para cambiar lo vendido, anula y cotiza de nuevo.";
