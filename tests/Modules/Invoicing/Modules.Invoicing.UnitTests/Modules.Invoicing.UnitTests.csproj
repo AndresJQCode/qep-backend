@@ -12,5 +12,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Modules\Invoicing\Modules.Invoicing.Domain\Modules.Invoicing.Domain.csproj" />
     <ProjectReference Include="..\..\..\..\src\Modules\Invoicing\Modules.Invoicing.Application\Modules.Invoicing.Application.csproj" />
+    <ProjectReference Include="..\..\..\..\src\Modules\Invoicing\Modules.Invoicing.Infrastructure\Modules.Invoicing.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

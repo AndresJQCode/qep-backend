@@ -20,6 +20,8 @@ public sealed class InvoicingAssignmentsTests
     private readonly FakeUnitOfWork _unitOfWork;
     private readonly FakeAuditPublisher _audit;
     private readonly FakeProvider _provider;
+    private readonly FakeInvoiceRepository _invoices = new();
+    private readonly FakeInvoicingOrders _orders = new();
     private readonly InvoicingAssignments _assignments;
 
     public InvoicingAssignmentsTests()
@@ -30,7 +32,7 @@ public sealed class InvoicingAssignmentsTests
             .WithConnection(_connectionA, "Siigo principal")
             .WithConnection(_connectionB, "Siigo norte");
         FakeProvider[] providers = [_provider];
-        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now));
+        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders);
         _assignments = new InvoicingAssignments(providers, _repository, writer);
     }
 
@@ -126,7 +128,9 @@ public sealed class InvoicingAssignmentsTests
     public async Task OpenInvoicesOnTheMovedConnectionAre409()
     {
         var previous = RowWith(_companyX, _connectionA);
-        _provider.OpenInvoices[_connectionA] = [new InvoicingOpenInvoice(Guid.CreateVersion7(), "PED-1001", InvoicingOpenInvoiceStatus.Sending)];
+        _invoices.Add(Invoice.PendingFor(
+            Guid.CreateVersion7(), _tenant, "siigo", _connectionA, Guid.CreateVersion7(), InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), Now,
+            InvoiceFixtures.Timings));
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
 

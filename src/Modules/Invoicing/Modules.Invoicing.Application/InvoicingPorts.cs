@@ -43,10 +43,6 @@ public interface IInvoicingProvider
     Task<IReadOnlyDictionary<Guid, IReadOnlyList<string>>> MissingStepsAsync(
         Guid tenantId, IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken);
 
-    /// <summary>Las facturas de esa conexión que están en envío o por confirmar; vacía si ninguna.</summary>
-    Task<IReadOnlyList<InvoicingOpenInvoice>> ListOpenInvoicesAsync(
-        Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
-
     /// <summary>
     /// Refleja el cambio en lo del proveedor que todavía lee la empresa de cada conexión (hasta que se retire lo viejo). Corre
     /// <b>dentro</b> de la transacción de Invoicing: si algo falla después, se deshace junto con la asignación.
@@ -115,6 +111,108 @@ public interface IInvoicingUnitOfWork
     /// <summary>Abre una transacción explícita sobre la conexión del módulo; los guardados se suman a ella y disponerla sin confirmar
     /// deshace todo. El proveedor se enrola en ella para escribir lo suyo en el mismo commit.</summary>
     Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// <c>pg_advisory_xact_lock(20261119, hashtext('{orderId}'))</c>. Exige una transacción abierta con
+    /// <see cref="BeginTransactionAsync"/>: el candado se suelta con ella. Serializa dos «Generar factura» del mismo pedido: el segundo lee
+    /// la factura que dejó el primero y no manda otra al proveedor.
+    /// <para>
+    /// Lo toman cuatro operaciones del mismo pedido: la emisión, el sellado, la resolución y la anulación. En tres de ellas el HTTP al
+    /// proveedor corre <b>dentro</b> del candado, a propósito: preparar la factura puede escribir el cliente en el proveedor y eso no
+    /// lleva clave de idempotencia, el envío a la DIAN no tiene un reclamo persistido, y la anulación decide y guarda con él lo que leyó.
+    /// Sacarlo es un cambio de arquitectura que pide su propio spec.
+    /// </para>
+    /// <para>
+    /// Costo aceptado: mientras dura la llamada la conexión del pool queda ocupada con la transacción abierta, y otra operación del
+    /// mismo pedido espera, con el plazo de comando de Npgsql. Pedidos distintos no compiten.
+    /// </para>
+    /// </summary>
+    Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken);
+}
+
+/// <summary>Las facturas del módulo (<c>invoicing.invoices</c>). Con tracking: el llamador modifica y guarda con
+/// <see cref="IInvoicingUnitOfWork"/>. Todo filtra por <c>tenant_id</c>.</summary>
+public interface IInvoiceRepository
+{
+    /// <summary>Todas las filas del pedido (de los dos tipos y de todos los estados), de la más vieja a la más nueva.</summary>
+    Task<IReadOnlyList<Invoice>> ListByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>Las filas del tenant con esos ids, en cualquier estado; las de otro tenant no salen. Sin ids, ninguna.</summary>
+    Task<IReadOnlyList<Invoice>> ListByIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken);
+
+    /// <summary>Todas las facturas de flete de esos pedidos del tenant, en cualquier estado. Sin pedidos, ninguna.</summary>
+    Task<IReadOnlyList<Invoice>> ListFreightAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+
+    /// <summary>Las facturas de la conexión que siguen abiertas (<c>Pending</c> o <c>Unknown</c>, <see cref="Invoice.IsOpen"/>), de la más
+    /// vieja a la más nueva. Es lo que frena cambiar de proveedor a la empresa que factura con esa conexión.</summary>
+    Task<IReadOnlyList<Invoice>> ListOpenByConnectionAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
+
+    void Add(Invoice invoice);
+}
+
+/// <summary>Las tandas de facturación (<c>invoicing.invoice_batches</c>). Con tracking: el llamador guarda con
+/// <see cref="IInvoicingUnitOfWork"/>. Todo filtra por <c>tenant_id</c>.</summary>
+public interface IInvoiceBatchRepository
+{
+    void Add(InvoiceBatch batch);
+
+    /// <summary>La tanda del tenant con sus pedidos, o <c>null</c> si no existe o es de otro tenant.</summary>
+    Task<InvoiceBatch?> FindAsync(Guid tenantId, Guid batchId, CancellationToken cancellationToken);
+
+    /// <summary>De esos pedidos, los que ya están en un ítem sin terminar (<c>Pending</c> o <c>Sending</c>). Sin tracking.</summary>
+    Task<IReadOnlyList<Guid>> ListOpenOrderIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+
+    /// <summary>La tanda que tiene a ese pedido sin terminar, o <c>null</c>.</summary>
+    Task<Guid?> FindOpenBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>La página pedida (<paramref name="page"/> desde 1) con sus pedidos, de la más nueva a la más vieja, y cuántas tandas
+    /// tiene el tenant.</summary>
+    Task<(IReadOnlyList<InvoiceBatch> Items, int Total)> SearchAsync(
+        Guid tenantId, int page, int pageSize, CancellationToken cancellationToken);
+}
+
+/// <summary>El número de un pedido y el nombre de su cliente, como los muestra <c>/orders</c>.</summary>
+public sealed record InvoicingOrderLabel(string OrderNumber, string? CustomerName);
+
+/// <summary>Lo que Facturación electrónica necesita saber de un pedido para elegir con qué proveedor se factura: su moneda, la empresa de
+/// su cuenta de cobro (<c>null</c> si no tiene) y su versión.</summary>
+public sealed record InvoicingOrderRef(Guid OrderId, string Currency, Guid? CompanyId, long Version);
+
+/// <summary>
+/// Quotations. El pedido visto desde Facturación electrónica y su marca de «facturado» con el proveedor, el número y el id de la factura.
+/// El adaptador (Bootstrapper) reenvía al contrato de pedidos de Quotations: Invoicing no referencia ese módulo. <c>provider</c> es la
+/// clave de la factura (<see cref="Invoice.ProviderKey"/>), la misma con que se marcó el pedido siempre.
+/// </summary>
+public interface IInvoicingOrders
+{
+    /// <summary>El pedido o <c>null</c> si no es del tenant. Lanza los mismos 422 que la marca manual cuando el pedido no se puede
+    /// facturar (anulado, ya facturado, sin pagar, sin datos del cliente).</summary>
+    Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>La versión actual del pedido, o <c>null</c> si no es del tenant. Sin las precondiciones de
+    /// <see cref="FindForInvoicingAsync"/>: se usa después de crear la factura, cuando el pedido puede haber cambiado.</summary>
+    Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>Marca el pedido como facturado con el número de la factura y su id. Idempotente.</summary>
+    Task MarkInvoicedAsync(
+        Guid tenantId, Guid orderId, string provider, string number, string providerInvoiceId, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>Si el pedido ya está marcado como facturado con ese número. Sólo lee.</summary>
+    Task<bool> IsMarkedInvoicedAsync(Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken);
+
+    /// <summary>Quita la marca de facturado con ese número, porque la factura se anuló en el proveedor. Con otra marca, o sin ninguna, no
+    /// hace nada.</summary>
+    /// <returns>Si el pedido perdió la marca.</returns>
+    Task<bool> UnmarkInvoicedAsync(
+        Guid tenantId, Guid orderId, string provider, string number, Guid memberId, CancellationToken cancellationToken);
+
+    /// <summary>El número y el cliente de estos pedidos, en lote, para pintar una tanda o la lista de facturas abiertas. Un id que no es
+    /// del tenant no aparece. No se guardan en Invoicing: un pedido puede cambiar de cliente y la tanda mostraría el viejo.</summary>
+    Task<IReadOnlyDictionary<Guid, InvoicingOrderLabel>> ListLabelsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Auditoría atómica del módulo (ADR 0019): la entrada se acumula en el contexto de Invoicing y commitea o se deshace con el

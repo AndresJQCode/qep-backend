@@ -22,7 +22,9 @@ public sealed class AssignmentWriter(
     ICompanyInvoicingProviderRepository repository,
     IInvoicingUnitOfWork unitOfWork,
     IInvoicingAuditPublisher auditPublisher,
-    IClock clock)
+    IClock clock,
+    IInvoiceRepository invoices,
+    IInvoicingOrders orders)
 {
     private static readonly string[] ChangedFields = ["provider", "connection"];
 
@@ -34,7 +36,7 @@ public sealed class AssignmentWriter(
         var byKey = providers.ToDictionary(provider => provider.Key, StringComparer.Ordinal);
         foreach (var step in steps)
         {
-            await EnsureNoOpenInvoicesAsync(tenantId, step, byKey, cancellationToken);
+            await EnsureNoOpenInvoicesAsync(tenantId, step, cancellationToken);
         }
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
@@ -129,22 +131,34 @@ public sealed class AssignmentWriter(
         }
     }
 
-    private static async Task EnsureNoOpenInvoicesAsync(
-        Guid tenantId, AssignmentStep step, Dictionary<string, IInvoicingProvider> byKey, CancellationToken cancellationToken)
+    // Las facturas abiertas de la conexión que se suelta son de este módulo: se leen de su propio repositorio, sin preguntarle al proveedor.
+    private async Task EnsureNoOpenInvoicesAsync(Guid tenantId, AssignmentStep step, CancellationToken cancellationToken)
     {
         if (!step.CheckOpenInvoices
-            || step.Current is not { ProviderKey: { } key, ConnectionId: { } released }
-            || released == step.ConnectionId
-            || !byKey.TryGetValue(key, out var provider))
+            || step.Current is not { ConnectionId: { } released }
+            || released == step.ConnectionId)
         {
             return;
         }
 
-        var open = await provider.ListOpenInvoicesAsync(tenantId, released, cancellationToken);
-        if (open.Count > 0)
+        var open = await invoices.ListOpenByConnectionAsync(tenantId, released, cancellationToken);
+        if (open.Count == 0)
         {
-            throw new InvoicingOpenInvoicesException(open);
+            return;
         }
+
+        // Una por pedido: «por confirmar» si alguna fila del pedido es Unknown y «saliendo» si todas están Pending.
+        var byOrder = open.GroupBy(invoice => invoice.OrderId).ToList();
+        var labels = await orders.ListLabelsAsync(tenantId, [.. byOrder.Select(group => group.Key)], cancellationToken);
+        throw new InvoicingOpenInvoicesException(
+        [
+            .. byOrder.Select(group => new InvoicingOpenInvoice(
+                group.Key,
+                labels.TryGetValue(group.Key, out var label) ? label.OrderNumber : null,
+                group.Any(invoice => invoice.Status == InvoiceStatus.Unknown)
+                    ? InvoicingOpenInvoiceStatus.ToConfirm
+                    : InvoicingOpenInvoiceStatus.Sending)),
+        ]);
     }
 
     private sealed record Released(string? ProviderKey, Guid? ConnectionId);

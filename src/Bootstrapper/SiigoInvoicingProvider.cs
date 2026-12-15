@@ -48,20 +48,6 @@ internal sealed class SiigoInvoicingProvider(
         Guid tenantId, IReadOnlyCollection<Guid> connectionIds, CancellationToken cancellationToken) =>
         await facts.MissingStepsAsync(tenantId, connectionIds, cancellationToken);
 
-    public async Task<IReadOnlyList<InvoicingOpenInvoice>> ListOpenInvoicesAsync(
-        Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-        [
-            .. (await facts.ListOpenInvoicesAsync(tenantId, connectionId, cancellationToken))
-                .Select(invoice => new InvoicingOpenInvoice(invoice.OrderId, invoice.OrderNumber, ToInvoicingStatus(invoice.Status))),
-        ];
-
-    private static InvoicingOpenInvoiceStatus ToInvoicingStatus(SiigoOpenInvoiceStatus status) => status switch
-    {
-        SiigoOpenInvoiceStatus.Sending => InvoicingOpenInvoiceStatus.Sending,
-        SiigoOpenInvoiceStatus.ToConfirm => InvoicingOpenInvoiceStatus.ToConfirm,
-        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
-    };
-
     public async Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(change);

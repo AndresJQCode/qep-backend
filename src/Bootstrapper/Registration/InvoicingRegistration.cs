@@ -36,6 +36,7 @@ internal static class InvoicingRegistration
     {
         services.AddScoped<IInvoicingCompanyDirectory, InvoicingCompanyDirectory>();
         services.AddScoped<IInvoicingProvider, SiigoInvoicingProvider>();
+        services.AddScoped<IInvoicingOrders, InvoicingOrders>();
         return services;
     }
 

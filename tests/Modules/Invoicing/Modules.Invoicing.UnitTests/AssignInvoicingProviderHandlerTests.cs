@@ -17,6 +17,8 @@ public sealed class AssignInvoicingProviderHandlerTests
     private readonly EventLog _log = new();
     private readonly FakeCompanyDirectory _companies = new();
     private readonly FakeAssignmentRepository _repository = new();
+    private readonly FakeInvoiceRepository _invoices = new();
+    private readonly FakeInvoicingOrders _orders = new();
     private readonly FakeUnitOfWork _unitOfWork;
     private readonly FakeAuditPublisher _audit;
     private readonly FakeProvider _provider;
@@ -36,7 +38,7 @@ public sealed class AssignInvoicingProviderHandlerTests
     private AssignInvoicingProviderHandler Handler(FakeExecutionContext? context = null)
     {
         FakeProvider[] providers = [_provider];
-        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now));
+        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders);
         return new AssignInvoicingProviderHandler(
             context ?? _context,
             FakeModules.AllEnabled(),
@@ -45,6 +47,28 @@ public sealed class AssignInvoicingProviderHandlerTests
             providers,
             writer,
             new AssignInvoicingProviderValidator());
+    }
+
+    // Una factura abierta: Pending (saliendo) o, ya vencida la ventana segura del proveedor, Unknown (por confirmar).
+    private Invoice OpenInvoice(Guid orderId, Guid connectionId, bool unknown, int createdMinutesAgo)
+    {
+        var created = Now.AddMinutes(-createdMinutesAgo);
+        var invoice = Invoice.PendingFor(
+            Guid.CreateVersion7(), _tenant, "siigo", connectionId, orderId, InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), created,
+            InvoiceFixtures.Timings);
+        if (unknown)
+        {
+            Assert.True(invoice.ExpireIfStale(created.Add(InvoiceFixtures.Timings.SafeResendWindow).AddMinutes(1)));
+        }
+
+        return invoice;
+    }
+
+    private Invoice CreatedInvoice(Guid orderId, Guid connectionId)
+    {
+        var invoice = OpenInvoice(orderId, connectionId, unknown: false, createdMinutesAgo: 30);
+        invoice.MarkCreated("id-1", "FV-1-1", 100m, null, Now);
+        return invoice;
     }
 
     private CompanyInvoicingProvider RowWith(Guid companyId, Guid? connectionId, int bumps = 1)
@@ -169,11 +193,13 @@ public sealed class AssignInvoicingProviderHandlerTests
         var firstOrder = Guid.CreateVersion7();
         var secondOrder = Guid.CreateVersion7();
         RowWith(_company, _connectionA);
-        _provider.OpenInvoices[_connectionA] =
-        [
-            new InvoicingOpenInvoice(firstOrder, "PED-1001", InvoicingOpenInvoiceStatus.Sending),
-            new InvoicingOpenInvoice(secondOrder, "PED-1002", InvoicingOpenInvoiceStatus.ToConfirm),
-        ];
+        _orders.Labels[firstOrder] = new InvoicingOrderLabel("PED-1001", "Cliente uno");
+        _orders.Labels[secondOrder] = new InvoicingOrderLabel("PED-1002", "Cliente dos");
+        _invoices.Add(OpenInvoice(firstOrder, _connectionA, unknown: false, createdMinutesAgo: 20));
+        _invoices.Add(OpenInvoice(secondOrder, _connectionA, unknown: true, createdMinutesAgo: 10));
+        // Una abierta de otra conexión y una ya creada de ésta no frenan nada.
+        _invoices.Add(OpenInvoice(Guid.CreateVersion7(), _connectionB, unknown: false, createdMinutesAgo: 5));
+        _invoices.Add(CreatedInvoice(Guid.CreateVersion7(), _connectionA));
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => AssignAsync(_connectionB, 1));
 
@@ -192,7 +218,7 @@ public sealed class AssignInvoicingProviderHandlerTests
     {
         var order = Guid.CreateVersion7();
         var row = RowWith(_company, _connectionA);
-        _provider.OpenInvoices[_connectionA] = [new InvoicingOpenInvoice(order, null, InvoicingOpenInvoiceStatus.ToConfirm)];
+        _invoices.Add(OpenInvoice(order, _connectionA, unknown: true, createdMinutesAgo: 10));
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => AssignAsync(null, 1));
 

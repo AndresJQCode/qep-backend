@@ -25,6 +25,8 @@ public static class InvoicingInfrastructureExtensions
                     InvoicingDbContext.Schema)));
 
         services.AddScoped<ICompanyInvoicingProviderRepository, CompanyInvoicingProviderRepository>();
+        services.AddScoped<IInvoiceRepository, InvoiceRepository>();
+        services.AddScoped<IInvoiceBatchRepository, InvoiceBatchRepository>();
         services.AddScoped<IInvoicingUnitOfWork, InvoicingUnitOfWork>();
         services.AddScoped<IInvoicingAuditPublisher, InvoicingAuditPublisher>();
 
