@@ -956,17 +956,8 @@ public sealed class Quotation
             milestones,
             amounts.Support);
         Status = QuotationStatus.Approved;
-        if (recordedBy is { } recorder)
-        {
-            Touch(recorder, occurredAt);
-        }
-        else
-        {
-            // Sin persona detrás (la aprobación por enlace): UpdatedBy conserva al último editor humano, como en Expire.
-            RecalculateTotals();
-            UpdatedAt = occurredAt;
-            Version++;
-        }
+        // Sin persona detrás (la aprobación por enlace) UpdatedBy conserva al último editor humano, como en Expire.
+        Touch(recordedBy, occurredAt);
     }
 
     /// <summary>Lo que el cliente ve de la vista: el precio de cada fase y las horas. Sólo en borrador y en
@@ -2342,10 +2333,11 @@ public sealed class Quotation
                 "quotation.item.not_found",
                 "The quotation item was not found.");
 
-    private void Touch(MemberId updatedBy, DateTimeOffset occurredAt)
+    // Con updatedBy nulo (un hecho sin persona, como la aprobación por enlace) UpdatedBy conserva al último editor humano.
+    private void Touch(MemberId? updatedBy, DateTimeOffset occurredAt)
     {
         RecalculateTotals();
-        UpdatedBy = updatedBy;
+        UpdatedBy = updatedBy ?? UpdatedBy;
         UpdatedAt = occurredAt;
         Version++;
     }
