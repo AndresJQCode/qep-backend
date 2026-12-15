@@ -384,6 +384,47 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         await ProblemAsync(approveAfterExpiry, HttpStatusCode.Conflict, "quotation.approval.closed");
     }
 
+    // La vigencia vencida cierra la página aunque el barrido todavía no haya marcado la cotización como vencida; el día en que vence
+    // todavía vale, y una ya aprobada se sigue mostrando.
+    [Fact]
+    public async Task AnExpiredValidityClosesThePageBeforeTheSweep()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var client = PublicClient(setup.Factory);
+
+        var expired = await SentToTheClientAsync(setup);
+        await SetValidUntilAsync(setup, expired.Quotation.Id, InDays(-1));
+        using var lookup = await LookupAsync(client, expired.Slug, expired.Token);
+        await ProblemAsync(lookup, HttpStatusCode.Conflict, "quotation.approval.closed");
+        using var approve = await PublicApproveAsync(client, expired.Slug, expired.Token);
+        await ProblemAsync(approve, HttpStatusCode.Conflict, "quotation.approval.closed");
+        var stored = await StoredAsync(setup.Factory, expired.Quotation.Id);
+        Assert.Equal((QuotationStatus.Sent, expired.Quotation.Version), (stored.Status, stored.Version));
+        Assert.Null(stored.ProjectApproval);
+        Assert.Empty(await EventsOfAsync(setup.Factory, ApprovedEvent, expired.Quotation.Id));
+
+        var lastDay = await SentToTheClientAsync(setup);
+        await SetValidUntilAsync(setup, lastDay.Quotation.Id, InDays(0));
+        using var lookupOnTheLastDay = await LookupAsync(client, lastDay.Slug, lastDay.Token);
+        Assert.Equal(HttpStatusCode.OK, lookupOnTheLastDay.StatusCode);
+        using var approveOnTheLastDay = await PublicApproveAsync(client, lastDay.Slug, lastDay.Token);
+        Assert.Equal(HttpStatusCode.OK, approveOnTheLastDay.StatusCode);
+
+        await SetValidUntilAsync(setup, lastDay.Quotation.Id, InDays(-1));
+        using var approvedAgain = await PublicApproveAsync(client, lastDay.Slug, lastDay.Token);
+        Assert.Equal("Approved", (await JsonOfAsync(approvedAgain, HttpStatusCode.OK)).GetProperty("state").GetString());
+        using var lookupApproved = await LookupAsync(client, lastDay.Slug, lastDay.Token);
+        Assert.Equal("Approved", (await JsonOfAsync(lookupApproved, HttpStatusCode.OK)).GetProperty("state").GetString());
+    }
+
+    private static async Task SetValidUntilAsync(Setup setup, Guid quotationId, string validUntil) =>
+        Assert.Equal(
+            1,
+            await ExecuteSqlAsync(
+                setup.Factory, $"UPDATE quotations.quotations SET valid_until = '{validUntil}' WHERE id = '{quotationId}'"));
+
     // CA-2: un token mal formado, inexistente, de otra empresa, o de una empresa inactiva o sin el módulo, es el mismo 404.
     [Fact]
     public async Task EveryUnknownTokenIsTheSame404()

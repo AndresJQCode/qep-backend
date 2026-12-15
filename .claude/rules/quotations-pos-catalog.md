@@ -261,7 +261,9 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **El enlace de aprobación (`ProjectApprovalLink`, spec 2026-12-15 de envío, tarjeta 497) se cierra por la versión, no revocando en cada
   handler.** `IsOpenFor` exige `Sent`, sin revocar ni aprobar y `quotation.Version == QuotationVersion`: editar la cabecera, anular, vencer,
   aprobar a mano, reasignar el estimador o cualquier otro cambio que suba la versión lo cierra sin tocar su fila
-  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). Sólo reenviar y el correo rechazado revocan. La base
+  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La vigencia se mira aparte: una `Sent`
+  con `ValidUntil` anterior a «hoy» de la empresa es `closed` aunque el barrido no la haya marcado `Expired`
+  (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
   guarda **sólo el SHA-256** del token (`ProjectApprovalTokens`): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
   una ruta, la respuesta de `send`, un evento, la auditoría, el historial o un log (`TheTokenIsNowhereButInTheEmail`,
   `AChannelFailureIsFailedAndLogsOnlyTheExceptionType`). **El orden del envío** (`SendProjectQuotationHandler`): guardado A (enviada y enlace),

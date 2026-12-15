@@ -290,8 +290,9 @@ estar en producción antes (aprobar por el enlace escribe `ProjectApprovalChanne
   el líder reenvía. Es el precio de no depender de que cada camino se acuerde de revocar (D-2).
 - **Un reenvío rechazado** deja la cotización `Sent` como estaba, pero el enlace anterior ya quedó cerrado (lo revocó el guardado A y la
   versión subió dos veces): el cliente necesita el siguiente reenvío.
-- **Una `Sent` con la vigencia vencida que el barrido aún no tomó** se puede aprobar por el enlace, igual que a mano (rebanada 5). Al
-  vencer, el enlace se cierra.
+- **Una `Sent` con la vigencia vencida que el barrido aún no tomó** no se puede aprobar ni consultar por el enlace: es el mismo
+  `409 quotation.approval.closed` (corregido por la revisión de seguridad; «hoy» es el de la zona de la empresa y el día en que vence
+  todavía vale). La aprobación a mano no cambia (rebanada 5) y una ya aprobada se sigue mostrando.
 - **Desviación del plan viejo:** sin excepción de CSRF (D-6); sin `ProjectSendUndo` como parámetro de un `RevertSend` general (es
   `RevertProjectSend`, propio del plan); el enlace guarda `approved_at` en vez de una columna de versión aprobada.
 

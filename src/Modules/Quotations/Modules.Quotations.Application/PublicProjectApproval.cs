@@ -34,6 +34,7 @@ public sealed class PublicProjectApprovals(
     IQuotationRepository quotations,
     IQuotationCustomerLookup customers,
     ITenantDirectory tenantDirectory,
+    ITenantClock tenantClock,
     IProjectQuotationBranding branding)
 {
     /// <summary>La empresa del slug, el enlace del token y la cotización a la que apunta, o el 404. Con <paramref name="tracked"/> el
@@ -75,6 +76,23 @@ public sealed class PublicProjectApprovals(
             : await FindAsync(tenantSlug, token, tracked: false, cancellationToken);
     }
 
+    /// <summary>
+    /// El calendario de la empresa, y el 409 si la cotización sigue enviada con la vigencia ya pasada: el barrido de vencimiento la
+    /// marca <c>Expired</c> más tarde y hasta entonces el enlace no puede dejar aprobarla. El día en que vence todavía vale; una ya
+    /// aprobada no se toca.
+    /// </summary>
+    public async Task<TenantCalendar> EnsureStillValidAsync(
+        ProjectPublicTenant tenant, Quotation quotation, CancellationToken cancellationToken)
+    {
+        var calendar = await tenantClock.GetAsync(tenant.TenantId, cancellationToken);
+        if (quotation.Status == QuotationStatus.Sent && quotation.ValidUntil is { } validUntil && validUntil < calendar.Today)
+        {
+            throw Closed();
+        }
+
+        return calendar;
+    }
+
     /// <summary>La página: <c>Approved</c> si este enlace aprobó la cotización, <c>Open</c> si sigue abierto, y el 409 sin motivo si no.</summary>
     public async Task<PublicProjectQuotationDto> ComposeAsync(
         ProjectPublicTenant tenant, ProjectApprovalLink link, Quotation quotation, CancellationToken cancellationToken)
@@ -85,6 +103,7 @@ public sealed class PublicProjectApprovals(
             throw Closed();
         }
 
+        await EnsureStillValidAsync(tenant, quotation, cancellationToken);
         var view = await ProjectClientViews.ComposeAsync(quotation, tenant.TenantId, customers, tenantDirectory, cancellationToken);
         return new PublicProjectQuotationDto(
             tenant.Name,
@@ -129,7 +148,6 @@ public sealed class ApprovePublicProjectQuotationHandler(
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
     IQuotationLifecycleEventPublisher lifecycleEvents,
-    ITenantClock tenantClock,
     IValidator<ApprovePublicProjectQuotationCommand> validator)
     : ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>
 {
@@ -148,11 +166,11 @@ public sealed class ApprovePublicProjectQuotationHandler(
             throw PublicProjectApprovals.Closed();
         }
 
+        // Antes que los campos: no se marcan las fases de una cotización que ya venció. «Hoy» es el de la empresa y no el de UTC.
+        var calendar = await approvals.EnsureStillValidAsync(tenant, quotation, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
         var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, command.AcceptedOptionalPhaseIds!);
 
-        // «Hoy» es el de la empresa y no el de UTC.
-        var calendar = await tenantClock.GetAsync(tenant.TenantId, cancellationToken);
         var now = calendar.UtcNow;
         quotation.ApproveProject(calendar.Today, ProjectApprovalChannel.Link, accepted, recordedBy: null, now);
         link.MarkApproved(now);
