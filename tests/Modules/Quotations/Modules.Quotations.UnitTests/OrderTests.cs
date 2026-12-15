@@ -2667,6 +2667,50 @@ public sealed class OrderTests
     }
 
     // Spec 2026-12-14 (correo opcional en el checkout, D1): sólo el pedido de la tienda se edita sin correo.
+    // Spec 2026-12-14 (documento opcional, D1): el alta de la tienda no lo pide; editar la facturación sí.
+    private static Order NewStoreOrderWithoutDocument() =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(isRetail: true),
+            new QuotationParties(StoreBillingWithoutDocument(), ShippingParty(email: null), BillingVatSurplus: false), Account,
+            [Line()], null, Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+
+    private static QuotationPartyDetails StoreBillingWithoutDocument() =>
+        StoreBilling() with { IdentificationNumber = null, IdentificationType = null };
+
+    [Fact]
+    public void EditingTheBillingOfAStoreOrderWithoutDocumentStillAsksForIt()
+    {
+        var order = NewStoreOrderWithoutDocument();
+
+        var error = Assert.Throws<QuotationsDomainException>(() => SetBillingOf(order, StoreBillingWithoutDocument()));
+
+        Assert.Equal("order.billing.identification_required", error.Code);
+    }
+
+    [Fact]
+    public void CompletingTheDocumentOfAStoreOrderIsSaved()
+    {
+        var order = NewStoreOrderWithoutDocument();
+
+        var changed = SetBillingOf(order, StoreBilling() with { IdentificationNumber = "1020304050" });
+
+        Assert.True(changed);
+        Assert.Equal("1020304050", order.Billing!.IdentificationNumber);
+    }
+
+    // Guarda de CA-4: pasa desde antes del cambio.
+    [Fact]
+    public void AManualOrderWithANamedBillingWithoutDocumentIsStillRejected()
+    {
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            Order.CreateManual(
+                OrderId.New(), TenantId, "PED-2026-0001", Header(),
+                new QuotationParties(StoreBillingWithoutDocument() with { Email = "ana@correo.co" }, null, BillingVatSurplus: false),
+                Account, ShippingDetails.None, [Line()], null, ConvertedBy, [], Now, DateOnly.FromDateTime(Now.UtcDateTime)));
+
+        Assert.Equal("order.billing.identification_required", error.Code);
+    }
+
     private static QuotationPartyDetails StoreBilling(string? email = null) =>
         ShippingParty(email: email) with
         {

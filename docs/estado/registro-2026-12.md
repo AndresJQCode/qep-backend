@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **la tienda puede dejar el documento del checkout opcional (`checkoutFields.documentRequired`, por defecto obligatorio); «Mi cuenta» lo admite vacío; marcar pagado y facturar lo exige también en los pedidos de la tienda; migración aditiva.**
+  Rama `feature/store-optional-document`, tarjeta Trello `3kLoaDWq`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto con plan (alcance, horas, comentarios con adjuntos y etapas): el líder la crea, el estimador arma el alcance sin ver precios; `QuotationStatus.Approved`; las rutas de noviembre rechazan una cotización con plan; migración aditiva.**
   Rama `feature/projects-quotation`, tarjeta Trello `a9wkiyKw`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **nace `Modules.Projects` con la configuración de proyectos (roles con tarifa, tipos de servicio y plantillas de alcance) y los permisos `projects.read` y `projects.manage`; migración aditiva.**
