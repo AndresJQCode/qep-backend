@@ -296,6 +296,35 @@ estar en producción antes (aprobar por el enlace escribe `ProjectApprovalChanne
 - **Desviación del plan viejo:** sin excepción de CSRF (D-6); sin `ProjectSendUndo` como parámetro de un `RevertSend` general (es
   `RevertProjectSend`, propio del plan); el enlace guarda `approved_at` en vez de una columna de versión aprobada.
 
+**Desviaciones de este spec al implementarlo:**
+
+- **D-5, relectura antes de decir «cerrado»** (`PublicProjectApprovals.FindSettledAsync`). Motivo: el enlace y la cotización se leen en dos
+  consultas, y dos aprobaciones a la vez daban un 409 falso a una de ellas.
+- **D-3, el resolver expone `ServedTenantAsync`** y no `ResolveAsync`. Motivo: dice lo que garantiza (una empresa que se sirve), como el
+  método de Soporte que imita.
+- **D-4, auditoría `quotation.project.send_failed`** (`failure`) en el guardado C. Motivo: sin ella la auditoría queda diciendo sólo
+  «enviada» de un envío que se deshizo.
+- **D-4, el deshacer que cae se maneja con cualquier causa,** no sólo concurrencia, y su texto del historial es otro: «…no pudimos
+  restaurarla. Revisa su estado antes de reintentar». Motivo: el enlace tiene que quedar cerrado siempre, y «quedó como estaba» sería falso.
+- **D-4, el fallo del guardado B anota `SendFailed` (etapa `Persistence`)** por `IQuotationSendFailureLog`. Motivo: sin eso el historial dice
+  «enviada» sin avisar que no se registró; es lo que hace el envío por WhatsApp.
+- **D-4, un timeout del proveedor es rechazo, y una aprobación del cliente entre A y C se mantiene** aunque la revocación marque su enlace.
+  Sin cambio de comportamiento: queda comentado en el código.
+- **D-8, la concordancia del correo** sigue al género del documento («válida», «revísala» con «cotización»).
+- **D-8, el adaptador de correo deja pasar la cancelación** (no es «nunca lanza»). Motivo: calco de `PurchaseOrderEmailSender`; el handler
+  llama con `CancellationToken.None`, así que en el envío siempre responde `Sent` o `Failed`.
+- **Registro del repositorio en `QuotationsInfrastructureExtensions`** y no en `QuotationsRegistration`. Motivo: es `internal` de
+  Infrastructure.
+- **Índice `IX_project_approval_links_quotation_id`,** además de los dos de D-9. Motivo: EF lo crea por la FK.
+- **Cuerpos públicos enlazados con minimal API,** sin copiar `ReadBodyAsync` de Soporte. Motivo: no duplicar; el 400 y el 413 los da
+  `ApiExceptionHandler`.
+- **Pruebas:** `Bootstrapper.UnitTests` referencia `Quotations.Api` (fuera de «Archivos»; sin eso `ProjectPublicPathsTests` no compila);
+  `ReadyAsync`, `EventsOfAsync` e `HistoryDetailsOfAsync` viven en `ProjectPricingSupport`; el harness confía en `10.50.0.0/24` para dar una
+  IP por visitante; las de persistencia van en clase propia (§8); las consultas públicas de las pruebas de 2.2 se añadieron en el bloque 3,
+  porque la ruta no existía; en `TwoSendsAtOnceSendOneEmail` el segundo envío usa la versión nueva para llegar al lease (con la vieja es 412
+  antes, por el orden de D-4).
+- **Edición:** varios `.cs` se editaron con scripts que conservan bytes y saltos de línea, no con la herramienta de edición.
+
 ## 3. Código a imitar
 
 | Pieza nueva | Imitar |
