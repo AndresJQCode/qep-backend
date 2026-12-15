@@ -83,6 +83,7 @@ internal static class SiigoRegistration
         // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
         // empresa en siigo.settings.company_id.
         services.AddScoped<SiigoInvoicingFacts>();
+        services.AddScoped<SiigoInvoicingOperations>();
         services.AddScoped<SiigoCompanyMirror>();
         // La ruta vieja PUT …/company y la emisión leen y escriben la asignación de Invoicing por este puerto.
         services.AddScoped<ISiigoCompanyAssignments, SiigoCompanyAssignments>();

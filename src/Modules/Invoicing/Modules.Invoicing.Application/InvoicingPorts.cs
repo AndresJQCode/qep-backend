@@ -52,6 +52,28 @@ public interface IInvoicingProvider
     /// <b>dentro</b> de la transacción de Invoicing: si algo falla después, se deshace junto con la asignación.
     /// </summary>
     Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken);
+
+    /// <summary>Los plazos del proveedor. Se copian a la factura al crearla: la regla de un reenvío vale con los que tenía el proveedor
+    /// cuando se mandó la clave.</summary>
+    InvoiceTimings Timings { get; }
+
+    /// <summary>Arma la factura de un pedido con la conexión indicada: lo que falta, lo que no cuadra o las facturas listas (la del pedido
+    /// primero). En <see cref="InvoicePreparationMode.Issue"/> puede escribir en el proveedor lo que la factura necesita antes de salir;
+    /// nunca la crea. Lanza <see cref="InvoicingConnectionUnavailableException"/> si la conexión no se puede usar.</summary>
+    Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Manda la factura con su clave de idempotencia. «No sé si salió» es un resultado
+    /// (<see cref="InvoiceSendResult.NoAnswer"/>), no una excepción: el llamador lo guarda. Sin reintentos propios.</summary>
+    Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken);
+
+    /// <summary>Envía a la DIAN una factura ya creada.</summary>
+    Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken);
+
+    /// <summary>Consulta la factura: si existe, si está anulada y qué errores tiene.</summary>
+    Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken);
+
+    /// <summary>El PDF de la factura, en bytes.</summary>
+    Task<InvoicePdf> GetPdfAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken);
 }
 
 /// <summary>Una empresa del tenant tal como la pantalla de facturación la necesita.</summary>
