@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Hr.Application;
 using Modules.Hr.Domain;
 
@@ -167,7 +168,8 @@ public sealed class EmployeeImportRowParserTests
     [InlineData("retirement_reason_invalid", "retirementReason", "FECHA DE RETIRO=2026-10-31;MOTIVO DE RETIRO=Aburrimiento")]
     [InlineData("text_too_long", "firstName", "NOMBRES={long}")]
     [InlineData("text_too_long", "address", "DIRECCIÓN={long}")]
-    [InlineData("text_too_long", "bankName", "MEDIO DE PAGO=Transferencia bancaria;BANCO={long};TIPO DE CUENTA=Ahorros;NÚMERO DE CUENTA=123")]
+    [InlineData("bank_unknown", "bankName", "MEDIO DE PAGO=Transferencia bancaria;BANCO={long};TIPO DE CUENTA=Ahorros;NÚMERO DE CUENTA=123")]
+    [InlineData("bank_unknown", "bankName", "MEDIO DE PAGO=Transferencia bancaria;BANCO=Banco de mi pueblo;TIPO DE CUENTA=Ahorros;NÚMERO DE CUENTA=123")]
     public void EachRuleReportsItsCodeAndField(string code, string field, string spec)
     {
         var (row, context) = FromSpec(spec);
@@ -242,6 +244,23 @@ public sealed class EmployeeImportRowParserTests
         Assert.Equal(new DateOnly(2026, 12, 31), row.Terms.EndDate);
         Assert.Equal(PaymentMethod.BankTransfer, row.Payment!.Method);
         Assert.Equal(BankAccountType.Savings, row.Payment.BankAccountType);
+    }
+
+    [Theory]
+    [InlineData("bancolombia", "1007", "Bancolombia")]
+    [InlineData("Banco de Bogota", "1001", "Banco de Bogotá")]
+    public void ACatalogBankIsLinked(string typed, string code, string name)
+    {
+        var result = Parse(Row(
+            ("MEDIO DE PAGO", "Transferencia bancaria"),
+            ("BANCO", typed),
+            ("TIPO DE CUENTA", "Ahorros"),
+            ("NÚMERO DE CUENTA", "123")));
+
+        Assert.Empty(result.Errors);
+        var payment = Assert.IsType<ParsedEmployeeRow>(result.Row).Payment!;
+        Assert.Equal(code, payment.BankCode);
+        Assert.Equal(name, payment.BankName);
     }
 
     [Fact]

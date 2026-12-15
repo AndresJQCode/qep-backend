@@ -95,6 +95,18 @@ internal static class RoleWriteRules
         }
     }
 
+    /// <summary>Recortados, sin vacíos y sin repetidos: como los guarda <see cref="Role"/>.</summary>
+    public static IReadOnlyCollection<string> Normalize(IEnumerable<string> permissions) =>
+        permissions
+            .Select(permission => permission.Trim())
+            .Where(permission => permission.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+    /// <summary>Lo que el rol gana con la edición: lo único que mide el techo de privilegios (spec 2026-12-11).</summary>
+    public static IReadOnlyCollection<string> Gained(Role role, IEnumerable<string> requested) =>
+        Normalize(requested).Except(role.Permissions, StringComparer.Ordinal).ToArray();
+
     /// <summary>
     /// Guarda y sube la versión de acceso del tenant antes y después (spec 2026-11-13, D-5): la caché de permisos no puede
     /// servir los permisos de antes del cambio ni los que un request en carrera armó en el medio.
@@ -138,6 +150,8 @@ public sealed class CreateRoleHandler(
         RoleWriteRules.EnsureAuthorized(executionContext, command.TenantId);
         RoleWriteRules.EnsureNoOperatorPermissions(command.Permissions);
         RoleWriteRules.EnsureKnownPermissions(systemCatalog, command.Permissions);
+        // Spec 2026-12-11: un rol nuevo gana todo lo que pide.
+        PrivilegeCeiling.EnsureWithin(executionContext, RoleWriteRules.Normalize(command.Permissions));
 
         // `Role.Create` normaliza la clave, así que se busca la normalizada: preguntar por
         // "Ventas-Junior" no encontraría la fila "ventas-junior" que sí colisiona.
@@ -195,6 +209,8 @@ public sealed class UpdateRoleHandler(
                 "concurrency.conflict",
                 "The role changed after it was loaded.");
         }
+
+        PrivilegeCeiling.EnsureWithin(executionContext, RoleWriteRules.Gained(role, command.Permissions));
 
         await EnsureSomebodyKeepsManagingAsync(role, command.Permissions, cancellationToken);
 

@@ -7,6 +7,7 @@ using Microsoft.Extensions.Options;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 using Modules.Support.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Support.Infrastructure;
 
@@ -112,6 +113,13 @@ internal sealed partial class SupportUnassignedAlertWorker(
         IReadOnlyList<Guid> candidates;
         await using (var scope = scopeFactory.CreateAsyncScope())
         {
+            // Spec 2026-12-09 §2.6 (Q6): una empresa con la eliminación pedida no recibe el aviso: ni curación, ni reclamo, ni evento. Sin
+            // caché.
+            if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken))
+            {
+                return 0;
+            }
+
             var store = scope.ServiceProvider.GetRequiredService<SupportUnassignedAlertStore>();
             var healed = await store.HealAsync(tenantId, now, cancellationToken);
             if (healed > 0)

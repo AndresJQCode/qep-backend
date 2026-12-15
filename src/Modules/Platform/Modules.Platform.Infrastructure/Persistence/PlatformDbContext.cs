@@ -58,6 +58,10 @@ public sealed class PlatformDbContext(DbContextOptions<PlatformDbContext> option
         failure.HasIndex(value => new { value.TenantId, value.ErrorCode })
             .HasDatabaseName("IX_request_failures_tenant_error_code");
 
+        // Para que la purga diaria (RequestFailurePurgeWorker), que corta por fecha en todos los tenants, no recorra toda la tabla.
+        failure.HasIndex(value => value.OccurredAt)
+            .HasDatabaseName("IX_request_failures_occurred_at");
+
         // Sin foreign key al tenant: el log tiene que poder registrar la falla de un request cuyo
         // tenant no existe --que es justamente uno de los errores que se quiere ver-- y sobrevivir
         // a que el tenant se borre.

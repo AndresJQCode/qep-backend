@@ -30,6 +30,8 @@ public static class SupportInfrastructureExtensions
 
         services.AddScoped<ISupportUnitOfWork, SupportUnitOfWork>();
         services.AddScoped<ISupportProvisioner, SupportProvisioner>();
+        // Spec 2026-12-09 §2.3 (mensajería): lo que Soporte guarda de una empresa que se elimina, con sus PDF formales.
+        services.AddScoped<ITenantDataPurger, SupportTenantDataPurger>();
         services.AddScoped<ISupportTicketNumberGenerator, SupportTicketNumberGenerator>();
         services.AddScoped<ISupportSettingsRepository, SupportSettingsRepository>();
         services.AddScoped<ISupportTicketTypeRepository, SupportTicketTypeRepository>();
@@ -59,17 +61,14 @@ public static class SupportInfrastructureExtensions
         services.AddScoped<ISupportRealtime, SupportRealtimeNotifier>();
 
         // Fase 4b (H12): el PDF de la respuesta formal, con sección y clave propias de qcode-pdf. Sin la clave en Production el pod no
-        // arranca (ValidateOnStart). Singleton por fábrica con un HttpClient propio y su timeout, como QCodePdfRenderer: sin estado.
+        // arranca (ValidateOnStart). Singleton por fábrica, sin estado: arma la petición y delega en IQCodePdfClient (BuildingBlocks),
+        // que trae el transporte y la política de error; el tope de cada llamada sale de TimeoutSeconds.
         services.AddOptions<SupportPdfOptions>().Bind(configuration.GetSection(SupportPdfOptions.SectionName)).ValidateOnStart();
         services.AddSingleton<IValidateOptions<SupportPdfOptions>, SupportPdfOptionsValidator>();
         services.AddSingleton<ISupportFormalReplyRenderer>(provider =>
-        {
-            var options = provider.GetRequiredService<IOptions<SupportPdfOptions>>();
-            return new SupportPdfRenderer(
-                new HttpClient { Timeout = TimeSpan.FromSeconds(options.Value.TimeoutSeconds) },
-                options,
-                provider.GetRequiredService<ILogger<SupportPdfRenderer>>());
-        });
+            new SupportPdfRenderer(
+                provider.GetRequiredService<BuildingBlocks.Application.Pdf.IQCodePdfClient>(),
+                provider.GetRequiredService<IOptions<SupportPdfOptions>>()));
 
         // Fase 2 (plan E2): el seguimiento del hilo sondea los entrantes de Mensajería. Apagable por configuración para que las pruebas
         // lo llamen a mano sin que el worker se lleve los entrantes por detrás.

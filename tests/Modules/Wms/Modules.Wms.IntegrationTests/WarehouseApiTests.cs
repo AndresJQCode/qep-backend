@@ -115,7 +115,7 @@ public sealed class WarehouseApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Equal("validation.failed", await CodeOfAsync(response));
         using var document = JsonDocument.Parse(await BodyAsync(response));
-        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("Name", out var nameErrors));
+        Assert.True(document.RootElement.GetProperty("errors").TryGetProperty("name", out var nameErrors));
         Assert.NotEqual(JsonValueKind.Null, nameErrors.ValueKind);
     }
 

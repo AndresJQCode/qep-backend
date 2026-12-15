@@ -42,6 +42,12 @@ public sealed class InAppNotification
 
     public DateTimeOffset? ResolvedAt { get; private set; }
 
+    /// <summary>
+    /// Set when the member deletes their read entries (spec 2026-12-14). The screen no longer shows it, but the row stays until retention:
+    /// several producers republish an event with the same <see cref="DedupeKey"/>, and only the existing row keeps it from coming back.
+    /// </summary>
+    public DateTimeOffset? DismissedAt { get; private set; }
+
     public static InAppNotification Create(
         Guid tenantId,
         Guid memberId,

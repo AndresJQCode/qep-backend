@@ -10,6 +10,33 @@ internal sealed class FakeClock(DateTimeOffset utcNow) : IClock
     public DateTimeOffset UtcNow { get; set; } = utcNow;
 }
 
+/// <summary>El contador de intentos del login en el borde (Valkey): anota las reservas y los borrados.</summary>
+internal sealed class FakeLoginThrottle : IBuyerLoginThrottle
+{
+    public TimeSpan? LockedFor { get; set; }
+    public List<(string EmailKey, string VisitorKey)> Reserved { get; } = [];
+    public List<(string EmailKey, string VisitorKey)> ClearedVisitor { get; } = [];
+    public List<(string EmailKey, string VisitorKey)> ClearedAfterReset { get; } = [];
+
+    public Task<TimeSpan?> TryReserveAttemptAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
+    {
+        Reserved.Add((emailKey, visitorKey));
+        return Task.FromResult(LockedFor);
+    }
+
+    public Task ClearVisitorAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
+    {
+        ClearedVisitor.Add((emailKey, visitorKey));
+        return Task.CompletedTask;
+    }
+
+    public Task ClearAfterResetAsync(string emailKey, string visitorKey, CancellationToken cancellationToken)
+    {
+        ClearedAfterReset.Add((emailKey, visitorKey));
+        return Task.CompletedTask;
+    }
+}
+
 internal sealed record QueuedEvent(string EventName, object Payload, DateTimeOffset OccurredAt);
 
 /// <summary>
@@ -42,7 +69,7 @@ internal sealed class BuyersWorld
         UnitOfWork = new FakeUnitOfWork(this);
         ProfileWriter = new BuyerProfileWriter(Profiles);
         TokenIssuer = new BuyerEmailTokenIssuer(Tokens, Outbox);
-        Signup = new BuyerSignup(Accounts, Consents, ProfileWriter, TokenIssuer, Outbox, UnitOfWork, Clock, NullLogger<BuyerSignup>.Instance);
+        Signup = new BuyerSignup(Accounts, ProfileWriter, TokenIssuer, Outbox, UnitOfWork, Clock, NullLogger<BuyerSignup>.Instance);
     }
 
     public FakeClock Clock { get; }
@@ -146,6 +173,10 @@ internal sealed class BuyersWorld
 
             return Task.CompletedTask;
         }
+
+        public Task<Guid?> FindUsableAccountIdAsync(
+            string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
 
         public Task<Guid?> TryConsumeAsync(
             string tokenHash, BuyerEmailTokenPurpose purpose, DateTimeOffset now, CancellationToken cancellationToken) =>
@@ -305,6 +336,15 @@ internal sealed class CountingHasher : IBuyerPasswordHasher
 
     public BuyerPasswordCheck Verify(string? hash, string password) =>
         hash == $"hash::{password}" ? BuyerPasswordCheck.Success : BuyerPasswordCheck.Failed;
+}
+
+/// <summary>Un hasher que falla si alguien verifica una contraseña: prueba que algo se rechazó antes de mirarla.</summary>
+internal sealed class ForbiddenHasher : IBuyerPasswordHasher
+{
+    public string Hash(string password) => throw new InvalidOperationException("Nothing should be hashed.");
+
+    public BuyerPasswordCheck Verify(string? hash, string password) =>
+        throw new InvalidOperationException("The password must not be checked.");
 }
 
 /// <summary>Un hasher que dice que todo hash correcto está desactualizado.</summary>

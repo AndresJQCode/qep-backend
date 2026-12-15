@@ -57,17 +57,19 @@ internal static class AiApiHarness
             TestContext.Current.CancellationToken);
     }
 
-    /// <summary>Siembra la fila del tenant y sus módulos; con fila, el stub de desarrollo enmascara por módulo como el real.</summary>
-    public static async Task SeedTenantAsync(QepApiFactory factory, IEnumerable<TenantModuleKey>? modules = null)
+    /// <summary>Siembra la fila del tenant y sus módulos; con fila, el stub de desarrollo enmascara por módulo como el real.
+    /// <paramref name="tenantId"/> deja sembrar una segunda empresa completa (la testigo de un purgador, spec 2026-12-09).</summary>
+    public static async Task SeedTenantAsync(QepApiFactory factory, IEnumerable<TenantModuleKey>? modules = null, string tenantId = TenantId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
         var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
-        var id = new Modules.Tenancy.Domain.TenantId(Guid.Parse(TenantId));
+        var id = new Modules.Tenancy.Domain.TenantId(Guid.Parse(tenantId));
         var now = DateTimeOffset.UtcNow;
         if (await tenancy.Tenants.FindAsync([id], TestContext.Current.CancellationToken) is null)
         {
+            var slug = tenantId == TenantId ? "ai-api-tests" : $"ai-api-tests-{tenantId[^4..]}";
             tenancy.Tenants.Add(Tenant.Create(
-                id, "ai-api-tests", "Ai API Tests", "es-CO", "America/Bogota", "yyyy-MM-dd", MembershipId.New(), now));
+                id, slug, "Ai API Tests", "es-CO", "America/Bogota", "yyyy-MM-dd", MembershipId.New(), now));
             await tenancy.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
@@ -175,11 +177,11 @@ internal static class AiApiHarness
             route: (igUserId, null));
 
     /// <summary>La conexión de Anthropic del tenant, sin pasar por el probador (que se ejerce en <c>AiSettingsApiTests</c>).</summary>
-    public static Task<Guid> SeedAnthropicConnectionAsync(QepApiFactory factory) =>
+    public static Task<Guid> SeedAnthropicConnectionAsync(QepApiFactory factory, string tenantId = TenantId) =>
         SeedConnectionAsync(
             factory,
             IntegrationProviders.Anthropic,
-            TenantId,
+            tenantId,
             "Cuenta de Anthropic",
             new Dictionary<string, string>(),
             new Dictionary<string, string> { [AnthropicFieldKeys.ApiKey] = AnthropicTestKey },

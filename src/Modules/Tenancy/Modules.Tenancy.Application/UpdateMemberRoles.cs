@@ -96,6 +96,15 @@ public sealed class UpdateMemberRolesHandler(
             }
         }
 
+        // Spec 2026-12-11: el techo sólo mira lo que se agrega; conservar o quitar un rol no se revisa.
+        var added = requestedRoles.Except(membership.Roles, StringComparer.Ordinal).ToArray();
+        if (added.Length > 0)
+        {
+            PrivilegeCeiling.EnsureWithin(
+                executionContext,
+                await rolePermissionChecker.EffectivePermissionsAsync(command.TenantId, added, cancellationToken));
+        }
+
         if (membership.UserId == executionContext.SubjectId)
         {
             throw new TenantDomainException(

@@ -1,6 +1,8 @@
+using BuildingBlocks.Infrastructure.Messaging;
+
 namespace Modules.Quotations.Infrastructure.Persistence;
 
-internal sealed class QuotationsOutboxMessage
+internal sealed class QuotationsOutboxMessage : IOutboxEntry
 {
     public Guid Id { get; init; }
 

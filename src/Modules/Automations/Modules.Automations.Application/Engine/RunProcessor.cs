@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Automations.Domain;
 using Modules.Automations.Domain.Engine;
 using Modules.Automations.Domain.Flow;
+using Modules.Tenancy.Application;
 
 namespace Modules.Automations.Application.Engine;
 
@@ -27,6 +28,7 @@ public sealed partial class RunProcessor(
     IAutomationBusinessHours businessHours,
     IAutomationMedia media,
     IAutomationsModuleStatus modules,
+    ITenantDeletionState deletionState,
     IAutomationsAuditRecorder audit,
     RunEffects effects,
     IClock clock,
@@ -66,6 +68,14 @@ public sealed partial class RunProcessor(
     public async Task<string> ProcessAsync(InboundQueueItem item, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
+        // Spec 2026-12-09 §2.6 (Q3): antes del módulo y de StandDownAsync. Una empresa con la eliminación pedida no recibe nada del motor,
+        // ni la corrida ni el «no disponible»; la fila no se cierra (escribirla también es escribir en la empresa) y vuelve al vencer su
+        // lease hasta que el purgador la borre. Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(item.TenantId, cancellationToken))
+        {
+            return RunOutcomes.TenantDeleted;
+        }
+
         string outcome;
         try
         {
@@ -277,6 +287,12 @@ public sealed partial class RunProcessor(
     public async Task<bool> AbandonAsync(AbandonedRun candidate, DateTimeOffset now, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(candidate);
+        // Spec 2026-12-09 §2.6 (Q3): la corrida de una empresa que se elimina la borra el purgador; abandonarla escribiría en la empresa.
+        if (await deletionState.IsDeletionRequestedAsync(candidate.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
         // P2-R45: el barrido tampoco espera. Una unidad en curso es un entrante de esta conversación: la corrida ya no está abandonada, y si
         // lo siguiera estando, el barrido siguiente la vuelve a encontrar.

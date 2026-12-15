@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Security.Claims;
 using Bootstrapper;
 using Bootstrapper.Authentication;
+using Modules.Store.Api;
 using Modules.Platform.Application;
 using Modules.Platform.Domain;
 
@@ -36,9 +37,13 @@ internal static class RequestFailureCapture
     /// inventadas o supera su cupo, y cada uno escribiría una fila gratis. Un 403, un 422 o un 502 de una clave legítima sí
     /// se guardan. <c>statusCode</c> llega por parámetro porque el manejador de excepciones decide antes de poner el código
     /// en la respuesta.
+    ///
+    /// Un llamador sin autenticar tampoco deja fila por sus 401/403/404/405 (spec 2026-12-11, ver
+    /// <see cref="IsAnonymousNoise"/>): vale para todas las rutas, y los dos caminos que escriben filas pasan por aquí.
     /// </summary>
     public static bool ShouldCapture(HttpContext httpContext, int statusCode) =>
         MutatingMethods.Contains(httpContext.Request.Method, StringComparer.OrdinalIgnoreCase)
+        && !IsAnonymousNoise(httpContext, statusCode)
         && !WebhookPaths.IsWebhook(httpContext.Request.Path)
         && !(ExternalApiPaths.IsExternal(httpContext.Request.Path)
             && statusCode is StatusCodes.Status401Unauthorized or StatusCodes.Status429TooManyRequests)
@@ -49,6 +54,38 @@ internal static class RequestFailureCapture
         // El formulario público de Soporte (plan fase 3) también: es anónimo, y su 429 es el mismo ruido gratis.
         && !(SupportPublicPaths.IsSupportPublic(httpContext.Request.Path)
             && statusCode is StatusCodes.Status429TooManyRequests);
+
+    /// <summary>
+    /// El ruido que cualquiera provoca gratis (spec 2026-12-11): un request de un llamador **sin autenticar**
+    /// (<c>User.Identity.IsAuthenticated</c> distinto de true en el momento de decidir) que termina en 401, 403, 404 o 405.
+    /// Los escribe la tubería (CSRF, autenticación, enrutador) o un handler de una ruta pública, y quien llama elige la ruta
+    /// y el resultado sin costo, así que cada uno escribiría una fila. La línea del log estructurado de
+    /// <see cref="ApiExceptionHandler"/> se mantiene.
+    ///
+    /// «Anónimo» es la identidad autenticada, no el claim <c>qep_sub</c> ni una cookie o un header: una clave de API válida
+    /// sí es autenticada, y quien manda ruido puede adjuntar cualquier cookie. El 403 entra porque la defensa CSRF responde
+    /// antes de autenticar; un usuario con sesión cuyo frontend no manda <c>X-Qep-Client</c> pierde esa fila.
+    ///
+    /// **Pérdidas aceptadas** (revisión de la rama): además del 403 de CSRF, el 401 de una sesión de consola vencida o
+    /// revocada, el login fallido del comprador (<c>LoginBuyer</c>) y el <c>POST /auth/session</c> con un Google inválido,
+    /// que son 401 anónimos; el 429 y la línea de log de <see cref="ApiExceptionHandler"/> siguen.
+    ///
+    /// **La tienda no es anónima cuando trae la clave:** el BFF de la tienda y del comprador se autentica con la clave
+    /// compartida de <c>StorefrontKeyFilter</c>, que no puebla <c>User</c>; el filtro deja una marca
+    /// (<see cref="StorefrontClient.IsAuthenticatedClient"/>) y su 403/404 legítimo sigue guardándose. Sin la clave (el 401 del
+    /// filtro, o una ruta inexistente) sigue siendo ruido. El formulario público de Soporte no tiene clave (sólo Turnstile),
+    /// así que sigue anónimo.
+    ///
+    /// Los 400/413/415/422 anónimos (login, registro, invitaciones) y el 429 (el limitador corre antes de
+    /// autenticar) se siguen guardando.
+    /// </summary>
+    private static bool IsAnonymousNoise(HttpContext httpContext, int statusCode) =>
+        httpContext.User.Identity?.IsAuthenticated != true
+        && !StorefrontClient.IsAuthenticatedClient(httpContext)
+        && statusCode is StatusCodes.Status401Unauthorized
+            or StatusCodes.Status403Forbidden
+            or StatusCodes.Status404NotFound
+            or StatusCodes.Status405MethodNotAllowed;
 
     /// <summary>
     /// Arma la fila. No la guarda: quien llama decide cuándo, y el puerto es el que se traga sus

@@ -366,6 +366,11 @@ internal sealed class FakeUnitOfWork : IWholesaleUnitOfWork
         return Task.CompletedTask;
     }
 
+    // The lock is a database protocol (covered by CompanyReferenceLockApiTests); here it only has to exist and not change the log
+    // order the other tests observe.
+    public Task HoldCompanyReferenceAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        Task.CompletedTask;
+
     private sealed class FakeTransaction(List<string> log) : IWholesaleTransaction
     {
         public Task CommitAsync(CancellationToken cancellationToken)

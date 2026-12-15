@@ -17,7 +17,7 @@ public sealed class ImportCustomersCompanyTests
 
     private sealed class StubImporter(params ExcelCustomerRow[] rows) : IExcelCustomerImporter
     {
-        public ExcelCustomerImportFile Parse(Stream content, CancellationToken cancellationToken) => new(true, rows);
+        public ExcelCustomerImportFile Parse(Stream content, int maxRows, CancellationToken cancellationToken) => new(true, rows);
     }
 
     private sealed class ColombiaGeography : ICustomerGeographyLookup
@@ -114,7 +114,7 @@ public sealed class ImportCustomersCompanyTests
         {
             var handler = new ImportCustomersHandler(
                 Repository, Directory, Tags, new Classifications([]), new ColombiaGeography(), new CustomerWriteDoubles.TaxRates(), new SequentialCucs(), new StubImporter(rows),
-                Work, Audit, Importer, new FixedClock(), new TenantDirectory(), new PlusNormalizer());
+                Work, Audit, Importer, new FixedClock(), new TenantDirectory(), new PlusNormalizer(), new CustomerImportLimits(10_000));
             return await handler.HandleAsync(
                 new ImportCustomersCommand(CustomerWriteDoubles.Tenant, "clientes.xlsx", 10, new MemoryStream([1])), CancellationToken.None);
         }

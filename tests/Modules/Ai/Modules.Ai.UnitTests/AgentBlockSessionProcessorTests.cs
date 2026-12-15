@@ -47,7 +47,7 @@ public sealed class AgentBlockSessionProcessorTests
         public FakeDelegationSweep DelegationSweep { get; } = new();
 
         public AiInboxProcessor Inbound() => new(
-            UnitOfWork, Sessions, Jobs, Inbox, Conversations, new FakeHours(), Modules, Credentials, Outbound, AiSessionTimings.Default, Clock,
+            UnitOfWork, Sessions, Jobs, Inbox, Conversations, new FakeHours(), Modules, new FakeDeletions(), Credentials, Outbound, AiSessionTimings.Default, Clock,
             NullLogger<AiInboxProcessor>.Instance);
 
         public AgentSessionJobProcessor Worker()

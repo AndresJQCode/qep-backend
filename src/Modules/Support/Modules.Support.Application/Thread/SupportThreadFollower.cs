@@ -1,6 +1,7 @@
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Logging;
 using Modules.Support.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Support.Application;
 
@@ -26,6 +27,7 @@ public sealed partial class SupportThreadFollower(
     ISupportIntegrationEvents integrationEvents,
     ISupportRealtime realtime,
     SupportTicketDtoComposer composer,
+    ITenantDeletionState deletionState,
     ILogger<SupportThreadFollower> logger)
 {
     /// <summary>Entrantes por pasada cuando quien llama no dice otro (<c>Support:Workers:BatchSize</c>).</summary>
@@ -59,6 +61,13 @@ public sealed partial class SupportThreadFollower(
 
     private async Task<bool> FollowAsync(SupportPendingInbound inbound, CancellationToken cancellationToken)
     {
+        // Spec 2026-12-09 §2.6 (Q6): el entrante de una empresa con la eliminación pedida no se vincula, no reabre el ticket ni queda sin
+        // clasificar; el purgador se lleva el ticket y el mensaje. Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(inbound.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
         var candidates = (await tickets.ListOpenByConversationAsync(inbound.TenantId, inbound.ConversationId, cancellationToken))
             .Where(ticket => ticket.CoversInbound(inbound.OccurredAt))
             .ToList();
@@ -87,6 +96,11 @@ public sealed partial class SupportThreadFollower(
     // Plan E5: la fila pendiente pasa sola cuando queda exactamente un candidato (el otro se cerró o dejó de cubrirla).
     private async Task<bool> ReassignAsync(Guid tenantId, Guid messageId, CancellationToken cancellationToken)
     {
+        if (await deletionState.IsDeletionRequestedAsync(tenantId, cancellationToken))
+        {
+            return false;
+        }
+
         var row = await unclassified.FindAsync(tenantId, messageId, cancellationToken);
         if (row is not { IsPending: true })
         {

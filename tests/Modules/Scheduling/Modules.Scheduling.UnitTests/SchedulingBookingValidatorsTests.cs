@@ -15,13 +15,13 @@ public sealed class SchedulingBookingValidatorsTests
     [Fact]
     public void ABookingNeedsServiceCustomerAndStart() =>
         Assert.Equal(
-            ["serviceId", "customerId", "startsAt"],
+            ["ServiceId", "CustomerId", "StartsAt"],
             FailedFields(new BookAppointmentRequestValidator(), new BookAppointmentRequest(null, null, null, null, null, null, null, null)));
 
     [Fact]
     public void ABookingRejectsAnUnknownSourceAnEmptyIdAndTextThatIsTooLong() =>
         Assert.Equal(
-            ["resourceId", "source", "note", "clientRequestId", "conversationId"],
+            ["ResourceId", "Source", "Note", "ClientRequestId", "ConversationId"],
             FailedFields(
                 new BookAppointmentRequestValidator(),
                 new BookAppointmentRequest(
@@ -42,18 +42,18 @@ public sealed class SchedulingBookingValidatorsTests
     [Fact]
     public void ACancellationRejectsALongReasonAndAnUnknownSource() =>
         Assert.Equal(
-            ["reason", "source"],
+            ["Reason", "Source"],
             FailedFields(
                 new CancelAppointmentRequestValidator(),
                 new CancelAppointmentRequest(new string('r', CancelAppointmentRequestValidator.ReasonMaxLength + 1), "Phone")));
 
     [Fact]
     public void ARescheduleNeedsTheNewStart() =>
-        Assert.Equal(["startsAt"], FailedFields(new RescheduleAppointmentRequestValidator(), new RescheduleAppointmentRequest(null, null)));
+        Assert.Equal(["StartsAt"], FailedFields(new RescheduleAppointmentRequestValidator(), new RescheduleAppointmentRequest(null, null)));
 
     [Fact]
     public void ARescheduleRejectsAnEmptyResource() =>
         Assert.Equal(
-            ["resourceId"],
+            ["ResourceId"],
             FailedFields(new RescheduleAppointmentRequestValidator(), new RescheduleAppointmentRequest(Guid.Empty, DateTimeOffset.UtcNow)));
 }

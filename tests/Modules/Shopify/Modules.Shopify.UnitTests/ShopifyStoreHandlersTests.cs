@@ -79,7 +79,7 @@ public sealed class ShopifyStoreHandlersTests
 
         var result = new UpdateShopifyStoreValidator().Validate(world.Command() with { BillingBankName = null });
 
-        Assert.Equal(["billingBankName"], result.Errors.Select(error => error.PropertyName).Distinct());
+        Assert.Equal(["BillingBankName"], result.Errors.Select(error => error.PropertyName).Distinct());
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class ShopifyStoreHandlersTests
 
         var result = new UpdateShopifyStoreValidator().Validate(world.Command() with { DocumentAttributeKey = "   " });
 
-        Assert.Contains(result.Errors, error => error.PropertyName == "documentAttributeKey");
+        Assert.Contains(result.Errors, error => error.PropertyName == "DocumentAttributeKey");
     }
 
     // Configure lanza ArgumentException con cualquier valor fuera de forma: el validador tiene que atajar todos, o el PUT da 500.
@@ -156,9 +156,9 @@ public sealed class ShopifyStoreHandlersTests
 
         Assert.Equal(
             [
-                "advisorMembershipId", "billingAccountNumber", "billingBankName", "billingCompanyId", "billingCurrency",
-                "defaultClassificationId", "defaultIdentificationType", "documentAttributeKey", "documentTypeAttributeKey",
-                "expectedVersion", "historyDays",
+                "AdvisorMembershipId", "BillingAccountNumber", "BillingBankName", "BillingCompanyId", "BillingCurrency",
+                "DefaultClassificationId", "DefaultIdentificationType", "DocumentAttributeKey", "DocumentTypeAttributeKey",
+                "ExpectedVersion", "HistoryDays",
             ],
             result.Errors.Select(error => error.PropertyName).Distinct().Order(StringComparer.Ordinal));
     }
@@ -174,7 +174,7 @@ public sealed class ShopifyStoreHandlersTests
 
         var result = new UpdateShopifyStoreValidator().Validate(world.Command() with { HistoryDays = historyDays });
 
-        Assert.Equal(["historyDays"], result.Errors.Select(error => error.PropertyName));
+        Assert.Equal(["HistoryDays"], result.Errors.Select(error => error.PropertyName));
     }
 
     [Theory]
@@ -250,7 +250,7 @@ public sealed class ShopifyStoreHandlersTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => world.PutAsync(world.Command() with { EditSync = value }));
 
-        Assert.Equal(["editSync"], error.Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["EditSync"], error.Errors.Select(failure => failure.PropertyName));
         Assert.Equal(0, world.UnitOfWork.Saves);
     }
 
@@ -263,7 +263,7 @@ public sealed class ShopifyStoreHandlersTests
         var error = await Assert.ThrowsAsync<ValidationException>(
             () => world.PutAsync(world.Command() with { EditPaymentStatuses = ["PaymentPending", "PaymentPending"] }));
 
-        Assert.Equal(["editPaymentStatuses"], error.Errors.Select(failure => failure.PropertyName));
+        Assert.Equal(["EditPaymentStatuses"], error.Errors.Select(failure => failure.PropertyName));
     }
 
     // Contrato con el frontend: las claves de errors son exactamente éstas (camelCase; el índice lo agrega FluentValidation).
@@ -277,10 +277,10 @@ public sealed class ShopifyStoreHandlersTests
             [.. validator.Validate(command).Errors.Select(failure => failure.PropertyName).Distinct().Order(StringComparer.Ordinal)];
 
         Assert.Equal(
-            ["editPaymentStatuses[1]", "editSync"],
+            ["EditPaymentStatuses[1]", "EditSync"],
             Keys(world.Command() with { EditSync = "x", EditPaymentStatuses = ["PaymentPending", "Paid"] }));
-        Assert.Equal(["editPaymentStatuses"], Keys(world.Command() with { EditPaymentStatuses = [] }));
-        Assert.Equal(["editPaymentStatuses"], Keys(world.Command() with { EditPaymentStatuses = ["PaymentPending", "PaymentPending"] }));
+        Assert.Equal(["EditPaymentStatuses"], Keys(world.Command() with { EditPaymentStatuses = [] }));
+        Assert.Equal(["EditPaymentStatuses"], Keys(world.Command() with { EditPaymentStatuses = ["PaymentPending", "PaymentPending"] }));
         Assert.Empty(Keys(world.Command() with { EditSync = "Manual", EditPaymentStatuses = ShopifyPaymentStatuses.All }));
     }
 
@@ -608,7 +608,7 @@ public sealed class ShopifyStoreHandlersTests
 
         var exception = await Assert.ThrowsAsync<ValidationException>(() => bed.SyncAsync("wizard"));
 
-        Assert.Contains(exception.Errors, error => error.PropertyName == "source");
+        Assert.Contains(exception.Errors, error => error.PropertyName == "Source");
         Assert.Empty(bed.Source.Calls);
     }
 
@@ -640,6 +640,8 @@ public sealed class ShopifyStoreHandlersTests
                 World.Stores,
                 World.Mirrors,
                 new FakeReconcileLeases(World.Database),
+                new FakeReconcileFailures(),
+                new ShopifyReconcileLimits(5),
                 new FakeConnectionHealth(),
                 World.Connections,
                 World.UnitOfWork,

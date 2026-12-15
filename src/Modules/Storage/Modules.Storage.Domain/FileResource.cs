@@ -358,6 +358,30 @@ public sealed class FileResource
         UpdatedAt = occurredAt;
     }
 
+    // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad que ninguna Solicitud nombra se purga. Lo llama el barrido
+    // diario bajo candado; quien llama borra antes los objetos. Vale para cualquier estado vivo (sin subir, a medio revisar, en
+    // cuarentena o disponible): es dato de salud.
+    public void PurgeUnreferencedLeaveAttachment(DateTimeOffset occurredAt)
+    {
+        if (OwnerType is not FileOwnerType.LeaveAttachment)
+        {
+            throw new StorageDomainException(
+                "storage.file.invalid_state",
+                $"Expected a {FileOwnerType.LeaveAttachment} resource but it was {OwnerType}.");
+        }
+
+        if (Status is FileResourceStatus.Deleted or FileResourceStatus.Purged)
+        {
+            throw new StorageDomainException(
+                "storage.file.invalid_state",
+                "The resource is already deleted.");
+        }
+
+        Status = FileResourceStatus.Purged;
+        DeletedAt = occurredAt;
+        UpdatedAt = occurredAt;
+    }
+
     public void UpdateMetadata(
         string? category,
         IEnumerable<string>? tags,
@@ -462,14 +486,14 @@ public sealed class FileResource
         UpdatedAt = occurredAt;
     }
 
-    /// <summary>Cuánto se puede descargar una exportación de WMS desde su creación. El bucket borra el objeto bajo <c>exports/</c> a los
+    /// <summary>Cuánto se puede descargar una exportación generada por el servidor (WMS, clientes, productos, proveedores) desde su creación. El bucket borra el objeto bajo <c>exports/</c> a los
     /// dos días (regla de lifecycle, README «Reportes exportados»): la fila sobrevive al objeto, y sin este tope el enlace emitido
     /// después apuntaría a un objeto que ya no está.</summary>
     public static readonly TimeSpan ExportDownloadWindow = TimeSpan.FromHours(24);
 
     public void EnsureNotExpired(DateTimeOffset now)
     {
-        if (OwnerType is FileOwnerType.WmsExport && now - CreatedAt > ExportDownloadWindow)
+        if (ServerGeneratedFiles.Includes(OwnerType) && now - CreatedAt > ExportDownloadWindow)
         {
             throw new StorageDomainException(
                 "storage.file.expired",

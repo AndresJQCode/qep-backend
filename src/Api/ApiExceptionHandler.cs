@@ -17,6 +17,12 @@ internal sealed class ApiExceptionHandler(
     // sirve en el log, que lo sigue guardando, no en la respuesta. Lo que hay que corregir viaja en `errors`.
     private const string ValidationDetail = "Algunos datos no son válidos. Revisa cada campo e intenta de nuevo.";
 
+    // El Message de una excepción ajena (Npgsql, S3/R2, red, el compilador de otro servicio) lleva tablas, restricciones, hosts internos
+    // o cuerpos de error: sirve en el log y en `platform.request_failures`, que lo guardan entero, no en la respuesta. Sólo el 500
+    // (el brazo `_` de MapException, la excepción que no es nuestra) lo usa: el 502 y el 503 son excepciones nuestras con un mensaje
+    // escrito por nosotros, a veces para la persona, y se conservan. El frontend no decide por este texto sino por `code`.
+    private const string UnexpectedDetail = "Ocurrió un error inesperado en el servidor. Intenta de nuevo en unos minutos.";
+
     private static readonly Action<ILogger, Exception?> LogUnhandledException =
         LoggerMessage.Define(
             LogLevel.Error,
@@ -35,6 +41,15 @@ internal sealed class ApiExceptionHandler(
             new EventId(4000, nameof(LogRequestFailure)),
             "API request failed with code {ErrorCode}");
 
+    // Un 404 casi siempre es una respuesta esperada, no una falla: «el pedido no tiene factura en Siigo» lo pide la pantalla del
+    // pedido cada vez que abre uno sin facturar. Como Warning con stack trace llenaba el log de producción. Sin la excepción a
+    // propósito: el código basta para buscarlo, y la respuesta lleva el traceId.
+    private static readonly Action<ILogger, string, Exception?> LogNotFound =
+        LoggerMessage.Define<string>(
+            LogLevel.Debug,
+            new EventId(4004, nameof(LogNotFound)),
+            "API request returned not found with code {ErrorCode}");
+
     public async ValueTask<bool> TryHandleAsync(
         HttpContext httpContext,
         Exception exception,
@@ -52,6 +67,10 @@ internal sealed class ApiExceptionHandler(
         {
             LogUnhandledException(logger, exception);
         }
+        else if (exception is ResourceNotFoundException)
+        {
+            LogNotFound(logger, code, null);
+        }
         else
         {
             LogRequestFailure(logger, code, exception);
@@ -61,7 +80,7 @@ internal sealed class ApiExceptionHandler(
         {
             Status = status,
             Title = title,
-            Detail = exception is ValidationException ? ValidationDetail : exception.Message,
+            Detail = DetailFor(exception, status),
             Instance = httpContext.Request.Path
         };
         problem.Extensions["code"] = code;
@@ -70,7 +89,7 @@ internal sealed class ApiExceptionHandler(
         if (exception is ValidationException validationException)
         {
             problem.Extensions["errors"] = validationException.Errors
-                .GroupBy(error => error.PropertyName)
+                .GroupBy(error => ErrorKeyCasing.ToCamelCasePath(error.PropertyName), StringComparer.Ordinal)
                 .ToDictionary(
                     group => group.Key,
                     group => group.Select(error => error.ErrorMessage).ToArray());
@@ -80,7 +99,14 @@ internal sealed class ApiExceptionHandler(
             // Spec 2026-10-08 (Integraciones): un error de dominio que marca un campo
             // (credentials_rejected → secrets.apiToken) viaja con el mismo mapa que el 422 de
             // FluentValidation, el único que el formulario sabe leer.
-            problem.Extensions["errors"] = withFieldErrors.FieldErrors;
+            // Las claves de un error de dominio también son nombres CLR a veces (`Variants[1].Code`): misma normalización, y dos que
+            // colapsan juntan sus mensajes en orden.
+            problem.Extensions["errors"] = withFieldErrors.FieldErrors
+                .GroupBy(pair => ErrorKeyCasing.ToCamelCasePath(pair.Key), StringComparer.Ordinal)
+                .ToDictionary(
+                    group => group.Key,
+                    group => group.SelectMany(pair => pair.Value).ToArray(),
+                    StringComparer.Ordinal);
         }
 
         if (exception is IHasProblemExtensions withExtensions)
@@ -159,6 +185,11 @@ internal sealed class ApiExceptionHandler(
             LogRecordingFailed(logger, recordingException);
         }
     }
+
+    private static string DetailFor(Exception exception, int status) =>
+        exception is ValidationException
+            ? ValidationDetail
+            : status == StatusCodes.Status500InternalServerError ? UnexpectedDetail : exception.Message;
 
     private static (int Status, string Title, string Code) MapException(
         Exception exception) =>

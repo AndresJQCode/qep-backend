@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Payroll.Application;
 using Modules.Payroll.Domain;
 using Modules.Payroll.Domain.Engine;
+using Modules.Payroll.Infrastructure.Persistence;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
@@ -325,7 +326,8 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
     {
         var settings = CompanyPayrollSettings.Create(
             CompanyPayrollSettingsId.New(), Guid.NewGuid(), Guid.NewGuid(),
-            TransportFrequency.Biweekly, TransportCapBase.SalaryOnly, OvertimeBase.SalaryOnly, true, false, Now);
+            TransportFrequency.Biweekly, TransportCapBase.SalaryOnly, OvertimeBase.SalaryOnly, true, false, GeneralIllnessTopUp.None,
+            Now);
 
         var exception = await Assert.ThrowsAsync<DbUpdateException>(() => InScopeAsync(async provider =>
         {
@@ -543,6 +545,464 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Equal("FK_vacations_companies_company_id", postgres.ConstraintName);
     }
 
+    private VacationBalance NewBalance(Guid tenantId, Guid employeeId, Guid? companyId = null, decimal initialDays = 10.25m) =>
+        VacationBalance.Create(
+            VacationBalanceId.New(), tenantId, companyId ?? _world.CompanyId, employeeId, initialDays, new DateOnly(2026, 6, 13), Now);
+
+    private async Task AddAsync(VacationBalance balance) =>
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IVacationBalanceRepository>().Add(balance);
+            await SaveAsync(provider);
+        });
+
+    [Fact]
+    public async Task AVacationBalanceOfAnUnknownCompanyViolatesTheForeignKey()
+    {
+        var balance = NewBalance(Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid());
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => AddAsync(balance));
+
+        var postgres = Assert.IsType<PostgresException>(exception.InnerException);
+        Assert.Equal("FK_vacation_balances_companies_company_id", postgres.ConstraintName);
+    }
+
+    // La segunda primera escritura llega con «sin saldo guardado», que ya no es cierto: el índice único la frena y es un 412.
+    [Fact]
+    public async Task TwoBalancesOfTheSameEmployeeAndCompanyViolateTheUniqueIndex()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewBalance(tenant, employee));
+
+        var exception = await Assert.ThrowsAsync<RequestConcurrencyException>(() => AddAsync(NewBalance(tenant, employee)));
+
+        Assert.Equal("concurrency.conflict", exception.Code);
+        var database = Assert.IsType<DbUpdateException>(exception.InnerException);
+        var postgres = Assert.IsType<PostgresException>(database.InnerException);
+        Assert.Equal("23505", postgres.SqlState);
+        Assert.Equal("IX_vacation_balances_tenant_company_employee", postgres.ConstraintName);
+    }
+
+    [Fact]
+    public async Task ABalanceRoundTripsItsDaysAndDate()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewBalance(tenant, employee));
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IVacationBalanceRepository>()
+            .FindAsync(tenant, _world.CompanyId, employee, Ct));
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<IVacationBalanceRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        var foreign = await InScopeAsync(provider => provider.GetRequiredService<IVacationBalanceRepository>()
+            .ListByEmployeeAsync(Guid.NewGuid(), employee, Ct));
+
+        Assert.NotNull(found);
+        Assert.Equal(10.25m, found.InitialDays);
+        Assert.Equal(new DateOnly(2026, 6, 13), found.AsOfDate);
+        Assert.Equal(1, found.Version);
+        Assert.Equal(10.25m, Assert.Single(listed).InitialDays);
+        Assert.Empty(foreign);
+    }
+
+    // El CHECK es el respaldo del invariante de la entidad: una escritura que no pase por ella tampoco guarda un saldo fuera de rango.
+    [Theory]
+    [InlineData(-0.01)]
+    [InlineData(360.01)]
+    public async Task ABalanceOutOfRangeViolatesTheCheck(double initialDays)
+    {
+        var balance = NewBalance(Guid.NewGuid(), Guid.NewGuid());
+        await AddAsync(balance);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE payroll.vacation_balances SET initial_days = {(decimal)initialDays} WHERE id = {balance.Id.Value}", Ct)));
+
+        Assert.Equal("CK_vacation_balances_initial_days", exception.ConstraintName);
+    }
+
+    private LeaveRequest NewLeaveRequest(
+        Guid tenantId, Guid employeeId, DateOnly start, DateOnly end, Guid? companyId = null) =>
+        LeaveRequest.CreateVacation(
+            LeaveRequestId.New(), tenantId, companyId ?? _world.CompanyId, employeeId, start, end, 5, "Viaje familiar", true, Now);
+
+    private async Task AddAsync(LeaveRequest request) =>
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<ILeaveRequestRepository>().Add(request);
+            await SaveAsync(provider);
+        });
+
+    private LeaveRequest NewCompensationRequest(Guid tenantId, Guid employeeId, DateOnly requestedOn) =>
+        LeaveRequest.CreateCompensation(
+            LeaveRequestId.New(), tenantId, _world.CompanyId, employeeId, requestedOn, 11.25m, 11.25m, "Viaje familiar", Now);
+
+    [Fact]
+    public async Task ACompensationRoundTripsItsDays()
+    {
+        var tenant = Guid.NewGuid();
+        var request = NewCompensationRequest(tenant, Guid.NewGuid(), new DateOnly(2026, 12, 14));
+        await AddAsync(request);
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestType.CompensatedVacation, found.Type);
+        Assert.Equal(11.25m, found.CompensatedDays);
+        Assert.Equal(0, found.Days);
+        Assert.Equal(new DateOnly(2026, 12, 14), found.StartDate);
+        Assert.Equal(new DateOnly(2026, 12, 14), found.EndDate);
+    }
+
+    private async Task<string?> RequestViolationOfAsync(string type, DateOnly end, int days, decimal? compensatedDays)
+    {
+        var exception = await Record.ExceptionAsync(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days, compensated_days,
+                     exceeds_balance, version, created_at, updated_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, {type}, 'Pending',
+                    {new DateOnly(2026, 12, 14)}, {end}, {days}, {compensatedDays}, false, 1, now(), now())
+                """,
+                Ct)));
+        return (exception as PostgresException)?.ConstraintName;
+    }
+
+    [Fact]
+    public async Task ACompensationWithoutDaysViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_compensated",
+            await RequestViolationOfAsync("CompensatedVacation", new DateOnly(2026, 12, 14), 0, null));
+
+    [Fact]
+    public async Task AVacationWithCompensatedDaysViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_compensated",
+            await RequestViolationOfAsync("Vacation", new DateOnly(2026, 12, 18), 5, 2m));
+
+    [Fact]
+    public async Task ACompensationSpanningDaysViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_compensated",
+            await RequestViolationOfAsync("CompensatedVacation", new DateOnly(2026, 12, 15), 0, 2m));
+
+    [Fact]
+    public async Task APendingCompensationAndAPendingVacationTheSameDayBothSave()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+
+        await AddAsync(NewCompensationRequest(tenant, employee, new DateOnly(2026, 12, 14)));
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        Assert.Equal(2, listed.Count);
+    }
+
+    [Fact]
+    public async Task TwoPendingVacationsTheSameDayStillViolateTheExclusion()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 14)));
+
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 14))));
+
+        Assert.Equal("payroll.vacation.overlap", exception.Code);
+    }
+
+    [Fact]
+    public async Task ALeaveRequestOfAnUnknownCompanyViolatesTheForeignKey()
+    {
+        var request = NewLeaveRequest(
+            Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18), Guid.NewGuid());
+
+        var exception = await Assert.ThrowsAsync<DbUpdateException>(() => AddAsync(request));
+
+        var postgres = Assert.IsType<PostgresException>(exception.InnerException);
+        Assert.Equal("FK_leave_requests_companies_company_id", postgres.ConstraintName);
+    }
+
+    [Fact]
+    public async Task ALeaveRequestRoundTripsItsFields()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .FindAsync(tenant, request.Id, Ct));
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        var foreignFound = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .FindAsync(Guid.NewGuid(), request.Id, Ct));
+        var foreignListed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(Guid.NewGuid(), employee, Ct));
+
+        Assert.NotNull(found);
+        Assert.Equal(_world.CompanyId, found.CompanyId);
+        Assert.Equal(employee, found.EmployeeId);
+        Assert.Equal(LeaveRequestType.Vacation, found.Type);
+        Assert.Equal(LeaveRequestStatus.Pending, found.Status);
+        Assert.Equal(new DateOnly(2026, 12, 14), found.StartDate);
+        Assert.Equal(new DateOnly(2026, 12, 18), found.EndDate);
+        Assert.Equal(5, found.Days);
+        Assert.Equal("Viaje familiar", found.Notes);
+        Assert.Null(found.RejectionReason);
+        Assert.True(found.ExceedsBalance);
+        Assert.Equal(1, found.Version);
+        Assert.Equal(Now, found.CreatedAt);
+        Assert.Equal(request.Id, Assert.Single(listed).Id);
+        Assert.Null(foreignFound);
+        Assert.Empty(foreignListed);
+    }
+
+    [Fact]
+    public async Task TwoPendingRequestsThatShareADayConflict()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var exception = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 18), new DateOnly(2026, 12, 22))));
+
+        Assert.Equal(PayrollErrorCodes.VacationOverlap, exception.Code);
+        var database = Assert.IsType<DbUpdateException>(exception.InnerException);
+        var postgres = Assert.IsType<PostgresException>(database.InnerException);
+        Assert.Equal("23P01", postgres.SqlState);
+        Assert.Equal("EX_leave_requests_no_overlap", postgres.ConstraintName);
+        // The day after the end does not overlap.
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 19), new DateOnly(2026, 12, 22)));
+    }
+
+    [Fact]
+    public async Task ACancelledRequestDoesNotBlockTheSameDays()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var first = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(first);
+        await InScopeAsync(async provider =>
+        {
+            var tracked = await provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenant, first.Id, Ct);
+            tracked!.Cancel(Now);
+            await SaveAsync(provider);
+        });
+
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var listed = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .ListByEmployeeAsync(tenant, employee, Ct));
+        Assert.Equal(2, listed.Count);
+        Assert.Single(listed, item => item.Status == LeaveRequestStatus.Cancelled);
+        Assert.Single(listed, item => item.Status == LeaveRequestStatus.Pending);
+    }
+
+    [Fact]
+    public async Task ALeaveRequestCountsAsAPayrollRecordOfTheEmployee()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        await AddAsync(NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18)));
+
+        var own = await InScopeAsync(provider => provider.GetRequiredService<IPayrollEmployeeRecords>()
+            .AnyOfEmployeeAsync(tenant, employee, Ct));
+        var foreign = await InScopeAsync(provider => provider.GetRequiredService<IPayrollEmployeeRecords>()
+            .AnyOfEmployeeAsync(Guid.NewGuid(), employee, Ct));
+
+        Assert.True(own);
+        Assert.False(foreign);
+    }
+
+    // The CHECK backs the rule that only a rejected request carries a reason: the entity has no way to set one yet.
+    [Fact]
+    public async Task ARejectionReasonOnAPendingRequestViolatesTheCheck()
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days, rejection_reason,
+                     exceeds_balance, version, created_at, updated_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, 'Vacation', 'Pending',
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)}, 5, 'No alcanza', false, 1, now(), now())
+                """,
+                Ct)));
+
+        Assert.Equal("CK_leave_requests_rejection_reason", exception.ConstraintName);
+    }
+
+    [Fact]
+    public async Task TheInboxSearchFiltersOrdersAndPages()
+    {
+        var tenant = Guid.NewGuid();
+        // One employee per request: two pending requests of the same employee cannot share days.
+        async Task<LeaveRequest> AskAsync(Guid tenantId, int createdMinute)
+        {
+            var request = LeaveRequest.CreateVacation(
+                LeaveRequestId.New(), tenantId, _world.CompanyId, Guid.NewGuid(), new DateOnly(2026, 12, 14),
+                new DateOnly(2026, 12, 18), 5, null, false, Now.AddMinutes(createdMinute));
+            await AddAsync(request);
+            return request;
+        }
+
+        var newest = await AskAsync(tenant, 3);
+        var oldest = await AskAsync(tenant, 1);
+        var middle = await AskAsync(tenant, 2);
+        var approved = await AskAsync(tenant, 4);
+        var annulled = await AskAsync(tenant, 5);
+        var cancelled = await AskAsync(tenant, 6);
+        await AskAsync(Guid.NewGuid(), 0);
+        var vacation = NewVacation(tenant, approved.EmployeeId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        await ReviewAsync(tenant, approved.Id, tracked => tracked.Approve(vacation.Id, Ana, null, Now.AddHours(1)));
+        var other = NewVacation(tenant, annulled.EmployeeId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(other);
+        await ReviewAsync(tenant, annulled.Id, tracked => tracked.Approve(other.Id, Ana, null, Now.AddHours(1)));
+        // The annulment is the latest change, so it comes first among the closed ones although it was asked before the cancelled one.
+        await ReviewAsync(tenant, cancelled.Id, tracked => tracked.Cancel(Now.AddHours(2)));
+        await ReviewAsync(tenant, annulled.Id, tracked => tracked.Annul(Ana, Now.AddHours(3)));
+
+        Task<(IReadOnlyList<LeaveRequest> Items, int Total)> SearchAsync(
+            IReadOnlyList<LeaveRequestStatus> statuses, bool oldestFirst, int page) =>
+            InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+                .SearchAsync(new LeaveRequestSearch(tenant, statuses, oldestFirst, page, 2), Ct));
+
+        var first = await SearchAsync([LeaveRequestStatus.Pending], oldestFirst: true, page: 1);
+        var second = await SearchAsync([LeaveRequestStatus.Pending], oldestFirst: true, page: 2);
+        var closed = await SearchAsync(
+            [LeaveRequestStatus.Cancelled, LeaveRequestStatus.Annulled], oldestFirst: false, page: 1);
+        var counts = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .CountByStatusAsync(tenant, Ct));
+
+        Assert.Equal([oldest.Id, middle.Id], first.Items.Select(item => item.Id));
+        Assert.Equal(3, first.Total);
+        Assert.Equal([newest.Id], second.Items.Select(item => item.Id));
+        Assert.Equal([annulled.Id, cancelled.Id], closed.Items.Select(item => item.Id));
+        Assert.Equal(2, closed.Total);
+        Assert.Equal(
+            new Dictionary<LeaveRequestStatus, int>
+            {
+                [LeaveRequestStatus.Pending] = 3,
+                [LeaveRequestStatus.Approved] = 1,
+                [LeaveRequestStatus.Cancelled] = 1,
+                [LeaveRequestStatus.Annulled] = 1,
+            },
+            counts);
+    }
+
+    private async Task ReviewAsync(Guid tenantId, LeaveRequestId id, Action<LeaveRequest> review) =>
+        await InScopeAsync(async provider =>
+        {
+            var tracked = await provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenantId, id, Ct);
+            review(tracked!);
+            await SaveAsync(provider);
+        });
+
+    private Task<LeaveRequest?> LoadRequestAsync(Guid tenantId, LeaveRequestId id) =>
+        InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>().FindAsync(tenantId, id, Ct));
+
+    [Fact]
+    public async Task AReviewedRequestRoundTripsItsReview()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var vacation = NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+        var reviewedAt = Now.AddHours(1);
+        var annulledAt = Now.AddHours(2);
+
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Approve(vacation.Id, Ana, null, reviewedAt));
+        var approved = await LoadRequestAsync(tenant, request.Id);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Annul(Ana, annulledAt));
+        var annulled = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(approved);
+        Assert.Equal(LeaveRequestStatus.Approved, approved.Status);
+        Assert.Equal(vacation.Id, approved.VacationId);
+        Assert.Equal(Ana.SubjectId, approved.ReviewedBy);
+        Assert.Equal("Ana Gómez", approved.ReviewedByName);
+        Assert.Equal(reviewedAt, approved.ReviewedAt);
+        Assert.NotNull(annulled);
+        Assert.Equal(LeaveRequestStatus.Annulled, annulled.Status);
+        Assert.Null(annulled.VacationId);
+        Assert.Equal(Ana.SubjectId, annulled.AnnulledBy);
+        Assert.Equal("Ana Gómez", annulled.AnnulledByName);
+        Assert.Equal(annulledAt, annulled.AnnulledAt);
+        Assert.Equal(reviewedAt, annulled.ReviewedAt);
+    }
+
+    [Fact]
+    public async Task DeletingTheVacationOfAnApprovedRequestLeavesItWithoutVacation()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var vacation = NewVacation(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+        var request = NewLeaveRequest(tenant, employee, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(request);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.Approve(vacation.Id, Ana, null, Now));
+
+        await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IVacationRepository>();
+            repository.Remove((await repository.FindAsync(tenant, vacation.Id, Ct))!);
+            await SaveAsync(provider);
+        });
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestStatus.Approved, found.Status);
+        Assert.Null(found.VacationId);
+    }
+
+    // The CHECKs back the invariants of the entity for a write that does not go through it.
+    private async Task<string?> ViolatedByAReviewRowAsync(
+        string status, Guid? vacationId = null, DateTimeOffset? reviewedAt = null)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days,
+                     exceeds_balance, version, created_at, updated_at, vacation_id, reviewed_at)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, 'Vacation', {status},
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 18)}, 5, false, 1, now(), now(), {vacationId}::uuid,
+                    {reviewedAt}::timestamptz)
+                """,
+                Ct)));
+        return exception.ConstraintName;
+    }
+
+    [Fact]
+    public async Task ARejectedRequestWithoutReasonViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_rejected_reason", await ViolatedByAReviewRowAsync("Rejected", reviewedAt: Now));
+
+    [Fact]
+    public async Task AVacationOnAPendingRequestViolatesTheCheck()
+    {
+        var vacation = NewVacation(Guid.NewGuid(), Guid.NewGuid(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 18));
+        await AddAsync(vacation);
+
+        Assert.Equal("CK_leave_requests_vacation", await ViolatedByAReviewRowAsync("Pending", vacation.Id.Value));
+    }
+
+    [Fact]
+    public async Task AnApprovedRequestWithoutReviewViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_reviewed", await ViolatedByAReviewRowAsync("Approved"));
+
+    [Fact]
+    public async Task AnAnnulledRequestWithoutAnnulmentViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_annulled", await ViolatedByAReviewRowAsync("Annulled", reviewedAt: Now));
+
     [Fact]
     public async Task AResultKeepsItsVacationDaysAndPhotos()
     {
@@ -700,5 +1160,180 @@ public sealed class PayrollPersistenceTests : IClassFixture<PayrollPersistenceTe
         Assert.Empty(read.Liquidation.VacationPhotos);
         Assert.Equal(0m, read.Liquidation.Summary.VacationPay);
         Assert.Equal((0, 0m), (read.Liquidation.AbsenceDays, read.Liquidation.Summary.AbsencePay));
+    }
+
+    // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad y la ausencia que crea la aprobación.
+    private LeaveRequest NewIllness(
+        Guid tenantId, Guid employeeId, Guid fileId, DateOnly start, DateOnly end, bool isExtension = false) =>
+        LeaveRequest.CreateAbsence(
+            LeaveRequestId.New(), tenantId, _world.CompanyId, employeeId, LeaveRequestType.GeneralIllness, start, end, isExtension,
+            new LeaveAttachment(fileId, "incapacidad-eps.pdf"), null, Now);
+
+    private static Absence NewAbsenceOf(LeaveRequest request) =>
+        Absence.Create(
+            AbsenceId.New(), request.TenantId, request.CompanyId, request.EmployeeId, AbsenceType.GeneralIllness, request.StartDate,
+            request.EndDate, null, null, null, Now);
+
+    private async Task AddAsync(Absence absence) =>
+        await InScopeAsync(async provider =>
+        {
+            provider.GetRequiredService<IAbsenceRepository>().Add(absence);
+            await SaveAsync(provider);
+        });
+
+    [Fact]
+    public async Task AnIllnessRoundTripsItsAttachmentAndExtension()
+    {
+        var tenant = Guid.NewGuid();
+        var employee = Guid.NewGuid();
+        var fileId = Guid.CreateVersion7();
+        var request = NewIllness(tenant, employee, fileId, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16), isExtension: true);
+        await AddAsync(request);
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        var absence = NewAbsenceOf(request);
+        await AddAsync(absence);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.ApproveAbsence(absence.Id, Ana, null, Now));
+        var approved = await LoadRequestAsync(tenant, request.Id);
+
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestType.GeneralIllness, found.Type);
+        Assert.Equal(3, found.Days);
+        Assert.True(found.IsExtension);
+        Assert.Equal(fileId, found.AttachmentFileId);
+        Assert.Equal("incapacidad-eps.pdf", found.AttachmentFileName);
+        Assert.Null(found.AbsenceId);
+        Assert.NotNull(approved);
+        Assert.Equal(absence.Id, approved.AbsenceId);
+    }
+
+    [Fact]
+    public async Task DeletingTheAbsenceOfAnApprovedIllnessLeavesItWithoutAbsence()
+    {
+        var tenant = Guid.NewGuid();
+        var request = NewIllness(tenant, Guid.NewGuid(), Guid.CreateVersion7(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16));
+        await AddAsync(request);
+        var absence = NewAbsenceOf(request);
+        await AddAsync(absence);
+        await ReviewAsync(tenant, request.Id, tracked => tracked.ApproveAbsence(absence.Id, Ana, null, Now));
+
+        await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IAbsenceRepository>();
+            repository.Remove((await repository.FindAsync(tenant, absence.Id, Ct))!);
+            await SaveAsync(provider);
+        });
+
+        var found = await LoadRequestAsync(tenant, request.Id);
+        Assert.NotNull(found);
+        Assert.Equal(LeaveRequestStatus.Approved, found.Status);
+        Assert.Null(found.AbsenceId);
+    }
+
+    private async Task<string?> ViolatedByAnAbsenceRowAsync(
+        string type, Guid? fileId = null, string? fileName = null, bool isExtension = false, Guid? absenceId = null)
+    {
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO payroll.leave_requests
+                    (id, tenant_id, company_id, employee_id, type, status, start_date, end_date, days, exceeds_balance, version,
+                     created_at, updated_at, attachment_file_id, attachment_file_name, is_extension, absence_id)
+                VALUES ({Guid.CreateVersion7()}, {Guid.NewGuid()}, {_world.CompanyId}, {Guid.NewGuid()}, {type}, 'Pending',
+                    {new DateOnly(2026, 12, 14)}, {new DateOnly(2026, 12, 16)}, 3, false, 1, now(), now(), {fileId}::uuid,
+                    {fileName}::varchar, {isExtension}, {absenceId}::uuid)
+                """,
+                Ct)));
+        return exception.ConstraintName;
+    }
+
+    [Fact]
+    public async Task AnIllnessWithoutAttachmentViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_attachment_required", await ViolatedByAnAbsenceRowAsync("GeneralIllness"));
+
+    [Fact]
+    public async Task AHalfAttachmentViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_attachment", await ViolatedByAnAbsenceRowAsync("PaidLeave", fileId: Guid.CreateVersion7()));
+
+    [Fact]
+    public async Task AVacationWithAttachmentViolatesTheCheck() =>
+        Assert.Equal(
+            "CK_leave_requests_attachment_type",
+            await ViolatedByAnAbsenceRowAsync("Vacation", fileId: Guid.CreateVersion7(), fileName: "incapacidad-eps.pdf"));
+
+    [Fact]
+    public async Task AnExtensionOfAPaidLeaveViolatesTheCheck() =>
+        Assert.Equal("CK_leave_requests_extension", await ViolatedByAnAbsenceRowAsync("PaidLeave", isExtension: true));
+
+    [Fact]
+    public async Task AnAbsenceOnAPendingRequestViolatesTheCheck()
+    {
+        var illness = NewIllness(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.CreateVersion7(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16));
+        var absence = NewAbsenceOf(illness);
+        await AddAsync(absence);
+
+        Assert.Equal(
+            "CK_leave_requests_absence",
+            await ViolatedByAnAbsenceRowAsync(
+                "GeneralIllness", Guid.CreateVersion7(), "incapacidad-eps.pdf", absenceId: absence.Id.Value));
+    }
+
+    [Fact]
+    public async Task AnAbsenceKeepsItsTopUpChoiceAndReason()
+    {
+        var tenant = Guid.NewGuid();
+        var chosen = Absence.Create(
+            AbsenceId.New(), tenant, _world.CompanyId, Guid.NewGuid(), AbsenceType.GeneralIllness, new DateOnly(2026, 12, 14),
+            new DateOnly(2026, 12, 18), null, null, null, Now, GeneralIllnessTopUpChoice.FirstTwoDays, "Política interna de prueba");
+        var plain = Absence.Create(
+            AbsenceId.New(), tenant, _world.CompanyId, Guid.NewGuid(), AbsenceType.GeneralIllness, new DateOnly(2026, 12, 14),
+            new DateOnly(2026, 12, 18), null, null, null, Now);
+        await AddAsync(chosen);
+        await AddAsync(plain);
+
+        var (readChosen, readPlain) = await InScopeAsync(async provider =>
+        {
+            var repository = provider.GetRequiredService<IAbsenceRepository>();
+            return (await repository.FindAsync(tenant, chosen.Id, Ct), await repository.FindAsync(tenant, plain.Id, Ct));
+        });
+
+        Assert.Equal((GeneralIllnessTopUpChoice.FirstTwoDays, "Política interna de prueba"), (readChosen!.TopUpChoice, readChosen.TopUpReason));
+        Assert.Equal(GeneralIllnessTopUpChoice.CompanyPolicy, readPlain!.TopUpChoice);
+        Assert.Null(readPlain.TopUpReason);
+    }
+
+    [Fact]
+    public async Task AnUnknownTopUpChoiceViolatesTheCheck()
+    {
+        var absence = NewAbsenceOf(NewIllness(
+            Guid.NewGuid(), Guid.NewGuid(), Guid.CreateVersion7(), new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16)));
+        await AddAsync(absence);
+
+        var exception = await Assert.ThrowsAsync<PostgresException>(() => InScopeAsync(async provider =>
+            await provider.GetRequiredService<PayrollDbContext>().Database.ExecuteSqlAsync(
+                $"UPDATE payroll.absences SET top_up_choice = 'Always' WHERE id = {absence.Id.Value}", Ct)));
+
+        Assert.Equal("CK_absences_top_up_choice", exception.ConstraintName);
+    }
+
+    [Fact]
+    public async Task FindNamedAttachmentsGivesOnlyThoseOfTheTenant()
+    {
+        var tenant = Guid.NewGuid();
+        var pendingFile = Guid.CreateVersion7();
+        var rejectedFile = Guid.CreateVersion7();
+        var foreignFile = Guid.CreateVersion7();
+        await AddAsync(NewIllness(tenant, Guid.NewGuid(), pendingFile, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16)));
+        var rejected = NewIllness(tenant, Guid.NewGuid(), rejectedFile, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16));
+        await AddAsync(rejected);
+        await ReviewAsync(tenant, rejected.Id, tracked => tracked.Reject("No corresponde", Ana, Now));
+        await AddAsync(NewIllness(Guid.NewGuid(), Guid.NewGuid(), foreignFile, new DateOnly(2026, 12, 14), new DateOnly(2026, 12, 16)));
+
+        var named = await InScopeAsync(provider => provider.GetRequiredService<ILeaveRequestRepository>()
+            .FindNamedAttachmentsAsync(tenant, [pendingFile, rejectedFile, foreignFile, Guid.CreateVersion7()], Ct));
+
+        Assert.Equal(new[] { pendingFile, rejectedFile }.OrderBy(id => id), named.OrderBy(id => id));
     }
 }

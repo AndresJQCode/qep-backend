@@ -38,6 +38,10 @@ public static class NotificationEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        group.MapPost("/delete-read", DeleteReadAsync)
+            .Produces<DeleteReadResultDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
         group.MapPost("/read-by-resource", MarkReadByResourceAsync)
             .Produces<MarkResourceReadResultDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -94,6 +98,9 @@ public static class NotificationEndpoints
     private static async Task<IResult> MarkReadAsync(
         Guid tenantId, Guid notificationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.SendAsync(new MarkNotificationReadCommand(tenantId, notificationId), cancellationToken));
+
+    private static async Task<IResult> DeleteReadAsync(Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new DeleteReadNotificationsCommand(tenantId), cancellationToken));
 
     // Task-notices spec D-2/D-3: opening a ticket reads its assignment entries. A missing body is the same 422 as an empty one.
     private static async Task<IResult> MarkReadByResourceAsync(

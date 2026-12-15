@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Messaging.Application;
 using Modules.Messaging.Domain;
 using Modules.Messaging.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Messaging.Infrastructure.Coexistence;
 
@@ -128,6 +129,13 @@ internal sealed partial class HistorySyncRequestProcessor(IServiceScopeFactory s
         var services = scope.ServiceProvider;
         var dbContext = services.GetRequiredService<MessagingDbContext>();
         var clock = services.GetRequiredService<IClock>();
+        // Spec 2026-12-09 §2.6 (Q5): a una empresa con la eliminación pedida no se le pide el historial a Meta ni se le escribe la fila; el
+        // reclamo vence solo, hasta que el purgador la borre.
+        if (await services.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(sync.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
         var row = await dbContext.HistorySyncs.AsNoTracking()
             .Where(value => value.ConnectionId == sync.ConnectionId)
             .Select(value => new { value.ContactsState, value.HistoryState })

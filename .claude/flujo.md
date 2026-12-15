@@ -67,7 +67,7 @@ plugin `qcode-dev-ai` (`turno.ps1`). Por defecto los dos scripts usan Kiri en Wi
 
 | Clave                                         | Valor                                                                                     |
 | --------------------------------------------- | ----------------------------------------------------------------------------------------- |
-| Tarea programada (id en la app de escritorio) | `despachar-qep-backend-2`                                                                 |
+| Tarea programada (id en la app de escritorio) | `despachar-qep-backend`                                                                   |
 | Frecuencia de la ronda (cron, hora local)     | `*/10 * * * *` (cada 10 min, todo el día, todos los días; decisión del owner, 2026-11-29) |
 
 ## Modelos

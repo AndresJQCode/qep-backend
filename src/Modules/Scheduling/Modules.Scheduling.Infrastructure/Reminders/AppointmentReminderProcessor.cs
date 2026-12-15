@@ -133,9 +133,12 @@ internal sealed partial class AppointmentReminderProcessor(IServiceScopeFactory 
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var modules = await scope.ServiceProvider.GetRequiredService<ITenantModules>().FindAsync(tenantId, cancellationToken);
+            // Spec 2026-12-09 §2.6 (Q7): una empresa con la eliminación pedida sale de la consulta como una sin Mensajería: ni reclamo, ni
+            // recordatorio, ni historial. Sin caché entre pasadas.
             return modules is not null
                 && modules.IsEnabled(TenantModuleKeys.Scheduling)
-                && modules.IsEnabled(TenantModuleKeys.Messaging);
+                && modules.IsEnabled(TenantModuleKeys.Messaging)
+                && !await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(tenantId, cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
         {

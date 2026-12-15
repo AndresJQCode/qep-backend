@@ -21,6 +21,10 @@ public static class WholesaleAuditActions
 
     public const string DistributorDeleted = "wholesale.distributor.deleted";
 
+    /// <summary>Spec 2026-12-09 §2.5: el tenant del distribuidor se eliminó y la relación quedó sin vínculo. Actor: el sistema
+    /// (<see cref="Guid.Empty"/>).</summary>
+    public const string DistributorTenantReleased = "wholesale.distributor.tenant_released";
+
     public const string DistributorAccepted = "wholesale.distributor.accepted";
 
     /// <summary>Spec 2026-11-19 §6: el correo cambió al aceptar. El campo es <c>email</c>; los correos no van en la auditoría.</summary>

@@ -82,6 +82,29 @@ public sealed class SupportAutoCloseApiTests : IAsyncLifetime
         Assert.Equal(1L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
     }
 
+    // Spec 2026-12-09 §2.6 (Q6): el ticket de una empresa con la eliminación pedida no se cierra solo: ni traza, ni auditoría, ni
+    // TicketClosed en el hilo.
+    [Fact]
+    public async Task ATicketOfATenantBeingDeletedIsNotClosed()
+    {
+        var rig = await ResolvedTicketAsync();
+        var closeOn = await AutoCloseOnAsync(rig);
+        await RequestTenantDeletionAsync(Factory, rig.TenantId);
+
+        await TickAtAsync(closeOn.AddDays(1));
+
+        Assert.Equal("Resolved", (await rig.Scenario.DetailAsync(rig.TicketId)).GetProperty("status").GetString());
+        Assert.Equal(0L, await CountTicketEventsAsync(Factory, rig.Conversation, rig.TicketId, "TicketClosed"));
+        Assert.Equal(
+            0L,
+            await ScalarAsync(
+                Factory,
+                "SELECT count(*) FROM audit.entries WHERE action = @action AND resource_id = @id AND actor_id = @system",
+                ("action", SupportAuditActions.TicketStatusChanged),
+                ("id", rig.TicketId.ToString()),
+                ("system", Guid.Empty)));
+    }
+
     // Review Focus 4: una respuesta del cliente después de resolver, vinculada al ticket, corre la fecha.
     [Fact]
     public async Task ACustomerReplyAfterResolvingRestartsTheCount()

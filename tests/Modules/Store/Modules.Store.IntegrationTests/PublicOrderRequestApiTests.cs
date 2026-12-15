@@ -5,8 +5,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
+using Modules.Quotations.Application;
 using Modules.Store.Application;
 using Npgsql;
+using Qep.Testing;
 using static Modules.Store.IntegrationTests.PublicStoreFixture;
 
 namespace Modules.Store.IntegrationTests;
@@ -118,6 +120,7 @@ public sealed class PublicOrderRequestApiTests
             ["clientRequestId"] = Guid.CreateVersion7(),
             ["turnstileToken"] = "token",
             ["currency"] = "COP",
+            ["paymentMethod"] = "CashOnDelivery",
             ["billing"] = Billing(rig),
             ["shipping"] = null,
             ["note"] = "Entregar en portería",
@@ -364,6 +367,172 @@ public sealed class PublicOrderRequestApiTests
 
         await AssertRejectedAsync(response, HttpStatusCode.UnprocessableEntity, "store.order_request.consent_required");
         Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    private static Task<Rig> OpenRigWithTransferAsync() =>
+        OpenRigAsync(tweak: (_, body) => body["paymentMethods"] = new { cashOnDelivery = true, transfer = true });
+
+    private static async Task<HttpResponseMessage> SubmitWithEvidenceAsync(Rig rig, string evidence, Dictionary<string, object?> body)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, Url("/order-requests")) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Qep-Visitor-Ip", NextIp());
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(evidence, request, body, response);
+        return response;
+    }
+
+    private static void AssertTransfer(JsonNode receipt)
+    {
+        var transfer = Assert.IsType<JsonObject>(receipt["transfer"]);
+        Assert.Equal(
+            ("Bancolombia", "A-COP-1", "Origen Botánico SAS", "COP"),
+            ((string)transfer["bankName"]!, (string)transfer["accountNumber"]!, (string)transfer["holderName"]!,
+                (string)transfer["currency"]!));
+        Assert.Equal((decimal)receipt["total"]!, (decimal)transfer["amount"]!);
+    }
+
+    // CA-4.
+    [Fact]
+    public async Task ACashOnDeliverySubmissionCreatesACashOnDeliveryOrder()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(rig, "order_request_cash_on_delivery_receipt.json", Body(rig)));
+
+        Assert.Equal("CashOnDelivery", (string)receipt["paymentMethod"]!);
+        Assert.True(receipt.AsObject().ContainsKey("transfer"));
+        Assert.Null(receipt["transfer"]);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal((Modules.Quotations.Domain.PaymentMode.CashOnDelivery, (string?)null), (order.PaymentMode, order.PaymentMethod));
+    }
+
+    // CA-4.
+    [Fact]
+    public async Task ATransferSubmissionCreatesAPrepaidTransferenciaOrderAndTheReceiptCarriesTheAccount()
+    {
+        await using var rig = await OpenRigWithTransferAsync();
+        var body = Body(rig, b => b["paymentMethod"] = "Transfer");
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(rig, "order_request_transfer_receipt.json", body));
+
+        Assert.Equal("Transfer", (string)receipt["paymentMethod"]!);
+        AssertTransfer(receipt);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal((Modules.Quotations.Domain.PaymentMode.Prepaid, "Transferencia"), (order.PaymentMode, order.PaymentMethod));
+    }
+
+    // CA-5.
+    [Fact]
+    public async Task ADisabledOrMissingPaymentMethodIs422AndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var disabled = await SubmitWithEvidenceAsync(
+            rig, "order_request_payment_method_unavailable.json", Body(rig, b => b["paymentMethod"] = "Transfer"));
+        var missing = await SubmitAsync(rig, Body(rig, b => b.Remove("paymentMethod")));
+
+        foreach (var response in new[] { disabled, missing })
+        {
+            var problem = await PublicStoreFixture.JsonAsync(response);
+            Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+            Assert.Equal("store.order.payment_method_unavailable", (string)problem["code"]!);
+            Assert.NotNull(problem["errors"]!["paymentMethod"]);
+        }
+
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    private static Action<StoreSettingsFixture, Dictionary<string, object?>> ShippingPrice(decimal price) =>
+        (settings, body) => body["currencies"] = new[]
+        {
+            new
+            {
+                currency = "COP",
+                billingAccount = new
+                {
+                    companyId = settings.Company.Id,
+                    bankName = "Bancolombia",
+                    accountNumber = "A-COP-1",
+                    currency = "COP",
+                },
+                shippingPrice = price,
+            },
+        };
+
+    // Cinco camisetas de 10.000: 50.000 de productos.
+    private static Dictionary<string, object?> FiveShirts(Rig rig) =>
+        Body(rig, b => b["lines"] = new[] { new { variantId = rig.Variant, quantity = 5 } });
+
+    private static async Task<object> FreightTaxRateIdAsync(Rig rig) =>
+        (await rig.Fixture.ScalarAsync(
+            "SELECT freight_tax_rate_id FROM quotations.tenant_quotation_settings WHERE tenant_id = @id", Tenant))!;
+
+    // Spec 2026-12-13 (precio fijo del envío), CA-4: el pedido lleva el flete cobrado con la tasa del tenant, sin transportadora,
+    // y el total del recibo lo incluye.
+    [Fact]
+    public async Task AHomeDeliveryOrderCarriesTheChargedFreightAndTheReceiptTotalIncludesIt()
+    {
+        await using var rig = await OpenRigAsync(tweak: ShippingPrice(12_000m));
+        var percentage = (decimal)(await rig.Fixture.ScalarAsync(
+            "SELECT percentage FROM catalog.tax_rates WHERE id = @id", (Guid)await FreightTaxRateIdAsync(rig)))!;
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(
+            rig, "order_request_charged_freight_receipt.json", FiveShirts(rig)));
+
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal(
+            (Modules.Quotations.Domain.FreightChargeMode.Charged, 12_000m, (int)percentage, (Guid?)null),
+            (order.FreightChargeMode, order.FreightAmount, order.FreightTaxPercentage, order.CarrierId));
+        Assert.Equal((62_000m, 62_000m), ((decimal)receipt["total"]!, order.Total));
+    }
+
+    // CA-4.
+    [Fact]
+    public async Task AZeroShippingPriceOrderIsFree()
+    {
+        await using var rig = await OpenRigAsync(tweak: ShippingPrice(0m));
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, FiveShirts(rig)));
+
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Equal((Modules.Quotations.Domain.FreightChargeMode.Free, 0m), (order.FreightChargeMode, order.FreightAmount));
+        Assert.Equal(50_000m, (decimal)receipt["total"]!);
+    }
+
+    // CA-5: la tasa se desactivó después de guardar los ajustes.
+    [Fact]
+    public async Task ADeactivatedFreightTaxRateIs422ShippingUnavailableAndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync(tweak: ShippingPrice(12_000m));
+        var rateId = await FreightTaxRateIdAsync(rig);
+        var deactivated = await rig.Fixture.Settings.Admin.PostAsync(
+            $"/api/v1/tenants/{Tenant}/catalog/tax-rates/{rateId}/deactivate", null, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
+        var rows = (await OrdersAsync(rig), await rig.Fixture.CustomerRowsAsync());
+
+        var response = await SubmitWithEvidenceAsync(rig, "order_request_shipping_unavailable.json", FiveShirts(rig));
+
+        var problem = await PublicStoreFixture.JsonAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("store.order.shipping_unavailable", (string)problem["code"]!);
+        Assert.False(problem.AsObject().ContainsKey("errors"));
+        Assert.Equal(rows, (await OrdersAsync(rig), await rig.Fixture.CustomerRowsAsync()));
+    }
+
+    [Fact]
+    public async Task ATransferRetryReturnsTheSameReceipt()
+    {
+        await using var rig = await OpenRigWithTransferAsync();
+        var body = Body(rig, b => b["paymentMethod"] = "Transfer");
+
+        var first = await CreatedAsync(await SubmitAsync(rig, body));
+        var retry = await SubmitAsync(rig, body);
+        var second = await PublicStoreFixture.JsonAsync(retry);
+
+        Assert.Equal(HttpStatusCode.Created, retry.StatusCode);
+        Assert.Equal(((Guid)first["id"]!, "Transfer"), ((Guid)second["id"]!, (string)second["paymentMethod"]!));
+        AssertTransfer(second);
+        Assert.Equal(1, await OrdersAsync(rig));
     }
 
     [Fact]
@@ -675,7 +844,7 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var json = await PublicStoreFixture.JsonAsync(response);
         Assert.Equal("validation.failed", (string)json["code"]!);
-        Assert.NotNull(json["errors"]!["Billing.IdentificationType"]);
+        Assert.NotNull(json["errors"]!["billing.identificationType"]);
         Assert.Equal(0, rig.Captcha.Calls);
         Assert.Equal(0, await OrdersAsync(rig));
         await AssertNextNumberIsFirstAsync(rig);
@@ -691,7 +860,7 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var json = await PublicStoreFixture.JsonAsync(response);
         Assert.Equal("validation.failed", (string)json["code"]!);
-        Assert.NotNull(json["errors"]!["Billing.Email"]);
+        Assert.NotNull(json["errors"]!["billing.email"]);
         Assert.Equal(0, rig.Captcha.Calls);
         Assert.Equal(0, await OrdersAsync(rig));
     }
@@ -829,5 +998,270 @@ public sealed class PublicOrderRequestApiTests
         Assert.Equal(0m, order.TaxAmount);
         Assert.Equal(23_800m, order.Total);
         Assert.All(order.Items, item => Assert.Equal(0, item.TaxPercentage));
+    }
+
+    // ---- Recoger en tienda (spec 2026-12-13) ----------------------------------------------------------------------------------
+
+    private static Dictionary<string, object?> PickupPointBody(string name, bool isActive = true, Guid? id = null) => new()
+    {
+        ["id"] = id,
+        ["name"] = name,
+        ["address"] = "100 Biscayne Blvd",
+        ["country"] = "US",
+        ["departmentId"] = null,
+        ["cityId"] = null,
+        ["cityName"] = "Miami",
+        ["schedule"] = "Lunes a viernes 8:00 a 17:00",
+        ["isActive"] = isActive,
+    };
+
+    /// <summary>Los dos métodos de envío y los tres de pago prendidos, con envío a 12.000 y los puntos dados.</summary>
+    private static Action<StoreSettingsFixture, Dictionary<string, object?>> PickupSettings(
+        params Dictionary<string, object?>[] points) =>
+        (settings, body) =>
+        {
+            ShippingPrice(12_000m)(settings, body);
+            body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+            body["paymentMethods"] = new { cashOnDelivery = true, transfer = true, payInStore = true };
+            body["pickupPoints"] = points;
+        };
+
+    private static async Task<(JsonNode Settings, string Version)> ReadSettingsAsync(Rig rig)
+    {
+        var response = await rig.Fixture.Settings.GetAsync();
+        var version = response.Headers.ETag!.Tag.Trim('"');
+        return (await PublicStoreFixture.JsonAsync(response), version);
+    }
+
+    private static async Task<Guid> PointIdAsync(Rig rig, string name) =>
+        (Guid)(await ReadSettingsAsync(rig)).Settings["pickupPoints"]!.AsArray()
+            .Single(point => (string)point!["name"]! == name)!["id"]!;
+
+    private static Dictionary<string, object?> PickupOrderBody(Rig rig, Guid pointId, string paymentMethod = "PayInStore") =>
+        Body(rig, body =>
+        {
+            body["deliveryMethod"] = "StorePickup";
+            body["pickupPointId"] = pointId;
+            body["paymentMethod"] = paymentMethod;
+            body["lines"] = new[] { new { variantId = rig.Variant, quantity = 5 } };
+        });
+
+    private static async Task AssertProblemAsync(HttpResponseMessage response, string code, string field)
+    {
+        var problem = await PublicStoreFixture.JsonAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(code, (string)problem["code"]!);
+        Assert.Equal([field], problem["errors"]!.AsObject().Select(pair => pair.Key));
+    }
+
+    // CA-4: el pedido queda como recogida, sin flete, con pago en tienda y la copia del punto; cambiar el punto después no lo toca.
+    [Fact]
+    public async Task AStorePickupPayInStoreOrderIsPrepaidPagoEnTiendaWithoutFreightAndKeepsTheCopy()
+    {
+        await using var rig = await OpenRigAsync(tweak: PickupSettings(PickupPointBody("Bodega Centro")));
+        var pointId = await PointIdAsync(rig, "Bodega Centro");
+        var copy = new Modules.Quotations.Domain.OrderPickupPoint(
+            "Bodega Centro", "100 Biscayne Blvd", "Miami", "Lunes a viernes 8:00 a 17:00");
+
+        var receipt = await CreatedAsync(await SubmitWithEvidenceAsync(
+            rig, "order_request_store_pickup_pay_in_store_receipt.json", PickupOrderBody(rig, pointId)));
+
+        Assert.Equal(50_000m, (decimal)receipt["total"]!);
+        Assert.Equal("PayInStore", (string)receipt["paymentMethod"]!);
+        Assert.True(receipt.AsObject().ContainsKey("transfer"));
+        Assert.Null(receipt["transfer"]);
+        Assert.Equal(
+            (copy.Name, copy.Address, copy.CityName, copy.Schedule),
+            ((string)receipt["pickupPoint"]!["name"]!, (string)receipt["pickupPoint"]!["address"]!,
+                (string)receipt["pickupPoint"]!["cityName"]!, (string)receipt["pickupPoint"]!["schedule"]!));
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.True(order.IsStorePickup);
+        Assert.Equal(Modules.Quotations.Domain.ShippingDetails.None, order.ShippingDetails);
+        Assert.Equal(
+            (Modules.Quotations.Domain.PaymentMode.Prepaid, "Pago en tienda"), (order.PaymentMode, order.PaymentMethod));
+        Assert.Equal(copy, order.PickupPoint);
+
+        var (_, version) = await ReadSettingsAsync(rig);
+        var renamed = PickupPointBody("Bodega Centro renombrada", isActive: false, id: pointId);
+        await rig.Fixture.Settings.SaveAsync(
+            rig.Fixture.Settings.Body(body => PickupSettings(renamed, PickupPointBody("Bodega Norte"))(rig.Fixture.Settings, body)),
+            ifMatch: version);
+
+        Assert.Equal(copy, (await LoadOrderAsync(rig, (Guid)receipt["id"]!)).PickupPoint);
+    }
+
+    // CA-5.
+    [Fact]
+    public async Task APaymentThatDoesNotFitTheDeliveryIs422AndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync(tweak: PickupSettings(PickupPointBody("Bodega Centro")));
+        var pointId = await PointIdAsync(rig, "Bodega Centro");
+
+        var cashOnPickup = await SubmitWithEvidenceAsync(
+            rig, "order_request_payment_method_not_allowed.json", PickupOrderBody(rig, pointId, "CashOnDelivery"));
+        var payInStoreAtHome = await SubmitAsync(rig, Body(rig, body => body["paymentMethod"] = "PayInStore"));
+
+        await AssertProblemAsync(cashOnPickup, "store.order.payment_method_not_allowed", "paymentMethod");
+        await AssertProblemAsync(payInStoreAtHome, "store.order.payment_method_not_allowed", "paymentMethod");
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    // CA-5.
+    [Fact]
+    public async Task AnInactivePickupPointIs422PickupPointUnavailableAndWritesNothing()
+    {
+        await using var rig = await OpenRigAsync(tweak: PickupSettings(
+            PickupPointBody("Bodega Centro"), PickupPointBody("Bodega Sur", isActive: false)));
+        var inactive = await PointIdAsync(rig, "Bodega Sur");
+        var customers = await rig.Fixture.CustomerRowsAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_pickup_point_unavailable.json", PickupOrderBody(rig, inactive));
+
+        await AssertProblemAsync(response, "store.order.pickup_point_unavailable", "pickupPointId");
+        Assert.Equal(0, await OrdersAsync(rig));
+        Assert.Equal(customers, await rig.Fixture.CustomerRowsAsync());
+    }
+
+    // Un método de envío apagado no se crea: ni la recogida apagada ni el envío apagado.
+    [Fact]
+    public async Task ADisabledDeliveryMethodIs422DeliveryMethodUnavailable()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var pickupOff = await SubmitWithEvidenceAsync(
+            rig, "order_request_delivery_method_unavailable.json", PickupOrderBody(rig, Guid.CreateVersion7(), "CashOnDelivery"));
+
+        await AssertProblemAsync(pickupOff, "store.order.delivery_method_unavailable", "deliveryMethod");
+        Assert.Equal(0, await OrdersAsync(rig));
+
+        await using var homeOff = await OpenRigAsync(tweak: (settings, body) =>
+        {
+            PickupSettings(PickupPointBody("Bodega Centro"))(settings, body);
+            body["deliveryMethods"] = new { homeDelivery = false, storePickup = true };
+        });
+
+        var shipped = await SubmitAsync(homeOff, Body(homeOff));
+
+        await AssertProblemAsync(shipped, "store.order.delivery_method_unavailable", "deliveryMethod");
+        Assert.Equal(0, await OrdersAsync(homeOff));
+    }
+
+    // Spec 2026-12-14 (correo opcional en el checkout): el tenant lo apaga en los ajustes de la tienda.
+    private static Task<Rig> OpenRigWithOptionalEmailAsync() =>
+        OpenRigAsync((_, body) => body["checkoutFields"] = new { emailRequired = false });
+
+    private static Dictionary<string, object?> BodyWithEmail(Rig rig, string? email) =>
+        Body(rig, body => body["billing"] = Billing(rig, billing => billing["email"] = email));
+
+    [Fact]
+    public async Task AnOrderWithoutEmailEntersWhenTheStoreMakesItOptional()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_without_email_when_optional.json", BodyWithEmail(rig, null));
+
+        var receipt = await CreatedAsync(response);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Null(order.Billing!.Email);
+        Assert.Equal("Complete", await rig.Fixture.ScalarAsync("SELECT completeness FROM customers.customers WHERE id = @id", order.ClientId));
+        Assert.Equal("123456", await rig.Fixture.ScalarAsync("SELECT identification_number FROM customers.customers WHERE id = @id", order.ClientId));
+        Assert.Null(await rig.Fixture.ScalarAsync("SELECT email FROM customers.customers WHERE id = @id", order.ClientId));
+    }
+
+    [Fact]
+    public async Task AnEmptyEmailAlsoEntersWhenOptional()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, BodyWithEmail(rig, "")));
+
+        Assert.Null((await LoadOrderAsync(rig, (Guid)receipt["id"]!)).Billing!.Email);
+    }
+
+    [Fact]
+    public async Task AMalformedEmailIs422EvenWhenOptional()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_malformed_email_when_optional.json", BodyWithEmail(rig, "no-es-un-correo"));
+
+        await AssertProblemAsync(response, "validation.failed", "billing.email");
+        Assert.Equal(0, rig.Captcha.Calls);
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    [Fact]
+    public async Task CreateAccountWithoutEmailIs422OnTheEmail()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+        var body = BodyWithEmail(rig, null);
+        body["createAccount"] = new { password = "una-contrasena-larga", acceptsDataPolicy = true };
+
+        var response = await SubmitWithEvidenceAsync(rig, "order_request_create_account_without_email.json", body);
+
+        await AssertProblemAsync(response, "validation.failed", "billing.email");
+        Assert.Equal(0, await OrdersAsync(rig));
+        Assert.Equal(0L, await rig.Fixture.ScalarAsync(
+            "SELECT count(*) FROM platform.outbox_messages WHERE event_name = 'store.buyer-signup-requested.v1'"));
+    }
+
+    // D1: el pedido de la tienda sin correo se edita, se marca pagado y se factura; el asesor no inventa un correo.
+    [Fact]
+    public async Task AStoreOrderWithoutEmailIsEditedMarkedPaidAndInvoiced()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+        var receipt = await CreatedAsync(await SubmitAsync(rig, BodyWithEmail(rig, null)));
+        var orderId = (Guid)receipt["id"]!;
+        await StoreApiHarness.SeedCallerMembershipAsync(rig.Fixture.Settings.Factory, "Quien atiende");
+        using var advisor = rig.Fixture.Settings.ClientFor(
+            StoreApiHarness.TenantId,
+            OrdersPermissions.OrderRead,
+            OrdersPermissions.OrderManage,
+            OrdersPermissions.OrderApprove,
+            OrdersPermissions.OrderInvoice);
+        var url = $"/api/v1/tenants/{Tenant}/orders/{orderId}";
+        var ct = TestContext.Current.CancellationToken;
+        var detail = await PublicStoreFixture.JsonAsync(await advisor.GetAsync(url, ct));
+        using var edit = new HttpRequestMessage(HttpMethod.Put, url)
+        {
+            Content = JsonContent.Create(new
+            {
+                // El guardado exige las líneas: van las mismas que ya tiene.
+                items = new[] { new { variantId = rig.Variant, quantity = 2 } },
+                notes = (string?)detail["order"]!["notes"],
+                billing = new
+                {
+                    party = new
+                    {
+                        name = "Ana Pérez",
+                        identificationType = "CC",
+                        identificationNumber = "1020304050",
+                        phone = "+573001234567",
+                        email = (string?)null,
+                        address = "Calle 1 # 2-3",
+                        country = "CO",
+                        departmentId = rig.Department,
+                        cityId = rig.City,
+                    },
+                    billingVatSurplus = false,
+                },
+            }),
+        };
+        edit.Headers.TryAddWithoutValidation("If-Match", $"\"{(long)detail["order"]!["version"]!}\"");
+
+        var edited = await advisor.SendAsync(edit, ct);
+
+        var editedBody = await PublicStoreFixture.JsonAsync(edited);
+        Assert.True(edited.StatusCode == HttpStatusCode.OK, editedBody.ToJsonString());
+        var billing = editedBody["order"]!["parties"]!.AsArray().Single(party => (string)party!["role"]! == "Billing")!;
+        Assert.Equal("1020304050", (string)billing["identificationNumber"]!);
+        Assert.Null(billing["email"]);
+        var paid = await advisor.PostAsync($"{url}/mark-paid", content: null, ct);
+        Assert.True(paid.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(paid));
+        var invoiced = await advisor.PostAsync($"{url}/invoice", content: null, ct);
+        Assert.True(invoiced.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(invoiced));
     }
 }

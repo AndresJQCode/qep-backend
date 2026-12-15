@@ -44,6 +44,11 @@ public sealed class TenantDeletion
     /// <summary>Filas borradas por cada purgador, para el rastro; null hasta completar.</summary>
     public IReadOnlyDictionary<string, int>? PurgedRows { get; private set; }
 
+    /// <summary>Spec 2026-12-10 §2.4: lo que pasó con cada cuenta al darla de baja ante su proveedor. Null = todavía no se dio de
+    /// baja (o la eliminación es anterior a la baja); vacía = no había nada que dar de baja. Se anota una sola vez: un reintento no
+    /// vuelve a llamar a los proveedores.</summary>
+    public IReadOnlyList<TenantDeletionProviderEntry>? ProviderOffboarding { get; private set; }
+
     public static TenantDeletion Request(
         TenantId tenantId,
         string slug,
@@ -105,6 +110,18 @@ public sealed class TenantDeletion
         CompletedAt = occurredAt;
         LeaseUntil = null;
         PurgedRows = purgedRows;
+    }
+
+    public void RecordProviderOffboarding(IReadOnlyList<TenantDeletionProviderEntry> entries)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        EnsureRunning();
+        if (ProviderOffboarding is not null)
+        {
+            throw new InvalidOperationException("The provider offboarding of this tenant deletion is already recorded.");
+        }
+
+        ProviderOffboarding = [.. entries];
     }
 
     private void EnsureRunning()

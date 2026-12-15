@@ -8,6 +8,8 @@ internal sealed class PlatformTenantDataPurger(PlatformDbContext dbContext) : IT
 {
     public string Source => "platform";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables { get; } = [new("platform", "request_failures")];
 
     public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) =>

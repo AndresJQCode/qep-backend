@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -9,6 +10,7 @@ using Modules.Integrations.Infrastructure.Anthropic;
 using Modules.Integrations.Infrastructure.Coordinadora;
 using Modules.Integrations.Infrastructure.ExternalApi;
 using Modules.Integrations.Infrastructure.Meta;
+using Modules.Integrations.Infrastructure.Offboarding;
 using Modules.Integrations.Infrastructure.OpenAi;
 using Modules.Integrations.Infrastructure.Persistence;
 using Modules.Integrations.Infrastructure.SecretProtection;
@@ -40,6 +42,10 @@ public static class IntegrationsInfrastructureExtensions
         services.AddScoped<IConnectionRouteRepository, ConnectionRouteRepository>();
         services.AddScoped<IConnectionRoutes, ConnectionRoutes>();
         services.AddScoped<IIntegrationsUnitOfWork, IntegrationsUnitOfWork>();
+        // Spec 2026-12-09: eliminar una empresa (sólo las conexiones de Siigo y Coordinadora).
+        services.AddScoped<ITenantDataPurger, IntegrationsTenantDataPurger>();
+        // Spec 2026-12-10: la baja ante Meta y Shopify, antes de que el purgador borre los tokens.
+        services.AddScoped<ITenantProviderOffboarding, IntegrationsTenantProviderOffboarding>();
         services.AddScoped<IIntegrationsAuditRecorder, IntegrationsAuditRecorder>();
         services.AddScoped<IConnectionEventPublisher, IntegrationsEventPublisher>();
         services.AddSingleton<IIntegrationProviderCatalog, IntegrationProviderCatalog>();

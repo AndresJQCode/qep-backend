@@ -846,8 +846,8 @@ public sealed class WarehouseLayoutWriteApiTests
         Assert.Equal("wms.location.parent_invalid", await CodeOfAsync(unknown));
         Assert.Equal("wms.location.role_not_allowed", await CodeOfAsync(systemRole));
         Assert.Equal("validation.failed", await CodeOfAsync(badSides));
-        Assert.Contains("Sides", (await JsonOfAsync(badSides)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
-        Assert.Contains("CodePattern", (await JsonOfAsync(badPattern)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
+        Assert.Contains("sides", (await JsonOfAsync(badSides)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
+        Assert.Contains("codePattern", (await JsonOfAsync(badPattern)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
     }
 
     [Fact]
@@ -936,10 +936,10 @@ public sealed class WarehouseLayoutWriteApiTests
             Assert.Contains(key, (await JsonOfAsync(response)).GetProperty("errors").EnumerateObject().Select(property => property.Name));
         }
 
-        await AssertInvalidAsync(await PreviewAsync(manager, warehouse.Id, Block(zone, newZoneCode: "ZONA-N")), "NewZone");
-        await AssertInvalidAsync(await GenerateAsync(manager, warehouse.Id, Block(zone, newZoneCode: "ZONA-N")), "NewZone");
-        await AssertInvalidAsync(await PreviewAsync(manager, warehouse.Id, Block(zoneId: null)), "ZoneId");
-        await AssertInvalidAsync(await GenerateAsync(manager, warehouse.Id, Block(zoneId: null)), "ZoneId");
+        await AssertInvalidAsync(await PreviewAsync(manager, warehouse.Id, Block(zone, newZoneCode: "ZONA-N")), "newZone");
+        await AssertInvalidAsync(await GenerateAsync(manager, warehouse.Id, Block(zone, newZoneCode: "ZONA-N")), "newZone");
+        await AssertInvalidAsync(await PreviewAsync(manager, warehouse.Id, Block(zoneId: null)), "zoneId");
+        await AssertInvalidAsync(await GenerateAsync(manager, warehouse.Id, Block(zoneId: null)), "zoneId");
 
         Assert.Equal(locations, await CountAsync(database, "locations"));
         Assert.Equal(0L, await CountAsync(database, "layout_elements"));

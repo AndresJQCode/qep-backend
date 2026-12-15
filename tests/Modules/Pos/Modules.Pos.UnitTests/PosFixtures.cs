@@ -20,13 +20,14 @@ internal static class PosFixtures
         "6045551234");
 
     public static CashSession OpenSession(
-        decimal openingFloat = 100_000m, MemberId? cashier = null, string currency = "COP", bool chargesVat = true) =>
+        decimal openingFloat = 100_000m, MemberId? cashier = null, string currency = "COP", bool chargesVat = true,
+        string? country = null) =>
         CashSession.Open(
             CashSessionId.New(),
             TenantId,
             cashier ?? Cashier,
             "Laura Gómez",
-            Company with { ChargesVat = chargesVat },
+            Company with { ChargesVat = chargesVat, Country = country },
             currency,
             openingFloat,
             Now);

@@ -17,7 +17,7 @@ public sealed class WebhookRoutingTests
     {
         var directory = new FakeDirectory();
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var routing = new WebhookRouting(directory, new NoTenantModules(), cache);
+        var routing = new WebhookRouting(directory, new NoTenantModules(), new FakeDeletionState(), cache);
 
         Assert.Null(await routing.FindRouteAsync("111", Ct));
         var route = new MessagingRoute(Guid.CreateVersion7(), Guid.CreateVersion7(), "Active");
@@ -32,12 +32,37 @@ public sealed class WebhookRoutingTests
     {
         var directory = new FakeDirectory { Route = new MessagingRoute(Guid.CreateVersion7(), Guid.CreateVersion7(), "Active") };
         using var cache = new MemoryCache(new MemoryCacheOptions());
-        var routing = new WebhookRouting(directory, new NoTenantModules(), cache);
+        var routing = new WebhookRouting(directory, new NoTenantModules(), new FakeDeletionState(), cache);
 
         await routing.FindRouteAsync("111", Ct);
         await routing.FindRouteAsync("111", Ct);
 
         Assert.Equal(1, directory.Calls);
+    }
+
+    /// <summary>Spec 2026-12-09 §2.5: la guarda de eliminación no se cachea, a diferencia de la ruta y del módulo. Con caché, un
+    /// webhook que llega en el minuto siguiente a la solicitud escribiría filas de la empresa.</summary>
+    [Fact]
+    public async Task TheDeletionGuardIsNotCached()
+    {
+        var deletions = new FakeDeletionState();
+        using var cache = new MemoryCache(new MemoryCacheOptions());
+        var routing = new WebhookRouting(new FakeDirectory(), new NoTenantModules(), deletions, cache);
+        var tenantId = Guid.CreateVersion7();
+
+        Assert.False(await routing.IsTenantBeingDeletedAsync(tenantId, Ct));
+        deletions.Deleted.Add(tenantId);
+
+        Assert.True(await routing.IsTenantBeingDeletedAsync(tenantId, Ct));
+        Assert.False(await routing.IsTenantBeingDeletedAsync(Guid.CreateVersion7(), Ct));
+    }
+
+    private sealed class FakeDeletionState : ITenantDeletionState
+    {
+        public HashSet<Guid> Deleted { get; } = [];
+
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(Deleted.Contains(tenantId));
     }
 
     private sealed class FakeDirectory : IMessagingConnectionDirectory

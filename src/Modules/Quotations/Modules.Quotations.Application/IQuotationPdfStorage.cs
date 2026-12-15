@@ -57,4 +57,11 @@ public interface IQuotationPdfStorage
     /// </summary>
     Task<string> CreateDownloadUrlAsync(
         string storageKey, string downloadFileName, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Borra del bucket privado un PDF que este módulo guardó (<see cref="SaveAsync"/>). Lo usa la eliminación de una empresa
+    /// (spec 2026-12-09 §2.7): borrar una clave que ya no existe no falla, así que el reintento de un intento caído repite los
+    /// mismos borrados sin error. Un fallo de R2 sube.
+    /// </summary>
+    Task DeleteAsync(string storageKey, CancellationToken cancellationToken);
 }

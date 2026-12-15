@@ -26,7 +26,7 @@ public sealed class MessagingWaitsQueryTests
 
         var from = new DateOnly(2026, 10, 5);
         Assert.Empty(Keys(new GetMessagingWaitsReportQuery(TenantId, from, from, "day", null)));
-        Assert.Equal(["from", "to", "groupBy", "channel"], Keys(new GetMessagingWaitsReportQuery(TenantId, null, null, "year", "Telegram")));
-        Assert.Equal(["from"], Keys(new GetMessagingWaitsReportQuery(TenantId, from.AddDays(1), from, "day", null)));
+        Assert.Equal(["From", "To", "GroupBy", "Channel"], Keys(new GetMessagingWaitsReportQuery(TenantId, null, null, "year", "Telegram")));
+        Assert.Equal(["From"], Keys(new GetMessagingWaitsReportQuery(TenantId, from.AddDays(1), from, "day", null)));
     }
 }

@@ -11,7 +11,7 @@ namespace Modules.Reporting.Application;
 /// sino por sensibilidad del dato — pedidos y cotizaciones son el trabajo diario de la asesora,
 /// mientras que el histórico de precios y el padrón completo de clientes son de administración.
 ///
-/// **Cada uno necesita sus TRES registros** en <c>QepServiceCollectionExtensions</c>: el
+/// **Cada uno necesita sus TRES registros** en <c>AuthorizationRegistration</c> y <c>ReportingRegistration</c>: el
 /// <c>PermissionDefinition</c> del catálogo, la lista del <c>RoleDefinition</c> que lo otorga, y
 /// el <c>AddPolicy</c>. Sin la política, <c>RequireAuthorization</c> no resuelve y el síntoma es
 /// **500, no 403**.

@@ -268,6 +268,62 @@ public sealed class OrderTests
         Assert.True(order.Total > 0);
     }
 
+    private static QuotationBillingAccount SpanishAccount => Account with { Currency = "EUR", Country = "ES" };
+
+    private static Order FinalConsumerManualOrder(QuotationBillingAccount account, decimal unitPrice) =>
+        Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0001", Header() with { Currency = "EUR" },
+            QuotationParties.Empty with { BillsToFinalConsumer = true }, account, ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, unitPrice, 0m, 0, new QuotationProductSnapshot("ABC", "Aceite"))],
+            null, ConvertedBy, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+    [Fact]
+    public void CreatingAManualSpanishFinalConsumerOrderOverTheLimitIs422()
+    {
+        var error = Assert.Throws<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => FinalConsumerManualOrder(SpanishAccount, unitPrice: 400.01m));
+
+        Assert.Equal("order.billing.final_consumer_over_limit", error.Code);
+        Assert.Equal(400m, error.ProblemExtensions["limit"]);
+        Assert.Equal("EUR", error.ProblemExtensions["currency"]);
+    }
+
+    [Fact]
+    public void CreatingAManualSpanishFinalConsumerOrderAtTheLimitIsAllowed()
+    {
+        var order = FinalConsumerManualOrder(SpanishAccount, unitPrice: 400m);
+
+        Assert.True(order.FinalConsumer?.SimplifiedInvoice);
+        Assert.Null(order.FinalConsumer?.IdentificationNumber);
+    }
+
+    [Fact]
+    public void TheManualOrderPreviewDoesNotEnforceTheLimit()
+    {
+        var order = Order.Preview(
+            OrderId.New(), TenantId, "PREVIEW", Header() with { Currency = "EUR" },
+            QuotationParties.Empty with { BillsToFinalConsumer = true }, SpanishAccount, ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 900m, 0m, 0, new QuotationProductSnapshot("ABC", "Aceite"))],
+            null, ConvertedBy, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        Assert.True(order.FinalConsumer?.SimplifiedInvoice);
+    }
+
+    [Fact]
+    public void AColombianFinalConsumerOrderKeepsTheGenericNit()
+    {
+        var order = Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(),
+            QuotationParties.Empty with { BillsToFinalConsumer = true }, Account, ShippingDetails.None, [Line()],
+            null, ConvertedBy, [], Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime));
+
+        Assert.Equal("222222222222", order.FinalConsumer?.IdentificationNumber);
+        Assert.False(order.FinalConsumer?.SimplifiedInvoice);
+    }
+
+    [Fact]
+    public void AnOrderNotBilledToTheFinalConsumerHasNone() => Assert.Null(NewOrder().FinalConsumer);
+
     // Con cuenta, el cálculo previo es el de siempre: la moneda la fija la cuenta, no el encabezado.
     [Fact]
     public void APreviewWithAnAccountTakesTheAccountCurrency()
@@ -2608,5 +2664,109 @@ public sealed class OrderTests
         Assert.All(errors, error => Assert.Equal("order.project.items_locked", error.Code));
         Assert.Equal(1m, Assert.Single(order.Items).Quantity);
         Assert.False(order.RequiresShipping);
+    }
+
+    // Spec 2026-12-14 (correo opcional en el checkout, D1): sólo el pedido de la tienda se edita sin correo.
+    private static QuotationPartyDetails StoreBilling(string? email = null) =>
+        ShippingParty(email: email) with
+        {
+            IdentificationNumber = "123456",
+            IdentificationType = PartyIdentificationType.Cc,
+            PersonType = PartyPersonType.Natural,
+            Country = "CO",
+        };
+
+    private static Order NewStoreOrderWithoutEmail() =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(isRetail: true),
+            new QuotationParties(StoreBilling(), ShippingParty(email: null), BillingVatSurplus: false), Account, [Line()], null,
+            Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+
+    private static Order NewManualOrderWithParties() =>
+        Order.CreateManual(
+            OrderId.New(), TenantId, "PED-2026-0001", Header(),
+            new QuotationParties(StoreBilling("ana@correo.co"), ShippingParty(), BillingVatSurplus: false), Account,
+            ShippingDetails.None, [Line()], null, ConvertedBy, [], Now, DateOnly.FromDateTime(Now.UtcDateTime));
+
+    private static bool SetBillingOf(Order order, QuotationPartyDetails billing) =>
+        order.SetBilling(billing, billsToFinalConsumer: false, billingUsesBusinessName: false, false, ConvertedBy, Now);
+
+    [Fact]
+    public void EditingTheBillingOfAStoreOrderWithoutEmailIsSaved()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        var changed = SetBillingOf(order, StoreBilling() with { IdentificationNumber = "1020304050" });
+
+        Assert.True(changed);
+        Assert.Equal("1020304050", order.Billing!.IdentificationNumber);
+        Assert.Null(order.Billing.Email);
+    }
+
+    [Fact]
+    public void EditingTheDeliveryOfAStoreOrderWithoutEmailIsSaved()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        var changed = order.SetDelivery(
+            false, ShippingParty(email: null) with { Address = "Cra 9 # 9-9" }, ConvertedBy, Now);
+
+        Assert.True(changed);
+        Assert.Null(order.Shipping!.Email);
+    }
+
+    [Fact]
+    public void AStoreOrderStillRequiresTheBillingNameAndPhoneWhenEdited()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        var error = Assert.Throws<QuotationsDomainException>(() => SetBillingOf(order, StoreBilling() with { Phone = null }));
+
+        Assert.Equal("order.billing.party_incomplete", error.Code);
+    }
+
+    [Fact]
+    public void AManualOrderWithoutABillingEmailIsStillRejected()
+    {
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            Order.CreateManual(
+                OrderId.New(), TenantId, "PED-2026-0001", Header(),
+                new QuotationParties(StoreBilling(), null, BillingVatSurplus: false), Account,
+                ShippingDetails.None, [Line()], null, ConvertedBy, [], Now, DateOnly.FromDateTime(Now.UtcDateTime)));
+
+        Assert.Equal("order.billing.party_incomplete", error.Code);
+    }
+
+    [Fact]
+    public void EditingTheBillingOfAManualOrderStillAsksForTheEmail()
+    {
+        var order = NewManualOrderWithParties();
+
+        var error = Assert.Throws<QuotationsDomainException>(() => SetBillingOf(order, StoreBilling()));
+
+        Assert.Equal("order.billing.party_incomplete", error.Code);
+    }
+
+    [Fact]
+    public void EditingTheDeliveryOfAManualOrderStillAsksForTheEmail()
+    {
+        var order = NewManualOrderWithParties();
+
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            order.SetDelivery(false, ShippingParty(email: null), ConvertedBy, Now));
+
+        Assert.Equal(ExternalOrderErrors.ShippingPartyIncomplete, error.Code);
+    }
+
+    [Fact]
+    public void AStoreOrderWithoutEmailIsMarkedPaidAndInvoiced()
+    {
+        var order = NewStoreOrderWithoutEmail();
+
+        order.MarkPaid(ConvertedBy, requirePaymentProof: false, order.WithoutCosts(), Now);
+        order.Invoice(ConvertedBy, requireFullPayment: true, Now);
+
+        Assert.Equal(OrderPaymentStatus.FullPaymentReceived, order.PaymentStatus);
+        Assert.Equal(Now, order.InvoicedAt);
     }
 }

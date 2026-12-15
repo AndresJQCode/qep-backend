@@ -38,6 +38,7 @@ public sealed partial class StorefrontKeyFilter(ILogger<StorefrontKeyFilter> log
                 });
         }
 
+        StorefrontClient.MarkAuthenticated(http);
         http.Items[StorefrontClient.VisitorIpItem] = StorefrontClient.VisitorIp(http, secret);
         return await next(context);
     }

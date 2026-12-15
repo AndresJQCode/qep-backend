@@ -65,7 +65,7 @@ public sealed class GetModuleCopyPreviewHandlerTests
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             AskAsync(reader, Target, sameAsTarget ? Target.Value : null));
 
-        Assert.Equal("sourceTenantId", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal("SourceTenantId", Assert.Single(error.Errors).PropertyName);
         Assert.Empty(reader.Asked);
     }
 

@@ -245,6 +245,10 @@ public static class AiInboxOutcomes
     public const string Returned = "returned";
     public const string Retry = "retry";
     public const string Locked = "locked";
+
+    /// <summary>Spec 2026-12-09 §2.6 (Q3): la empresa tiene la eliminación pedida. La fila no se cierra (se suelta y vence su lease): la
+    /// borra el purgador de Mensajería.</summary>
+    public const string TenantDeleted = "tenant_deleted";
 }
 
 /// <summary>Los motivos de fin de una sesión (<c>ai.sessions.end_reason</c>, ≤ 32).</summary>

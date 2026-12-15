@@ -40,6 +40,8 @@ public static class GeographyInfrastructureExtensions
         services.AddScoped<IForeignCityReporter, ForeignCityReporter>();
         services.AddScoped<IGeographyUnitOfWork, GeographyUnitOfWork>();
         services.AddScoped<IGeographyAuditRecorder, GeographyAuditRecorder>();
+        // Spec 2026-12-09 §2.3 (mensajería): las ocurrencias de una empresa que se elimina; la bandeja global se queda.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, GeographyTenantDataPurger>();
         // Spec 2026-10-26 D-C6: los eventos de sinónimos, en el outbox de plataforma dentro de la transacción de Geography.
         services.AddScoped<IGeographyEventPublisher, GeographyEventPublisher>();
         services.AddScoped<GeographySeeder>();

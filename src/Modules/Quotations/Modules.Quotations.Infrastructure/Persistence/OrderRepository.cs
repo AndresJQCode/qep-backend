@@ -21,12 +21,15 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
     }
 
     // El agregado entero: líneas, partes y comprobantes. Lo que lee un pedido para mostrarlo o
-    // editarlo necesita las tres.
+    // editarlo necesita las tres. AsSplitQuery: tres colecciones en una sola consulta darían el producto cartesiano
+    // líneas × partes × comprobantes por cada lectura; así es un comando por colección (más el del pedido). Todos los
+    // llamadores traen un pedido por clave, sin Skip/Take, así que el split no necesita un orden estable.
     private static IQueryable<Order> WithAggregate(IQueryable<Order> orders) =>
         orders
             .Include(order => order.PaymentProofs)
             .Include(order => order.Items)
-            .Include(order => order.Parties);
+            .Include(order => order.Parties)
+            .AsSplitQuery();
 
     public Task<Order?> FindByQuotationIdAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
@@ -172,6 +175,9 @@ internal sealed class OrderRepository(QuotationsDbContext dbContext) : IOrderRep
             .SingleOrDefaultAsync(
                 order => order.TenantId == tenantId && order.Id == orderId,
                 cancellationToken);
+
+    public async Task<IReadOnlyList<Order>> ListByWholesaleBuyerAsync(Guid buyerTenantId, CancellationToken cancellationToken) =>
+        await dbContext.Orders.Where(order => order.BuyerTenantId == buyerTenantId).ToListAsync(cancellationToken);
 
     public Task<Order?> FindByExternalKeyAsync(
         Guid tenantId, OrderSource source, string externalKey, CancellationToken cancellationToken) =>

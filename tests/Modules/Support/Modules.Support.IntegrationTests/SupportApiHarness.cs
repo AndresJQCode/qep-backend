@@ -302,10 +302,35 @@ internal static class SupportApiHarness
             services =>
             {
                 RemoveThreadFollowWorker(services);
+                RemoveTenantDeletionWorker(services);
                 configureServices?.Invoke(services);
             },
             WorkersOff);
         return (database, factory);
+    }
+
+    /// <summary>Spec 2026-12-09 §2.6: saca el worker de la eliminación de empresas. Una prueba de la guarda registra una eliminación
+    /// (<see cref="RequestTenantDeletionAsync"/>) y compara filas que ese worker purgaría por detrás.</summary>
+    public static void RemoveTenantDeletionWorker(IServiceCollection services)
+    {
+        var workers = services
+            .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                && descriptor.ImplementationType?.Name == "TenantDeletionWorker")
+            .ToList();
+        foreach (var descriptor in workers)
+        {
+            services.Remove(descriptor);
+        }
+    }
+
+    /// <summary>Spec 2026-12-09 §2.5: la eliminación de la empresa pedida (<c>Running</c>) por el agregado y la unidad de trabajo de
+    /// Tenancy del host, no por <c>INSERT</c>.</summary>
+    public static async Task RequestTenantDeletionAsync(QepApiFactory factory, Guid tenantId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<ITenantDeletionRepository>().Add(TenantDeletion.Request(
+            new Modules.Tenancy.Domain.TenantId(tenantId), "empresa-eliminada", "Empresa eliminada", null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<ITenancyUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     /// <summary>Saca los hosted services de Soporte por su tipo (precedente <c>PipelineApiHarness</c>), además de la bandera

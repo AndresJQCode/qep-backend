@@ -13,7 +13,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`support.ticket.view` es una política, no un permiso: exige `support.ticket.read` o `support.ticket.manage`** (plan de soporte
   fase 1, D5; el owner fijó que quien tenga cualquiera de los dos ve todos los tickets del tenant). Vive en `SupportPolicies.TicketView`,
   fuera de `SupportPermissions`, para que no se cuente ni se asigne como permiso, y se registra con `AddAnyPermissionRequirement`
-  (`QepServiceCollectionExtensions`); `SupportPolicies.SettingsView` (`support.settings.view`) hace lo mismo con `read`, `manage` o
+  (`AddSupportModulePolicies`, en `SupportRegistration`); `SupportPolicies.SettingsView` (`support.settings.view`) hace lo mismo con `read`, `manage` o
   `support.settings.manage`. Una ruta de lectura de Soporte con `RequireAuthorization(SupportPermissions.Read)` deja afuera a un rol con
   sólo `manage`, y el handler tiene que revalidar con la misma regla (`SupportAuthorization.EnsureCanViewAsync` /
   `EnsureCanViewSettingsAsync`), no con `EnsureAsync(Read)`. Es el primer módulo con este patrón.
@@ -25,8 +25,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `AssigneeChanged`) **no** se revisan, a propósito: si el usuario se borra, la traza los muestra como miembro removido («Sin
   nombre»). No los «arregles» sumando un escaneo del JSON: retendría a todo usuario que alguna vez fue responsable de un ticket.
 - **El calendario de Soporte no es el de la bandeja** (owner, 2026-11-15, spec §13.4, revierte la decisión del 2026-11-14). Es lunes a
-  viernes, menos los festivos de Colombia si el país del tenant es `CO` (`SupportBusinessCalendar`, en Bootstrapper por
-  `ColombianHolidays`); no lee el horario de atención ni sus excepciones. No lo «unifiques» con `BusinessHoursSchedule`: un horario
+  viernes, menos los festivos de Colombia si el país del tenant es `CO` (`SupportBusinessCalendar`, en Bootstrapper porque lee el país
+  con `ITenantDirectory` de Tenancy; los festivos salen de `HolidayCalendar`, en BuildingBlocks.Domain); no lee el horario de atención ni sus excepciones. No lo «unifiques» con `BusinessHoursSchedule`: un horario
   que abre los sábados correría los términos legales. Lo amarra
   `SupportBusinessCalendarTests.TheCalendarIsMondayToFridayLessColombianHolidaysOnEveryDayOfAYear`.
 - **Un ticket `Resolved` o `Closed` no cambia de responsable, tipo ni cliente: `422 support.ticket.not_editable`** (R9, owner

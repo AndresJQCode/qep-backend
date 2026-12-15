@@ -4,6 +4,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Ai.Application;
+using Modules.Tenancy.Application;
 
 namespace Modules.Ai.Infrastructure;
 
@@ -17,6 +18,10 @@ public sealed class AiWorkerOptions
 
     /// <summary>Trabajos por pasada; cada uno se reclama justo antes de correrlo, para que empiece con su lease entero.</summary>
     public int BatchSize { get; set; } = 10;
+
+    /// <summary>Carriles de modelo por réplica: cuántos trabajos corren a la vez. Una llamada al modelo dura hasta 120 s, y con un solo carril
+    /// retiene la cola de todas las empresas de la réplica. Cada carril reclama su trabajo justo antes de correrlo.</summary>
+    public int ModelParallelism { get; set; } = 4;
 
     /// <summary>D-A20: el lease de un trabajo, mayor que su tope de 120 s.</summary>
     public int LeaseMinutes { get; set; } = 3;
@@ -65,23 +70,44 @@ internal sealed partial class AiModelWorker(
             return;
         }
 
+        // Carriles independientes (tarjeta gXTzsqKn, caso 1), con el mismo primitivo acotado de ScheduledMessageWorker: cada uno con su timer
+        // y su propia pasada, así que una llamada de 120 s al modelo retiene un carril y no la cola de la réplica. Es seguro correr trabajos a
+        // la vez: ya corren entre réplicas, el reclamo es SKIP LOCKED y hay un solo trabajo abierto por sesión.
+        var lanes = Math.Max(1, options.Value.ModelParallelism);
+        await Parallel.ForEachAsync(
+            Enumerable.Range(0, lanes),
+            new ParallelOptions { MaxDegreeOfParallelism = lanes, CancellationToken = stoppingToken },
+            (_, cancellationToken) => RunLaneAsync(cancellationToken));
+    }
+
+    /// <summary>Un carril: su timer y una pasada por tick. Todo va dentro del <c>try</c> y sólo la cancelación del host sale, porque
+    /// <c>Parallel.ForEachAsync</c> deja de programar iteraciones (y cancela a las demás) ante cualquier excepción.</summary>
+    private async ValueTask RunLaneAsync(CancellationToken stoppingToken)
+    {
         using var timer = new PeriodicTimer(TimeSpan.FromSeconds(Math.Max(1, options.Value.PollSeconds)));
-        do
+        try
         {
-            try
+            do
             {
-                await DrainAsync(stoppingToken);
+                try
+                {
+                    await DrainAsync(stoppingToken);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    return;
+                }
+                catch (Exception exception)
+                {
+                    LogTickFailed(logger, exception);
+                }
             }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception exception)
-            {
-                LogTickFailed(logger, exception);
-            }
+            while (await timer.WaitForNextTickAsync(stoppingToken));
         }
-        while (await timer.WaitForNextTickAsync(stoppingToken));
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // El apagado del host cancela la espera del tick.
+        }
     }
 
     /// <summary>Una pasada: hasta <c>BatchSize</c> trabajos. Internal para las pruebas.</summary>
@@ -100,6 +126,13 @@ internal sealed partial class AiModelWorker(
 
             try
             {
+                // Spec 2026-12-09 §2.6 (Q4): el trabajo de una empresa con la eliminación pedida no llega al modelo, ni a la respuesta, ni a
+                // tool_calls o usage_records. Queda reclamado y vuelve al vencer su lease hasta que el purgador de Ai lo borre.
+                if (await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>().IsDeletionRequestedAsync(job.TenantId, cancellationToken))
+                {
+                    continue;
+                }
+
                 if (job.CopilotThreadId is not null)
                 {
                     // Spec 2026-11-17 (copiloto) §7: el mismo worker, otro procesador.

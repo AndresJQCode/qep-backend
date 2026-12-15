@@ -3,11 +3,13 @@ using System.Net;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using BuildingBlocks.Application.RichText;
+using BuildingBlocks.Infrastructure.Pdf;
 using Microsoft.Extensions.Options;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure;
 using Modules.Quotations.Infrastructure.Pdf;
+using Qep.Testing;
 
 namespace Modules.Quotations.UnitTests;
 
@@ -292,10 +294,21 @@ public sealed partial class QuotationTemplateTests
             Billing = FinalConsumerBilling(),
         });
 
-        Assert.Equal(
-            FinalConsumer.IdentificationNumber,
-            data.GetProperty("billing").GetProperty("taxId").GetString());
+        Assert.Equal("222222222222", data.GetProperty("billing").GetProperty("taxId").GetString());
         Assert.Contains("valor.taxId", source, StringComparison.Ordinal);
+    }
+
+    // Spec 2026-12-12 B2: la factura simplificada se rotula bajo el nombre, desde su propio campo, y sin documento no hay NIT.
+    [Fact]
+    public async Task TheTemplatePrintsThePartyDocumentNote()
+    {
+        var document = Minimal() with { Billing = SimplifiedInvoiceBilling() };
+        var (source, data, _) = await CapturedRequestAsync(document);
+
+        Assert.Equal("Factura simplificada", data.GetProperty("billing").GetProperty("documentNote").GetString());
+        Assert.Equal(string.Empty, data.GetProperty("billing").GetProperty("taxId").GetString());
+        Assert.Contains("valor.documentNote", source, StringComparison.Ordinal);
+        await AssertCompilesAsync(document);
     }
 
     // La rama de consumidor final dibuja la banda de partes con una facturacion que no es la del
@@ -623,10 +636,18 @@ public sealed partial class QuotationTemplateTests
 
     private static QuotationPdfParty FinalConsumerBilling() => new(
         false,
-        FinalConsumer.Name,
+        "Consumidor final",
         string.Empty,
         string.Empty,
-        FinalConsumer.IdentificationNumber);
+        "222222222222");
+
+    private static QuotationPdfParty SimplifiedInvoiceBilling() => new(
+        false,
+        "Consumidor final",
+        string.Empty,
+        string.Empty,
+        string.Empty,
+        "Factura simplificada");
 
     // Spec 2026-11-26 §6.5: los textos del alcance los escribe el asesor. Lo que en Typst sería código o matemática sale
     // literal.
@@ -922,40 +943,22 @@ public sealed partial class QuotationTemplateTests
     private static async Task<(string Source, JsonElement Data, JsonElement? Assets)>
         CapturedRequestAsync(QuotationPdfDocument document)
     {
-        var capture = new RequestCapture();
+        var handler = QCodePdfStubHandler.Returning();
         var options = Options.Create(new QuotationsOptions
         {
             Pdf = new PdfOptions { BaseUrl = "https://qcode-pdf.qcode.co", ApiKey = "clave-de-prueba" },
         });
 
         var renderer = new QCodePdfRenderer(
-            new HttpClient(new CapturingHandler(capture)), options);
+            new QCodePdfClient(
+                new SingleClientFactory(handler),
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<QCodePdfClient>.Instance),
+            options);
         await renderer.RenderAsync(document, TestContext.Current.CancellationToken);
 
-        var body = JsonDocument.Parse(capture.Json).RootElement;
+        var body = handler.Last.Json();
         var assets = body.TryGetProperty("assets", out var found) ? found : (JsonElement?)null;
         return (body.GetProperty("source").GetString()!, body.GetProperty("data"), assets);
-    }
-
-    private sealed class RequestCapture
-    {
-        public string Json { get; set; } = "{}";
-    }
-
-    private sealed class CapturingHandler(RequestCapture capture) : HttpMessageHandler
-    {
-        protected override async Task<HttpResponseMessage> SendAsync(
-            HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            capture.Json = request.Content is null
-                ? "{}"
-                : await request.Content.ReadAsStringAsync(cancellationToken);
-
-            return new HttpResponseMessage(HttpStatusCode.OK)
-            {
-                Content = new ByteArrayContent([0x25, 0x50, 0x44, 0x46]),
-            };
-        }
     }
 
     // ------------------------------------------------------------------ documentos

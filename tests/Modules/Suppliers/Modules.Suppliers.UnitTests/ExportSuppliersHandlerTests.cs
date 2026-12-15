@@ -97,6 +97,9 @@ public sealed class ExportSuppliersHandlerTests
     // Devuelve siempre un lote completo: el agotamiento que cortaría el recorrido nunca llega.
     private sealed class EndlessRepository(List<Supplier> batch) : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public int Calls { get; private set; }
 
         public Task<IReadOnlyList<Supplier>> ListForExportAsync(
@@ -172,10 +175,10 @@ public sealed class ExportSuppliersHandlerTests
         public int Calls { get; private set; }
 
         public Task<SupplierExportUpload> UploadAsync(
-            Guid tenantId, string fileName, byte[] content, CancellationToken cancellationToken)
+            Guid tenantId, Guid fileId, string fileName, byte[] content, CancellationToken cancellationToken)
         {
             Calls++;
-            return Task.FromResult(new SupplierExportUpload("https://r2.invalid/x", Now));
+            return Task.FromResult(new SupplierExportUpload(Now));
         }
     }
 
@@ -186,7 +189,7 @@ public sealed class ExportSuppliersHandlerTests
         public void Publish(
             Guid tenantId,
             Guid subjectId,
-            string downloadUrl,
+            Guid fileId,
             string fileName,
             int supplierCount,
             DateTimeOffset expiresAt,

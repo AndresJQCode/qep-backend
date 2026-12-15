@@ -216,25 +216,25 @@ public sealed partial class CreateTemplateCommandValidator : AbstractValidator<C
         // Dos mensajes distintos: «reservado» no es lo mismo que «mal formado», y el primero explica por qué un nombre bien formado se rechaza.
         RuleFor(command => command.Name)
             .Must(name => MessageTemplateName.IsValid(name))
-            .OverridePropertyName("name").WithMessage(TemplateMessages.Name)
+            .WithMessage(TemplateMessages.Name)
             .Must(name => !MessageTemplateName.IsReserved(name))
-            .OverridePropertyName("name").WithMessage(TemplateMessages.NameReserved);
+            .WithMessage(TemplateMessages.NameReserved);
         RuleFor(command => command.Language)
             .Must(language => language is not null && LanguagePattern().IsMatch(language))
-            .OverridePropertyName("language").WithMessage(TemplateMessages.Language);
+            .WithMessage(TemplateMessages.Language);
         RuleFor(command => command.Category)
             .Must(category => category is not null && Categories.Contains(category, StringComparer.Ordinal))
-            .OverridePropertyName("category").WithMessage(TemplateMessages.Category);
+            .WithMessage(TemplateMessages.Category);
         RuleFor(command => command.Header)
             .Must(header => header is null || (header.Length <= 60 && !header.Contains("{{", StringComparison.Ordinal)))
-            .OverridePropertyName("header").WithMessage(TemplateMessages.Header);
+            .WithMessage(TemplateMessages.Header);
         // Spec 2026-11-17: el encabezado es de texto o es una imagen. Va en «header» porque es el campo que el usuario escribió de más.
         RuleFor(command => command.Header)
             .Must((command, header) => command.HeaderImageFileId is null || string.IsNullOrEmpty(header))
-            .OverridePropertyName("header").WithMessage(TemplateMessages.HeaderExclusive);
+            .WithMessage(TemplateMessages.HeaderExclusive);
         RuleFor(command => command.Footer)
             .Must(footer => footer is null || footer.Length <= 60)
-            .OverridePropertyName("footer").WithMessage(TemplateMessages.Footer);
+            .WithMessage(TemplateMessages.Footer);
         // Custom con ValidationFailure a mano: los mensajes llevan {{nombre}} literal y WithMessage lo trataría como placeholder.
         RuleFor(command => command.Body).Custom((body, context) =>
         {

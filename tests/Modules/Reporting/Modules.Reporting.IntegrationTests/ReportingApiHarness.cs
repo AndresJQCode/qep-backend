@@ -196,9 +196,10 @@ internal static class ReportingApiHarness
         RegisteredTenant tenant,
         params string[] permissions)
     {
-        // Sin X-Permissions el stub concede los de tenancy, que traen advisorship.invite.
+        // Quien invita tiene que tener lo que concede (techo de privilegios): el dueño declara los permisos de admin.
         using var owner = CreateClient(
-            factory, tenant.OwnerUserId.ToString(), tenant.TenantId.ToString());
+            factory, tenant.OwnerUserId.ToString(), tenant.TenantId.ToString(),
+            [.. StubPermissions.Admin(factory.Services)]);
         var email = $"advisor-{Guid.CreateVersion7():N}@example.com";
         var invited = await owner.PostAsJsonAsync(
             $"/api/v1/tenants/{tenant.TenantId}/memberships",
@@ -1063,6 +1064,8 @@ internal static class ReportingApiHarness
         public Task<string> CreateDownloadUrlAsync(
             string storageKey, string downloadFileName, CancellationToken cancellationToken) =>
             Task.FromResult($"https://r2.example.com/{storageKey}?X-Amz-Signature=stub");
+
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken) => Task.CompletedTask;
     }
 
     public sealed class InMemoryObjectStorage : IObjectStorage

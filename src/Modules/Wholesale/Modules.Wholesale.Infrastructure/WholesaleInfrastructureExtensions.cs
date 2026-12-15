@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -27,6 +28,9 @@ public static class WholesaleInfrastructureExtensions
                     WholesaleDbContext.Schema)));
 
         services.AddScoped<IDistributorRepository, DistributorRepository>();
+        // Spec 2026-12-09: eliminar una empresa (y soltar la relación de otros mayoristas con ella como distribuidor).
+        services.AddScoped<DistributorTenantRelease>();
+        services.AddScoped<ITenantDataPurger, WholesaleTenantDataPurger>();
         services.AddScoped<IWholesaleUnitOfWork, WholesaleUnitOfWork>();
         services.AddScoped<IWholesaleAuditPublisher, WholesaleAuditPublisher>();
         services.AddScoped<IWholesaleEventPublisher, WholesaleEventPublisher>();

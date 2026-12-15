@@ -184,6 +184,7 @@ de la plataforma; ver la decisión pendiente 2.
   - **Riesgo aceptado:** si alguien registra de nuevo el mismo email después del dueño, el último enlace que reciba
     el dueño activa la contraseña de ese otro. Para que pase, el dueño tiene que hacer clic en un email que no
     pidió. Si pasa, restablecer la contraseña lo corrige.
+    **Cerrado** por `2026-12-11-buyer-signup-hardening-design.md`: verificar exige la contraseña del registro.
 - **Email de login y email del perfil:**
   - El email de la cuenta (el del login) y el de facturación del perfil son independientes.
   - "Actualizar mis datos guardados" cambia solo el perfil; nunca el email de login.

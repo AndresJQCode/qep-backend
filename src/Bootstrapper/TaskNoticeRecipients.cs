@@ -24,7 +24,8 @@ internal sealed class TaskNoticeRecipients(
 
         var email = await users.GetEmailAsync(membership.UserId, cancellationToken);
         var phone = await phones.ForAsync(membership, cancellationToken);
-        var displayName = !string.IsNullOrWhiteSpace(membership.DisplayName) ? membership.DisplayName : email ?? "Miembro";
+        // Aviso al propio miembro, no sale de la empresa: regla interna de MemberDisplayName, con «Miembro» como último recurso.
+        var displayName = MemberDisplayName.ForConsole(membership.DisplayName, email, "Miembro");
         return new TaskNoticeRecipient(membership.State == MembershipState.Active, displayName, email, phone.Phone);
     }
 }

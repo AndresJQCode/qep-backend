@@ -77,6 +77,10 @@ internal sealed partial class WebhookDeliveryProcessor(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Webhook delivery {DeliveryId}: {Count} history message(s) without id or timestamp were skipped for connection {ConnectionId}.")]
     private static partial void LogHistorySkipped(ILogger logger, long deliveryId, int count, Guid connectionId);
 
+    // Spec 2026-12-09 §2.6: sin el contenido ni el teléfono; sólo la empresa y la conexión.
+    [LoggerMessage(Level = LogLevel.Information, Message = "Webhook delivery {DeliveryId}: {Count} event(s) of '{Field}' discarded for connection {ConnectionId}: tenant {TenantId} is being deleted (tenant-deleted).")]
+    private static partial void LogTenantDeleted(ILogger logger, long deliveryId, int count, string field, Guid connectionId, Guid tenantId);
+
     public Task<DeliveryOutcome> ProcessAsync(long deliveryId, string payload, int attempts, CancellationToken cancellationToken) =>
         ProcessAsync(deliveryId, WebhookProvider.WhatsApp, payload, attempts, cancellationToken);
 
@@ -152,6 +156,15 @@ internal sealed partial class WebhookDeliveryProcessor(
         {
             LogDiscarded(logger, deliveryId, change.Messages.Count, change.PhoneNumberId, "unknown-route");
             metrics.RecordDiscarded(WebhookDiscardProviders.WhatsApp, WebhookDiscardReasons.UnknownRoute, change.Messages.Count);
+            return DeliveryOutcome.Processed;
+        }
+
+        // Spec 2026-12-09 §2.6 (W1): una empresa que se elimina no recibe nada, ni los estados ni el cambio de número que hoy se aplican
+        // también con Paused o el módulo apagado.
+        if (await DiscardIfTenantDeletedAsync(
+                deliveryId, WebhookDiscardProviders.WhatsApp, route, "messages",
+                change.Messages.Count + change.Statuses.Count + change.NumberChanges.Count, cancellationToken))
+        {
             return DeliveryOutcome.Processed;
         }
 
@@ -237,6 +250,13 @@ internal sealed partial class WebhookDeliveryProcessor(
             return DeliveryOutcome.Processed;
         }
 
+        if (await DiscardIfTenantDeletedAsync(
+                deliveryId, WebhookDiscardProviders.WhatsApp, route, "history",
+                Math.Max(1, change.Chunks.Sum(chunk => chunk.Threads.Sum(thread => thread.Messages.Count))), cancellationToken))
+        {
+            return DeliveryOutcome.Processed;
+        }
+
         var now = clock.UtcNow;
         if (change.ErrorCodes.Contains(WebhookPayloadParser.HistoryDeclinedCode)
             && await CoexistenceIngestion.RecordDeclinedAsync(dbContext, route.ConnectionId, now, cancellationToken) == 0)
@@ -294,6 +314,13 @@ internal sealed partial class WebhookDeliveryProcessor(
             var total = change.Echoes.Count + change.UserEchoes.Count;
             LogDiscarded(logger, deliveryId, total, change.PhoneNumberId, "unknown-route");
             metrics.RecordDiscarded(WebhookDiscardProviders.WhatsApp, WebhookDiscardReasons.UnknownRoute, total);
+            return DeliveryOutcome.Processed;
+        }
+
+        if (await DiscardIfTenantDeletedAsync(
+                deliveryId, WebhookDiscardProviders.WhatsApp, route, "smb_message_echoes",
+                change.Echoes.Count + change.UserEchoes.Count + change.Unattributable, cancellationToken))
+        {
             return DeliveryOutcome.Processed;
         }
 
@@ -378,6 +405,12 @@ internal sealed partial class WebhookDeliveryProcessor(
             return;
         }
 
+        if (await DiscardIfTenantDeletedAsync(
+                deliveryId, WebhookDiscardProviders.WhatsApp, route, "smb_app_state_sync", change.Contacts.Count, cancellationToken))
+        {
+            return;
+        }
+
         foreach (var contact in change.Contacts.Where(contact => !contact.Removed))
         {
             await customers.EnsureByPhoneAsync(route.TenantId, contact.WaId, contact.FullName ?? contact.FirstName, cancellationToken);
@@ -424,7 +457,44 @@ internal sealed partial class WebhookDeliveryProcessor(
             return;
         }
 
-        await ApplyNumberChangeAsync(routes, update.Change, clock.UtcNow, cancellationToken);
+        var accepted = await WithoutTenantsBeingDeletedAsync(deliveryId, routes, "user_id_update", cancellationToken);
+        if (accepted.Count > 0)
+        {
+            await ApplyNumberChangeAsync(accepted, update.Change, clock.UtcNow, cancellationToken);
+        }
+    }
+
+    /// <summary>Spec 2026-12-09 §2.6 (W1): <c>true</c> si la empresa de la ruta tiene la eliminación pedida; el cambio se descarta
+    /// entero con <see cref="WebhookDiscardReasons.TenantDeleted"/>, que no alerta. Va después de encontrar la ruta, también cuando
+    /// sale de la caché de 60 s.</summary>
+    private async Task<bool> DiscardIfTenantDeletedAsync(
+        long deliveryId, string provider, MessagingRoute route, string field, int count, CancellationToken cancellationToken)
+    {
+        if (!await routing.IsTenantBeingDeletedAsync(route.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
+        LogTenantDeleted(logger, deliveryId, count, field, route.ConnectionId, route.TenantId);
+        metrics.RecordDiscarded(provider, WebhookDiscardReasons.TenantDeleted, count);
+        return true;
+    }
+
+    /// <summary>Las rutas de un cambio por WABA (puede haber varias empresas) sin las de una empresa que se elimina, que se descartan
+    /// una por una.</summary>
+    private async Task<IReadOnlyList<MessagingRoute>> WithoutTenantsBeingDeletedAsync(
+        long deliveryId, IReadOnlyList<MessagingRoute> routes, string field, CancellationToken cancellationToken)
+    {
+        var accepted = new List<MessagingRoute>(routes.Count);
+        foreach (var route in routes)
+        {
+            if (!await DiscardIfTenantDeletedAsync(deliveryId, WebhookDiscardProviders.WhatsApp, route, field, 1, cancellationToken))
+            {
+                accepted.Add(route);
+            }
+        }
+
+        return accepted;
     }
 
     /// <summary>El evento tiene que quedar antes, en el hilo, que los entrantes del mismo change: la hora de proceso los
@@ -570,7 +640,8 @@ internal sealed partial class WebhookDeliveryProcessor(
         }
 
         // Directo al directorio, sin la caché de WebhookRouting: el estado de la conexión tiene que ser el de ahora.
-        foreach (var route in await directory.FindByAccountAsync(change.WabaId, cancellationToken))
+        var routes = await directory.FindByAccountAsync(change.WabaId, cancellationToken);
+        foreach (var route in await WithoutTenantsBeingDeletedAsync(deliveryId, routes, "account_update", cancellationToken))
         {
             // ConnectionFailureCodes.AccountDisabled de Integrations, como literal: Messaging no lo referencia.
             await directory.ReportRejectedAsync(route.TenantId, route.ConnectionId, "account_disabled", cancellationToken);
@@ -585,7 +656,8 @@ internal sealed partial class WebhookDeliveryProcessor(
         var updated = false;
         var now = clock.UtcNow;
         // Directo al directorio, sin la caché de WebhookRouting: la lista de conexiones tiene que ser la de ahora.
-        foreach (var route in await directory.FindByAccountAsync(change.WabaId, cancellationToken))
+        var routes = await directory.FindByAccountAsync(change.WabaId, cancellationToken);
+        foreach (var route in await WithoutTenantsBeingDeletedAsync(deliveryId, routes, "message_template_status_update", cancellationToken))
         {
             var template = await dbContext.MessageTemplates.SingleOrDefaultAsync(
                 row => row.TenantId == route.TenantId && row.ConnectionId == route.ConnectionId && row.MetaTemplateId == change.MetaTemplateId,

@@ -229,4 +229,7 @@ internal sealed class FakeRolePermissionChecker : IRolePermissionChecker
 
     public Task<bool> AnyGrantsAsync(TenantId tenantId, IReadOnlyCollection<string> roles, string permission, CancellationToken cancellationToken) =>
         Task.FromResult(roles.Any(role => Granting.TryGetValue(role, out var granted) && string.Equals(granted, permission, StringComparison.Ordinal)));
+
+    public Task<IReadOnlyCollection<string>> EffectivePermissionsAsync(TenantId tenantId, IReadOnlyCollection<string> roles, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyCollection<string>>(roles.Where(Granting.ContainsKey).Select(role => Granting[role]).ToArray());
 }

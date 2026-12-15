@@ -27,16 +27,16 @@ public sealed class SendMediaMessageValidatorTests
     [Fact]
     public void AMissingClientIdAndAnEmptyFileNameFailOnTheirOwnKeys()
     {
-        Assert.Equal(["clientId", "fileName"], KeysOf(Command(uploadId: Guid.CreateVersion7(), fileName: "", noIds: true)));
-        Assert.Equal(["clientId", "fileName", "uploadId"], KeysOf(Command(fileName: null, noIds: true)));
+        Assert.Equal(["ClientId", "FileName"], KeysOf(Command(uploadId: Guid.CreateVersion7(), fileName: "", noIds: true)));
+        Assert.Equal(["ClientId", "FileName", "UploadId"], KeysOf(Command(fileName: null, noIds: true)));
     }
 
     [Fact]
     public void AnEmptyGuidIsAsBadAsAMissingOne()
     {
-        Assert.Equal(["clientId"], KeysOf(Command(clientId: Guid.Empty)));
-        Assert.Equal(["uploadId"], KeysOf(Command(uploadId: Guid.Empty)));
-        Assert.Equal(["replyTo"], KeysOf(Command(replyTo: Guid.Empty)));
+        Assert.Equal(["ClientId"], KeysOf(Command(clientId: Guid.Empty)));
+        Assert.Equal(["UploadId"], KeysOf(Command(uploadId: Guid.Empty)));
+        Assert.Equal(["ReplyTo"], KeysOf(Command(replyTo: Guid.Empty)));
     }
 
     // S22: 1024 pasa; 1025 falla en caption.
@@ -46,13 +46,13 @@ public sealed class SendMediaMessageValidatorTests
         Assert.True(new SendMediaMessageValidator().Validate(Command(caption: new string('a', 1024))).IsValid);
 
         var failure = Assert.Single(new SendMediaMessageValidator().Validate(Command(caption: new string('a', 1025))).Errors);
-        Assert.Equal("caption", failure.PropertyName);
+        Assert.Equal("Caption", failure.PropertyName);
     }
 
     // message_media.file_name es varchar(256).
     [Fact]
     public void AFileNameLongerThanTheColumnFailsOnFileName() =>
-        Assert.Equal(["fileName"], KeysOf(Command(fileName: new string('a', 253) + ".jpg")));
+        Assert.Equal(["FileName"], KeysOf(Command(fileName: new string('a', 253) + ".jpg")));
 
     // Spec 2026-10-20 D7: WhatsApp no admite texto en audio y en Instagram no viaja: un audio con texto es 422 en caption.
     [Theory]
@@ -63,7 +63,7 @@ public sealed class SendMediaMessageValidatorTests
     [InlineData("a.ogg")]
     public void AnAudioWithACaptionFailsOnCaption(string fileName)
     {
-        Assert.Equal(["caption"], KeysOf(Command(fileName: fileName, caption: "Escúchalo")));
+        Assert.Equal(["Caption"], KeysOf(Command(fileName: fileName, caption: "Escúchalo")));
         Assert.True(new SendMediaMessageValidator().Validate(Command(fileName: fileName)).IsValid);
         Assert.True(new SendMediaMessageValidator().Validate(Command(fileName: fileName, caption: "  ")).IsValid);
     }
@@ -78,7 +78,7 @@ public sealed class SendMediaMessageValidatorTests
     [Fact]
     public void AStickerWithACaptionFailsOnCaption()
     {
-        Assert.Equal(["caption"], KeysOf(Command(fileName: "a.webp", caption: "Mira")));
+        Assert.Equal(["Caption"], KeysOf(Command(fileName: "a.webp", caption: "Mira")));
         Assert.True(new SendMediaMessageValidator().Validate(Command(fileName: "a.webp")).IsValid);
         Assert.True(new SendMediaMessageValidator().Validate(Command(fileName: "a.webp", caption: "  ")).IsValid);
     }

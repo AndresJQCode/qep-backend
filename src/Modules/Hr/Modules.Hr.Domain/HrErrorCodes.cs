@@ -57,6 +57,11 @@ public static class HrErrorCodes
     // Salario ya usado por una nómina congelada (spec 2026-11-28). 422, gemelo del anterior.
     public const string SalaryUsedByPayroll = "hr.salary.used_by_payroll";
 
+    // Cerrar un contrato (terminar, convertir, desactivar) quita días que una nómina congelada ya pagó; agregarlos (alta, renovar,
+    // convertir a indefinido, reincorporar, convertir de tipo pasando el fin) alcanza una quincena de la compañía que ya se pagó sin la persona. 422, gemelo de los
+    // anteriores.
+    public const string ContractUsedByPayroll = "hr.contract.used_by_payroll";
+
     public const string SetupIncomplete = "hr.settings.setup_incomplete";
     public const string SiteArchived = "hr.settings.site_archived";
     public const string SiteHasActiveWorkplaces = "hr.settings.site_has_active_workplaces";
@@ -132,6 +137,7 @@ public static class HrErrorCodes
         public const string DocumentNumberNotNumeric = "hr.import.row.document_number_not_numeric";
         public const string DocumentDuplicatedInFile = "hr.import.row.document_duplicated_in_file";
         public const string DocumentTaken = "hr.import.row.document_taken";
+        public const string ContractUsedByPayroll = "hr.import.row.contract_used_by_payroll";
         public const string CountryInvalid = "hr.import.row.country_invalid";
         public const string CountryDocumentMismatch = "hr.import.row.country_document_mismatch";
         public const string BirthDateInvalid = "hr.import.row.birth_date_invalid";
@@ -147,6 +153,7 @@ public static class HrErrorCodes
         public const string PaymentMethodInvalid = "hr.import.row.payment_method_invalid";
         public const string BankIncomplete = "hr.import.row.bank_incomplete";
         public const string BankNotAllowed = "hr.import.row.bank_not_allowed";
+        public const string BankUnknown = "hr.import.row.bank_unknown";
         public const string BankAccountTypeInvalid = "hr.import.row.bank_account_type_invalid";
         public const string BankAccountNumberInvalid = "hr.import.row.bank_account_number_invalid";
         public const string CompanyRequired = "hr.import.row.company_required";

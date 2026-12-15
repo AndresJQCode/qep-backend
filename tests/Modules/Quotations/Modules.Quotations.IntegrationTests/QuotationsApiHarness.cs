@@ -211,6 +211,50 @@ internal static class QuotationsApiHarness
     public static DateOnly TodayInBogota() =>
         DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.UtcNow, BogotaTimeZone).DateTime);
 
+    /// <summary>El rango de alta que pide el export de cotizaciones: la última semana y mañana, en la fecha del tenant.</summary>
+    public static string CurrentCreatedRange()
+    {
+        var today = TodayInBogota();
+        return $"createdFrom={Iso(today.AddDays(-7))}&createdTo={Iso(today.AddDays(1))}";
+    }
+
+    /// <summary>El rango de conversión que pide el export de pedidos: la última semana y mañana, en la fecha del tenant.</summary>
+    public static string CurrentConvertedRange()
+    {
+        var today = TodayInBogota();
+        return $"convertedFrom={Iso(today.AddDays(-7))}&convertedTo={Iso(today.AddDays(1))}";
+    }
+
+    public static string Iso(DateOnly date) =>
+        date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
+    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), mismo camino que
+    /// OrderListApiTests.ConvertToOrderAsync. Con <paramref name="isStorePickup"/> la cotización
+    /// nace de recogida en tienda (spec 2026-10-05). Con <paramref name="withRetention"/> el cliente tiene una
+    /// Retefuente del 2,5 % asignada (spec impuestos por tipo §7.4), que la cotización congela y el pedido hereda.</summary>
+    public static async Task<OrderResponse> CreateOrderAsync(
+        HttpClient client, QepApiFactory factory, Guid tenantId, string? identificationNumber = null,
+        Guid? taxRateId = null, bool isStorePickup = false, bool withRetention = false)
+    {
+        IReadOnlyList<Guid>? rates = withRetention
+            ? [await InsertWithholdingRateAsync(factory, tenantId, "Retefuente 2,5 %", "Retefuente", 2.5m)]
+            : null;
+        var customerId = await CreateActiveCustomerAsync(
+            client, tenantId, identificationNumber, withholdingTaxRateIds: rates);
+        var productId = await CreateProductWithScalesAsync(client, tenantId, taxRateId: taxRateId);
+        var quotation = await CreateSentQuotationAsync(
+            client, factory, tenantId, customerId, productId,
+            parties: isStorePickup ? new QuotationPartiesRequest(null, null, IsStorePickup: true) : null);
+        var response = await client.PostAsJsonAsync(
+            $"{QuotationsUrl(tenantId)}/{quotation.Id}/order",
+            new ConvertQuotationToOrderRequest(null, []),
+            TestContext.Current.CancellationToken);
+        response.EnsureSuccessStatusCode();
+        var order = await response.Content.ReadConvertedOrderAsync(TestContext.Current.CancellationToken);
+        Assert.NotNull(order);
+        return order;
+    }
+
     private const string TemplateDatabase = "qep_template_quotations";
 
     // Un solo contenedor por ensamblado, con una plantilla ya migrada: cada prueba clona la plantilla
@@ -698,8 +742,12 @@ internal static class QuotationsApiHarness
         var cityId = await EnsureCityIdAsync(client);
         var classificationId = await CreateClassificationAsync(client, tenantId);
 
-        var response = await client.PutAsJsonAsync(
-            $"/api/v1/tenants/{tenantId}/customers/{customerId}",
+        // El PUT del cliente exige el If-Match de su versión vigente (tarjeta gXTzsqKn): se lee la ficha justo antes.
+        var customerUrl = $"/api/v1/tenants/{tenantId}/customers/{customerId}";
+        var current = await client.GetFromJsonAsync<System.Text.Json.JsonElement>(customerUrl, TestContext.Current.CancellationToken);
+        var update = new HttpRequestMessage(HttpMethod.Put, customerUrl)
+        {
+            Content = JsonContent.Create(
             new
             {
                 name = "Verde Esencial S.A.S.",
@@ -719,8 +767,10 @@ internal static class QuotationsApiHarness
                 withRetention,
                 vatSurplus,
                 withholdingTaxRateIds
-            },
-            TestContext.Current.CancellationToken);
+            }),
+        };
+        update.Headers.TryAddWithoutValidation("If-Match", $"\"{current.GetProperty("version").GetInt64()}\"");
+        using var response = await client.SendAsync(update, TestContext.Current.CancellationToken);
         response.EnsureSuccessStatusCode();
     }
 
@@ -1157,12 +1207,25 @@ internal static class QuotationsApiHarness
     /// <summary>
     /// Una empresa con una cuenta bancaria, que es de donde la cotización copia su cuenta de
     /// cobro: <c>QuotationBillingAccountRequest</c> la valida contra las cuentas de la empresa
-    /// antes de copiarla, así que no alcanza con inventar un nombre de banco.
+    /// antes de copiarla, así que no alcanza con inventar un nombre de banco. Colombiana (<c>CO</c>/<c>NIT</c>, con ciudad del
+    /// catálogo) salvo que se pida otro <paramref name="country"/> y <paramref name="documentType"/> (spec 2026-12-12: una
+    /// empresa <c>ES</c>/<c>NIF</c> con ciudad por nombre, como en <c>CreateSpanishCompanyAsync</c> de las vecinas).
     /// </summary>
     public static async Task<(Guid CompanyId, string BankName, string AccountNumber, string Currency)>
-        CreateCompanyWithBankAccountAsync(HttpClient client, Guid tenantId, string currency = "COP", Guid? cityId = null)
+        CreateCompanyWithBankAccountAsync(
+            HttpClient client,
+            Guid tenantId,
+            string currency = "COP",
+            Guid? cityId = null,
+            string country = "CO",
+            string documentType = "NIT")
     {
-        cityId ??= await EnsureCityIdAsync(client);
+        var isColombian = country == "CO";
+        if (isColombian)
+        {
+            cityId ??= await EnsureCityIdAsync(client);
+        }
+
         const string bankName = "Bancolombia";
         var accountNumber = $"{Random.Shared.Next(100000000, 999999999)}";
 
@@ -1175,10 +1238,13 @@ internal static class QuotationsApiHarness
                 {
                     new { bankName, accountNumber, currency },
                 },
-                taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2",
-                country = "CO",
-                documentType = "NIT",
-                cityId,
+                taxId = isColombian
+                    ? $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2"
+                    : $"B{Random.Shared.Next(10000000, 99999999)}",
+                country,
+                documentType,
+                cityId = isColombian ? cityId : null,
+                cityName = isColombian ? null : "Madrid",
                 phone = "6015550000",
                 email = "facturacion@qep.example.co",
                 address = "Carrera 7 # 71-21",
@@ -1407,6 +1473,26 @@ internal static class QuotationsApiHarness
             : messages;
     }
 
+    /// <summary>
+    /// La clave del objeto en el bucket del Excel que dejó el job: el <c>fileId</c> sale del evento
+    /// <c>quotations.export-ready.v1</c> de ese job (la correlación es su id) y la clave, de la fila que Storage registró. Ya no es una
+    /// función del id del job: cada intento sube su propio archivo.
+    /// </summary>
+    public static async Task<string> ExportedFileKeyAsync(WebApplicationFactory<Program> factory, Guid jobId)
+    {
+        var ready = Assert.Single(
+            await OutboxMessagesAsync(factory, "quotations.export-ready.v1"),
+            message => message.CorrelationId == jobId.ToString("D", CultureInfo.InvariantCulture));
+        using var payload = JsonDocument.Parse(ready.PayloadJson);
+        var fileId = payload.RootElement.GetProperty("fileId").GetGuid();
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        return await dbContext.Database
+            .SqlQuery<string>($"SELECT storage_key AS \"Value\" FROM storage.file_resources WHERE id = {fileId}")
+            .SingleAsync(TestContext.Current.CancellationToken);
+    }
+
     /// <summary>Los ids del outbox que ya existen: el punto de partida de una prueba en el host compartido.</summary>
     internal static async Task<HashSet<Guid>> OutboxIdsAsync(WebApplicationFactory<Program> factory)
     {
@@ -1476,8 +1562,31 @@ internal static class QuotationsApiHarness
     /// <summary>Devuelve una cabecera de PDF valida y nada mas: lo que estas pruebas
     /// verifican es el flujo, no el documento. El contenido del PDF lo cubre
     /// `QCodePdfRendererTests` contra el contrato del servicio.</summary>
-    private sealed class StubPdfStorage : IQuotationPdfStorage
+    internal sealed class StubPdfStorage : IQuotationPdfStorage
     {
+        /// <summary>Las claves que se le pidió borrar (spec 2026-12-09 §2.7), en orden.</summary>
+        public ConcurrentQueue<string> DeletedKeys { get; } = new();
+
+        /// <summary>Con <c>true</c>, borrar falla como una caída de R2: lo usa la prueba del reintento.</summary>
+        public bool FailDeletes { get; set; }
+
+        public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
+        {
+            if (FailDeletes)
+            {
+                throw new InvalidOperationException("Simulated R2 failure deleting a quotation PDF.");
+            }
+
+            DeletedKeys.Enqueue(storageKey);
+            return Task.CompletedTask;
+        }
+
+        public void Reset()
+        {
+            DeletedKeys.Clear();
+            FailDeletes = false;
+        }
+
         public Task<string> PublishInvoiceAsync(ReadOnlyMemory<byte> content, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<string> SaveAsync(
@@ -1554,6 +1663,9 @@ internal static class QuotationsApiHarness
         /// <summary>The stub that replaces the PDF service; exposes the last document rendered.</summary>
         public StubPdfRenderer PdfRenderer { get; } = new();
 
+        /// <summary>El almacén de PDF de cotización, sin R2: anota los borrados de la eliminación de una empresa.</summary>
+        internal StubPdfStorage PdfStorage { get; } = new();
+
         /// <summary>Spec 2026-10-13 §7: el interceptor de <see cref="OutboxSaveFailureInterceptor"/>, uno por host. La prueba lo
         /// arma justo antes de la llamada que quiere hacer fallar y lo desarma después.</summary>
         public OutboxSaveFailureInterceptor SaveFailure { get; } = new();
@@ -1580,6 +1692,7 @@ internal static class QuotationsApiHarness
         {
             ObjectStorage.Clear();
             PdfRenderer.Reset();
+            PdfStorage.Reset();
             SaveFailure.FailWhenSaving = null;
             PublicObjectStorage.Reset();
             WhatsAppChannels.Reset();
@@ -1643,7 +1756,7 @@ internal static class QuotationsApiHarness
 
                 // Reloj fijo sólo para las pruebas que lo piden (spec 2026-09-17): cortar un instante
                 // en días se prueba en la frontera, y el reloj real la cruza cuando quiere. Scoped,
-                // igual que SystemClock en QepServiceCollectionExtensions.
+                // igual que SystemClock en PlatformCoreRegistration.AddPlatformCore.
                 if (utcNow is { } fixedNow)
                 {
                     services.RemoveAll<IClock>();
@@ -1667,7 +1780,7 @@ internal static class QuotationsApiHarness
                 // configurado -- que es el caso aca, y a proposito: un envio que no puede
                 // publicar el PDF no debe darse por bueno. Estas pruebas no ejercitan R2.
                 services.RemoveAll<IQuotationPdfStorage>();
-                services.AddSingleton<IQuotationPdfStorage, StubPdfStorage>();
+                services.AddSingleton<IQuotationPdfStorage>(PdfStorage);
 
                 // Spec 2026-10-13 §7: se suma a la configuración que dejó AddQuotationsInfrastructure (EF Core 9+ compone las
                 // dos), así que llega al DbContext del request y también al de IQuotationSendFailureLog. Desarmado no hace nada.

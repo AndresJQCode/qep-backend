@@ -11,14 +11,13 @@ namespace Modules.Integrations.Application.Shopify;
 /// instalación y nunca pasa por el cuerpo.</summary>
 public sealed record LinkShopifyStoreCommand(Guid TenantId, Guid InstallId, string? Name) : ICommand<ConnectionResponse>;
 
-/// <summary>Cada regla nombra su clave en camelCase, la que lee la pantalla en <c>errors</c>.</summary>
+/// <summary>Las claves del mapa <c>errors</c> las normaliza <c>ApiExceptionHandler</c> a camelCase, que es lo que lee la pantalla.</summary>
 public sealed class LinkShopifyStoreValidator : AbstractValidator<LinkShopifyStoreCommand>
 {
     public LinkShopifyStoreValidator()
     {
         RuleFor(command => command.InstallId)
             .NotEqual(Guid.Empty)
-            .OverridePropertyName("installId")
             .WithMessage("Falta la instalación de Shopify. Vuelve a instalar la app desde tu tienda.");
         RuleFor(command => command.Name)
             .Custom((name, context) => ConnectionInputRules.AddTo(context, ConnectionInputRules.CheckName(name)))

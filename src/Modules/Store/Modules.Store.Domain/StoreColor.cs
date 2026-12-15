@@ -1,4 +1,5 @@
 using System.Globalization;
+using BuildingBlocks.Domain.Colors;
 
 namespace Modules.Store.Domain;
 
@@ -10,23 +11,15 @@ public readonly record struct StoreColor(byte R, byte G, byte B)
     public static bool TryParse(string? raw, out StoreColor color)
     {
         color = default;
-        if (raw is not { Length: 7 } || raw[0] != '#')
+        if (!HexColor.TryNormalize(raw, out var hex))
         {
             return false;
         }
 
-        foreach (var c in raw.AsSpan(1))
-        {
-            if (!char.IsAsciiHexDigit(c))
-            {
-                return false;
-            }
-        }
-
         color = new StoreColor(
-            byte.Parse(raw.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
-            byte.Parse(raw.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
-            byte.Parse(raw.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
+            byte.Parse(hex.AsSpan(1, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            byte.Parse(hex.AsSpan(3, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture),
+            byte.Parse(hex.AsSpan(5, 2), NumberStyles.HexNumber, CultureInfo.InvariantCulture));
         return true;
     }
 

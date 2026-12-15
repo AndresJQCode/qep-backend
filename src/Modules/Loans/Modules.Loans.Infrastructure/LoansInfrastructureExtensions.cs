@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,6 +38,9 @@ public static class LoansInfrastructureExtensions
         services.AddScoped<TenantRunStore>();
         services.AddScoped<ILoansGenerationProcessor, LoansGenerationProcessor>();
         services.AddHostedService<LoansGenerationWorker>();
+
+        // Spec 2026-12-10 §2.3: lo de la empresa que se elimina.
+        services.AddScoped<ITenantDataPurger, LoansTenantDataPurger>();
 
         return services;
     }

@@ -11,6 +11,7 @@ public sealed class StoreSettingsComposer(
     IStoreFileLookup files,
     IStoreCatalogReader catalog,
     IStoreMemberDirectory members,
+    IStoreFreightTaxRate freightTaxRate,
     StoreOptions options)
 {
     public async Task<StoreSettingsDto> ComposeAsync(OnlineStore store, CancellationToken cancellationToken)
@@ -45,6 +46,8 @@ public sealed class StoreSettingsComposer(
         }
 
         var resolved = store.ResolveColors();
+        var freightTaxRateConfigured =
+            await freightTaxRate.FindActivePercentageAsync(store.TenantId, cancellationToken) is not null;
 
         return new StoreSettingsDto(
             store.Slug,
@@ -80,11 +83,30 @@ public sealed class StoreSettingsComposer(
                         currency.BillingAccount.CompanyId,
                         currency.BillingAccount.BankName,
                         currency.BillingAccount.AccountNumber,
-                        currency.BillingAccount.Currency)))
+                        currency.BillingAccount.Currency),
+                    currency.ShippingPrice))
                 .ToList(),
             store.PrimaryCurrency,
             store.PricingMode.ToString(),
             store.ShowPrices,
+            new StorePaymentMethodsDto(
+                store.PaymentMethods.CashOnDelivery, store.PaymentMethods.Transfer, store.PaymentMethods.PayInStore),
+            new StoreDeliveryMethodsDto(store.DeliveryMethods.HomeDelivery, store.DeliveryMethods.StorePickup),
+            store.PickupPoints
+                .Select(point => new StorePickupPointDto(
+                    point.Id,
+                    point.Name,
+                    point.Address,
+                    point.Country,
+                    point.DepartmentId,
+                    point.DepartmentName,
+                    point.CityId,
+                    point.CityName,
+                    point.Schedule,
+                    point.IsActive))
+                .ToList(),
+            new StoreCheckoutFieldsDto(store.CheckoutFields.EmailRequired),
+            freightTaxRateConfigured,
             store.SalesCountries.ToList(),
             featured,
             store.AdvisorMembershipId,

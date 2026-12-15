@@ -23,6 +23,10 @@ public static class PurchasesAuditActions
 
     public const string SettingsUpdated = "purchases.settings.updated";
 
+    /// <summary>Spec 2026-12-09 §2.5: el mayorista vinculado se eliminó y la orden pasó al flujo externo. Actor: el sistema
+    /// (<see cref="Guid.Empty"/>).</summary>
+    public const string SupplierTenantReleased = "purchases.order.supplier_tenant_released";
+
     public static class Resources
     {
         public const string PurchaseOrder = "purchase_order";

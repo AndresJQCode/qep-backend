@@ -1,17 +1,21 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Modules.Notifications.Application;
 using Modules.Notifications.Domain;
 using Modules.Notifications.Infrastructure.Persistence;
 
 namespace Modules.Notifications.Infrastructure.Messaging;
 
-// Consume `quotations.export-ready.v1` y le manda a quien pidió la exportación el correo con el enlace,
-// que ya viene prefirmado: este módulo no conoce Storage. Un worker por evento, igual que clientes y
-// productos. El reclamo, el lote y la cancelación son de OutboxDeliveryWorker.
+// Consume `quotations.export-ready.v1` y le manda a quien pidió la exportación el correo con el enlace a la pantalla de la SPA que pide
+// download-url con la sesión (ExportReadyLink): este módulo no conoce Storage ni firma nada. Los mensajes encolados antes del cambio
+// traen la URL prefirmada y ningún fileId, y se entregan como antes. Un worker por evento, igual que clientes y productos. No es subclase
+// de ExportReadyDeliveryWorker porque su plantilla necesita el tipo de export y el idioma, que la base no tiene. El reclamo, el lote y
+// la cancelación son de OutboxDeliveryWorker.
 internal sealed class QuotationsExportReadyDeliveryWorker(
     IServiceScopeFactory scopeFactory,
+    IOptions<NotificationsOptions> options,
     ILogger<QuotationsExportReadyDeliveryWorker> logger)
     : OutboxDeliveryWorker(scopeFactory, logger)
 {
@@ -46,7 +50,7 @@ internal sealed class QuotationsExportReadyDeliveryWorker(
         return notification;
     }
 
-    private static ReadyPayload ParsePayload(string payloadJson)
+    private ReadyPayload ParsePayload(string payloadJson)
     {
         using var document = JsonDocument.Parse(payloadJson);
         var root = document.RootElement;
@@ -54,7 +58,7 @@ internal sealed class QuotationsExportReadyDeliveryWorker(
             root.GetProperty("tenantId").GetGuid(),
             root.GetProperty("subjectId").GetGuid(),
             root.GetProperty("kind").GetString() ?? string.Empty,
-            root.GetProperty("downloadUrl").GetString() ?? string.Empty,
+            ExportReadyLink.Resolve(root, options.Value.AppBaseUrl),
             root.GetProperty("fileName").GetString() ?? string.Empty,
             root.GetProperty("rowCount").GetInt32(),
             root.GetProperty("expiresAt").GetDateTimeOffset());

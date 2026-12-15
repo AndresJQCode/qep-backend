@@ -125,6 +125,9 @@ public static class SupportEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            // Respuesta formal con `qcode-pdf` caído, rechazado o sin respuesta: `support.reply.document_render_failed`
+            // (UpstreamServiceException). Si falla el bucket privado, el mismo código sale con 422.
+            .ProducesProblem(StatusCodes.Status502BadGateway)
             .ProducesProblem(StatusCodes.Status428PreconditionRequired);
     }
 

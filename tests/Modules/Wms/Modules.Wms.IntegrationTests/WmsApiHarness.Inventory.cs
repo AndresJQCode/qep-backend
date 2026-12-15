@@ -94,15 +94,17 @@ internal static partial class WmsApiHarness
     }
 
     /// <summary>Lo que las FKs internas del ledger exigen que exista (spec §11.2): un dueño y las dos ubicaciones de un movimiento.</summary>
-    internal sealed record MovementAnchors(Guid OwnerId, Guid FromLocationId, Guid ToLocationId, Guid WarehouseId);
+    internal sealed record MovementAnchors(Guid OwnerId, Guid FromLocationId, Guid ToLocationId, Guid WarehouseId, string TenantId = TenantId);
 
-    /// <summary>Crea por la API una bodega con dos bins y por SQL un dueño <c>Client</c>: el mínimo para insertar movimientos crudos.</summary>
-    public static async Task<MovementAnchors> SeedMovementAnchorsAsync(QepApiFactory factory, PostgreSqlContainer database)
+    /// <summary>Crea por la API una bodega con dos bins y por SQL un dueño <c>Client</c>: el mínimo para insertar movimientos crudos.
+    /// Con <paramref name="tenantId"/> los crea en otra empresa, que ya tiene que estar sembrada.</summary>
+    public static async Task<MovementAnchors> SeedMovementAnchorsAsync(
+        QepApiFactory factory, PostgreSqlContainer database, string tenantId = TenantId)
     {
-        using var manager = CreateManager(factory);
-        var warehouse = await CreateWarehouseAsync(manager, "ANC");
-        var from = await CreateBinAsync(manager, warehouse.Id, "Z1", "B1");
-        var to = await CreateBinAsync(manager, warehouse.Id, "Z1", "B2");
+        using var manager = CreateClient(factory, SubjectId, tenantId, AllPermissions);
+        var warehouse = await CreateWarehouseAsync(manager, "ANC", tenantId);
+        var from = await CreateBinAsync(manager, warehouse.Id, "Z1", "B1", tenantId: tenantId);
+        var to = await CreateBinAsync(manager, warehouse.Id, "Z1", "B2", tenantId: tenantId);
         var ownerId = Guid.CreateVersion7();
         await ExecuteAsync(
             database,
@@ -111,8 +113,8 @@ internal static partial class WmsApiHarness
             VALUES (@id, @tenant, 'Client', 'Dueño de prueba', true, 1, now(), now())
             """,
             ("id", ownerId),
-            ("tenant", Guid.Parse(TenantId)));
-        return new MovementAnchors(ownerId, from.Id, to.Id, warehouse.Id);
+            ("tenant", Guid.Parse(tenantId)));
+        return new MovementAnchors(ownerId, from.Id, to.Id, warehouse.Id, tenantId);
     }
 
     /// <summary>Inserta una fila del ledger con todos los <c>NOT NULL</c> y devuelve su <c>id</c>. Para las pruebas del trigger, de
@@ -131,7 +133,7 @@ internal static partial class WmsApiHarness
                  @batch, @key, @actor, 'System', @occurredAt, now())
             """,
             ("id", id),
-            ("tenant", Guid.Parse(TenantId)),
+            ("tenant", Guid.Parse(anchors.TenantId)),
             ("owner", anchors.OwnerId),
             ("variant", Guid.CreateVersion7()),
             ("from", anchors.FromLocationId),

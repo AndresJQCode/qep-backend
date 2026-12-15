@@ -19,12 +19,12 @@ internal static class SchedulingRules
 
 // Los validadores son públicos a propósito: AddValidatorsFromAssembly sólo registra tipos públicos, y uno que no se registra deja
 // pasar el cuerpo sin validar.
-public sealed class LocationRequestValidator : SchedulingValidator<LocationRequest>
+public sealed class LocationRequestValidator : AbstractValidator<LocationRequest>
 {
     public LocationRequestValidator() => RuleFor(request => request.Name).MustBeAName();
 }
 
-public sealed class ResourceRequestValidator : SchedulingValidator<ResourceRequest>
+public sealed class ResourceRequestValidator : AbstractValidator<ResourceRequest>
 {
     public ResourceRequestValidator()
     {
@@ -36,7 +36,7 @@ public sealed class ResourceRequestValidator : SchedulingValidator<ResourceReque
     }
 }
 
-public sealed class ServiceRequestValidator : SchedulingValidator<ServiceRequest>
+public sealed class ServiceRequestValidator : AbstractValidator<ServiceRequest>
 {
     public ServiceRequestValidator()
     {
@@ -50,7 +50,7 @@ public sealed class ServiceRequestValidator : SchedulingValidator<ServiceRequest
     }
 }
 
-public sealed class BlockRequestValidator : SchedulingValidator<BlockRequest>
+public sealed class BlockRequestValidator : AbstractValidator<BlockRequest>
 {
     public BlockRequestValidator()
     {
@@ -131,7 +131,7 @@ internal static class BlockShape
     }
 }
 
-public sealed class ClosureRequestValidator : SchedulingValidator<ClosureRequest>
+public sealed class ClosureRequestValidator : AbstractValidator<ClosureRequest>
 {
     public const int ReasonMaxLength = 200;
 
@@ -152,7 +152,7 @@ public sealed class ClosureRequestValidator : SchedulingValidator<ClosureRequest
     }
 }
 
-public sealed class PublishSessionRequestValidator : SchedulingValidator<PublishSessionRequest>
+public sealed class PublishSessionRequestValidator : AbstractValidator<PublishSessionRequest>
 {
     public PublishSessionRequestValidator()
     {
@@ -166,7 +166,7 @@ public sealed class PublishSessionRequestValidator : SchedulingValidator<Publish
     }
 }
 
-public sealed class SettingsRequestValidator : SchedulingValidator<SettingsRequest>
+public sealed class SettingsRequestValidator : AbstractValidator<SettingsRequest>
 {
     public SettingsRequestValidator()
     {

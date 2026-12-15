@@ -383,7 +383,9 @@ internal static class PurchasesApiHarness
     public const string PublicBaseUrl = "https://cdn.qep.test";
 
     /// <param name="configureServices">Sustituciones de servicios para la prueba; corre después del registro de la aplicación.</param>
-    public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
+    /// <param name="operatorTenantId">La empresa operadora de la plataforma (la consola de eliminación de empresas). Sin ella, ninguna.</param>
+    public sealed class QepApiFactory(
+        string connectionString, Action<IServiceCollection>? configureServices = null, Guid? operatorTenantId = null)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -408,6 +410,9 @@ internal static class PurchasesApiHarness
             builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
             // Fijado: los user-secrets del developer pueden traer Seed:Enabled=true y sembrar datos en la base de pruebas.
             builder.UseSetting("Seed:Enabled", "false");
+            // Siempre fijado, aunque la prueba no pida operador: un Platform:OperatorTenantId en los user-secrets de quien corre las
+            // pruebas convertiría en operador a un tenant ajeno. Vacío vale lo mismo que ausente.
+            builder.UseSetting("Platform:OperatorTenantId", operatorTenantId?.ToString() ?? string.Empty);
 
             // El PDF nunca sale a qcode-pdf en las pruebas: el falso devuelve unos bytes fijos y guarda el último documento.
             builder.ConfigureServices(services =>

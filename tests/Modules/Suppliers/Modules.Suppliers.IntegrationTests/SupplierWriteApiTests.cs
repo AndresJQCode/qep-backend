@@ -112,7 +112,7 @@ public sealed class SupplierWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains("validation.failed", await BodyAsync(response), StringComparison.Ordinal);
-        Assert.Contains("IdentificationType", await ValidationFieldsAsync(response));
+        Assert.Contains("identificationType", await ValidationFieldsAsync(response));
     }
 
     // Spec 2026-11-28: el 422 sale del dominio con su propio código y el mapa errors, para que el formulario marque el
@@ -133,7 +133,7 @@ public sealed class SupplierWriteApiTests
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         Assert.Contains("suppliers.supplier.document_type_not_allowed", await BodyAsync(response), StringComparison.Ordinal);
-        Assert.Equal(["IdentificationType"], await ValidationFieldsAsync(response));
+        Assert.Equal(["identificationType"], await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -182,7 +182,7 @@ public sealed class SupplierWriteApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("BankAccounts[1].AccountNumber", await ValidationFieldsAsync(response));
+        Assert.Contains("bankAccounts[1].accountNumber", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public sealed class SupplierWriteApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("Contacts[0].Name", await ValidationFieldsAsync(response));
+        Assert.Contains("contacts[0].name", await ValidationFieldsAsync(response));
     }
 
     [Fact]
@@ -471,7 +471,7 @@ public sealed class SupplierWriteApiTests
             TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        Assert.Contains("RegionId", await ValidationFieldsAsync(response));
+        Assert.Contains("regionId", await ValidationFieldsAsync(response));
     }
 
     [Fact]

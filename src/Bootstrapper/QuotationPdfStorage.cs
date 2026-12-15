@@ -127,4 +127,7 @@ internal sealed class QuotationPdfStorage(
         // AbsoluteUri, nunca ToString(): ToString() desescapa el query string y rompe la firma.
         return url.AbsoluteUri;
     }
+
+    public Task DeleteAsync(string storageKey, CancellationToken cancellationToken) =>
+        objectStorage.DeleteAsync(storageKey, cancellationToken);
 }

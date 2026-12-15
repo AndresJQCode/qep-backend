@@ -3,6 +3,162 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **la tienda puede dejar el correo del checkout opcional (`checkoutFields.emailRequired`, por defecto obligatorio); los pedidos de la tienda admiten correo nulo; migración aditiva.**
+  Rama `feature/store-optional-email`, tarjeta Trello `APadSg6N`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **la campana tiene «eliminar leídas» (`POST …/notifications/delete-read`); las ocultas quedan para que un aviso republicado no reaparezca; migración aditiva.**
+  Rama `feature/notifications-delete-read`, tarjeta Trello `0IyDwS9Q`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **las sondas `/health/live` y `/health/ready` cortan el pipeline (`ShortCircuit`) y un request sin `X-Api-Key` ya no escribe «API key rejected: Missing» en Information; la consola del pod deja de llenarse con cada sonda.**
+  Merge `c7cd81348`, rama `fix/health-probes-sin-auth`, tarjeta Trello `CitSMLz7`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **una incapacidad común puede apartarse del complemento de la compañía en sus días 1 y 2, con motivo que nunca va a auditoría; migración aditiva.**
+  Rama `feature/payroll-sick-leave-top-up-exception`, tarjeta Trello `RiYwbSSD`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **quien aprueba recibe correo y campana al llegar una solicitud, y el empleado al aprobarla, rechazarla o anularla; ningún aviso dice el tipo de incapacidad.**
+  Rama `feature/payroll-leave-request-notices`, tarjeta Trello `k72stsIc`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **aprobar una compensada vuelve a mirar la mitad del disponible (decisión del owner): no se pagan en dinero días anticipados.**
+  Rama `feature/payroll-compensation-approval-cap`, tarjeta Trello `WeBX8ljn`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **el máximo compensable también resta las vacaciones disfrutadas pendientes (decisión del owner), para que una compensada no deje el saldo negativo.**
+  Rama `feature/payroll-compensable-minus-pending`, tarjeta Trello `WeBX8ljn`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **el empleado pide vacaciones compensadas en dinero hasta la mitad del disponible; al aprobar quedan en nómina; migración aditiva.**
+  Rama `feature/payroll-compensated-vacation`, tarjeta Trello `WeBX8ljn`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **el empleado reporta incapacidades y pide licencias con soporte; al aprobar quedan como ausencias; migración aditiva.**
+  Rama `feature/payroll-leave-attachments`, tarjeta Trello `eUVl5CM4`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **quien tiene el permiso aprueba (registra las vacaciones), rechaza y anula solicitudes; migración aditiva.**
+  Rama `feature/payroll-leave-review`, tarjeta Trello `GSVr05ME`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **el empleado pide, previsualiza y cancela sus vacaciones (queda pendiente, sin tocar la nómina); migración aditiva.**
+  Rama `feature/payroll-leave-requests`, tarjeta Trello `IdPotLyT`.
+- 2026-12-14 — Mergeado a `develop`, sin push: **saldo de vacaciones por empleado y compañía, con saldo inicial cargado por RRHH y consulta propia del empleado; migración aditiva.**
+  Rama `feature/payroll-vacation-balance`, tarjeta Trello `kbF9Rfl1`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **RRHH da acceso a la consola desde la ficha con el rol «Empleado» (permiso `payroll.request.own`), base de las solicitudes que hará el empleado.**
+  Rama `feature/hr-employee-access`, tarjeta Trello `HHg3Rgan`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la nómina aprobada o cerrada descarga el archivo plano de Bancolombia para pagar la quincena, con vista previa de quién queda por fuera y auditoría.**
+  Rama `feature/payroll-bank-file`, tarjeta Trello `HOO55Edx`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda ofrece recoger en tienda con puntos de recogida y pago en tienda, y el pedido guarda la copia del punto; migraciones aditivas.**
+  Rama `feature/store-pickup-points`, tarjeta Trello `yKlXtBZp`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el pago del empleado y su importación usan el catálogo de bancos (`bankCode`), requisito del archivo plano; el Excel rechaza bancos fuera del catálogo; migración aditiva.**
+  Rama `feature/employee-bank-code`, tarjeta Trello `ZX0PQADv`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **todos los consumidores del outbox reclaman con lease fijo de 2 min y `CurveLease`/`ClaimMode` ya no existen; si el proceso muere a mitad, el reintento tarda 2 min.**
+  Rama `feature/fixed-lease-convergence`, tarjeta Trello `rBWESCcE`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **catálogo fijo de bancos (`GET /banks`) y `bankCode`/`accountType` en las cuentas de la compañía, base del archivo plano de Bancolombia; migración aditiva.**
+  Rama `feature/bank-catalog`, tarjeta Trello `JXBqljVd`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la empresa puede completar al 100 % los días 1 y 2 de la incapacidad común (`generalIllnessTopUp`, línea `absence_complement`); motor `2026.12.6`, migración aditiva.**
+  Rama `feature/sick-leave-top-up`, tarjeta Trello `yLNT6Kmz`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el preview de ausencias devuelve `base` (IBC, días y fuente `Qep`/`Typed`/`Salary`), ya topada a 25 SMMLV, para que el diálogo muestre sobre qué se calcula; sin migración.**
+  Rama `feature/absence-preview-base`, tarjeta Trello `zQIiaSOf`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **dos reglas para el nombre de un miembro: en la consola, nombre → correo; hacia el cliente, sólo nombre (el ticket POS y los PDF de cotización y pedido ya no muestran el correo).**
+  Rama `feature/member-name-rules`, tarjeta Trello `Pe33Ln1e`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **nadie crea una clave de API con scopes cuyos permisos de consola no tiene (403 `authorization.role.exceeds_own_permissions`); `GET /api-keys/scopes` suma `grantable`.**
+  Rama `feature/api-key-scope-ceiling`, tarjeta Trello `oa9z2qEN`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Notifications y Buyers reclaman el inbox con `InboxClaims` de BuildingBlocks; se borran sus dos copias; inbox/outbox 9/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/inbox-claims-notifications-buyers`, tarjeta Trello `6GpnutDj`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda cobra un precio fijo del envío por moneda, en `cart/quote` y como flete del pedido; migración aditiva `AddStoreShippingPrice`.**
+  Rama `feature/store-shipping-price`, tarjeta Trello `bWtp1KYN`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **reactivar un miembro aplica el techo de privilegios (403 `authorization.role.exceeds_own_permissions`), así nadie devuelve permisos que no tiene.**
+  Rama `feature/reactivate-member-ceiling`, tarjeta Trello `FErGZzoG`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Identity (revocación de sesiones y purga de huérfanos) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 4/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/identity-claimed-consumer`, tarjeta Trello `g1cPhGLo`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el login del comprador bloquea por correo + IP (5 en 15 min) con tope de 50/hora por correo, así un tercero ya no bloquea al dueño con 5 intentos; mismo contrato `429`.**
+  Rama `feature/buyer-login-lockout-ip`, tarjeta Trello `GU6Gp5AW`.- 2026-12-13 — Mergeado a `develop`, sin push: **Quotations (`QuotationsWmsEventsProcessor`) usa el `ClaimedOutboxConsumer` genérico (`FixedLease`); inbox/outbox 7/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/quotations-claimed-consumer`, tarjeta Trello `hrHmricd`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el inbox simple (Storage ×5, Audit, Tenancy) usa `SimpleInbox` común; inbox/outbox 10/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/inbox-simple-helper`, tarjeta `n8xENJBP`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **el 422 `payroll.legal_parameter.missing` de nómina dice en español qué valores legales faltan y quién los carga; código y contrato iguales.**
+  Rama `feature/payroll-missing-legal-message`, commit `16e323bc4`, sin tarjeta.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Wms conserva su consumidor por documento y usa `InboxClaims` para el inbox; inbox/outbox 8/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/wms-inbox-claims`, tarjeta Trello `uQXH0ogN`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la tienda tiene métodos de pago (contra entrega y transferencia); el checkout exige `paymentMethod` y el recibo de transferencia trae la cuenta; migración aditiva.**
+  Rama `feature/store-payment-methods`, tarjeta Trello `qTZ99K0I`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Purchases usa el `ClaimedOutboxConsumer` genérico (`FixedLease`) y la marca exige la transacción de quien llama; inbox/outbox 6/11, sin migración.**
+  Rama `feature/purchases-claimed-consumer`, tarjeta Trello `bQIXq9oy`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Wholesale (aviso de WhatsApp de invitaciones) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 5/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/wholesale-claimed-consumer`, tarjeta Trello `9xgueKR8`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Shopify (sinónimos de ciudad y pedidos de cotización) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 3/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/shopify-claimed-consumer`, tarjeta Trello `6ITjT60w`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Messaging (coexistencia y purga de archivos de clientes) usa el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 2/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/messaging-claimed-consumer`, tarjeta Trello `rrrzxtMl`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **Pipeline consume los eventos de cotización con el `ClaimedOutboxConsumer` genérico (`CurveLease`); inbox/outbox 1/11, sin cambio de comportamiento ni migración.**
+  Rama `feature/pipeline-claimed-consumer`, tarjeta Trello `fqCIvTLf`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **cada persona guarda sus Colores personalizados (`colorScheme: custom` + `customColors` en `/auth/preferences`), que se conservan al cambiar de paleta.**
+  Rama `feature/custom-colors-preferences`, tarjeta Trello `edw872Qx`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **la incapacidad por accidente de trabajo paga al menos el mínimo diario (motor `2026.12.5`); A-2, D-1 y D-5 se cerraron sin el contador.**
+  Rama `fix/payroll-work-accident-floor`, tarjeta Trello `4nHtSCxZ`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **todo miembro hereda los Colores de la empresa: `colorScheme` por defecto `company` y `companyColors` en `/auth/preferences`; las filas `botanical` pasan a `company`.**
+  Rama `feature/company-colors-preferences`, tarjeta Trello `yiAF7KBx`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **nadie concede un permiso que no tiene (403 nuevo y `grantable` en el catálogo de roles); antes un rol custom podía escalarse solo.**
+  Rama `fix/fine-grained-permissions`, tarjeta Trello `gVKFHBu7`.
+- 2026-12-13 — Mergeado a `develop`, sin push: **las fechas de RR. HH. (alta, importación, renovar, convertir, reincorporar) que caen en una quincena aprobada de la compañía dan 422 aunque el empleado no esté en ella.**
+  Se pagó sin la persona y nadie se enteraba. Rama `fix/frozen-period-hr-dates`, tarjeta Trello `JtFLhn63`.
+- 2026-12-12 — Mergeado a `develop`, sin push: **salen 274 `OverridePropertyName` redundantes; las claves HTTP de `errors` no cambian y una guarda impide reintroducirlos.**
+  Rama `refactor/redundant-override-property-name`, tarjeta Trello `sKEMSdb7`. Snapshot de claves en `ArchitectureTests`.
+- 2026-12-12 — Mergeado a `develop`, sin push: **las dos pruebas rojas de `develop` esperan el 401 de la política de respaldo; el producto no cambia.**
+  Rama `fix/anon-401-integration-tests`, tarjeta Trello `CjVdx6ac`. Sólo pruebas y la regla `pruebas-y-entorno-local`.
+- 2026-12-12 — Mergeado a `develop`, sin push: **la columna «Novedades» de nómina suma el valor de las horas extra; antes mostraba $0 aunque hubiera horas.**
+  Rama `feature/payroll-pending`, tarjeta Trello `i2oX4rPM`. Sin migración ni cambio de campos.
+- 2026-12-12 — Mergeado a `develop`, sin push: **las claves del mapa `errors` de todo 422 salen en camelCase, así el formulario marca el campo en cualquier módulo.**
+  Rama `fix/errors-map-camelcase`, tarjeta Trello `yuwe8OiS`. Sin migración; desplegar primero el frontend (`PhT00ODD`).
+- 2026-12-12 — Mergeado a `develop`, sin push: **`QepServiceCollectionExtensions` (6 368 líneas) se parte en un `Registration/<Modulo>Registration.cs` por módulo con sus permisos y políticas, y `AddQepPlatform` queda como orquestador de unas 215 líneas que conserva el orden de registro; los namespaces de candados de Postgres de dos claves viven en `AdvisoryLockNamespaces` y `CompanyDefaultTaxRates` pasa de 20261117 (chocaba con `CopilotAskLock`) a 20261133.**
+  Rama `refactor/split-service-collection-extensions`, tarjeta Trello `90kCT8jL`. Refactor puro sin contrato ni migración; la prueba `PermissionPolicyCoverageTests` exige política a cada permiso (excepción `support.task.use`). El criterio de `*MemberDirectory` (decisión de producto) queda en tarjeta aparte.
+- 2026-12-12 — Mergeado a `develop`, sin push: **cada empresa puede guardar su color de marca y de acción con `PUT /settings/appearance`, y `GET /settings` devuelve `appearance` con su etag.**
+  Rama `feature/company-appearance-settings`, tarjeta Trello `VJRqM9jc`. Migración aditiva `AddTenantCompanyColors`; el frontend sigue en `jdT6uB0z`.
+- 2026-12-12 — Mergeado a `develop`, sin push: **la IA procesa trabajos del modelo en carriles acotados, la poda y la purga de WMS corren por lotes sin deadlock, Shopify avanza la ventana de conciliación y aparta los pedidos que siguen fallando, la importación de clientes topa filas y tamaño descomprimido, y `PUT /customers/{id}` y `PUT /companies/{id}` exigen `If-Match` (428/412) y devuelven `version`.**
+  Rama `fix/workers-robustness-rest`, tarjeta Trello `gXTzsqKn`. Migración `AddReconcileOrderFailures` (sólo crea tabla); desplegar junto con el frontend que manda `If-Match` (tarjeta `[frontend]` pendiente).
+- 2026-12-12 — Mergeado a `develop`, sin push: **las exportaciones de cotizaciones y pedidos también dejan de entregar una URL prefirmada de 24 h: se guardan como archivos de Storage (`QuotationExport` y `OrderExport`, con `quotations.quotation.read` y `quotations.order.read`), el evento `quotations.export-ready.v1` lleva `fileId` en vez de `downloadUrl` y el correo y la campana enlazan a `/exports/{fileId}`; se retira `Storage:ExportUrlHours`.**
+  Rama `fix/export-file-storage-permissions`, tarjeta Trello `bderHqpC`. Sin migración; desplegar junto con la ruta `/exports/:fileId` del frontend (`iocvTa5Z`); el `202` no suma `fileId`.
+- 2026-12-12 — Mergeado a `develop`, sin push: **renovar, convertir a indefinido y reincorporar un contrato dan 422 `hr.contract.used_by_payroll` si alcanzan una nómina congelada, y borrar una compañía espera a los escritores de referencias con un candado de carrera (`CompanyReferenceLock`).**
+  Rama `fix/orphan-references-followups`, tarjeta Trello `3LgjlTOf`. Sin migraciones; se arregló además la compilación de pruebas unitarias de Support, Quotations y Purchases que `develop` traía rota (`IHttpClientFactory` en `QCodePdfStub`).
+- 2026-12-12 — Mergeado a `develop`, sin push: **el tope de la factura simplificada (400 EUR) también frena agregar, cambiar, tandas y quitar líneas de una cotización y la facturación externa de Siigo; sin cambio de códigos.**
+  Rama `fix/simplified-invoice-limit-gaps`, tarjeta Trello `AzqIwsbN`. Un pedido ES en EUR sobre el tope ahora da 422 en Siigo antes del chequeo de moneda.
+- 2026-12-12 — Mergeado a `develop`, sin push: **el sellado de Siigo guarda la respuesta de la DIAN con `CancellationToken.None` (como la emisión) y queda documentado y fijado con pruebas que el HTTP a Siigo se queda dentro del candado del pedido.**
+  Rama `fix/siigo-stamp-token-and-lock`, tarjeta Trello `eH2910Lp`. Sin migración ni cambio de contrato; costo aceptado: una conexión ocupada hasta 30 s por llamada.
+- 2026-12-12 — Mergeado a `develop`, sin push: **las exportaciones a Excel de clientes, productos, proveedores y saldos de WMS dejan de entregar una URL prefirmada de 24 h: se registran como archivos de Storage con permiso (`fileId`), y el correo y la campana enlazan a `/exports/{fileId}` del SPA; almacenamiento, plantilla y worker de correo quedan compartidos.**
+  Rama `fix/export-storage-permissions`, tarjeta Trello `T8vJLaml`. Falta la ruta `/exports/:fileId` del frontend (desplegar juntos) y el mismo hueco en `ExportFileStorage` de cotizaciones y pedidos.
+- 2026-12-12 — Mergeado a `develop`, sin push: **el consumidor final se resuelve por país de la empresa facturadora (`FinalConsumers.For`): CO conserva el NIT genérico, ES sale sin documento con «Factura simplificada» y tope de 400 EUR (422 `quotation|order.billing.final_consumer_over_limit` y `pos.sale.final_consumer_over_limit`), y el campo `finalConsumer` viaja en cotización, pedido y vistas previas.**
+  Rama `feature/final-consumer-by-country`, tarjeta Trello `OwHfWYpY`. Migración aditiva `AddCashSessionCompanyCountry` (Pos); pendientes la tarjeta `[frontend]` `y1clFWqs` y el seguimiento `AzqIwsbN`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **un solo cliente de qcode-pdf en BuildingBlocks; toda falla de qcode-pdf responde 502 (cotización, soporte y etiquetas de WMS pasan de 422 a 502; sin reintentos ni cuerpo de Typst en la respuesta).**
+  Rama `fix/shared-qcode-pdf-client`, tarjeta Trello `FTLRQiWL`. Sin migración; pendiente tarjeta `[frontend]` por el cambio 422→502.
+- 2026-12-12 — Mergeado a `develop`, sin push: **base genérica de inbox y consumidor reclamado del outbox en `BuildingBlocks.Infrastructure.Messaging`; Storage es el primer módulo migrado, sin cambio de comportamiento ni de esquema, y una prueba de arquitectura impide nuevas copias.**
+  Rama `feature/generic-inbox-outbox`, tarjeta Trello `CmzpFA0e`. Sin `SKIP LOCKED` (el ganador lo da la clave primaria); faltan las demás rebanadas, una tarjeta por módulo.
+- 2026-12-12 — Mergeado a `develop`, sin push: **festivos de Colombia (`HolidayCalendar`), lectura de celdas de Excel (`ExcelCell.ReadText`, con tope de 20 en el relleno de ceros) y normalización de zona IANA (`IanaTimeZone.TryNormalize`) pasan a BuildingBlocks; el importador de ServiceContracts conserva los ceros a la izquierda de una cédula y Quotations responde 422 `order.time_zone_invalid` (antes 500) con datos de zona corruptos.**
+  Rama `fix/shared-holidays-excel-iana`, tarjeta Trello `3RYiFgyy`. ClosedXML entra a `BuildingBlocks.Infrastructure` (lock files de varios módulos); `Tenant.ValidateTimeZone` cambia su mensaje con datos de zona dañados, mismo código.
+- 2026-12-11 — Mergeado a `develop`, sin push: **enviar una cotización o un pedido toma un lease por documento (`quotations.document_send_leases`): un doble clic manda un solo WhatsApp (409 `quotation.send.in_progress` / `order.send.in_progress`), un fallo al guardar tras enviar responde 422 `*.send.unrecorded` en vez de `*.send.failed`, y Siigo y Compras guardan con `CancellationToken.None` lo que sigue a un efecto externo ya cumplido.**
+  Rama `fix/external-effects-after-commit`, tarjeta Trello `FkqFi9Tl`. Migración aditiva `AddDocumentSendLeases`; queda para otra tarjeta el HTTP de Siigo dentro del candado del pedido y `StampSiigoInvoice`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **verificar el correo del comprador exige la contraseña del registro (`POST /buyer/email/verify` con `{ token, password }`; 422 `store.buyer.password_incorrect`), el consentimiento legal se graba al verificar y no al registrar, y el login se bloquea por cuenta tras 5 intentos en 15 min (429 `store.buyer.login_locked`, Valkey con respaldo en memoria).** Desplegar primero el storefront; migración aditiva `AddBuyerAccountPendingConsent`. Rama `fix/buyer-signup-hardening`, tarjeta Trello `vUEqJyLS`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **borrar una compañía que otros módulos nombran sin FK (quotations, store, wholesale, shopify, siigo, payroll, ai) o un empleado con registros de nómina responde 422 `companies.company.in_use` / `hr.employee.not_deletable`; terminar, convertir o desactivar un contrato dentro de un período aprobado o cerrado responde 422 `hr.contract.used_by_payroll`.**
+  Rama `fix/orphan-references-on-delete`, tarjeta Trello `UGbMXQWz`. Sin migración; la carrera entre la consulta previa y el commit queda abierta en las tablas sin FK.
+- 2026-12-11 — Mergeado a `develop`, sin push: **los workers de Quotations (exportaciones, vencimiento y eventos WMS) saltan al tenant en borrado, y `OrderRepository.WithAggregate` carga el pedido con `AsSplitQuery` (5 comandos en vez del producto cartesiano).**
+  Rama `fix/quotations-worker-robustness`, tarjeta Trello `mMMCm4MN`; el resto de la tarjeta original vive en `gXTzsqKn`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **Messaging: la FK del horario de atención se traduce (borrar un horario asignado responde 422 `messaging.business_hours.in_use`, asignar a uno borrado en paralelo 412), un fallo de `pg_notify` tras el commit ya no devuelve 500 con el cambio guardado, el listener reinicia el backoff al lograr `LISTEN`, y el limitador de webhooks se parte por ruta (techo por pod de 64 a hasta 3×64).**
+  Rama `fix/messaging-fk-notify-listener`, tarjeta Trello `uRx3IXEd`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **un fallo transitorio del proveedor de correo (timeout, red, 408, 429, 5xx) ya no pierde el correo del outbox: se reintenta con lease creciente 2/5/15 min y hasta 4 intentos; un código de verificación ya vencido no se envía.**
+  Rama `fix/outbox-transient-email-retry`, tarjeta Trello `UvD0PiUW`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **política de respaldo `RequireAuthenticatedUser` (cookie o clave de API) más prueba que enumera `EndpointDataSource` contra una lista blanca de anónimos, y guarda que impide arrancar con `Authentication:TestSigningKey` fuera de Development e IntegrationTests; un anónimo a una ruta inexistente pasa de 404/405 a 401.**
+  Rama `fix/authz-fallback-policy`, tarjeta Trello `OuubTzqa`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **los cuatro limitadores del formulario público de Soporte cuentan en Valkey entre pods (antes, por pod: N réplicas admitían N veces la cuota).**
+  Rama `fix/support-public-limiters-shared`, tarjeta Trello `r3tzJuI4`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **`GET /hr/files/{fileId}` clasifica el PDF por tipo y exige su permiso (certificado médico: `hr.employee.read` + `hr.medical.read`, 403 sin ellos); un archivo que ningún registro nombra responde 404 `hr.file.not_found` en vez de firmarse.**
+  Rama `fix/hr-file-permission-by-type`, tarjeta Trello `fjSOQIbR`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **el 500 inesperado responde un `detail` fijo en vez de `exception.Message` (filtraba texto de Npgsql, S3/R2 y qcode-pdf al cliente).**
+  Rama `fix/server-error-generic-detail`, tarjeta Trello `xu5Te1k7`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **un 401/403/404/405 anónimo ya no escribe fila en `platform.request_failures` (cualquiera podía llenar la tabla gratis).**
+  Rama `fix/request-failures-anonymous-noise`, tarjeta Trello `kvG5tIz6`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **borrar un producto con uso en WMS responde 409 `catalog.product.in_use` en vez de dejar huérfanos el kárdex, los saldos y los lotes.**
+  Rama `feature/product-delete-wms-guard`, tarjeta Trello `7BHQIfpl`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **HOTFIX: la política CORS de la consola ya permite `Idempotency-Key`; sin él el navegador bloqueaba toda ruta IK desde `qep.qcode.co` (lo destapó generar estanterías).**
+  Merge `14cd2328f`, rama `fix/cors-idempotency-key`, tarjeta Trello `1uFEXk6i`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **`platform.request_failures` y las entregas procesadas de `shopify.webhook_deliveries` se purgan a los 15 días (Ley 1581; antes crecían sin límite).**
+  Rama `feature/log-retention`, tarjeta Trello `fuV7Sk3V`.
+- 2026-12-11 — Mergeado a `develop`, sin push: **un `ResourceNotFoundException` (404) ya se registra en Debug y sin stack trace (EventId 4004); el `siigo.invoice.not_found` de cada pedido sin factura llenaba la consola de Warnings.** El resto de 4xx sigue en Warning
+  (merge `195ac993a`, rama `fix/not-found-log-level`, sin tarjeta: pedido directo del owner).
+- 2026-12-10 — Mergeado a `develop`, sin push: **eliminar una empresa ya da de baja sus WABA e Instagram en Meta y desinstala la app en Shopify antes de borrar las credenciales; un fallo del proveedor queda anotado y no la detiene. Quinta y última rebanada**
+  (rama `feature/tenant-deletion-provider-offboarding`, tarjeta `lsZ6CYqK`).
+- 2026-12-10 — Mergeado a `develop`, sin push: **los paquetes `Microsoft.*` 10.0.x pasan a 10.0.16, `Microsoft.Bcl.Cryptography` queda fijado y `Microsoft.OpenApi` sube a 2.13.0; NuGetAudit (GHSA-jhxf-6qff-p2jg y GHSA-47j5-f64q-w7xc) había roto el restore de toda la solución.** La imagen `aspnet` del `Dockerfile` sigue en 10.0.13
+  (rama `fix/nuget-audit-dotnet-10-0-16`, sin tarjeta: bloqueaba el gate de `lsZ6CYqK`).
+- 2026-12-10 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra nómina, RRHH, préstamos, contratos de servicio y bodega, con su ledger, sólo durante la eliminación; ya no queda ningún módulo pendiente. Cuarta de cinco rebanadas**
+  (rama `feature/tenant-deletion-payroll-wms`, tarjeta `uOI4ebIB`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra conversaciones, bots, IA, Shopify, integraciones, agenda, tickets y ciudades, y los webhooks y colas de una empresa en eliminación no escriben nada; tercera de cinco rebanadas**
+  (rama `feature/tenant-deletion-messaging`, tarjeta `DzasN0fE`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **eliminar una empresa ya borra catálogo, clientes, cotizaciones, pedidos, POS, embudo, facturas de Siigo, guías de Coordinadora y tienda, y suelta el vínculo de la otra empresa sin tocar sus pedidos; segunda de cinco rebanadas**
+  (rama `feature/tenant-deletion-sales`, tarjeta `GaMzg0WW`).
+- 2026-12-09 — Mergeado a `develop`, sin push: **el aviso «ubicaciones fuera del plano» del asistente de WMS ya no cuenta `HANDLING` ni `GENERAL`, que el usuario no puede atar al plano**
+  (rama `feature/wms-plano-fuera-del-plano-sistema`, tarjeta `jJ9vkX4q`).
 - 2026-12-09 — Mergeado a `develop`, sin push: **el operador puede eliminar para siempre una empresa inactiva sin datos de negocio (vista previa, solicitud, proceso en segundo plano y reintento); primera de cinco rebanadas**
   (rama `feature/tenant-deletion-core`, tarjeta `BW5aSZsu`).
 - 2026-12-08 — Mergeado a `develop`, sin push: **aceptar una invitación mayorista creando empresa ya recibe `ownerName`; el miembro owner deja de nacer sin nombre**

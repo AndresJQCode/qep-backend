@@ -67,14 +67,17 @@ public sealed class BuyerOrderGatewayTests
         bool paidMarked = false,
         OrderPaymentStatus payment = OrderPaymentStatus.PaymentPending,
         string? notes = null,
-        QuotationParties? parties = null)
+        QuotationParties? parties = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        string? paymentMethod = null)
     {
         var at = createdAt ?? Now.AddDays(-1);
         var order = Order.CreateFromStore(
-            id ?? OrderId.New(), tenantId ?? TenantId, number, Header(), parties ?? Parties(), Account,
+            id ?? OrderId.New(), tenantId ?? TenantId, number, Header() with { PaymentMethod = paymentMethod },
+            parties ?? Parties(), Account,
             [Line("Aceite"), Line("Banano")], notes, Advisor, at,
             orderDate: DateOnly.FromDateTime(at.UtcDateTime), $"store-checkout:{number}",
-            buyerAccountId: buyer);
+            buyerAccountId: buyer, paymentMode: paymentMode);
         if (payment != OrderPaymentStatus.PaymentPending)
         {
             order.SyncExternalPaymentStatus(payment, autoArchive: false, order.WithoutCosts(), at);
@@ -486,6 +489,19 @@ public sealed class BuyerOrderGatewayTests
         return detail;
     }
 
+    [Theory]
+    [InlineData(PaymentMode.CashOnDelivery, null, "Contra entrega")]
+    [InlineData(PaymentMode.Prepaid, "Transferencia", "Transferencia")]
+    [InlineData(PaymentMode.Prepaid, null, null)]
+    public async Task TheDetailLabelsThePaymentMethod(PaymentMode paymentMode, string? paymentMethod, string? expected)
+    {
+        var order = StoreOrder(Buyer, paymentMode: paymentMode, paymentMethod: paymentMethod);
+
+        var detail = await DetailOf(Gateway(new StubOrderListRepository(order)), order);
+
+        Assert.Equal(expected, detail.PaymentMethodLabel);
+    }
+
     [Fact]
     public async Task AFreshStoreOrderCarriesItsTotalsWithoutFreightOrCarrier()
     {
@@ -814,6 +830,28 @@ public sealed class BuyerOrderGatewayTests
         Assert.True(detail.IsStorePickup);
         Assert.Null(detail.Shipping);
         Assert.NotNull(detail.Billing);
+    }
+
+    // Recoger en tienda (spec 2026-12-13): el detalle trae la copia que guardó el pedido, no el punto de los ajustes.
+    [Fact]
+    public async Task TheDetailCarriesThePickupPointCopy()
+    {
+        var pickedUp = Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0010", Header(), Parties() with { IsStorePickup = true }, Account,
+            [Line("Aceite")], null, Advisor, Now, orderDate: DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:pickup",
+            buyerAccountId: Buyer,
+            pickupPoint: new OrderPickupPoint(
+                "Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00"));
+        var shipped = StoreOrder(Buyer, "PED-2026-0011");
+        var gateway = Gateway(new StubOrderListRepository(pickedUp, shipped));
+
+        var pickedUpDetail = await DetailOf(gateway, pickedUp);
+        var shippedDetail = await DetailOf(gateway, shipped);
+
+        Assert.Equal(
+            new BuyerOrderPickupPoint("Bodega Centro", "Calle 10 # 5-20", "Medellín", "Lunes a viernes 8:00 a 17:00"),
+            pickedUpDetail.PickupPoint);
+        Assert.Null(shippedDetail.PickupPoint);
     }
 
     [Fact]

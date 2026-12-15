@@ -29,7 +29,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         await CreateOrderAsync(client, factory, tenantId);
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
@@ -65,12 +65,12 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(2, await ExportedRowsAsync(client, factory, tenantId, "&invoiced=false"));
 
         var noneInvoiced = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}&invoiced=true", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}&invoiced=true", content: null, TestContext.Current.CancellationToken);
         var problem = await noneInvoiced.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("order.export.empty", problem?.Code);
 
         var invalid = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}&fulfillmentStatus=Shipped", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}&fulfillmentStatus=Shipped", content: null, TestContext.Current.CancellationToken);
         problem = await invalid.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("order.order.fulfillment_status_invalid", problem?.Code);
     }
@@ -78,7 +78,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
     private static async Task<int?> ExportedRowsAsync(HttpClient client, QepApiFactory factory, Guid tenantId, string filters)
     {
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}{filters}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}{filters}", content: null, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
@@ -99,8 +99,8 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Contains("ConvertedFrom", problem!.Errors!.Keys);
-        Assert.Contains("ConvertedTo", problem.Errors.Keys);
+        Assert.Contains("convertedFrom", problem!.Errors!.Keys);
+        Assert.Contains("convertedTo", problem.Errors.Keys);
     }
 
     // Por número de pedido no se piden fechas: el trabajo se encola sin rango y el procesador trae sólo ese pedido.
@@ -135,7 +135,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         using var _ = client;
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
 
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
@@ -160,7 +160,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         }
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
 
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
@@ -175,7 +175,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         using var _ = client;
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -190,7 +190,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         using var __ = otherOwner;
 
         var response = await otherOwner.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -211,7 +211,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         await CreateOrderAsync(client, factory, tenantId);
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
 
@@ -227,9 +227,9 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         }
 
         var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
         var list = await client.GetFromJsonAsync<OrdersPageResponse>(
-            $"{OrdersUrl(tenantId)}?{CurrentRange()}", TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}?{CurrentConvertedRange()}", TestContext.Current.CancellationToken);
         var items = list!.Items.ToArray();
         Assert.Equal("Pedidos", sheet.Name);
         Assert.Equal(
@@ -331,7 +331,7 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
 
         var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
         var row = Assert.Single(sheet.Rows.Skip(1));
         Assert.Equal("Fecha Pedido", sheet.Rows[0][33]);
         Assert.Equal((moved.OrderNumber, "2026-10-31"), (row[14], row[33]));
@@ -464,15 +464,6 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal(3, updated);
     }
 
-    private static string CurrentRange()
-    {
-        var today = TodayInBogota();
-        return $"convertedFrom={Iso(today.AddDays(-7))}&convertedTo={Iso(today.AddDays(1))}";
-    }
-
-    private static string Iso(DateOnly date) =>
-        date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
     // Spec 2026-09-24, D9, de punta a punta: el código se carga por PUT .../profile en Tenancy, el
     // adaptador de Bootstrapper lo resuelve desde la membresía, y sale como número en "Cod.
     // Asesor", después de Email. Ninguna prueba unitaria ve ese cruce.
@@ -491,13 +482,13 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         await SetOwnerAdvisorCodeAsync(client, tenantId, 7);
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
 
         var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
         Assert.Equal("Cod. Asesor", sheet.Rows[0][19]);
         Assert.Equal("7", sheet.Rows[1][19]);
         Assert.True(sheet.NumericCells[1][19]);
@@ -538,13 +529,13 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         await SaveOrdersExportLayoutAsync(client, tenantId);
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
 
         var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
         var header = sheet.Rows[0];
         // 54 del catálogo + 1 fija − 12 ocultas: EMPRESA, que oculta el PUT, y "Ciudad Coordinadora"
         // (ajuste 2026-10-02), las cinco "Forma de pago N" (ajuste 2026-10-03), "Transportadora"
@@ -624,12 +615,12 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         HttpClient client, QepApiFactory factory, Guid tenantId)
     {
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
         return ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
     }
 
     // Spec 2026-12-05 §7 (CA-11, D-10): la IP del navegador no entra al Excel. El catálogo de columnas no la conoce —ni visible
@@ -789,13 +780,13 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         await factory.Services.SeedOrdersExportLayoutAsync(tenantId, TestContext.Current.CancellationToken);
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
 
         var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
         // Spec 2026-10-05, D7 y D8: la hoja ya sale con el nombre que busca el importador.
         Assert.Equal("MIGRACION 1", sheet.Name);
         Assert.Equal(QuotationsSeedTests.SeededLayoutHeaders, sheet.Rows[0]);
@@ -1005,33 +996,6 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         Assert.Equal("\"2\"", saved.Headers.ETag?.Tag);
     }
 
-    /// <summary>Un pedido convertido hoy, sin comprobantes (pago pendiente), mismo camino que
-    /// OrderListApiTests.ConvertToOrderAsync. Con <paramref name="isStorePickup"/> la cotización
-    /// nace de recogida en tienda (spec 2026-10-05). Con <paramref name="withRetention"/> el cliente tiene una
-    /// Retefuente del 2,5 % asignada (spec impuestos por tipo §7.4), que la cotización congela y el pedido hereda.</summary>
-    private static async Task<OrderResponse> CreateOrderAsync(
-        HttpClient client, QepApiFactory factory, Guid tenantId, string? identificationNumber = null,
-        Guid? taxRateId = null, bool isStorePickup = false, bool withRetention = false)
-    {
-        IReadOnlyList<Guid>? rates = withRetention
-            ? [await InsertWithholdingRateAsync(factory, tenantId, "Retefuente 2,5 %", "Retefuente", 2.5m)]
-            : null;
-        var customerId = await CreateActiveCustomerAsync(
-            client, tenantId, identificationNumber, withholdingTaxRateIds: rates);
-        var productId = await CreateProductWithScalesAsync(client, tenantId, taxRateId: taxRateId);
-        var quotation = await CreateSentQuotationAsync(
-            client, factory, tenantId, customerId, productId,
-            parties: isStorePickup ? new QuotationPartiesRequest(null, null, IsStorePickup: true) : null);
-        var response = await client.PostAsJsonAsync(
-            $"{QuotationsUrl(tenantId)}/{quotation.Id}/order",
-            new ConvertQuotationToOrderRequest(null, []),
-            TestContext.Current.CancellationToken);
-        response.EnsureSuccessStatusCode();
-        var order = await response.Content.ReadConvertedOrderAsync(TestContext.Current.CancellationToken);
-        Assert.NotNull(order);
-        return order;
-    }
-
     // De punta a punta (ajuste 2026-09-20): dos comprobantes de un mismo pedido llenan "Fecha Pago
     // 1" y "Fecha Pago 2" en el orden en que se subieron, y las tres columnas restantes quedan
     // vacías. Desde el 2026-09-24 también llenan "V. Comprobante N" y "URL Comprobante N", al final
@@ -1048,13 +1012,13 @@ public sealed class OrderExportApiTests(SharedQuotationsHost sharedHost) : IClas
         var withSecond = await AddProofAsync(client, factory, tenantId, order.Id);
 
         var response = await client.PostAsync(
-            $"{OrdersUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{OrdersUrl(tenantId)}/export?{CurrentConvertedRange()}", content: null, TestContext.Current.CancellationToken);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
         Assert.NotNull(accepted);
         Assert.Equal(ExportJobRunOutcome.Completed, await RunExportJobAsync(factory));
 
         var sheet = ExportWorkbookReader.Read(await factory.ObjectStorage.DownloadAsync(
-            $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx", TestContext.Current.CancellationToken));
+            await ExportedFileKeyAsync(factory, accepted.JobId), TestContext.Current.CancellationToken));
         Assert.Equal(
             ["Fecha Pago 1", "Fecha Pago 2", "Fecha Pago 3", "Fecha Pago 4", "Fecha Pago 5"],
             sheet.Rows[0].Skip(7).Take(5));

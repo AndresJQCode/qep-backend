@@ -26,6 +26,62 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
+    // Spec 2026-12-09 §2.6 (W3): con la eliminación de la empresa pedida, ni el espejo ni la tienda nacen, y el pedido no se importa.
+    [Fact]
+    public async Task AnOrderOfATenantBeingDeletedIsIgnored()
+    {
+        var world = new World().WithConnection(operational: true).BeingDeleted();
+
+        var result = await world.Processor.ProcessAsync(Delivery("orders/create", RestFixture("taxes-included")), Ct);
+
+        Assert.Equal(ShopifyDeliveryResult.Ignored("tenant_deleted"), result);
+        Assert.Empty(world.Database.Orders);
+        Assert.Empty(world.Database.Stores);
+        Assert.Empty(world.Importer.Calls);
+        Assert.Equal(0, world.UnitOfWork.Saves);
+    }
+
+    // La auditoría de cumplimiento también es una fila de la empresa (audit.entries con su tenant_id): no se escribe.
+    [Fact]
+    public async Task AComplianceRequestOfATenantBeingDeletedIsNotAudited()
+    {
+        var world = new World().WithConnection(operational: true).BeingDeleted();
+        var body = """
+            {"shop_id":954889,"shop_domain":"mi-tienda.myshopify.com","orders_requested":[299938],
+             "customer":{"id":191167,"email":"john@example.com","phone":"555-625-1199"},"data_request":{"id":9999}}
+            """;
+
+        var result = await world.Processor.ProcessAsync(Delivery("customers/data_request", body), Ct);
+
+        Assert.Equal(ShopifyDeliveryResult.Ignored("tenant_deleted"), result);
+        Assert.Empty(world.Database.Audit);
+        Assert.Equal(0, world.UnitOfWork.Saves);
+    }
+
+    [Fact]
+    public async Task AnUninstallOfATenantBeingDeletedIsNotReported()
+    {
+        var world = new World().WithConnection(operational: true).BeingDeleted();
+
+        var result = await world.Processor.ProcessAsync(Delivery("app/uninstalled", """{"id":1,"domain":"mi-tienda.myshopify.com"}"""), Ct);
+
+        Assert.Equal(ShopifyDeliveryResult.Ignored("tenant_deleted"), result);
+        Assert.Empty(world.Health.Uninstalled);
+        Assert.Empty(world.Health.Rejected);
+    }
+
+    [Fact]
+    public async Task AnOrderOfAnotherTenantIsStillIngestedWhileOneIsBeingDeleted()
+    {
+        var world = new World().WithConnection(operational: true);
+        world.Deletions.Deleted.Add(Guid.CreateVersion7());
+
+        var result = await world.Processor.ProcessAsync(Delivery("orders/create", RestFixture("taxes-included")), Ct);
+
+        Assert.Equal(ShopifyDeliveryResult.Processed, result);
+        Assert.Single(world.Database.Orders);
+    }
+
     [Fact]
     public async Task UnknownShopMarksIgnoredUnknownShop()
     {
@@ -750,9 +806,12 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
 
         public RecordingLogger<ShopifyProductWebhooks> ProductLog { get; } = new();
 
+        public FakeTenantDeletionState Deletions { get; } = new();
+
         public ShopifyWebhookDeliveryProcessor Processor => new(
             Directory,
             Health,
+            Deletions,
             new ShopifyOrderPayloadParser(),
             Ingestion,
             new FakeStoreRepository(Database),
@@ -806,6 +865,13 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
             return this;
         }
 
+        /// <summary>La empresa de la conexión con la eliminación pedida (spec 2026-12-09 §2.5).</summary>
+        public World BeingDeleted()
+        {
+            Deletions.Deleted.Add(TenantId);
+            return this;
+        }
+
         /// <summary>Lo que entrega el directorio con el token vencido (spec 2026-11-12, D7): operativa y sin token.</summary>
         public World WithExpiredTokenConnection()
         {
@@ -828,6 +894,15 @@ public sealed class ShopifyWebhookDeliveryProcessorTests
                 NullLogger<ShopifyWebhookDeliveryWorker>.Instance);
         }
     }
+}
+
+/// <summary>El puerto de la guarda de eliminación de Tenancy (spec 2026-12-09 §2.5): las empresas con la eliminación pedida.</summary>
+internal sealed class FakeTenantDeletionState : Modules.Tenancy.Application.ITenantDeletionState
+{
+    public HashSet<Guid> Deleted { get; } = [];
+
+    public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult(Deleted.Contains(tenantId));
 }
 
 internal sealed class FakeProductSyncMetrics : IShopifyProductSyncMetrics

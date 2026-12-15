@@ -45,3 +45,8 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   sumando proveedores. Un proveedor nuevo necesita su propio reportero hacia el puerto de Geography (con su `source`) y su propio
   consumidor y worker de corrección (el actual vive en el módulo Shopify); no acoples Geography a un proveedor concreto, y
   documenta ese dato como «hoy».
+- **Eliminar una empresa borra sus ocurrencias, no la bandeja global** (spec 2026-12-09, R4). `GeographyTenantDataPurger` borra
+  `unresolved_city_occurrences` y `unresolved_foreign_city_occurrences` de la empresa; `unresolved_cities` y
+  `unresolved_foreign_cities` no tienen `tenant_id` y se quedan, también su `sample_address` (copia la dirección de un pedido: borrarla
+  o anonimizarla es decisión de producto, no de la eliminación). Con la eliminación pedida, `UnresolvedCityReporter` y
+  `ForeignCityReporter` devuelven `Ignored` sin escribir (y sin el sinónimo: quien llama corregiría el pedido con él).

@@ -7,8 +7,25 @@ namespace Modules.Identity.Application;
 ///
 /// <para><c>Language</c> es lo guardado: <c>es-419</c>, <c>es-ES</c> o <c>null</c> para seguir el del
 /// tenant (spec 2026-11-22, i18n). Identity no ve Tenancy, así que el efectivo no sale de acá.</para>
+///
+/// <para><c>CustomColors</c> son los Colores personalizados guardados (spec 2026-12-13), o <c>null</c> si la persona
+/// nunca los guardó. Se conservan con cualquier esquema.</para>
 /// </summary>
-public sealed record UserPreferenceDto(string ColorScheme, string Mode, bool MessageSound, string? Language);
+public sealed record UserPreferenceDto(
+    string ColorScheme,
+    string Mode,
+    bool MessageSound,
+    string? Language,
+    CustomColorsDto? CustomColors);
+
+/// <summary>El Color de marca y el Color de acción de una persona, en <c>#RRGGBB</c> mayúsculas.</summary>
+public sealed record CustomColorsDto(string BrandColor, string ActionColor);
+
+/// <summary>
+/// Los Colores personalizados tal como llegan, sin validar: la forma la revisa el dominio, que responde
+/// <c>identity.preference.custom_colors.invalid</c> si falta uno o alguno no es <c>#RRGGBB</c>.
+/// </summary>
+public sealed record CustomColorsInput(string? BrandColor, string? ActionColor);
 
 /// <summary>
 /// ACC-03. Lee y escribe la preferencia por el par <c>(userId, tenantId)</c>.
@@ -40,6 +57,11 @@ public interface IUserPreferenceService
     /// <para><paramref name="language"/> sigue la misma regla, con un valor más: <c>""</c> (o sólo
     /// espacios) borra la elección y la persona vuelve a seguir el idioma del tenant. Hace falta
     /// porque <c>null</c> ya significa «no lo toques».</para>
+    ///
+    /// <para><paramref name="customColors"/> ausente (<c>null</c>) conserva los guardados; presente se valida y
+    /// reemplaza (<c>identity.preference.custom_colors.invalid</c> si falta uno o no es <c>#RRGGBB</c>). Se guardan
+    /// aunque el esquema no sea <c>custom</c>. El esquema <c>custom</c> sin colores enviados ni guardados lanza
+    /// <c>identity.preference.custom_colors.required</c>. Un <c>PUT</c> sólo con colores cuenta como no vacío.</para>
     /// </summary>
     Task<UserPreferenceDto> SaveAsync(
         Guid userId,
@@ -48,6 +70,7 @@ public interface IUserPreferenceService
         string? mode,
         bool? messageSound,
         string? language,
+        CustomColorsInput? customColors,
         CancellationToken cancellationToken);
 
     /// <summary>

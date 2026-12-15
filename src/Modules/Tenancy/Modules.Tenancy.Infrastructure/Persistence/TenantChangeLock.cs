@@ -9,12 +9,9 @@ namespace Modules.Tenancy.Infrastructure.Persistence;
 /// </summary>
 public static class TenantChangeLock
 {
-    /// <summary>Primera clave de la forma de dos: la fecha del spec. Cualquier constante sirve mientras
-    /// ningún otro candado de dos claves la use. Los demás espacios de dos claves son
-    /// <c>AutomationsConversationLock.Namespace</c> = 20261022, <c>ShopifyTokenLock.Namespace</c> = 20261112,
-    /// <c>StartupLock.Namespace</c> = 20261113 (Bootstrapper) e
-    /// <c>InstagramTokenLock.Namespace</c> = 20261114 y <c>ConnectionSlotsLock.Namespace</c> = 20261115 (Bootstrapper).</summary>
-    public const int Namespace = 20261008;
+    /// <summary>Primera clave de la forma de dos; el valor y los demás espacios de dos claves están en
+    /// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>.</summary>
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.TenantChange;
 
     public static string KeyFor(Guid tenantId) => $"tenancy.tenant-changes:{tenantId:D}";
 }

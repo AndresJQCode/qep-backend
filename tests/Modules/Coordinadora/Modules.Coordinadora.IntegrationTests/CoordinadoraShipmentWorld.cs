@@ -89,6 +89,27 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             labelFormat = (string?)null,
         };
 
+    /// <summary>Otra empresa en la misma base y el mismo host, lista como la del mundo (conexión, configuración y un pedido) y con la
+    /// guía de su pedido ya creada: la testigo de las pruebas que miran que lo de una empresa no toque lo de otra.</summary>
+    public async Task<Guid> AddAnotherTenantWithAGuideAsync()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tenant = await RegisterTenantAsync(Factory);
+        await EnableCoordinadoraAsync(ConnectionString, tenant.TenantId);
+        var connectionId = await LinkCoordinadoraConnectionAsync(Factory, tenant.TenantId);
+        using var client = CreateClient(Factory, tenant.OwnerUserId, tenant.TenantId, ManagerPermissions);
+        var cityId = await ServedCityIdAsync(ConnectionString);
+        var orderId = await CreateOrderAsync(client, tenant.TenantId, cityId);
+        var settingsRoute = $"/api/v1/tenants/{tenant.TenantId}/coordinadora/connections/{connectionId}/settings";
+        var loaded = await client.GetAsync(settingsRoute, ct);
+        await EnsureSuccessAsync(loaded);
+        using var put = new HttpRequestMessage(HttpMethod.Put, settingsRoute) { Content = JsonContent.Create(SettingsBody(cityId)) };
+        put.Headers.TryAddWithoutValidation("If-Match", loaded.Headers.ETag!.Tag);
+        await EnsureSuccessAsync(await client.SendAsync(put, ct));
+        await EnsureSuccessAsync(await client.PostAsync($"/api/v1/tenants/{tenant.TenantId}/orders/{orderId}/coordinadora-shipment", null, ct));
+        return tenant.TenantId;
+    }
+
     /// <summary>Las filas de la guía del pedido, como quedaron en la base (estado y número), de la más vieja a la más nueva.</summary>
     public async Task<IReadOnlyList<(string Status, string? GuideNumber)>> ShipmentRowsAsync()
     {

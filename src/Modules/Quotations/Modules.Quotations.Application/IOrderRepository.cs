@@ -39,6 +39,13 @@ public interface IOrderRepository
     Task<Order?> FindByIdAsync(
         Guid tenantId, OrderId orderId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: los pedidos de CUALQUIER tenant cuya orden de compra la hizo <paramref name="buyerTenantId"/>, con
+    /// tracking y sin las líneas (sólo se les suelta el vínculo). Es una lectura del sistema entre tenants, sólo para la
+    /// eliminación de la empresa compradora: ningún handler la expone.
+    /// </summary>
+    Task<IReadOnlyList<Order>> ListByWholesaleBuyerAsync(Guid buyerTenantId, CancellationToken cancellationToken);
+
     /// <summary>El número (<c>PED-…</c>) de estos pedidos, en una sola consulta: lo usa la bandeja de Shopify para mostrarlo en
     /// cada fila importada de una página (spec 2026-10-15 §7). Un id que no es del tenant no aparece.</summary>
     Task<IReadOnlyDictionary<OrderId, string>> FindOrderNumbersAsync(

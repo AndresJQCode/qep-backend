@@ -26,8 +26,6 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
 
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
-    internal DbSet<IdentityInboxMessage> Inbox => Set<IdentityInboxMessage>();
-
     internal DbSet<OutboxRecord> Outbox => Set<OutboxRecord>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -110,6 +108,15 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         preference.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         // Nullable a propósito: null es «el del tenant» (spec 2026-11-22, i18n).
         preference.Property(value => value.Language).HasColumnName("language").HasMaxLength(10);
+        // Spec 2026-12-13: los Colores personalizados, los dos o ninguno (null = nunca los guardó). Columnas nulas y
+        // sin default: la migración es aditiva y las filas anteriores quedan en null.
+        preference.ComplexProperty(
+            value => value.CustomColors,
+            colors =>
+            {
+                colors.Property(value => value.BrandColor).HasColumnName("custom_brand_color").HasMaxLength(7);
+                colors.Property(value => value.ActionColor).HasColumnName("custom_action_color").HasMaxLength(7);
+            });
 
         preference.HasOne<User>()
             .WithMany()
@@ -308,7 +315,7 @@ public sealed class IdentityDbContext(DbContextOptions<IdentityDbContext> option
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque IdentityInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         // Default 1 en la base: las filas que ya existen quedan con un intento, sin tocarlas.
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);

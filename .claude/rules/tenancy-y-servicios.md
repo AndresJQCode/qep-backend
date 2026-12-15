@@ -10,7 +10,12 @@ paths:
   - "tests/Modules/ApiAccess/**"
   - "src/Modules/Authorization/**"
   - "tests/Modules/Authorization/**"
-  - "src/Bootstrapper/QepServiceCollectionExtensions.cs"
+  - "src/Bootstrapper/Registration/AuthorizationRegistration.cs"
+  - "src/Bootstrapper/Registration/TenancyRegistration.cs"
+  - "src/Bootstrapper/Registration/IdentityRegistration.cs"
+  - "src/Bootstrapper/Registration/ServiceContractsRegistration.cs"
+  - "src/Bootstrapper/Registration/ApiAccessRegistration.cs"
+  - "src/Bootstrapper/Authentication/QepAuthenticationRegistration.cs"
 ---
 
 # Tenancy, Identidad, contratos de servicio y API externa
@@ -23,11 +28,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   aprovisiona antes de crear el tenant, en módulos con unidades de trabajo distintas y sin
   compensación.
 - **Sólo `admin` es rol de sistema** (spec 2026-11-25, roles por tenant). `advisor`, `billing`, `cashier`,
-  `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `QepServiceCollectionExtensions`) con las
+  `scheduling_manager` y `scheduling_provider` son plantillas (`RoleTemplate`, en `AuthorizationRegistration`) con las
   que `TenantRoleSeeder` crea filas de `authorization.roles` en cada tenant: en el alta (`TenantRolesProvisioning`; si falla,
   queda un log `Error` y el alta sigue) y al arrancar (`SeedTenantRolesAsync`; si falla, el arranque falla). La marca de
   `authorization.role_seeds` hace que se siembre una sola vez: no revive un rol borrado ni pisa uno editado. **Las plantillas
-  con módulo** (`warehouse_supervisor` y `warehouse_operator`, módulo `wms`; spec 2026-11-28 plantillas de rol) no se siembran en
+  con módulo** (`warehouse_supervisor` y `warehouse_operator`, módulo `wms`, spec 2026-11-28 plantillas de rol; `employee`,
+  módulo `hr`, spec 2026-12-13: sin `payroll` el rol existe pero invitar con él da `422 tenancy.membership.role_unavailable`,
+  porque su único permiso es de nómina) no se siembran en
   el alta: se siembran al prender el módulo (`ITenantModulesActivated`; si falla, sólo log `Error`) y en la reparación al arrancar,
   con su propia marca en `authorization.role_template_seeds` por (tenant, plantilla). Una empresa que nace con `wms` ya prendido
   recibe esos roles en el siguiente arranque. **Un permiso nuevo
@@ -43,6 +50,20 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   sólo rechaza los roles **agregados**, porque la pantalla reenvía todos al guardar. La regla vive en `RoleAssignability`
   y la comparten `/authorization/catalog` y `RoleReferenceValidator`; no la copies en un handler. Una prueba que invite o
   asigne un rol de módulo prende el módulo antes (`PosApiHarness.InviteCashierAsync` ya lo hace).
+- **Techo de privilegios: nadie concede un permiso que no tiene** (spec 2026-12-11, D-1): invitar, asignar roles, reactivar una
+  membresía, crear y editar un rol responden `403 authorization.role.exceeds_own_permissions`, y el catálogo lo anticipa con
+  `grantable`. Sólo se mide lo que se **agrega**: conservar o quitar un rol o un permiso no se revisa. **Reactivar** (spec
+  2026-12-13) mide **todos** los roles guardados, porque una suspendida no concede nada y todo lo que devuelve es concesión, y sólo
+  sobre una `Suspended`: cualquier otro estado sigue siendo `422 tenancy.membership.not_reactivatable`. Quien pide se mide por sus
+  claims; al **invitar, asignar o reactivar**, el rol se compara por sus permisos **efectivos**
+  (`IRolePermissionChecker.EffectivePermissionsAsync`: máscara de módulos y filtro de `operator.*`, sin eso un admin no podría invitar a otro admin), y al **editar o crear** un rol, por los permisos **crudos** que
+  gana, para que no se guarde uno de un módulo apagado que concedería sin techo al prenderlo. La regla vive en
+  `PrivilegeCeiling` y `EffectivePermissions`; no la copies en un handler. Una prueba que concede declara sus permisos en
+  `X-Permissions` (`StubPermissions.Admin`); **no se cambia el default del stub**. El stub enmascara por módulos: un rol con
+  permisos de un módulo apagado se siembra directo (`TenantModulesApiTests.SeedCustomRoleAsync`). Lo amarran
+  `PrivilegeCeilingApiTests` (para reactivar, `ReactivatingAMemberWithARoleThatGrantsAPermissionTheManagerLacksIs403`,
+  `ReactivatingAMemberWhoseRolesTheManagerHoldsIsAllowed` y `ReactivatingAMemberThatIsNotSuspendedKeepsTheNotReactivatable422`) y
+  `AuthorizationCatalogApiTests.TheCatalogMarksWhatTheCallerCanGrant`.
 - **Un permiso de núcleo (`RequiredModules: []`) cuyo handler revisa una capacidad declara `OfferedWith` con esa clave**
   (spec 2026-12-08), para que el catálogo de roles sólo lo ofrezca con ella prendida; no lo pases a `RequiredModules`, que cambia
   el 403. Lo exige `CompositionRootTests.EveryCorePermissionOutsideThePlatformDeclaresItsCapability`.
@@ -114,8 +135,41 @@ tenancy.membership.role_unavailable`, y el catálogo lo marca `assignable: false
   El interruptor (`tenants.allow_member_workspace_creation`) se escribe sólo por `ITenantWorkspaceCreation.SetAllowedAsync`, un `UPDATE` de esa columna sin el token `Version`; pasarlo por el agregado lo haría
   chocar en 412 con `/settings` (`WorkspaceCreationPersistenceTests`).
 - **Eliminar una empresa** (spec 2026-12-08). Una tabla nueva con `tenant_id` (o `%_tenant_id`) entra en un `ITenantDataPurger` de
-  su módulo o en la lista pendiente de `TenantDeletionPendingData`; si no, `TenantDeletionCoverageTests` falla.
+  su módulo o en la lista pendiente de `TenantDeletionPendingData`; si no, `TenantDeletionCoverageTests` falla. Desde la rebanada 4
+  (spec 2026-12-10) todos los módulos tienen purgador y la lista pendiente está vacía (`NoTableIsPendingAnyMore`): una tabla nueva
+  va en el purgador de su módulo; la lista sólo es la red que responde 422 si alguien la olvida.
   `TenantDeletionCoverage.Kept` es sólo `audit.entries` y `tenancy.tenant_deletions`. Las cuentas no se borran desde la
   eliminación: cada membresía sale con su `tenancy.membership-removed.v1` y decide `OrphanUserCleanupWorker`. Una eliminación
   `Failed` bloquea los cambios igual que una `Running` (`TenantDeletionGuard`): un comando nuevo de la consola que escriba sobre una
-  empresa lleva el guard. El lease del worker no se renueva: tiene que superar la peor purga.
+  empresa lleva el guard. El lease del worker no se renueva: tiene que superar la peor purga (las de R2 de Quotations, que borran la
+  copia pública de cada comprobante de pago y cada PDF de cotización guardado, van antes de borrar sus filas).
+  **El orden entre módulos lo declara `ITenantDataPurger.Stage`** (spec 2026-12-09): `TenantDeletionProcessor` ordena los
+  purgadores por esa etapa (orden estable; dentro de una etapa, el de registro). `TenantDataPurgeStage.Default` es de casi todos;
+  `AfterReferrers` es de quien otro módulo referencia por FK (hoy `CompaniesTenantDataPurger`, que `pos.cash_sessions.company_id`,
+  `support.form_versions.organization_company_id`, `hr.sites.company_id`, `hr.employment_contracts.company_id`,
+  `payroll.company_settings.company_id`, `payroll.periods.company_id`, `payroll.vacations.company_id`, `payroll.absences.company_id`
+  `payroll.vacation_balances.company_id` y `payroll.leave_requests.company_id` referencian con RESTRICT). Un purgador nuevo cuyas tablas referencia por FK otro módulo declara `AfterReferrers`; no se resuelve
+  reordenando el composition root ni capturando el `23001`. Los vínculos a **otra** empresa (pedidos mayoristas, órdenes de compra,
+  proveedores vinculados, distribuidores) no se borran: se sueltan por el agregado y se auditan en esa empresa con actor
+  `Guid.Empty` (ver `mayorista-compras`).
+  **La guarda de eliminación** (spec 2026-12-09 §2.5): un webhook, un worker o un consumidor del outbox que escriba filas de una
+  empresa pregunta antes `ITenantDeletionState.IsDeletionRequestedAsync(tenantId)` (Tenancy.Application) y, con `true`, no escribe
+  nada de esa empresa, en ningún módulo (ni el cliente por teléfono, ni el `StandDownAsync` del motor, ni la auditoría). Pregunta por
+  la **solicitud** (`Running`, `Failed` o `Completed`), no por el estado: inactivar no descarta nada, y una empresa ya eliminada no tiene
+  fila en `tenancy.tenants` (`ITenantDirectory.GetStatusAsync` da `null`, que es el tenant del stub). **Sin caché**, ni la de 60 s de
+  rutas y módulos: esa ventana es justo la que deja escribir a una empresa ya purgada. Un webhook se da por procesado con su motivo
+  (`tenant_deleted`); un trabajo reclamado se suelta sin efecto y vence su lease hasta que el purgador borre su fila. Un procesador
+  nuevo que escriba filas de una empresa lleva la guarda y su prueba con la eliminación pedida por el agregado `TenantDeletion`
+  (`TenantDeletionIntakeTests`, `ShopifyTenantDeletionIntakeTests`, `AutomationsTenantDeletionIntakeTests` y los casos
+  `…TenantBeingDeleted…` junto a las pruebas de cada worker). Queda abierta la carrera de milisegundos entre la pregunta y la
+  escritura (R1 del spec).
+  **La baja ante los proveedores** (spec 2026-12-10): antes del primer purgador, `TenantDeletionProcessor` corre cada
+  `ITenantProviderOffboarding` (hoy sólo `IntegrationsTenantProviderOffboarding`: WABA, Instagram y Shopify), anota el resultado en
+  `tenancy.tenant_deletions.provider_offboarding` (jsonb; `null` = el paso no corrió, `[]` = nada que dar de baja) y lo commitea
+  **antes** de purgar. Corre **una sola vez** por eliminación: un reintento ve el registro y no vuelve a llamar (repetir un
+  `appUninstall` daría un 401 falso, y los tokens pueden estar borrados). Lo que pase en la llamada a un proveedor **no lanza**:
+  un fallo del proveedor vuelve `Failed` con un código fijo, y cualquier excepción de la llamada (incluido un bug del cliente del
+  proveedor) vuelve `Failed` con `unexpected_error`; la eliminación sigue con las demás cuentas. Sólo suben, sin guardar nada y
+  contando como intento, lo que lanza la base (las consultas de las cuentas, fuera de cada llamada) y el apagado del host. No es un
+  purgador (no usa `Stage`): no lo metas en un `ITenantDataPurger` ni guardes el resultado en `last_error` o `purged_rows`. La baja
+  entera cabe en 3 min (`IntegrationsTenantProviderOffboarding.DefaultBudget`) porque el lease no se renueva.

@@ -388,9 +388,10 @@ El `PUT` reemplaza todo: `notes` nulo o vacío la borra. Es un recurso nuevo, si
 `paidBy` suma los días de nómina de toda la ausencia: es el mínimo que deja a la pantalla decir «2 la empresa, 8 la
 EPS». `can` es conservador, como en vacaciones; el handler puede aceptar algo más.
 
-**Preview:** `{ quincenas, paidBy, firstDayNumber, estimatedAmount }`. `firstDayNumber` es el ordinal del primer día
+**Preview:** `{ quincenas, paidBy, firstDayNumber, estimatedAmount, base }`. `firstDayNumber` es el ordinal del primer día
 en la cadena; `estimatedAmount` es `null` en R1 y mientras el tipo no esté abierto; después, lo que pagarían las
-quincenas hoy.
+quincenas hoy. `base` es `{ ibc, days, source }` (ya capada con el tope de 25 SMMLV) o `null`: ver
+[`2026-12-13-absence-preview-base-design.md`](2026-12-13-absence-preview-base-design.md).
 
 **Cambios en DTO de hoy:** `PayrollEmployeeDetailDto.absences: AbsenceDto[]` (las que tocan la quincena) y
 `PayrollPeriodDetailDto.absences: [{ employeeId, fullName, type, startDate, endDate, days }]`. En R2, además, la fila
@@ -667,3 +668,11 @@ Risk: alto en R2, también después de investigar, porque toca días, IBC, aport
 cotiza mal. Medio en R1: no cambia cifras, pero frena la liquidación. Los puntos delicados son un pod viejo o una
 vuelta atrás con ausencias guardadas, el bloqueo sobre quincenas aprobadas, las cadenas de prórroga y los datos de
 salud.
+
+## Cierre de A-2 y A-4 sin el contador (2026-12-13)
+
+Decisión del owner: las consultas al contador se cierran con las fuentes públicas
+([spec](2026-12-13-payroll-work-accident-floor-design.md), tarjeta <https://trello.com/c/4nHtSCxZ>). **R-4 y A-4:** `WorkAccident` sí
+tiene piso de SMMLV ÷ 30 por día (Ley 776/2002 art. 3 y Sentencia C-543 de 2007); motor `2026.12.5`. **A-2:** el aporte negativo de
+`PaidLeave` en la segunda quincena se queda como está, sin consulta. Las menciones de «se consulta con el contador» de arriba quedan
+reemplazadas por esto.

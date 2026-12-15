@@ -53,7 +53,7 @@ public sealed class BuyerParityTests
         Assert.Equal(payload.Email, message.Email);
         Assert.Equal(payload.PasswordHash, message.PasswordHash);
         Assert.Equal(
-            new BuyerBillingDto(billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email,
+            new BuyerBillingDto(billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email!,
                 billing.Address, billing.Country, billing.DepartmentId, billing.CityId, billing.CityName),
             message.Billing);
         Assert.Equal(

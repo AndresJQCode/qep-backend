@@ -1,5 +1,7 @@
+using System.Text.Json;
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain.Localization;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -25,6 +27,15 @@ namespace Modules.Notifications.Infrastructure.Messaging;
 /// propio con un lease (<see cref="InboxClaims"/>) antes de enviar. Queda un residual, el mismo de
 /// antes: si el proceso muere entre el envío y el guardado, el correo sale de nuevo cuando vence el
 /// lease. Infobip no recibe una clave de idempotencia, así que eso no se puede cerrar del todo.
+///
+/// Spec 2026-12-11: un fallo transitorio del envío (timeout, red, 408, 429, 5xx) no cierra el mensaje: deja el reclamo
+/// vivo y se reintenta al vencer su lease, que crece con el intento (<see cref="Leases"/>: 2, 5 y 15 min) y es la espera.
+/// Tras <see cref="MaxAttempts"/> reclamos queda Failed. Un fallo permanente (4xx, un render que lanza) falla de una vez.
+/// Reintentar tras un timeout, un 502 o un 504 puede duplicar el correo: el proveedor pudo haberlo aceptado antes de
+/// fallar y Infobip no recibe una clave de idempotencia. Se prefiere un correo duplicado a uno perdido.
+///
+/// Spec 2026-12-09 §2.6 (Q8): un mensaje cuyo payload trae el <c>tenantId</c> de una empresa con la eliminación pedida se da
+/// por procesado sin correo ni notificación, antes de <see cref="DeliverAsync"/>. Se pregunta sin caché.
 /// </summary>
 internal abstract partial class OutboxDeliveryWorker(
     IServiceScopeFactory scopeFactory,
@@ -33,8 +44,9 @@ internal abstract partial class OutboxDeliveryWorker(
     internal const int BatchSize = 20;
 
     /// <summary>Reclamos sin terminar que se toleran. El siguiente registra la notificación como
-    /// fallida y no envía.</summary>
-    internal const int MaxAttempts = 3;
+    /// fallida y no envía. Con <see cref="Leases"/> el cuarto intento llega unos 22 min después del primero (spec
+    /// 2026-12-11): la curva y los cuatro intentos de <c>ExportJob</c>; un correo con más atraso ya no sirve.</summary>
+    internal const int MaxAttempts = 4;
 
     internal const string AttemptsExhaustedReason = "delivery_attempts_exhausted";
 
@@ -45,6 +57,11 @@ internal abstract partial class OutboxDeliveryWorker(
     /// <summary>Por encima del timeout del HttpClient de Infobip (30 s), con margen para el render y
     /// el guardado. Si venciera durante un envío, otra réplica retomaría el mensaje.</summary>
     internal static readonly TimeSpan Lease = TimeSpan.FromMinutes(2);
+
+    /// <summary>El lease del reclamo número n es <c>Leases[n - 1]</c>, y del último en adelante, el último. Además de
+    /// proteger al que envía es la espera antes del reintento de un fallo transitorio (spec 2026-12-11, D-3). Todo lease
+    /// supera el timeout del HttpClient de Infobip.</summary>
+    internal static readonly IReadOnlyList<TimeSpan> Leases = [Lease, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)];
 
     protected abstract string Consumer { get; }
 
@@ -60,6 +77,11 @@ internal abstract partial class OutboxDeliveryWorker(
     private static partial void LogMessageFailed(ILogger logger, Guid messageId, string consumer, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Warning,
+        Message = "Outbox message {MessageId} hit a transient email failure on attempt {Attempt} in {Consumer}; it is retried when its lease expires.")]
+    private static partial void LogTransientSendFailed(
+        ILogger logger, Guid messageId, int attempt, string consumer, Exception? exception);
+
+    [LoggerMessage(Level = LogLevel.Warning,
         Message = "Outbox message {MessageId} was claimed {Attempts} times by {Consumer} without finishing; it is recorded as failed and not sent.")]
     private static partial void LogAttemptsExhausted(ILogger logger, Guid messageId, int attempts, string consumer);
 
@@ -73,7 +95,8 @@ internal abstract partial class OutboxDeliveryWorker(
 
     // Lo llama el bucle de NotificationsDeliveryWorker, y las pruebas directo (OutboxDeliveryWorkerTests, vía
     // InternalsVisibleTo). Mismo precedente que ExportJobWorker.DrainAsync. Virtual sólo para que las pruebas del
-    // bucle cuenten drenados sin base. Devuelve true si el lote vino lleno: puede haber más (spec 2026-11-13, D-7).
+    // bucle cuenten drenados sin base. Un fallo transitorio del envio (TransientEmailSendException) deja el reclamo vivo y
+    // se reintenta al vencer su lease (spec 2026-12-11). Devuelve true si el lote vino lleno: puede haber más (spec 2026-11-13, D-7).
     internal virtual async Task<bool> DrainAsync(CancellationToken stoppingToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
@@ -87,6 +110,7 @@ internal abstract partial class OutboxDeliveryWorker(
             services.GetRequiredService<IClock>(),
             dbContext,
             services.GetRequiredService<IUserPreferenceService>());
+        var deletionState = services.GetRequiredService<ITenantDeletionState>();
 
         // Candidatos: sin fila en el inbox, o con una reclamada y sin terminar cuyo lease venció.
         var now = context.Clock.UtcNow;
@@ -105,11 +129,17 @@ internal abstract partial class OutboxDeliveryWorker(
         {
             try
             {
-                await ProcessAsync(dbContext, context, record, stoppingToken);
+                await ProcessAsync(dbContext, context, deletionState, record, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
                 throw;
+            }
+            catch (TransientEmailSendException exception)
+            {
+                // Un tropiezo pasajero del proveedor: el reclamo queda vivo y el mensaje vuelve al vencer su lease. No es
+                // un Error.
+                LogTransientSendFailed(logger, record.Id, exception.Attempt, Consumer, exception.InnerException);
             }
             catch (Exception exception)
             {
@@ -129,10 +159,12 @@ internal abstract partial class OutboxDeliveryWorker(
     }
 
     /// <summary>
-    /// Manda el correo y marca la notificación. Cualquier falla de envío la deja en Failed y el
-    /// mensaje no se reintenta, que es la semántica de siempre. La diferencia está en el filtro: un
-    /// TaskCanceledException del HttpClient sin apagado también entra acá, en vez de subir y matar el
-    /// loop. Sólo el apagado sale sin marcar nada, y el lease devuelve el mensaje a la cola.
+    /// Manda el correo y marca la notificación. Un fallo transitorio (<see cref="EmailSendFailures.IsTransient"/>: timeout,
+    /// red, 408, 429, 5xx) en un intento que no es el último lanza <see cref="TransientEmailSendException"/>: no se marca
+    /// nada, el reclamo queda vivo y el mensaje vuelve cuando vence su lease (spec 2026-12-11). Cualquier otra falla de
+    /// envío, o un transitorio en el último intento, deja la notificación en Failed y cierra el mensaje. Un
+    /// TaskCanceledException del HttpClient sin apagado entra por acá, en vez de subir y matar el loop. Sólo el apagado
+    /// sale sin marcar nada, y el lease devuelve el mensaje a la cola.
     /// </summary>
     protected static async Task SendAsync(
         DeliveryContext context,
@@ -147,6 +179,11 @@ internal abstract partial class OutboxDeliveryWorker(
         }
         catch (Exception exception) when (!stoppingToken.IsCancellationRequested)
         {
+            if (EmailSendFailures.IsTransient(exception) && context.Attempt < MaxAttempts)
+            {
+                throw new TransientEmailSendException(context.Attempt, exception);
+            }
+
             notification.MarkFailed(exception.Message, context.Clock.UtcNow);
         }
     }
@@ -207,18 +244,19 @@ internal abstract partial class OutboxDeliveryWorker(
     private async Task ProcessAsync(
         NotificationsDbContext dbContext,
         DeliveryContext context,
+        ITenantDeletionState deletionState,
         OutboxRecord record,
         CancellationToken stoppingToken)
     {
-        var attempts = await InboxClaims.TryClaimAsync(
-            dbContext, Consumer, record.Id, context.Clock.UtcNow, Lease, stoppingToken);
+        var attempts = await InboxClaims.TryClaimAsync<NotificationInboxMessage>(
+            dbContext, Consumer, record.Id, context.Clock.UtcNow, Leases, stoppingToken);
         if (attempts is null)
         {
             // Otra réplica lo tiene, o ya se procesó.
             return;
         }
 
-        Notification notification;
+        Notification? notification;
         if (attempts > MaxAttempts)
         {
             LogAttemptsExhausted(logger, record.Id, attempts.Value, Consumer);
@@ -227,9 +265,16 @@ internal abstract partial class OutboxDeliveryWorker(
                 Guid.Empty, Guid.Empty, string.Empty, TemplateRef, context.Clock.UtcNow);
             notification.MarkFailed(AttemptsExhaustedReason, context.Clock.UtcNow);
         }
+        else if (PayloadTenantOf(record) is { } tenantId
+            && await deletionState.IsDeletionRequestedAsync(tenantId, stoppingToken))
+        {
+            // Spec 2026-12-09 §2.6 (Q8): la empresa se está eliminando. El mensaje se da por procesado sin correo y sin
+            // notificación, igual que en InAppOutboxConsumer.
+            notification = null;
+        }
         else
         {
-            notification = await DeliverAsync(record, context, stoppingToken);
+            notification = await DeliverAsync(record, context with { Attempt = attempts.Value }, stoppingToken);
         }
 
         // Notificación y processed_at en un solo SaveChanges. Desde acá el correo ya salió (o el mensaje
@@ -240,9 +285,42 @@ internal abstract partial class OutboxDeliveryWorker(
             candidate => candidate.Consumer == Consumer && candidate.MessageId == record.Id,
             CancellationToken.None);
         entry.ProcessedAt = context.Clock.UtcNow;
-        dbContext.Notifications.Add(notification);
-        await BeforeSaveAsync(dbContext, notification, CancellationToken.None);
+        if (notification is not null)
+        {
+            dbContext.Notifications.Add(notification);
+            await BeforeSaveAsync(dbContext, notification, CancellationToken.None);
+        }
+
         await dbContext.SaveChangesAsync(CancellationToken.None);
+    }
+
+    /// <summary>
+    /// El <c>tenantId</c> del payload, si lo trae: como guid (los productores de exportaciones, Mayorista) o anidado en
+    /// <c>value</c> (Tenancy, el value object serializado). Un payload ilegible devuelve <c>null</c> y lo rechaza
+    /// <see cref="DeliverAsync"/>, como siempre; un correo sin empresa (registro, comprador) tampoco tiene guarda.
+    /// </summary>
+    private static Guid? PayloadTenantOf(OutboxRecord record)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(record.PayloadJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Object
+                || !document.RootElement.TryGetProperty("tenantId", out var tenant))
+            {
+                return null;
+            }
+
+            if (tenant.ValueKind == JsonValueKind.Object && tenant.TryGetProperty("value", out var nested))
+            {
+                tenant = nested;
+            }
+
+            return tenant.ValueKind == JsonValueKind.String && tenant.TryGetGuid(out var tenantId) ? tenantId : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>
@@ -264,4 +342,9 @@ internal sealed record DeliveryContext(
     ITenantClock TenantClock,
     IClock Clock,
     NotificationsDbContext Database,
-    IUserPreferenceService Preferences);
+    IUserPreferenceService Preferences)
+{
+    /// <summary>El número de este reclamo (1 el primero). Lo fija <c>ProcessAsync</c> antes de <c>DeliverAsync</c>; en
+    /// el último intento un fallo transitorio ya no se reintenta.</summary>
+    public int Attempt { get; init; } = 1;
+}

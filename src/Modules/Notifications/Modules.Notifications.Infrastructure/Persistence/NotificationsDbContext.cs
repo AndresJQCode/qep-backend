@@ -136,6 +136,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         entry.Property(value => value.CreatedAt).HasColumnName("created_at");
         entry.Property(value => value.ReadAt).HasColumnName("read_at");
         entry.Property(value => value.ResolvedAt).HasColumnName("resolved_at");
+        entry.Property(value => value.DismissedAt).HasColumnName("dismissed_at");
         entry.HasIndex(value => new { value.TenantId, value.MemberId, value.DedupeKey })
             .IsUnique()
             .HasDatabaseName("IX_in_app_notifications_member_dedupe");
@@ -214,7 +215,7 @@ public sealed class NotificationsDbContext(DbContextOptions<NotificationsDbConte
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque InboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         // Default 1 en la base: las filas que ya existen quedan con un intento, sin tocarlas.
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);

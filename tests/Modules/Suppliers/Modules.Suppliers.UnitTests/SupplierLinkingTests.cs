@@ -203,6 +203,9 @@ public sealed class SupplierLinkingTests
 
     private sealed class FakeSupplierRepository : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public List<Supplier> Stored { get; } = [];
 
         public List<Supplier> Added { get; } = [];

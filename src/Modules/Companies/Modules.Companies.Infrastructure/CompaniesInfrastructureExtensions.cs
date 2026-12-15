@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -28,6 +29,8 @@ public static class CompaniesInfrastructureExtensions
         services.AddScoped<ICompaniesAuditPublisher, CompaniesAuditPublisher>();
         services.AddScoped<ICompanyProvisioning, CompanyProvisioning>();
         services.AddScoped<ICompanyEmailCompletion, CompanyEmailCompletion>();
+        // Spec 2026-12-09: eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, CompaniesTenantDataPurger>();
 
         return services;
     }

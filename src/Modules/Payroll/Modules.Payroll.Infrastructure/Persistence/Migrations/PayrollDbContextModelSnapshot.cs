@@ -18,7 +18,7 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 #pragma warning disable 612, 618
             modelBuilder
                 .HasDefaultSchema("payroll")
-                .HasAnnotation("ProductVersion", "10.0.13")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -136,6 +136,19 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("tenant_id");
 
+                    b.Property<string>("TopUpChoice")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("CompanyPolicy")
+                        .HasColumnName("top_up_choice");
+
+                    b.Property<string>("TopUpReason")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("top_up_reason");
+
                     b.Property<string>("Type")
                         .IsRequired()
                         .HasMaxLength(32)
@@ -165,6 +178,8 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
 
+                            t.HasCheckConstraint("CK_absences_top_up_choice", "top_up_choice IN ('CompanyPolicy','FirstTwoDays','None')");
+
                             t.HasCheckConstraint("CK_absences_type", "type IN ('GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave')");
                         });
                 });
@@ -190,6 +205,14 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.Property<bool>("Exonerated")
                         .HasColumnType("boolean")
                         .HasColumnName("exonerated");
+
+                    b.Property<string>("GeneralIllnessTopUp")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasDefaultValue("None")
+                        .HasColumnName("general_illness_top_up");
 
                     b.Property<string>("OvertimeBase")
                         .IsRequired()
@@ -230,11 +253,186 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
 
                     b.ToTable("company_settings", "payroll", t =>
                         {
+                            t.HasCheckConstraint("CK_company_settings_general_illness_top_up", "general_illness_top_up IN ('None','FirstTwoDays')");
+
                             t.HasCheckConstraint("CK_company_settings_overtime_base", "overtime_base IN ('SalaryOnly','SalaryAndMonthSalaryIncome')");
 
                             t.HasCheckConstraint("CK_company_settings_transport_cap_base", "transport_cap_base IN ('SalaryOnly','SalaryAndSalaryIncome','SalaryAndPaidAbsences')");
 
                             t.HasCheckConstraint("CK_company_settings_transport_frequency", "transport_frequency IN ('Biweekly','Monthly')");
+                        });
+                });
+
+            modelBuilder.Entity("Modules.Payroll.Domain.LeaveRequest", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid?>("AbsenceId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("absence_id");
+
+                    b.Property<DateTimeOffset?>("AnnulledAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("annulled_at");
+
+                    b.Property<Guid?>("AnnulledBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("annulled_by");
+
+                    b.Property<string>("AnnulledByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("annulled_by_name");
+
+                    b.Property<Guid?>("AttachmentFileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("attachment_file_id");
+
+                    b.Property<string>("AttachmentFileName")
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("attachment_file_name");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<decimal?>("CompensatedDays")
+                        .HasPrecision(5, 2)
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("compensated_days");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<int>("Days")
+                        .HasColumnType("integer")
+                        .HasColumnName("days");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<DateOnly>("EndDate")
+                        .HasColumnType("date")
+                        .HasColumnName("end_date");
+
+                    b.Property<bool>("ExceedsBalance")
+                        .HasColumnType("boolean")
+                        .HasColumnName("exceeds_balance");
+
+                    b.Property<bool>("IsExtension")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("is_extension");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("notes");
+
+                    b.Property<string>("RejectionReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("character varying(500)")
+                        .HasColumnName("rejection_reason");
+
+                    b.Property<DateTimeOffset?>("ReviewedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("reviewed_at");
+
+                    b.Property<Guid?>("ReviewedBy")
+                        .HasColumnType("uuid")
+                        .HasColumnName("reviewed_by");
+
+                    b.Property<string>("ReviewedByName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("reviewed_by_name");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date")
+                        .HasColumnName("start_date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("status");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Type")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)")
+                        .HasColumnName("type");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<Guid?>("VacationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("vacation_id");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AbsenceId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_leave_requests_absence_id");
+
+                    b.HasIndex("VacationId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_leave_requests_vacation_id");
+
+                    b.HasIndex("TenantId", "EmployeeId", "StartDate")
+                        .HasDatabaseName("IX_leave_requests_tenant_employee_start");
+
+                    b.HasIndex("TenantId", "Status", "CreatedAt")
+                        .HasDatabaseName("IX_leave_requests_tenant_status_created");
+
+                    b.ToTable("leave_requests", "payroll", t =>
+                        {
+                            t.HasCheckConstraint("CK_leave_requests_absence", "absence_id IS NULL OR status = 'Approved'");
+
+                            t.HasCheckConstraint("CK_leave_requests_annulled", "(status = 'Annulled') = (annulled_at IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_leave_requests_attachment", "(attachment_file_id IS NULL) = (attachment_file_name IS NULL)");
+
+                            t.HasCheckConstraint("CK_leave_requests_attachment_required", "type NOT IN ('GeneralIllness','WorkAccident','Maternity','Paternity') OR attachment_file_id IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_leave_requests_attachment_type", "attachment_file_id IS NULL OR type NOT IN ('Vacation','CompensatedVacation')");
+
+                            t.HasCheckConstraint("CK_leave_requests_compensated", "(type = 'CompensatedVacation' AND compensated_days IS NOT NULL AND days = 0 AND start_date = end_date) OR (type <> 'CompensatedVacation' AND compensated_days IS NULL)");
+
+                            t.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
+
+                            t.HasCheckConstraint("CK_leave_requests_days", "days >= 1 OR type = 'CompensatedVacation'");
+
+                            t.HasCheckConstraint("CK_leave_requests_extension", "NOT is_extension OR type IN ('GeneralIllness','WorkAccident')");
+
+                            t.HasCheckConstraint("CK_leave_requests_rejected_reason", "status <> 'Rejected' OR rejection_reason IS NOT NULL");
+
+                            t.HasCheckConstraint("CK_leave_requests_rejection_reason", "rejection_reason IS NULL OR status = 'Rejected'");
+
+                            t.HasCheckConstraint("CK_leave_requests_reviewed", "(status IN ('Pending','Cancelled')) = (reviewed_at IS NULL)");
+
+                            t.HasCheckConstraint("CK_leave_requests_status", "status IN ('Pending','Approved','Rejected','Cancelled','Annulled')");
+
+                            t.HasCheckConstraint("CK_leave_requests_type", "type IN ('Vacation','GeneralIllness','WorkAccident','Maternity','Paternity','PaidLeave','UnpaidLeave','CompensatedVacation')");
+
+                            t.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
                         });
                 });
 
@@ -769,6 +967,57 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Domain.VacationBalance", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateOnly>("AsOfDate")
+                        .HasColumnType("date")
+                        .HasColumnName("as_of_date");
+
+                    b.Property<Guid>("CompanyId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("company_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("EmployeeId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("employee_id");
+
+                    b.Property<decimal>("InitialDays")
+                        .HasColumnType("numeric(5,2)")
+                        .HasColumnName("initial_days");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "CompanyId", "EmployeeId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_vacation_balances_tenant_company_employee");
+
+                    b.ToTable("vacation_balances", "payroll", t =>
+                        {
+                            t.HasCheckConstraint("CK_vacation_balances_initial_days", "initial_days >= 0 AND initial_days <= 360");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Payroll.Infrastructure.Persistence.EmployeeResultRow", b =>
                 {
                     b.Property<Guid>("Id")
@@ -883,6 +1132,54 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                     b.ToTable("employee_results", "payroll");
                 });
 
+            modelBuilder.Entity("Modules.Payroll.Infrastructure.Persistence.PayrollOutboxMessage", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<int>("Attempts")
+                        .HasColumnType("integer")
+                        .HasColumnName("attempts");
+
+                    b.Property<string>("CorrelationId")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("correlation_id");
+
+                    b.Property<string>("EventName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("event_name");
+
+                    b.Property<string>("LastError")
+                        .HasColumnType("text")
+                        .HasColumnName("last_error");
+
+                    b.Property<DateTimeOffset>("OccurredAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("occurred_at");
+
+                    b.Property<string>("PayloadJson")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("payload");
+
+                    b.Property<DateTimeOffset?>("ProcessedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("processed_at");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("outbox_messages", "platform", t =>
+                        {
+                            t.ExcludeFromMigrations();
+                        });
+                });
+
             modelBuilder.Entity("Modules.Payroll.Domain.Absence", b =>
                 {
                     b.HasOne("Modules.Payroll.Domain.Absence", null)
@@ -890,6 +1187,19 @@ namespace Modules.Payroll.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ExtensionOf")
                         .OnDelete(DeleteBehavior.Restrict)
                         .HasConstraintName("FK_absences_absences_extension_of");
+                });
+
+            modelBuilder.Entity("Modules.Payroll.Domain.LeaveRequest", b =>
+                {
+                    b.HasOne("Modules.Payroll.Domain.Absence", null)
+                        .WithMany()
+                        .HasForeignKey("AbsenceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("Modules.Payroll.Domain.Vacation", null)
+                        .WithMany()
+                        .HasForeignKey("VacationId")
+                        .OnDelete(DeleteBehavior.SetNull);
                 });
 
             modelBuilder.Entity("Modules.Payroll.Domain.PeriodEvent", b =>

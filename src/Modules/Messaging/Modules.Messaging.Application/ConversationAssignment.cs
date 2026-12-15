@@ -17,7 +17,7 @@ public sealed record ChangeConversationCustomerCommand(Guid TenantId, Guid Conve
 public sealed class TransferConversationValidator : AbstractValidator<TransferConversationCommand>
 {
     public TransferConversationValidator() =>
-        RuleFor(command => command.MemberId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("memberId")
+        RuleFor(command => command.MemberId).NotNull().NotEqual(Guid.Empty)
             .WithMessage("Elige a quién transferir la conversación.");
 }
 
@@ -35,7 +35,7 @@ public sealed class ConversationAssignmentSteps(
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock,
-    IMessagingNotifier notifier)
+    ConversationChangeNotice notice)
 {
     public async Task<(Conversation Conversation, Guid Member)> LoadAsync(Guid tenantId, Guid conversationId, CancellationToken cancellationToken)
     {
@@ -65,7 +65,8 @@ public sealed class ConversationAssignmentSteps(
 
             await unitOfWork.SaveChangesAsync(cancellationToken);
             // Spec 2026-10-14: después del commit, para que las otras pestañas y el otro asesor relean la asignación.
-            await notifier.ConversationChangedAsync(tenantId, conversation.Id, cancellationToken);
+            // Spec 2026-12-11: el aviso no deshace ni falla un cambio que ya está guardado (ConversationChangeNotice registra el fallo).
+            await notice.NotifyAsync(tenantId, conversation.Id);
         }
 
         return await summaries.BuildOneAsync(tenantId, (await queries.FindAsync(tenantId, conversation.Id, cancellationToken))!, cancellationToken);
@@ -174,7 +175,7 @@ public sealed class ReleaseConversationHandler(ConversationAssignmentSteps steps
 public sealed class ChangeConversationCustomerValidator : AbstractValidator<ChangeConversationCustomerCommand>
 {
     public ChangeConversationCustomerValidator() =>
-        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("customerId")
+        RuleFor(command => command.CustomerId).NotNull().NotEqual(Guid.Empty)
             .WithMessage("Elige el cliente de la conversación.");
 }
 

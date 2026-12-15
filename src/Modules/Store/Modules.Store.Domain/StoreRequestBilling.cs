@@ -21,7 +21,7 @@ public sealed record StoreRequestBilling
         IdentificationNumber = string.Empty;
         Phone = string.Empty;
         PhoneE164 = string.Empty;
-        Email = string.Empty;
+        Email = null;
         Address = string.Empty;
         Place = null!;
     }
@@ -32,7 +32,7 @@ public sealed record StoreRequestBilling
         string identificationNumber,
         string phone,
         string phoneE164,
-        string email,
+        string? email,
         string address,
         StorePlace place)
     {
@@ -63,7 +63,7 @@ public sealed record StoreRequestBilling
         IdentificationNumber = number;
         Phone = StoreText.Required(phone, 32, "El teléfono");
         PhoneE164 = StoreText.Required(phoneE164, 20, "El teléfono normalizado");
-        Email = StoreText.Required(email, EmailMaxLength, "El correo");
+        Email = StoreText.Optional(email, EmailMaxLength, "El correo");
         Address = StoreText.Required(address, 200, "La dirección");
         Place = place;
     }
@@ -78,7 +78,8 @@ public sealed record StoreRequestBilling
 
     public string PhoneE164 { get; }
 
-    public string Email { get; }
+    /// <summary><c>null</c> si el comprador no lo dio: la tienda puede tener el correo opcional (spec 2026-12-14).</summary>
+    public string? Email { get; }
 
     public string Address { get; }
 

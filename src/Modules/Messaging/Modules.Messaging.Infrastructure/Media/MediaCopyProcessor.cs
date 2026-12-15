@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Modules.Messaging.Application;
 using Modules.Messaging.Infrastructure.Persistence;
+using Modules.Tenancy.Application;
 
 namespace Modules.Messaging.Infrastructure.Media;
 
@@ -16,6 +17,7 @@ internal sealed partial class MediaCopyProcessor(
     MediaTransfer transfer,
     IMessagingMediaStore store,
     BuildingBlocks.Application.IClock clock,
+    ITenantDeletionState deletionState,
     ILogger<MediaCopyProcessor> logger)
 {
     public const int LastErrorMaxLength = 256;
@@ -32,6 +34,13 @@ internal sealed partial class MediaCopyProcessor(
     public async Task CopyOneAsync(PendingMedia pending, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(pending);
+        // Spec 2026-12-09 §2.6 (Q5): la copia de una empresa con la eliminación pedida no sube nada: el objeto quedaría en R2 sin fila que
+        // lo nombre si el purgador ya pasó. La fila vuelve al vencer el reclamo, hasta que el purgador la borre.
+        if (await deletionState.IsDeletionRequestedAsync(pending.TenantId, cancellationToken))
+        {
+            return;
+        }
+
         var result = await transfer.RunAsync(pending, cancellationToken);
         switch (result.Status)
         {

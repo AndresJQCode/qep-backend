@@ -17,6 +17,12 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
     private static readonly ValueConverter<CompanyPayrollSettingsId, Guid> SettingsIdConverter =
         new(id => id.Value, value => new CompanyPayrollSettingsId(value));
 
+    private static readonly ValueConverter<VacationBalanceId, Guid> VacationBalanceIdConverter =
+        new(id => id.Value, value => new VacationBalanceId(value));
+
+    private static readonly ValueConverter<LeaveRequestId, Guid> LeaveRequestIdConverter =
+        new(id => id.Value, value => new LeaveRequestId(value));
+
     private static readonly ValueConverter<PayrollConceptId, Guid> ConceptIdConverter =
         new(id => id.Value, value => new PayrollConceptId(value));
 
@@ -63,15 +69,23 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
 
     public DbSet<Absence> Absences => Set<Absence>();
 
+    public DbSet<VacationBalance> VacationBalances => Set<VacationBalance>();
+
+    public DbSet<LeaveRequest> LeaveRequests => Set<LeaveRequest>();
+
     internal DbSet<EmployeeResultRow> EmployeeResults => Set<EmployeeResultRow>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
+    // Write projection of platform.outbox_messages (ExcludeFromMigrations): Tenancy owns the table.
+    internal DbSet<PayrollOutboxMessage> Outbox => Set<PayrollOutboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
+        ConfigureOutboxProjection(modelBuilder);
         ConfigureCompanySettings(modelBuilder);
         ConfigureConcept(modelBuilder);
         ConfigurePeriod(modelBuilder);
@@ -82,6 +96,23 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         ConfigureRecurringConcept(modelBuilder);
         ConfigureVacation(modelBuilder);
         ConfigureAbsence(modelBuilder);
+        ConfigureVacationBalance(modelBuilder);
+        ConfigureLeaveRequest(modelBuilder);
+    }
+
+    private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
+    {
+        var outbox = modelBuilder.Entity<PayrollOutboxMessage>();
+        outbox.ToTable("outbox_messages", "platform", table => table.ExcludeFromMigrations());
+        outbox.HasKey(value => value.Id);
+        outbox.Property(value => value.Id).HasColumnName("id");
+        outbox.Property(value => value.EventName).HasColumnName("event_name").HasMaxLength(200);
+        outbox.Property(value => value.PayloadJson).HasColumnName("payload").HasColumnType("jsonb");
+        outbox.Property(value => value.CorrelationId).HasColumnName("correlation_id").HasMaxLength(100);
+        outbox.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        outbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
+        outbox.Property(value => value.Attempts).HasColumnName("attempts");
+        outbox.Property(value => value.LastError).HasColumnName("last_error");
     }
 
     // `column IN ('A','B')` para un enum guardado como texto: la base no depende de quien escribe.
@@ -97,6 +128,8 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
             table.HasCheckConstraint("CK_company_settings_transport_frequency", In<TransportFrequency>("transport_frequency"));
             table.HasCheckConstraint("CK_company_settings_transport_cap_base", In<TransportCapBase>("transport_cap_base"));
             table.HasCheckConstraint("CK_company_settings_overtime_base", In<OvertimeBase>("overtime_base"));
+            table.HasCheckConstraint(
+                "CK_company_settings_general_illness_top_up", In<GeneralIllnessTopUp>("general_illness_top_up"));
         });
         settings.HasKey(value => value.Id);
         settings.Property(value => value.Id).HasColumnName("id").HasConversion(SettingsIdConverter).ValueGeneratedNever();
@@ -108,12 +141,124 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         settings.Property(value => value.OvertimeBase).HasColumnName("overtime_base").HasConversion<string>().HasMaxLength(32);
         settings.Property(value => value.Exonerated).HasColumnName("exonerated");
         settings.Property(value => value.DualControl).HasColumnName("dual_control");
+        // Additive (expand/contract): a pod from the previous version does not name the column and the default fills it.
+        settings.Property(value => value.GeneralIllnessTopUp).HasColumnName("general_illness_top_up").HasConversion<string>()
+            .HasMaxLength(32).HasDefaultValue(GeneralIllnessTopUp.None);
         settings.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         settings.Property(value => value.CreatedAt).HasColumnName("created_at");
         settings.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         settings.HasIndex(value => new { value.TenantId, value.CompanyId })
             .IsUnique()
             .HasDatabaseName("IX_company_settings_tenant_company");
+    }
+
+    private static void ConfigureVacationBalance(ModelBuilder modelBuilder)
+    {
+        var balance = modelBuilder.Entity<VacationBalance>();
+        balance.ToTable("vacation_balances", Schema, table =>
+            table.HasCheckConstraint(
+                "CK_vacation_balances_initial_days",
+                FormattableString.Invariant(
+                    $"initial_days >= 0 AND initial_days <= {VacationBalance.MaxInitialDays}")));
+        balance.HasKey(value => value.Id);
+        balance.Property(value => value.Id).HasColumnName("id").HasConversion(VacationBalanceIdConverter).ValueGeneratedNever();
+        balance.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // FK real a companies.companies, agregada a mano en la migración (R-19): EF no modela relaciones entre DbContext de módulos.
+        balance.Property(value => value.CompanyId).HasColumnName("company_id");
+        balance.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        balance.Property(value => value.InitialDays).HasColumnName("initial_days").HasColumnType("numeric(5,2)");
+        balance.Property(value => value.AsOfDate).HasColumnName("as_of_date");
+        balance.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        balance.Property(value => value.CreatedAt).HasColumnName("created_at");
+        balance.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        balance.HasIndex(value => new { value.TenantId, value.CompanyId, value.EmployeeId })
+            .IsUnique()
+            .HasDatabaseName("IX_vacation_balances_tenant_company_employee");
+    }
+
+    private static void ConfigureLeaveRequest(ModelBuilder modelBuilder)
+    {
+        var request = modelBuilder.Entity<LeaveRequest>();
+        request.ToTable("leave_requests", Schema, table =>
+        {
+            table.HasCheckConstraint("CK_leave_requests_type", In<LeaveRequestType>("type"));
+            table.HasCheckConstraint("CK_leave_requests_status", In<LeaveRequestStatus>("status"));
+            table.HasCheckConstraint("CK_leave_requests_dates", "end_date >= start_date");
+            // A compensated vacation takes no days (CST art. 189): it has its compensated days instead.
+            table.HasCheckConstraint("CK_leave_requests_days", "days >= 1 OR type = 'CompensatedVacation'");
+            table.HasCheckConstraint(
+                "CK_leave_requests_rejection_reason", "rejection_reason IS NULL OR status = 'Rejected'");
+            table.HasCheckConstraint("CK_leave_requests_vacation", "vacation_id IS NULL OR status = 'Approved'");
+            table.HasCheckConstraint(
+                "CK_leave_requests_rejected_reason", "status <> 'Rejected' OR rejection_reason IS NOT NULL");
+            table.HasCheckConstraint(
+                "CK_leave_requests_reviewed", "(status IN ('Pending','Cancelled')) = (reviewed_at IS NULL)");
+            table.HasCheckConstraint(
+                "CK_leave_requests_annulled", "(status = 'Annulled') = (annulled_at IS NOT NULL)");
+            table.HasCheckConstraint("CK_leave_requests_absence", "absence_id IS NULL OR status = 'Approved'");
+            table.HasCheckConstraint(
+                "CK_leave_requests_attachment", "(attachment_file_id IS NULL) = (attachment_file_name IS NULL)");
+            table.HasCheckConstraint(
+                "CK_leave_requests_attachment_type",
+                "attachment_file_id IS NULL OR type NOT IN ('Vacation','CompensatedVacation')");
+            table.HasCheckConstraint(
+                "CK_leave_requests_attachment_required",
+                "type NOT IN ('GeneralIllness','WorkAccident','Maternity','Paternity') OR attachment_file_id IS NOT NULL");
+            table.HasCheckConstraint(
+                "CK_leave_requests_extension", "NOT is_extension OR type IN ('GeneralIllness','WorkAccident')");
+            table.HasCheckConstraint(
+                "CK_leave_requests_compensated",
+                "(type = 'CompensatedVacation' AND compensated_days IS NOT NULL AND days = 0 AND start_date = end_date)"
+                + " OR (type <> 'CompensatedVacation' AND compensated_days IS NULL)");
+        });
+        request.HasKey(value => value.Id);
+        request.Property(value => value.Id).HasColumnName("id").HasConversion(LeaveRequestIdConverter).ValueGeneratedNever();
+        request.Property(value => value.TenantId).HasColumnName("tenant_id");
+        // FK real a companies.companies, agregada a mano en la migración (R-19): EF no modela relaciones entre DbContext de módulos.
+        request.Property(value => value.CompanyId).HasColumnName("company_id");
+        request.Property(value => value.EmployeeId).HasColumnName("employee_id");
+        request.Property(value => value.Type).HasColumnName("type").HasConversion<string>().HasMaxLength(32);
+        request.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);
+        request.Property(value => value.StartDate).HasColumnName("start_date");
+        request.Property(value => value.EndDate).HasColumnName("end_date");
+        request.Property(value => value.Days).HasColumnName("days");
+        // Additive (expand/contract): nullable, a pod from the previous version does not name it.
+        request.Property(value => value.CompensatedDays).HasColumnName("compensated_days").HasPrecision(5, 2);
+        request.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(LeaveRequest.MaxNotesLength);
+        request.Property(value => value.RejectionReason).HasColumnName("rejection_reason").HasMaxLength(500);
+        request.Property(value => value.ExceedsBalance).HasColumnName("exceeds_balance");
+        // Additive (expand/contract): the review columns are nullable, a pod from the previous version does not name them.
+        request.Property(value => value.VacationId).HasColumnName("vacation_id").HasConversion(VacationIdConverter);
+        request.Property(value => value.ReviewedBy).HasColumnName("reviewed_by");
+        request.Property(value => value.ReviewedByName).HasColumnName("reviewed_by_name").HasMaxLength(200);
+        request.Property(value => value.ReviewedAt).HasColumnName("reviewed_at");
+        request.Property(value => value.AnnulledBy).HasColumnName("annulled_by");
+        request.Property(value => value.AnnulledByName).HasColumnName("annulled_by_name").HasMaxLength(200);
+        request.Property(value => value.AnnulledAt).HasColumnName("annulled_at");
+        request.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        request.Property(value => value.CreatedAt).HasColumnName("created_at");
+        request.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        // Additive (expand/contract): a pod from the previous version does not name these columns and the default fills is_extension.
+        request.Property(value => value.IsExtension).HasColumnName("is_extension").HasDefaultValue(false);
+        request.Property(value => value.AttachmentFileId).HasColumnName("attachment_file_id");
+        request.Property(value => value.AttachmentFileName).HasColumnName("attachment_file_name")
+            .HasMaxLength(LeaveRequest.MaxAttachmentFileNameLength);
+        // No FK to storage.file_resources (another module): the sweep and the tenant purger keep it consistent.
+        request.Property(value => value.AbsenceId).HasColumnName("absence_id").HasConversion(AbsenceIdConverter);
+        // SET NULL: HR can still delete the absence through its own route, the request is left without the link.
+        request.HasOne<Absence>().WithMany().HasForeignKey(value => value.AbsenceId).OnDelete(DeleteBehavior.SetNull);
+        request.HasIndex(value => value.AbsenceId)
+            .IsUnique()
+            .HasDatabaseName("IX_leave_requests_absence_id");
+        // SET NULL: HR can still delete that vacation through its own route, the request is left without the link.
+        request.HasOne<Vacation>().WithMany().HasForeignKey(value => value.VacationId).OnDelete(DeleteBehavior.SetNull);
+        request.HasIndex(value => value.VacationId)
+            .IsUnique()
+            .HasDatabaseName("IX_leave_requests_vacation_id");
+        request.HasIndex(value => new { value.TenantId, value.Status, value.CreatedAt })
+            .HasDatabaseName("IX_leave_requests_tenant_status_created");
+        request.HasIndex(value => new { value.TenantId, value.EmployeeId, value.StartDate })
+            .HasDatabaseName("IX_leave_requests_tenant_employee_start");
     }
 
     private static void ConfigureConcept(ModelBuilder modelBuilder)
@@ -362,6 +507,7 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         {
             table.HasCheckConstraint("CK_absences_type", In<AbsenceType>("type"));
             table.HasCheckConstraint("CK_absences_dates", "end_date >= start_date");
+            table.HasCheckConstraint("CK_absences_top_up_choice", In<GeneralIllnessTopUpChoice>("top_up_choice"));
         });
         absence.HasKey(value => value.Id);
         absence.Property(value => value.Id).HasColumnName("id").HasConversion(AbsenceIdConverter).ValueGeneratedNever();
@@ -375,6 +521,10 @@ public sealed class PayrollDbContext(DbContextOptions<PayrollDbContext> options)
         absence.Property(value => value.ExtensionOf).HasColumnName("extension_of").HasConversion(AbsenceIdConverter);
         absence.Property(value => value.PreviousMonthIbc).HasColumnName("previous_month_ibc").HasPrecision(18, 2);
         absence.Property(value => value.Notes).HasColumnName("notes").HasMaxLength(500);
+        // Additive (expand/contract): a pod from the previous version does not name the columns and the default fills them.
+        absence.Property(value => value.TopUpChoice).HasColumnName("top_up_choice").HasConversion<string>().HasMaxLength(32)
+            .HasDefaultValue(GeneralIllnessTopUpChoice.CompanyPolicy);
+        absence.Property(value => value.TopUpReason).HasColumnName("top_up_reason").HasMaxLength(Absence.MaxTopUpReasonLength);
         absence.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
         absence.Property(value => value.CreatedAt).HasColumnName("created_at");
         absence.Property(value => value.UpdatedAt).HasColumnName("updated_at");

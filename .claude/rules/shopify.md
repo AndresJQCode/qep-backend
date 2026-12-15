@@ -164,3 +164,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   por versión, el 412 trae `details.companyId` (`ShopifySetupCompanyConflictException`) y el reintento lo manda para sólo asignar.
   No lo «arregles» borrando la empresa: una creación en otro módulo no se deshace, y el reintento por `companyId` es lo idempotente.
   La versión se revisa **antes** de crear, para que un 412 común no deje empresas sueltas.
+- **Eliminar una empresa** (spec 2026-12-09). Con la eliminación pedida, `ShopifyWebhookDeliveryProcessor` cierra la entrega con
+  `ignored_reason = tenant_deleted` antes del `switch`: ni espejo, ni productos, ni la auditoría de cumplimiento, ni el aviso de
+  desinstalación. `ShopifyConnectionDirectory` la da por no operativa (el envío de pedidos, la importación y la conciliación no la
+  toman), y los eventos de sinónimos y de pedidos no le siembran trabajos ni envíos. `ShopifyTenantDataPurger` también borra
+  `shopify.webhook_deliveries` (sin `tenant_id`, guardan pedidos con datos del comprador) de los `shop_domain` de sus tiendas que
+  ninguna tienda de otra empresa tenga (D3). **La app se desinstala antes de purgar** (spec 2026-12-10):
+  `IntegrationsTenantProviderOffboarding` llama a la mutation `appUninstall` (`IShopifyAdminGateway.UninstallAppAsync`) con el token
+  de la conexión, antes de que el purgador de Integrations lo borre. Una tienda con una instalación canjeada y vigente de otra empresa
+  (o iniciada desde Shopify) queda `KeptShared` sin llamar: `appUninstall` es irreversible y le quitaría la app. Con el token vencido
+  queda `Failed`/`token_expired` sin llamar: la baja **no refresca** (sólo `ShopifyTokenRefreshWorker` bajo su candado); con
+  `NeedsAttention`/`app_uninstalled`, `AlreadyGone`. Lo que Shopify siga mandando de una tienda que no se pudo desinstalar sale
+  `unknown_shop` o `tenant_deleted`.

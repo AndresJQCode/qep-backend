@@ -18,7 +18,7 @@ namespace Modules.Storage.Infrastructure.HrDocuments;
 /// dependencia obligatoria del constructor (no una lista de sondas): sin el adaptador el contenedor no se arma.</item>
 /// <item>Primero R2 y después la base, siempre con la marca confirmada: un guardado fallido tras borrar en R2 deja la fila <c>Deleted</c>,
 /// nunca <c>Available</c> sin objeto, y el reintento retoma en la segunda pregunta. Una excepción (R2, la pregunta o la base) revierte la
-/// transacción en curso y sube: el mensaje no se marca y vuelve cuando vence su reclamo.</item>
+/// transacción en curso y sube: el mensaje no se marca y vuelve tras la espera de la curva.</item>
 /// <item>Ventana residual (spec, aceptada por el owner): un adjunto que leyó el archivo <c>Available</c> antes del commit de la marca y que
 /// confirma su registro de Hr después de la pregunta que decidió borrar queda nombrando un PDF purgado. Si esa decisión cae en un reintento
 /// (el objeto ya no está), se ve en el log como <c>LogPurgedWhileReferenced</c>, en <c>Error</c>.</item>
@@ -75,6 +75,8 @@ internal sealed partial class HrDocumentPurge(
         {
             if (fileIds.Count == 0)
             {
+                // Sin archivos nadie abrió la transacción que la marca exige.
+                await store.BeginAsync(ct);
                 await markProcessed();
                 await store.SaveAsync(ct);
                 return;

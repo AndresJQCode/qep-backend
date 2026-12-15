@@ -19,5 +19,5 @@ internal sealed class PosCompanyLookup(ICompanyRepository companies) : IPosCompa
     private static PosCompanyRef ToRef(Company company) =>
         new(
             company.Id.Value, company.Name, company.TaxId, company.DocumentType.ToWire(), company.Address, company.Phone,
-            company.IsActive, company.ChargesVat);
+            company.IsActive, company.ChargesVat, company.Country);
 }

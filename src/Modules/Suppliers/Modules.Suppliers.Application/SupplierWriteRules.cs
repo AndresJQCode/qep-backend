@@ -48,7 +48,7 @@ public interface ISupplierWriteCommand
 /// <summary>
 /// Las reglas de escritura de proveedor, escritas una sola vez y compartidas por <c>Include()</c> en
 /// Create y Update. El dominio hace cumplir las mismas y lanzaría un 422 con un solo código; el
-/// validador existe para que la respuesta lleve el mapa <c>errors</c> **por campo** (PascalCase,
+/// validador existe para que la respuesta lleve el mapa <c>errors</c> **por campo** (en camelCase por segmento, lo normaliza ApiExceptionHandler,
 /// con índice en las listas), que es lo único que el formulario sabe leer.
 /// </summary>
 internal sealed class SupplierWriteRules : AbstractValidator<ISupplierWriteCommand>

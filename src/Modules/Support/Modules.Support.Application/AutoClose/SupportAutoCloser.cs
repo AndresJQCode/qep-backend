@@ -1,4 +1,5 @@
 using Modules.Support.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Support.Application;
 
@@ -21,7 +22,8 @@ public sealed class SupportAutoCloser(
     ISupportUnitOfWork unitOfWork,
     ISupportAuditPublisher auditPublisher,
     ISupportRealtime realtime,
-    ISupportConversationEvents conversationEvents)
+    ISupportConversationEvents conversationEvents,
+    ITenantDeletionState deletionState)
 {
     public const int DefaultBatchSize = 100;
 
@@ -67,6 +69,13 @@ public sealed class SupportAutoCloser(
     public async Task<bool> CloseIfDueAsync(SupportAutoCloseCandidate candidate, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(candidate);
+        // Spec 2026-12-09 §2.6 (Q6): el ticket de una empresa con la eliminación pedida no se cierra solo (traza, auditoría y evento en el
+        // hilo son filas de la empresa). Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(candidate.TenantId, cancellationToken))
+        {
+            return false;
+        }
+
         if (await tickets.FindAsync(candidate.TenantId, new SupportTicketId(candidate.TicketId), cancellationToken) is not
             {
                 Status: SupportTicketStatus.Resolved, ResolvedAt: { } resolvedAt,

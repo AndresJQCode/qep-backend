@@ -78,6 +78,69 @@ public sealed class AssignmentPayrollGuardTests
     }
 
     [Fact]
+    public void ClosingRejectsAFrozenPeriodThatHasDaysAfterTheLastDay()
+    {
+        var exception = Rejects(() => AssignmentPayrollGuard.EnsureClosingFree(
+            [Period(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15))], CompanyId, new DateOnly(2026, 11, 10)));
+
+        Assert.Equal("hr.contract.used_by_payroll", exception.Code);
+    }
+
+    [Fact]
+    public void ClosingAllowsAFrozenPeriodThatEndsBeforeTheFirstUncoveredDay()
+    {
+        AssignmentPayrollGuard.EnsureClosingFree(
+            [Period(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15))], CompanyId, new DateOnly(2026, 11, 16));
+    }
+
+    [Fact]
+    public void ClosingIgnoresAFrozenPeriodOfAnotherCompany()
+    {
+        AssignmentPayrollGuard.EnsureClosingFree(
+            [Period(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15), OtherCompanyId)], CompanyId, new DateOnly(2026, 11, 10));
+    }
+
+    [Fact]
+    public void ExtendingRejectsAFrozenPeriodThatTheAddedDaysReach()
+    {
+        var exception = Rejects(() => AssignmentPayrollGuard.EnsureExtendingFree(
+            [Period(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15))],
+            CompanyId,
+            (new DateOnly(2026, 11, 11), new DateOnly(2026, 11, 30))));
+
+        Assert.Equal("hr.contract.used_by_payroll", exception.Code);
+    }
+
+    [Fact]
+    public void ExtendingAllowsAFrozenPeriodThatEndsBeforeTheAddedDays()
+    {
+        AssignmentPayrollGuard.EnsureExtendingFree(
+            [Period(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15))],
+            CompanyId,
+            (new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 30)));
+    }
+
+    [Fact]
+    public void ExtendingWithAnOpenEndReachesALaterFrozenPeriod()
+    {
+        var exception = Rejects(() => AssignmentPayrollGuard.EnsureExtendingFree(
+            [Period(new DateOnly(2026, 11, 16), new DateOnly(2026, 11, 30))],
+            CompanyId,
+            (new DateOnly(2026, 11, 11), null)));
+
+        Assert.Equal("hr.contract.used_by_payroll", exception.Code);
+    }
+
+    [Fact]
+    public void ExtendingIgnoresAFrozenPeriodOfAnotherCompany()
+    {
+        AssignmentPayrollGuard.EnsureExtendingFree(
+            [Period(new DateOnly(2026, 11, 1), new DateOnly(2026, 11, 15), OtherCompanyId)],
+            CompanyId,
+            (new DateOnly(2026, 11, 11), new DateOnly(2026, 11, 30)));
+    }
+
+    [Fact]
     public void AFrozenPeriodOfAnotherCompanyDoesNotBlock()
     {
         Assert.False(AssignmentPayrollGuard.Reaches(

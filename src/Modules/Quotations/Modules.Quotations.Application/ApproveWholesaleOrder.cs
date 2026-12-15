@@ -32,7 +32,12 @@ public sealed class ApproveWholesaleOrderHandler(
 
         var now = clock.UtcNow;
         order.ApproveWholesale(actor, now);
-        lifecycleEvents.PublishWholesaleApproved(order, now);
+        if (order.HasWholesaleBuyer)
+        {
+            // Sin distribuidor (se eliminó) no hay a quién avisar: spec 2026-12-09 §2.5.
+            lifecycleEvents.PublishWholesaleApproved(order, now);
+        }
+
         OrderStateAction.Record(
             repository, auditPublisher, executionContext, command.TenantId, order, actor,
             OrderHistoryEventType.WholesaleApproved, OrderChangeSummary.WholesaleApproved(), AuditAction, now);

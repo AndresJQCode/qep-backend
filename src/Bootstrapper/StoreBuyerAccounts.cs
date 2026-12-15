@@ -18,12 +18,13 @@ internal sealed class StoreBuyerAccounts(
         string? sessionToken,
         PublicBillingInput billing,
         PublicShippingInput? shipping,
+        bool keepSavedShipping,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(billing);
         var profile = new BuyerProfileDto(
             new BuyerBillingDto(
-                billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email,
+                billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email ?? string.Empty,
                 billing.Address, billing.Country, billing.DepartmentId, billing.CityId, billing.CityName),
             shipping is null
                 ? null
@@ -31,7 +32,7 @@ internal sealed class StoreBuyerAccounts(
                     shipping.RecipientName, shipping.Phone, shipping.Address, shipping.Country, shipping.DepartmentId,
                     shipping.CityId, shipping.CityName),
             ShippingSameAsBilling: shipping is null);
-        return profiles.ReplaceAsync(host, sessionToken, profile, cancellationToken);
+        return profiles.ReplaceAsync(host, sessionToken, profile, keepSavedShipping, cancellationToken);
     }
 
     // Como ReplaceBuyerProfileFromOrder: la sesión del host y luego la cuenta, que pudo borrarse con la sesión todavía viva.

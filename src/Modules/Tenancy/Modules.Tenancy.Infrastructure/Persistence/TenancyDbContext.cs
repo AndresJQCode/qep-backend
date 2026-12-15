@@ -83,6 +83,9 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
         tenant.Property(value => value.NumberFormat).HasColumnName("number_format").HasMaxLength(10).IsRequired();
         tenant.Property(value => value.Country).HasColumnName("country").HasMaxLength(2).IsRequired();
         tenant.Property(value => value.Language).HasColumnName("language").HasMaxLength(10).IsRequired();
+        // Spec 2026-12-12: los Colores de la empresa, #RRGGBB o null (sin configurar). Sin DEFAULT: un pod viejo no las nombra.
+        tenant.Property(value => value.BrandColor).HasColumnName("brand_color").HasMaxLength(7);
+        tenant.Property(value => value.ActionColor).HasColumnName("action_color").HasMaxLength(7);
         // Spec 2026-12-02: apagado por defecto. El DEFAULT queda en la columna porque durante el rollout un pod viejo inserta
         // tenants sin nombrarla.
         tenant.Property(value => value.AllowMemberWorkspaceCreation)
@@ -418,6 +421,13 @@ public sealed class TenancyDbContext(DbContextOptions<TenancyDbContext> options)
             .HasConversion(
                 rows => JsonSerializer.Serialize(rows, JsonSerializerOptions.Default),
                 json => JsonSerializer.Deserialize<Dictionary<string, int>>(json, JsonSerializerOptions.Default)!);
+        // Spec 2026-12-10 §2.4: el registro de la baja ante los proveedores; null mientras no corre.
+        deletion.Property(value => value.ProviderOffboarding)
+            .HasColumnName("provider_offboarding")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                entries => JsonSerializer.Serialize(entries, JsonSerializerOptions.Default),
+                json => JsonSerializer.Deserialize<List<TenantDeletionProviderEntry>>(json, JsonSerializerOptions.Default)!);
         deletion.HasIndex(value => value.TenantId)
             .IsUnique()
             .HasFilter("status <> 'Completed'")

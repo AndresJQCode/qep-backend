@@ -46,6 +46,13 @@ public sealed class PayrollIsolationApiTests : IClassFixture<PayrollApiFixture>
         new("close", HttpMethod.Post, "/close", true, null),
         new("reopen", HttpMethod.Post, "/reopen", true, () => JsonContent.Create(new { reason = "Corregir" })),
         new("export", HttpMethod.Get, "/export", false, null),
+        new("bank-file-preview", HttpMethod.Get, "/bank-file/preview", false, null),
+        new(
+            "bank-file",
+            HttpMethod.Post,
+            "/bank-file",
+            false,
+            () => JsonContent.Create(new { accountNumber = "12345678901", applicationDate = "2026-11-10", sequence = "A" })),
         new("template", HttpMethod.Get, "/inputs/template", false, null),
         new("preview", HttpMethod.Post, "/inputs/import/preview", false, Upload),
         new("import", HttpMethod.Post, "/inputs/import", true, Upload),

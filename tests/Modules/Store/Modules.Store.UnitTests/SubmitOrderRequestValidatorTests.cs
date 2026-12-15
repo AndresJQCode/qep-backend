@@ -59,6 +59,15 @@ public sealed class SubmitOrderRequestValidatorTests
     [Fact]
     public void AColombianCcIsValid() => Assert.Empty(Errors(Body()));
 
+    // Spec 2026-12-13 (recoger en tienda): con recogida no viaja bloque de envío.
+    [Fact]
+    public void AStorePickupWithAShippingBlockIsAValidationError()
+    {
+        Assert.Equal(["Shipping"], Errors(Body(shipping: Shipping()) with { DeliveryMethod = "StorePickup" }));
+        Assert.Empty(Errors(Body(shipping: Shipping()) with { DeliveryMethod = "HomeDelivery" }));
+        Assert.Empty(Errors(Body() with { DeliveryMethod = "StorePickup" }));
+    }
+
     [Theory]
     [InlineData("CC", "ES")]
     [InlineData("NIT", "US")]
@@ -107,6 +116,61 @@ public sealed class SubmitOrderRequestValidatorTests
     [Fact]
     public void ABillingBlockWithoutEmailIsInvalid() =>
         Assert.Contains("Billing.Email", Errors(Body(Billing() with { Email = null! })));
+
+    private static async Task<List<FluentValidation.Results.ValidationFailure>> FailuresAsync(
+        PublicOrderRequestBody body, bool emailRequired)
+    {
+        try
+        {
+            await PublicOrderRequestValidation.ValidateAsync(
+                new PublicOrderRequestBodyValidator(), body, new Domain.StoreCheckoutFields(emailRequired),
+                TestContext.Current.CancellationToken);
+            return [];
+        }
+        catch (ValidationException exception)
+        {
+            return exception.Errors.ToList();
+        }
+    }
+
+    private static async Task<List<string>> ErrorsWithAsync(PublicOrderRequestBody body, bool emailRequired) =>
+        (await FailuresAsync(body, emailRequired)).Select(failure => failure.PropertyName).ToList();
+
+    private static readonly PublicBuyerSignupInput Signup = new("una-contrasena-larga", true);
+
+    [Fact]
+    public async Task WithTheEmailRequiredABillingBlockWithoutEmailIsInvalid() =>
+        Assert.Contains("Billing.Email", await ErrorsWithAsync(Body(Billing() with { Email = null }), emailRequired: true));
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task WithTheEmailOptionalABillingBlockWithoutEmailIsValid(string? email) =>
+        Assert.Empty(await ErrorsWithAsync(Body(Billing() with { Email = email }), emailRequired: false));
+
+    [Fact]
+    public async Task WithTheEmailOptionalAMalformedEmailIsStillInvalid() =>
+        Assert.Equal(
+            ["Billing.Email"], await ErrorsWithAsync(Body(Billing() with { Email = "no-es-un-correo" }), emailRequired: false));
+
+    [Fact]
+    public async Task WithTheEmailOptionalAnEmailOver254IsInvalid() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(Body(Billing() with { Email = new string('a', 250) + "@test.co" }), emailRequired: false));
+
+    [Fact]
+    public async Task WithTheEmailOptionalCreateAccountWithoutEmailIsInvalidOnTheEmail() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(Body(Billing() with { Email = null }) with { CreateAccount = Signup }, emailRequired: false));
+
+    [Fact]
+    public async Task WithTheEmailRequiredCreateAccountWithoutEmailReportsTheEmailOnce() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(Body(Billing() with { Email = null }) with { CreateAccount = Signup }, emailRequired: true));
 
     [Fact]
     public void ABillingEmailWithoutShapeIsInvalid() =>

@@ -95,7 +95,7 @@ public sealed class CreateCompanyDefaultTaxRatesTests
 
         await UpdateHandler(repository, seeder).HandleAsync(
             new UpdateCompanyCommand(
-                TenantId, stored.Id.Value, stored.Name, [], "B12345678", "ES", "NIF", null, "Madrid", null, null, null),
+                TenantId, stored.Id.Value, stored.Name, [], "B12345678", "ES", "NIF", null, "Madrid", null, null, null, stored.Version),
             TestContext.Current.CancellationToken);
 
         Assert.Equal("ES", Assert.Single(seeder.Calls).Country);
@@ -111,7 +111,7 @@ public sealed class CreateCompanyDefaultTaxRatesTests
 
         await UpdateHandler(repository, seeder).HandleAsync(
             new UpdateCompanyCommand(
-                TenantId, stored.Id.Value, stored.Name, [], "900.111.222-3", "CO", "NIT", BogotaId, null, null, null, null),
+                TenantId, stored.Id.Value, stored.Name, [], "900.111.222-3", "CO", "NIT", BogotaId, null, null, null, null, stored.Version),
             TestContext.Current.CancellationToken);
 
         Assert.Equal("CO", Assert.Single(seeder.Calls).Country);
@@ -166,6 +166,7 @@ public sealed class CreateCompanyDefaultTaxRatesTests
                 null,
                 null,
                 null,
+                stored.Version,
                 ChargesVat: true),
             TestContext.Current.CancellationToken);
 
@@ -207,7 +208,8 @@ public sealed class CreateCompanyDefaultTaxRatesTests
                 null,
                 null,
                 null,
-                null),
+                null,
+                stored.Version),
             TestContext.Current.CancellationToken);
 
         Assert.Empty(seeder.Calls);

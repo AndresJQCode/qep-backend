@@ -18,6 +18,17 @@ public sealed class EmailRegionalFormatTests
         Assert.Equal("1.234", format.Count(1234));
     }
 
+    // Una fecha sin hora (las de una solicitud) no pasa por el huso: sólo toma el patrón del tenant.
+    [Theory]
+    [InlineData("yyyy-MM-dd", "2027-01-04")]
+    [InlineData("dd/MM/yyyy", "04/01/2027")]
+    public void DateUsesTheTenantPattern(string pattern, string expected)
+    {
+        var format = new EmailRegionalFormat(Bogota, pattern, RegionalNumberFormat.ToNumberFormatInfo(null));
+
+        Assert.Equal(expected, format.Date(new DateOnly(2027, 1, 4)));
+    }
+
     // Application no ve Tenancy y por eso copia el valor por defecto: esta prueba, que sí lo ve,
     // amarra la copia.
     [Fact]

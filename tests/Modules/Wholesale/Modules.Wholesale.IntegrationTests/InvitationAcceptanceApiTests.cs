@@ -192,7 +192,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             url, new { email, password = Password, termsVersion = "2025-01-01", emailProof }, Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, missing.StatusCode);
-        Assert.Contains("\"TermsVersion\"", await WholesaleApiHarness.BodyAsync(missing), StringComparison.Ordinal);
+        Assert.Contains("\"termsVersion\"", await WholesaleApiHarness.BodyAsync(missing), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
         Assert.Equal("identity.terms.version_mismatch", await WholesaleApiHarness.CodeOfAsync(stale));
         Assert.Equal(0, await CountUsersAsync(email));
@@ -842,7 +842,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(HttpStatusCode.Forbidden, link.StatusCode);
         Assert.Equal("wholesale.invitation.not_tenant_owner", await WholesaleApiHarness.CodeOfAsync(link));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, withoutTerms.StatusCode);
-        Assert.Contains("\"TermsVersion\"", await WholesaleApiHarness.BodyAsync(withoutTerms), StringComparison.Ordinal);
+        Assert.Contains("\"termsVersion\"", await WholesaleApiHarness.BodyAsync(withoutTerms), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.OK, created.StatusCode);
         Assert.True((await created.Content.ReadFromJsonAsync<AcceptedInvitationDto>(Ct))!.Created);
         var terms = await WholesaleApiHarness.RowsAsync<int>(
@@ -925,9 +925,9 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
             $"{WholesaleApiHarness.InvitationUrl(token)}/accept", new { mode = "LinkTenant" }, Ct);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, noMode.StatusCode);
-        Assert.Contains("\"Mode\"", await WholesaleApiHarness.BodyAsync(noMode), StringComparison.Ordinal);
+        Assert.Contains("\"mode\"", await WholesaleApiHarness.BodyAsync(noMode), StringComparison.Ordinal);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, noTenant.StatusCode);
-        Assert.Contains("\"TenantId\"", await WholesaleApiHarness.BodyAsync(noTenant), StringComparison.Ordinal);
+        Assert.Contains("\"tenantId\"", await WholesaleApiHarness.BodyAsync(noTenant), StringComparison.Ordinal);
     }
 
     // Review Focus 1: doble clic o dos pestañas. Un tenant, un proveedor, un cliente, y las dos respuestas sobre el mismo tenant.
@@ -1292,7 +1292,7 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         var summary = await anonymous.GetStringAsync(WholesaleApiHarness.InvitationUrl(token), Ct);
         var detail = await manager.GetStringAsync(
             $"{WholesaleApiHarness.DistributorsUrl(wholesaler.TenantId)}/{distributor.Id}", Ct);
-        // Dos fallas con la prueba válida en el cuerpo, de las que el middleware guarda: sin términos (422) y otro correo (401).
+        // Dos fallas con la prueba válida en el cuerpo, sin términos (422, que se guarda) y otro correo (401 anónimo, que no).
         var withoutTerms = await anonymous.PostAsJsonAsync(url, new { email, password = Password, emailProof }, Ct);
         var anotherEmail = await anonymous.PostAsJsonAsync(
             url, new { email = NewEmail(), password = Password, emailProof }, Ct);
@@ -1310,13 +1310,15 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.All(
             new[] { distributor.InvitationUrl, summary, detail, await WholesaleApiHarness.BodyAsync(accepted) },
             text => Assert.DoesNotContain(emailProof, text, StringComparison.Ordinal));
-        // Las dos filas de estos dos requests, por su traceId: la ruta enmascarada es la misma para toda la clase.
+        // La fila del 422 anónimo existe (control positivo) y la del 401 anónimo no (spec 2026-12-11, ruido anónimo), por su
+        // traceId: la ruta enmascarada es la misma para toda la clase.
         var withoutTermsTrace = await TraceIdOfAsync(withoutTerms);
         var anotherEmailTrace = await TraceIdOfAsync(anotherEmail);
         Assert.Equal(
-            2,
+            1,
             await WholesaleApiHarness.EventuallyAsync(
-                () => FailureRowsAsync(withoutTermsTrace, anotherEmailTrace), count => count >= 2));
+                () => FailureRowsAsync(withoutTermsTrace), count => count >= 1));
+        Assert.Equal(0, await FailureRowsAsync(anotherEmailTrace));
         var leaks = await WholesaleApiHarness.RowsAsync<int>(
             Factory,
             $"""
@@ -1329,12 +1331,12 @@ public sealed class InvitationAcceptanceApiTests(SharedWholesaleHost host) : ICl
         Assert.Equal(0, leaks[0]);
     }
 
-    private async Task<int> FailureRowsAsync(string firstTraceId, string secondTraceId) =>
+    private async Task<int> FailureRowsAsync(string traceId) =>
         (await WholesaleApiHarness.RowsAsync<int>(
             Factory,
             $"""
             SELECT count(*)::int AS "Value" FROM platform.request_failures
-            WHERE trace_id IN ({firstTraceId}, {secondTraceId})
+            WHERE trace_id = {traceId}
             """))[0];
 
     /// <summary>El <c>traceId</c> del ProblemDetails, el mismo con el que se guarda la fila de la falla.</summary>

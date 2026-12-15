@@ -8,7 +8,7 @@ namespace Modules.Payroll.Application;
 /// <summary><c>POST {p}/reopen</c>: el motivo es obligatorio (1 a 500 caracteres) y queda en el historial.</summary>
 public sealed record ReopenRequest(string? Reason);
 
-public sealed class ReopenRequestValidator : PayrollValidator<ReopenRequest>
+public sealed class ReopenRequestValidator : AbstractValidator<ReopenRequest>
 {
     public const int ReasonMaxLength = 500;
 

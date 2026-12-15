@@ -127,6 +127,6 @@ public sealed class ExtendMyShiftHandlerTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => world.ExtendHandler().HandleAsync(Command(null, " "), Ct));
 
-        Assert.Equal(["deviceId", "endsAt"], error.Errors.Select(failure => failure.PropertyName).Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(["DeviceId", "EndsAt"], error.Errors.Select(failure => failure.PropertyName).Distinct().Order(StringComparer.Ordinal));
     }
 }

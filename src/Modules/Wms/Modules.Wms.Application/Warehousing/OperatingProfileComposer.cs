@@ -29,6 +29,7 @@ public sealed class OperatingProfileComposer(
         var layout = await layouts.GetLayoutAsync(tenantId, warehouseId, cancellationToken);
         var layoutUpdatedAt = await layouts.GetLayoutUpdatedAtAsync(tenantId, warehouseId, cancellationToken);
         var locations = await layouts.ListLocationsAsync(tenantId, warehouseId, cancellationToken);
+        var systemLocationIds = await layouts.ListSystemLocationIdsAsync(tenantId, warehouseId, cancellationToken);
         return new OperatingProfileDto(
             active is null
                 ? null
@@ -54,7 +55,7 @@ public sealed class OperatingProfileComposer(
                 version.ProfileFingerprint,
                 version.EngineVersion))],
             Catalogs(),
-            OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt));
+            OperatingProfileLayoutSummarizer.Summarize(layout, layoutUpdatedAt, locations, active?.CreatedAt, systemLocationIds));
     }
 
     /// <summary>Las listas que ofrece el asistente, con clave y texto y en el orden canónico del dominio. Pública y sin estado: la

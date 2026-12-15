@@ -19,6 +19,13 @@ public interface ISupplierRepository
     /// tracking (puede escribirse a continuación).</summary>
     Task<Supplier?> FindByLinkedTenantAsync(Guid tenantId, Guid linkedTenantId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: los tenants que tienen un proveedor vinculado a <paramref name="linkedTenantId"/>, sin repetir. Lectura
+    /// del sistema entre tenants, sólo para la eliminación del mayorista: ningún handler la expone. Quien la usa desvincula cada uno
+    /// con <see cref="ISupplierLinking.UnlinkAsync"/>, el único que escribe <c>linked_tenant_id</c>.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken);
+
     /// <summary>Spec 2026-11-17 (mayorista), D-8: el proveedor de este tenant con ese documento, con tracking.
     /// <paramref name="number"/> llega recortado, como lo guarda <see cref="SupplierIdentification"/>.</summary>
     Task<Supplier?> FindByIdentificationAsync(

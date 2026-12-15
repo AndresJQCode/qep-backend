@@ -69,6 +69,70 @@ public sealed class CustomerMediaPurgeTests
         Assert.Equal(1L, await CountAsync(connectionString, $"SELECT count(*) FROM messaging.inbox_messages WHERE consumer = '{Consumer}' AND processed_at IS NOT NULL"));
     }
 
+    /// <summary>Mientras borra, el reclamo es el fijo de 2 minutos: un borrado lento en R2 no deja que otra réplica tome el
+    /// mensaje.</summary>
+    [Fact]
+    public async Task TheClaimLastsTheFixedLeaseWhileTheKeysAreDeleted()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        DateTime? claimedUntil = null;
+        var bucket = new ObservingBucket(async () => claimedUntil = await ScalarAsync<DateTime>(
+            connectionString, $"SELECT claimed_until AT TIME ZONE 'UTC' FROM messaging.inbox_messages WHERE consumer = '{Consumer}'"));
+        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IMessagingMediaStore>(bucket)));
+        var processor = host.Services.GetRequiredService<ICustomerMediaPurgeProcessor>();
+        await InsertEventAsync(connectionString, Tenant, [$"messaging/{Tenant}/a.jpg"]);
+        var startedAt = DateTime.UtcNow;
+
+        Assert.Equal(1, await processor.ProcessPendingAsync(Ct));
+
+        Assert.True(claimedUntil >= startedAt + TimeSpan.FromMinutes(2) - TimeSpan.FromSeconds(1), $"claimed_until = {claimedUntil:O}");
+    }
+
+    /// <summary>Tras una falla el mensaje espera el primer paso de la curva (5 s) contado desde la falla: no vuelve antes y, al
+    /// vencer, cuenta el segundo intento.</summary>
+    [Fact]
+    public async Task AFailedDeleteWaitsForTheRetryCurveAndIsRetriedWhenItExpires()
+    {
+        // Host propio, fuera del pool: la prueba deriva el host, que sustituye servicios o configuración (WithWebHostBuilder), y la fábrica del pool guardaría ese host derivado todo el ensamblado.
+        await using var database = await StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        using var factory = new QepApiFactory(connectionString);
+        var bucket = new FailingOnceBucket();
+        var host = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services => services.AddSingleton<IMessagingMediaStore>(bucket)));
+        var processor = host.Services.GetRequiredService<ICustomerMediaPurgeProcessor>();
+        // Una pasada sin avisos calienta el modelo de EF, para que el instante de abajo no cargue con el arranque.
+        Assert.Equal(0, await processor.ProcessPendingAsync(Ct));
+        var key = $"messaging/{Tenant}/a.jpg";
+        await bucket.UploadAsync(key, new MemoryStream([1]), 1, "image/jpeg", Ct);
+        await InsertEventAsync(connectionString, Tenant, [key]);
+        var before = DateTime.UtcNow;
+
+        Assert.Equal(0, await processor.ProcessPendingAsync(Ct));
+
+        Assert.Contains(key, bucket.Objects.Keys);
+        Assert.Equal(1, await AttemptsAsync(connectionString));
+        Assert.Equal(0L, await CountAsync(connectionString, $"SELECT count(*) FROM messaging.inbox_messages WHERE consumer = '{Consumer}' AND processed_at IS NOT NULL"));
+        var claimedUntil = await ScalarAsync<DateTime>(connectionString, $"SELECT claimed_until AT TIME ZONE 'UTC' FROM messaging.inbox_messages WHERE consumer = '{Consumer}'");
+        // 5 s de la curva desde la falla (la escribe ScheduleRetryAsync), con 2 s de margen de reloj.
+        Assert.InRange(claimedUntil, before + TimeSpan.FromSeconds(3), before + TimeSpan.FromSeconds(7));
+
+        Assert.Equal(0, await processor.ProcessPendingAsync(Ct));
+        Assert.Equal(1, await AttemptsAsync(connectionString));
+
+        await ExecuteAsync(connectionString, $"UPDATE messaging.inbox_messages SET claimed_until = now() - interval '1 second' WHERE consumer = '{Consumer}'");
+
+        Assert.Equal(1, await processor.ProcessPendingAsync(Ct));
+        Assert.Empty(bucket.Objects);
+        Assert.Equal(2, await AttemptsAsync(connectionString));
+        Assert.Equal(1L, await CountAsync(connectionString, $"SELECT count(*) FROM messaging.inbox_messages WHERE consumer = '{Consumer}' AND processed_at IS NOT NULL"));
+    }
+
+    private static Task<int> AttemptsAsync(string connectionString) =>
+        ScalarAsync<int>(connectionString, $"SELECT attempts FROM messaging.inbox_messages WHERE consumer = '{Consumer}'");
+
     [Fact]
     public async Task AMissingKeyIsNotAnError()
     {
@@ -147,6 +211,19 @@ public sealed class CustomerMediaPurgeTests
             """,
             ("id", Guid.NewGuid()), ("eventName", EventName),
             ("payload", JsonSerializer.Serialize(new { tenantId, customerId = Guid.NewGuid(), storageKeys }))));
+
+    /// <summary>Un bucket que corre <paramref name="whileDeleting"/> en cada borrado.</summary>
+    private sealed class ObservingBucket(Func<Task> whileDeleting) : IMessagingMediaStore
+    {
+        public async Task DeleteAsync(string key, CancellationToken cancellationToken) => await whileDeleting();
+
+        public Task UploadAsync(string key, Stream content, long contentLength, string contentType, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<MediaStreamDto?> OpenReadAsync(string key, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task<Uri> CreateDownloadUrlAsync(string key, TimeSpan lifetime, CancellationToken cancellationToken) => throw new NotSupportedException();
+    }
 
     /// <summary>R2 caído en el primer borrado: el segundo intento funciona.</summary>
     private sealed class FailingOnceBucket : IMessagingMediaStore

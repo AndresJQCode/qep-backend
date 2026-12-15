@@ -19,23 +19,23 @@ public abstract record MessagingReportFilter(DateOnly? From, DateOnly? To, strin
 
 public sealed class GetMessagingReportSummaryValidator : MessagingReportFilterValidator<GetMessagingReportSummaryQuery>;
 
-/// <summary>La clave de <c>errors</c> es el nombre del query string (<c>OverridePropertyName</c>). El tope del rango va en el handler: su 422 lleva código.</summary>
+/// <summary>La clave de <c>errors</c> es el nombre del query string (la normaliza <c>ApiExceptionHandler</c>). El tope del rango va en el handler: su 422 lleva código.</summary>
 public abstract class MessagingReportFilterValidator<TQuery> : AbstractValidator<TQuery>
     where TQuery : MessagingReportFilter
 {
     protected MessagingReportFilterValidator()
     {
-        RuleFor(query => query.From).NotNull().OverridePropertyName("from").WithMessage("from is required (yyyy-MM-dd).");
-        RuleFor(query => query.To).NotNull().OverridePropertyName("to").WithMessage("to is required (yyyy-MM-dd).");
+        RuleFor(query => query.From).NotNull().WithMessage("from is required (yyyy-MM-dd).");
+        RuleFor(query => query.To).NotNull().WithMessage("to is required (yyyy-MM-dd).");
         RuleFor(query => query.From)
             .Must((query, from) => from is null || query.To is null || from <= query.To)
-            .OverridePropertyName("from").WithMessage("from must not be after to.");
+            .WithMessage("from must not be after to.");
         RuleFor(query => query.GroupBy)
             .Must(value => MessagingReportRange.TryParseGrouping(value, out _))
-            .OverridePropertyName("groupBy").WithMessage("groupBy must be day, week or month.");
+            .WithMessage("groupBy must be day, week or month.");
         RuleFor(query => query.Channel)
             .Must(value => value is null or nameof(ConversationChannel.WhatsApp) or nameof(ConversationChannel.Instagram))
-            .OverridePropertyName("channel").WithMessage("channel must be WhatsApp or Instagram.");
+            .WithMessage("channel must be WhatsApp or Instagram.");
     }
 }
 

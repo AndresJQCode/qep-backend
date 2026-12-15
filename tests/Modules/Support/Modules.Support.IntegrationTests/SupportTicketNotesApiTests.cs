@@ -152,9 +152,9 @@ public sealed class SupportTicketNotesApiTests(SharedSupportHost sharedHost) : I
         var badText = await PostNoteAsync(scenario, Id(ticket), Guid.CreateVersion7(), "hola\u0007");
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, noClient.StatusCode);
-        Assert.Equal(["ClientId"], await ErrorKeysAsync(noClient));
+        Assert.Equal(["clientId"], await ErrorKeysAsync(noClient));
         Assert.Equal(HttpStatusCode.UnprocessableEntity, badText.StatusCode);
-        Assert.Equal(["Text"], await ErrorKeysAsync(badText));
+        Assert.Equal(["text"], await ErrorKeysAsync(badText));
     }
 
     [Fact]

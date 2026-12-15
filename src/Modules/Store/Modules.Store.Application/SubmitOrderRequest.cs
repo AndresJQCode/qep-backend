@@ -7,12 +7,13 @@ using Modules.Store.Domain;
 namespace Modules.Store.Application;
 
 /// <param name="CityName">Sólo fuera de Colombia; con <c>CO</c> van los ids de DIVIPOLA.</param>
+/// <param name="Email">Obligatorio u opcional según los ajustes de la tienda (spec 2026-12-14); mal escrito es un error siempre.</param>
 public sealed record PublicBillingInput(
     string Name,
     string IdentificationType,
     string IdentificationNumber,
     string Phone,
-    string Email,
+    string? Email,
     string Address,
     string Country,
     Guid? DepartmentId,
@@ -32,9 +33,15 @@ public sealed record PublicShippingInput(
 /// <param name="AcceptsDataPolicy">Explícito (D5): sin un <c>true</c> no hay prueba de que se aceptó la política de la cuenta.</param>
 public sealed record PublicBuyerSignupInput(string Password, bool AcceptsDataPolicy);
 
-/// <summary>El cuerpo de <c>POST /order-requests</c>. La moneda no se valida acá: una moneda ausente es un código de la tienda y no <c>validation.failed</c>.</summary>
+/// <summary>El cuerpo de <c>POST /order-requests</c>. La moneda y el método de pago no se validan acá: ausentes son un código de la tienda y no
+/// <c>validation.failed</c>.</summary>
 /// <param name="CreateAccount">Opcional; <c>null</c> = no crear cuenta.</param>
+/// <param name="PaymentMethod">Obligatorio, <c>CashOnDelivery</c>, <c>Transfer</c> o <c>PayInStore</c>, prendido en la tienda y
+/// compatible con el método de envío.</param>
 /// <param name="UpdateProfile">Reemplaza el perfil guardado del comprador de la sesión con los bloques del pedido, después del commit.</param>
+/// <param name="DeliveryMethod"><c>HomeDelivery</c> o <c>StorePickup</c>; ausente = <c>HomeDelivery</c> (el storefront anterior no lo manda).
+/// Con <c>StorePickup</c> el bloque <c>Shipping</c> va en <c>null</c>.</param>
+/// <param name="PickupPointId">El punto de recogida, obligatorio con <c>StorePickup</c>.</param>
 public sealed record PublicOrderRequestBody(
     Guid ClientRequestId,
     string TurnstileToken,
@@ -45,12 +52,28 @@ public sealed record PublicOrderRequestBody(
     bool AcceptsDataPolicy,
     IReadOnlyList<PublicCartLineRequest> Lines,
     PublicBuyerSignupInput? CreateAccount = null,
-    bool UpdateProfile = false);
+    bool UpdateProfile = false,
+    string? PaymentMethod = null,
+    string? DeliveryMethod = null,
+    Guid? PickupPointId = null);
+
+/// <summary>La copia del punto que quedó en el pedido, para la confirmación (BFF): no hay que buscarlo en la tienda.</summary>
+public sealed record PublicReceiptPickupPointDto(string Name, string Address, string CityName, string Schedule);
 
 /// <param name="Number">El número del pedido, con el formato de numeración del tenant.</param>
+/// <param name="PaymentMethod">El método usado, por nombre: la confirmación no tiene que recordar lo que mandó (BFF).</param>
+/// <param name="Transfer">La cuenta para pagar; <c>null</c> salvo con <c>Transfer</c>.</param>
 /// <param name="BuyerSessionRejected"><c>true</c> sólo si se pidió <c>updateProfile</c> y la sesión no sirve: el BFF borra la cookie.</param>
+/// <param name="PickupPoint">Dónde recoger; <c>null</c> con envío a domicilio.</param>
 public sealed record PublicOrderRequestReceiptDto(
-    Guid Id, string Number, decimal Total, string Currency, bool BuyerSessionRejected = false);
+    Guid Id,
+    string Number,
+    decimal Total,
+    string Currency,
+    string PaymentMethod,
+    PublicTransferDto? Transfer,
+    bool BuyerSessionRejected = false,
+    PublicReceiptPickupPointDto? PickupPoint = null);
 
 /// <param name="VisitorIp">La IP que declaró el storefront con su clave; es la del consentimiento, nunca la del par directo.</param>
 /// <param name="BuyerSessionToken">El token crudo del header de sesión de comprador: con una sesión válida la cuenta queda en el pedido,
@@ -90,6 +113,10 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
         RuleFor(body => body.Billing).NotNull();
         RuleFor(body => body.Billing).SetValidator(new BillingValidator()).When(body => body.Billing is not null);
         RuleFor(body => body.Shipping!).SetValidator(new ShippingValidator()).When(body => body.Shipping is not null);
+        RuleFor(body => body.Shipping)
+            .Null()
+            .When(body => StoreEnumNames.TryParse(body.DeliveryMethod, out StoreDeliveryMethod method) && method == StoreDeliveryMethod.StorePickup)
+            .WithMessage("Al recoger en tienda no se envía dirección de entrega.");
 
         RuleFor(body => body.Lines)
             .NotNull()
@@ -103,6 +130,14 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
 
         // La contraseña se juzga con el resto del cuerpo, antes de aceptar el pedido: es un error del formulario que se corrige.
         RuleFor(body => body.CreateAccount!).SetValidator(new CreateAccountValidator()).When(body => body.CreateAccount is not null);
+        // La cuenta siempre tiene correo, así que pedirla sin él se rechaza aunque la tienda lo tenga opcional. Con el correo
+        // obligatorio ya lo dice la regla del bloque: aquí no se repite el mensaje en la misma clave.
+        RuleFor(body => body.Billing!.Email)
+            .NotEmpty()
+            .WithMessage("Para crear la cuenta necesitas un correo.")
+            .When((body, context) => body.Billing is not null && body.CreateAccount is not null
+                && context.RootContextData.ContainsKey(PublicOrderRequestValidation.EmailOptionalKey))
+            .OverridePropertyName("Billing.Email");
         // D6: con sesión no hay cuenta que crear.
         RuleFor(body => body.CreateAccount)
             .Null()
@@ -142,7 +177,15 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
                 .WithMessage(DocumentNumberFormat.NumericTypesMessage)
                 .When(b => DocumentTypesByCountry.IsKnown(b.IdentificationType) && !string.IsNullOrWhiteSpace(b.IdentificationNumber));
             RuleFor(b => b.Phone).NotEmpty().MaximumLength(PhoneMaxLength);
-            RuleFor(b => b.Email).NotEmpty().MaximumLength(StoreRequestBilling.EmailMaxLength).EmailAddress();
+            // Sin contexto el correo es obligatorio: así valida la paridad con el perfil de «Mi cuenta» y toda tienda sin el ajuste.
+            RuleFor(b => b.Email)
+                .NotEmpty()
+                .When((_, context) => !context.RootContextData.ContainsKey(PublicOrderRequestValidation.EmailOptionalKey));
+            // Cadena aparte: la forma se juzga siempre que venga algo, sea obligatorio u opcional.
+            RuleFor(b => b.Email)
+                .MaximumLength(StoreRequestBilling.EmailMaxLength)
+                .EmailAddress()
+                .When(b => !string.IsNullOrWhiteSpace(b.Email));
             RuleFor(b => b.Address).NotEmpty().MaximumLength(AddressMaxLength);
             RuleFor(b => b.Country).NotEmpty().Must(CountryShape).WithMessage("El país debe ser un código de 2 letras.");
             RuleFor(b => b.CityName).MaximumLength(StorePlace.NameMaxLength);
@@ -188,6 +231,30 @@ public sealed class PublicOrderRequestBodyValidator : AbstractValidator<PublicOr
     }
 }
 
+/// <summary>Valida el cuerpo del checkout con los campos que la tienda tiene opcionales, que el validador no conoce.</summary>
+public static class PublicOrderRequestValidation
+{
+    /// <summary>La clave de <c>RootContextData</c> que vuelve opcional el correo.</summary>
+    public const string EmailOptionalKey = "CheckoutEmailOptional";
+
+    public static async Task ValidateAsync(
+        IValidator<PublicOrderRequestBody> validator,
+        PublicOrderRequestBody body,
+        StoreCheckoutFields fields,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        ArgumentNullException.ThrowIfNull(fields);
+        var context = ValidationContext<PublicOrderRequestBody>.CreateWithOptions(body, options => options.ThrowOnFailures());
+        if (!fields.EmailRequired)
+        {
+            context.RootContextData[EmailOptionalKey] = true;
+        }
+
+        await validator.ValidateAsync(context, cancellationToken);
+    }
+}
+
 /// <summary>
 /// El checkout de la tienda crea el pedido real (spec 2026-11-09 §4.3). Todo lo que puede rechazar va antes de la primera escritura: lo
 /// barato y local primero, Cloudflare sólo con el formulario válido. No hay una transacción que cubra Store, Customers y Quotations: un
@@ -211,9 +278,13 @@ public sealed partial class SubmitOrderRequestHandler(
     IValidator<PublicOrderRequestBody> validator,
     IStoreBuyerAccounts buyers,
     IStoreOutbox outbox,
+    IStoreBillingAccounts billingAccounts,
+    IStoreFreightTaxRate freightTaxRate,
     ILogger<SubmitOrderRequestHandler> logger)
     : ICommandHandler<SubmitOrderRequestCommand, (PublicOrderRequestReceiptDto Receipt, bool Created)>
 {
+    private const string PaymentMethodUnavailableMessage = "Elige un método de pago disponible en la tienda.";
+
     private static readonly TimeSpan CapWindow = TimeSpan.FromHours(24);
 
     public async Task<(PublicOrderRequestReceiptDto Receipt, bool Created)> HandleAsync(
@@ -223,19 +294,27 @@ public sealed partial class SubmitOrderRequestHandler(
         var body = command.Body;
 
         var (store, tenant) = await resolver.ResolveAsync(command.Host, cancellationToken);
-        await validator.ValidateAndThrowAsync(body, cancellationToken);
+        await PublicOrderRequestValidation.ValidateAsync(validator, body, store.CheckoutFields, cancellationToken);
         var currency = StorefrontResolver.RequireCurrency(store, body.Currency);
         if (!body.AcceptsDataPolicy)
         {
             throw new StoreDomainException(StoreErrorCodes.ConsentRequired, "The data policy must be accepted.");
         }
 
+        var deliveryMethod = RequireDeliveryMethod(store, body.DeliveryMethod);
+        var paymentMethod = RequirePaymentMethod(store, body.PaymentMethod);
+        EnsurePaymentFitsDelivery(deliveryMethod, paymentMethod);
+
         // Un reintento del mismo checkout devuelve el pedido que ya salió, en su propia moneda aunque éste nombre otra: sin captcha,
         // sin cliente, sin cuenta ni perfil (buyerSessionRejected queda en false).
         if (await orders.FindExistingAsync(store.TenantId, body.ClientRequestId, cancellationToken) is { } existing)
         {
-            return (Receipt(existing), false);
+            return (await ReceiptAsync(store.TenantId, existing, paymentMethod, cancellationToken), false);
         }
+
+        // Después del reintento: un pedido ya creado se devuelve aunque su punto se haya desactivado.
+        var isStorePickup = deliveryMethod == StoreDeliveryMethod.StorePickup;
+        var pickupPoint = isStorePickup ? RequirePickupPoint(store, body.PickupPointId) : null;
 
         var billingPlace = await BuildPlaceAsync(
             store, body.Billing.Country, body.Billing.DepartmentId, body.Billing.CityId, body.Billing.CityName, cancellationToken);
@@ -281,6 +360,14 @@ public sealed partial class SubmitOrderRequestHandler(
         var account = store.BillingAccountFor(currency)
             ?? throw new StoreDomainException(
                 StoreErrorCodes.CurrencyNotInStore, "The currency is no longer one the store sells.");
+        // Guarda defensiva: los ajustes no dejan prender la transferencia con una moneda sin banco o sin número.
+        if (paymentMethod == StorePaymentMethod.Transfer
+            && (string.IsNullOrWhiteSpace(account.BankName) || string.IsNullOrWhiteSpace(account.AccountNumber)))
+        {
+            throw PaymentMethodUnavailable();
+        }
+
+        var freight = isStorePickup ? null : await RequireFreightAsync(store, currency, cancellationToken);
 
         // La cotización sólo decide si se sigue: el pedido se precia de nuevo en Quotations con el cliente real.
         var (quote, unavailable, _) = await pricing.PriceWithOriginsAsync(
@@ -300,6 +387,7 @@ public sealed partial class SubmitOrderRequestHandler(
         var buyerAccountId = await ResolveBuyerAccountAsync(
             hostname, command.BuyerSessionToken, body.Billing.Email, cancellationToken);
 
+        var (cashOnDelivery, orderPaymentMethod) = StoreOrderPaymentTerms.For(paymentMethod);
         var draft = new StoreOrderDraft(
             store.TenantId,
             body.ClientRequestId,
@@ -312,27 +400,52 @@ public sealed partial class SubmitOrderRequestHandler(
             customer.VatSurplus,
             quote.Lines.Select(line => new StoreOrderLineInput(line.VariantId, line.Quantity)).ToList(),
             body.Note,
-            buyerAccountId);
+            buyerAccountId,
+            cashOnDelivery,
+            orderPaymentMethod,
+            freight,
+            isStorePickup,
+            pickupPoint is null
+                ? null
+                : new StoreOrderPickupPoint(pickupPoint.Name, pickupPoint.Address, pickupPoint.CityName, pickupPoint.Schedule));
         var order = await orders.CreateAsync(draft, cancellationToken);
         if (order.AlreadyExisted)
         {
             // Otro envío con el mismo id ganó la carrera de la clave: ése ya escribió su consentimiento, su auditoría y su alta.
-            return (Receipt(order), false);
+            return (await ReceiptAsync(store.TenantId, order, paymentMethod, cancellationToken), false);
         }
 
         var consent = new StoreConsent(now, command.VisitorIp, store.DataPolicyUrl, store.DataPolicySetAt);
         await RecordAfterOrderAsync(store, order, body, consent, signup, now, cancellationToken);
 
-        var receipt = Receipt(order);
+        var receipt = await ReceiptAsync(store.TenantId, order, paymentMethod, cancellationToken);
         if (body.UpdateProfile)
         {
             receipt = receipt with
             {
-                BuyerSessionRejected = await ProfileUpdateRejectedAsync(hostname, command.BuyerSessionToken, body, order.OrderId),
+                BuyerSessionRejected = await ProfileUpdateRejectedAsync(
+                    hostname, command.BuyerSessionToken, body, isStorePickup, order.OrderId),
             };
         }
 
         return (receipt, true);
+    }
+
+    // Precio 0 es envío gratis y no necesita tasa. Con precio, la tasa pudo desactivarse después de guardar los ajustes: el
+    // pedido no se crea, y antes de tocar al cliente.
+    private async Task<StoreOrderFreight> RequireFreightAsync(
+        OnlineStore store, string currency, CancellationToken cancellationToken)
+    {
+        var price = store.ShippingPriceFor(currency)!.Value;
+        if (price == 0m)
+        {
+            return new StoreOrderFreight(0m, 0);
+        }
+
+        var percentage = await freightTaxRate.FindActivePercentageAsync(store.TenantId, cancellationToken)
+            ?? throw new StoreDomainException(
+                StoreErrorCodes.ShippingUnavailable, "El envío no está disponible en este momento. Intenta más tarde.");
+        return new StoreOrderFreight(price, percentage);
     }
 
     // El asesor configurado si sigue activo; si no, el owner del tenant, que no se puede quitar ni suspender mientras lo sea (D2).
@@ -468,12 +581,12 @@ public sealed partial class SubmitOrderRequestHandler(
     // Pedidos del comprador §4.2(1): con sesión, la cuenta va en el pedido. Se mira siempre, no sólo con updateProfile, y antes de
     // crearlo. Una sesión que no sirve no marca el recibo (eso sigue siendo cosa de updateProfile). Sin una sesión que resuelva, va la
     // cuenta verificada del correo de facturación (spec 2026-11-15 §3.1); la sesión gana siempre, aunque el correo sea de otra cuenta.
-    // Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
+    // Sin correo (spec 2026-12-14) no hay cuenta que buscar. Una falla de Buyers sólo se registra: la cuenta nunca hace fallar el pedido.
     private async Task<Guid?> ResolveBuyerAccountAsync(
-        string storeHost, string? sessionToken, string billingEmail, CancellationToken cancellationToken)
+        string storeHost, string? sessionToken, string? billingEmail, CancellationToken cancellationToken)
     {
         return await ResolveSessionAccountAsync(storeHost, sessionToken, cancellationToken)
-            ?? await FindVerifiedAccountAsync(billingEmail, cancellationToken);
+            ?? (string.IsNullOrWhiteSpace(billingEmail) ? null : await FindVerifiedAccountAsync(billingEmail, cancellationToken));
     }
 
     private async Task<Guid?> ResolveSessionAccountAsync(string storeHost, string? sessionToken, CancellationToken cancellationToken)
@@ -510,12 +623,13 @@ public sealed partial class SubmitOrderRequestHandler(
     // Después de guardar: el pedido ya está aceptado y nada de esto lo cambia. Sólo una sesión que no sirve marca el recibo; un error
     // se registra (sin email ni token) y el recibo queda intacto.
     private async Task<bool> ProfileUpdateRejectedAsync(
-        string storeHost, string? sessionToken, PublicOrderRequestBody body, Guid orderId)
+        string storeHost, string? sessionToken, PublicOrderRequestBody body, bool isStorePickup, Guid orderId)
     {
         try
         {
             // Sin el token del request: el pedido ya existe y un corte del visitante no debe dejar el perfil a medias.
-            if (await buyers.ReplaceProfileAsync(storeHost, sessionToken, body.Billing, body.Shipping, CancellationToken.None))
+            if (await buyers.ReplaceProfileAsync(
+                storeHost, sessionToken, body.Billing, body.Shipping, keepSavedShipping: isStorePickup, CancellationToken.None))
             {
                 return false;
             }
@@ -605,8 +719,81 @@ public sealed partial class SubmitOrderRequestHandler(
         phones.ToE164(phone.Trim(), country)
         ?? throw new StoreDomainException(StoreErrorCodes.PhoneInvalid, "The phone does not normalize in the country of its block.");
 
-    private static PublicOrderRequestReceiptDto Receipt(StoreOrderCreated order) =>
-        new(order.OrderId, order.OrderNumber, order.Total, order.Currency);
+    // Ausente = envío a domicilio: el storefront anterior no manda el campo.
+    private static StoreDeliveryMethod RequireDeliveryMethod(OnlineStore store, string? deliveryMethod)
+    {
+        var method = StoreDeliveryMethod.HomeDelivery;
+        if (deliveryMethod is not null && !StoreEnumNames.TryParse(deliveryMethod, out method))
+        {
+            throw DeliveryFieldError(
+                StoreErrorCodes.DeliveryMethodUnavailable, "deliveryMethod", "Elige un método de envío disponible en la tienda.");
+        }
+
+        return store.DeliveryMethods.Accepts(method)
+            ? method
+            : throw DeliveryFieldError(
+                StoreErrorCodes.DeliveryMethodUnavailable, "deliveryMethod", "Elige un método de envío disponible en la tienda.");
+    }
+
+    private static void EnsurePaymentFitsDelivery(StoreDeliveryMethod delivery, StorePaymentMethod payment)
+    {
+        if (!StoreDeliveryPaymentRules.Allows(delivery, payment))
+        {
+            throw DeliveryFieldError(
+                StoreErrorCodes.PaymentMethodNotAllowed, "paymentMethod", "Ese método de pago no aplica para el método de envío elegido.");
+        }
+    }
+
+    private static StorePickupPoint RequirePickupPoint(OnlineStore store, Guid? pickupPointId) =>
+        (pickupPointId is { } id ? store.ActivePickupPoint(id) : null)
+        ?? throw DeliveryFieldError(
+            StoreErrorCodes.PickupPointUnavailable, "pickupPointId", "Elige un punto de recogida disponible.");
+
+    private static StoreDomainException DeliveryFieldError(string code, string field, string message) =>
+        new(code, message, new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
+
+    private static StorePaymentMethod RequirePaymentMethod(OnlineStore store, string? paymentMethod) =>
+        StoreEnumNames.TryParse(paymentMethod, out StorePaymentMethod method) && store.PaymentMethods.Accepts(method)
+            ? method
+            : throw PaymentMethodUnavailable();
+
+    private static StoreDomainException PaymentMethodUnavailable() =>
+        new(
+            StoreErrorCodes.PaymentMethodUnavailable,
+            PaymentMethodUnavailableMessage,
+            new Dictionary<string, string[]>(StringComparer.Ordinal)
+            {
+                ["paymentMethod"] = [PaymentMethodUnavailableMessage],
+            });
+
+    // El método sale del pedido, como la moneda: el reenvío responde lo que se guardó. Sólo si el pedido no se reconoce (anterior a
+    // los métodos de pago, o editado por el asesor entre los dos envíos) vale el que pidió este cuerpo. La cuenta es la congelada en
+    // el pedido, nunca la vigente de la tienda.
+    private async Task<PublicOrderRequestReceiptDto> ReceiptAsync(
+        Guid tenantId, StoreOrderCreated order, StorePaymentMethod requested, CancellationToken cancellationToken)
+    {
+        var payment = order.Payment;
+        var method = StoreOrderPaymentTerms.TryRecognize(payment.CashOnDelivery, payment.PaymentMethod, out var recognized)
+            ? recognized
+            : requested;
+
+        PublicTransferDto? transfer = null;
+        if (method == StorePaymentMethod.Transfer
+            && payment is { BillingCompanyId: { } companyId, BankName: { } bankName, AccountNumber: { } accountNumber })
+        {
+            var holderName = await billingAccounts.FindCompanyNameAsync(tenantId, companyId, cancellationToken) ?? string.Empty;
+            transfer = new PublicTransferDto(bankName, accountNumber, holderName, order.Total, order.Currency);
+        }
+
+        // La copia del pedido, nunca el punto de los ajustes.
+        var pickupPoint = order.PickupPoint is { } copy
+            ? new PublicReceiptPickupPointDto(copy.Name, copy.Address, copy.CityName, copy.Schedule)
+            : null;
+
+        return new PublicOrderRequestReceiptDto(
+            order.OrderId, order.OrderNumber, order.Total, order.Currency, method.ToString(), transfer,
+            PickupPoint: pickupPoint);
+    }
 
     // Lo que el alta necesita, calculado antes de escribir. Nunca la contraseña en claro.
     private sealed record PendingSignup(string StoreHost, string StoreName, string VisitorIp, string Email, string PasswordHash);

@@ -48,6 +48,14 @@ internal sealed partial class WebhookDeliveryProcessor
                 continue;
             }
 
+            // Spec 2026-12-09 §2.6 (W2): como WhatsApp, ni los mensajes ni el visto ni el borrado de una empresa que se elimina. Sin los
+            // ignorados, que ya contaron arriba.
+            if (await DiscardIfTenantDeletedAsync(
+                    deliveryId, WebhookDiscardProviders.Instagram, route, "instagram", entry.Events.Count - ignored.Length, cancellationToken))
+            {
+                continue;
+            }
+
             // D-M18, igual que WhatsApp: con Paused o el módulo apagado los mensajes se descartan; el visto y el borrado se aplican igual,
             // que son estado de lo que ya está.
             var accepting = !route.IsPaused && await routing.IsModuleEnabledAsync(route.TenantId, cancellationToken);

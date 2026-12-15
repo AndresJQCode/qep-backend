@@ -28,6 +28,26 @@ public static class StorefrontClient
     public const string VisitorIpItem = "store.visitor_ip";
 
     /// <summary>
+    /// Marca que el request ya pasó la clave del storefront (<see cref="StorefrontKeyFilter"/>). Esa clave no es un esquema de
+    /// autenticación y nunca puebla <c>HttpContext.User</c>, así que el log de fallas (<c>RequestFailureCapture</c>) lo lee de aquí
+    /// para no tratar al BFF de la tienda como un llamador anónimo.
+    /// </summary>
+    private const string AuthenticatedItem = "store.client_authenticated";
+
+    public static void MarkAuthenticated(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        context.Items[AuthenticatedItem] = true;
+    }
+
+    /// <summary>Si el request presentó la clave válida del storefront y el filtro lo marcó.</summary>
+    public static bool IsAuthenticatedClient(HttpContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        return context.Items.TryGetValue(AuthenticatedItem, out var marked) && marked is true;
+    }
+
+    /// <summary>
     /// Compara en tiempo constante sobre los bytes UTF-8. Un secreto vacío o de solo espacios falla CERRADO: ninguna llamada
     /// pasa, y un header vacío tampoco, así que "" nunca es igual a "".
     /// </summary>

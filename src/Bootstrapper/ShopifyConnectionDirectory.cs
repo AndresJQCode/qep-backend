@@ -27,6 +27,7 @@ internal sealed class ShopifyConnectionDirectory(
     IIntegrationConnectionRepository repository,
     IIntegrationConnections connections,
     ITenantModules tenantModules,
+    ITenantDeletionState deletionState,
     IClock clock) : IShopifyConnectionDirectory
 {
     private static string Provider => IntegrationProviders.Shopify.Key;
@@ -130,11 +131,14 @@ internal sealed class ShopifyConnectionDirectory(
 
     // Operativa = conexión Active, módulo shopify efectivo en el tenant (§5.2) y un token que descifra. El módulo se revisa acá
     // aunque ResolveAsync ya mire la visibilidad del proveedor: es la regla de Shopify, no un detalle de Integrations.
+    // Spec 2026-12-09 §2.6 (Q1): tampoco es operativa la de una empresa con la eliminación pedida, así el envío de pedidos, la
+    // importación de productos y la conciliación no la toman. Sin caché, como toda la guarda.
     private async Task<string?> OperationalTokenAsync(ConnectionRoute route, CancellationToken cancellationToken)
     {
         if (route.Status != ConnectionStatus.Active
             || await tenantModules.FindAsync(route.TenantId, cancellationToken) is not { } modules
-            || !modules.IsEnabled(TenantModuleKeys.Shopify))
+            || !modules.IsEnabled(TenantModuleKeys.Shopify)
+            || await deletionState.IsDeletionRequestedAsync(route.TenantId, cancellationToken))
         {
             return null;
         }

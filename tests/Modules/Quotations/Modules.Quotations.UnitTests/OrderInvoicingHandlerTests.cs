@@ -187,6 +187,21 @@ public sealed class OrderInvoicingHandlerTests
         Assert.Null(reverted.InvoicedAt);
     }
 
+    [Fact]
+    public async Task InvoicingASpanishFinalConsumerOrderOverTheLimitIs422()
+    {
+        var row = OrderBuilders.SpanishFinalConsumerOverTheLimit(TenantId, AdvisorId, Now);
+        row.MarkPaid(AdvisorId, requirePaymentProof: false, row.WithoutCosts(), Now);
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<BuildingBlocks.Domain.Identification.FinalConsumerOverLimitException>(
+            () => InvoiceAsync(NewInvoiceHandler(row, audit, Invoicer()), row));
+
+        Assert.Equal("order.billing.final_consumer_over_limit", error.Code);
+        Assert.Null(row.InvoicedAt);
+        Assert.Empty(audit.Actions);
+    }
+
     private static GrantedPermissionsExecutionContext Invoicer() =>
         new(SubjectId, TenantId, "quotations.order.invoice");
 

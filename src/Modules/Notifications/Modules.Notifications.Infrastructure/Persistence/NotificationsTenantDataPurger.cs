@@ -9,6 +9,8 @@ internal sealed class NotificationsTenantDataPurger(NotificationsDbContext dbCon
 {
     public string Source => "notifications";
 
+    public int Stage => TenantDataPurgeStage.Default;
+
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
         new("notifications", "notifications"),

@@ -39,11 +39,14 @@ public sealed class StorePersistenceTests
         bool showPrices = true,
         Guid? iconFileId = null,
         Guid? desktopBannerFileId = null,
-        Guid? mobileBannerFileId = null)
+        Guid? mobileBannerFileId = null,
+        StorePaymentMethods? paymentMethods = null,
+        StoreCheckoutFields? checkoutFields = null)
     {
         var store = OnlineStore.CreateEmpty(tenant, Now);
         Configure(
-            store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId, desktopBannerFileId, mobileBannerFileId);
+            store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId, desktopBannerFileId, mobileBannerFileId,
+            paymentMethods, checkoutFields);
         return store;
     }
 
@@ -57,7 +60,9 @@ public sealed class StorePersistenceTests
         bool showPrices = true,
         Guid? iconFileId = null,
         Guid? desktopBannerFileId = null,
-        Guid? mobileBannerFileId = null) =>
+        Guid? mobileBannerFileId = null,
+        StorePaymentMethods? paymentMethods = null,
+        StoreCheckoutFields? checkoutFields = null) =>
         store.Configure(
             new StoreSettingsInput(
                 slug,
@@ -77,7 +82,9 @@ public sealed class StorePersistenceTests
                 SalesCountries: countries ?? ["CO"],
                 FeaturedCategoryIds: featured ?? [],
                 AdvisorMembershipId: null,
-                ShowPrices: showPrices),
+                ShowPrices: showPrices,
+                PaymentMethods: paymentMethods,
+                CheckoutFields: checkoutFields),
             KnowsSomeCountries,
             Caller,
             Now);
@@ -141,6 +148,102 @@ public sealed class StorePersistenceTests
             """);
 
         Assert.Equal("NO|true", column);
+    }
+
+    // El false de contra entrega de una tienda nueva no puede perderse por el default de la base (mismo caso que show_prices).
+    [Fact]
+    public async Task PaymentMethodsRoundTripAndANewStoreSavesFalse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        // Sin monedas: la prueba mira las columnas de los métodos, no las cuentas (cuya empresa tendría que existir).
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(Tenant, currencies: [], primaryCurrency: null, paymentMethods: new StorePaymentMethods(false, true)));
+
+        Assert.Equal(new StorePaymentMethods(false, true), (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
+    }
+
+    // Configure reemplaza la instancia owned: el valor nuevo que coincide con el default o el centinela también debe guardarse.
+    [Theory]
+    [InlineData(true, true, true, false)]
+    [InlineData(false, true, true, true)]
+    [InlineData(true, false, false, true)]
+    public async Task ChangingThePaymentMethodsOfASavedStoreIsSaved(
+        bool cashOnDelivery, bool transfer, bool newCashOnDelivery, bool newTransfer)
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(
+                Tenant, currencies: [], primaryCurrency: null,
+                paymentMethods: new StorePaymentMethods(cashOnDelivery, transfer)));
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
+            Configure(
+                store!, currencies: [], primaryCurrency: null,
+                paymentMethods: new StorePaymentMethods(newCashOnDelivery, newTransfer));
+            await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        Assert.Equal(
+            new StorePaymentMethods(newCashOnDelivery, newTransfer),
+            (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
+    }
+
+    // Las tiendas que ya existen al migrar quedan con el valor inicial del contrato: contra entrega sí, transferencia no.
+    [Fact]
+    public async Task APreExistingStoreRowAcceptsCashOnDeliveryOnly()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await InsertBareStoreAsync(factory, Tenant);
+
+        Assert.Equal(new StorePaymentMethods(true, false), (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
+    }
+
+    // Spec 2026-12-14: el false de una tienda nueva no puede perderse por el default de la base, ni el true al volver a exigirlo.
+    [Fact]
+    public async Task CheckoutFieldsRoundTripAndANewStoreSavesFalse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(Tenant, currencies: [], primaryCurrency: null, checkoutFields: new StoreCheckoutFields(false)));
+
+        Assert.False((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
+            Configure(store!, currencies: [], primaryCurrency: null, checkoutFields: new StoreCheckoutFields(true));
+            await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public async Task APreExistingStoreRowRequiresTheEmail()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await InsertBareStoreAsync(factory, Tenant);
+
+        Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
     }
 
     [Fact]

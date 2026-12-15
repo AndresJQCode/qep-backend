@@ -50,6 +50,9 @@ public sealed class SupplierCanDeleteTests
 
     private sealed class FakeRepository(Supplier stored) : ISupplierRepository
     {
+        public Task<IReadOnlyList<Guid>> ListTenantsLinkedToAsync(Guid linkedTenantId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task<Supplier?> GetAsync(Guid tenantId, SupplierId supplierId, CancellationToken cancellationToken) =>
             Task.FromResult<Supplier?>(stored);
 

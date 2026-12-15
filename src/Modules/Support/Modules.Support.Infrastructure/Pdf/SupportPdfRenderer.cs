@@ -1,6 +1,4 @@
-using System.Net.Http.Json;
-using System.Text.Json;
-using Microsoft.Extensions.Logging;
+using BuildingBlocks.Application.Pdf;
 using Microsoft.Extensions.Options;
 using Modules.Support.Application;
 using Modules.Support.Domain;
@@ -8,88 +6,43 @@ using Modules.Support.Domain;
 namespace Modules.Support.Infrastructure.Pdf;
 
 /// <summary>
-/// Fase 4b (H12): genera el PDF de la respuesta formal contra <c>qcode-pdf</c> (<c>POST /pdf</c>, Typst), calco de
-/// <c>QCodePdfRenderer</c> de Quotations con su propia sección y clave (<see cref="SupportPdfOptions"/>). El servicio es genérico: la
-/// plantilla viaja entera en cada request, los datos van aparte en <c>data</c> (que la plantilla lee con <c>json(sys.inputs.data)</c>) y
-/// el logo como asset.
+/// Fase 4b (H12): genera el PDF de la respuesta formal contra <c>qcode-pdf</c> (<c>POST /pdf</c>, Typst) con su propia sección y clave
+/// (<see cref="SupportPdfOptions"/>). El servicio es genérico: la plantilla viaja entera en cada request, los datos van aparte en
+/// <c>data</c> (que la plantilla lee con <c>json(sys.inputs.data)</c>) y el logo como asset. Sólo arma la petición y delega en el
+/// cliente compartido <see cref="IQCodePdfClient"/>, que pone el transporte y la política de error.
 /// </summary>
 /// <remarks>
-/// Un fallo (respuesta no 2xx, red caída, tiempo agotado) es <c>support.reply.document_render_failed</c> (422). Ni el log ni la excepción
-/// llevan el cuerpo de la respuesta: el error del compilador de Typst puede repetir textos de la carta, y la carta trae datos del
-/// solicitante. Sólo el status.
+/// Un fallo (respuesta no 2xx, red caída, tiempo agotado, PDF vacío) es una <c>UpstreamServiceException</c> con
+/// <c>support.reply.document_render_failed</c> (502). Ni el log ni la excepción llevan el cuerpo de la respuesta: el error del
+/// compilador de Typst puede repetir textos de la carta, y la carta trae datos del solicitante. Sólo el status.
 /// </remarks>
-internal sealed partial class SupportPdfRenderer(
-    HttpClient httpClient, IOptions<SupportPdfOptions> options, ILogger<SupportPdfRenderer> logger)
+internal sealed class SupportPdfRenderer(IQCodePdfClient pdfClient, IOptions<SupportPdfOptions> options)
     : ISupportFormalReplyRenderer
 {
-    // camelCase a propósito: es el contrato con la plantilla, que lee `data.ticketNumber`. SupportFormalReplyTemplateTests lo amarra.
-    private static readonly JsonSerializerOptions DataFormat = new(JsonSerializerDefaults.Web);
-
     /// <summary>La plantilla embebida; la lee también <c>SupportFormalReplyTemplateTests</c>.</summary>
     internal static readonly string Template = ReadTemplate();
 
     private readonly SupportPdfOptions settings = options.Value;
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf rejected the formal reply document with status {StatusCode}.")]
-    private static partial void LogRejected(ILogger logger, int statusCode);
-
-    [LoggerMessage(Level = LogLevel.Warning, Message = "qcode-pdf could not be reached to render the formal reply document.")]
-    private static partial void LogUnreachable(ILogger logger, Exception exception);
-
-    public async Task<byte[]> RenderAsync(SupportFormalReplyDocument document, CancellationToken cancellationToken)
+    public Task<byte[]> RenderAsync(SupportFormalReplyDocument document, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        // Dictionary y no un anónimo: `assets` va sólo con logo, y el request de un tenant sin logo no cambia de forma
-        // (contrato de qcode-pdf: { source, data, filename, assets: { "<nombre>": "<base64>" } }).
-        var payload = new Dictionary<string, object?>
-        {
-            ["source"] = Template,
-            ["data"] = JsonSerializer.SerializeToElement(document, DataFormat),
-            ["filename"] = SupportReplyDocument.FileNameFor(document.TicketNumber),
-        };
-        if (document.Letterhead.Logo is { } logo)
-        {
-            payload["assets"] = new Dictionary<string, string> { [logo.FileName] = Convert.ToBase64String(logo.Content) };
-        }
+        // `assets` va sólo con logo, y el request de un tenant sin logo no cambia de forma (contrato de qcode-pdf:
+        // { source, data, filename, assets: { "<nombre>": "<base64>" } }). `data` viaja en camelCase: la plantilla lee
+        // `data.ticketNumber` y SupportFormalReplyTemplateTests lo amarra; el cliente compartido lo serializa así.
+        IReadOnlyList<QCodePdfAsset>? assets =
+            document.Letterhead.Logo is { } logo ? [new QCodePdfAsset(logo.FileName, logo.Content)] : null;
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, $"{settings.BaseUrl.Trim().TrimEnd('/')}/pdf")
-        {
-            Content = JsonContent.Create(payload),
-        };
-        request.Headers.TryAddWithoutValidation("X-Api-Key", settings.ApiKey);
-
-        HttpResponseMessage response;
-        try
-        {
-            response = await httpClient.SendAsync(request, cancellationToken);
-        }
-        catch (Exception exception) when (exception is HttpRequestException
-            || (exception is TaskCanceledException && !cancellationToken.IsCancellationRequested))
-        {
-            LogUnreachable(logger, exception);
-            throw new SupportDomainException(
-                SupportErrorCodes.ReplyDocumentRenderFailed, "qcode-pdf could not be reached to render the formal reply.");
-        }
-
-        using (response)
-        {
-            if (!response.IsSuccessStatusCode)
-            {
-                var status = (int)response.StatusCode;
-                LogRejected(logger, status);
-                throw new SupportDomainException(SupportErrorCodes.ReplyDocumentRenderFailed, $"qcode-pdf responded {status}.");
-            }
-
-            var content = await response.Content.ReadAsByteArrayAsync(cancellationToken);
-            if (content.Length == 0)
-            {
-                LogRejected(logger, (int)response.StatusCode);
-                throw new SupportDomainException(SupportErrorCodes.ReplyDocumentRenderFailed, "qcode-pdf returned an empty document.");
-            }
-
-            return content;
-        }
+        return pdfClient.RenderAsync(
+            new QCodePdfRequest(
+                new QCodePdfTarget(settings.BaseUrl, settings.ApiKey, TimeSpan.FromSeconds(settings.TimeoutSeconds)),
+                SupportErrorCodes.ReplyDocumentRenderFailed,
+                Template,
+                document,
+                SupportReplyDocument.FileNameFor(document.TicketNumber),
+                assets),
+            cancellationToken);
     }
 
     // La plantilla viaja dentro del ensamblado: es parte del contrato con el servicio, y un archivo suelto se pierde al publicar.

@@ -1,4 +1,5 @@
 using Modules.Geography.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Geography.Application;
 
@@ -29,7 +30,8 @@ public enum UnresolvedCityReportOutcome
     /// <summary>El texto ya tiene un sinónimo vivo: no se escribió nada y el que llama corrige con él.</summary>
     SynonymExists,
 
-    /// <summary>El texto se normaliza a vacío: no hay nada que un operador pueda resolver, y no se escribió nada.</summary>
+    /// <summary>El texto se normaliza a vacío, o la empresa tiene la eliminación pedida (spec 2026-12-09 §2.6): no hay nada que un
+    /// operador pueda resolver ni que corregir, y no se escribió nada.</summary>
     Ignored,
 }
 
@@ -53,11 +55,20 @@ public interface IUnresolvedCityReporter
 public sealed class UnresolvedCityReporter(
     IGeographyUnitOfWork unitOfWork,
     ICitySynonymRepository synonyms,
-    IUnresolvedCityRepository unresolvedCities) : IUnresolvedCityReporter
+    IUnresolvedCityRepository unresolvedCities,
+    ITenantDeletionState deletionState) : IUnresolvedCityReporter
 {
     public async Task<UnresolvedCityReportResult> ReportAsync(
         UnresolvedCityReport report, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(report);
+        // Spec 2026-12-09 §2.6 (Q9): el punto común de Shopify y del recorrido. Una empresa con la eliminación pedida no deja ocurrencia,
+        // y tampoco recibe el sinónimo: quien llama corregiría su pedido con él. Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(report.TenantId, cancellationToken))
+        {
+            return new UnresolvedCityReportResult(UnresolvedCityReportOutcome.Ignored, null, null, null);
+        }
+
         // La fila que crearía el dominio pone la llave y los recortes: la misma regla que el índice único
         // (sin espacio final ni par sustituto partido), sin copiarla acá.
         var candidate = UnresolvedCity.Create(

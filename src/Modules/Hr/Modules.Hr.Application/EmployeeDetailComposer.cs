@@ -14,7 +14,7 @@ public sealed class EmployeeDetailComposer(
     IHrGeographyLookup geography,
     IHrMemberDirectory members,
     IFrozenPayrollPeriods frozenPayroll,
-    IEmployeeAbsences absences)
+    IEmployeePayrollRecords payrollRecords)
 {
     /// <summary>Lo que el directorio no devuelve (la membresía se quitó del todo) se pinta así, nunca se omite.</summary>
     internal const string UnknownMemberName = "Sin nombre";
@@ -37,8 +37,9 @@ public sealed class EmployeeDetailComposer(
         if (employee.MemberId is { } memberId)
         {
             member = await members.FindAsync(tenantId, [memberId], cancellationToken) is [var resolved, ..]
-                ? new MemberRefDto(resolved.MemberId, resolved.DisplayName, resolved.IsActive)
-                : new MemberRefDto(memberId, UnknownMemberName, false);
+                ? new MemberRefDto(
+                    resolved.MemberId, resolved.DisplayName, resolved.IsActive, resolved.Status == HrMemberStatus.Pending)
+                : new MemberRefDto(memberId, UnknownMemberName, false, false);
         }
 
         ContractDto? current = null;
@@ -60,9 +61,10 @@ public sealed class EmployeeDetailComposer(
                 .ToList();
         }
 
-        // Las ausencias de nómina también impiden borrarlo (A-5); sólo se consulta si el alta todavía se podría borrar.
+        // Lo que Payroll guarda del empleado también impide borrarlo (A-5, spec 2026-12-11); sólo se consulta si el alta todavía se
+        // podría borrar.
         var canDelete = employee.CanDelete
-            && !await absences.AnyAsync(tenantId, employee.Id.Value, cancellationToken);
+            && !await payrollRecords.AnyAsync(tenantId, employee.Id.Value, cancellationToken);
 
         return new EmployeeDetailDto(
             ToEmployeeDto(employee, city, member, canReadContract),
@@ -167,7 +169,12 @@ public sealed class EmployeeDetailComposer(
         employee.ForeignPensionExempt,
         employee.RestDays.OrderBy(day => ((int)day + 6) % 7).Select(day => day.ToString()).ToList(),
         canReadContract && employee.Payment is { } payment
-            ? new PaymentDto(payment.Method.ToString(), payment.BankName, payment.BankAccountType?.ToString(), payment.BankAccountNumber)
+            ? new PaymentDto(
+                payment.Method.ToString(),
+                payment.BankName,
+                payment.BankAccountType?.ToString(),
+                payment.BankAccountNumber,
+                payment.BankCode)
             : null,
         employee.Status.ToString(),
         employee.Version,

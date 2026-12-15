@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
 using Microsoft.Extensions.Logging;
 using Modules.Ai.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Ai.Application;
 
@@ -45,6 +46,7 @@ public sealed partial class AiInboxProcessor(
     IAiConversations conversations,
     IAiBusinessHours businessHours,
     IAiModuleStatus modules,
+    ITenantDeletionState deletionState,
     IAiProviderCredentials credentials,
     IAiBotOutbound outbound,
     AiSessionTimings timings,
@@ -70,6 +72,13 @@ public sealed partial class AiInboxProcessor(
     public async Task<string> ProcessAsync(AiInboxItem item, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(item);
+        // Spec 2026-12-09 §2.6 (Q3): antes del módulo y de todo lo demás. Una empresa con la eliminación pedida no abre sesión, no saluda
+        // ni encola el modelo; la fila no se cierra y vuelve al vencer su lease hasta que el purgador la borre. Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(item.TenantId, cancellationToken))
+        {
+            return AiInboxOutcomes.TenantDeleted;
+        }
+
         string outcome;
         try
         {

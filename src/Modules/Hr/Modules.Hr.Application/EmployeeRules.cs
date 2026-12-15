@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Modules.Hr.Domain;
 
 namespace Modules.Hr.Application;
@@ -81,11 +82,22 @@ internal static class EmployeeRules
         employee.ForeignPensionExempt,
         employee.RestDays);
 
-    public static PaymentDetails? ToPayment(PaymentRequest? request) => request is { PaymentMethod: { } method }
-        ? new PaymentDetails(
-            Enum.Parse<PaymentMethod>(method),
-            HrText.Clean(request.BankName),
-            request.BankAccountType is null ? null : Enum.Parse<BankAccountType>(request.BankAccountType),
-            HrText.Clean(request.BankAccountNumber))
-        : null;
+    public static PaymentDetails? ToPayment(PaymentRequest? request)
+    {
+        if (request is not { PaymentMethod: { } method })
+        {
+            return null;
+        }
+
+        var parsed = Enum.Parse<PaymentMethod>(method);
+        BankAccountType? accountType = request.BankAccountType is null
+            ? null
+            : Enum.Parse<BankAccountType>(request.BankAccountType);
+        var accountNumber = HrText.Clean(request.BankAccountNumber);
+
+        // La transferencia pasa por la fábrica del dominio, que enlaza el banco con el catálogo.
+        return parsed == PaymentMethod.BankTransfer
+            ? PaymentDetails.BankTransfer(request.BankCode, request.BankName, accountType, accountNumber)
+            : new PaymentDetails(parsed, HrText.Clean(request.BankName), accountType, accountNumber);
+    }
 }

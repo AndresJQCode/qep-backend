@@ -26,6 +26,10 @@ public static class ShopifyInfrastructureExtensions
             options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", ShopifyDbContext.Schema)));
 
         services.AddScoped<IShopifyUnitOfWork, ShopifyUnitOfWork>();
+        // Spec 2026-12-09 (mensajería) §2.3: lo que Shopify guarda de una empresa que se elimina, con sus entregas de webhook.
+        services.AddScoped<ITenantDataPurger, ShopifyTenantDataPurger>();
+        // Purga diaria de las entregas de webhook procesadas hace más de 15 días (tarjeta fuV7Sk3V).
+        services.AddHostedService<ShopifyWebhookDeliveryPurgeWorker>();
         // §9: auditoría atómica propia sobre audit.entries (nunca el IAuditRecorder ligado a TenancyDbContext).
         services.AddScoped<IShopifyAuditRecorder, ShopifyAuditRecorder>();
 
@@ -74,6 +78,8 @@ public static class ShopifyInfrastructureExtensions
         // registra Bootstrapper.
         services.AddScoped<ShopifyProductSync>();
         services.AddScoped<IShopifyReconcileLeases, ShopifyReconcileLeases>();
+        services.AddScoped<IShopifyReconcileFailures, ShopifyReconcileFailures>();
+        services.AddSingleton(provider => provider.GetRequiredService<IOptions<ShopifyReconcileOptions>>().Value.ToLimits());
         return services;
     }
 

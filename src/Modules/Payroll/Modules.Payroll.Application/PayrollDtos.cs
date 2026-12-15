@@ -25,6 +25,10 @@ public sealed record PayrollConceptDto(
 
 /// <param name="Version">0 = nunca guardada: son los valores por defecto (R-17).</param>
 /// <param name="Concepts">El catálogo: los del sistema primero en el orden de la tabla, luego los propios por tipo y nombre.</param>
+/// <param name="GeneralIllnessTopUp">
+/// <c>None</c> o <c>FirstTwoDays</c>, siempre presente (también con versión 0): la pantalla pinta la opción sin conocer el valor por
+/// defecto.
+/// </param>
 public sealed record PayrollSettingsDto(
     PayrollCompanyDto Company,
     string TransportFrequency,
@@ -32,6 +36,7 @@ public sealed record PayrollSettingsDto(
     string OvertimeBase,
     bool Exonerated,
     bool DualControl,
+    string GeneralIllnessTopUp,
     long Version,
     IReadOnlyList<PayrollConceptDto> Concepts);
 
@@ -86,7 +91,9 @@ public sealed record PayrollTotalsDto(
 }
 
 /// <summary>Qué ofrecer: ya cruza el estado, los permisos de quien llama y el doble control.</summary>
-public sealed record PayrollPeriodCanDto(bool Capture, bool Liquidate, bool Approve, bool Close, bool Reopen, bool Export);
+/// <param name="ExportBankFile">Descargar el archivo plano del banco: quincena Aprobada o Cerrada y <c>payroll.period.approve</c>.</param>
+public sealed record PayrollPeriodCanDto(
+    bool Capture, bool Liquidate, bool Approve, bool Close, bool Reopen, bool Export, bool ExportBankFile);
 
 /// <param name="Outdated">Guardado: una captura o la primera quincena cambió después de liquidar.</param>
 /// <param name="SourceChanged">Calculado al leer un Liquidado: Hr o la configuración cambiaron (R-16).</param>
@@ -123,12 +130,13 @@ public sealed record PayrollPeriodDto(
 /// <param name="FinalSettlementPending">El contrato termina dentro de la quincena.</param>
 /// <param name="Summary">Nulo si no está liquidado (o entró a la quincena después de liquidar).</param>
 /// <param name="InputsTotal">
-/// Lo capturado como novedad en la quincena, ingresos menos deducciones, en la moneda del tenant y sin lo que deriva el motor
-/// (auxilio de transporte, salud, pensión). Sale de las capturas, así que existe también antes de liquidar; nulo sin novedades,
-/// igual que <paramref name="HasInputs"/> en falso. Lo calcula el backend (BFF): la columna «Novedades» de la lista no tiene las
-/// capturas de cada empleado para sumarlas, y pedir el detalle de cada uno sería una llamada por fila. Las horas extra y los
-/// recurrentes no suman: su valor depende del motor, y valorarlos es una decisión pendiente del owner
-/// (docs/superpowers/specs/2026-12-04-payroll-inputs-total-design.md); con sólo horas capturadas el total es 0.
+/// Lo capturado como novedad en la quincena, ingresos menos deducciones más el valor de las horas extra, en la moneda del tenant y
+/// sin lo que deriva el motor (auxilio de transporte, salud, pensión). Sale de las capturas, así que existe también antes de liquidar;
+/// nulo sin novedades, igual que <paramref name="HasInputs"/> en falso. Lo calcula el backend (BFF): la columna «Novedades» de la
+/// lista no tiene las capturas de cada empleado para sumarlas, y pedir el detalle de cada uno sería una llamada por fila. El valor de
+/// las horas es el de la liquidación: en Borrador, Liquidado y Reabierto se calcula con lo de hoy; en Aprobado y Cerrado es el de las
+/// líneas de horas extra guardadas. Un empleado que no se puede liquidar aporta 0 por sus horas. Los recurrentes no suman: no son
+/// capturas de la quincena.
 /// </param>
 public sealed record PayrollEmployeeRowDto(
     Guid EmployeeId,

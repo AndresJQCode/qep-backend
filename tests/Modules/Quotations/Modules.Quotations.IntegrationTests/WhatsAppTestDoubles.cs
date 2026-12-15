@@ -98,28 +98,97 @@ public sealed class RecordingWhatsAppSender : IWhatsAppSender
     /// <summary>Si viene, el envío de la cotización la lanza en vez de registrarse (el camino de falla).</summary>
     public Exception? Failure { get; set; }
 
-    /// <summary>Sin mensajes, sin formato y sin falla armada, como al crear la fábrica (lo llama el pool al devolver el par).</summary>
+    private TaskCompletionSource? brake;
+    private TaskCompletionSource? reached;
+
+    /// <summary>
+    /// Un freno por prueba (spec 2026-12-11): desde acá, el envío que llega al doble se queda esperando hasta <see cref="ReleaseSends"/>,
+    /// que es como una prueba reproduce el doble clic sin dormir. Devuelve una tarea que termina cuando un envío ya está dentro del
+    /// doble. <see cref="Reset"/> lo suelta, así que no queda puesto para las demás pruebas del host compartido.
+    /// </summary>
+    public Task HoldSends()
+    {
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (gate)
+        {
+            brake = held;
+            reached = entered;
+        }
+
+        return entered.Task;
+    }
+
+    /// <summary>Suelta el freno de <see cref="HoldSends"/>: el envío que esperaba sigue.</summary>
+    public void ReleaseSends()
+    {
+        TaskCompletionSource? held;
+        lock (gate)
+        {
+            held = brake;
+            brake = null;
+        }
+
+        held?.TrySetResult();
+    }
+
+    /// <summary>Sin mensajes, sin formato, sin freno y sin falla armada, como al crear la fábrica (lo llama el pool al devolver el par).</summary>
     public void Reset()
     {
+        ReleaseSends();
         lock (gate)
         {
             messages.Clear();
             sent.Clear();
             lastNumberFormat = null;
+            reached = null;
         }
 
         Failure = null;
     }
 
-    public Task SendQuotationAsync(
-        WhatsAppChannel channel, WhatsAppQuotationMessage message, CancellationToken cancellationToken) =>
-        Failure is { } failure
-            ? Task.FromException(failure)
-            : Record(channel, message.OrderNumber, message.NumberFormat, message.ToPhone, message.FullName, message.CustomerId, "quotation");
+    public async Task SendQuotationAsync(
+        WhatsAppChannel channel, WhatsAppQuotationMessage message, CancellationToken cancellationToken)
+    {
+        await WaitIfHeldAsync(cancellationToken);
+        if (Failure is { } failure)
+        {
+            throw failure;
+        }
 
-    public Task SendOrderAsync(
-        WhatsAppChannel channel, WhatsAppOrderMessage message, CancellationToken cancellationToken) =>
-        Record(channel, message.OrderNumber, message.NumberFormat, message.ToPhone, message.FullName, message.CustomerId, "order");
+        await Record(channel, message.OrderNumber, message.NumberFormat, message.ToPhone, message.FullName, message.CustomerId, "quotation");
+    }
+
+    public async Task SendOrderAsync(
+        WhatsAppChannel channel, WhatsAppOrderMessage message, CancellationToken cancellationToken)
+    {
+        await WaitIfHeldAsync(cancellationToken);
+        if (Failure is { } failure)
+        {
+            throw failure;
+        }
+
+        await Record(channel, message.OrderNumber, message.NumberFormat, message.ToPhone, message.FullName, message.CustomerId, "order");
+    }
+
+    private async Task WaitIfHeldAsync(CancellationToken cancellationToken)
+    {
+        TaskCompletionSource? held;
+        TaskCompletionSource? entered;
+        lock (gate)
+        {
+            held = brake;
+            entered = reached;
+        }
+
+        if (held is null)
+        {
+            return;
+        }
+
+        entered?.TrySetResult();
+        await held.Task.WaitAsync(cancellationToken);
+    }
 
     public Task SendInvoiceAsync(
         WhatsAppChannel channel, WhatsAppInvoiceMessage message, CancellationToken cancellationToken) =>

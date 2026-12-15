@@ -103,11 +103,9 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
 
     public DbSet<ShopifyProductImportIssue> ProductImportIssues => Set<ShopifyProductImportIssue>();
 
-    internal DbSet<ShopifyInboxMessage> Inbox => Set<ShopifyInboxMessage>();
-
-    internal DbSet<ShopifyOutboxRecord> Outbox => Set<ShopifyOutboxRecord>();
-
     internal DbSet<ShopifyWebhookDeliveryRecord> Deliveries => Set<ShopifyWebhookDeliveryRecord>();
+
+    internal DbSet<ShopifyReconcileOrderFailure> ReconcileOrderFailures => Set<ShopifyReconcileOrderFailure>();
 
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -140,6 +138,7 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         ConfigureOrderEdit(modelBuilder);
         ConfigureOrderPush(modelBuilder);
         ConfigureDelivery(modelBuilder);
+        ConfigureReconcileOrderFailure(modelBuilder);
         ConfigureCityCorrection(modelBuilder);
         ConfigureCityCorrectionJob(modelBuilder);
         ConfigureCustomLineMapping(modelBuilder);
@@ -312,7 +311,7 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque ShopifyInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }
@@ -578,6 +577,24 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         push.HasIndex(value => new { value.MirrorOrderId, value.CreatedAt }).HasDatabaseName("IX_order_pushes_mirror_created");
     }
 
+    // Tarjeta gXTzsqKn: ShopifyReconcileFailures escribe esta tabla en SQL crudo; los nombres de las columnas no se cambian sin tocarlo.
+    private static void ConfigureReconcileOrderFailure(ModelBuilder modelBuilder)
+    {
+        var failure = modelBuilder.Entity<ShopifyReconcileOrderFailure>();
+        failure.ToTable("reconcile_order_failures", Schema);
+        failure.HasKey(value => new { value.TenantId, value.ConnectionId, value.ShopifyOrderId });
+        failure.Property(value => value.TenantId).HasColumnName("tenant_id");
+        failure.Property(value => value.ConnectionId).HasColumnName("connection_id");
+        failure.Property(value => value.ShopifyOrderId).HasColumnName("shopify_order_id");
+        failure.Property(value => value.ShopifyUpdatedAt).HasColumnName("shopify_updated_at");
+        failure.Property(value => value.Failures).HasColumnName("failures");
+        failure.Property(value => value.LastErrorType)
+            .HasColumnName("last_error_type")
+            .HasMaxLength(ShopifyReconcileOrderFailure.ErrorTypeMaxLength);
+        failure.Property(value => value.FirstFailedAt).HasColumnName("first_failed_at");
+        failure.Property(value => value.LastFailedAt).HasColumnName("last_failed_at");
+    }
+
     private static void ConfigureDelivery(ModelBuilder modelBuilder)
     {
         var delivery = modelBuilder.Entity<ShopifyWebhookDeliveryRecord>();
@@ -602,5 +619,7 @@ public sealed class ShopifyDbContext(DbContextOptions<ShopifyDbContext> options)
         delivery.HasIndex(value => value.Id).HasDatabaseName("IX_webhook_deliveries_pending").HasFilter("processed_at IS NULL");
         // shop/redact borra las entregas de una tienda (§5.5).
         delivery.HasIndex(value => value.ShopDomain).HasDatabaseName("IX_webhook_deliveries_shop_domain");
+        // Para que la purga diaria (ShopifyWebhookDeliveryPurgeWorker), que corta por fecha de procesado, no recorra toda la tabla.
+        delivery.HasIndex(value => value.ProcessedAt).HasDatabaseName("IX_webhook_deliveries_processed_at");
     }
 }

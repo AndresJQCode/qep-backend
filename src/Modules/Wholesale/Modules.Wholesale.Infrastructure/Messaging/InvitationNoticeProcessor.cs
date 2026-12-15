@@ -1,9 +1,17 @@
 using System.Text.Json;
+using BuildingBlocks.Infrastructure.Messaging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Modules.Wholesale.Application;
 using Modules.Wholesale.Domain;
 using Modules.Wholesale.Infrastructure.Persistence;
+using WholesaleClaimedMessage = BuildingBlocks.Infrastructure.Messaging.ClaimedMessage<
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleDbContext,
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleOutboxMessage>;
+using WholesaleClaimedOutboxConsumer = BuildingBlocks.Infrastructure.Messaging.ClaimedOutboxConsumer<
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleDbContext,
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleInboxMessage,
+    Modules.Wholesale.Infrastructure.Persistence.WholesaleOutboxMessage>;
 
 namespace Modules.Wholesale.Infrastructure.Messaging;
 
@@ -15,9 +23,9 @@ namespace Modules.Wholesale.Infrastructure.Messaging;
 /// sin link, para drenar los pendientes.
 /// <para>Por mensaje: un payload malformado se marca procesado sin efecto; un aviso que ya no es vigente (distribuidor borrado,
 /// aceptado o con otra <c>generation</c>, D-4) se marca procesado sin mandar. Si no, se manda con el id del mensaje como
-/// <c>clientId</c> (D-5), se registra <c>Sent</c> o <c>Failed</c> con su código y el inbox se marca, todo en un solo
-/// <c>SaveChanges</c>. Un fallo del envío es un resultado, no una excepción: no se reintenta.</para>
-/// <para>Una excepción no marca nada: el mensaje vuelve cuando su reclamo venza (el aviso sigue <c>Pending</c>) y el reintento
+/// <c>clientId</c> (D-5), se registra <c>Sent</c> o <c>Failed</c> con su código y el inbox se marca, todo en una sola
+/// transacción que se abre después del envío. Un fallo del envío es un resultado, no una excepción: no se reintenta.</para>
+/// <para>Una excepción no marca nada: el mensaje vuelve tras la espera de la curva (el aviso sigue <c>Pending</c>) y el reintento
 /// usa el mismo <c>clientId</c>, así que una fila que ya salió no se manda dos veces. Los logs llevan sólo ids, nunca el
 /// teléfono. Singleton: el estado es del proceso. La curva es la de Pipeline y Compras (5 s, 30 s, 5 minutos).</para>
 /// </summary>
@@ -37,7 +45,9 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
     private static readonly IReadOnlyList<TimeSpan> RetryDelays =
         [TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(30), TimeSpan.FromMinutes(5)];
 
-    internal ClaimedOutboxConsumer Claims { get; } = new(scopeFactory, Consumer, [NoticeEvent, LinkEvent], RetryDelays);
+    private readonly WholesaleClaimedOutboxConsumer claims = new(
+        scopeFactory,
+        new ClaimedOutboxOptions(Consumer, [NoticeEvent, LinkEvent], RetryDelays));
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Outbox message {MessageId} ({EventName}) has a malformed payload; it is marked as processed without effect.")]
     private static partial void LogMalformed(ILogger logger, Guid messageId, string eventName);
@@ -58,9 +68,9 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
     private static partial void LogAttemptFailedRepeatedly(ILogger logger, Exception exception, Guid messageId, int attempt);
 
     public Task<bool> ProcessBatchAsync(CancellationToken cancellationToken) =>
-        Claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
+        claims.ProcessBatchAsync(ProcessAsync, LogFailure, cancellationToken);
 
-    private async Task ProcessAsync(ClaimedMessage message, CancellationToken cancellationToken)
+    private async Task ProcessAsync(WholesaleClaimedMessage message, CancellationToken cancellationToken)
     {
         var unitOfWork = message.Services.GetRequiredService<IWholesaleUnitOfWork>();
         var notices = message.Services.GetRequiredService<DistributorInvitationNotices>();
@@ -108,10 +118,13 @@ internal sealed partial class InvitationNoticeProcessor(IServiceScopeFactory sco
         await FinishAsync(message, unitOfWork, cancellationToken);
     }
 
-    private async Task FinishAsync(ClaimedMessage message, IWholesaleUnitOfWork unitOfWork, CancellationToken cancellationToken)
+    // La transacción va sólo alrededor de la marca y el guardado: el envío por WhatsApp ya pasó y no se deshace con ella.
+    private async Task FinishAsync(WholesaleClaimedMessage message, IWholesaleUnitOfWork unitOfWork, CancellationToken cancellationToken)
     {
-        await Claims.MarkProcessedAsync(message, cancellationToken);
+        await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+        await claims.MarkProcessedAsync(message, cancellationToken);
         await unitOfWork.SaveChangesAsync(cancellationToken);
+        await transaction.CommitAsync(cancellationToken);
     }
 
     /// <summary>El payload que escribe <see cref="WholesaleEventPublisher"/>, con sus nombres en minúscula. Falta algo o sobra un

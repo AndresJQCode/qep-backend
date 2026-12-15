@@ -63,7 +63,7 @@ public sealed record EmployeeMedicalExamsDto(
 
 // The validators are public on purpose: AddValidatorsFromAssembly only registers public types, and one that is not registered lets
 // the body through unvalidated.
-public sealed class MedicalExamRequestValidator : HrValidator<MedicalExamRequest>
+public sealed class MedicalExamRequestValidator : AbstractValidator<MedicalExamRequest>
 {
     public MedicalExamRequestValidator()
     {
@@ -76,7 +76,7 @@ public sealed class MedicalExamRequestValidator : HrValidator<MedicalExamRequest
     }
 }
 
-public sealed class NotAttendedRequestValidator : HrValidator<NotAttendedRequest>
+public sealed class NotAttendedRequestValidator : AbstractValidator<NotAttendedRequest>
 {
     public NotAttendedRequestValidator()
     {

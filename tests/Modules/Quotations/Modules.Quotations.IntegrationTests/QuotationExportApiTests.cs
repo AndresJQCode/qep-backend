@@ -28,7 +28,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         await CreateQuotationAsync(client, tenantId, customerId);
 
         var response = await client.PostAsync(
-            $"{QuotationsUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{QuotationsUrl(tenantId)}/export?{CurrentCreatedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
         var accepted = await response.Content.ReadFromJsonAsync<AcceptedDto>(TestContext.Current.CancellationToken);
@@ -55,8 +55,8 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
         Assert.NotNull(problem?.Errors);
-        Assert.Contains("CreatedFrom", problem.Errors.Keys);
-        Assert.Contains("CreatedTo", problem.Errors.Keys);
+        Assert.Contains("createdFrom", problem.Errors.Keys);
+        Assert.Contains("createdTo", problem.Errors.Keys);
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
         Assert.Equal("validation.failed", problem?.Code);
-        Assert.Contains("CreatedTo", problem!.Errors!.Keys);
+        Assert.Contains("createdTo", problem!.Errors!.Keys);
     }
 
     [Fact]
@@ -87,7 +87,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         using var _ = client;
 
         var response = await client.PostAsync(
-            $"{QuotationsUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{QuotationsUrl(tenantId)}/export?{CurrentCreatedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<ProblemDto>(TestContext.Current.CancellationToken);
@@ -105,7 +105,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         using var _ = client;
         var customerId = await CreateActiveCustomerAsync(client, tenantId);
         await CreateQuotationAsync(client, tenantId, customerId);
-        var url = $"{QuotationsUrl(tenantId)}/export?{CurrentRange()}";
+        var url = $"{QuotationsUrl(tenantId)}/export?{CurrentCreatedRange()}";
 
         for (var accepted = 0; accepted < 3; accepted++)
         {
@@ -130,7 +130,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         using var _ = client;
 
         var response = await client.PostAsync(
-            $"{QuotationsUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{QuotationsUrl(tenantId)}/export?{CurrentCreatedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -146,7 +146,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         using var __ = otherOwner;
 
         var response = await otherOwner.PostAsync(
-            $"{QuotationsUrl(tenantId)}/export?{CurrentRange()}", content: null, TestContext.Current.CancellationToken);
+            $"{QuotationsUrl(tenantId)}/export?{CurrentCreatedRange()}", content: null, TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
@@ -160,7 +160,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         using var _ = client;
 
         var response = await client.GetAsync(
-            $"{QuotationsUrl(tenantId)}/export?{CurrentRange()}", TestContext.Current.CancellationToken);
+            $"{QuotationsUrl(tenantId)}/export?{CurrentCreatedRange()}", TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.MethodNotAllowed, response.StatusCode);
     }
@@ -182,7 +182,7 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         var otherClient = await CreateQuotationAsync(client, tenantId, clientB);
         var outOfRange = await CreateQuotationAsync(client, tenantId, clientA);
         await BackdateAsync(factory, outOfRange.Id, DateTimeOffset.UtcNow.AddYears(-2));
-        var filters = $"clientId={clientA}&{CurrentRange()}";
+        var filters = $"clientId={clientA}&{CurrentCreatedRange()}";
 
         var response = await client.PostAsync(
             $"{QuotationsUrl(tenantId)}/export?{filters}", content: null, TestContext.Current.CancellationToken);
@@ -196,11 +196,13 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal(2, job.RowCount);
         Assert.Matches(@"^cotizaciones-\d{4}-\d{2}-\d{2}-\d{4}\.xlsx$", job.FileName);
 
-        var key = $"exports/tenants/{tenantId:N}/jobs/{accepted.JobId:N}.xlsx";
+        var key = await ExportedFileKeyAsync(factory, accepted.JobId);
         var ready = Assert.Single(await OutboxMessagesAsync(factory, "quotations.export-ready.v1"));
         using (var payload = JsonDocument.Parse(ready.PayloadJson))
         {
-            Assert.Equal($"https://r2.test/{key}", payload.RootElement.GetProperty("downloadUrl").GetString());
+            var fileId = payload.RootElement.GetProperty("fileId").GetGuid();
+            Assert.Equal($"exports/tenants/{tenantId:N}/quotations/{fileId:N}.xlsx", key);
+            Assert.False(payload.RootElement.TryGetProperty("downloadUrl", out var downloadUrl));
             Assert.Equal(job.FileName, payload.RootElement.GetProperty("fileName").GetString());
             Assert.Equal(2, payload.RootElement.GetProperty("rowCount").GetInt32());
         }
@@ -371,15 +373,6 @@ public sealed class QuotationExportApiTests(SharedQuotationsHost sharedHost) : I
                 TestContext.Current.CancellationToken);
         Assert.Equal(3, updated);
     }
-
-    private static string CurrentRange()
-    {
-        var today = TodayInBogota();
-        return $"createdFrom={Iso(today.AddDays(-7))}&createdTo={Iso(today.AddDays(1))}";
-    }
-
-    private static string Iso(DateOnly date) =>
-        date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private static async Task<int> CountExportJobsAsync(QepApiFactory factory)
     {

@@ -40,6 +40,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddScoped<IQuotationsUnitOfWork, QuotationsUnitOfWork>();
         // Spec 2026-12-08: lo que el alta siembra y la eliminación de una empresa borra.
         services.AddScoped<ITenantDataPurger, QuotationsTenantDataPurger>();
+        // Spec 2026-12-09 §2.5: suelta el vínculo de los pedidos mayoristas de otra empresa cuando se elimina el distribuidor.
+        services.AddScoped<WholesaleBuyerRelease>();
         // Spec 2026-11-08: el SQL del borrado de producto sobre las líneas de cotizaciones y pedidos.
         services.AddScoped<IDeletedVariantLineStore, DeletedVariantLineStore>();
         // Escribe fuera de la transaccion del request, con un DbContext propio que arma con
@@ -84,6 +86,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<IRichTextReader, RichTextHtmlReader>();
         // La conexión de WhatsApp que el tenant eligió (spec 2026-10-21 D5–D10): la lee y la guarda el envío.
         services.AddScoped<IWhatsAppChannelChoiceStore, WhatsAppChannelChoiceStore>();
+        // Spec 2026-12-11 §2: el lease que impide que dos envíos del mismo documento manden dos mensajes.
+        services.AddScoped<IDocumentSendLeases, DocumentSendLeases>();
         // Las transportadoras del tenant (spec 2026-10-17 §4).
         services.AddScoped<ICarrierRepository, CarrierRepository>();
         // Sonda que Identity consulta antes de borrar un usuario huérfano (OrphanUserCleanupWorker).
@@ -115,12 +119,11 @@ public static class QuotationsInfrastructureExtensions
     /// quiere. En producción `QuotationsOptionsValidator` ni siquiera deja arrancar.
     /// </summary>
     private static void AddPdfRenderer(IServiceCollection services) =>
+        // Sin estado: arma la petición y delega en IQCodePdfClient (BuildingBlocks), que trae el transporte, el tope de 30 s por
+        // llamada y la política de error.
         services.AddSingleton<IQuotationPdfRenderer>(sp =>
             new QCodePdfRenderer(
-                // Timeout propio: el default de HttpClient son 100 segundos, y `qcode-pdf`
-                // corta la compilación a los 15 (`COMPILE_TIMEOUT_MS`). Sin esto, un
-                // servicio caído deja colgado el request de la asesora un minuto y medio.
-                new HttpClient { Timeout = TimeSpan.FromSeconds(30) },
+                sp.GetRequiredService<BuildingBlocks.Application.Pdf.IQCodePdfClient>(),
                 sp.GetRequiredService<IOptions<QuotationsOptions>>()));
 
     /// <summary>

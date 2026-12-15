@@ -73,7 +73,7 @@ public interface IMedicalExamOverviewReader
         CancellationToken cancellationToken);
 }
 
-public sealed class GetMedicalExamOverviewQueryValidator : HrValidator<GetMedicalExamOverviewQuery>
+public sealed class GetMedicalExamOverviewQueryValidator : AbstractValidator<GetMedicalExamOverviewQuery>
 {
     public GetMedicalExamOverviewQueryValidator()
     {

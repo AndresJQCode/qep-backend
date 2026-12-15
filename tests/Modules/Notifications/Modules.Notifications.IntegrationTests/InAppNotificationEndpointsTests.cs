@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Qep.Testing;
 using static Modules.Notifications.IntegrationTests.InAppTestSupport;
 using static Modules.Notifications.IntegrationTests.NotificationsDeliveryHarness;
 
@@ -11,7 +12,7 @@ public sealed class InAppNotificationEndpointsTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static readonly string[] ExportReadyKeys = ["downloadUrl", "expiresAt", "exportKind", "fileName", "rowCount"];
+    private static readonly string[] ExportReadyKeys = ["downloadUrl", "expiresAt", "exportKind", "fileId", "fileName", "rowCount"];
 
     [Fact]
     public async Task ListReturnsOnlyTheCallersEntriesNewestFirst()
@@ -323,6 +324,111 @@ public sealed class InAppNotificationEndpointsTests
         Assert.All(publisher.Published, notice => Assert.Equal((tenantId, owner, "notificationsChanged"), (notice.TenantId, notice.MemberId, notice.Kind)));
         Assert.Equal(entry, publisher.Published[0].Payload.GetProperty("notificationId").GetGuid());
         Assert.Equal(JsonValueKind.Null, publisher.Published[1].Payload.GetProperty("notificationId").ValueKind);
+    }
+
+    // Spec 2026-12-14: "delete read" takes out of the caller's bell what they already read, and nothing of anyone else.
+    [Fact]
+    public async Task DeleteReadRemovesOnlyTheCallersReadEntries()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var other = await SeedMemberAsync(database.GetConnectionString(), tenantId, "Otra Persona");
+        var now = DateTimeOffset.UtcNow;
+        const string data = """{"exportKind":"Orders"}""";
+        await InsertEntryAsync(database.GetConnectionString(), tenantId, owner, "ExportFailed", data, now.AddMinutes(-4), readAt: now);
+        await InsertEntryAsync(database.GetConnectionString(), tenantId, owner, "ExportFailed", data, now.AddMinutes(-3), readAt: now);
+        var unread = await InsertEntryAsync(database.GetConnectionString(), tenantId, owner, "ExportFailed", data, now.AddMinutes(-2));
+        var theirs = await InsertEntryAsync(database.GetConnectionString(), tenantId, other.MemberId, "ExportFailed", data, now.AddMinutes(-1), readAt: now);
+        using var client = ClientFor(factory, tenantId, ownerUserId);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{tenantId}/notifications/delete-read");
+
+        var response = await client.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("Campana_eliminar_leidas_200.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal(2, result.GetProperty("deleted").GetInt32());
+        Assert.Equal(1, result.GetProperty("unreadCount").GetInt32());
+        var page = await GetJsonAsync(client, $"/api/v1/tenants/{tenantId}/notifications");
+        Assert.Equal([unread], page.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetGuid()));
+        var rows = await EntriesAsync(database.GetConnectionString(), tenantId);
+        Assert.Null(rows.Single(row => row.Id == theirs).DismissedAt);
+    }
+
+    [Fact]
+    public async Task DeleteReadWithNothingReadIsZero()
+    {
+        await using var database = await StartDatabaseAsync();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(database.GetConnectionString(), publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var entry = await InsertEntryAsync(
+            database.GetConnectionString(), tenantId, owner, "ExportFailed", """{"exportKind":"Orders"}""", DateTimeOffset.UtcNow);
+        using var client = ClientFor(factory, tenantId, ownerUserId);
+        var url = $"/api/v1/tenants/{tenantId}/notifications/delete-read";
+
+        var nothing = await PostJsonAsync(client, url);
+
+        Assert.Equal(0, nothing.GetProperty("deleted").GetInt32());
+        Assert.Equal(1, nothing.GetProperty("unreadCount").GetInt32());
+        Assert.Empty(publisher.Published);
+
+        await PostJsonAsync(client, $"/api/v1/tenants/{tenantId}/notifications/{entry}/read");
+        var deleted = await PostJsonAsync(client, url);
+        var again = await PostJsonAsync(client, url);
+
+        Assert.Equal(1, deleted.GetProperty("deleted").GetInt32());
+        Assert.Equal(0, again.GetProperty("deleted").GetInt32());
+        Assert.Equal(0, again.GetProperty("unreadCount").GetInt32());
+        // One notice for the read and one for the delete that removed something: neither empty call told anyone.
+        Assert.Equal(2, publisher.Published.Count);
+        var notice = publisher.Published[1];
+        Assert.Equal((tenantId, owner, "notificationsChanged"), (notice.TenantId, notice.MemberId, notice.Kind));
+        Assert.Equal(JsonValueKind.Null, notice.Payload.GetProperty("notificationId").ValueKind);
+    }
+
+    [Fact]
+    public async Task DeleteReadForAnotherTenantIs403()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var now = DateTimeOffset.UtcNow;
+        await InsertEntryAsync(database.GetConnectionString(), tenantId, owner, "ExportFailed", """{"exportKind":"Orders"}""", now.AddMinutes(-1), readAt: now);
+        using var client = ClientFor(factory, tenantId, ownerUserId);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/v1/tenants/{Guid.CreateVersion7()}/notifications/delete-read");
+
+        var response = await client.SendAsync(request, Ct);
+        await ApiEvidence.WriteAsync("Campana_eliminar_leidas_otro_tenant_403.json", request, null, response);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("authorization.denied", problem.GetProperty("code").GetString());
+        Assert.Null(Assert.Single(await EntriesAsync(database.GetConnectionString(), tenantId)).DismissedAt);
+    }
+
+    [Fact]
+    public async Task ADeletedEntryIs404OnRead()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = NewFactory(database.GetConnectionString(), new RecordingMemberPublisher());
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var now = DateTimeOffset.UtcNow;
+        var entry = await InsertEntryAsync(
+            database.GetConnectionString(), tenantId, owner, "ExportFailed", """{"exportKind":"Orders"}""", now.AddMinutes(-1), readAt: now);
+        using var client = ClientFor(factory, tenantId, ownerUserId);
+        await PostJsonAsync(client, $"/api/v1/tenants/{tenantId}/notifications/delete-read");
+
+        var response = await client.PostAsync($"/api/v1/tenants/{tenantId}/notifications/{entry}/read", null, Ct);
+
+        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.Equal("notifications.notification.not_found", problem.GetProperty("code").GetString());
     }
 
     private static string ExportReadyData(DateTimeOffset expiresAt) =>

@@ -26,6 +26,9 @@ internal sealed class FakeMembership : IMembershipDirectory
 /// <summary>Las órdenes en memoria, acotadas al tenant como el repositorio real.</summary>
 internal sealed class FakePurchaseOrderRepository : IPurchaseOrderRepository
 {
+    public Task<IReadOnlyList<PurchaseOrder>> ListBySupplierTenantAsync(Guid supplierTenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public List<PurchaseOrder> Orders { get; } = [];
 
     public PurchaseOrder Seed(PurchaseOrder order)
@@ -85,6 +88,8 @@ internal sealed class FakePurchasesUnitOfWork : IPurchasesUnitOfWork
 
     public Task SaveChangesAsync(CancellationToken cancellationToken)
     {
+        // Como EF: con el token ya cancelado no guarda nada.
+        cancellationToken.ThrowIfCancellationRequested();
         Saves++;
         return Task.CompletedTask;
     }
@@ -224,6 +229,10 @@ internal sealed class FakeWholesaleOrderIntake : IWholesaleOrderIntake
 
     public Exception? CancelFailure { get; set; }
 
+    /// <summary>Corre justo cuando el mayorista ya cumplió (envió o anuló): una prueba lo usa para cancelar el token del llamador en ese
+    /// momento.</summary>
+    public Action? OnAnswered { get; set; }
+
     public Guid OrderId { get; } = Guid.CreateVersion7();
 
     /// <summary>Spec 2026-11-19: el flag vivo de la lista con que el intake crea el pedido (por defecto se muestran).</summary>
@@ -232,6 +241,7 @@ internal sealed class FakeWholesaleOrderIntake : IWholesaleOrderIntake
     public Task<WholesaleIntakeResult> SubmitAsync(WholesaleIntakeRequest request, CancellationToken cancellationToken)
     {
         Submitted.Add(request);
+        OnAnswered?.Invoke();
         if (Existing is { } existing)
         {
             return Task.FromResult(existing);
@@ -259,6 +269,7 @@ internal sealed class FakeWholesaleOrderIntake : IWholesaleOrderIntake
         }
 
         Cancelled.Add((buyerTenantId, wholesalerTenantId, purchaseOrderId, purchaseOrderNumber, orderId));
+        OnAnswered?.Invoke();
         return Task.CompletedTask;
     }
 }

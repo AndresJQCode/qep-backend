@@ -6,7 +6,7 @@ namespace Modules.Payroll.UnitTests;
 /// <summary>La forma de los cuerpos de configuración y conceptos. Las claves de <c>errors</c> son las del contrato HTTP.</summary>
 public sealed class PayrollRequestValidatorsTests
 {
-    private static string[] Failed<T>(PayrollValidator<T> validator, T request)
+    private static string[] Failed<T>(AbstractValidator<T> validator, T request)
     {
         try
         {
@@ -33,24 +33,24 @@ public sealed class PayrollRequestValidatorsTests
     [Fact]
     public void AnOvertimeConceptNeedsAMultiplier()
     {
-        Assert.Equal(["multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, null)));
-        Assert.Equal(["multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, 0m)));
-        Assert.Equal(["multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, 10.5m)));
-        Assert.Equal(["multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, 1.23456m)));
+        Assert.Equal(["Multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, null)));
+        Assert.Equal(["Multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, 0m)));
+        Assert.Equal(["Multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, 10.5m)));
+        Assert.Equal(["Multiplier"], FailedConcept(new ConceptRequest("Overtime", "Hora extra", null, 1.23456m)));
     }
 
     [Fact]
     public void AMultiplierOnlyForOvertime()
     {
-        Assert.Equal(["multiplier"], FailedConcept(new ConceptRequest("Income", "Bono", true, 1.5m)));
-        Assert.Equal(["multiplier"], FailedConcept(new ConceptRequest("Deduction", "Libranza", null, 1.5m)));
+        Assert.Equal(["Multiplier"], FailedConcept(new ConceptRequest("Income", "Bono", true, 1.5m)));
+        Assert.Equal(["Multiplier"], FailedConcept(new ConceptRequest("Deduction", "Libranza", null, 1.5m)));
     }
 
     [Fact]
     public void ADefaultClassificationOnlyForIncome()
     {
-        Assert.Equal(["defaultSalaryConstitutive"], FailedConcept(new ConceptRequest("Deduction", "Libranza", true, null)));
-        Assert.Equal(["defaultSalaryConstitutive"], FailedConcept(new ConceptRequest("Overtime", "Hora", false, 1.5m)));
+        Assert.Equal(["DefaultSalaryConstitutive"], FailedConcept(new ConceptRequest("Deduction", "Libranza", true, null)));
+        Assert.Equal(["DefaultSalaryConstitutive"], FailedConcept(new ConceptRequest("Overtime", "Hora", false, 1.5m)));
     }
 
     [Theory]
@@ -65,7 +65,7 @@ public sealed class PayrollRequestValidatorsTests
         var failure = Assert.Single(
             Assert.Throws<ValidationException>(() => new ConceptRequestValidator().ValidateAndThrow(request)).Errors);
 
-        Assert.Equal("defaultOccasional", failure.PropertyName);
+        Assert.Equal("DefaultOccasional", failure.PropertyName);
         Assert.Equal(message, failure.ErrorMessage);
         Assert.Empty(FailedConcept(request with { DefaultOccasional = false }));
         Assert.Empty(FailedConcept(request with { DefaultOccasional = null }));
@@ -78,17 +78,17 @@ public sealed class PayrollRequestValidatorsTests
     [Fact]
     public void ANameIsOneToEightyCharacters()
     {
-        Assert.Equal(["name"], FailedConcept(new ConceptRequest("Income", "   ", null, null)));
-        Assert.Equal(["name"], FailedConcept(new ConceptRequest("Income", null, null, null)));
-        Assert.Equal(["name"], FailedConcept(new ConceptRequest("Income", new string('a', 81), null, null)));
+        Assert.Equal(["Name"], FailedConcept(new ConceptRequest("Income", "   ", null, null)));
+        Assert.Equal(["Name"], FailedConcept(new ConceptRequest("Income", null, null, null)));
+        Assert.Equal(["Name"], FailedConcept(new ConceptRequest("Income", new string('a', 81), null, null)));
         Assert.Empty(FailedConcept(new ConceptRequest("Income", new string('a', 80), null, null)));
     }
 
     [Fact]
     public void TheKindMustBeAKnownName()
     {
-        Assert.Equal(["kind"], FailedConcept(new ConceptRequest("Ingreso", "Bono", null, null)));
-        Assert.Equal(["kind"], FailedConcept(new ConceptRequest(null, "Bono", null, null)));
+        Assert.Equal(["Kind"], FailedConcept(new ConceptRequest("Ingreso", "Bono", null, null)));
+        Assert.Equal(["Kind"], FailedConcept(new ConceptRequest(null, "Bono", null, null)));
     }
 
     [Fact]
@@ -98,7 +98,52 @@ public sealed class PayrollRequestValidatorsTests
 
         Assert.Empty(Failed(validator, new PayrollSettingsRequest("Biweekly", "SalaryOnly", "SalaryOnly", true, false)));
         Assert.Equal(
-            ["dualControl", "exonerated", "overtimeBase", "transportCapBase", "transportFrequency"],
+            ["DualControl", "Exonerated", "OvertimeBase", "TransportCapBase", "TransportFrequency"],
             Failed(validator, new PayrollSettingsRequest("Weekly", "Other", "3", null, null)));
     }
+
+    // Spec 2026-12-13: the setting may be left out (it keeps the saved one); otherwise it travels by the exact name of a member.
+    [Theory]
+    [InlineData(null, true)]
+    [InlineData("None", true)]
+    [InlineData("FirstTwoDays", true)]
+    [InlineData("AllDays", false)]
+    [InlineData("firstTwoDays", false)]
+    [InlineData("1", false)]
+    public void TheTopUpIsOptionalButMustBeAKnownName(string? topUp, bool valid)
+    {
+        var failed = Failed(
+            new PayrollSettingsRequestValidator(),
+            new PayrollSettingsRequest("Biweekly", "SalaryOnly", "SalaryOnly", true, false, topUp));
+
+        string[] expected = valid ? [] : ["GeneralIllnessTopUp"];
+        Assert.Equal(expected, failed);
+    }
+
+    private static string[] FailedBankFile(BankFileRequest request) => Failed(new BankFileRequestValidator(), request);
+
+    [Fact]
+    public void ABankFileRequestNeedsAnApplicationDate() =>
+        Assert.Equal(["ApplicationDate"], FailedBankFile(new BankFileRequest("12345678901", null, "A")));
+
+    [Theory]
+    [InlineData("A", true)]
+    [InlineData("7", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("a", false)]
+    [InlineData("AB", false)]
+    [InlineData("Ñ", false)]
+    public void TheSequenceIsOneUpperLetterOrDigit(string? sequence, bool valid)
+    {
+        var failed = FailedBankFile(new BankFileRequest("12345678901", new DateOnly(2026, 11, 13), sequence));
+
+        string[] expected = valid ? [] : ["Sequence"];
+        Assert.Equal(expected, failed);
+    }
+
+    // La cuenta la revisa el handler contra las de la compañía: su error es account_invalid, no validation.failed.
+    [Fact]
+    public void TheAccountNumberIsNotTheValidatorsJob() =>
+        Assert.Empty(FailedBankFile(new BankFileRequest(null, new DateOnly(2026, 11, 13), "A")));
 }

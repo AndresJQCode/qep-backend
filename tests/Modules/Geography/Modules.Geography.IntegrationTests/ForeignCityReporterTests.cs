@@ -40,6 +40,24 @@ public sealed class ForeignCityReporterTests
             (occurrence.UnresolvedCityId, occurrence.TenantId, occurrence.OrderId, occurrence.SeenAt));
     }
 
+    // Spec 2026-12-09 §2.6 (Q9): el pedido de una empresa con la eliminación pedida no deja ocurrencia ni fila en la bandeja del exterior.
+    [Fact]
+    public async Task ATenantBeingDeletedReportsNoOccurrence()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var warmUpClient = factory.CreateClient();
+        await RequestTenantDeletionAsync(factory, ReportTenantId);
+
+        var outcome = await ReportAsync(factory, Report("Miamy"));
+
+        Assert.Equal(ForeignCityReportOutcome.Ignored, outcome);
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<GeographyDbContext>();
+        Assert.Empty(await RowsAsync(dbContext));
+        Assert.Empty(await OccurrencesAsync(dbContext));
+    }
+
     [Fact]
     public async Task TheSameOrderReportedAgainIsAlreadyRecordedAndDoesNotMoveTheRow()
     {

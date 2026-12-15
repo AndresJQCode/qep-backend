@@ -108,6 +108,7 @@ public sealed class QuotationResponseComposer(
             quotation.BillingVatSurplus,
             quotation.IsStorePickup,
             quotation.BillsToFinalConsumer,
+            ToFinalConsumerResponse(quotation.FinalConsumer),
             ToBillingResponse(quotation.BillingAccount, company),
             quotation.CreatedBy,
             quotation.UpdatedBy,
@@ -408,6 +409,12 @@ public sealed class QuotationResponseComposer(
             .Distinct()
             .OrderBy(floor => floor)
             .ToArray();
+
+    internal static FinalConsumerResponse? ToFinalConsumerResponse(FinalConsumerDto? finalConsumer) =>
+        finalConsumer is null
+            ? null
+            : new FinalConsumerResponse(
+                finalConsumer.Name, finalConsumer.IdentificationNumber, finalConsumer.SimplifiedInvoice);
 
     // La empresa que no resuelve deja el bloque con la cuenta guardada y sin razón social, por
     // el mismo motivo que el cliente: la cotización es histórica y tiene que poder leerse aunque

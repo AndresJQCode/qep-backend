@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -65,6 +66,9 @@ public static class HrInfrastructureExtensions
         services.AddScoped<BirthdayEventPublisher>();
         services.AddScoped<IHrBirthdayNoticesProcessor, HrBirthdayNoticesProcessor>();
         services.AddHostedService<HrMedicalExamsReminderWorker>();
+
+        // Spec 2026-12-10 §2.3: lo de la empresa que se elimina.
+        services.AddScoped<ITenantDataPurger, HrTenantDataPurger>();
 
         return services;
     }

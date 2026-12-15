@@ -1,5 +1,6 @@
 using System.Text.Json;
 using BuildingBlocks.Application;
+using BuildingBlocks.Domain.Banking;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Hr.Application;
@@ -136,11 +137,12 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
         Guid? companyId = null,
         ContractDuration duration = ContractDuration.FixedTerm,
         DateOnly? end = null,
-        DateOnly? start = null) => Employee.Hire(
+        DateOnly? start = null,
+        PaymentDetails? payment = null) => Employee.Hire(
             EmployeeId.New(),
             tenantId,
             Profile(document, first, last, memberId, "VE"),
-            null,
+            payment,
             Contract(settings, companyId ?? _world.CompanyId, duration, end, start: start),
             Floor,
             Now);
@@ -186,6 +188,30 @@ public sealed class HrPersistenceTests : IClassFixture<HrPersistenceTests.World>
         var contract = Assert.Single(firstHalf[0].Contracts);
         Assert.Single(contract.Salaries);
         Assert.Single(contract.Assignments);
+    }
+
+    [Fact]
+    public async Task ListByIdsReturnsOnlyTheRequestedEmployeesOfTheTenant()
+    {
+        var tenant = Guid.NewGuid();
+        var otherTenant = Guid.NewGuid();
+        var settings = await SeedSettingsAsync(tenant);
+        var paid = PaymentDetails.BankTransfer("1007", null, BankAccountType.Savings, "40512345678");
+        var first = Hire(tenant, settings, "1001", "Ana", "Alvarez", payment: paid);
+        var skipped = Hire(tenant, settings, "1002", "Beto", "Benitez");
+        var third = Hire(tenant, settings, "1003", "Carla", "Cardona");
+        var foreign = Hire(otherTenant, await SeedSettingsAsync(otherTenant), "1001", "Ana", "Alvarez");
+        await AddAsync(first, skipped, third, foreign);
+
+        var found = await InScopeAsync(provider => provider.GetRequiredService<IEmployeeRepository>()
+            .ListByIdsAsync(tenant, [first.Id, third.Id, foreign.Id, EmployeeId.New()], Ct));
+
+        Assert.Equal([first.Id, third.Id], found.Select(employee => employee.Id).OrderBy(id => id.Value));
+        var read = found.Single(employee => employee.Id == first.Id);
+        Assert.Equal(PaymentMethod.BankTransfer, read.PaymentMethod);
+        Assert.Equal("1007", read.BankCode);
+        Assert.Equal(BankAccountType.Savings, read.BankAccountType);
+        Assert.Equal("40512345678", read.BankAccountNumber);
     }
 
     [Fact]

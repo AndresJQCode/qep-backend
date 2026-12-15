@@ -1,3 +1,4 @@
+using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -16,6 +17,9 @@ public static class PipelineInfrastructureExtensions
 
         services.AddDbContext<PipelineDbContext>(options =>
             options.UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", PipelineDbContext.Schema)));
+
+        // Spec 2026-12-09: eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, PipelineTenantDataPurger>();
 
         // Spec 2026-10-13 D4: el embudo y sus semillas en el primer acceso.
         services.AddScoped<IPipelineProvisioner, PipelineProvisioner>();

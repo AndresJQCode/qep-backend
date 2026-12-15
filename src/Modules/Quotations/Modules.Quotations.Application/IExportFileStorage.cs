@@ -1,7 +1,10 @@
+using Modules.Quotations.Domain;
+
 namespace Modules.Quotations.Application;
 
 /// <summary>
-/// Sube el Excel de una exportación y firma su enlace de descarga (D9). Puerto en Application y
+/// Sube el Excel de una exportación y lo registra en Storage como archivo del tenant. No entrega ninguna URL prefirmada: la descarga
+/// va por <c>POST /files/{id}/download-url</c> con la sesión de quien abre el enlace. Puerto en Application y
 /// adaptador en el composition root, igual que <c>ICustomerExportStorage</c>: Quotations no puede
 /// referenciar Storage (QuotationsLayerTests lo impide).
 ///
@@ -13,11 +16,12 @@ public interface IExportFileStorage
 {
     Task<ExportFileUpload> UploadAsync(
         Guid tenantId,
-        Guid jobId,
+        Guid fileId,
+        ExportJobKind kind,
         string fileName,
         string filePath,
         CancellationToken cancellationToken);
 }
 
-/// <summary>El enlace y hasta cuándo sirve: el correo tiene que decir el vencimiento.</summary>
-public sealed record ExportFileUpload(string DownloadUrl, DateTimeOffset ExpiresAt);
+/// <summary>Hasta cuándo Storage emite la descarga: el correo dice el vencimiento.</summary>
+public sealed record ExportFileUpload(DateTimeOffset ExpiresAt);

@@ -274,8 +274,8 @@ public sealed class QuotationShippingApiTests(SharedQuotationsHost sharedHost) :
             client, tenantId, quotation, RequestFor(quotation, productId, new ShippingRequest(null, "Paid", 10.555m)));
 
         var errors = await AssertCodeAsync(response, "validation.failed");
-        Assert.True(errors.GetProperty("errors").TryGetProperty("Shipping.FreightAmount", out var amountErrors));
-        Assert.True(errors.GetProperty("errors").TryGetProperty("Shipping.FreightChargeMode", out var modeErrors));
+        Assert.True(errors.GetProperty("errors").TryGetProperty("shipping.freightAmount", out var amountErrors));
+        Assert.True(errors.GetProperty("errors").TryGetProperty("shipping.freightChargeMode", out var modeErrors));
         Assert.NotEmpty(amountErrors.EnumerateArray());
         Assert.NotEmpty(modeErrors.EnumerateArray());
     }

@@ -1,3 +1,4 @@
+using BuildingBlocks.Domain.Banking;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.ChangeTracking;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
@@ -328,6 +329,7 @@ public sealed class HrDbContext(DbContextOptions<HrDbContext> options)
                     days => (IReadOnlyList<DayOfWeek>)days.ToArray()));
         employee.Property(value => value.PaymentMethod).HasColumnName("payment_method").HasConversion<string>().HasMaxLength(32);
         employee.Property(value => value.BankName).HasColumnName("bank_name").HasMaxLength(80);
+        employee.Property(value => value.BankCode).HasColumnName("bank_code").HasMaxLength(BankCatalog.BankCodeMaxLength);
         employee.Property(value => value.BankAccountType).HasColumnName("bank_account_type").HasConversion<string>().HasMaxLength(32);
         employee.Property(value => value.BankAccountNumber).HasColumnName("bank_account_number").HasMaxLength(17);
         employee.Property(value => value.Status).HasColumnName("status").HasConversion<string>().HasMaxLength(32);

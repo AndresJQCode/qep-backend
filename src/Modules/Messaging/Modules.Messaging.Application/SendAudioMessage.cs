@@ -13,7 +13,7 @@ public sealed record SendAudioMessageCommand(Guid TenantId, Guid ConversationId,
 
 /// <summary>Spec 2026-10-11 §6.2: <c>clientId</c> GUID no vacío; <c>replyTo</c>, si viene, no vacío; <c>file</c> de
 /// 1 B a <see cref="MaxAudioBytes"/> y OGG/Opus por contenido (<see cref="OggOpusSniffer"/>). Las claves de
-/// <c>errors</c> son las del form (<c>OverridePropertyName</c>).</summary>
+/// <c>errors</c> son las del form (las normaliza <c>ApiExceptionHandler</c>; <c>file</c> va con <c>OverridePropertyName</c>).</summary>
 public sealed class SendAudioMessageValidator : AbstractValidator<SendAudioMessageCommand>
 {
     /// <summary>§3: el tope de Meta para un audio.</summary>
@@ -21,8 +21,8 @@ public sealed class SendAudioMessageValidator : AbstractValidator<SendAudioMessa
 
     public SendAudioMessageValidator()
     {
-        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty).OverridePropertyName("clientId");
-        RuleFor(command => command.ReplyTo).NotEqual(Guid.Empty).When(command => command.ReplyTo is not null).OverridePropertyName("replyTo");
+        RuleFor(command => command.ClientId).NotNull().NotEqual(Guid.Empty);
+        RuleFor(command => command.ReplyTo).NotEqual(Guid.Empty).When(command => command.ReplyTo is not null);
         // Primero el tamaño: un archivo vacío o enorme no se inspecciona.
         RuleFor(command => command.Audio)
             .Cascade(CascadeMode.Stop)

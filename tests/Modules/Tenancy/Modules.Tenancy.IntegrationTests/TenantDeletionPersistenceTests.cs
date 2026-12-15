@@ -46,6 +46,42 @@ public sealed class TenantDeletionPersistenceTests
         Assert.Equal(3, completed.PurgedRows!["storage"]);
     }
 
+    // Spec 2026-12-10 §2.4: el registro de la baja ante los proveedores es jsonb, y null mientras no corre.
+    [Fact]
+    public async Task TheProviderOffboardingRoundTripsAsJsonb()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var offboarded = Deletion(TenantId.New());
+        TenantDeletionProviderEntry[] entries =
+        [
+            new("whatsapp-cloud", "222", "Failed", "http_500"),
+            new("shopify", "tienda-a.myshopify.com", "Done", null),
+        ];
+        offboarded.RecordProviderOffboarding(entries);
+        var pending = Deletion(TenantId.New());
+        await AddAsync(provider, offboarded);
+        await AddAsync(provider, pending);
+
+        await using var read = provider.CreateAsyncScope();
+        var dbContext = read.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var reread = await dbContext.TenantDeletions.AsNoTracking()
+            .SingleAsync(value => value.Id == offboarded.Id, cancellationToken);
+        Assert.Equal(entries, reread.ProviderOffboarding);
+        var notYet = await dbContext.TenantDeletions.AsNoTracking()
+            .SingleAsync(value => value.Id == pending.Id, cancellationToken);
+        Assert.Null(notYet.ProviderOffboarding);
+        var columnType = await dbContext.Database.SqlQuery<string>(
+                $"SELECT data_type AS \"Value\" FROM information_schema.columns WHERE table_schema = 'tenancy' AND table_name = 'tenant_deletions' AND column_name = 'provider_offboarding'")
+            .SingleAsync(cancellationToken);
+        Assert.Equal("jsonb", columnType);
+        var nulls = await dbContext.Database.SqlQuery<int>(
+                $"SELECT count(*)::int AS \"Value\" FROM tenancy.tenant_deletions WHERE provider_offboarding IS NULL AND id = {pending.Id}")
+            .SingleAsync(cancellationToken);
+        Assert.Equal(1, nulls);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -196,6 +232,87 @@ public sealed class TenantDeletionPersistenceTests
 
         Assert.Equal([untouched], all);
         Assert.Equal([untouched], withModule);
+    }
+
+    // Spec 2026-12-09 §2.5: la guarda de los webhooks y de las colas.
+    [Fact]
+    public async Task TheDeletionStateIsFalseWithoutARequest()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = await SeedTenantAsync(provider);
+
+        Assert.False(await IsDeletionRequestedAsync(provider, tenantId));
+    }
+
+    [Fact]
+    public async Task TheDeletionStateIsTrueWhileRunningFailedAndAfterCompleted()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var tenantId = await SeedTenantAsync(provider);
+        var deletion = Deletion(tenantId);
+        await AddAsync(provider, deletion);
+        var cancellationToken = TestContext.Current.CancellationToken;
+
+        Assert.True(await IsDeletionRequestedAsync(provider, tenantId));
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var queue = scope.ServiceProvider.GetRequiredService<ITenantDeletionQueue>();
+            Assert.Equal(1, await queue.TryClaimAsync(deletion.Id, Now, cancellationToken));
+            await queue.MarkFailedAsync(deletion.Id, "boom", cancellationToken);
+        }
+
+        Assert.True(await IsDeletionRequestedAsync(provider, tenantId));
+
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            var failed = await Repository(scope).FindAsync(deletion.Id, cancellationToken);
+            failed!.Retry();
+            failed.Complete(Now.AddMinutes(1), new Dictionary<string, int>());
+            var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            dbContext.Tenants.Remove(await dbContext.Tenants.SingleAsync(tenant => tenant.Id == tenantId, cancellationToken));
+            await SaveAsync(scope);
+        }
+
+        await using (var read = provider.CreateAsyncScope())
+        {
+            var dbContext = read.ServiceProvider.GetRequiredService<TenancyDbContext>();
+            Assert.False(await dbContext.Tenants.AnyAsync(tenant => tenant.Id == tenantId, cancellationToken));
+        }
+
+        Assert.True(await IsDeletionRequestedAsync(provider, tenantId));
+    }
+
+    [Fact]
+    public async Task TheDeletionStateOfAnotherTenantIsFalse()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        await using var provider = await MigratedServicesAsync(database);
+        var deleted = await SeedTenantAsync(provider);
+        var other = await SeedTenantAsync(provider);
+        await AddAsync(provider, Deletion(deleted));
+
+        Assert.False(await IsDeletionRequestedAsync(provider, other));
+    }
+
+    private static async Task<bool> IsDeletionRequestedAsync(ServiceProvider provider, TenantId tenantId)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ITenantDeletionState>()
+            .IsDeletionRequestedAsync(tenantId.Value, TestContext.Current.CancellationToken);
+    }
+
+    private static async Task<TenantId> SeedTenantAsync(ServiceProvider provider)
+    {
+        await using var scope = provider.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var tenant = Tenant.Create(TenantId.New(), $"t-{Guid.NewGuid():N}"[..12], "Persistence Test", "es-CO",
+            "America/Bogota", "yyyy-MM-dd", MembershipId.New(), Now);
+        dbContext.Tenants.Add(tenant);
+        await dbContext.SaveChangesAsync(TestContext.Current.CancellationToken);
+        return tenant.Id;
     }
 
     private static TenantDeletion Deletion(TenantId tenantId) =>

@@ -1,4 +1,4 @@
-using Modules.Messaging.Domain;
+using BuildingBlocks.Domain.Calendar;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
@@ -6,7 +6,7 @@ namespace Bootstrapper.UnitTests;
 
 /// <summary>
 /// Spec 2026-11-21 (Agenda), D-10: las franjas que cierran en festivos descuentan los festivos nacionales de Colombia sólo en un tenant de
-/// Colombia (<see cref="ColombianHolidays"/>, que vive en Mensajería y por eso este adaptador está en Bootstrapper); en cualquier otro
+/// Colombia (<see cref="ColombianHolidays"/>, que vive en BuildingBlocks.Domain; el adaptador está en Bootstrapper porque lee el país de Tenancy); en cualquier otro
 /// país no se cierra nada. Mismo criterio que <c>SupportBusinessCalendar</c>.
 /// </summary>
 public sealed class SchedulingHolidayCalendarTests

@@ -33,12 +33,14 @@ public sealed class AbsenceInputBuilder(IPayrollPeriodRepository periods, IPayro
 
     /// <param name="absences">Todas las del empleado en la empresa: el ordinal y la base salen de la cadena entera.</param>
     /// <param name="legal">La foto del período: de ahí sale el tope de la base.</param>
+    /// <param name="topUp">El ajuste de la empresa; sólo lo lleva la incapacidad común con su día 1 o 2 en esta quincena.</param>
     public async Task<IReadOnlyList<AbsenceInput>> BuildAsync(
         PayrollPeriod period,
         Guid employeeId,
         HrContractSource contract,
         IReadOnlyList<Absence> absences,
         LegalValueSet legal,
+        GeneralIllnessTopUp topUp,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(period);
@@ -78,15 +80,22 @@ public sealed class AbsenceInputBuilder(IPayrollPeriodRepository periods, IPayro
             }
 
             var previous = BaseOf(settled, contract, head).CappedBy(legal);
+            var firstDayNumber = offsets[absence.Id] + (from.DayNumber - absence.StartDate.DayNumber) + 1;
+
+            // Only where days 1 or 2 of the chain fall in this quincena: for anyone else the fingerprint does not change (spec 2026-12-13).
+            var first = Max(from, period.StartDate);
+            var toppedUp = absence.Type == AbsenceType.GeneralIllness
+                && AbsenceChain.HasDayOneOrTwo(absence, offsets[absence.Id], first, to);
             inputs.Add(new AbsenceInput(
                 absence.Id.Value,
                 absence.Type,
                 from,
                 to,
-                offsets[absence.Id] + (from.DayNumber - absence.StartDate.DayNumber) + 1,
+                firstDayNumber,
                 previous.Ibc,
                 previous.Days,
-                previous.Source));
+                previous.Source,
+                toppedUp ? head.TopUpChoice.Resolve(topUp) : GeneralIllnessTopUp.None));
         }
 
         return inputs;

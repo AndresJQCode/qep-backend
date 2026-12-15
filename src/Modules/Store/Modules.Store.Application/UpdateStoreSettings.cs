@@ -35,10 +35,12 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
 
     public const int AccountNumberMaxLength = 32;
 
+    public const int MaxPickupPoints = 50;
+
     public UpdateStoreSettingsValidator()
     {
         RuleFor(command => command.ExpectedVersion).GreaterThanOrEqualTo(0);
-        RuleFor(command => command.Body).NotNull().OverridePropertyName("body");
+        RuleFor(command => command.Body).NotNull();
 
         When(command => command.Body is not null, () =>
         {
@@ -89,8 +91,89 @@ public sealed class UpdateStoreSettingsValidator : AbstractValidator<UpdateStore
                 .Must(list => list is null || list.Count <= MaxFeaturedCategories)
                 .Must(list => list is null || list.Distinct().Count() == list.Count)
                 .OverridePropertyName("featuredCategoryIds");
+
+            // Ausente conserva; presente, los dos interruptores vienen.
+            When(command => command.Body.PaymentMethods is not null, () =>
+            {
+                RuleFor(command => command.Body.PaymentMethods!.CashOnDelivery)
+                    .NotNull()
+                    .OverridePropertyName("paymentMethods.cashOnDelivery");
+                RuleFor(command => command.Body.PaymentMethods!.Transfer)
+                    .NotNull()
+                    .OverridePropertyName("paymentMethods.transfer");
+            });
+
+            When(command => command.Body.DeliveryMethods is not null, () =>
+            {
+                RuleFor(command => command.Body.DeliveryMethods!.HomeDelivery)
+                    .NotNull()
+                    .OverridePropertyName("deliveryMethods.homeDelivery");
+                RuleFor(command => command.Body.DeliveryMethods!.StorePickup)
+                    .NotNull()
+                    .OverridePropertyName("deliveryMethods.storePickup");
+            });
+
+            When(command => command.Body.PickupPoints is not null, PickupPointRules);
         });
     }
+
+    private void PickupPointRules()
+    {
+        RuleFor(command => command.Body.PickupPoints)
+            .Must(list => list!.Count <= MaxPickupPoints)
+            .WithMessage($"La tienda admite hasta {MaxPickupPoints} puntos de recogida.")
+            .OverridePropertyName("pickupPoints");
+        // El id repetido se marca en la segunda aparición: la primera es la que se queda.
+        RuleFor(command => command.Body.PickupPoints)
+            .Custom((list, context) =>
+            {
+                var seen = new HashSet<Guid>();
+                for (var index = 0; index < list!.Count; index++)
+                {
+                    if (list[index]?.Id is { } id && !seen.Add(id))
+                    {
+                        context.AddFailure($"pickupPoints[{index}].id", "Un punto de recogida no puede repetirse.");
+                    }
+                }
+            });
+        RuleForEach(command => command.Body.PickupPoints)
+            .NotNull()
+            .WithMessage("El punto de recogida no puede venir vacío.")
+            .OverridePropertyName("pickupPoints");
+        // Las reglas hijas conservan el nombre de la propiedad: ApiExceptionHandler lo baja a camelCase (pickupPoints[0].name).
+        RuleForEach(command => command.Body.PickupPoints)
+            .ChildRules(point =>
+            {
+                point.RuleFor(p => p!.Name)
+                    .Must(value => HasText(value, StorePickupPoint.NameMaxLength))
+                    .WithMessage($"El nombre es obligatorio y admite hasta {StorePickupPoint.NameMaxLength} caracteres.");
+                point.RuleFor(p => p!.Address)
+                    .Must(value => HasText(value, StorePickupPoint.AddressMaxLength))
+                    .WithMessage($"La dirección es obligatoria y admite hasta {StorePickupPoint.AddressMaxLength} caracteres.");
+                point.RuleFor(p => p!.Schedule)
+                    .Must(value => HasText(value, StorePickupPoint.ScheduleMaxLength))
+                    .WithMessage($"El horario es obligatorio y admite hasta {StorePickupPoint.ScheduleMaxLength} caracteres.");
+                point.RuleFor(p => p!.Country)
+                    .Must(value => StoreCountry.IsShapeValid(value?.Trim()))
+                    .WithMessage("El país debe ser un código de 2 letras.");
+                // Los dos carriles de ciudad (StorePlace): en Colombia los ids de DIVIPOLA; fuera, la ciudad escrita.
+                point.RuleFor(p => p!.CityId)
+                    .Must((p, _) => p!.DepartmentId is { } department && department != Guid.Empty
+                        && p.CityId is { } city && city != Guid.Empty
+                        && string.IsNullOrWhiteSpace(p.CityName))
+                    .When(p => IsColombianPoint(p!.Country))
+                    .WithMessage("En Colombia el punto lleva departamento y ciudad.");
+                point.RuleFor(p => p!.CityName)
+                    .Must((p, name) => HasText(name, StorePlace.NameMaxLength) && p!.DepartmentId is null && p.CityId is null)
+                    .When(p => StoreCountry.IsShapeValid(p!.Country?.Trim()) && !IsColombianPoint(p.Country))
+                    .WithMessage("Fuera de Colombia la ciudad se escribe.");
+                point.RuleFor(p => p!.IsActive)
+                    .NotNull();
+            })
+            .OverridePropertyName("pickupPoints");
+    }
+
+    private static bool IsColombianPoint(string? country) => StoreCountry.IsColombia(country?.Trim() ?? string.Empty);
 
     private static bool IsWithoutAccount(StoreBillingAccountRequest account) =>
         string.IsNullOrWhiteSpace(account.BankName) && string.IsNullOrWhiteSpace(account.AccountNumber);
@@ -118,9 +201,11 @@ public sealed class UpdateStoreSettingsHandler(
     IStoreDomainRepository domains,
     IStoreCatalogReader catalog,
     IStoreBillingAccounts billingAccounts,
+    IStoreFreightTaxRate freightTaxRate,
     IStoreFileLookup files,
     IStoreMemberDirectory members,
     IStoreCountries countries,
+    IStoreGeography geography,
     IStoreUnitOfWork unitOfWork,
     IStoreAuditPublisher auditPublisher,
     IClock clock,
@@ -151,19 +236,52 @@ public sealed class UpdateStoreSettingsHandler(
                     // En blanco los dos es «empresa sin cuenta», y se guarda en null, no en " ".
                     BlankToNull(entry.BillingAccount.BankName),
                     BlankToNull(entry.BillingAccount.AccountNumber),
-                    entry.BillingAccount.Currency ?? string.Empty)))
+                    entry.BillingAccount.Currency ?? string.Empty),
+                entry.ShippingPrice ?? 0m))
             .ToList();
         var salesCountries = body.SalesCountries!.Select(country => country ?? string.Empty).ToList();
 
         // R8: el predicado del dominio es la regla de «país real» del normalizador de teléfonos.
         OnlineStore.ValidateCurrencies(entries, body.PrimaryCurrency);
         OnlineStore.ValidateSalesCountries(salesCountries, countries.IsKnown);
+        OnlineStore.ValidateShippingPrices(entries);
 
         var existing = await stores.FindAsync(command.TenantId, cancellationToken);
         var store = existing ?? OnlineStore.CreateEmpty(command.TenantId, clock.UtcNow);
         if (store.Version != command.ExpectedVersion)
         {
             throw new RequestConcurrencyException("concurrency.conflict", "The store settings changed after they were loaded.");
+        }
+
+        // El validador ya garantizó que, si vienen los objetos, vienen sus interruptores obligatorios.
+        var deliveryMethods = body.DeliveryMethods is { } delivery
+            ? new StoreDeliveryMethods(delivery.HomeDelivery!.Value, delivery.StorePickup!.Value)
+            : store.DeliveryMethods;
+        var paymentMethods = body.PaymentMethods is { } requested
+            ? new StorePaymentMethods(
+                requested.CashOnDelivery!.Value,
+                requested.Transfer!.Value,
+                requested.PayInStore ?? store.PaymentMethods.PayInStore)
+            : store.PaymentMethods;
+        var checkoutFields = body.CheckoutFields is { } fields
+            ? new StoreCheckoutFields(fields.EmailRequired ?? store.CheckoutFields.EmailRequired)
+            : store.CheckoutFields;
+        var pickupPoints = body.PickupPoints is null
+            ? store.PickupPoints
+            : await ResolvePickupPointsAsync(store, body.PickupPoints, cancellationToken);
+        OnlineStore.ValidateDeliveryMethods(deliveryMethods, paymentMethods, pickupPoints);
+        OnlineStore.ValidatePaymentMethods(paymentMethods, entries);
+
+        // Ausente conserva lo guardado de esa moneda; una moneda nueva arranca en 0.
+        entries = entries
+            .Zip(body.Currencies!, (entry, requested) => requested!.ShippingPrice is null
+                ? entry with { ShippingPrice = store.ShippingPriceFor(entry.Currency.Trim()) ?? 0m }
+                : entry)
+            .ToList();
+        if (entries.Any(entry => entry.ShippingPrice > 0))
+        {
+            var rate = await freightTaxRate.FindActivePercentageAsync(command.TenantId, cancellationToken);
+            OnlineStore.EnsureFreightTaxRateFor(entries, rate is not null);
         }
 
         if (slug is not null && await stores.SlugTakenByAnotherAsync(command.TenantId, slug, cancellationToken))
@@ -204,7 +322,11 @@ public sealed class UpdateStoreSettingsHandler(
             salesCountries,
             body.FeaturedCategoryIds!,
             body.AdvisorMembershipId,
-            body.ShowPrices ?? store.ShowPrices);
+            body.ShowPrices ?? store.ShowPrices,
+            paymentMethods,
+            deliveryMethods,
+            pickupPoints,
+            checkoutFields);
 
         var previousSlug = store.Slug;
         var before = Snapshot(store);
@@ -241,6 +363,55 @@ public sealed class UpdateStoreSettingsHandler(
 
         return await composer.ComposeAsync(store, cancellationToken);
     }
+
+    // La forma ya la validó el validador; acá lo que necesita la tienda guardada o la geografía.
+    private async Task<List<StorePickupPoint>> ResolvePickupPointsAsync(
+        OnlineStore store, IReadOnlyList<StorePickupPointRequest?> requested, CancellationToken cancellationToken)
+    {
+        var saved = store.PickupPoints.Select(point => point.Id).ToHashSet();
+        var resolved = new List<StorePickupPoint>(requested.Count);
+        for (var index = 0; index < requested.Count; index++)
+        {
+            var point = requested[index]!;
+            if (point.Id is { } id && !saved.Contains(id))
+            {
+                throw InvalidPointField(index, "id", "Ese punto de recogida no es de la tienda.");
+            }
+
+            var country = StoreCountry.Normalize(point.Country!);
+            if (!countries.IsKnown(country))
+            {
+                throw InvalidPointField(index, "country", "El país no es válido.");
+            }
+
+            StorePlace place;
+            if (StoreCountry.IsColombia(country))
+            {
+                var city = await geography.FindCityAsync(point.CityId!.Value, cancellationToken);
+                if (city is null || city.DepartmentId != point.DepartmentId!.Value)
+                {
+                    throw InvalidPointField(index, "cityId", "La ciudad no pertenece al departamento.");
+                }
+
+                place = new StorePlace(country, city.DepartmentId, city.DepartmentName, city.CityId, city.CityName);
+            }
+            else
+            {
+                place = new StorePlace(country, null, null, null, point.CityName!);
+            }
+
+            resolved.Add(StorePickupPoint.Create(
+                point.Id ?? Guid.NewGuid(), point.Name!, point.Address!, place, point.Schedule!, point.IsActive!.Value));
+        }
+
+        return resolved;
+    }
+
+    private static StoreDomainException InvalidPointField(int index, string field, string message) =>
+        new(
+            StoreErrorCodes.ValidationFailed,
+            message,
+            new Dictionary<string, string[]>(StringComparer.Ordinal) { [$"pickupPoints[{index}].{field}"] = [message] });
 
     private static string? NormalizeSlug(string? raw)
     {
@@ -290,7 +461,7 @@ public sealed class UpdateStoreSettingsHandler(
             var account = entry.BillingAccount;
             var validated = await billingAccounts.ValidateAsync(
                 tenantId, account.CompanyId, account.BankName, account.AccountNumber, entry.Currency.Trim(), cancellationToken);
-            resolved.Add(new StoreCurrency(entry.Currency, validated));
+            resolved.Add(entry with { BillingAccount = validated });
         }
 
         return resolved;
@@ -363,10 +534,14 @@ public sealed class UpdateStoreSettingsHandler(
         ["dataPolicyUrl"] = store.DataPolicyUrl,
         ["pricingMode"] = store.PricingMode.ToString(),
         ["showPrices"] = store.ShowPrices.ToString(),
+        ["paymentMethods"] = store.PaymentMethods.ToString(),
+        ["deliveryMethods"] = store.DeliveryMethods.ToString(),
+        ["pickupPoints"] = string.Join('|', store.PickupPoints),
+        ["checkoutFields"] = store.CheckoutFields.ToString(),
         ["currencies"] = string.Join(
             '|',
             store.Currencies.Select(currency =>
-                $"{currency.Currency}:{currency.BillingAccount.CompanyId}:{currency.BillingAccount.BankName}:{currency.BillingAccount.AccountNumber}")),
+                $"{currency.Currency}:{currency.BillingAccount.CompanyId}:{currency.BillingAccount.BankName}:{currency.BillingAccount.AccountNumber}:{currency.ShippingPrice}")),
         ["primaryCurrency"] = store.PrimaryCurrency,
         ["salesCountries"] = string.Join('|', store.SalesCountries),
         ["featuredCategoryIds"] = string.Join('|', store.FeaturedCategoryIds),
@@ -389,6 +564,28 @@ internal static class StorePricingModeNames
             && !char.IsDigit(value.Trim()[0])
             && Enum.TryParse(value.Trim(), ignoreCase: true, out mode)
             && Enum.IsDefined(mode);
+    }
+}
+
+internal static class StoreEnumNames
+{
+    // Sólo los nombres del enum, sin distinguir mayúsculas. No Enum.TryParse: también lee números («+1») y listas
+    // («CashOnDelivery,Transfer»), y el contrato viaja por un solo nombre.
+    public static bool TryParse<TEnum>(string? value, out TEnum result)
+        where TEnum : struct, Enum
+    {
+        var name = value?.Trim();
+        foreach (var candidate in Enum.GetValues<TEnum>())
+        {
+            if (string.Equals(candidate.ToString(), name, StringComparison.OrdinalIgnoreCase))
+            {
+                result = candidate;
+                return true;
+            }
+        }
+
+        result = default;
+        return false;
     }
 }
 

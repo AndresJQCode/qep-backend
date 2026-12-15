@@ -52,6 +52,21 @@ public sealed class ConversationPushTests
     }
 
     // D-2 and P-2: without an assignee, every active member of the tenant who can read conversations (the owner's admin role included).
+    // Spec 2026-12-09 §2.6 (Q8): el entrante de una empresa con la eliminación pedida no deja filas de push (el consumidor es sólo de push:
+    // su gancho corre sin entradas).
+    [Fact]
+    public async Task AnInboundOfATenantBeingDeletedPushesNothing()
+    {
+        await using var rig = await Rig.StartAsync();
+        await rig.NewMemberAsync();
+        await RequestTenantDeletionAsync(rig.Factory, rig.TenantId);
+
+        var message = await rig.InboundAsync(Guid.CreateVersion7(), assignedMemberId: null);
+
+        Assert.Empty(await rig.ConversationDeliveriesAsync());
+        Assert.NotNull((await FindInboxAsync(rig.ConnectionString, Consumer, message))!.ProcessedAt);
+    }
+
     [Fact]
     public async Task AnUnassignedConversationPushesEveryReaderOfTheTenant()
     {
@@ -412,6 +427,7 @@ public sealed class ConversationPushTests
                     services.AddSingleton<IPushSender>(sender);
                     services.RemoveAll<ITaskNoticePresence>();
                     services.AddSingleton<ITaskNoticePresence>(presence);
+                    RemoveTenantDeletionWorker(services);
                     if (namesThrow)
                     {
                         services.RemoveAll<IInAppNotificationNames>();

@@ -25,6 +25,24 @@ public sealed class StoreMemberDirectoryTests
         Assert.True(await directory.IsActiveMemberAsync(Tenant, member, TestContext.Current.CancellationToken));
     }
 
+    // Spec 2026-12-13, regla interna: el asesor sin nombre se llama por su correo en los ajustes de la tienda.
+    [Fact]
+    public async Task NamesOfAMemberWithoutNameFallBackToTheEmail()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        await using var __ = factory;
+        var unnamed = await SeedMemberAsync(factory, "sin-nombre@test.co", null, "advisor");
+        var named = await SeedMemberAsync(factory, "ana@test.co", "Ana", "advisor");
+
+        await using var scope = factory.Services.CreateAsyncScope();
+        var directory = scope.ServiceProvider.GetRequiredService<IStoreMemberDirectory>();
+        var names = await directory.NamesAsync(Tenant, [unnamed, named], TestContext.Current.CancellationToken);
+
+        Assert.Equal("sin-nombre@test.co", names[unnamed]);
+        Assert.Equal("Ana", names[named]);
+    }
+
     [Fact]
     public async Task ARemovedMembershipIsNotActive()
     {

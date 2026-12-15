@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using BuildingBlocks.Application;
 using Modules.Support.Application;
 using Modules.Support.Domain;
 
@@ -168,7 +169,7 @@ internal sealed class RecordingSupportFormalReplyRenderer : ISupportFormalReplyR
     {
         Rendered.Enqueue(document);
         return Fail
-            ? throw new SupportDomainException(SupportErrorCodes.ReplyDocumentRenderFailed, "qcode-pdf answered 502.")
+            ? throw new UpstreamServiceException(SupportErrorCodes.ReplyDocumentRenderFailed, "qcode-pdf responded 502.")
             : Task.FromResult(Content);
     }
 }
@@ -211,6 +212,23 @@ internal sealed class RecordingSupportDocumentStorage : ISupportDocumentStorage
     public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
     {
         Deleted.Enqueue(storageKey);
+        Objects.TryRemove(storageKey, out _);
+        return Task.CompletedTask;
+    }
+
+    /// <summary>Spec 2026-12-09 §2.7 (mensajería): con <c>true</c>, purgar lanza como R2 caído y nada sale del bucket.</summary>
+    public bool FailPurge { get; set; }
+
+    public ConcurrentQueue<string> Purged { get; } = new();
+
+    public Task PurgeAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        if (FailPurge)
+        {
+            throw new HttpRequestException("R2 is unreachable.");
+        }
+
+        Purged.Enqueue(storageKey);
         Objects.TryRemove(storageKey, out _);
         return Task.CompletedTask;
     }

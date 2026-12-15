@@ -37,6 +37,8 @@ public static class SchedulingInfrastructureExtensions
         services.AddScoped<IAppointmentRepository, AppointmentRepository>();
         services.AddScoped<IAppointmentReadRepository, AppointmentReadRepository>();
         services.AddScoped<ISchedulingSetupReader, SchedulingSetupReader>();
+        // Spec 2026-12-09 §2.3 (mensajería): lo que la Agenda guarda de una empresa que se elimina.
+        services.AddScoped<BuildingBlocks.Application.ITenantDataPurger, SchedulingTenantDataPurger>();
 
         // Recordatorio por WhatsApp (plan 2026-11-21, Tarea 12): el barredor reclama cada cita con un UPDATE, así que varios pods pueden correrlo.
         services.Configure<SchedulingWorkerOptions>(configuration.GetSection(SchedulingWorkerOptions.SectionName));

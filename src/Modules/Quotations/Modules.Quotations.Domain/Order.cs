@@ -1,4 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
+using BuildingBlocks.Domain.Identification;
 using BuildingBlocks.Domain.Pricing;
 using BuildingBlocks.Domain.Taxes;
 
@@ -168,6 +169,13 @@ public sealed class Order
     /// <see cref="OrderSource.Wholesale"/>.</summary>
     public Guid? PurchaseOrderId { get; private set; }
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: si el pedido todavía tiene a quién avisar en el tenant del distribuidor (<see cref="BuyerTenantId"/> y
+    /// <see cref="PurchaseOrderId"/>). Un pedido mayorista que perdió el vínculo porque el distribuidor se eliminó se aprueba y se anula
+    /// sin evento de vuelta: no hay orden que confirmar ni comprador al que avisar.
+    /// </summary>
+    public bool HasWholesaleBuyer => BuyerTenantId is not null && PurchaseOrderId is not null;
+
     /// <summary>D-1: «Por aprobar» es una marca, no un estado. Cuándo y quién aprobó el pedido mayorista; desde ahí deja
     /// de ser editable (D-3) y la orden del distribuidor queda confirmada con estas líneas.</summary>
     public DateTimeOffset? WholesaleApprovedAt { get; private set; }
@@ -320,7 +328,31 @@ public sealed class Order
 
     public bool IsStorePickup { get; private set; }
 
+    /// <summary>La copia del punto de recogida de un pedido de la tienda que se recoge (spec 2026-12-13); null en un pedido que
+    /// se envía y en el que un asesor pasa a recoger, que no escoge punto. La escriben <see cref="CreateFromStore"/> y
+    /// <see cref="SetDelivery"/>, que la borra al pasar a envío.</summary>
+    public OrderPickupPoint? PickupPoint { get; private set; }
+
     public bool BillsToFinalConsumer { get; private set; }
+
+    /// <summary>Código del 422 de <see cref="EnsureFinalConsumerWithinLimit"/>.</summary>
+    public const string FinalConsumerOverLimitCode = "order.billing.final_consumer_over_limit";
+
+    /// <summary>
+    /// Quién es el consumidor final de este pedido según el país congelado en la cuenta de cobro
+    /// (<see cref="FinalConsumers.For"/>; sin cuenta o sin país rige la regla de Colombia). Null cuando no se
+    /// factura a consumidor final. No se guarda: se calcula del país de la cuenta.
+    /// </summary>
+    public FinalConsumerIdentity? FinalConsumer =>
+        BillsToFinalConsumer ? FinalConsumers.For(BillingAccount?.Country) : null;
+
+    /// <summary>
+    /// Exige que el total no pase el tope de la factura simplificada del país (España: 400 EUR). Lo llaman
+    /// <see cref="CreateManual"/> y los casos de uso que escriben o avanzan el pedido; <see cref="Preview"/> y el
+    /// armado no, para que la pantalla pueda mostrar el <c>finalConsumer</c> mientras se arma el documento.
+    /// </summary>
+    public void EnsureFinalConsumerWithinLimit() =>
+        FinalConsumer?.EnsureWithinLimit(Total, Currency, FinalConsumerOverLimitCode);
 
     public bool? PartyVatSurplus { get; private set; }
 
@@ -639,10 +671,14 @@ public sealed class Order
         string? paymentModeFieldKey = null)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
-        return Build(
+        var order = Build(
             id, tenantId, orderNumber, OrderSource.Manual, null, header, parties, billingAccount, shipping, lines,
             paymentStatus: null, notes, createdBy, proofs, occurredAt, orderDate, OrderLineCosts.None,
             paymentMode: paymentMode, paymentModeFieldKey: paymentModeFieldKey);
+
+        // Aquí y no en Build/EnsureCreatable: Preview también pasa por ellos y no debe lanzar.
+        order.EnsureFinalConsumerWithinLimit();
+        return order;
     }
 
     /// <summary>
@@ -735,9 +771,11 @@ public sealed class Order
 
     /// <summary>
     /// El pedido que nace directo del checkout de la tienda pública (spec 2026-11-09). Se guarda con el cliente
-    /// ya resuelto en <paramref name="header"/>, entregado (nunca recogida), con las dos partes, pago pendiente
-    /// y sin comprobantes. Pasa por <see cref="EnsureCreatable"/> sin cambios: el correo de la tienda es
-    /// obligatorio, así que la regla completa de partes aplica tal cual. No hay solicitud detrás, así que no
+    /// ya resuelto en <paramref name="header"/>, pago pendiente y sin comprobantes. Se envía, con las dos partes, o se
+    /// recoge en tienda (<c>parties.IsStorePickup</c>), sin parte de entrega y con la copia del punto en
+    /// <paramref name="pickupPoint"/> (spec 2026-12-13); un punto sin recogida es un error de quien llama. El flete es el
+    /// que arma la tienda (<paramref name="shipping"/>, sin transportadora); <c>null</c> es sin envío. Sus partes pueden ir sin correo: la tienda puede tenerlo
+    /// opcional (spec 2026-12-14), y el resto de la regla de partes aplica tal cual. No hay solicitud detrás, así que no
     /// lleva referencia externa; la clave sale del <c>clientRequestId</c> del checkout y hace idempotente el
     /// reintento del navegador.
     /// </summary>
@@ -754,17 +792,27 @@ public sealed class Order
         DateTimeOffset occurredAt,
         DateOnly orderDate,
         string externalKey,
-        Guid? buyerAccountId = null)
+        Guid? buyerAccountId = null,
+        PaymentMode paymentMode = PaymentMode.Prepaid,
+        ShippingDetails? shipping = null,
+        OrderPickupPoint? pickupPoint = null)
     {
         ArgumentNullException.ThrowIfNull(billingAccount);
+        ArgumentNullException.ThrowIfNull(parties);
+        if (pickupPoint is not null && !parties.IsStorePickup)
+        {
+            throw new ArgumentException("Only a store pickup order carries a pickup point.", nameof(pickupPoint));
+        }
+
         var key = NormalizeExternalKey(externalKey);
         var order = Build(
             id, tenantId, orderNumber, OrderSource.Store, externalReference: null, header, parties, billingAccount,
-            ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, notes, createdBy, [], occurredAt, orderDate,
-            OrderLineCosts.None);
+            shipping ?? ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, notes, createdBy, [], occurredAt, orderDate,
+            OrderLineCosts.None, paymentMode: paymentMode);
         order.ExternalKey = key;
         order.BuyerAccountId = buyerAccountId;
         order.BuyerNotes = NormalizeNotes(notes);
+        order.PickupPoint = pickupPoint;
         return order;
     }
 
@@ -822,14 +870,15 @@ public sealed class Order
         bool isRetail,
         IReadOnlyCollection<OrderLineInput> lines,
         DateTimeOffset occurredAt,
-        DateOnly orderDate)
+        DateOnly orderDate,
+        ShippingDetails? shipping = null)
     {
         var nobody = new MemberId(Guid.Empty);
         var header = new OrderHeader(Guid.Empty, nobody, currency, null, isRetail, null, false, []);
         return Build(
             OrderId.New(), tenantId, "STORE-QUOTE", OrderSource.Store, null, header, QuotationParties.Empty, null,
-            ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, null, nobody, [], occurredAt, orderDate,
-            OrderLineCosts.None, allowNoClient: true);
+            shipping ?? ShippingDetails.None, lines, OrderPaymentStatus.PaymentPending, null, nobody, [], occurredAt,
+            orderDate, OrderLineCosts.None, allowNoClient: true);
     }
 
     private static Order Build(
@@ -909,9 +958,9 @@ public sealed class Order
                 "An order needs at least one product.");
         }
 
-        EnsureBillingRules(Billing, PartyVatSurplus);
+        EnsureBillingRules(Billing, PartyVatSurplus, Source);
 
-        if (Shipping is { } shipping && !shipping.IsComplete)
+        if (Shipping is { } shipping && !IsPartyComplete(shipping, Source))
         {
             throw new QuotationsDomainException(
                 ExternalOrderErrors.ShippingPartyIncomplete,
@@ -919,16 +968,21 @@ public sealed class Order
         }
     }
 
+    // El correo sólo es opcional en el pedido de la tienda (spec 2026-12-14, D1): el comprador puede no dejarlo y el asesor
+    // no inventa uno al editar. Los demás orígenes exigen la parte completa.
+    private static bool IsPartyComplete(OrderParty party, OrderSource source) =>
+        source == OrderSource.Store ? party.IsCompleteWithoutEmail : party.IsComplete;
+
     // Las reglas de facturación del alta, compartidas con SetBilling para que editar no pueda dejar un
     // pedido que crear habría rechazado (spec 2026-10-26).
-    private static void EnsureBillingRules(OrderParty? billing, bool? partyVatSurplus)
+    private static void EnsureBillingRules(OrderParty? billing, bool? partyVatSurplus, OrderSource source)
     {
         if (billing is null)
         {
             return;
         }
 
-        if (!billing.IsComplete)
+        if (!IsPartyComplete(billing, source))
         {
             throw new QuotationsDomainException(
                 "order.billing.party_incomplete",
@@ -959,7 +1013,8 @@ public sealed class Order
     /// y no se reemplaza: borrar y re-crear en el mismo guardado choca con <c>IX_order_parties_order_role</c>.
     /// Devuelve <c>false</c>, sin tocar la versión, si nada cambió. Con <paramref name="enforceCompleteness"/> en
     /// <c>false</c> (el cálculo previo, que se hace mientras la persona teclea) se omiten las exigencias de fila
-    /// completa, identificación y excedente de IVA; la consistencia con el consumidor final sigue. Las retenciones
+    /// completa, identificación y excedente de IVA; la consistencia con el consumidor final sigue. En un pedido de la tienda
+    /// el correo no es parte de la fila completa (spec 2026-12-14). Las retenciones
     /// no cambian acá: el pedido tiene una sola fuente y la cambia <see cref="SetWithholdings"/>.
     /// </summary>
     public bool SetBilling(
@@ -979,7 +1034,7 @@ public sealed class Order
         var vatSurplus = billing is null ? null : partyVatSurplus;
         if (enforceCompleteness)
         {
-            EnsureBillingRules(candidate, vatSurplus);
+            EnsureBillingRules(candidate, vatSurplus, Source);
         }
 
         var current = Billing;
@@ -1034,7 +1089,8 @@ public sealed class Order
     /// reemplaza (<c>IX_order_parties_order_role</c>, como <see cref="SetBilling"/>). Devuelve <c>false</c>, sin tocar la
     /// versión, si nada cambió. Una parte propia debe venir completa, como en el alta
     /// (<c>order.shipping.party_incomplete</c>); con <paramref name="enforceCompleteness"/> en <c>false</c> (el cálculo
-    /// previo, que se hace mientras la persona teclea) no se exige.
+    /// previo, que se hace mientras la persona teclea) no se exige. En un pedido de la tienda el correo no se exige
+    /// (spec 2026-12-14).
     /// </summary>
     public bool SetDelivery(
         bool isStorePickup,
@@ -1054,7 +1110,7 @@ public sealed class Order
         var candidate = shipping is null
             ? null
             : OrderParty.Create(Id, QuotationPartyRole.Shipping, shipping, "Delivery.Shipping");
-        if (enforceCompleteness && candidate is { IsComplete: false })
+        if (enforceCompleteness && candidate is not null && !IsPartyComplete(candidate, Source))
         {
             throw new QuotationsDomainException(
                 ExternalOrderErrors.ShippingPartyIncomplete, "The shipping party must have all its fields filled.");
@@ -1088,6 +1144,11 @@ public sealed class Order
             AssignShipping(ShippingDetails.None);
             // La contraentrega se va con el envío: a recoger se paga antes (spec 2026-12-05).
             CashOnDelivery = false;
+        }
+        else
+        {
+            // La copia del punto es de la recogida (spec 2026-12-13): al enviar no queda nada que recoger.
+            PickupPoint = null;
         }
 
         Touch(updatedBy, occurredAt);
@@ -1862,6 +1923,25 @@ public sealed class Order
         WholesaleApprovedBy = approvedBy;
         UpdatedAt = occurredAt;
         Version++;
+    }
+
+    /// <summary>
+    /// Spec 2026-12-09 §2.5: el distribuidor (el tenant que hizo la orden de compra) se eliminó, así que el pedido deja de apuntar a
+    /// él y a su orden. No cambia nada más: el pedido, sus líneas y su estado son del mayorista. Sube <see cref="Version"/> para que
+    /// un formulario abierto con la versión anterior no reescriba el vínculo. Sin vínculo no cambia nada y devuelve <c>false</c>.
+    /// </summary>
+    public bool ReleaseWholesaleBuyer(DateTimeOffset occurredAt)
+    {
+        if (BuyerTenantId is null && PurchaseOrderId is null)
+        {
+            return false;
+        }
+
+        BuyerTenantId = null;
+        PurchaseOrderId = null;
+        UpdatedAt = occurredAt;
+        Version++;
+        return true;
     }
 
     private static void EnsureCancellableByBuyer(bool cancellable)

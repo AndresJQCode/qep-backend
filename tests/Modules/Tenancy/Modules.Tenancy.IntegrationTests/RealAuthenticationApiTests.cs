@@ -24,7 +24,7 @@ namespace Modules.Tenancy.IntegrationTests;
 // en true por defecto (entorno Development), así que ninguna toca de verdad
 // SessionCookieAuthenticationHandler, el pinning del esquema GoogleBearer,
 // RequireCsrfHeaderMiddleware ni SessionRevocationWorker. Esta suite se auto-emite un JWT
-// con forma de Google (Authentication:TestSigningKey — ver QepServiceCollectionExtensions.AddAuthentication)
+// con forma de Google (Authentication:TestSigningKey — ver QepAuthenticationRegistration.AddQepAuthentication)
 // así que nunca depende del endpoint de discovery OIDC vivo de Google.
 public sealed class RealAuthenticationApiTests
 {
@@ -195,6 +195,39 @@ public sealed class RealAuthenticationApiTests
         Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
     }
 
+    // Política de respaldo (spec 2026-12-11): una ruta externa que no existe, o con un método no permitido, no tiene metadatos de
+    // autorización y cae en el respaldo. Con una clave VÁLIDA el respaldo debe aceptar el esquema de la clave de API y dejar que el
+    // request termine en 404/405; el anónimo sigue viendo 401. Con el stub apagado: en modo stub el esquema por defecto es otro.
+    [Theory]
+    [InlineData("GET", "/api/v1/external/whatsapp/no-such-route", HttpStatusCode.NotFound)]
+    [InlineData("GET", "/api/v1/external/whatsapp/messages", HttpStatusCode.MethodNotAllowed)]
+    public async Task AValidApiKeyReachesNotFoundAndMethodNotAllowedOnTheExternalApi(
+        string method, string path, HttpStatusCode expected)
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var (_, tenantId) = await RegisterOwnerAndTenantAsync(factory);
+        var material = Modules.ApiAccess.Domain.ApiKeyMaterial.Generate();
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            scope.ServiceProvider.GetRequiredService<Modules.ApiAccess.Application.IApiKeyRepository>().Add(
+                Modules.ApiAccess.Domain.ApiKey.Create(
+                    tenantId, "ERP", material, ["whatsapp.templates.send"], null, null, Guid.CreateVersion7(), DateTimeOffset.UtcNow));
+            await scope.ServiceProvider.GetRequiredService<Modules.ApiAccess.Application.IApiAccessUnitOfWork>()
+                .SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        using var client = CreateClient(factory);
+        using var withKey = new HttpRequestMessage(new HttpMethod(method), path);
+        withKey.Headers.Add("X-Api-Key", material.Plaintext);
+        var keyed = await client.SendAsync(withKey, TestContext.Current.CancellationToken);
+        Assert.Equal(expected, keyed.StatusCode);
+
+        using var withoutKey = new HttpRequestMessage(new HttpMethod(method), path);
+        var anonymous = await client.SendAsync(withoutKey, TestContext.Current.CancellationToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+    }
+
     private static async Task<HttpResponseMessage> GetSettingsAsync(HttpClient client, Guid tenantId)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/tenants/{tenantId}/settings");
@@ -245,7 +278,7 @@ public sealed class RealAuthenticationApiTests
 
         // Un cliente nuevo sin cookie, sólo con un bearer token de Google todavía válido —
         // este es exactamente el bypass que la separación de esquemas GoogleBearer/QepSession
-        // (QepServiceCollectionExtensions.AddAuthentication) existe para impedir.
+        // (QepAuthenticationRegistration.AddQepAuthentication) existe para impedir.
         using var bearerOnlyClient = CreateClient(factory);
         var token = IssueGoogleIdToken(Guid.NewGuid().ToString(), NewEmail(), emailVerified: true);
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
@@ -854,7 +887,7 @@ public sealed class RealAuthenticationApiTests
         {
             // No "Development": fuera de ese entorno UseDevelopmentStub queda apagado por
             // defecto, así que esto ejercita la rama real GoogleBearer/QepSession — ver
-            // QepServiceCollectionExtensions.AddAuthentication.
+            // QepAuthenticationRegistration.AddQepAuthentication.
             //
             // Tampoco "Local", que es lo que era antes: ese nombre hace que Program cargue
             // los user-secrets (src/Api/Program.cs:23-26) *después* de los valores de UseSetting

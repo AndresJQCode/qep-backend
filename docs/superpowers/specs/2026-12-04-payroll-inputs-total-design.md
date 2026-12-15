@@ -38,7 +38,11 @@ aditivo: sin permisos, rutas ni códigos de error nuevos.
 - «Ya pagado» (`AlreadyPaid`) no cambia ninguna cifra (`EngineInput.cs`, `IncomeInput`): el ingreso suma igual.
 - La nota del empleado no es una captura y no cuenta para `hasInputs`; tampoco para el total.
 
-## Horas extra y recurrentes: decisión pendiente del owner
+## Horas extra y recurrentes: decidido por el owner el 2026-12-13
+
+**Las horas extra sí suman al total; los recurrentes no.** El detalle vive en
+[`2026-12-13-payroll-pending-design.md`](2026-12-13-payroll-pending-design.md): la valoración sale de
+`PayrollEngine.ValueOvertime`, sin duplicar la liquidación. Lo que sigue es el análisis del 2026-12-04, anterior a esa decisión.
 
 - **Horas extra (`Overtime`).** La captura es en horas, sin valor. El motor las valora en `OvertimeRule.Compute`, que
   necesita el `EngineInput` completo: salario vigente en la quincena, ingresos salariales del mes (cuando
@@ -49,10 +53,6 @@ aditivo: sin permisos, rutas ni códigos de error nuevos.
 - **Recurrentes.** No son capturas de la quincena (no están en `period_inputs` ni cuentan para `hasInputs`) y su valor
   depende del motor: modo proporcional a los días trabajados (descontando vacaciones y ausencias), tope restante y
   frecuencia (`RecurringConceptRule`). **No suman** al total.
-
-Pregunta para el owner: ¿el total debe valorar las horas extra y los recurrentes? Si sí, hay que decidir con qué cifra
-antes de liquidar (por ejemplo, la de la última liquidación cuando exista y nada cuando no) o aceptar el costo de correr
-la valoración del motor por empleado al leer la lista.
 
 ## Pruebas
 

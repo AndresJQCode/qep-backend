@@ -20,10 +20,11 @@ public sealed record BuyerSignupRequest(
 /// para quien llama. Email nuevo crea la cuenta; verificado sólo avisa que ya tiene una; sin verificar reemplaza contraseña y perfil
 /// y reenvía la verificación. Si dos altas del mismo email nuevo chocan en el índice único, la perdedora descarta lo pendiente y
 /// reintenta una vez por el camino de email existente; lo mismo si la cuenta leída cambió o se purgó antes del guardado.
+/// El consentimiento legal no se escribe aquí: queda pendiente en la cuenta (IP, tienda y momento de este registro) y la fila de
+/// <c>buyers.consents</c> nace cuando el correo se verifica, así un correo ajeno sin verificar no deja prueba legal a su nombre.
 /// </summary>
 public sealed partial class BuyerSignup(
     IBuyerAccountRepository accounts,
-    IBuyerConsentRepository consents,
     BuyerProfileWriter profiles,
     BuyerEmailTokenIssuer tokens,
     IBuyerOutbox outbox,
@@ -71,10 +72,11 @@ public sealed partial class BuyerSignup(
     {
         var request = DropProfileTheCountryDoesNotAllow(original);
         var now = clock.UtcNow;
+        var consent = new PendingBuyerConsent(request.VisitorIp, request.Host);
         var account = await accounts.FindByEmailAsync(email, cancellationToken);
         if (account is null)
         {
-            account = BuyerAccount.Register(Guid.CreateVersion7(), email, request.PasswordHash, now);
+            account = BuyerAccount.Register(Guid.CreateVersion7(), email, request.PasswordHash, now, consent);
             accounts.Add(account);
             if (request.Profile is not null)
             {
@@ -93,7 +95,7 @@ public sealed partial class BuyerSignup(
         }
         else
         {
-            account.ReplacePendingRegistration(request.PasswordHash, now);
+            account.ReplacePendingRegistration(request.PasswordHash, now, consent);
             if (request.Profile is null)
             {
                 await profiles.ClearAsync(account.Id, cancellationToken);
@@ -104,7 +106,6 @@ public sealed partial class BuyerSignup(
             }
         }
 
-        consents.Add(BuyerConsent.Record(Guid.CreateVersion7(), account.Id, email, request.VisitorIp, request.Host, now));
         await tokens.IssueAsync(account, BuyerEmailTokenPurpose.Verify, request.Host, request.StoreName, now, cancellationToken);
         beforeSave?.Invoke();
         await unitOfWork.SaveChangesAsync(cancellationToken);

@@ -8,13 +8,32 @@ namespace Modules.Payroll.Domain.Engine;
 /// </summary>
 public static class PayrollEngine
 {
-    public const string Version = "2026.12.4";
+    public const string Version = "2026.12.6";
 
-    public static EmployeeLiquidation Liquidate(EngineInput input)
+    /// <summary>
+    /// Sólo las horas extra de la quincena, con el mismo tramo inicial de <see cref="Liquidate"/> (salario vigente e ingresos del mes):
+    /// quien necesita su valor antes de liquidar no repite la fórmula ni corre las reglas que dependen de fotos de vacaciones o tasas
+    /// de incapacidad.
+    /// </summary>
+    public static OvertimeOutcome ValueOvertime(EngineInput input)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var prior = input.Prior;
+        return UpToOvertime(input).Overtime;
+    }
 
+    private sealed record EarningsUpToOvertime(
+        WorkedDays Worked,
+        VacationDaysOutcome Vacations,
+        AbsenceDaysOutcome Absences,
+        SalaryOutcome Salary,
+        IncomeOutcome Incomes,
+        RecurringOutcome Recurring,
+        OvertimeOutcome Overtime,
+        decimal SalaryIncome,
+        decimal NonSalaryIncome);
+
+    private static EarningsUpToOvertime UpToOvertime(EngineInput input)
+    {
         var worked = WorkedDaysRule.Compute(input.Period, input.ContractStart, input.ContractEndedOn);
         var vacations = VacationDaysRule.Compute(input, worked);
         var absences = AbsenceDaysRule.Compute(input, worked);
@@ -25,7 +44,17 @@ public static class PayrollEngine
         var nonSalaryIncome = incomes.NonSalaryIncome + recurring.NonSalaryIncome;
 
         // Overtime is computed before the month income because the month adds it; its base only needs the salary income.
-        var overtime = OvertimeRule.Compute(input, salary.SalaryInForce, prior.SalaryIncome + salaryIncome);
+        var overtime = OvertimeRule.Compute(input, salary.SalaryInForce, input.Prior.SalaryIncome + salaryIncome);
+        return new EarningsUpToOvertime(
+            worked, vacations, absences, salary, incomes, recurring, overtime, salaryIncome, nonSalaryIncome);
+    }
+
+    public static EmployeeLiquidation Liquidate(EngineInput input)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var prior = input.Prior;
+
+        var (worked, vacations, absences, salary, incomes, recurring, overtime, salaryIncome, nonSalaryIncome) = UpToOvertime(input);
         var month = MonthIncomeRule.Compute(
             input, salary.SalaryInForce, salaryIncome, overtime.Total, nonSalaryIncome, incomes.OccasionalIncome);
         var transport = TransportAllowanceRule.Compute(input, worked, salary, month, vacations, absences.Days);

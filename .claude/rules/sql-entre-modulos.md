@@ -32,6 +32,27 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   compila y deja en 500 el detalle y el `DELETE` del proveedor, o las altas y ediciones de órdenes. Los amarran
   `DeleteSupplierApiTests` (Purchases.IntegrationTests) y `SupplierDeleteApiTests`, que corren contra el esquema migrado.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
+- **`CompanyUsageChecker` lee ocho tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
+  sobre la conexión del `CompaniesDbContext` (un solo `SELECT EXISTS … UNION ALL`, `tenant_id` y compañía como parámetros tipados;
+  cuenta cualquier estado). Tabla y columna: `quotations.quotations.billing_company_id`, `quotations.orders.billing_company_id`,
+  `store.store_currencies.billing_company_id`, `wholesale.distributors.billing_company_id`, `shopify.stores.billing_company_id`,
+  `siigo.settings.company_id`, `payroll.concepts.company_id`, `payroll.recurring_concepts.company_id`, y la ruta
+  `quotationDraft.billingAccount.companyId` de `ai.agents.draft_config` y `ai.agent_versions.config` (la escribe
+  `AgentConfig.ToJson`, camelCase; se compara como texto). Son las que **no** tienen FK a `companies.companies`; las que sí (`pos`,
+  `hr`, `payroll.company_settings/periods/vacations/absences`, `payroll.vacation_balances`, `payroll.leave_requests`, `support.form_versions`) las frena PostgreSQL y
+  `CompaniesUnitOfWork` traduce la violación (también en la carrera). La consulta corre dos veces en el borrado, la segunda ya bajo
+  el candado exclusivo `CompanyReferenceLock`; **la carrera de las tablas sin FK la cierra ese candado** (que toma el compartido cada
+  escritor en su unidad de trabajo, `companies.md`), no la FK ni la transacción por sí solas, y el jsonb de `ai` queda sin candado.
+  Renombrar una columna compila y deja el `DELETE` de compañía en
+  500 (`42703`), y una tabla nueva que nombre una compañía sin FK hay que sumarla aquí **y** a la unidad de trabajo de su módulo, o el
+  borrado la deja colgando. Lo amarran
+  `CompanyUsageCheckerTests` (réplicas mínimas a mano, tabla por tabla, con el jsonb de `AgentConfig.ToJson()`) y
+  `CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema` (el checker real contra el esquema migrado).
+- **`CompanyReferenceLock.Protocol.Exists` lee `companies.companies (tenant_id, id)` por nombre** (spec 2026-12-12), como
+  `SupplierReferenceLock.Protocol.Exists`: corre en la conexión de cada escritor (Quotations, Store, Wholesale, Shopify, Siigo y
+  Payroll), dentro del guardado y ya con el candado compartido. Renombrar esas columnas compila y rompe en ejecución todos esos
+  guardados con `42703`; lo amarra `CompanyReferenceLockTests` (réplica mínima) y cada `CompanyReferenceLockApiTests` contra el
+  esquema migrado.
 - **`CatalogVariantUsageChecker` lee tablas de Quotations, Pos y Wms por nombre.** Es SQL crudo en Bootstrapper sobre
   `quotations.quotation_items`/`order_items` (unidas a `quotations`/`orders` por el tenant), `pos.sale_lines` (unida a
   `pos.sales`) y, de Wms, `wms.stock_movements`, `wms.stock_balances`, `wms.adjustment_lines` (unida a `wms.adjustments`
@@ -42,12 +63,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `wms.incidents` (`tenant_id`, `variant_id` y `status IN ('Open', 'InReview')`: una novedad abierta puede escribir al ledger al
   resolverse, DA-51), `wms.outbound_order_lines` (unida a `wms.outbound_orders` por el tenant: `outbound_orders.status <> 'Cancelled'`
   y `line_status <> 'Cancelled'`; una variante con una línea de pedido de salida viva no se borra, T5 DA-37), y
-  corre en la conexión del `PUT` de producto para quedar dentro de su transacción. Renombrar
-  `variant_id` o una de esas tablas compila, y el `GET` y el `PUT` de producto responden 500 (`42703`). Sólo
+  corre en la conexión del `PUT` de producto para quedar dentro de su transacción. Las tablas de `wms.*` de esa lista son un solo
+  SQL (`WmsUsageSql`) que también sirve a `IVariantWmsUsageChecker`, la consulta del `DELETE` de producto (409
+  `catalog.product.in_use`; spec 2026-12-11). Renombrar
+  `variant_id` o una de esas tablas compila, y el `GET`, el `PUT` y el `DELETE` de producto responden 500 (`42703`). Sólo
   `ProductVariantDeletionApiTests` usa un doble del puerto; el resto de las pruebas de Catalog que leen o guardan un
   producto corre el checker real contra el esquema migrado y se cae con ese 500, que no se parece a la causa. Se cambia
   junto con el checker y sus pruebas: `CatalogVariantUsageCheckerTests` (que arma réplicas mínimas de las tablas, a
-  mano: no siguen solas a la migración), `StockProbeTests.TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema` (y sus
+  mano: no siguen solas a la migración), `StockProbeTests.TheRealCheckerSeesAWmsMovementAgainstTheMigratedSchema` (y su gemela del `DELETE`,
+  `TheRealWmsCheckerSeesWmsUseButNotQuotationLinesAgainstTheMigratedSchema`, y sus
   hermanas `…AnOpenAdjustmentLineAndALot…`, `…AnOpenTaskLine…`, `…AnOpenCountLine…`, `…AnOpenIncident…` y `…ALiveOutboundLine…`, más
   `CatalogRefusesToDeleteAVariantInANeedsRecoveryTask`) y las
   dos `TheCatalogUsageQueryFindsTheBackfilledVariant` (`VariantLinesMigrationTests`, `SaleLinesVariantMigrationTests`),
@@ -134,10 +158,20 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `schedulingAppointments`, en cualquier estado: también una cancelada, PD-6; la salida es la fusión, que las mueve sin subir `version`)
   y una conversación bloqueada. Los amarran `CustomerMergeReferencesTests` (réplica de `scheduling.appointments`),
   `CustomerMergeAcrossModulesApiTests.TheRealAdapterRunsAgainstTheMigratedSchema` y `ADeleteIsBlockedByAnAppointmentInAnyState`.
-- **`TenantDeletionPendingData` lee por nombre todas las tablas de empresa que todavía no tienen purgador** (spec 2026-12-08; un
-  `EXISTS` por columna de su lista, más los conteos de la vista previa sobre `siigo.invoices`, `quotations.orders`,
-  `quotations.order_payment_proofs`, `pos.sales`, `pos.sale_payments`, `payroll.periods`, `customers.customers`,
-  `catalog.products`, `quotations.quotations` y `messaging.conversations`). Renombrar o quitar una tabla o una columna `tenant_id`
-  compila y deja la vista previa, la solicitud y el proceso de eliminar una empresa en error (`42P01`/`42703`). Lo amarran
-  `TenantDeletionPendingDataTests` y `TenantDeletionCoverageTests`. La rebanada que cubre un módulo saca sus tablas de la lista y
-  mueve su conteo al `CountAsync` de su purgador.
+- **`TenantDeletionPendingData` ya no lee ninguna tabla ni cuenta nada** (spec 2026-12-10 §2.7): con la rebanada 4 nómina, RRHH,
+  préstamos, contratos de servicio (`billing`) y bodega tienen su purgador, la lista pendiente quedó vacía y `CountAsync` devuelve
+  ceros sin consultar (`PayrollPeriods` lo cuenta `PayrollTenantDataPurger`; los conteos de ventas, catálogo y conversaciones, cada
+  purgador; si el adaptador siguiera contándolos, la vista previa los sumaría dos veces). El adaptador se conserva como red: **una
+  tabla nueva con `tenant_id` sin purgador entra ahí** (`new("esquema", "tabla")`) y la eliminación de una empresa con filas en ella
+  responde 422 `tenancy.tenant.deletion_unsupported_data`. Desde ese momento vuelve a leer por nombre: renombrar o quitar esa tabla
+  o columna compila y deja la solicitud y el proceso en error (`42P01`/`42703`). Lo amarran `TenantDeletionPendingDataTests` y
+  `TenantDeletionCoverageTests` (`NoTableIsPendingAnyMore` falla mientras haya algo en la lista).
+  Ya no hay **condición parcial** de `integrations.connections`: `IntegrationsTenantDataPurger` borra todas las conexiones de la
+  empresa, de cualquier `provider_key`, y los `shopify_installs` que inició (`initiated_tenant_id`). La baja en el proveedor (Meta,
+  Shopify) es de la rebanada 5; lo que esos proveedores sigan mandando lo descarta la guarda de eliminación (`tenancy-y-servicios.md`).
+  La amarra `AConnectionOfAnyProviderNoLongerBlocks`.
+- **`ShopifyConnectionDirectory` y la guarda de eliminación.** El adaptador lee rutas y conexiones de Integrations por sus puertos y,
+  desde el spec 2026-12-09, pregunta `ITenantDeletionState` en `OperationalTokenAsync`: la conexión de una empresa con la eliminación
+  pedida sale no operativa (sin token) y `ListOperationalAsync` no la lista. La ruta sigue saliendo para que el webhook la descarte con
+  `tenant_deleted`. Lo amarran `ConnectionDirectoryOfATenantBeingDeletedIsNotOperational` y
+  `ShopifyTenantDeletionIntakeTests.AnOperationalConnectionOfATenantBeingDeletedIsNotOperational`.

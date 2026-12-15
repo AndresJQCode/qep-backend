@@ -17,8 +17,7 @@ public sealed class CoordinadoraShipmentOverridesValidator : AbstractValidator<C
             .GreaterThan(0)
             .Must(value => value is null || value == decimal.Truncate(value.Value))
             .WithMessage("'declaredValue' must be a whole amount in pesos.")
-            .When(input => input.DeclaredValue is not null)
-            .OverridePropertyName("declaredValue");
+            .When(input => input.DeclaredValue is not null);
     }
 
     /// <summary>Lo que el armador recibe, o <c>null</c> si el cuerpo no vino.</summary>

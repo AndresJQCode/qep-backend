@@ -97,6 +97,15 @@ public sealed class AppointmentReminderWorkerTests
             Task.FromResult<SchedulingMemberRef?>(null);
     }
 
+    /// <summary>La guarda de eliminación de Tenancy (spec 2026-12-09 §2.5): las empresas con la eliminación pedida.</summary>
+    private sealed class FakeDeletions : ITenantDeletionState
+    {
+        public HashSet<Guid> Deleted { get; } = [];
+
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(Deleted.Contains(tenantId));
+    }
+
     private sealed class Harness : IAsyncDisposable
     {
         private readonly SchedulingDatabase _database;
@@ -120,6 +129,8 @@ public sealed class AppointmentReminderWorkerTests
         public FakeModules Modules { get; } = new();
 
         public FakeMembers Members { get; } = new();
+
+        public FakeDeletions Deletions { get; } = new();
 
         public Guid MemberId { get; }
 
@@ -169,6 +180,7 @@ public sealed class AppointmentReminderWorkerTests
             services.AddSingleton<ISchedulingReminderRecipients>(Recipients);
             services.AddSingleton<ITenantModules>(Modules);
             services.AddSingleton<ISchedulingMemberDirectory>(Members);
+            services.AddSingleton<ITenantDeletionState>(Deletions);
             _provider = services.BuildServiceProvider();
             Members.Active.Add(MemberId);
             if (DefaultSenderId is { } defaultSender)
@@ -251,6 +263,24 @@ public sealed class AppointmentReminderWorkerTests
             ("Consulta general", "Dra. Paula Ruiz", "Sede Centro", Start),
             (message.ServiceName, message.ResourceName, message.LocationName, message.StartsAt));
         Assert.Equal(h.Clock.UtcNow, (await h.LoadAsync()).ReminderSentAt);
+    }
+
+    // Spec 2026-12-09 §2.6 (Q7): la cita de una empresa con la eliminación pedida no recibe recordatorio, ni se reclama, ni deja rastro
+    // en su historial: como un tenant sin Mensajería, queda fuera de la consulta.
+    [Fact]
+    public async Task ATenantBeingDeletedGetsNoReminder()
+    {
+        await using var h = await Harness.StartAsync();
+        h.Deletions.Deleted.Add(Tenant);
+
+        Assert.Equal(0, await h.PassAsync());
+
+        Assert.Empty(h.Sender.Messages);
+        Assert.Equal(0, h.Recipients.Calls);
+        var appointment = await h.LoadAsync();
+        Assert.Null(appointment.ReminderSentAt);
+        Assert.Equal(0, appointment.ReminderAttempts);
+        Assert.Equal(1, await h.UntouchedAppointmentsOfAsync(Tenant));
     }
 
     // Written, not run. The batch is 50 rows ordered by start across every tenant: 60 earlier appointments of a tenant without Messaging must

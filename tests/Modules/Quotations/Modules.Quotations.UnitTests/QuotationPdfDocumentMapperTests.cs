@@ -337,14 +337,13 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Equal("Ana Pérez", document.AdvisorLabel);
     }
 
-    // Sin nombre —membresías anteriores al nombre y el owner hasta que lo cargue— el documento
-    // sigue saliendo con el correo, que es lo que imprimía antes.
+    // El PDF sale de la empresa: sin nombre no se imprime el correo del asesor (decisión del owner, 2026-12-13).
     [Fact]
-    public void TheAdvisorLabelFallsBackToTheEmail()
+    public void TheAdvisorLabelIsEmptyWhenTheAdvisorHasNoNameEvenWithAnEmail()
     {
-        var document = Map(Response() with { AdvisorName = null });
+        var document = Map(Response() with { AdvisorName = null, AdvisorEmail = "ana@qep.co" });
 
-        Assert.Equal("ana@qep.co", document.AdvisorLabel);
+        Assert.Equal(string.Empty, document.AdvisorLabel);
     }
 
     // Sin ninguno de los dos queda vacío, y quotation.typ ya sabe resolver el vacío.
@@ -399,7 +398,11 @@ public sealed class QuotationPdfDocumentMapperTests
     [Fact]
     public void AFinalConsumerQuotationBillsToTheFixedNameAndTaxId()
     {
-        var document = Map(Response() with { BillsToFinalConsumer = true });
+        var document = Map(Response() with
+        {
+            BillsToFinalConsumer = true,
+            FinalConsumer = new FinalConsumerResponse("Consumidor final", "222222222222", false),
+        });
 
         Assert.False(document.Billing.SameAsCustomer);
         Assert.Equal("Consumidor final", document.Billing.Name);
@@ -407,6 +410,34 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Equal(string.Empty, document.Billing.Contact);
         Assert.Equal(string.Empty, document.Billing.Location);
         Assert.True(document.Shipping.SameAsCustomer);
+    }
+
+    // Spec 2026-12-12 B2: en España el consumidor final no tiene documento y el PDF se rotula «Factura simplificada».
+    [Fact]
+    public void ASpanishFinalConsumerPrintsSimplifiedInvoiceWithoutTaxId()
+    {
+        var document = Map(Response() with
+        {
+            BillsToFinalConsumer = true,
+            FinalConsumer = new FinalConsumerResponse("Consumidor final", null, true),
+        });
+
+        Assert.Equal("Consumidor final", document.Billing.Name);
+        Assert.Equal(string.Empty, document.Billing.TaxId);
+        Assert.Equal("Factura simplificada", document.Billing.DocumentNote);
+    }
+
+    [Fact]
+    public void AColombianFinalConsumerKeepsTheGenericNit()
+    {
+        var document = Map(Response() with
+        {
+            BillsToFinalConsumer = true,
+            FinalConsumer = new FinalConsumerResponse("Consumidor final", "222222222222", false),
+        });
+
+        Assert.Equal("222222222222", document.Billing.TaxId);
+        Assert.Equal(string.Empty, document.Billing.DocumentNote);
     }
 
     // Facturar a otra persona imprime su documento debajo del nombre, igual que el NIT de
@@ -754,6 +785,7 @@ public sealed class QuotationPdfDocumentMapperTests
         null,
         false,
         false,
+        null,
         null,
         Guid.CreateVersion7(),
         null,

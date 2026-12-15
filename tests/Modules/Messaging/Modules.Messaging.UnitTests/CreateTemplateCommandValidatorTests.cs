@@ -29,14 +29,14 @@ public sealed class CreateTemplateCommandValidatorTests
     [InlineData("promo-octubre")]
     [InlineData("qep_cotizacion")]
     [InlineData("qep_cotizacion_v2")]
-    public void TheNameIsLowercaseDigitsUnderscoresAndNotReserved(string? name) => Assert.Equal(["name"], Keys(Valid(name: name)));
+    public void TheNameIsLowercaseDigitsUnderscoresAndNotReserved(string? name) => Assert.Equal(["Name"], Keys(Valid(name: name)));
 
     [Theory]
     [InlineData(null)]
     [InlineData("ES")]
     [InlineData("es-CO")]
     [InlineData("español")]
-    public void TheLanguageHasTheShapeEsOrEsCo(string? language) => Assert.Equal(["language"], Keys(Valid(language: language)));
+    public void TheLanguageHasTheShapeEsOrEsCo(string? language) => Assert.Equal(["Language"], Keys(Valid(language: language)));
 
     [Theory]
     [InlineData("es")]
@@ -48,18 +48,18 @@ public sealed class CreateTemplateCommandValidatorTests
     [InlineData(null)]
     [InlineData("AUTHENTICATION")]
     [InlineData("marketing")]
-    public void TheCategoryIsMarketingOrUtility(string? category) => Assert.Equal(["category"], Keys(Valid(category: category)));
+    public void TheCategoryIsMarketingOrUtility(string? category) => Assert.Equal(["Category"], Keys(Valid(category: category)));
 
     [Fact]
     public void TheHeaderIsShortAndHasNoVariables()
     {
-        Assert.Equal(["header"], Keys(Valid(header: new string('a', 61))));
-        Assert.Equal(["header"], Keys(Valid(header: "Hola {{first_name}}")));
+        Assert.Equal(["Header"], Keys(Valid(header: new string('a', 61))));
+        Assert.Equal(["Header"], Keys(Valid(header: "Hola {{first_name}}")));
         Assert.Empty(Keys(Valid(header: null)));
     }
 
     [Fact]
-    public void TheFooterIsShort() => Assert.Equal(["footer"], Keys(Valid(footer: new string('a', 61))));
+    public void TheFooterIsShort() => Assert.Equal(["Footer"], Keys(Valid(footer: new string('a', 61))));
 
     [Theory]
     [InlineData(null)]
@@ -151,7 +151,7 @@ public sealed class CreateTemplateCommandValidatorTests
         var errors = Validator.Validate(Valid(header: "Oferta") with { HeaderImageFileId = Guid.CreateVersion7() }).Errors;
 
         var error = Assert.Single(errors);
-        Assert.Equal(("header", TemplateMessages.HeaderExclusive), (error.PropertyName, error.ErrorMessage));
+        Assert.Equal(("Header", TemplateMessages.HeaderExclusive), (error.PropertyName, error.ErrorMessage));
     }
 
     [Fact]

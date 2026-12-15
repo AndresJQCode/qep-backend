@@ -56,6 +56,54 @@ internal sealed class PayrollHrDirectory(
             .ToList();
     }
 
+    public async Task<HrEmployeeContracts?> FindEmployeeContractsAsync(
+        Guid tenantId, Guid employeeId, CancellationToken cancellationToken) =>
+        await employees.FindAsync(tenantId, new EmployeeId(employeeId), cancellationToken) is { } employee
+            ? ToContracts(employee)
+            : null;
+
+    public async Task<HrEmployeeContracts?> FindEmployeeContractsByMemberAsync(
+        Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+        await employees.FindByMemberIdAsync(tenantId, memberId, cancellationToken) is { } employee
+            ? ToContracts(employee)
+            : null;
+
+    public async Task<Guid?> FindEmployeeMemberIdAsync(Guid tenantId, Guid employeeId, CancellationToken cancellationToken) =>
+        (await employees.FindAsync(tenantId, new EmployeeId(employeeId), cancellationToken))?.MemberId;
+
+    public async Task<IReadOnlyList<HrEmployeeName>> ListEmployeeNamesAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken)
+    {
+        var found = await employees.ListByIdsAsync(
+            tenantId, employeeIds.Select(id => new EmployeeId(id)).ToList(), cancellationToken);
+        return found.Select(employee => new HrEmployeeName(employee.Id.Value, employee.FirstName, employee.LastName)).ToList();
+    }
+
+    public async Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken)
+    {
+        var found = await employees.ListByIdsAsync(
+            tenantId, employeeIds.Select(id => new EmployeeId(id)).ToList(), cancellationToken);
+        return found.Select(employee => new HrPaymentSource(
+                employee.Id.Value,
+                employee.FirstName,
+                employee.LastName,
+                employee.DocumentType.ToString(),
+                employee.DocumentNumber,
+                employee.PaymentMethod?.ToString(),
+                employee.BankCode,
+                employee.BankAccountType,
+                employee.BankAccountNumber))
+            .ToList();
+    }
+
+    private static HrEmployeeContracts ToContracts(Employee employee) => new(
+        employee.Id.Value,
+        employee.Contracts
+            .Select(contract => new HrEmploymentSpan(
+                contract.CompanyId, contract.ContractType.ToString(), contract.StartDate, contract.EndedOn))
+            .ToList());
+
     private static HrContractSource ToSource(
         EmploymentContract contract,
         IReadOnlyDictionary<PositionId, Position> positions,

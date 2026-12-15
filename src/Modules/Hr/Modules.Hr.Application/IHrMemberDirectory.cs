@@ -1,6 +1,15 @@
 namespace Modules.Hr.Application;
 
-public sealed record HrMemberRef(Guid MemberId, string DisplayName, bool IsActive);
+/// <summary>El estado de una membresía como lo necesita Hr; una invitación vencida cuenta como pendiente.</summary>
+public enum HrMemberStatus
+{
+    Active,
+    Pending,
+    Suspended,
+    Removed,
+}
+
+public sealed record HrMemberRef(Guid MemberId, string DisplayName, bool IsActive, HrMemberStatus Status);
 
 /// <summary>Puerto hacia las membresías del tenant (Tenancy); el adaptador vive en Bootstrapper.</summary>
 public interface IHrMemberDirectory
@@ -20,4 +29,8 @@ public interface IHrMemberDirectory
 
     /// <summary>La membresía del tenant de un usuario (<c>Membership.UserId</c>): es el actor del historial de acciones.</summary>
     Task<HrMemberRef?> FindBySubjectAsync(Guid tenantId, Guid subjectId, CancellationToken cancellationToken);
+
+    /// <summary>La membresía del tenant del usuario de ese correo, en cualquier estado; <c>null</c> si no hay usuario o no es
+    /// miembro.</summary>
+    Task<HrMemberRef?> FindByEmailAsync(Guid tenantId, string email, CancellationToken cancellationToken);
 }

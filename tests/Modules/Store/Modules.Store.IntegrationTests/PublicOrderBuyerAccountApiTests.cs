@@ -102,7 +102,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         public async Task RegisterVerifiedAsync(string email, string password = "una-contrasena-larga")
         {
             var token = await RegisterAsync(email, password);
-            var verified = await PostBuyerAsync("/email/verify", new { token });
+            var verified = await PostBuyerAsync("/email/verify", new { token, password });
             Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
         }
 
@@ -123,7 +123,10 @@ public sealed class PublicOrderBuyerAccountApiTests
         }
     }
 
-    internal static async Task<Rig> OpenRigAsync(Action<IServiceCollection>? configure = null, string[]? salesCountries = null)
+    internal static async Task<Rig> OpenRigAsync(
+        Action<IServiceCollection>? configure = null,
+        string[]? salesCountries = null,
+        Action<Dictionary<string, object?>>? settings = null)
     {
         var fixture = await OpenAsync(
             (_, body) =>
@@ -133,6 +136,8 @@ public sealed class PublicOrderBuyerAccountApiTests
                 {
                     body["salesCountries"] = salesCountries;
                 }
+
+                settings?.Invoke(body);
             },
             configureServices: services =>
             {
@@ -195,6 +200,7 @@ public sealed class PublicOrderBuyerAccountApiTests
             ["clientRequestId"] = Guid.CreateVersion7(),
             ["turnstileToken"] = "token",
             ["currency"] = "COP",
+            ["paymentMethod"] = "CashOnDelivery",
             ["billing"] = Billing(rig),
             ["shipping"] = null,
             ["note"] = null,
@@ -235,7 +241,7 @@ public sealed class PublicOrderBuyerAccountApiTests
     private static void AssertSameReceiptShape(JsonNode expected, JsonNode actual)
     {
         Assert.Equal(
-            ["buyerSessionRejected", "currency", "id", "number", "total"],
+            ["buyerSessionRejected", "currency", "id", "number", "paymentMethod", "pickupPoint", "total", "transfer"],
             actual.AsObject().Select(property => property.Key).Order(StringComparer.Ordinal).ToArray());
         Assert.Equal((decimal)expected["total"]!, (decimal)actual["total"]!);
         Assert.Equal((string)expected["currency"]!, (string)actual["currency"]!);
@@ -326,10 +332,15 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal(rig.City, (Guid)profile["billing"]!["cityId"]!);
         Assert.Null(profile["shipping"]);
         Assert.True((bool)profile["shippingSameAsBilling"]!);
-        Assert.Equal(PublicStoreFixture.Host, await rig.ScalarTextAsync("SELECT store_host FROM buyers.consents"));
-        Assert.Equal("203.0.113.41", await rig.ScalarTextAsync("SELECT visitor_ip FROM buyers.consents"));
+        // El consentimiento del alta queda pendiente en la cuenta: buyers.consents no recibe nada hasta verificar el correo.
+        Assert.Equal(0, await rig.CountAsync("SELECT count(*) FROM buyers.consents"));
         var verify = JsonNode.Parse(Assert.Single(await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested)))!;
         Assert.Equal(StoreName, (string)verify["storeName"]!);
+
+        var verified = await rig.PostBuyerAsync("/email/verify", new { token = (string)verify["token"]!, password = Password });
+        Assert.Equal(HttpStatusCode.NoContent, verified.StatusCode);
+        Assert.Equal(PublicStoreFixture.Host, await rig.ScalarTextAsync("SELECT store_host FROM buyers.consents"));
+        Assert.Equal("203.0.113.41", await rig.ScalarTextAsync("SELECT visitor_ip FROM buyers.consents"));
     }
 
     [Fact]
@@ -374,7 +385,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal(messageHash, await rig.ScalarTextAsync("SELECT password_hash FROM buyers.accounts WHERE email = 'ana@test.co'"));
         Assert.Equal("Ana Pérez", await rig.ScalarTextAsync("SELECT data->'billing'->>'name' FROM buyers.profiles"));
         Assert.Equal(2, (await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested)).Count);
-        var stale = await rig.PostBuyerAsync("/email/verify", new { token = oldToken });
+        var stale = await rig.PostBuyerAsync("/email/verify", new { token = oldToken, password = Password });
         Assert.Equal(HttpStatusCode.UnprocessableEntity, stale.StatusCode);
         Assert.Equal("store.buyer.token_invalid", (string)(await JsonAsync(stale))["code"]!);
     }
@@ -402,9 +413,9 @@ public sealed class PublicOrderBuyerAccountApiTests
         var withSession = await SubmitAsync(
             rig, Body(rig, body => { body["createAccount"] = new { password = Password, acceptsDataPolicy = true }; body["updateProfile"] = true; }));
 
-        await AssertValidationAsync(shortPassword, "CreateAccount.Password");
-        await AssertValidationAsync(noPolicy, "CreateAccount.AcceptsDataPolicy");
-        await AssertValidationAsync(withSession, "CreateAccount");
+        await AssertValidationAsync(shortPassword, "createAccount.password");
+        await AssertValidationAsync(noPolicy, "createAccount.acceptsDataPolicy");
+        await AssertValidationAsync(withSession, "createAccount");
         Assert.Equal(0, await rig.CountAsync("SELECT count(*) FROM quotations.orders"));
         Assert.Empty(await rig.SignupPayloadsAsync());
     }
@@ -422,7 +433,8 @@ public sealed class PublicOrderBuyerAccountApiTests
         public string HashPassword(string password) => throw new InvalidOperationException("hasher down");
 
         public Task<bool> ReplaceProfileAsync(
-            string host, string? sessionToken, PublicBillingInput billing, PublicShippingInput? shipping, CancellationToken cancellationToken) =>
+            string host, string? sessionToken, PublicBillingInput billing, PublicShippingInput? shipping, bool keepSavedShipping,
+            CancellationToken cancellationToken) =>
             throw new InvalidOperationException("buyers down");
 
         public Task<Guid?> ResolveAccountIdAsync(string host, string? sessionToken, CancellationToken cancellationToken) =>
@@ -524,6 +536,105 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal("Luis Gómez", (string)profile["shipping"]!["recipientName"]!);
         Assert.False((bool)profile["shippingSameAsBilling"]!);
         Assert.Empty(await rig.SignupPayloadsAsync());
+    }
+
+    // Spec 2026-12-14 (correo opcional, D2): la cuenta siempre tiene correo, así que el perfil nunca queda sin él.
+    private static Task<Rig> OpenRigWithOptionalEmailAsync() =>
+        OpenRigAsync(settings: body => body["checkoutFields"] = new { emailRequired = false });
+
+    private static Dictionary<string, object?> UpdatingProfileWithoutEmail(Rig rig, string name)
+    {
+        var body = UpdatingProfile(rig);
+        var billing = (Dictionary<string, object?>)body["billing"]!;
+        billing["email"] = null;
+        billing["name"] = name;
+        return body;
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutEmailKeepsTheSavedProfileEmail()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+        await CreatedAsync(await SubmitAsync(rig, UpdatingProfile(rig), session: session));
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, UpdatingProfileWithoutEmail(rig, "Ana Sin Correo"), session: session));
+
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var profile = (await BuyerAsync(rig, session))["profile"]!;
+        Assert.Equal("Ana Sin Correo", (string)profile["billing"]!["name"]!);
+        Assert.Equal("facturas@empresa.co", (string)profile["billing"]!["email"]!);
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutEmailAndWithoutProfileUsesTheAccountEmail()
+    {
+        await using var rig = await OpenRigWithOptionalEmailAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, UpdatingProfileWithoutEmail(rig, "Ana Sin Correo"), session: session));
+
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var profile = (await BuyerAsync(rig, session))["profile"]!;
+        Assert.Equal("Ana Sin Correo", (string)profile["billing"]!["name"]!);
+        Assert.Equal("ana@test.co", (string)profile["billing"]!["email"]!);
+    }
+
+    // Spec 2026-12-13 (recoger en tienda): un pedido de recogida no trae envío, y eso no es «envío igual a la facturación»: la
+    // dirección de envío guardada se queda como estaba.
+    [Fact]
+    public async Task UpdateProfileFromAPickupOrderKeepsTheSavedShipping()
+    {
+        await using var rig = await OpenRigAsync(settings: body =>
+        {
+            body["deliveryMethods"] = new { homeDelivery = true, storePickup = true };
+            body["paymentMethods"] = new { cashOnDelivery = true, transfer = false, payInStore = true };
+            body["pickupPoints"] = new[]
+            {
+                new
+                {
+                    id = (Guid?)null,
+                    name = "Bodega Centro",
+                    address = "100 Biscayne Blvd",
+                    country = "US",
+                    departmentId = (Guid?)null,
+                    cityId = (Guid?)null,
+                    cityName = "Miami",
+                    schedule = "Lunes a viernes 8:00 a 17:00",
+                    isActive = true,
+                },
+            };
+        });
+        var pointId = (Guid)(await JsonAsync(await rig.Fixture.Settings.GetAsync()))["pickupPoints"]![0]!["id"]!;
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+        Dictionary<string, object?> PickingUp(string name) => Body(rig, body =>
+        {
+            var billing = Billing(rig);
+            billing["name"] = name;
+            body["billing"] = billing;
+            body["deliveryMethod"] = "StorePickup";
+            body["pickupPointId"] = pointId;
+            body["paymentMethod"] = "PayInStore";
+            body["updateProfile"] = true;
+        });
+
+        await CreatedAsync(await SubmitAsync(rig, PickingUp("Ana Pérez"), session: session));
+        var first = (await BuyerAsync(rig, session))["profile"]!;
+        await CreatedAsync(await SubmitAsync(rig, UpdatingProfile(rig), session: session));
+        var receipt = await CreatedAsync(await SubmitAsync(rig, PickingUp("Ana Recoge"), session: session));
+
+        // Sin perfil previo no hay envío que conservar.
+        Assert.Null(first["shipping"]);
+        Assert.True((bool)first["shippingSameAsBilling"]!);
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var profile = (await BuyerAsync(rig, session))["profile"]!;
+        Assert.Equal("Ana Recoge", (string)profile["billing"]!["name"]!);
+        Assert.False((bool)profile["shippingSameAsBilling"]!);
+        Assert.Equal("Luis Gómez", (string?)profile["shipping"]?["recipientName"]);
+        Assert.Equal("Carrera 9 # 8-7", (string?)profile["shipping"]?["address"]);
     }
 
     [Fact]
@@ -652,7 +763,7 @@ public sealed class PublicOrderBuyerAccountApiTests
         var token = (await rig.OutboxAsync(BuyerIntegrationEvents.EmailVerificationRequested))
             .Select(payload => JsonNode.Parse(payload)!)
             .Last(payload => (string?)payload["email"] == "ana@test.co")["token"]!.GetValue<string>();
-        Assert.Equal(HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token })).StatusCode);
+        Assert.Equal(HttpStatusCode.NoContent, (await rig.PostBuyerAsync("/email/verify", new { token, password = Password })).StatusCode);
         var session = await LoginAsync(rig, password: Password);
         var listed = await BuyerOrdersAsync(rig, session);
         Assert.Equal([orderId], listed["items"]!.AsArray().Select(item => (Guid)item!["id"]!));

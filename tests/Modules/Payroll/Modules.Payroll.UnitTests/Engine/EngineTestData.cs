@@ -106,7 +106,12 @@ internal static class EngineTestData
     /// día y la base ya resuelta (IBC tecleado de un mes completo).
     /// </summary>
     public static AbsenceInput Absence(
-        string start, string end, int firstDay = 1, AbsenceType type = AbsenceType.GeneralIllness, decimal ibc = 3_000_000m) =>
+        string start,
+        string end,
+        int firstDay = 1,
+        AbsenceType type = AbsenceType.GeneralIllness,
+        decimal ibc = 3_000_000m,
+        GeneralIllnessTopUp topUp = GeneralIllnessTopUp.None) =>
         new(
             Guid.NewGuid(),
             type,
@@ -115,7 +120,8 @@ internal static class EngineTestData
             firstDay,
             ibc,
             30,
-            VacationIbcSource.Typed);
+            VacationIbcSource.Typed,
+            topUp);
 
     /// <summary>
     /// Unas vacaciones del empleado de prueba: 15 días hábiles, salario registrado desde 2025-01-01 y el IBC anterior tecleado.

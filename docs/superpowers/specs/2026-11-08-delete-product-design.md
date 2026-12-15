@@ -85,6 +85,7 @@ pendientes o fuera de alcance).
 - **D-4. Sin evento de integración por el borrado en sí.** Ningún módulo consume un borrado de producto. El único
   evento nuevo es el de imágenes liberadas (D-11).
 - **D-5. Nada bloquea el borrado.** No hay caso 422 «en uso».
+  *(Matizado por el spec 2026-12-11, `2026-12-11-product-delete-wms-guard-design.md`: el uso en cotizaciones, pedidos y POS sigue sin bloquear, pero el uso en WMS responde 409 `catalog.product.in_use`.)*
 - **D-6. Una sola transacción, orquestada en el composition root** (`Bootstrapper`), como
   `CatalogVariantUsageChecker` (`Bootstrapper/CatalogVariantUsageChecker.cs:48-63`), que ya consulta
   `quotations.quotation_items`, `quotations.order_items` y `pos.sale_lines` entre esquemas. La escritura entre

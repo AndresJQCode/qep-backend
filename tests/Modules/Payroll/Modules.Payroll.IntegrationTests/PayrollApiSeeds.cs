@@ -1,6 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -8,6 +9,7 @@ using Modules.Hr.Application;
 using Modules.Payroll.Application;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using Testcontainers.PostgreSql;
 using static Modules.Payroll.IntegrationTests.PayrollApiHarness;
@@ -36,14 +38,20 @@ public class PayrollApiFixture : IAsyncLifetime
     /// <summary>El empleado al que el directorio le quita los cargos; nulo = ninguno.</summary>
     internal Guid? StripAssignmentsOf { get; set; }
 
+    /// <summary>El puerto del Soporte de la incapacidad en memoria: estas pruebas no dependen de Storage.</summary>
+    internal FakeLeaveAttachmentStore Attachments { get; } = new();
+
     public async ValueTask InitializeAsync()
     {
         _database = await StartDatabaseAsync();
         var clock = Clock;
+        var attachments = Attachments;
         Factory = new QepApiFactory(_database.GetConnectionString(), services =>
         {
             services.RemoveAll<ITenantClock>();
             services.AddSingleton<ITenantClock>(clock);
+            services.RemoveAll<ILeaveAttachmentStore>();
+            services.AddSingleton<ILeaveAttachmentStore>(attachments);
 
             // Decora el adaptador real: la prueba de un bloqueado quita los cargos de un empleado sin tocar Hr.
             var original = services.Single(descriptor => descriptor.ServiceType == typeof(IPayrollHrDirectory));
@@ -88,6 +96,25 @@ public class PayrollApiFixture : IAsyncLifetime
                         })
                     .ToList();
         }
+
+        public Task<HrEmployeeContracts?> FindEmployeeContractsAsync(
+            Guid tenantId, Guid employeeId, CancellationToken cancellationToken) =>
+            inner.FindEmployeeContractsAsync(tenantId, employeeId, cancellationToken);
+
+        public Task<HrEmployeeContracts?> FindEmployeeContractsByMemberAsync(
+            Guid tenantId, Guid memberId, CancellationToken cancellationToken) =>
+            inner.FindEmployeeContractsByMemberAsync(tenantId, memberId, cancellationToken);
+
+        public Task<Guid?> FindEmployeeMemberIdAsync(Guid tenantId, Guid employeeId, CancellationToken cancellationToken) =>
+            inner.FindEmployeeMemberIdAsync(tenantId, employeeId, cancellationToken);
+
+        public Task<IReadOnlyList<HrEmployeeName>> ListEmployeeNamesAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken) =>
+            inner.ListEmployeeNamesAsync(tenantId, employeeIds, cancellationToken);
+
+        public Task<IReadOnlyList<HrPaymentSource>> ListPaymentsAsync(
+            Guid tenantId, IReadOnlyCollection<Guid> employeeIds, CancellationToken cancellationToken) =>
+            inner.ListPaymentsAsync(tenantId, employeeIds, cancellationToken);
     }
 }
 
@@ -119,6 +146,22 @@ internal sealed class PayrollTenant(PayrollApiFixture fixture, string idText, Ht
     }
 }
 
+/// <summary>
+/// La escena de las solicitudes del empleado: una empleada vinculada a su membresía y contratada en la compañía del setup, con el
+/// reloj en el 2026-12-13 (domingo, 10:00 en Bogotá). <see cref="Employee"/> sólo tiene <c>payroll.request.own</c>.
+/// </summary>
+internal sealed record LeaveScene(PayrollTenant Tenant, SeededSetup Setup, Guid EmployeeId, Guid ContractId, HttpClient Employee)
+    : IDisposable
+{
+    public string Url => $"{Tenant.Url}/my/requests";
+
+    public void Dispose()
+    {
+        Employee.Dispose();
+        Tenant.Dispose();
+    }
+}
+
 /// <summary>Una empresa con su sede y su centro de trabajo, dados de alta por la API de Hr.</summary>
 internal sealed record SeededCompany(CompanyRef Company, Guid SiteId, Guid WorkplaceId);
 
@@ -131,6 +174,22 @@ internal static class PayrollApiSeeds
     // quedaba con un dígito de más. Arranca en 0x1000 para no chocar con los ids fijos del harness
     // (…01, …02, …f0, …fe, …ff). El slug del tenant sale de ese grupo.
     private static int _tenantCounter = 0x1000;
+
+    public static readonly DateTimeOffset ThirteenthOfDecember = new(2026, 12, 13, 15, 0, 0, TimeSpan.Zero);
+
+    public static async Task<LeaveScene> NewLeaveSceneAsync(
+        PayrollApiFixture fixture, string startDate = "2025-06-13", string contractType = "Employee")
+    {
+        var tenant = await NewTenantAsync(fixture);
+        var setup = await SeedSetupAsync(tenant);
+        fixture.Clock.UtcNow = ThirteenthOfDecember;
+        var linked = await HireLinkedAsync(
+            tenant,
+            HireBody(setup, contractType: contractType, startDate: startDate, restDays: ["Saturday", "Sunday"]));
+        return new LeaveScene(
+            tenant, setup, linked.EmployeeId, linked.ContractId,
+            CreateClient(fixture.Factory, linked.SubjectId, tenant.IdText, PayrollPermissions.RequestOwn));
+    }
 
     public static readonly string[] AllPermissions =
     [
@@ -202,9 +261,10 @@ internal static class PayrollApiSeeds
 
     /// <summary>Una empresa con su sede y su centro: lo que el alta de Hr necesita para un lugar de trabajo.</summary>
     public static async Task<SeededCompany> SeedCompanyAsync(
-        PayrollTenant tenant, string companyName, string siteName, string workplaceName, string riskClass = "III")
+        PayrollTenant tenant, string companyName, string siteName, string workplaceName, string riskClass = "III",
+        string? taxId = null, object[]? bankAccounts = null)
     {
-        var company = await CreateCompanyAsync(tenant.Admin, tenant.Id, companyName);
+        var company = await CreateCompanyAsync(tenant.Admin, tenant.Id, companyName, taxId, bankAccounts);
         var site = await CreatedAsync(
             tenant.Payroll, $"{tenant.HrBase}/sites",
             new { companyId = company.Id, name = siteName, address = (string?)null, cityId = (Guid?)null, compensationFund = "COMFAMA" });
@@ -318,4 +378,33 @@ internal static class PayrollApiSeeds
     }
 
     public static Guid EmployeeIdOf(JsonElement detail) => detail.GetProperty("employee").GetProperty("id").GetGuid();
+
+    /// <summary>Un miembro del tenant, sin ficha («Ana Pérez» si no se dice otro nombre). Devuelve la membresía y el sujeto con el
+    /// que llama.</summary>
+    public static async Task<(Guid MemberId, string SubjectId)> SeedEmployeeMemberAsync(
+        PayrollApiFixture fixture, PayrollTenant tenant, string alias, string displayName = "Ana Pérez")
+    {
+        var memberId = await SeedMemberAsync(
+            fixture.Factory, $"{alias}-{tenant.IdText[^12..]}@example.com", displayName, "admin", tenantId: tenant.IdText);
+        await using var scope = fixture.Factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var userId = await tenancy.Memberships
+            .Where(membership => membership.Id == new MembershipId(memberId))
+            .Select(membership => membership.UserId)
+            .SingleAsync(Ct);
+        return (memberId, userId.ToString());
+    }
+
+    /// <summary>Contrata con la ficha ya vinculada a un miembro nuevo (<c>memberId</c> del cuerpo).</summary>
+    public static async Task<LinkedEmployee> HireLinkedAsync(
+        PayrollTenant tenant, Dictionary<string, object?> body, string alias = "empleada")
+    {
+        var (memberId, subjectId) = await SeedEmployeeMemberAsync(tenant.Fixture, tenant, alias);
+        body["memberId"] = memberId;
+        var hired = await HireAsync(tenant, body);
+        return new LinkedEmployee(EmployeeIdOf(hired), hired.GetProperty("contract").GetProperty("id").GetGuid(), subjectId);
+    }
 }
+
+/// <summary>Una ficha contratada y vinculada: <see cref="SubjectId"/> es quien llama a las rutas <c>/my/*</c>.</summary>
+internal sealed record LinkedEmployee(Guid EmployeeId, Guid ContractId, string SubjectId);

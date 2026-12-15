@@ -40,6 +40,14 @@ public sealed class DistributorInvitation
 
     public Guid ReservedTenantId { get; private set; }
 
+    /// <summary>
+    /// Spec 2026-12-09 §2.10 D5: el tenant que esta invitación reservó se eliminó. La columna no admite nulo y es el id con el que
+    /// nacería el tenant de una aceptación: dejarla en el id eliminado dejaría que el reintento de una aceptación a medias creara un
+    /// tenant nuevo con el id de la empresa eliminada. Se rota a un id nuevo (el mismo criterio de unicidad del reservado). No sube
+    /// la versión del distribuidor: lo hace quien la llama por <see cref="Distributor.ReleaseDistributorTenant"/>.
+    /// </summary>
+    public void ReleaseReservedTenant() => ReservedTenantId = Guid.CreateVersion7();
+
     public DateTimeOffset? AcceptedAt { get; private set; }
 
     public Guid? AcceptedByUserId { get; private set; }

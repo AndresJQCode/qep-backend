@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Infrastructure;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Companies.Application;
@@ -70,6 +71,17 @@ internal sealed class CompaniesUnitOfWork(CompaniesDbContext dbContext) : ICompa
         var key = tenantId.ToString("D");
         return dbContext.Database.ExecuteSqlAsync(
             $"SELECT pg_advisory_xact_lock({CompanyProvisioningLock.Namespace}, hashtext({key}))", cancellationToken);
+    }
+
+    // El candado se suelta con la transacción: sin una abierta no serializaría nada.
+    public async Task LockCompanyReferencesAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken)
+    {
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("Locking company references requires an open Companies transaction.");
+        }
+
+        await dbContext.Database.ExecuteSqlAsync(CompanyReferenceLock.Protocol.Exclusive(tenantId, companyId), cancellationToken);
     }
 
     private sealed class CompaniesTransaction(IDbContextTransaction transaction) : ICompaniesTransaction

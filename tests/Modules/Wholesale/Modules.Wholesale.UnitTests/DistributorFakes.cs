@@ -7,6 +7,9 @@ namespace Modules.Wholesale.UnitTests;
 
 internal sealed class FakeDistributorRepository : IDistributorRepository
 {
+    public Task<IReadOnlyList<Distributor>> ListByLinkedTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public List<Distributor> Distributors { get; } = [];
 
     public List<Distributor> Removed { get; } = [];

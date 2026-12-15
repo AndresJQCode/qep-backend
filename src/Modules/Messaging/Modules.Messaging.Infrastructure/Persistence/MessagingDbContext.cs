@@ -137,6 +137,10 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
     /// misma conexión sale como <c>concurrency.conflict</c>.</summary>
     public const string ConnectionBusinessHoursPrimaryKey = "PK_connection_business_hours";
 
+    /// <summary>Spec 2026-12-11: la FK RESTRICT de <c>connection_business_hours</c> al horario. Borrar el horario con una asignación responde
+    /// <c>23001</c> (<c>messaging.business_hours.in_use</c>); asignar a un horario ya borrado responde <c>23503</c> (<c>concurrency.conflict</c>).</summary>
+    public const string ConnectionBusinessHoursScheduleForeignKey = "FK_connection_business_hours_schedule";
+
     /// <summary>Spec 2026-10-21 D-H9: sin país no hay festivos automáticos; hoy el único país es Colombia (<c>CO</c>).</summary>
     public const string BusinessHoursCountryCheck = "holiday_country IS NULL OR holiday_country IN ('CO')";
 
@@ -834,7 +838,7 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         assignment.Property(value => value.AssignedAt).HasColumnName("assigned_at");
         // RESTRICT: borrar un horario asignado falla en la base; es la red de business_hours.in_use.
         assignment.HasOne<BusinessHoursSchedule>().WithMany().HasForeignKey(value => value.ScheduleId)
-            .HasConstraintName("FK_connection_business_hours_schedule").OnDelete(DeleteBehavior.Restrict);
+            .HasConstraintName(ConnectionBusinessHoursScheduleForeignKey).OnDelete(DeleteBehavior.Restrict);
         assignment.HasIndex(value => value.ScheduleId, "IX_connection_business_hours_schedule");
     }
 
@@ -1002,7 +1006,7 @@ public sealed class MessagingDbContext(DbContextOptions<MessagingDbContext> opti
         inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(100);
         inbox.Property(value => value.MessageId).HasColumnName("message_id");
         inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
-        // Los nombres van a mano porque MessagingInboxClaims los escribe en SQL crudo.
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
         inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
         inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }

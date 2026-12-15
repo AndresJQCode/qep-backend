@@ -92,22 +92,22 @@ public sealed class WarehouseCountryApiTests
         {
             "Country" =>
             [
-                (new { country = "C" }, "Country"),
-                (new { country = "COL" }, "Country"),
-                (new { country = "C1" }, "Country"),
-                (new { country = "ÑA" }, "Country"),
+                (new { country = "C" }, "country"),
+                (new { country = "COL" }, "country"),
+                (new { country = "C1" }, "country"),
+                (new { country = "ÑA" }, "country"),
             ],
             "CO" =>
             [
-                (new { country = "CO", cityName = "Bogotá" }, "CityName"),
-                (new { country = "CO", regionId }, "RegionId"),
-                (new { country = "CO", regionId = Guid.Empty }, "RegionId"),
+                (new { country = "CO", cityName = "Bogotá" }, "cityName"),
+                (new { country = "CO", regionId }, "regionId"),
+                (new { country = "CO", regionId = Guid.Empty }, "regionId"),
             ],
             _ =>
             [
-                (new { country = "ES", cityId }, "CityId"),
-                (new { country = "ES", cityName = "  " + new string('a', 121) + "  " }, "CityName"),
-                (new { country = "ES", regionId = Guid.Empty }, "RegionId"),
+                (new { country = "ES", cityId }, "cityId"),
+                (new { country = "ES", cityName = "  " + new string('a', 121) + "  " }, "cityName"),
+                (new { country = "ES", regionId = Guid.Empty }, "regionId"),
             ],
         };
 

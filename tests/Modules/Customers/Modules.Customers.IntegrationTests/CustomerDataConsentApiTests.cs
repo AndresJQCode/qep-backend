@@ -377,14 +377,14 @@ public sealed class CustomerDataConsentApiTests
     }
 
     [Theory]
-    [InlineData("emptyNote", "Note")]
-    [InlineData("blankNote", "Note")]
-    [InlineData("longNote", "Note")]
-    [InlineData("phone", "Medium")]
-    [InlineData("noMedium", "Medium")]
-    [InlineData("thisConversationWithoutId", "ConversationId")]
-    [InlineData("thisConversationEmptyId", "ConversationId")]
-    [InlineData("otherWithId", "ConversationId")]
+    [InlineData("emptyNote", "note")]
+    [InlineData("blankNote", "note")]
+    [InlineData("longNote", "note")]
+    [InlineData("phone", "medium")]
+    [InlineData("noMedium", "medium")]
+    [InlineData("thisConversationWithoutId", "conversationId")]
+    [InlineData("thisConversationEmptyId", "conversationId")]
+    [InlineData("otherWithId", "conversationId")]
     public async Task TheBodyIsValidatedFieldByField(string @case, string field)
     {
         await using var fixture = await Fixture.StartAsync();

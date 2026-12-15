@@ -91,42 +91,40 @@ public sealed class UpdateScheduledMessageValidator : AbstractValidator<UpdateSc
 {
     public UpdateScheduledMessageValidator()
     {
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás editando.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás editando.");
         RuleFor(command => command.Text)
             .Must(text => !SendMessageValidator.HasForbiddenControl(text!) && ScheduledText.MeasuredLength(text!.Trim()) <= SendMessageValidator.TextMaxLength)
             .When(command => command.Text is not null)
-            .WithMessage("Escribe un mensaje de hasta 4096 caracteres.")
-            .OverridePropertyName("text");
+            .WithMessage("Escribe un mensaje de hasta 4096 caracteres.");
         RuleFor(command => command.Caption)
             .Must(caption => ScheduledText.MeasuredLength(caption!.Trim()) <= SendMediaMessageValidator.MaxCaptionLength)
             .When(command => command.Caption is not null)
-            .WithMessage("El texto que acompaña al archivo puede tener hasta 1024 caracteres.")
-            .OverridePropertyName("caption");
+            .WithMessage("El texto que acompaña al archivo puede tener hasta 1024 caracteres.");
     }
 }
 
 public sealed class CancelScheduledMessageValidator : AbstractValidator<CancelScheduledMessageCommand>
 {
     public CancelScheduledMessageValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 public sealed class SendScheduledMessageNowValidator : AbstractValidator<SendScheduledMessageNowCommand>
 {
     public SendScheduledMessageNowValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 public sealed class RetryScheduledMessageValidator : AbstractValidator<RetryScheduledMessageCommand>
 {
     public RetryScheduledMessageValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 public sealed class DiscardScheduledMessageValidator : AbstractValidator<DiscardScheduledMessageCommand>
 {
     public DiscardScheduledMessageValidator() =>
-        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).OverridePropertyName("expectedVersion").WithMessage("Falta la versión que estás viendo.");
+        RuleFor(command => command.ExpectedVersion).Must(version => version is > 0).WithMessage("Falta la versión que estás viendo.");
 }
 
 /// <summary>Editar: estado (409) → versión (412) → reglas que dependen del tipo guardado (422) → hora (sólo si cambió) → <c>Edit</c>. Una

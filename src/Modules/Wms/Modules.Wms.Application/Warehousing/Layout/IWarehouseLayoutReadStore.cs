@@ -49,6 +49,12 @@ public interface IWarehouseLayoutReadStore
     /// <summary>Cuándo cambió el plano por última vez; <c>null</c> sin plano.</summary>
     Task<DateTimeOffset?> GetLayoutUpdatedAtAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Los ids de <c>HANDLING</c> y <c>GENERAL</c> de la bodega (los no nulos). Se reconocen por identidad y no por código: no se pueden
+    /// atar a un elemento del plano, así que el aviso «ubicaciones fuera del plano» no debe contarlas. Bodega ajena o inexistente: vacío.
+    /// </summary>
+    Task<IReadOnlyList<Guid>> ListSystemLocationIdsAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
+
     /// <summary>Todas las ubicaciones de la bodega, también las virtuales y los nodos intermedios (el árbol se recorre hacia arriba).</summary>
     Task<IReadOnlyList<LayoutLocationFact>> ListLocationsAsync(Guid tenantId, Guid warehouseId, CancellationToken cancellationToken);
 

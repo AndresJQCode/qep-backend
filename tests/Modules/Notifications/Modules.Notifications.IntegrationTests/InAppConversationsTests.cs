@@ -73,6 +73,38 @@ public sealed class InAppConversationsTests
         Assert.NotNull((await FindInboxAsync(database.GetConnectionString(), Consumer, transferred))!.ProcessedAt);
     }
 
+    // Spec 2026-12-09 §2.6 (Q8): un evento de una empresa con la eliminación pedida que seguía en el outbox se consume (inbox marcado) sin
+    // dejar entradas en la campana ni avisos.
+    [Fact]
+    public async Task AnEventOfATenantBeingDeletedCreatesNoNotification()
+    {
+        await using var database = await StartDatabaseAsync();
+        var publisher = new RecordingMemberPublisher();
+        using var factory = NewFactory(database.GetConnectionString(), publisher);
+        var (tenantId, ownerUserId, _) = await RegisterOwnerAsync(factory);
+        var owner = await MemberIdOfAsync(database.GetConnectionString(), tenantId, ownerUserId);
+        var message = await InsertOutboxAsync(
+            database.GetConnectionString(),
+            AssignedEvent,
+            JsonSerializer.Serialize(new
+            {
+                tenantId,
+                conversationId = Guid.CreateVersion7(),
+                memberId = owner,
+                reason = "Transferred",
+                actorMemberId = (Guid?)null,
+                occurredAt = DateTimeOffset.UtcNow,
+            }),
+            DateTimeOffset.UtcNow.AddSeconds(-1));
+        await RequestTenantDeletionAsync(factory, tenantId);
+
+        await DrainAsync(factory, Consumer);
+
+        Assert.Empty(await EntriesAsync(database.GetConnectionString(), tenantId));
+        Assert.Empty(publisher.Published);
+        Assert.NotNull((await FindInboxAsync(database.GetConnectionString(), Consumer, message))!.ProcessedAt);
+    }
+
     [Fact]
     public async Task TheEntryResolvesTheContactName()
     {

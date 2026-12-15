@@ -1,4 +1,5 @@
 using Modules.Geography.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Geography.Application;
 
@@ -25,7 +26,8 @@ public enum ForeignCityReportOutcome
     /// <summary>El país no está en el catálogo de Siigo: no hay ciudad que un operador pueda elegir, y no se escribió nada.</summary>
     CountryNotInCatalog,
 
-    /// <summary>El texto se normaliza a vacío: no hay nada que resolver, y no se escribió nada.</summary>
+    /// <summary>El texto se normaliza a vacío, o la empresa tiene la eliminación pedida (spec 2026-12-09 §2.6): no hay nada que resolver,
+    /// y no se escribió nada.</summary>
     Ignored,
 }
 
@@ -45,11 +47,19 @@ public sealed class ForeignCityReporter(
     IGeographyUnitOfWork unitOfWork,
     IBillingCityRepository cities,
     IForeignCitySynonymRepository synonyms,
-    IUnresolvedForeignCityRepository unresolved) : IForeignCityReporter
+    IUnresolvedForeignCityRepository unresolved,
+    ITenantDeletionState deletionState) : IForeignCityReporter
 {
     public async Task<ForeignCityReportOutcome> ReportAsync(
         ForeignCityReport report, CancellationToken cancellationToken)
     {
+        ArgumentNullException.ThrowIfNull(report);
+        // Spec 2026-12-09 §2.6 (Q9): el pedido de Siigo de una empresa con la eliminación pedida no deja ocurrencia. Sin caché.
+        if (await deletionState.IsDeletionRequestedAsync(report.TenantId, cancellationToken))
+        {
+            return ForeignCityReportOutcome.Ignored;
+        }
+
         // La fila que crearía el dominio pone la llave y los recortes: la misma regla que el índice único, sin copiarla acá.
         var candidate = UnresolvedForeignCity.Create(
             UnresolvedForeignCityId.New(), report.CountryCode, report.CityText, report.SeenAt);

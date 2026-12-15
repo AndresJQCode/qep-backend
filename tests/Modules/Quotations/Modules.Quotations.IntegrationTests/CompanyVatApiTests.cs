@@ -69,10 +69,15 @@ public sealed class CompanyVatApiTests(SharedQuotationsHost sharedHost) : IClass
         var order = await ReadAsync<OrderDetailResponse>(created, HttpStatusCode.Created);
         Assert.Equal(0m, order.Order.TaxAmount);
 
-        using var update = await fx.Client.PutAsJsonAsync(
-            $"/api/v1/tenants/{fx.TenantId}/companies/{fx.WithoutVat.CompanyId}",
-            CompanyBody(fx.CityId, fx.WithoutVat, chargesVat: true),
-            TestContext.Current.CancellationToken);
+        // El PUT de la empresa exige el If-Match de su versión vigente (tarjeta gXTzsqKn): se lee la ficha justo antes.
+        var companyUrl = $"/api/v1/tenants/{fx.TenantId}/companies/{fx.WithoutVat.CompanyId}";
+        var current = await fx.Client.GetFromJsonAsync<System.Text.Json.JsonElement>(companyUrl, TestContext.Current.CancellationToken);
+        using var updateRequest = new HttpRequestMessage(HttpMethod.Put, companyUrl)
+        {
+            Content = JsonContent.Create(CompanyBody(fx.CityId, fx.WithoutVat, chargesVat: true)),
+        };
+        updateRequest.Headers.TryAddWithoutValidation("If-Match", $"\"{current.GetProperty("version").GetInt64()}\"");
+        using var update = await fx.Client.SendAsync(updateRequest, TestContext.Current.CancellationToken);
         Assert.Equal(HttpStatusCode.OK, update.StatusCode);
 
         var reread = await ReadAsync<OrderDetailResponse>(

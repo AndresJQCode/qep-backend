@@ -69,7 +69,7 @@ public sealed class CompositionRootTests
 
         Assert.True(
             unregistered.Length == 0,
-            "Estos casos de uso no tienen su handler registrado en QepServiceCollectionExtensions, "
+            "Estos casos de uso no tienen su handler registrado en Bootstrapper/Registration (Add<Modulo>Module), "
                 + "así que su endpoint responde 500: "
                 + string.Join(", ", unregistered));
     }
@@ -252,7 +252,7 @@ public sealed class CompositionRootTests
         Assert.True(
             unmapped.Length == 0,
             "Estos permisos no tienen PermissionDefinition con RequiredModules en "
-                + "QepServiceCollectionExtensions, así que se enmascaran siempre: "
+                + "Bootstrapper/Registration (Add<Modulo>ModulePermissions), así que se enmascaran siempre: "
                 + string.Join(", ", unmapped));
     }
 
@@ -477,7 +477,9 @@ public sealed class CompositionRootTests
         // + el de administrar equipos de la bandeja (messaging.team.manage, spec 2026-12-06 D6, autorizado por el owner).
         // + los dos del perfil operativo de la bodega (wms.intelligence.read|manage, spec 2026-12-07, contrato aprobado por el owner D3).
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
-        Assert.Equal(146, PermissionConstants().Length);
+        // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
+        // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
+        Assert.Equal(148, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1219,7 +1221,7 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>Spec 2026-11-28 §6.1 y §6.3: los conjuntos exactos de las dos plantillas de bodega, y que se siembran sólo al prender
-    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo.</summary>
+    /// <c>wms</c> (<c>RequiredModule</c>); las otras cinco no llevan módulo; la de Empleado lleva <c>hr</c>.</summary>
     [Fact]
     public void TheWarehouseTemplatesCarryExactlyTheAgreedPermissionsAndRequireTheWmsModule()
     {
@@ -1263,8 +1265,23 @@ public sealed class CompositionRootTests
         Assert.Equal(ModuleKeys.Wms, supervisor.RequiredModule);
         Assert.Equal(ModuleKeys.Wms, operatorTemplate.RequiredModule);
         Assert.All(
-            templates.Values.Where(template => template.Key is not (RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator)),
+            templates.Values.Where(template => template.Key is not (
+                RoleTemplateKeys.WarehouseSupervisor or RoleTemplateKeys.WarehouseOperator or RoleTemplateKeys.Employee)),
             template => Assert.Null(template.RequiredModule));
+    }
+
+    /// <summary>Spec 2026-12-13: la plantilla «Empleado» sólo pide lo propio y se siembra al prender <c>hr</c>.</summary>
+    [Fact]
+    public void TheEmployeeTemplateCarriesOnlyPayrollRequestOwnAndRequiresTheHrModule()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var template = provider.GetServices<RoleTemplate>()
+            .Single(candidate => candidate.Key == RoleTemplateKeys.Employee);
+
+        Assert.Equal("Empleado", template.DisplayName);
+        Assert.Equal([PayrollPermissions.RequestOwn], template.Permissions);
+        Assert.Equal(ModuleKeys.Hr, template.RequiredModule);
     }
 
     /// <summary>Guarda de la ceguera del conteo (spec 2026-11-28 §6.1): el operario no lleva existencias, ni proponer ajustes,
@@ -1359,6 +1376,57 @@ public sealed class CompositionRootTests
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "billing"));
             Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
         }
+    }
+
+    /// <summary>
+    /// Spec 2026-12-13: el permiso de las solicitudes propias exige <c>payroll</c> como los demás de nómina; sólo ve lo suyo, así
+    /// que de fábrica lo llevan <c>admin</c> y la plantilla «Empleado», no el resto.
+    /// </summary>
+    [Fact]
+    public void ThePayrollRequestOwnPermissionRequiresPayrollAndGoesToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var definition = RegisteredPermissionDefinitions()
+            .Single(candidate => candidate.Permission == PayrollPermissions.RequestOwn);
+
+        Assert.Equal("payroll.request.own", definition.Permission);
+        Assert.Equal("Nómina", definition.Category);
+        Assert.Equal("low", definition.RiskLevel);
+        Assert.Equal([ModuleKeys.Payroll], definition.RequiredModules!.ToArray());
+        Assert.Equal(
+            ("payroll.request", "Solicitudes del empleado", "use"),
+            (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
+        Assert.Contains(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PayrollPermissions.RequestOwn, FactoryPermissions(provider, "cashier"));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-13: cargar saldos y ver los de todos es de RRHH; de fábrica sólo lo lleva <c>admin</c>, nunca la plantilla
+    /// «Empleado», que sólo ve lo suyo.
+    /// </summary>
+    [Fact]
+    public void ThePayrollRequestManagePermissionRequiresPayrollAndGoesOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+
+        var definition = RegisteredPermissionDefinitions()
+            .Single(candidate => candidate.Permission == PayrollPermissions.RequestManage);
+
+        Assert.Equal("payroll.request.manage", definition.Permission);
+        Assert.Equal("Nómina", definition.Category);
+        Assert.Equal("medium", definition.RiskLevel);
+        Assert.Equal([ModuleKeys.Payroll], definition.RequiredModules!.ToArray());
+        Assert.Equal(
+            ("payroll.request", "Solicitudes del empleado", "manage"),
+            (definition.Shape!.Entity, definition.Shape.EntityLabel, definition.Shape.Action));
+        Assert.Contains(PayrollPermissions.RequestManage, FactoryPermissions(provider, "admin"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, "advisor"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, "billing"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, "cashier"));
+        Assert.DoesNotContain(PayrollPermissions.RequestManage, FactoryPermissions(provider, RoleTemplateKeys.Employee));
     }
 
     /// <summary>
@@ -2212,6 +2280,27 @@ public sealed class CompositionRootTests
         Assert.False(Assert.IsType<SocketsHttpHandler>(handler).AllowAutoRedirect);
     }
 
+    /// <summary>Spec 2026-12-11: el cliente nombrado del único cliente de qcode-pdf no tiene loggers —el log de <c>HttpClient</c> escribiría
+    /// la cabecera <c>X-Api-Key</c>— ni sigue redirecciones: la clave viaja en esa cabecera y una redirección la llevaría a otro host.</summary>
+    [Fact]
+    public void TheQCodePdfHttpClientHasNoLoggersAndNoRedirects()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        using var provider = services.BuildServiceProvider();
+
+        HttpMessageHandler handler = provider.GetRequiredService<IHttpMessageHandlerFactory>()
+            .CreateHandler(BuildingBlocks.Infrastructure.Pdf.QCodePdfClient.HttpClientName);
+        while (handler is DelegatingHandler delegating)
+        {
+            Assert.DoesNotContain("Logging", delegating.GetType().Name, StringComparison.Ordinal);
+            handler = delegating.InnerHandler!;
+        }
+
+        Assert.False(Assert.IsType<SocketsHttpHandler>(handler).AllowAutoRedirect);
+    }
+
     /// <summary>
     /// Plan fase 2, C2.4 (spec 2026-11-17 copiloto §6): un contexto de ejecución que no sale de los claims de un request sólo lo crea el
     /// ejecutor de herramientas del copiloto, y sólo él lo instala en un scope. Cualquier otro lugar que lo hiciera podría correr consultas
@@ -2371,10 +2460,10 @@ public sealed class CompositionRootTests
         Assert.Equal("admin", Assert.Single(catalog.ListRoles()).Role);
     }
 
-    /// <summary>Las siete plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
-    /// <c>wms</c>), con los mismos nombres de siempre y los nuevos.</summary>
+    /// <summary>Las ocho plantillas con las que se siembran los tenants (spec 2026-11-28: las dos de bodega llegan al prender
+    /// <c>wms</c>; spec 2026-12-13: la de «Empleado», al prender <c>hr</c>), con los mismos nombres de siempre y los nuevos.</summary>
     [Fact]
-    public void TheSevenTemplatesAreRegisteredWithTheirNames()
+    public void TheEightTemplatesAreRegisteredWithTheirNames()
     {
         using var provider = BuildPlatformServices().BuildServiceProvider();
 
@@ -2386,6 +2475,7 @@ public sealed class CompositionRootTests
                 (RoleTemplateKeys.Advisor, "Asesor"),
                 (RoleTemplateKeys.Billing, "Facturación"),
                 (RoleTemplateKeys.Cashier, "Cajero"),
+                (RoleTemplateKeys.Employee, "Empleado"),
                 (RoleTemplateKeys.SchedulingManager, "Gestor de agenda"),
                 (RoleTemplateKeys.SchedulingProvider, "Profesional de agenda"),
                 (RoleTemplateKeys.WarehouseOperator, "Operario de bodega"),
@@ -2461,6 +2551,52 @@ public sealed class CompositionRootTests
         Assert.True(scope.RestrictableByConnection);
     }
 
+    /// <summary>Spec 2026-12-13: cada scope dice a qué permisos de la consola equivale, y sobre esos se aplica el techo de privilegios
+    /// al crear la clave. Una lista vacía, un permiso que no existe o uno de operador dejarían el techo sin efecto o imposible de
+    /// cumplir, y en silencio.</summary>
+    [Fact]
+    public void EveryApiScopeDeclaresRegisteredConsolePermissions()
+    {
+        var registered = RegisteredPermissionDefinitions()
+            .Select(definition => definition.Permission)
+            .ToHashSet(StringComparer.Ordinal);
+
+        Assert.All(
+            RegisteredApiScopes(),
+            scope =>
+            {
+                Assert.NotEmpty(scope.ConsolePermissions);
+                Assert.All(scope.ConsolePermissions, permission =>
+                {
+                    Assert.Contains(permission, registered);
+                    Assert.False(OperatorPermissionFilter.IsOperatorPermission(permission));
+                });
+                Assert.Equal(scope.ConsolePermissions.Count, scope.ConsolePermissions.Distinct(StringComparer.Ordinal).Count());
+            });
+    }
+
+    [Fact]
+    public void TheTemplatesSendScopeEquatesToReadingAndAnsweringTheInbox()
+    {
+        var scope = Assert.Single(RegisteredApiScopes(), candidate => candidate.Key == MessagingScopes.TemplatesSend);
+
+        Assert.Equal(
+            ["messaging.conversation.manage", "messaging.conversation.read"],
+            scope.ConsolePermissions.Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>Quien tiene de fábrica <c>developer.api_key.manage</c> es <c>admin</c>, y con eso puede conceder todo scope.</summary>
+    [Fact]
+    public void AdminHoldsTheConsolePermissionsOfEveryApiScope()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var admin = FactoryPermissions(provider, "admin");
+
+        Assert.All(
+            RegisteredApiScopes().SelectMany(scope => scope.ConsolePermissions),
+            permission => Assert.Contains(permission, admin));
+    }
+
     /// <summary>Lo que concede un rol de fábrica: <c>admin</c> sale del catálogo de sistema y los demás de la plantilla con la que se
     /// siembra cada tenant.</summary>
     private static IReadOnlyCollection<string> FactoryPermissions(IServiceProvider provider, string role) =>
@@ -2492,7 +2628,7 @@ public sealed class CompositionRootTests
             .Distinct(StringComparer.Ordinal)
             .ToArray();
 
-    private static ServiceCollection BuildPlatformServices()
+    internal static ServiceCollection BuildPlatformServices()
     {
         var services = new ServiceCollection();
         services.AddQepPlatform(MinimalConfiguration(), new TestHostEnvironment());

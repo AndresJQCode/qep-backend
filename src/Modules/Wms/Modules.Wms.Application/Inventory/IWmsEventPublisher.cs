@@ -36,7 +36,6 @@ public interface IWmsEventPublisher
         Guid tenantId,
         Guid subjectId,
         Guid fileId,
-        string downloadUrl,
         string fileName,
         int rowCount,
         DateTimeOffset expiresAt,

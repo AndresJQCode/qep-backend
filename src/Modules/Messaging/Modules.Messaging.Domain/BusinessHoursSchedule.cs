@@ -1,3 +1,5 @@
+using BuildingBlocks.Domain.Calendar;
+
 namespace Modules.Messaging.Domain;
 
 /// <summary>

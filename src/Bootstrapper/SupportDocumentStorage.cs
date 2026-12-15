@@ -57,4 +57,8 @@ internal sealed partial class SupportDocumentStorage(
             LogDeleteFailed(logger, storageKey, exception);
         }
     }
+
+    // Sin try: la eliminación de la empresa tiene que ver la falla de R2 (storage-r2.md: AmazonS3Exception es un intento fallido).
+    public Task PurgeAsync(string storageKey, CancellationToken cancellationToken) =>
+        objectStorage.DeleteAsync(storageKey, cancellationToken);
 }

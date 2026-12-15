@@ -61,6 +61,8 @@ internal sealed class InMemoryWhatsAppChannelChoiceStore(Guid? saved = null) : I
         Guid tenantId, Guid connectionId, Guid? previous, Guid chosenByMemberId, DateTimeOffset now,
         CancellationToken cancellationToken)
     {
+        // Como la base: con el token ya cancelado no escribe nada.
+        cancellationToken.ThrowIfCancellationRequested();
         // Como el SQL: inserta si no hay fila, y reemplaza sólo si la guardada sigue siendo `previous`.
         if (Saved is not null && Saved != previous)
         {
@@ -77,6 +79,91 @@ internal sealed class InMemoryWhatsAppChannelChoiceStore(Guid? saved = null) : I
     {
         Saved = connectionId;
         return Task.CompletedTask;
+    }
+}
+
+/// <summary>El lease del envío en memoria, con la misma regla de la tabla: uno vigente por documento. <see cref="Hold"/> deja uno tomado
+/// por «otro envío»; <see cref="IsHeld"/> dice si el lease sigue tomado, que es lo que un envío que terminó tiene que haber soltado.</summary>
+internal sealed class InMemoryDocumentSendLeases(Exception? releaseFailure = null) : IDocumentSendLeases
+{
+    private readonly HashSet<(SendLeaseDocument Kind, Guid DocumentId)> _held = [];
+
+    public void Hold(SendLeaseDocument kind, Guid documentId) => _held.Add((kind, documentId));
+
+    public bool IsHeld(SendLeaseDocument kind, Guid documentId) => _held.Contains((kind, documentId));
+
+    public Task<DateTimeOffset?> TryAcquireAsync(
+        Guid tenantId, SendLeaseDocument kind, Guid documentId, TimeSpan duration, CancellationToken cancellationToken) =>
+        Task.FromResult<DateTimeOffset?>(_held.Add((kind, documentId)) ? DateTimeOffset.UtcNow.Add(duration) : null);
+
+    public Task ReleaseAsync(
+        Guid tenantId, SendLeaseDocument kind, Guid documentId, DateTimeOffset leaseUntil, CancellationToken cancellationToken)
+    {
+        // Como la base: con el token ya cancelado no escribe nada, y el lease queda tomado hasta que vence.
+        cancellationToken.ThrowIfCancellationRequested();
+        // La base caída: soltar falla y el lease queda tomado hasta que vence.
+        if (releaseFailure is not null)
+        {
+            return Task.FromException(releaseFailure);
+        }
+
+        _held.Remove((kind, documentId));
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>La unidad de trabajo como la real ante un token cancelado: no guarda ni abre transacción. Con <paramref name="failure"/>,
+/// guardar falla con esa excepción (la base caída, o el 412 de concurrencia).</summary>
+internal sealed class TokenAwareQuotationsUnitOfWork(Exception? failure = null) : IQuotationsUnitOfWork
+{
+    public int Saves { get; private set; }
+
+    public Task<int> SaveChangesAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (failure is not null)
+        {
+            throw failure;
+        }
+
+        Saves++;
+        return Task.FromResult(1);
+    }
+
+    public Task<IQuotationsTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return Task.FromResult<IQuotationsTransaction>(new NoOpQuotationsTransaction());
+    }
+
+    public void DiscardPendingChanges()
+    {
+    }
+}
+
+/// <summary>El proveedor acepta el mensaje (queda anotado en <paramref name="inner"/>) y justo después el request se cancela: el caso en
+/// que el cliente cierra la pestaña cuando el WhatsApp ya salió.</summary>
+internal sealed class CancelWhenAcceptedWhatsAppSender(RecordingWhatsAppSender inner, CancellationTokenSource request) : IWhatsAppSender
+{
+    public async Task SendQuotationAsync(
+        WhatsAppChannel channel, WhatsAppQuotationMessage message, CancellationToken cancellationToken)
+    {
+        await inner.SendQuotationAsync(channel, message, cancellationToken);
+        await request.CancelAsync();
+    }
+
+    public async Task SendOrderAsync(
+        WhatsAppChannel channel, WhatsAppOrderMessage message, CancellationToken cancellationToken)
+    {
+        await inner.SendOrderAsync(channel, message, cancellationToken);
+        await request.CancelAsync();
+    }
+
+    public async Task SendInvoiceAsync(
+        WhatsAppChannel channel, WhatsAppInvoiceMessage message, CancellationToken cancellationToken)
+    {
+        await inner.SendInvoiceAsync(channel, message, cancellationToken);
+        await request.CancelAsync();
     }
 }
 
@@ -835,7 +922,7 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Task.FromResult<IReadOnlyList<QuotationHistoryEntry>>([]);
 }
 
-internal sealed class CountingPdfRenderer : IQuotationPdfRenderer
+internal sealed class CountingPdfRenderer(Exception? failure = null) : IQuotationPdfRenderer
 {
     public int Calls { get; private set; }
 
@@ -846,6 +933,12 @@ internal sealed class CountingPdfRenderer : IQuotationPdfRenderer
     {
         Calls++;
         Last = document;
+        // `qcode-pdf` caído: con `failure`, renderizar lanza.
+        if (failure is not null)
+        {
+            return Task.FromException<byte[]>(failure);
+        }
+
         return Task.FromResult<byte[]>([0x25, 0x50, 0x44, 0x46]);
     }
 }
@@ -945,6 +1038,14 @@ internal sealed class RecordingPdfStorage(string downloadUrl) : IQuotationPdfSto
         RequestedFileName = downloadFileName;
         return Task.FromResult(downloadUrl);
     }
+
+    public List<string> DeletedKeys { get; } = [];
+
+    public Task DeleteAsync(string storageKey, CancellationToken cancellationToken)
+    {
+        DeletedKeys.Add(storageKey);
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>Compone lo minimo que el mapeo necesita: estas pruebas verifican cuando se
@@ -981,6 +1082,7 @@ internal sealed class StubQuotationResponseComposer : IQuotationResponseComposer
             quotation.BillingVatSurplus,
             quotation.IsStorePickup,
             quotation.BillsToFinalConsumer,
+            QuotationResponseComposer.ToFinalConsumerResponse(quotation.FinalConsumer),
             null,
             quotation.CreatedBy,
             quotation.UpdatedBy,
@@ -1113,6 +1215,9 @@ internal sealed record RecordedOrderExportSearch(
 /// spec 2026-10-15 las filas son pedidos con sus propias líneas y partes, sin cotización al lado.</summary>
 internal sealed class StubOrderListRepository(params Order[] rows) : IOrderRepository
 {
+    public Task<IReadOnlyList<Order>> ListByWholesaleBuyerAsync(Guid buyerTenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Order>>([.. rows.Where(order => order.BuyerTenantId == buyerTenantId)]);
+
     public IReadOnlyCollection<Guid>? LastClientIds { get; private set; }
 
     /// <summary>El rango, ya en instantes, con que se pidió la última página del listado.</summary>
@@ -1707,6 +1812,19 @@ internal static class OrderBuilders
             advisorId,
             proofs ?? [],
             now,
+            orderDate: DateOnly.FromDateTime(now.UtcDateTime));
+
+    // Un pedido guardado antes del tope: Preview no lo exige, y es la única forma de armar el agregado sobre el
+    // límite sin pasar por CreateManual (que ya lo rechaza).
+    public static Order SpanishFinalConsumerOverTheLimit(Guid tenantId, MemberId advisorId, DateTimeOffset now) =>
+        Order.Preview(
+            OrderId.New(), tenantId, "PED-2026-0001",
+            new OrderHeader(Guid.CreateVersion7(), advisorId, "EUR", null, IsRetail: false, null, false, []),
+            QuotationParties.Empty with { BillsToFinalConsumer = true },
+            BillingAccount with { Currency = "EUR", Country = "ES" },
+            ShippingDetails.None,
+            [new OrderLineInput(Guid.CreateVersion7(), Guid.CreateVersion7(), 1m, 500m, 0m, 0)],
+            null, advisorId, [new OrderPaymentProofInput(Guid.CreateVersion7(), 1_000m)], now,
             orderDate: DateOnly.FromDateTime(now.UtcDateTime));
 }
 

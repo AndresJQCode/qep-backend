@@ -6,6 +6,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Authorization.Application;
+using Modules.Authorization.Domain;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
 using static Modules.Tenancy.IntegrationTests.TenancyTestDatabase;
@@ -250,9 +252,11 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         var factory = host.Factory(connectionString => new QepApiFactory(connectionString));
         var (tenantId, ownerId) = await RegisterAsync(factory);
         using var client = StubClient(
-            factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage");
+            factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage", "customers.customer.read");
         await CreateCustomRoleAsync(client, tenantId, "payment-verifier", "Verificador de pagos", "customers.customer.read");
-        await CreateCustomRoleAsync(client, tenantId, "pos-only", "Solo caja", "pos.sale.read");
+        // Con `pos` apagado nadie puede guardar un permiso de ese módulo por la API (techo de privilegios): el rol ya guardado
+        // se siembra directo.
+        await SeedCustomRoleAsync(factory, tenantId, "pos-only", "Solo caja", "pos.sale.read");
 
         var roles = await CatalogRolesAsync(client, tenantId);
 
@@ -351,7 +355,8 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         using var client = StubClient(
             factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage");
 
-        await CreateCustomRoleAsync(client, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
+        // Como en TheCatalogListsTheTenantCustomRoles: sin `messaging` el permiso no se puede guardar por la API.
+        await SeedCustomRoleAsync(factory, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
 
         var offered = (await CatalogRolesAsync(client, tenantId)).Single(role => role.Role == "inbox-only");
         Assert.Empty(offered.Permissions);
@@ -377,7 +382,7 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         var (tenantId, ownerId) = await RegisterAsync(factory);
         using var client = StubClient(
             factory, ownerId, tenantId, "advisorship.read", "advisorship.roles.manage", "advisorship.invite");
-        await CreateCustomRoleAsync(client, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
+        await SeedCustomRoleAsync(factory, tenantId, "inbox-only", "Solo bandeja", "messaging.conversation.read");
 
         var invite = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/memberships",
@@ -402,6 +407,16 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
         permission.StartsWith("pipeline.", StringComparison.Ordinal) ||
         permission.StartsWith("automations.", StringComparison.Ordinal) ||
         permission.StartsWith("ai.", StringComparison.Ordinal);
+
+    private static async Task SeedCustomRoleAsync(
+        WebApplicationFactory<Program> factory, Guid tenantId, string key, string displayName, string permission)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<IRoleRepository>().Add(Role.Create(
+            RoleId.New(), tenantId, key, displayName, string.Empty, [permission], DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<IAuthorizationUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
+    }
 
     private static async Task CreateCustomRoleAsync(
         HttpClient client, Guid tenantId, string key, string displayName, string permission)
@@ -542,7 +557,7 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
 
     internal sealed class QepApiFactory(
         string connectionString, bool? grantDefaultModulesOnSignup = null, Guid? operatorTenantId = null,
-        Action<IServiceCollection>? testServices = null)
+        Action<IServiceCollection>? testServices = null, bool publicPaymentProofLinks = false)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -560,7 +575,15 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
             builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
-            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
+            // Prendido sólo por la prueba que ejerce la copia pública de los comprobantes de pago: sin bucket público el validador
+            // no deja arrancar el host.
+            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", publicPaymentProofLinks ? "true" : "false");
+            if (publicPaymentProofLinks)
+            {
+                builder.UseSetting("Storage:R2:PublicBucket", "test-public-bucket");
+                builder.UseSetting("Storage:R2:PublicBaseUrl", "https://assets.qep.test");
+            }
+
             // Pinned too: Seed:Enabled=true in those user-secrets seeds the development and operator tenants, and the
             // operator console counts them.
             builder.UseSetting("Seed:Enabled", "false");

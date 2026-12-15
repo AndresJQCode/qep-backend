@@ -66,7 +66,7 @@ public sealed class ListOperatorShiftsHandlerTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() => world.DayListHandler().HandleAsync(Query(world.WarehouseId, day), Ct));
 
-        Assert.Equal(["day"], error.Errors.Select(failure => failure.PropertyName).Distinct());
+        Assert.Equal(["Day"], error.Errors.Select(failure => failure.PropertyName).Distinct());
     }
 
     // Como los demás handlers: la bodega ajena es 403 antes que el 422 del día (un 422 confirmaría que la ruta llegó a validar).

@@ -46,33 +46,27 @@ public sealed class ListSiigoCallFailuresValidator : AbstractValidator<ListSiigo
         RuleFor(query => query.Operation)
             .Must(operation => Enum.GetNames<SiigoCallOperation>().Contains(operation!.Trim(), StringComparer.OrdinalIgnoreCase))
             .When(query => !string.IsNullOrWhiteSpace(query.Operation))
-            .WithMessage("The operation is not one of the known Siigo operations.")
-            .OverridePropertyName("operation");
+            .WithMessage("The operation is not one of the known Siigo operations.");
         RuleFor(query => query.Status)
             .Must(status => ListSiigoCallFailuresQueryParser.TryInt(status, out var code) && code is >= 100 and <= 599)
             .When(query => !string.IsNullOrWhiteSpace(query.Status))
-            .WithMessage("The status must be an HTTP status code between 100 and 599.")
-            .OverridePropertyName("status");
+            .WithMessage("The status must be an HTTP status code between 100 and 599.");
         RuleFor(query => query.From)
             .Must(value => ListSiigoCallFailuresQueryParser.TryDate(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.From))
-            .WithMessage("The from date must be an ISO 8601 date or date and time.")
-            .OverridePropertyName("from");
+            .WithMessage("The from date must be an ISO 8601 date or date and time.");
         RuleFor(query => query.To)
             .Must(value => ListSiigoCallFailuresQueryParser.TryDate(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.To))
-            .WithMessage("The to date must be an ISO 8601 date or date and time.")
-            .OverridePropertyName("to");
+            .WithMessage("The to date must be an ISO 8601 date or date and time.");
         RuleFor(query => query.Page)
             .Must(value => ListSiigoCallFailuresQueryParser.TryInt(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.Page))
-            .WithMessage("The page must be a whole number.")
-            .OverridePropertyName("page");
+            .WithMessage("The page must be a whole number.");
         RuleFor(query => query.PageSize)
             .Must(value => ListSiigoCallFailuresQueryParser.TryInt(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.PageSize))
-            .WithMessage("The page size must be a whole number.")
-            .OverridePropertyName("pageSize");
+            .WithMessage("The page size must be a whole number.");
     }
 }
 

@@ -201,6 +201,10 @@ public sealed class TemplateHeaderImageSweepTests
             _files,
             _references,
             new UnreferencedFileReleaser(
-                _files, new FilePublication(_publicStorage, new FixedClock(Now)), _audit, NullLogger<UnreferencedFileReleaser>.Instance),
+                _files,
+                new FilePublication(_publicStorage, new FixedClock(Now)),
+                new FileObjectPurge(new UntouchableObjectStorage(), new FilePublication(_publicStorage, new FixedClock(Now))),
+                _audit,
+                NullLogger<UnreferencedFileReleaser>.Instance),
             NullLogger<TemplateHeaderImageSweep>.Instance);
 }

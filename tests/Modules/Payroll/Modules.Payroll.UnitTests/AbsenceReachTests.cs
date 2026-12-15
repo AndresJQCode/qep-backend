@@ -157,4 +157,54 @@ public sealed class AbsenceReachTests
         Assert.Equal([added.Id], AbsenceReach.Affected([existing], [existing, added]).Select(item => item.Id));
         Assert.Equal([existing.Id], AbsenceReach.Affected([existing, added], [added]).Select(item => item.Id));
     }
+
+    [Fact]
+    public void TheReadingCarriesTheChoiceOnlyWhereDayOneOrTwoFalls()
+    {
+        var illness = Make("2026-12-14", "2026-12-18", topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Política interna de prueba");
+        var accident = Make("2026-12-14", "2026-12-18", AbsenceType.WorkAccident);
+
+        Assert.Equal(
+            GeneralIllnessTopUpChoice.FirstTwoDays, Assert.Single(AbsenceReach.Readings([illness], D("2026-12-01"), D("2026-12-15"))).TopUpChoice);
+        Assert.Null(Assert.Single(AbsenceReach.Readings([illness], D("2026-12-16"), D("2026-12-31"))).TopUpChoice);
+        Assert.Null(Assert.Single(AbsenceReach.Readings([accident], D("2026-12-01"), D("2026-12-15"))).TopUpChoice);
+        Assert.Null(Assert.Single(AbsenceReach.Readings([accident], D("2026-12-16"), D("2026-12-31"))).TopUpChoice);
+    }
+
+    [Fact]
+    public void AnExtensionReadsTheChoiceOfItsInitialOnDayTwo()
+    {
+        var head = Make("2026-12-15", "2026-12-15", topUpChoice: GeneralIllnessTopUpChoice.None, topUpReason: "Política interna de prueba");
+        var extension = Make("2026-12-16", "2026-12-18", extensionOf: head);
+
+        var reading = AbsenceReach.Readings([head, extension], D("2026-12-16"), D("2026-12-31")).Single(item => item.From == D("2026-12-16"));
+
+        Assert.Equal(GeneralIllnessTopUpChoice.None, reading.TopUpChoice);
+    }
+
+    [Fact]
+    public void AChoiceChangeReachesOnlyTheQuincenasOfDaysOneAndTwo()
+    {
+        var before = Make("2026-12-14", "2026-12-18");
+        var after = Make("2026-12-14", "2026-12-18", id: before.Id, topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Política interna de prueba");
+
+        Assert.Equal([D("2026-12-01")], AbsenceReach.TopUpStarts([before], [after]));
+        Assert.Empty(AbsenceReach.Affected([before], [after]));
+
+        var head = Make("2026-12-15", "2026-12-15");
+        var extension = Make("2026-12-16", "2026-12-18", extensionOf: head);
+        var changed = Make("2026-12-15", "2026-12-15", id: head.Id, topUpChoice: GeneralIllnessTopUpChoice.None, topUpReason: "Política interna de prueba");
+
+        Assert.Equal([D("2026-12-01"), D("2026-12-16")], AbsenceReach.TopUpStarts([head, extension], [changed, extension]));
+    }
+
+    [Fact]
+    public void AReasonOnlyChangeReachesNothing()
+    {
+        var before = Make("2026-12-14", "2026-12-18", topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Política interna de prueba");
+        var after = Make("2026-12-14", "2026-12-18", id: before.Id, topUpChoice: GeneralIllnessTopUpChoice.FirstTwoDays, topUpReason: "Otro motivo de prueba");
+
+        Assert.Empty(AbsenceReach.TopUpStarts([before], [after]));
+        Assert.Empty(AbsenceReach.Affected([before], [after]));
+    }
 }

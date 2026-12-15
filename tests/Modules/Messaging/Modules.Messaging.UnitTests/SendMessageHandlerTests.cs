@@ -450,10 +450,10 @@ public sealed class SendMessageHandlerTests
     }
 
     [Theory]
-    [InlineData("", "text")]
-    [InlineData("   ", "text")]
-    [InlineData("hola\u0000", "text")]
-    [InlineData("hola\u0007", "text")]
+    [InlineData("", "Text")]
+    [InlineData("   ", "Text")]
+    [InlineData("hola\u0000", "Text")]
+    [InlineData("hola\u0007", "Text")]
     public async Task ATextWithANullByteOrEmptyIsAValidationError(string text, string key)
     {
         var bed = new MessagingTestBed();
@@ -486,9 +486,9 @@ public sealed class SendMessageHandlerTests
         var noClient = await Assert.ThrowsAsync<ValidationException>(() => bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, null, "x"), Ct));
         var emptyClient = await Assert.ThrowsAsync<ValidationException>(() => bed.SendHandler().HandleAsync(new SendMessageCommand(bed.TenantId, conversation.Id, Guid.Empty, "x"), Ct));
 
-        Assert.Contains(tooLong.Errors, failure => failure.PropertyName == "text");
-        Assert.Contains(noClient.Errors, failure => failure.PropertyName == "clientId");
-        Assert.Contains(emptyClient.Errors, failure => failure.PropertyName == "clientId");
+        Assert.Contains(tooLong.Errors, failure => failure.PropertyName == "Text");
+        Assert.Contains(noClient.Errors, failure => failure.PropertyName == "ClientId");
+        Assert.Contains(emptyClient.Errors, failure => failure.PropertyName == "ClientId");
     }
 
     [Fact]

@@ -18,12 +18,10 @@ public sealed class ListInAppNotificationsValidator : AbstractValidator<ListInAp
     {
         RuleFor(query => query.Limit)
             .InclusiveBetween(1, ListInAppNotificationsQuery.MaxLimit)
-            .OverridePropertyName("limit")
             .WithMessage($"El límite debe estar entre 1 y {ListInAppNotificationsQuery.MaxLimit}.");
         RuleFor(query => query.Cursor)
             .Must(cursor => InAppCursor.TryParse(cursor, out _))
             .When(query => query.Cursor is not null)
-            .OverridePropertyName("cursor")
             .WithMessage("El cursor no es válido. Vuelve a cargar la lista.");
     }
 }

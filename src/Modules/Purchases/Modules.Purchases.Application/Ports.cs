@@ -16,6 +16,13 @@ public interface IPurchaseOrderRepository
     void Remove(PurchaseOrder order);
 
     /// <summary>
+    /// Spec 2026-12-09 §2.5: las órdenes de CUALQUIER tenant cuyo proveedor vinculado es el mayorista
+    /// <paramref name="supplierTenantId"/>, con tracking y sin las líneas. Lectura del sistema entre tenants, sólo para la
+    /// eliminación del mayorista: ningún handler la expone.
+    /// </summary>
+    Task<IReadOnlyList<PurchaseOrder>> ListBySupplierTenantAsync(Guid supplierTenantId, CancellationToken cancellationToken);
+
+    /// <summary>
     /// Una página ordenada por <c>created_at DESC, id DESC</c> (D-13), con las líneas cargadas. <paramref name="numberSearch"/>
     /// y <paramref name="supplierIdsMatchingSearch"/> van en OR (D-11).
     /// </summary>

@@ -25,8 +25,7 @@ public sealed class CreateApiKeyValidator : AbstractValidator<CreateApiKeyComman
             .Must(name => !string.IsNullOrWhiteSpace(name))
             .WithMessage("Ponle un nombre a la clave.")
             .Must(name => name is null || name.Trim().Length <= ApiKey.NameMaxLength)
-            .WithMessage($"El nombre de la clave no puede pasar de {ApiKey.NameMaxLength} caracteres.")
-            .OverridePropertyName("name");
+            .WithMessage($"El nombre de la clave no puede pasar de {ApiKey.NameMaxLength} caracteres.");
 
         RuleFor(command => command.Scopes)
             .Must(scopes => scopes is { Count: > 0 })
@@ -34,8 +33,7 @@ public sealed class CreateApiKeyValidator : AbstractValidator<CreateApiKeyComman
             .Must(scopes => scopes is null || scopes.Distinct(StringComparer.Ordinal).Count() == scopes.Count)
             .WithMessage("No repitas permisos en la clave.")
             .Must(scopes => scopes is null || scopes.All(known.Contains))
-            .WithMessage("Alguno de los permisos elegidos no existe.")
-            .OverridePropertyName("scopes");
+            .WithMessage("Alguno de los permisos elegidos no existe.");
 
         // Una lista vacía no significa «todos los números»: eso es nulo. Se rechaza para que un
         // formulario que vació la selección no entregue acceso a todo por accidente.
@@ -43,13 +41,11 @@ public sealed class CreateApiKeyValidator : AbstractValidator<CreateApiKeyComman
             .Must(ids => ids is null || ids.Count > 0)
             .WithMessage("Elige al menos un número, o deja la clave sin restricción de números.")
             .Must(ids => ids is null || ids.All(id => id != Guid.Empty))
-            .WithMessage("Alguno de los números elegidos no es válido.")
-            .OverridePropertyName("connectionIds");
+            .WithMessage("Alguno de los números elegidos no es válido.");
 
         RuleFor(command => command.ExpiresAt)
             .Must(expiresAt => expiresAt is null || expiresAt.Value > clock.UtcNow)
-            .WithMessage("La fecha de vencimiento tiene que ser futura.")
-            .OverridePropertyName("expiresAt");
+            .WithMessage("La fecha de vencimiento tiene que ser futura.");
     }
 }
 
@@ -98,6 +94,10 @@ public sealed class CreateApiKeyHandler(
         {
             throw Invalid("scopes", "Alguno de los permisos elegidos no está disponible para tu empresa.");
         }
+
+        // Spec 2026-12-13 (techo de privilegios): una clave no puede hacer lo que quien la crea no podría hacer en la consola.
+        // Va después de saber que los scopes existen y están disponibles: sólo así se sabe a qué permisos equivalen.
+        PrivilegeCeiling.EnsureWithin(executionContext, scopes.SelectMany(scope => available[scope].ConsolePermissions));
 
         IReadOnlyDictionary<Guid, string> names = new Dictionary<Guid, string>();
         if (command.ConnectionIds is not null)

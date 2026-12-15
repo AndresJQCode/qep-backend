@@ -17,19 +17,19 @@ public sealed class SchedulingAvailabilityQueryValidatorsTests
     [Fact]
     public void AvailabilityNeedsAServiceAndBothDates() =>
         Assert.Equal(
-            ["serviceId", "from", "to"],
+            ["ServiceId", "From", "To"],
             FailedFields(new AvailabilityRequestValidator(), new AvailabilityRequest(null, null, null, null)));
 
     [Fact]
     public void AvailabilityCannotEndBeforeItStarts() =>
         Assert.Equal(
-            ["to"],
+            ["To"],
             FailedFields(new AvailabilityRequestValidator(), new AvailabilityRequest(Guid.CreateVersion7(), Day, Day.AddDays(-1), null)));
 
     [Fact]
     public void AvailabilityIsLimitedToAboutTwoMonths() =>
         Assert.Equal(
-            ["to"],
+            ["To"],
             FailedFields(
                 new AvailabilityRequestValidator(),
                 new AvailabilityRequest(Guid.CreateVersion7(), Day, Day.AddDays(AvailabilityRequestValidator.MaxDays + 1), null)));
@@ -39,15 +39,15 @@ public sealed class SchedulingAvailabilityQueryValidatorsTests
         new AvailabilityRequestValidator().ValidateAndThrow(new AvailabilityRequest(Guid.CreateVersion7(), Day, Day, null));
 
     [Theory]
-    [InlineData(null, null, "name")]
-    [InlineData("  ", null, "name")]
+    [InlineData(null, null, "Name")]
+    [InlineData("  ", null, "Name")]
     public void ANewCustomerNeedsAName(string? name, string? phone, string field) =>
         Assert.Equal([field], FailedFields(new NewCustomerRequestValidator(), new NewCustomerRequest(name, phone)));
 
     [Fact]
     public void ANewCustomerPhoneCannotPass32Characters() =>
         Assert.Equal(
-            ["phone"], FailedFields(new NewCustomerRequestValidator(), new NewCustomerRequest("Ana Ruiz", new string('3', 33))));
+            ["Phone"], FailedFields(new NewCustomerRequestValidator(), new NewCustomerRequest("Ana Ruiz", new string('3', 33))));
 
     [Fact]
     public void ANewCustomerWithoutAPhoneIsValid() =>

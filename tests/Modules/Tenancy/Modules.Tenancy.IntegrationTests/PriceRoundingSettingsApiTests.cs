@@ -84,9 +84,9 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
     }
 
     [Theory]
-    [InlineData("USD", 3, "Up", "Currencies[1].Decimals")]
-    [InlineData("USD", -1, "Up", "Currencies[1].Decimals")]
-    [InlineData("USD", 2, "Ceiling", "Currencies[1].Mode")]
+    [InlineData("USD", 3, "Up", "currencies[1].decimals")]
+    [InlineData("USD", -1, "Up", "currencies[1].decimals")]
+    [InlineData("USD", 2, "Ceiling", "currencies[1].mode")]
     public async Task PutRejectsAnInvalidRuleWithItsField(string currency, int decimals, string mode, string field)
     {
         var factory = host.Factory();
@@ -114,7 +114,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
             },
         });
 
-        await AssertValidationErrorAsync(response, "Currencies");
+        await AssertValidationErrorAsync(response, "currencies");
     }
 
     [Fact]
@@ -143,8 +143,8 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
             },
         });
 
-        await AssertValidationErrorAsync(unknown, "Currencies");
-        await AssertValidationErrorAsync(repeated, "Currencies");
+        await AssertValidationErrorAsync(unknown, "currencies");
+        await AssertValidationErrorAsync(repeated, "currencies");
     }
 
     [Fact]
@@ -157,7 +157,7 @@ public sealed class PriceRoundingSettingsApiTests(SharedTenancyHost host) : ICla
 
         var response = await PutAsync(client, new { });
 
-        await AssertValidationErrorAsync(response, "Currencies");
+        await AssertValidationErrorAsync(response, "currencies");
         var read = (await client.GetFromJsonAsync<JsonElement>(Url, TestContext.Current.CancellationToken))
             .GetProperty("currencies");
         AssertRow(read[1], "USD", 2, "Up", 2, false);

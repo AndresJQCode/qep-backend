@@ -22,13 +22,46 @@ public sealed class ShopifyCitySynonymEventApplierTests
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static (ShopifyCitySynonymEventApplier Applier, FakeShopifyDatabase Database) NewApplier()
+    private static (ShopifyCitySynonymEventApplier Applier, FakeShopifyDatabase Database) NewApplier(params Guid[] tenantsBeingDeleted)
     {
         var database = new FakeShopifyDatabase();
+        var deletions = new FakeTenantDeletionState();
+        deletions.Deleted.UnionWith(tenantsBeingDeleted);
         var applier = new ShopifyCitySynonymEventApplier(
             new FakeCityCorrectionJobRepository(database), new FakeCityCorrectionRepository(database), new FakeUnitOfWork(database),
-            new FakeClock(Now));
+            deletions, new FakeClock(Now));
         return (applier, database);
+    }
+
+    // Spec 2026-12-09 §2.6 (Q2): una empresa con la eliminación pedida no recibe trabajos de corrección; las demás del mismo evento sí.
+    [Fact]
+    public async Task AResolvedEventSeedsNoJobForATenantBeingDeleted()
+    {
+        var (applier, database) = NewApplier(TenantA);
+        var orderB = Guid.CreateVersion7();
+
+        await applier.ApplyResolvedAsync(
+            MessageId,
+            Resolved(
+                Occurrence(TenantA, Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), partyCityOnly: true, customerCityOnly: true),
+                Occurrence(TenantB, Guid.CreateVersion7(), orderB, null, partyCityOnly: true, customerCityOnly: false)),
+            Ct);
+
+        var job = Assert.Single(database.PendingCityCorrectionJobs);
+        Assert.Equal((TenantB, orderB), (job.TenantId, job.TargetId));
+    }
+
+    [Fact]
+    public async Task ACorrectedEventSeedsNoRecorrectionForATenantBeingDeleted()
+    {
+        var (applier, database) = NewApplier(TenantA);
+        var deleted = OrderCorrection(TenantA, ShopifyCityCorrectionOrigin.Correction, CaliId);
+        var kept = OrderCorrection(TenantB, ShopifyCityCorrectionOrigin.Correction, CaliId);
+        database.CityCorrections.AddRange([deleted, kept]);
+
+        await applier.ApplyCorrectedAsync(MessageId, new CitySynonymCorrectedFact(SynonymId, ValleId, CaliId, CalimaId, OperatorId, OperatorTenantId), Ct);
+
+        Assert.Equal(kept.Id, Assert.Single(database.PendingCityCorrectionJobs).CorrectionId);
     }
 
     private static CitySynonymOccurrenceFact Occurrence(

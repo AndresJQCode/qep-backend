@@ -55,6 +55,30 @@ public sealed class WholesaleOrderTests
             "Entregar en bodega", Advisor, Now, DateOnly.FromDateTime(Now.UtcDateTime), BuyerTenantId, PurchaseOrderId,
             "OC-0007");
 
+    // Spec 2026-12-09 §2.5: el distribuidor se eliminó, y el pedido del mayorista se conserva sin el vínculo.
+    [Fact]
+    public void ReleasingTheBuyerLeavesAnUnlinkedWholesaleOrder()
+    {
+        var order = NewWholesaleOrder();
+        var version = order.Version;
+        Assert.True(order.HasWholesaleBuyer);
+
+        var released = order.ReleaseWholesaleBuyer(Later);
+
+        Assert.True(released);
+        Assert.Null(order.BuyerTenantId);
+        Assert.Null(order.PurchaseOrderId);
+        Assert.False(order.HasWholesaleBuyer);
+        Assert.Equal(version + 1, order.Version);
+        Assert.Equal(Later, order.UpdatedAt);
+        Assert.Equal(OrderSource.Wholesale, order.Source);
+
+        // Un segundo llamado no cambia nada.
+        Assert.False(order.ReleaseWholesaleBuyer(Later.AddHours(1)));
+        Assert.Equal(version + 1, order.Version);
+        Assert.Equal(Later, order.UpdatedAt);
+    }
+
     private static Order NewManualOrder() =>
         Order.CreateManual(
             OrderId.New(), TenantId, "PED-2026-0001", Header(), Parties(), Account, ShippingDetails.None, [Line()], null,

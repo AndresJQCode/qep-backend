@@ -39,6 +39,9 @@ public sealed class DeletePurchaseOrderHandler(
                 cancellationToken);
         }
 
+        // Con el pedido del mayorista ya anulado, el guardado que sigue no se cancela con el token del request (spec 2026-12-11 CA9).
+        var saveToken = order.IsLinked ? CancellationToken.None : cancellationToken;
+
         orders.Remove(order);
         auditPublisher.Publish(
             command.TenantId,
@@ -49,7 +52,7 @@ public sealed class DeletePurchaseOrderHandler(
             "success",
             [],
             clock.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await unitOfWork.SaveChangesAsync(saveToken);
 
         return true;
     }

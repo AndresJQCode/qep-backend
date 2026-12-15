@@ -18,6 +18,7 @@ public static class PayrollAuditActions
     public const string PeriodApproved = "payroll.period.approved";
     public const string PeriodClosed = "payroll.period.closed";
     public const string PeriodReopened = "payroll.period.reopened";
+    public const string BankFileDownloaded = "payroll.period.bank_file_downloaded";
     public const string RecurringCreated = "payroll.recurring.created";
     public const string RecurringUpdated = "payroll.recurring.updated";
     public const string RecurringActivated = "payroll.recurring.activated";
@@ -28,6 +29,12 @@ public static class PayrollAuditActions
     public const string AbsenceCreated = "payroll.absence.created";
     public const string AbsenceUpdated = "payroll.absence.updated";
     public const string AbsenceDeleted = "payroll.absence.deleted";
+    public const string VacationBalanceUpdated = "payroll.vacation_balance.updated";
+    public const string LeaveRequestCreated = "payroll.leave_request.created";
+    public const string LeaveRequestCancelled = "payroll.leave_request.cancelled";
+    public const string LeaveRequestApproved = "payroll.leave_request.approved";
+    public const string LeaveRequestRejected = "payroll.leave_request.rejected";
+    public const string LeaveRequestAnnulled = "payroll.leave_request.annulled";
 
     public static class Resources
     {
@@ -37,5 +44,7 @@ public static class PayrollAuditActions
         public const string Recurring = "recurring";
         public const string Vacation = "vacation";
         public const string Absence = "absence";
+        public const string VacationBalance = "vacation_balance";
+        public const string LeaveRequest = "leave_request";
     }
 }

@@ -37,6 +37,9 @@ public static class CatalogInfrastructureExtensions
         services.AddScoped<IProductExportEventPublisher, ProductExportEventPublisher>();
         services.AddScoped<IProductImageReleasePublisher, ProductImageReleasePublisher>();
         services.AddScoped<ICatalogUnitOfWork, CatalogUnitOfWork>();
+
+        // Spec 2026-12-09: eliminar una empresa.
+        services.AddScoped<ITenantDataPurger, CatalogTenantDataPurger>();
         services.AddScoped<ICatalogAuditPublisher, CatalogAuditPublisher>();
         // Sonda que Identity consulta antes de borrar un usuario huérfano (OrphanUserCleanupWorker).
         services.AddScoped<IUserReferenceProbe, ProductPriceChangeUserReferenceProbe>();

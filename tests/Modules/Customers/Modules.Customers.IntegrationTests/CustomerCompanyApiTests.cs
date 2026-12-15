@@ -212,10 +212,7 @@ public sealed class CustomerCompanyApiTests
         var company = await CreateAsync(arranged, "Verde Esencial", 2);
         (await LinkAsync(client, person, company)).EnsureSuccessStatusCode();
 
-        var put = await client.PutAsJsonAsync(
-            $"{CustomersUrl()}/{person}",
-            NewCustomerBody(arranged.CityId, arranged.ClassificationId, "Laura Pérez Gómez", "CC", "1020304001"),
-            TestContext.Current.CancellationToken);
+        var put = await PutCustomerAsync(client, person, NewCustomerBody(arranged.CityId, arranged.ClassificationId, "Laura Pérez Gómez", "CC", "1020304001"));
 
         Assert.Equal(HttpStatusCode.OK, put.StatusCode);
         Assert.Equal(company, (await BodyAsync(put)).GetProperty("company").GetProperty("id").GetGuid());

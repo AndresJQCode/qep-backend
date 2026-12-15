@@ -341,12 +341,15 @@
     <Project Path="tests/Modules/Pipeline/Modules.Pipeline.IntegrationTests/Modules.Pipeline.IntegrationTests.csproj" />
     <Project Path="tests/Modules/Pipeline/Modules.Pipeline.UnitTests/Modules.Pipeline.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/tests/Modules/Platform/">
+    <Project Path="tests/Modules/Platform/Modules.Platform.IntegrationTests/Modules.Platform.IntegrationTests.csproj" />
+    <Project Path="tests/Modules/Platform/Modules.Platform.UnitTests/Modules.Platform.UnitTests.csproj" />
+  </Folder>
   <Folder Name="/tests/Modules/Pos/">
     <Project Path="tests/Modules/Pos/Modules.Pos.IntegrationTests/Modules.Pos.IntegrationTests.csproj" />
     <Project Path="tests/Modules/Pos/Modules.Pos.UnitTests/Modules.Pos.UnitTests.csproj" />
   </Folder>
   <Folder Name="/tests/Modules/Quotations/">
-    <Project Path="tests/Modules/Platform/Modules.Platform.UnitTests/Modules.Platform.UnitTests.csproj" />
     <Project Path="tests/Modules/Quotations/Modules.Quotations.UnitTests/Modules.Quotations.UnitTests.csproj" />
     <Project Path="tests/Modules/Quotations/Modules.Quotations.IntegrationTests/Modules.Quotations.IntegrationTests.csproj" />
   </Folder>

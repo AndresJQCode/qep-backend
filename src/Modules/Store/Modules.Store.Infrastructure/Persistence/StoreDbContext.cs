@@ -11,8 +11,8 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
 {
     public const string Schema = "store";
 
-    // Sombra que el dominio no conoce: el orden de las monedas.
-    internal const string CurrencyPositionColumn = "position";
+    // Sombra que el dominio no conoce: el orden de las monedas y de los puntos de recogida.
+    internal const string PositionColumn = "position";
 
     public DbSet<OnlineStore> Stores => Set<OnlineStore>();
 
@@ -47,7 +47,7 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         ConfigureOutboxProjection(modelBuilder);
     }
 
-    // La posición de cada moneda se deriva del agregado y no tiene propiedad en el dominio: se escribe acá, justo antes de guardar,
+    // La posición de cada moneda y de cada punto se deriva del agregado y no tiene propiedad en el dominio: se escribe acá, justo antes de guardar,
     // para que ningún llamador tenga que acordarse de ella.
     private void SyncDerivedColumns()
     {
@@ -56,11 +56,17 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         foreach (var entry in ChangeTracker.Entries<OnlineStore>()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified))
         {
-            var position = 0;
-            foreach (var currency in entry.Entity.Currencies)
-            {
-                Entry(currency).Property<int>(CurrencyPositionColumn).CurrentValue = position++;
-            }
+            SyncPositions(entry.Entity.Currencies);
+            SyncPositions(entry.Entity.PickupPoints);
+        }
+    }
+
+    private void SyncPositions(IEnumerable<object> items)
+    {
+        var position = 0;
+        foreach (var item in items)
+        {
+            Entry(item).Property(PositionColumn).CurrentValue = position++;
         }
     }
 
@@ -107,6 +113,51 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         });
         store.Navigation(value => value.Contact).IsRequired();
 
+        // Los dos default son el valor inicial del contrato (las tiendas existentes quedan con contra entrega y sin transferencia).
+        // ValueGeneratedNever: Configure reemplaza la instancia owned, y con el valor generado por la base EF omite la columna cuyo valor
+        // nuevo es el centinela, así que el cambio no se guardaría. El DEFAULT queda en la base para las filas que no lo escriben.
+        store.OwnsOne(value => value.PaymentMethods, methods =>
+        {
+            methods.Property(value => value.CashOnDelivery)
+                .HasColumnName("payment_cash_on_delivery")
+                .HasDefaultValue(true)
+                .ValueGeneratedNever();
+            methods.Property(value => value.Transfer)
+                .HasColumnName("payment_transfer")
+                .HasDefaultValue(false)
+                .ValueGeneratedNever();
+            methods.Property(value => value.PayInStore)
+                .HasColumnName("payment_pay_in_store")
+                .HasDefaultValue(false)
+                .ValueGeneratedNever();
+        });
+        store.Navigation(value => value.PaymentMethods).IsRequired();
+
+        // Los mismos motivos que en los métodos de pago: el default es el valor inicial de las tiendas existentes (envío a domicilio
+        // prendido, recoger en tienda apagado) y ValueGeneratedNever hace que el false nuevo de delivery_home sí se guarde.
+        store.OwnsOne(value => value.DeliveryMethods, methods =>
+        {
+            methods.Property(value => value.HomeDelivery)
+                .HasColumnName("delivery_home")
+                .HasDefaultValue(true)
+                .ValueGeneratedNever();
+            methods.Property(value => value.StorePickup)
+                .HasColumnName("delivery_store_pickup")
+                .HasDefaultValue(false)
+                .ValueGeneratedNever();
+        });
+        store.Navigation(value => value.DeliveryMethods).IsRequired();
+
+        // Los mismos motivos: las tiendas existentes siguen exigiendo el correo y el false nuevo tiene que guardarse.
+        store.OwnsOne(value => value.CheckoutFields, fields =>
+        {
+            fields.Property(value => value.EmailRequired)
+                .HasColumnName("checkout_email_required")
+                .HasDefaultValue(true)
+                .ValueGeneratedNever();
+        });
+        store.Navigation(value => value.CheckoutFields).IsRequired();
+
         store.Property(value => value.DataPolicyUrl).HasColumnName("data_policy_url").HasMaxLength(500);
         store.Property(value => value.DataPolicySetAt).HasColumnName("data_policy_set_at");
         store.Property(value => value.PricingMode)
@@ -148,6 +199,7 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
             .HasDatabaseName("IX_stores_slug");
 
         ConfigureCurrencies(store);
+        ConfigurePickupPoints(store);
     }
 
     // Colección owned en tabla propia, como las cuentas bancarias de Suppliers: reemplazar la lista borra las filas que ya no están
@@ -158,11 +210,22 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         store.OwnsMany(value => value.Currencies, currency =>
         {
             currency.ToTable("store_currencies", Schema, table =>
-                table.HasCheckConstraint("CK_store_currencies_account_currency", "billing_currency = currency"));
+            {
+                table.HasCheckConstraint("CK_store_currencies_account_currency", "billing_currency = currency");
+                table.HasCheckConstraint("CK_store_currencies_shipping_price", "shipping_price >= 0");
+            });
             currency.WithOwner().HasForeignKey("tenant_id");
             currency.Property(value => value.Currency).HasColumnName("currency").HasMaxLength(3);
             currency.HasKey("tenant_id", nameof(StoreCurrency.Currency));
-            currency.Property<int>(CurrencyPositionColumn).HasColumnName(CurrencyPositionColumn);
+            currency.Property<int>(PositionColumn).HasColumnName(PositionColumn);
+            // El default es el valor inicial del contrato para las monedas que ya existen. ValueGeneratedNever, como los métodos de
+            // pago: Configure reemplaza la instancia owned, y con el valor generado por la base EF omite la columna cuyo valor nuevo
+            // es el centinela, así que volver a envío gratis (0) no se guardaría.
+            currency.Property(value => value.ShippingPrice)
+                .HasColumnName("shipping_price")
+                .HasPrecision(14, 2)
+                .HasDefaultValue(0m)
+                .ValueGeneratedNever();
 
             currency.OwnsOne(value => value.BillingAccount, account =>
             {
@@ -176,6 +239,30 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
             currency.Navigation(value => value.BillingAccount).IsRequired();
         });
         store.Navigation(value => value.Currencies).UsePropertyAccessMode(PropertyAccessMode.Field);
+    }
+
+    // Colección owned en tabla propia, como las monedas; la clave es el id del punto y el orden, `position`.
+    private static void ConfigurePickupPoints(EntityTypeBuilder<OnlineStore> store)
+    {
+        store.OwnsMany(value => value.PickupPoints, point =>
+        {
+            point.ToTable("store_pickup_points", Schema);
+            point.WithOwner().HasForeignKey("tenant_id");
+            point.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+            point.HasKey(value => value.Id);
+            point.HasIndex("tenant_id").HasDatabaseName("IX_store_pickup_points_tenant");
+            point.Property<int>(PositionColumn).HasColumnName(PositionColumn);
+            point.Property(value => value.Name).HasColumnName("name").HasMaxLength(StorePickupPoint.NameMaxLength);
+            point.Property(value => value.Address).HasColumnName("address").HasMaxLength(StorePickupPoint.AddressMaxLength);
+            point.Property(value => value.Country).HasColumnName("country").HasMaxLength(2);
+            point.Property(value => value.DepartmentId).HasColumnName("department_id");
+            point.Property(value => value.DepartmentName).HasColumnName("department_name").HasMaxLength(StorePlace.NameMaxLength);
+            point.Property(value => value.CityId).HasColumnName("city_id");
+            point.Property(value => value.CityName).HasColumnName("city_name").HasMaxLength(StorePlace.NameMaxLength);
+            point.Property(value => value.Schedule).HasColumnName("schedule").HasMaxLength(StorePickupPoint.ScheduleMaxLength);
+            point.Property(value => value.IsActive).HasColumnName("is_active");
+        });
+        store.Navigation(value => value.PickupPoints).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     private static void ConfigureDomain(ModelBuilder modelBuilder)

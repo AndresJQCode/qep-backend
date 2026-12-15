@@ -120,6 +120,42 @@ public sealed class InputFingerprintTests
             InputFingerprint.Of(input with { Prior = input.Prior with { CompensatedVacationPay = 750_000m } }));
     }
 
+    private static readonly Guid AbsenceId = Guid.Parse("0190aaaa-0000-7000-8000-00000000000a");
+
+    private static EngineInput WithOneAbsence() => EngineTestData.Input(new DateOnly(2026, 11, 1), 3_000_000m) with
+    {
+        Absences = [EngineTestData.Absence("2026-11-06", "2026-11-15") with { AbsenceId = AbsenceId }],
+    };
+
+    // The same trap as the vacations, for the top-up (spec 2026-12-13): the literal was taken from the code before AbsenceInput gained
+    // TopUp. With the setting off, a liquidated period with an absence must not turn «sourceChanged» at deploy time.
+    [Fact]
+    public void AnAbsenceWithoutTopUpKeepsTodaysFingerprint() =>
+        Assert.Equal("da09e4a2fc71fbd642a8a62e219d1c6504a329b57c8d337ee53bf9889850ec52", InputFingerprint.Of(WithOneAbsence()));
+
+    [Fact]
+    public void TheTopUpChangesIt()
+    {
+        var input = WithOneAbsence();
+        var toppedUp = input with { Absences = [input.Absences[0] with { TopUp = GeneralIllnessTopUp.FirstTwoDays }] };
+
+        Assert.NotEqual(InputFingerprint.Of(input), InputFingerprint.Of(toppedUp));
+    }
+
+    [Fact]
+    public void APriorAbsenceWithoutTopUpKeepsTodaysFingerprint()
+    {
+        var input = EngineTestData.Input(new DateOnly(2026, 11, 16), 3_000_000m) with
+        {
+            Prior = MonthAccumulators.Empty with { Absences = [new MonthAbsence(AbsenceId, 66_670m, 66_670m)] },
+        };
+
+        Assert.Equal("8268102125f8024d5febaedc8662ecae1683ea0123c44cd6db5cd636b5a6eea9", InputFingerprint.Of(input));
+        Assert.NotEqual(
+            InputFingerprint.Of(input),
+            InputFingerprint.Of(input with { Prior = input.Prior with { Absences = [input.Prior.Absences![0] with { TopUp = 33_330m }] } }));
+    }
+
     [Fact]
     public void TheOccasionalMarkChangesIt()
     {

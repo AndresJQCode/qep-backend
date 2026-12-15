@@ -5,6 +5,9 @@ using Modules.Quotations.Domain;
 using Modules.Store.Application;
 using Modules.Store.Domain;
 using StoreOrderDraft = Modules.Store.Application.StoreOrderDraft;
+using StoreOrderFreight = Modules.Store.Application.StoreOrderFreight;
+using StoreOrderPayment = Modules.Store.Application.StoreOrderPayment;
+using StoreOrderPickupPoint = Modules.Store.Application.StoreOrderPickupPoint;
 
 namespace Bootstrapper;
 
@@ -24,6 +27,7 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
         string currency,
         StorePricingMode mode,
         IReadOnlyList<(Guid VariantId, int Quantity)> lines,
+        StoreOrderFreight? freight,
         CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(lines);
@@ -34,7 +38,8 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             tenantId,
             currency,
             mode == StorePricingMode.RetailOnly,
-            lines.Select(line => new StoreQuoteLine(line.VariantId, line.Quantity)).ToList());
+            lines.Select(line => new StoreQuoteLine(line.VariantId, line.Quantity)).ToList(),
+            ToGatewayFreight(freight));
         try
         {
             var quote = await gateway.QuoteAsync(request, cancellationToken);
@@ -53,7 +58,8 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
                 quote.Subtotal,
                 quote.DiscountAmount,
                 quote.TaxAmount,
-                quote.Total);
+                quote.Total,
+                quote.FreightAmount);
         }
         catch (QuotationsDomainException exception)
         {
@@ -129,12 +135,28 @@ internal sealed partial class StoreOrdersAdapter(IServiceScopeFactory scopes, IL
             draft.BillingVatSurplus,
             draft.Lines.Select(line => new StoreQuoteLine(line.VariantId, line.Quantity)).ToList(),
             draft.Notes,
-            draft.BuyerAccountId);
+            draft.BuyerAccountId,
+            draft.CashOnDelivery ? PaymentMode.CashOnDelivery : PaymentMode.Prepaid,
+            draft.PaymentMethod,
+            ToGatewayFreight(draft.Freight),
+            draft.IsStorePickup,
+            draft.PickupPoint is { } point
+                ? new Modules.Quotations.Application.StoreOrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule)
+                : null);
+
+    private static Modules.Quotations.Application.StoreOrderFreight? ToGatewayFreight(StoreOrderFreight? freight) =>
+        freight is null ? null : new(freight.Amount, freight.TaxPercentage);
 
     private static StoreOrderCreated ToCreated(StoreOrderResult result) =>
         new(
             result.OrderId, result.OrderNumber, result.Total, result.Currency, result.ClientId, result.AdvisorMembershipId,
-            result.AlreadyExisted);
+            result.AlreadyExisted,
+            new StoreOrderPayment(
+                result.Payment.CashOnDelivery, result.Payment.PaymentMethod, result.Payment.BillingCompanyId,
+                result.Payment.BankName, result.Payment.AccountNumber),
+            result.PickupPoint is { } point
+                ? new StoreOrderPickupPoint(point.Name, point.Address, point.CityName, point.Schedule)
+                : null);
 
     private static StoreOrderParty ToParty(StoreOrderPartyInput party) =>
         new(

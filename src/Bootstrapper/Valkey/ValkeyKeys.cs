@@ -29,6 +29,17 @@ internal static class ValkeyKeys
     public static RedisKey RateLimit(string policy, string partition, long windowStartUnixSeconds) =>
         $"{Prefix}rl:{policy}:{partition}:{windowStartUnixSeconds}".ToLowerInvariant();
 
+    /// <summary>
+    /// Los intentos de contraseña de un par correo + IP en el login del comprador: cuenta intentos, no fallos; una contraseña
+    /// correcta desde esa IP lo borra. Lleva el hash corto del par (<see cref="ShortHash"/>), nunca el correo ni la IP en claro: la
+    /// clave se ve en logs y en <c>MONITOR</c>. El nombre no reusa <c>qep:buyer:loginattempts:{hash}</c> para que, en un despliegue
+    /// gradual, un pod viejo no mezcle su cuenta (por correo) con ésta.
+    /// </summary>
+    public static RedisKey BuyerLoginAttemptsByVisitor(string pairHash) => $"{Prefix}buyer:loginattempts:ip:{pairHash}";
+
+    /// <summary>El tope de intentos de un correo desde cualquier IP; sólo lo borra un restablecimiento. Hash corto del correo.</summary>
+    public static RedisKey BuyerLoginAttemptsByEmail(string emailHash) => $"{Prefix}buyer:loginattempts:email:{emailHash}";
+
     /// <summary>El contador de versión de la caché de valores legales (spec 2026-11-22, «Caché»): quien escribe lo sube después del commit.</summary>
     public static RedisKey LegalParametersVersion => $"{Prefix}legalparams:ver";
 

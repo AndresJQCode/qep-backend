@@ -1,7 +1,11 @@
 using BuildingBlocks.Application;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Modules.Ai.Application;
 using Modules.Ai.Domain;
+using Modules.Ai.Infrastructure;
+using Modules.Tenancy.Application;
 
 namespace Modules.Ai.UnitTests;
 
@@ -48,9 +52,25 @@ public sealed class AgentSessionProcessorTests
 
         public FakeDrafts Drafts { get; } = new();
 
+        public FakeDeletions Deletions { get; } = new();
+
         public AiInboxProcessor Inbound() => new(
-            UnitOfWork, Sessions, Jobs, Inbox, Conversations, Hours, Modules, Credentials, Outbound, AiSessionTimings.Default, Clock,
+            UnitOfWork, Sessions, Jobs, Inbox, Conversations, Hours, Modules, Deletions, Credentials, Outbound, AiSessionTimings.Default, Clock,
             NullLogger<AiInboxProcessor>.Instance);
+
+        /// <summary>El worker de modelo real sobre un contenedor con estos dobles: reclama <paramref name="job"/> una vez y lo despacha al
+        /// procesador de sesiones, cada trabajo en su scope como en el host.</summary>
+        public AiModelWorker ModelWorker(ModelJob job)
+        {
+            var services = new ServiceCollection();
+            services.AddSingleton<IClock>(Clock);
+            services.AddSingleton<IAiModelJobs>(new ClaimOnce(Jobs, job));
+            services.AddSingleton<ITenantDeletionState>(Deletions);
+            services.AddScoped(_ => Worker());
+            var provider = services.BuildServiceProvider();
+            return new AiModelWorker(
+                provider.GetRequiredService<IServiceScopeFactory>(), Options.Create(new AiWorkerOptions()), NullLogger<AiModelWorker>.Instance);
+        }
 
         public AgentSessionJobProcessor Worker()
         {
@@ -262,6 +282,63 @@ public sealed class AgentSessionProcessorTests
         Assert.Equal(AgentSessionStatus.Interrupted, session.Status);
         var handoff = Assert.Single(world.Conversations.Handoffs);
         Assert.Equal((HandoffCauseKind.ModuleDisabled, "openai", (Guid?)null), (handoff.Cause.Kind, handoff.Cause.Provider, handoff.AssignTo));
+    }
+
+    // Spec 2026-12-09 §2.6 (Q3): con la eliminación de la empresa pedida no se abre sesión ni se saluda ni se encola el modelo, y la fila
+    // de la cola se suelta sin cerrarla: la borra el purgador de Mensajería.
+    [Fact]
+    public async Task ATenantBeingDeletedStartsNoSession()
+    {
+        var world = new World();
+        world.Sessions.Serving = PublishedAgent(greeting: "¡Hola! Soy el asesor virtual.");
+        world.Conversations.State = State();
+        world.Credentials.Available.Add("anthropic");
+        world.Deletions.Deleted.Add(Tenant);
+
+        var outcome = await world.Inbound().ProcessAsync(Inbound(), TestContext.Current.CancellationToken);
+
+        Assert.Equal(AiInboxOutcomes.TenantDeleted, outcome);
+        Assert.Empty(world.Sessions.All);
+        Assert.Null(world.Conversations.StartedAgent);
+        Assert.Empty(world.Outbound.Sends);
+        Assert.Empty(world.Jobs.Added);
+        Assert.Empty(world.Inbox.Completed);
+        Assert.Empty(world.Inbox.Retried);
+    }
+
+    // Spec 2026-12-09 §2.6 (Q4): el worker de modelo no despacha el trabajo de una empresa que se elimina: ni modelo, ni respuesta.
+    [Fact]
+    public async Task AJobOfATenantBeingDeletedIsNotDispatched()
+    {
+        var world = new World();
+        var agent = PublishedAgent();
+        var session = world.Sessions.Live(agent);
+        world.Conversations.State = State("Active", "Agent", agent.Id);
+        var job = HeldJob(session, """{"type":"replied","text":"Claro, te ayudo."}""");
+        world.Deletions.Deleted.Add(Tenant);
+
+        await world.ModelWorker(job).DrainAsync(TestContext.Current.CancellationToken);
+
+        Assert.Empty(world.Model.Requests);
+        Assert.Empty(world.Outbound.Sends);
+        Assert.Equal([AgentTurnRoleKind.Customer], world.Sessions.Turns.Select(turn => turn.Role));
+        Assert.NotEqual(ModelJobStatus.Done, job.Status);
+    }
+
+    // El testigo del anterior: el mismo worker sí despacha el trabajo de una empresa sin eliminación.
+    [Fact]
+    public async Task TheModelWorkerDispatchesASessionJob()
+    {
+        var world = new World();
+        var agent = PublishedAgent();
+        var session = world.Sessions.Live(agent);
+        world.Conversations.State = State("Active", "Agent", agent.Id);
+        var job = HeldJob(session, """{"type":"replied","text":"Claro, te ayudo."}""");
+
+        await world.ModelWorker(job).DrainAsync(TestContext.Current.CancellationToken);
+
+        Assert.Equal("Claro, te ayudo.", Assert.Single(world.Outbound.Sends).Text);
+        Assert.Equal(ModelJobStatus.Done, job.Status);
     }
 
     [Fact]
@@ -1034,6 +1111,34 @@ public sealed class AgentSessionProcessorTests
             HeldRetries.Add((jobId, retryAt));
             return Task.CompletedTask;
         }
+    }
+
+    /// <summary>El puerto de la guarda de eliminación de Tenancy (spec 2026-12-09 §2.5): las empresas con la eliminación pedida.</summary>
+    internal sealed class FakeDeletions : ITenantDeletionState
+    {
+        public HashSet<Guid> Deleted { get; } = [];
+
+        public Task<bool> IsDeletionRequestedAsync(Guid tenantId, CancellationToken cancellationToken) =>
+            Task.FromResult(Deleted.Contains(tenantId));
+    }
+
+    /// <summary>La cola del worker de modelo: entrega <paramref name="job"/> en el primer reclamo y después nada. Lo demás va a
+    /// <paramref name="jobs"/>.</summary>
+    private sealed class ClaimOnce(FakeJobs jobs, ModelJob job) : IAiModelJobs
+    {
+        private ModelJob? pending = job;
+
+        public void Add(ModelJob added) => jobs.Add(added);
+
+        public Task<ModelJob?> ClaimAsync(DateTimeOffset now, TimeSpan lease, CancellationToken cancellationToken)
+        {
+            var claimed = pending;
+            pending = null;
+            return Task.FromResult(claimed);
+        }
+
+        public Task RetryHeldAsync(Guid jobId, DateTimeOffset retryAt, CancellationToken cancellationToken) =>
+            jobs.RetryHeldAsync(jobId, retryAt, cancellationToken);
     }
 
     internal sealed class ScriptedModel : IAiModelClient

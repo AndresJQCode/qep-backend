@@ -8,14 +8,15 @@ namespace Modules.Buyers.Application;
 public sealed record LoginBuyerBody(string Email, string Password);
 
 /// <summary>
-/// Sólo "no vacío", a propósito: una regla de largo o de formato le diría a un atacante cómo luce una credencial válida. El email mal
-/// formado se trata como cuenta inexistente en el manejador.
+/// Sólo "no vacío" y el tope de largo del correo, a propósito: una regla de formato le diría a un atacante cómo luce una credencial
+/// válida. El tope (<see cref="BuyerEmail.MaxLength"/>, el de cualquier correo real) no revela nada y evita que un texto enorme sea la
+/// clave del contador de intentos. El email mal formado se trata como cuenta inexistente en el manejador.
 /// </summary>
 public sealed class LoginBuyerBodyValidator : AbstractValidator<LoginBuyerBody>
 {
     public LoginBuyerBodyValidator()
     {
-        RuleFor(body => body.Email).NotEmpty();
+        RuleFor(body => body.Email).NotEmpty().MaximumLength(BuyerEmail.MaxLength);
         // No NotEmpty(): también rechaza el espacio en blanco, y el registro acepta una contraseña así.
         RuleFor(body => body.Password).Must(password => !string.IsNullOrEmpty(password))
             .WithErrorCode("NotEmptyValidator")
@@ -26,7 +27,8 @@ public sealed class LoginBuyerBodyValidator : AbstractValidator<LoginBuyerBody>
 public sealed record LoginBuyerCommand(string Host, string? VisitorIp, LoginBuyerBody Body) : ICommand<BuyerSessionDto>;
 
 /// <summary>
-/// Ingreso. Email inexistente (o mal formado) y contraseña mala son el mismo 401, y en ambos corre el hash (contra uno ficticio si
+/// Ingreso. Antes de hashear reserva el intento (<c>BuyerLoginLockout</c>: el sexto del mismo correo e IP en 15 minutos, o el 51 del
+/// correo en una hora, = 429 <c>login_locked</c> aunque venga la correcta). Email inexistente (o mal formado) y contraseña mala son el mismo 401, y en ambos corre el hash (contra uno ficticio si
 /// no hay cuenta). Contraseña correcta sin email verificado es 403 y no reenvía nada (D9). Ya con la sesión guardada, enlaza a la
 /// cuenta los pedidos de la tienda de ese tenant hechos con su correo (spec 2026-11-15 §3.2).
 /// </summary>
@@ -35,6 +37,7 @@ public sealed partial class LoginBuyerHandler(
     IBuyerAccountRepository accounts,
     IBuyerProfileRepository profiles,
     IBuyerPasswordHasher hasher,
+    IBuyerLoginThrottle throttle,
     BuyerSessions sessions,
     IBuyersUnitOfWork unitOfWork,
     IValidator<LoginBuyerBody> validator,
@@ -49,6 +52,18 @@ public sealed partial class LoginBuyerHandler(
 
         var storefront = await storefronts.ResolveAsync(command.Host, cancellationToken);
         await validator.ValidateAndThrowAsync(command.Body, cancellationToken);
+
+        // Se cuentan INTENTOS, no fallos: cada petición reserva su intento antes de hashear (leer el bloqueo y contar el fallo
+        // después dejaba pasar a las peticiones concurrentes), y sin mirar si la cuenta existe: un correo inexistente se bloquea
+        // igual. Pasado el tope del par correo + IP o el del correo, el siguiente es 429 aunque traiga la contraseña correcta.
+        if (await throttle.TryReserveAttemptAsync(
+                BuyerLoginLockout.KeyOf(command.Body.Email),
+                BuyerLoginLockout.VisitorKeyOf(command.VisitorIp),
+                cancellationToken) is { } remaining)
+        {
+            throw new RequestRateLimitedException(
+                BuyerErrorCodes.LoginLocked, "Too many failed login attempts for this email. Try again later.", remaining);
+        }
 
         // Sólo el re-hash escribe la cuenta. Si choca (un restablecimiento o un cambio de contraseña confirmó en el medio), la sesión
         // y el re-hash se descartan juntos y el ingreso se intenta de nuevo contra el hash actual: con la contraseña vieja es 401.
@@ -84,11 +99,15 @@ public sealed partial class LoginBuyerHandler(
             ? await accounts.FindByEmailAsync(email, cancellationToken)
             : null;
         var check = hasher.Verify(account?.PasswordHash, command.Body.Password);
+        var lockoutKey = BuyerLoginLockout.KeyOf(command.Body.Email);
         if (account is null || check == BuyerPasswordCheck.Failed)
         {
             throw new RequestUnauthorizedException(BuyerErrorCodes.CredentialsInvalid, "The email or password is not correct.");
         }
 
+        // La contraseña es la correcta: los intentos anteriores de esta IP ya no cuentan, también si la cuenta sigue sin verificar
+        // (403). El tope del correo no se limpia: le devolvería sus intentos a un ataque repartido entre muchas IPs.
+        await throttle.ClearVisitorAsync(lockoutKey, BuyerLoginLockout.VisitorKeyOf(command.VisitorIp), cancellationToken);
         if (!account.IsVerified)
         {
             throw new RequestForbiddenException(BuyerErrorCodes.EmailNotVerified, "The email address has not been verified.");

@@ -1,6 +1,10 @@
+using System.Collections.Concurrent;
 using System.Net;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Testcontainers.PostgreSql;
 
 namespace Modules.Tenancy.IntegrationTests;
@@ -74,6 +78,47 @@ public sealed class ReadinessApiTests
         Assert.Equal(HttpStatusCode.OK, live.StatusCode);
     }
 
+    // El kubelet pega a las dos sondas cada pocos segundos: si pasaran por la autenticación, la política de respaldo correría el
+    // esquema ApiKey y llenaría la consola del pod de «API key rejected». Con una clave basura, el handler escribiría su log de
+    // Debug: que no haya ninguno prueba que la sonda no llegó a la autenticación.
+    [Fact]
+    public async Task TheProbesNeverReachAuthentication()
+    {
+        await using var database = await TenancyTestDatabase.StartDatabaseAsync();
+        var logs = new ApiKeyHandlerLogs();
+        using var factory = new QepApiFactory(database.GetConnectionString(), logs: logs);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Api-Key", "basura");
+
+        using var live = await client.GetAsync(
+            new Uri("/health/live", UriKind.Relative), TestContext.Current.CancellationToken);
+        using var ready = await client.GetAsync(
+            new Uri("/health/ready", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, live.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, ready.StatusCode);
+        Assert.Empty(logs.Entries);
+    }
+
+    // Sin X-Api-Key no hay credencial que rechazar: cualquier request anónimo (login, registro, la tienda) pasaba por el esquema
+    // ApiKey de la política de respaldo y dejaba un «API key rejected: Missing» en Information.
+    [Fact]
+    public async Task AnAnonymousRequestWithoutAKeyLeavesNoApiKeyLog()
+    {
+        await using var database = await TenancyTestDatabase.StartDatabaseAsync();
+        var logs = new ApiKeyHandlerLogs();
+        using var factory = new QepApiFactory(database.GetConnectionString(), logs: logs);
+        using var client = factory.CreateClient();
+
+        using var response = await client.GetAsync(
+            new Uri("/api/v1/version", UriKind.Relative), TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        // El framework sí anota en Debug que el esquema no autenticó; la consola del pod muestra desde Information.
+        Assert.DoesNotContain(logs.Entries, entry => !entry.StartsWith("Debug:", StringComparison.Ordinal)
+            && !entry.StartsWith("Trace:", StringComparison.Ordinal));
+    }
+
     private static async Task<PostgreSqlContainer> StartOwnContainerAsync()
     {
         var database = new PostgreSqlBuilder("postgres:18-alpine")
@@ -85,7 +130,35 @@ public sealed class ReadinessApiTests
         return database;
     }
 
-    private sealed class QepApiFactory(string connectionString, IReadOnlyDictionary<string, string>? settings = null)
+    /// <summary>Todo lo que escribe el handler de la clave de API, en cualquier nivel.</summary>
+    private sealed class ApiKeyHandlerLogs : ILoggerProvider
+    {
+        private const string Category = "Bootstrapper.ApiKeys.ApiKeyAuthenticationHandler";
+        private readonly ConcurrentQueue<string> _entries = new();
+
+        public IReadOnlyCollection<string> Entries => _entries.ToArray();
+
+        public ILogger CreateLogger(string categoryName) => new Logger(categoryName == Category ? _entries : null);
+
+        public void Dispose()
+        {
+        }
+
+        private sealed class Logger(ConcurrentQueue<string>? entries) : ILogger
+        {
+            public IDisposable? BeginScope<TState>(TState state)
+                where TState : notnull => null;
+
+            public bool IsEnabled(LogLevel logLevel) => entries is not null;
+
+            public void Log<TState>(
+                LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+                entries?.Enqueue($"{logLevel}: {formatter(state, exception)}");
+        }
+    }
+
+    private sealed class QepApiFactory(
+        string connectionString, IReadOnlyDictionary<string, string>? settings = null, ApiKeyHandlerLogs? logs = null)
         : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -108,6 +181,14 @@ public sealed class ReadinessApiTests
             foreach (var (key, value) in settings ?? new Dictionary<string, string>())
             {
                 builder.UseSetting(key, value);
+            }
+
+            if (logs is not null)
+            {
+                // Regla propia del proveedor, en Trace: la configuración del host filtraría el Debug antes de que llegue.
+                builder.ConfigureTestServices(services => services
+                    .AddSingleton<ILoggerProvider>(logs)
+                    .AddLogging(logging => logging.AddFilter<ApiKeyHandlerLogs>(null, LogLevel.Trace)));
             }
         }
     }
