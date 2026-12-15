@@ -82,6 +82,10 @@
     <ProjectReference Include="..\..\..\src\Modules\Siigo\Modules.Siigo.Application\Modules.Siigo.Application.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Siigo\Modules.Siigo.Domain\Modules.Siigo.Domain.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Siigo\Modules.Siigo.Infrastructure\Modules.Siigo.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Invoicing\Modules.Invoicing.Api\Modules.Invoicing.Api.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Invoicing\Modules.Invoicing.Application\Modules.Invoicing.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Invoicing\Modules.Invoicing.Domain\Modules.Invoicing.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Invoicing\Modules.Invoicing.Infrastructure\Modules.Invoicing.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Support\Modules.Support.Api\Modules.Support.Api.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Support\Modules.Support.Application\Modules.Support.Application.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Support\Modules.Support.Domain\Modules.Support.Domain.csproj" />

@@ -1,3 +1,4 @@
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using Modules.Siigo.Application;
 using Modules.Siigo.Domain;
@@ -39,8 +40,16 @@ internal sealed class SiigoSettingsRepository(SiigoDbContext dbContext) : ISiigo
             settings => settings.ConnectionId == connectionId && settings.TenantId == tenantId, cancellationToken);
     }
 
-    public async Task<SiigoSettings?> FindByCompanyAsync(
-        Guid tenantId, Guid companyId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
+    public Task<SiigoSettings?> FindByCompanyAsync(
+        Guid tenantId, Guid companyId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        FindForInvoiceAsync(value => value.TenantId == tenantId && value.CompanyId == companyId, variantIds, cancellationToken);
+
+    public Task<SiigoSettings?> FindByConnectionForInvoiceAsync(
+        Guid tenantId, Guid connectionId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken) =>
+        FindForInvoiceAsync(value => value.TenantId == tenantId && value.ConnectionId == connectionId, variantIds, cancellationToken);
+
+    private async Task<SiigoSettings?> FindForInvoiceAsync(
+        Expression<Func<SiigoSettings, bool>> match, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
         // Sólo lectura: la factura no modifica la configuración. Los vínculos de productos se traen sólo para las variantes del pedido
         // (la tabla llega a miles de filas por conexión).
@@ -50,7 +59,7 @@ internal sealed class SiigoSettingsRepository(SiigoDbContext dbContext) : ISiigo
             .Include(value => value.WithholdingLinks)
             .Include(value => value.PaymentLinks)
             .AsSplitQuery()
-            .SingleOrDefaultAsync(value => value.TenantId == tenantId && value.CompanyId == companyId, cancellationToken);
+            .SingleOrDefaultAsync(match, cancellationToken);
         if (settings is not null && variantIds.Count > 0)
         {
             await dbContext.VariantLinks
@@ -62,4 +71,7 @@ internal sealed class SiigoSettingsRepository(SiigoDbContext dbContext) : ISiigo
     }
 
     public void Remove(SiigoSettings settings) => dbContext.Settings.Remove(settings);
+
+    public Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken) =>
+        dbContext.Entry(settings).ReloadAsync(cancellationToken);
 }

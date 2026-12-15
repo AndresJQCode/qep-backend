@@ -24,7 +24,9 @@ namespace Bootstrapper;
 /// **Acoplamiento.** Tabla y columna por nombre (todas con <c>tenant_id</c> propio, sin join):
 /// <c>quotations.quotations.billing_company_id</c>, <c>quotations.orders.billing_company_id</c>,
 /// <c>store.store_currencies.billing_company_id</c>, <c>wholesale.distributors.billing_company_id</c>,
-/// <c>shopify.stores.billing_company_id</c>, <c>siigo.settings.company_id</c>, <c>payroll.concepts.company_id</c>,
+/// <c>shopify.stores.billing_company_id</c>, <c>siigo.settings.company_id</c>,
+/// <c>invoicing.company_providers.company_id</c> (sólo las filas con <c>connection_id</c>; una «Sin proveedor» no cuenta),
+/// <c>payroll.concepts.company_id</c>,
 /// <c>payroll.recurring_concepts.company_id</c> y, dentro del jsonb, <c>quotationDraft.billingAccount.companyId</c> de
 /// <c>ai.agents.draft_config</c> y de <c>ai.agent_versions.config</c> (<c>AgentConfig.ToJson</c>, camelCase). Renombrar una columna
 /// allá compila y rompe esta consulta en ejecución con <c>42703 undefined_column</c>: las amarran <c>CompanyUsageCheckerTests</c>
@@ -47,6 +49,9 @@ internal sealed class CompanyUsageChecker(CompaniesDbContext companies) : ICompa
             SELECT 1 FROM shopify.stores WHERE tenant_id = @tenant_id AND billing_company_id = @company_id
             UNION ALL
             SELECT 1 FROM siigo.settings WHERE tenant_id = @tenant_id AND company_id = @company_id
+            UNION ALL
+            SELECT 1 FROM invoicing.company_providers
+                WHERE tenant_id = @tenant_id AND company_id = @company_id AND connection_id IS NOT NULL
             UNION ALL
             SELECT 1 FROM payroll.concepts WHERE tenant_id = @tenant_id AND company_id = @company_id
             UNION ALL

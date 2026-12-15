@@ -68,6 +68,8 @@ using Modules.ServiceContracts.Api;
 using Modules.ServiceContracts.Infrastructure;
 using Modules.Shopify.Api;
 using Modules.Shopify.Infrastructure;
+using Modules.Invoicing.Api;
+using Modules.Invoicing.Infrastructure;
 using Modules.Siigo.Api;
 using Modules.Siigo.Infrastructure;
 using Modules.Storage.Api;
@@ -423,6 +425,8 @@ app.MapShopifyProductEndpoints();
 app.MapShopifyOrderEditEndpoints();
 // Spec 2026-11-18: Siigo (configuración por conexión y factura electrónica de un pedido).
 app.MapSiigoEndpoints();
+// Spec 2026-12-15: Facturación electrónica (con qué proveedor y conexión factura cada empresa).
+app.MapInvoicingEndpoints();
 // Spec 2026-11-21: Coordinadora (configuración de la conexión y guía de un pedido).
 app.MapCoordinadoraEndpoints();
 app.MapMessagingEndpoints();
@@ -550,6 +554,11 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // Siigo (spec 2026-11-18): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas: conexión, pedido, cliente,
     // producto y empresa son referencias blandas.
     await services.InitializeSiigoDatabaseAsync(
+        cancellationToken);
+
+    // Invoicing (spec 2026-12-15): después de Audit (escribe en audit.entries) y de Siigo, de cuyo siigo.settings lee la migración
+    // InitialInvoicing para sembrar las asignaciones. Sin FKs a otros esquemas: empresa y conexión son referencias blandas.
+    await services.InitializeInvoicingDatabaseAsync(
         cancellationToken);
 
     // Coordinadora (spec 2026-11-21): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas: conexión, pedido y ciudad son

@@ -17,6 +17,7 @@ using Modules.Customers.Application;
 using Modules.Geography.Application;
 using Modules.Hr.Application;
 using Modules.Integrations.Application;
+using Modules.Invoicing.Application;
 using Modules.Loans.Application;
 using Modules.Messaging.Application;
 using Modules.Payroll.Application;
@@ -481,7 +482,9 @@ public sealed class CompositionRootTests
         // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
         // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
         // + los dos de Proyectos (projects.read, projects.manage, spec 2026-12-15, rebanada 1).
-        Assert.Equal(150, PermissionConstants().Length);
+        // + los tres de Facturación electrónica (invoicing.settings.manage, invoicing.invoice.issue, invoicing.calls.read, spec 2026-12-15, rebanada 1).
+        // Los tres equivalentes de SiigoPermissions repiten esos códigos y .Distinct no los cuenta dos veces.
+        Assert.Equal(153, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -1664,6 +1667,72 @@ public sealed class CompositionRootTests
         Assert.Contains(SiigoPermissions.SettingsManage, FactoryPermissions(provider, "billing"));
         // Decisión del owner (2026-11-25): quien factura ve las fallas de sus llamadas, aunque lleven datos del cliente.
         Assert.Contains(SiigoPermissions.CallsRead, FactoryPermissions(provider, "billing"));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 (facturación electrónica, rebanada 1): los tres permisos exigen el módulo <c>invoicing</c>; admin y facturación
+    /// los llevan todos, como sus equivalentes de Siigo. Asesor y cajero, ninguno. Los códigos van literales: son el contrato con el
+    /// frontend y con los roles guardados (los copia la migración <c>GrantInvoicingPermissions</c>).
+    /// </summary>
+    [Fact]
+    public void TheInvoicingPermissionsRequireTheModuleAndGoToAdminAndBilling()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var definitions = RegisteredPermissionDefinitions()
+            .ToDictionary(definition => definition.Permission, StringComparer.Ordinal);
+        var all = new[] { InvoicingPermissions.SettingsManage, InvoicingPermissions.InvoiceIssue, InvoicingPermissions.CallsRead };
+
+        Assert.Equal(["invoicing.settings.manage", "invoicing.invoice.issue", "invoicing.calls.read"], all);
+        foreach (var permission in all)
+        {
+            Assert.Equal([ModuleKeys.Invoicing], definitions[permission].RequiredModules!.ToArray());
+            Assert.Equal("Facturación electrónica", definitions[permission].Category);
+            Assert.Contains(permission, FactoryPermissions(provider, "admin"));
+            Assert.Contains(permission, FactoryPermissions(provider, "billing"));
+            Assert.DoesNotContain(permission, FactoryPermissions(provider, "advisor"));
+            Assert.DoesNotContain(permission, FactoryPermissions(provider, "cashier"));
+        }
+    }
+
+    /// <summary>La otra mitad de cada permiso: sin la política, <c>RequireAuthorization</c> no resuelve y el síntoma es 500, no 403.</summary>
+    [Fact]
+    public async Task TheInvoicingPermissionsHaveTheirPolicies()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        foreach (var permission in new[] { "invoicing.settings.manage", "invoicing.invoice.issue", "invoicing.calls.read" })
+        {
+            var policy = await policies.GetPolicyAsync(permission);
+            Assert.NotNull(policy);
+            Assert.Equal([permission], AcceptedPermissions(policy));
+        }
+    }
+
+    /// <summary>Siigo no ve a Invoicing (<c>SiigoLayerTests</c>), así que sus equivalentes son literales propios. Esta prueba los amarra
+    /// a los permisos de Invoicing: si uno cambia, el otro lado no se queda aceptando un código que ya no existe.</summary>
+    [Fact]
+    public void TheSiigoEquivalentsAreTheInvoicingPermissions()
+    {
+        Assert.Equal(InvoicingPermissions.SettingsManage, SiigoPermissions.SettingsManageEquivalent);
+        Assert.Equal(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssueEquivalent);
+        Assert.Equal(InvoicingPermissions.CallsRead, SiigoPermissions.CallsReadEquivalent);
+    }
+
+    /// <summary>CA-2: las políticas de las rutas <c>/siigo</c> conservan su nombre y aceptan el permiso viejo o su equivalente nuevo.</summary>
+    [Theory]
+    [InlineData("siigo.settings.manage", "invoicing.settings.manage")]
+    [InlineData("siigo.invoice.issue", "invoicing.invoice.issue")]
+    [InlineData("siigo.calls.read", "invoicing.calls.read")]
+    public async Task TheSiigoPoliciesAcceptTheInvoicingEquivalent(string siigoPermission, string invoicingPermission)
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+
+        var policy = await policies.GetPolicyAsync(siigoPermission);
+
+        Assert.NotNull(policy);
+        Assert.Equal([siigoPermission, invoicingPermission], AcceptedPermissions(policy));
     }
 
     /// <summary>

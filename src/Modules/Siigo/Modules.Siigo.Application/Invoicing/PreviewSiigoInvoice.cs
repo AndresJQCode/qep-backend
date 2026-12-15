@@ -21,6 +21,7 @@ public sealed class PreviewSiigoInvoiceHandler(
     ITenantModules tenantModules,
     ISiigoOrderSource orders,
     ISiigoSettingsRepository settingsRepository,
+    ISiigoCompanyAssignments assignments,
     ISiigoForeignCityInbox foreignCities,
     ILogger<PreviewSiigoInvoiceHandler> logger) : IQueryHandler<PreviewSiigoInvoiceQuery, SiigoInvoicePreviewDto>
 {
@@ -28,7 +29,7 @@ public sealed class PreviewSiigoInvoiceHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await SiigoInvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
-        var context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, query.TenantId, query.OrderId, cancellationToken);
+        var context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, assignments, query.TenantId, query.OrderId, cancellationToken);
         await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, query.TenantId, context.Input, cancellationToken);
 
         return SiigoInvoiceBuilder.Build(context.Input, context.Settings, null) switch

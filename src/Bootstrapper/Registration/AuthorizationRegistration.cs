@@ -17,6 +17,7 @@ using Modules.Customers.Application;
 using Modules.Geography.Application;
 using Modules.Hr.Application;
 using Modules.Integrations.Application;
+using Modules.Invoicing.Application;
 using Modules.Messaging.Application;
 using Modules.Payroll.Application;
 using Modules.Pipeline.Application;
@@ -238,6 +239,10 @@ internal static class AuthorizationRegistration
                 SiigoPermissions.InvoiceIssue,
                 // Spec 2026-11-21: ver las llamadas a Siigo que fallaron; el cuerpo lleva datos del cliente.
                 SiigoPermissions.CallsRead,
+                // Spec 2026-12-15 (facturación electrónica): los equivalentes nuevos de los tres de Siigo; admin los lleva todos.
+                InvoicingPermissions.SettingsManage,
+                InvoicingPermissions.InvoiceIssue,
+                InvoicingPermissions.CallsRead,
                 // Spec 2026-11-21 (integración Coordinadora) §5.6: configurar la conexión y generar guías.
                 CoordinadoraPermissions.SettingsManage,
                 CoordinadoraPermissions.ShipmentManage,
@@ -436,6 +441,10 @@ internal static class AuthorizationRegistration
                 // Decisión del owner (2026-11-25): facturación ve las fallas de las llamadas a Siigo para saber por qué no salió
                 // su factura, aunque la petición y la respuesta lleven datos del cliente.
                 SiigoPermissions.CallsRead,
+                // Spec 2026-12-15 (facturación electrónica): facturación recibe los equivalentes nuevos de sus tres permisos de Siigo.
+                InvoicingPermissions.SettingsManage,
+                InvoicingPermissions.InvoiceIssue,
+                InvoicingPermissions.CallsRead,
                 // Spec 2026-11-22 (tareas internas) D-4: cualquier miembro crea y trabaja tareas; no ve tickets de clientes.
                 SupportPermissions.TaskUse
             ]));
@@ -561,6 +570,7 @@ internal static class AuthorizationRegistration
         services.AddPurchasesModulePermissions();
         services.AddWholesaleModulePermissions();
         services.AddSiigoModulePermissions();
+        services.AddInvoicingModulePermissions();
         services.AddCoordinadoraModulePermissions();
         services.AddApiAccessModulePermissions();
         services.AddServiceContractsModulePermissions();
@@ -609,6 +619,7 @@ internal static class AuthorizationRegistration
             .AddPurchasesModulePolicies()
             .AddWholesaleModulePolicies()
             .AddSiigoModulePolicies()
+            .AddInvoicingModulePolicies()
             .AddCoordinadoraModulePolicies()
             .AddServiceContractsModulePolicies()
             .AddLoansModulePolicies()

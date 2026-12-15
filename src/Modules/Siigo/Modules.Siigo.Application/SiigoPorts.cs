@@ -100,9 +100,50 @@ public interface ISiigoSettingsRepository
     Task<SiigoSettings?> FindByCompanyAsync(
         Guid tenantId, Guid companyId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Como <see cref="FindByCompanyAsync"/> pero por la conexión, con las mismas inclusiones y sólo lectura. Es lo que la factura carga
+    /// una vez que Facturación electrónica dijo con qué conexión factura la empresa (spec 2026-12-15 §2): la fuente de esa elección ya
+    /// no es <c>siigo.settings.company_id</c>. <c>null</c> si la conexión no tiene configuración (o es de otro tenant).
+    /// </summary>
+    Task<SiigoSettings?> FindByConnectionForInvoiceAsync(
+        Guid tenantId, Guid connectionId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
     /// <summary>Marks the row for deletion on the next save; its links go with it (cascade). Only for settings whose connection no longer
     /// exists: <c>siigo.settings</c> has no FK to Integrations, so deleting a connection leaves its row behind.</summary>
     void Remove(SiigoSettings settings);
+
+    /// <summary>Vuelve a leer los valores de la fila que ya está rastreada. Para quien la modificó otro contexto, dentro de una transacción
+    /// ajena (el espejo de la empresa, <c>SiigoCompanyMirror</c>), y arma la respuesta con lo que quedó guardado. Los vínculos no cambian.</summary>
+    Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken);
+}
+
+/// <summary>Cómo terminó asignar una empresa a una conexión de Siigo.</summary>
+public enum SiigoCompanyAssignmentOutcome
+{
+    Assigned,
+
+    /// <summary>La empresa ya factura con otra conexión que existe: 409 <c>siigo.settings.company_taken</c>.</summary>
+    CompanyTaken,
+}
+
+/// <summary>
+/// Spec 2026-12-15 §2: la asignación de la empresa que factura con cada conexión ya no vive en Siigo sino en Facturación electrónica
+/// (<c>Invoicing</c>), que Siigo no ve (<c>SiigoLayerTests</c>). Este puerto la lee y la escribe; el adaptador de Bootstrapper reenvía a
+/// <c>InvoicingAssignments</c>. Lo usan la ruta vieja <c>PUT …/company</c> y la emisión de facturas.
+/// </summary>
+public interface ISiigoCompanyAssignments
+{
+    /// <summary>La conexión de Siigo con la que factura la empresa, o <c>null</c> si no factura o factura con otro proveedor.</summary>
+    Task<Guid?> FindConnectionOfCompanyAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Que la conexión facture para la empresa, con la semántica de la ruta vieja: si la empresa ya factura con otra conexión que existe,
+    /// <see cref="SiigoCompanyAssignmentOutcome.CompanyTaken"/>; si la conexión facturaba para otra empresa, esa queda sin proveedor. Con
+    /// facturas abiertas en la conexión, 409 <c>invoicing.assignment.open_invoices</c>. Escribe la asignación y el espejo de Siigo en una
+    /// sola transacción. <paramref name="actorId"/> es quien firma el cambio, para las auditorías.
+    /// </summary>
+    Task<SiigoCompanyAssignmentOutcome> AssignAsync(
+        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>Las facturas de Siigo (<c>siigo.invoices</c>). Con tracking: el llamador modifica y guarda con <see cref="ISiigoUnitOfWork"/>.
@@ -119,6 +160,10 @@ public interface ISiigoInvoiceRepository
     /// <summary>Todas las facturas de flete de esos pedidos del tenant, en cualquier estado. Sin pedidos, ninguna.</summary>
     Task<IReadOnlyList<SiigoInvoice>> ListFreightAsync(
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
+
+    /// <summary>Las facturas de la conexión que siguen abiertas (<c>Pending</c> o <c>Unknown</c>, <see cref="SiigoInvoice.IsOpen"/>), de la
+    /// más vieja a la más nueva. Es lo que frena cambiar de proveedor a la empresa que factura con esa conexión (spec 2026-12-15 §2).</summary>
+    Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
 
     void Add(SiigoInvoice invoice);
 }

@@ -32,6 +32,15 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   compila y deja en 500 el detalle y el `DELETE` del proveedor, o las altas y ediciones de órdenes. Los amarran
   `DeleteSupplierApiTests` (Purchases.IntegrationTests) y `SupplierDeleteApiTests`, que corren contra el esquema migrado.
 - **`PurchasesReceivingModeReader` lee `wms.settings (tenant_id, receiving_enabled)` por nombre.** Es SQL crudo en Bootstrapper sobre la conexión del `PurchasesDbContext` (sin fila, apagado; el módulo `wms` apagado también lo apaga). Renombrar esas columnas compila y deja pasar la recepción manual de Compras cuando el tenant recibe con el WMS, sin ningún error: lo amarra `ReceivingModeReaderTests`, que resuelve el adaptador real contra el esquema migrado.
+- **`CompanyUsageChecker` también lee `invoicing.company_providers (tenant_id, company_id, connection_id)`** (spec 2026-12-15): la
+  empresa cuenta como usada sólo si la fila tiene `connection_id` (`IS NOT NULL`); una fila «Sin proveedor» es historial de versión y no
+  impide borrar. Renombrar una de esas columnas compila y deja el `DELETE` de compañía en 500 (`42703`); lo amarran
+  `CompanyUsageCheckerTests.ARowWithAConnectionMakesTheCompanyUsedButOneWithoutProviderDoesNot` (réplica a mano) y
+  `CompanyDeletionApiTests.TheRealUsageCheckerRunsAgainstTheMigratedSchema` (esquema migrado). Además la migración `InitialInvoicing`
+  (`BackfillSql`) lee `siigo.settings (tenant_id, company_id, connection_id)` e `integrations.connections (id, tenant_id, provider_key)`
+  por nombre, con un guardián `to_regclass`; la amarra `InvoicingMigrationTests`. Y `SiigoCompanyMirror` (Siigo, no Bootstrapper) escribe
+  `siigo.settings.company_id` dentro de la transacción de Facturación, en un contexto de Siigo inscrito en la conexión de `InvoicingDbContext`
+  (`SiigoInvoicingProvider`).
 - **`CompanyUsageChecker` lee ocho tablas y dos jsonb de otros módulos por nombre** (spec 2026-12-11), en SQL crudo en Bootstrapper
   sobre la conexión del `CompaniesDbContext` (un solo `SELECT EXISTS … UNION ALL`, `tenant_id` y compañía como parámetros tipados;
   cuenta cualquier estado). Tabla y columna: `quotations.quotations.billing_company_id`, `quotations.orders.billing_company_id`,

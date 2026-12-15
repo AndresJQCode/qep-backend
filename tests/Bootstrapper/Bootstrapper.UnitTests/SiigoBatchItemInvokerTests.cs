@@ -57,6 +57,21 @@ public sealed class SiigoBatchItemInvokerTests
             outcome);
     }
 
+    // Spec 2026-12-15 (facturación electrónica), CA-2: quien sólo tiene el permiso nuevo también puede emitir la tanda. Pasa la puerta
+    // de permiso (el resultado ya no es InvoiceBatchForbidden) y llega a la conexión, que aquí está caída.
+    [Fact]
+    public async Task OnlyTheInvoicingIssuePermissionIsEnoughToInvoice()
+    {
+        var outcome = await InvokeAsync(
+            permitted: true,
+            new ConflictingDispatcher(SiigoErrorCodes.ConnectionUnavailable),
+            new OrderMarks(true),
+            [],
+            grantedPermission: "invoicing.invoice.issue");
+
+        Assert.Equal(new SiigoBatchItemOutcome.Failed(SiigoErrorCodes.ConnectionUnavailable), outcome);
+    }
+
     [Fact]
     public async Task AnOrderWithoutALiveInvoiceStaysFailed()
     {
@@ -309,7 +324,11 @@ public sealed class SiigoBatchItemInvokerTests
             rows);
 
     private static async Task<SiigoBatchItemOutcome> InvokeAsync(
-        bool permitted, IRequestDispatcher dispatcher, OrderMarks orders, SiigoInvoice[] rows)
+        bool permitted,
+        IRequestDispatcher dispatcher,
+        OrderMarks orders,
+        SiigoInvoice[] rows,
+        string grantedPermission = SiigoPermissions.InvoiceIssue)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -319,7 +338,7 @@ public sealed class SiigoBatchItemInvokerTests
         services.AddSingleton<ISiigoOrderSource>(orders);
         services.AddSingleton<IClock>(new FixedClock());
         await using var provider = services.BuildServiceProvider();
-        var invoker = ActivatorUtilities.CreateInstance<SiigoBatchItemInvoker>(provider, new Permissions(permitted));
+        var invoker = ActivatorUtilities.CreateInstance<SiigoBatchItemInvoker>(provider, new Permissions(permitted, grantedPermission));
 
         return await invoker.InvokeAsync(TenantId, Guid.CreateVersion7(), OrderId, null, TestContext.Current.CancellationToken);
     }
@@ -356,13 +375,13 @@ public sealed class SiigoBatchItemInvokerTests
             throw new NotSupportedException();
     }
 
-    private sealed class Permissions(bool permitted) : IAuthorizationService
+    private sealed class Permissions(bool permitted, string grantedPermission) : IAuthorizationService
     {
         public Task<AuthorizationDecision> AuthorizeAsync(Guid subjectId, Guid tenantId, string permission, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyCollection<string>?> ResolvePermissionsAsync(Guid subjectId, Guid tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyCollection<string>?>(permitted ? [SiigoPermissions.InvoiceIssue] : []);
+            Task.FromResult<IReadOnlyCollection<string>?>(permitted ? [grantedPermission] : []);
     }
 
     private sealed class ConflictingDispatcher(string code) : IRequestDispatcher
@@ -394,6 +413,10 @@ public sealed class SiigoBatchItemInvokerTests
 
         public Task<IReadOnlyList<SiigoInvoice>> ListByIdsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(
+            Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public void Add(SiigoInvoice invoice) => throw new NotSupportedException();

@@ -41,5 +41,14 @@ internal sealed class SiigoInvoiceRepository(SiigoDbContext dbContext) : ISiigoI
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(
+        Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        await dbContext.Invoices
+            .Where(invoice => invoice.TenantId == tenantId && invoice.ConnectionId == connectionId
+                && (invoice.Status == SiigoInvoiceStatus.Pending || invoice.Status == SiigoInvoiceStatus.Unknown))
+            .OrderBy(invoice => invoice.CreatedAt)
+            .ThenBy(invoice => invoice.Id)
+            .ToListAsync(cancellationToken);
+
     public void Add(SiigoInvoice invoice) => dbContext.Invoices.Add(invoice);
 }

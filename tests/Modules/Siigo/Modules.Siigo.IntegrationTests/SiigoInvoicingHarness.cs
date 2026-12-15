@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Modules.Customers.Application;
+using Modules.Integrations.Domain;
+using Modules.Invoicing.Application;
 using Modules.Quotations.Application;
 using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
@@ -191,6 +193,12 @@ internal static class SiigoInvoicingHarness
             "{\"id\":\"" + id + "\",\"name\":\"" + number + "\",\"total\":" + amount + stamp + "}");
     }
 
+    /// <summary>Deja una conexión más del tenant configurada de punta a punta como la del mundo (sin darle la empresa: eso lo decide la
+    /// prueba por la asignación de Invoicing), para probar que la factura sale por la conexión que la asignación vigente dice.</summary>
+    public static Task ConfigureConnectionAsync(InvoicingWorld world, Guid connectionId) =>
+        ConfigureSettingsAsync(
+            world.Factory, world.Tenant, connectionId, world.Company, world.VariantId, false, false, true, true, assignCompany: false);
+
     // La configuración que haría el asistente, por el repositorio y el dominio (los endpoints del asistente ya tienen sus pruebas).
     private static async Task ConfigureSettingsAsync(
         WebApplicationFactory<Program> factory,
@@ -201,13 +209,21 @@ internal static class SiigoInvoicingHarness
         bool sendToDian,
         bool freightSeparate,
         bool linkProduct,
-        bool linkAdvisor)
+        bool linkAdvisor,
+        bool assignCompany = true)
     {
         await using var scope = factory.Services.CreateAsyncScope();
+        // Con qué conexión factura la empresa lo dice la asignación de Facturación electrónica (spec 2026-12-15): se escribe por el mismo
+        // servicio que usa la ruta vieja, que también refleja la empresa en la configuración de Siigo.
+        if (assignCompany)
+        {
+            await scope.ServiceProvider.GetRequiredService<InvoicingAssignments>().MoveConnectionAsync(
+                tenant.TenantId, tenant.OwnerUserId, IntegrationProviders.Siigo.Key, connectionId, company.Id, TestContext.Current.CancellationToken);
+        }
+
         var repository = scope.ServiceProvider.GetRequiredService<ISiigoSettingsRepository>();
         var settings = await repository.FindOrCreateAsync(tenant.TenantId, connectionId, withVariantLinks: true, TestContext.Current.CancellationToken)
             ?? throw new InvalidOperationException("The settings of the connection were not created.");
-        settings.AssignCompany(company.Id);
         settings.UpdateDocument(new SiigoDocumentSettings("24446", "11", "3", sendToDian, false, freightSeparate, "FLETE"));
         settings.ReplaceTaxLinks([new SiigoTaxLink(19, "13156")]);
         settings.UpdatePayments(new SiigoPaymentSettings(

@@ -94,6 +94,18 @@ public sealed class SiigoLayerTests
         }
     }
 
+    // CA-6, por el otro lado: Siigo no ve a Invoicing. El proveedor se enchufa por IInvoicingProvider y la unión vive en
+    // Bootstrapper (SiigoInvoicingProvider, SiigoCompanyAssignments).
+    [Fact]
+    public void SiigoDoesNotReferenceInvoicing()
+    {
+        foreach (var assembly in ModuleAssemblies)
+        {
+            Assert.DoesNotContain(ReferenceNamesOf(assembly), name =>
+                name is not null && name.StartsWith("Modules.Invoicing", StringComparison.Ordinal));
+        }
+    }
+
     private static string?[] ReferenceNamesOf(Assembly assembly) => assembly
         .GetReferencedAssemblies()
         .Select(name => name.Name)

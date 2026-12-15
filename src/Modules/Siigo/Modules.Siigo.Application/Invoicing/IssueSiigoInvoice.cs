@@ -69,6 +69,7 @@ public sealed class IssueSiigoInvoiceHandler(
     IMembershipDirectory memberships,
     ISiigoOrderSource orders,
     ISiigoSettingsRepository settingsRepository,
+    ISiigoCompanyAssignments assignments,
     ISiigoConnectionDirectory connections,
     ISiigoApi api,
     ISiigoInvoiceRepository invoices,
@@ -184,7 +185,7 @@ public sealed class IssueSiigoInvoiceHandler(
         DateTimeOffset now,
         CancellationToken cancellationToken)
     {
-        var context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, command.TenantId, command.OrderId, cancellationToken);
+        var context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, assignments, command.TenantId, command.OrderId, cancellationToken);
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
         // customer_city_unlinked y el pedido queda not_ready). Sólo aquí: ResumeAsync no carga el pedido ni anota.
         await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, command.TenantId, context.Input, cancellationToken);
