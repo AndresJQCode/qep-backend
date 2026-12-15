@@ -1015,9 +1015,9 @@ por unidad.
 Cada tenant tiene prendidos los módulos comerciales que contrató, en `tenancy.tenant_modules`: la
 fila **activa** (`status = 'active'`) es el módulo. Una fila `inactive` es un módulo apagado que
 conserva quién lo prendió y desde cuándo (`source`, `enabled_at`, `status_changed_at`). Las claves son
-`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling`, `projects` y `coordinadora`; `quotations` exige
+`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling`, `projects`, `coordinadora` e `invoicing`; `quotations` exige
 `catalog`, `customers` y `companies`, `orders` exige lo mismo (no `quotations`: un pedido nace sin cotización, así que la consola de plataforma puede ocultar cotizaciones y el tenant sigue vendiendo por pedidos; la configuración de envíos, el contenido del PDF, los canales de WhatsApp y Zenvia los comparten ambos módulos y quedan disponibles con cualquiera de los dos), `pos` exige `catalog` y
-`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging` y `coordinadora` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
+`companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging`, `coordinadora` exige `orders` e `invoicing` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
 Storage, Platform, Geography, Audit, Notifications e Integrations son núcleo y no se apagan;
 Integrations filtra su catálogo de proveedores por los módulos activos del tenant.
 
@@ -6574,6 +6574,48 @@ apagado ninguna puede salir mal sin que se vea):
 | V-6 | Si una factura electrónica exige `fiscal_responsibilities` y `vat_responsible` en el cliente, y el formato de `person_type`                                                           | Mirar el rechazo con un cliente persona jurídica                 |
 | V-7 | Código y texto de `invalid_total_payments` con y sin retenciones; base mínima (UVT) y redondeo de cada retención; ReteIVA y autorretención; borrado de una factura sin emitir por API | Con la primera factura real sin emitir (`stamp.send = false`)    |
 | V-8 | Cuándo exige Siigo la bodega en un ítem y si un servicio la rechaza                                                                                                                   | Facturar un producto con control de inventario y un servicio     |
+
+### Facturación electrónica (módulo común y proveedor por empresa)
+
+Rebanada 1 de 7 (spec `docs/superpowers/specs/2026-12-15-invoicing-proveedor-por-empresa-design.md`). Qué **Proveedor de facturación**
+y qué conexión usa cada **Empresa** deja de vivir dentro de Siigo: lo guarda el módulo `invoicing` (depende de `orders`, no está en
+`DefaultForNewTenants`; el operador lo prende, como `siigo`), esquema `invoicing`, tabla `invoicing.company_providers` (PK
+`(tenant_id, company_id)`, `provider_key` y `connection_id` nulos juntos, `version` como token de concurrencia, índice único
+`IX_company_providers_tenant_connection`: una conexión nunca factura para dos empresas, tampoco con dos peticiones a la vez). Un
+proveedor se enchufa por el puerto `IInvoicingProvider`; hoy sólo Siigo (`SiigoInvoicingProvider`, en Bootstrapper). `Invoicing` y
+`Siigo` no se referencian (`InvoicingLayerTests`, `SiigoLayerTests`).
+
+**Rutas** (`/api/v1/tenants/{tenantId}/invoicing`, permiso `invoicing.settings.manage`; el handler revalida tenant, permiso y módulo: 403,
+nunca 404):
+
+| Método | Ruta | Qué hace |
+| ------ | ---- | -------- |
+| `GET`  | `/companies` | Cada empresa con su proveedor, su conexión, `version`, `status` (`Ready`, `Incomplete`, `NotInvoicing`) y `missingSteps` (nombres de los pasos del proveedor), más `hasConnections` |
+| `GET`  | `/companies/{companyId}/options` | Proveedores con sus conexiones libres, más la propia de la empresa |
+| `PUT`  | `/companies/{companyId}/provider` | `{ connectionId: guid \| null }` con `If-Match` (sin él, 428; versión vieja, 412); nulo es «Sin proveedor». Responde la fila y su `ETag` |
+
+Errores del `PUT`: 409 `invoicing.assignment.open_invoices` con `openInvoices: [{ orderId, orderNumber, status }]` (`Sending` o
+`ToConfirm`; se comprueba **antes** de escribir, así que no cambia nada), 409 `invoicing.assignment.connection_taken`, 422
+`invoicing.assignment.connection_invalid` (campo `connectionId`) y 422 `invoicing.assignment.company_invalid` (empresa inactiva o borrada).
+
+**Permisos:** `invoicing.settings.manage`, `invoicing.invoice.issue` e `invoicing.calls.read`; de fábrica, `admin` y `billing`, y la migración
+los da a cada rol guardado que tenga el equivalente de Siigo. **Hasta la rebanada 7** toda ruta `/siigo…` acepta el permiso viejo o su
+equivalente nuevo, y el módulo `siigo` o `invoicing` (las políticas de Siigo conservan su nombre; `SiigoAuthorization` y el invocador
+de tandas aceptan los dos).
+
+**Una sola regla para los dos caminos.** `PUT /siigo/connections/{id}/company` sigue viva para el frontend viejo y escribe en la misma
+asignación por `AssignmentWriter` (transacción, facturas abiertas, guardado, espejo y auditoría): conserva `409 siigo.settings.company_taken` y
+`422 siigo.settings.company_invalid`, y puede responder `409 invoicing.assignment.open_invoices`. Siigo emite con la asignación vigente
+(`SiigoInvoiceSupport.LoadAsync` pregunta con qué conexión factura la empresa); sin asignación, el mismo `422 siigo.invoice.no_connection`
+de siempre. `siigo.settings.company_id` se conserva como **espejo**, escrito en la misma transacción, para la configuración de Siigo y para un
+rollback a la imagen anterior; se retira en la rebanada 7.
+
+**Migraciones** (todas con `Up` aditivo, ninguna borra datos): `AddInvoicingModuleKey` (Tenancy: el `CHECK` con `invoicing` y la fila para cada
+tenant con `siigo`), `GrantInvoicingPermissions` (Authorization: agrega el código a los roles que tienen el de Siigo) e `InitialInvoicing`
+(Invoicing: la tabla y el relleno desde `siigo.settings`, que lee por nombre; ver `.claude/rules/sql-entre-modulos.md`). **Despliegue con corte:**
+`TenantModuleKey.Parse` lanza con una clave desconocida y un pod viejo que lea la fila `invoicing` falla, así que va con `Recreate` o con el backend
+a cero réplicas. Prender `siigo` después de la migración no prende `invoicing`: queda para el operador. Los permisos cambiados por SQL tardan hasta
+60 s en verse (caché de permisos).
 
 ### Integración con Coordinadora
 

@@ -59,6 +59,9 @@ Quien arma el alcance y las horas de una cotización de proyecto, sin ver precio
 Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Empresa**.
 _Evitar:_ excepción por empleado.
 
+**Facturación electrónica** (`Invoicing`):
+Emisión y seguimiento de las facturas legales de los pedidos.
+
 **Fase** (`ProjectPlanPhase`) e **Ítem** (`ProjectPlanItem`):
 Etapa del alcance y cada trabajo que contiene.
 
@@ -82,6 +85,10 @@ Fases, ítems y horas reutilizables, sin precios.
 
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del **Espacio de trabajo**; 0 es envío gratis.
+
+**Proveedor de facturación** (`InvoicingProvider`):
+Servicio externo con el que una **Empresa** emite sus facturas.
+_Evitar:_ proveedor, a secas.
 
 **Punto de recogida** (`pickupPoint`):
 Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horario, activo). El pedido guarda una copia. No es una sede de Agenda, un centro de trabajo de RR. HH. ni una bodega de WMS.
