@@ -1260,6 +1260,9 @@ Modules.Quotations.Application.ExportQuotationsValidator | . | createdFrom
 Modules.Quotations.Application.ExportQuotationsValidator | . | createdTo
 Modules.Quotations.Application.ExportQuotationsValidator | . | createdTo
 Modules.Quotations.Application.ExportQuotationsValidator | . | createdTo
+Modules.Quotations.Application.OpenProjectCommentAttachmentValidator | . | mimeType
+Modules.Quotations.Application.OpenProjectCommentAttachmentValidator | . | name
+Modules.Quotations.Application.OpenProjectCommentAttachmentValidator | . | sizeBytes
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | clientId
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | items
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | items[]

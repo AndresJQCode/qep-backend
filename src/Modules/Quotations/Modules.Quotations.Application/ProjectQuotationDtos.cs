@@ -172,3 +172,38 @@ public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal);
 /// <summary>Una página de la lista y el total que la pantalla necesita para paginar: un conteo de cotizaciones, no de dinero.</summary>
 public sealed record ProjectQuotationPage(
     IReadOnlyList<ProjectQuotationListItemDto> Items, int Total, int Page, int PageSize);
+
+/// <summary>
+/// Un comentario del hilo de la cotización (mesas 3 y 4), con el autor ya nombrado y sus archivos en el orden en que se mandaron.
+/// Notas BFF: <c>Files</c> viaja siempre, vacía si no hay adjuntos, con el nombre, el tipo y el tamaño ya guardados, para que la pantalla
+/// pinte el chip sin pedir cada archivo a Storage; <c>AuthorName</c> es nulo sólo si la membresía ya no existe. La lista va del más
+/// nuevo al más viejo y completa (sin paginar): es el orden en que el hilo se lee.
+/// </summary>
+public sealed record ProjectQuotationCommentDto(
+    Guid Id,
+    Guid AuthorMemberId,
+    string? AuthorName,
+    string Text,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<ProjectQuotationCommentFileDto> Files);
+
+public sealed record ProjectQuotationCommentFileDto(Guid FileId, string Name, string MimeType, long SizeBytes);
+
+/// <summary>Lo que se manda para comentar. <c>FileIds</c> son subidas que se abrieron y se completaron para esta misma cotización, en
+/// el orden en que el comentario las muestra. Los campos son nulos para que un cuerpo incompleto sea un 422 de campo y no un error de
+/// lectura del JSON.</summary>
+public sealed record AddProjectCommentRequest(string? Text, IReadOnlyList<Guid>? FileIds);
+
+/// <summary>Lo que el navegador está por subir, para abrir la sesión antes del PUT.</summary>
+public sealed record ProjectCommentAttachmentRequest(string? Name, string? MimeType, long? SizeBytes);
+
+/// <summary>La sesión de subida: la URL firmada (absoluta) y las cabeceras, que el navegador manda tal cual en el PUT porque van
+/// firmadas. No hay clave de subida: el dueño del archivo es la cotización y el servidor lo deriva.</summary>
+public sealed record ProjectCommentAttachmentSessionDto(
+    Guid FileId, string UploadUrl, IReadOnlyDictionary<string, string> Headers);
+
+/// <summary><c>available</c> o <c>rejected</c>: un archivo rechazado no es un error, la pantalla lo dice antes de enviar el comentario.</summary>
+public sealed record ProjectCommentAttachmentStatusDto(string Status);
+
+/// <summary>La URL firmada de 5 minutos para bajar un archivo de un comentario.</summary>
+public sealed record ProjectCommentDownloadDto(string Url);

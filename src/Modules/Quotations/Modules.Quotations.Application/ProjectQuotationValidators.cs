@@ -162,3 +162,26 @@ public sealed class ReturnToEstimationValidator : AbstractValidator<ReturnToEsti
             .Must(note => note is null || note.Trim().Length <= ProjectPlanLimits.ReturnNoteMaxLength)
             .WithMessage($"La nota admite hasta {ProjectPlanLimits.ReturnNoteMaxLength} caracteres.");
 }
+
+/// <summary>Lo que se declara antes de subir un adjunto: las reglas de <see cref="ProjectCommentAttachmentRules"/> (PDF, JPG, PNG o
+/// WEBP, hasta 10 MB y un nombre simple), cada una en su campo. Storage vuelve a revisar la declaración.</summary>
+public sealed class OpenProjectCommentAttachmentValidator : AbstractValidator<ProjectCommentAttachmentRequest>
+{
+    public OpenProjectCommentAttachmentValidator()
+    {
+        RuleFor(request => request.Name)
+            .Cascade(CascadeMode.Stop)
+            .Must(ProjectCommentAttachmentRules.IsValidName)
+            .WithMessage($"El nombre del archivo debe ser un nombre simple de 1 a {ProjectCommentAttachmentRules.NameMaxLength} caracteres.")
+            .Must(ProjectCommentAttachmentRules.HasAllowedExtension)
+            .WithMessage("Sube un PDF o una imagen (JPG, PNG o WEBP).");
+        RuleFor(request => request.MimeType)
+            .Must((request, mimeType) => ProjectCommentAttachmentRules.IsAllowedType(request.Name, mimeType))
+            .When(request => ProjectCommentAttachmentRules.IsValidName(request.Name)
+                && ProjectCommentAttachmentRules.HasAllowedExtension(request.Name))
+            .WithMessage("El tipo del archivo no corresponde a su extensión.");
+        RuleFor(request => request.SizeBytes)
+            .Must(size => size is { } value && ProjectCommentAttachmentRules.IsValidSize(value))
+            .WithMessage("El archivo debe pesar entre 1 byte y 10 MB.");
+    }
+}

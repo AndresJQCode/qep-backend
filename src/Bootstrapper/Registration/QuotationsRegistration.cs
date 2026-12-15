@@ -298,6 +298,9 @@ internal static class QuotationsRegistration
         // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
         services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
         services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();
+        // Spec 2026-12-15 §2: los adjuntos de los comentarios de una cotización de proyecto sobre la subida sin miembro de Storage
+        // (Quotations no referencia Storage). El dueño del archivo es la cotización.
+        services.AddScoped<IProjectCommentAttachmentStorage, ProjectCommentAttachmentStorage>();
         services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
         services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
         // Mismo patron (CAT-05) entre `quotations` y `geography`: resuelve la ciudad de una parte

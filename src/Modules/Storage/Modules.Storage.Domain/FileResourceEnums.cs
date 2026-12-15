@@ -93,7 +93,13 @@ public enum FileOwnerType
     // Spec 2026-12-14 (incapacidades y licencias): el Soporte de la incapacidad. Es dato de salud. OwnerId es el employeeId (no el
     // tenantId). Sube sólo por la Solicitud (ILeaveAttachmentStore, con payroll.request.own), nunca por POST /files: por eso es dueño
     // de sistema. Se persiste por nombre en character varying(20) (15 caracteres), así que no hay migración.
-    LeaveAttachment = 21
+    LeaveAttachment = 21,
+
+    // Spec 2026-12-15 (cotización de proyecto, comentarios): el adjunto de un comentario de la cotización con plan. OwnerId es el id de la
+    // cotización (no el tenantId): un archivo de otra cotización no se completa, no se adjunta ni se descarga. Sube sólo por las rutas de
+    // comentarios (IProjectCommentAttachmentStorage, con projects.read), nunca por POST /files: por eso es dueño de sistema. Se persiste por
+    // nombre en character varying(20) (16 caracteres), así que no hay migración.
+    ProjectQuotation = 22
 }
 
 /// <summary>
@@ -109,7 +115,7 @@ public static class SystemOwnedFiles
         System.Collections.Frozen.FrozenSet.ToFrozenSet(new[]
         {
             FileOwnerType.SupportTicket, FileOwnerType.MessageTemplate, FileOwnerType.ChatbotMedia, FileOwnerType.HrDocument,
-            FileOwnerType.LeaveAttachment,
+            FileOwnerType.LeaveAttachment, FileOwnerType.ProjectQuotation,
         });
 
     public static bool Includes(FileOwnerType ownerType) => OwnerTypes.Contains(ownerType);
