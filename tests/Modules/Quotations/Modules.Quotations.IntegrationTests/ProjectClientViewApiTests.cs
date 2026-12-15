@@ -104,4 +104,79 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
         var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
         Assert.Equal(["showPhasePrices"], problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
     }
+
+    // CA-6: en `Ready`, el PDF lleva el plan —fases, hitos, soporte, supuestos y exclusiones— y ni tarifas, sugerido, comentarios ni lo
+    // que pidió el cliente. Host propio con el borde de `qcode-pdf` falso y el renderizador real, para leer lo que viajaría.
+    [Fact]
+    public async Task APlanPrintsPhasesMilestonesSupportAndAssumptions()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var handler = QCodePdfStubHandler.Returning();
+        using var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
+        var setup = await ProjectPricingSupport.SetUpAsync(seeding);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var priced = await SavePricingAsync(
+            setup,
+            quotation,
+            setup.Prototype.PricingBody(
+                setup.Prototype.FortyThirtyThirty(),
+                AccountOf(company),
+                InDays(30),
+                support: new { days = 30, price = (decimal?)2_000_000m, serviceTypeId = (Guid?)setup.Prototype.ImplantationType }));
+        using var ready = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationUrl(setup, priced)}/ready",
+            ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
+        await ReadAsync(ready, HttpStatusCode.OK);
+        var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
+        using var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+
+        using var response = await SendAsync(
+            manager, HttpMethod.Post, $"{QuotationUrl(setup, priced)}/pdf", evidence: "projects_quotation_pdf_exported.json");
+
+        var export = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.False(string.IsNullOrWhiteSpace(export.GetProperty("url").GetString()));
+        Assert.Equal(1, handler.Calls);
+        var data = handler.Last.Json().GetProperty("data");
+        var plan = data.GetProperty("projectPlan");
+        Assert.Equal(
+            ["Descubrimiento", "Construcción", "Pruebas", "Salida a producción", "App móvil"],
+            plan.GetProperty("phases").EnumerateArray().Select(phase => phase.GetProperty("name").GetString()));
+        Assert.True(plan.GetProperty("phases")[4].GetProperty("optional").GetBoolean());
+        Assert.Equal(
+            ["Al aprobar", "Al entregar Construcción", "Al cierre"],
+            plan.GetProperty("milestones").EnumerateArray().Select(milestone => milestone.GetProperty("when").GetString()));
+        Assert.Equal(30, plan.GetProperty("support").GetProperty("days").GetInt32());
+        Assert.Equal(2_000_000m, plan.GetProperty("support").GetProperty("price").GetDecimal());
+        Assert.Equal("El cliente entrega los textos.", plan.GetProperty("assumptions").GetString());
+        Assert.Equal("Sin hosting.", plan.GetProperty("exclusions").GetString());
+        // Ni una propiedad de tarifas, sugerido, roles, estimadores ni comentarios, ni lo que pidió el cliente, en todo lo que viaja.
+        AssertNothingForbidden(handler.Last.Json());
+        // Una segunda exportación sin cambios no vuelve a renderizar: la versión no cambió.
+        using var again = await SendAsync(manager, HttpMethod.Post, $"{QuotationUrl(setup, priced)}/pdf");
+        await JsonOfAsync(again, HttpStatusCode.OK);
+        Assert.Equal(1, handler.Calls);
+    }
+
+    [Fact]
+    public async Task ThePdfNeedsReadyAndManage()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var quotation = await InPricingAsync(setup);
+        var url = $"{QuotationUrl(setup, quotation)}/pdf";
+
+        using var early = await SendAsync(setup.Manager, HttpMethod.Post, url);
+        using var forbidden = await SendAsync(
+            setup.Estimator, HttpMethod.Post, url, evidence: "projects_quotation_pdf_reader_forbidden.json");
+
+        await ProblemAsync(early, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
+    }
 }

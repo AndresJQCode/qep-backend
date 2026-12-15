@@ -33,7 +33,8 @@ public static class QuotationPdfDocumentMapper
         TenantCalendar calendar,
         QuotationPdfLogo? logo,
         string? numberFormat = null,
-        string? language = null)
+        string? language = null,
+        ProjectClientViewDto? projectView = null)
     {
         var currency = Currencies.Get(quotation.Currency);
         var (thousands, decimals) = RegionalNumberFormat.Separators(numberFormat);
@@ -75,7 +76,8 @@ public static class QuotationPdfDocumentMapper
             ThousandsSeparator: thousands,
             DecimalSeparator: decimals,
             Language: SupportedLanguages.OrDefault(language),
-            Scope: ScopeFor(quotation.Project));
+            Scope: ScopeFor(quotation.Project),
+            ProjectPlan: PlanFor(projectView));
     }
 
     /// <summary>
@@ -143,6 +145,39 @@ public static class QuotationPdfDocumentMapper
             Language: SupportedLanguages.OrDefault(language),
             Scope: ScopeFor(header.Project));
     }
+
+    // Spec 2026-12-15 de precio: el plan sale de la vista del cliente, la misma que ve la pantalla, y el rótulo de cada hito se escribe
+    // acá, en español, para que la plantilla sólo inserte texto.
+    private static QuotationPdfProjectPlan? PlanFor(ProjectClientViewDto? view) =>
+        view is null
+            ? null
+            : new(
+                view.Settings.ShowHours,
+                [
+                    .. view.Phases.Select(phase => new QuotationPdfPlanPhase(
+                        phase.Name, phase.Optional, phase.Price, phase.Hours, [.. phase.Items.Select(PlanItemFor)])),
+                ],
+                [.. view.Items.Select(PlanItemFor)],
+                [
+                    .. view.Milestones.Select(milestone => new QuotationPdfPlanMilestone(
+                        milestone.Name, MilestoneWhen(milestone), milestone.Base, milestone.TaxAmount, milestone.Total)),
+                ],
+                new QuotationPdfPlanSupport(view.Support.Days, view.Support.Price, view.Support.TaxAmount),
+                view.Assumptions,
+                view.Exclusions);
+
+    private static QuotationPdfPlanItem PlanItemFor(ProjectClientItemDto item) => new(item.Text, item.Detail, item.Hours);
+
+    private static string MilestoneWhen(ProjectClientMilestoneDto milestone) => milestone.Trigger switch
+    {
+        nameof(ProjectMilestoneTrigger.Approval) => "Al aprobar",
+        nameof(ProjectMilestoneTrigger.PhaseDelivery) =>
+            string.IsNullOrWhiteSpace(milestone.PhaseName) ? "Al entregar la fase" : $"Al entregar {milestone.PhaseName}",
+        nameof(ProjectMilestoneTrigger.Closing) => "Al cierre",
+        nameof(ProjectMilestoneTrigger.Date) =>
+            milestone.Date is { } date ? $"El {QuotationPdfSectionsBuilder.DateText(date)}" : "En la fecha acordada",
+        _ => milestone.Name,
+    };
 
     private static QuotationPdfScope? ScopeFor(ProjectScopeDto? project) =>
         project is null

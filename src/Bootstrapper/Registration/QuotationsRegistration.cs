@@ -282,6 +282,9 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<SaveProjectClientViewCommand, ProjectClientViewDto>,
             SaveProjectClientViewHandler>();
+        services.AddScoped<
+            ICommandHandler<ExportProjectQuotationPdfCommand, QuotationPdfExportDto>,
+            ExportProjectQuotationPdfHandler>();
         // Las tareas que se generan desde la cotización (spec 2026-12-15 §2): se leen y se radican por IProjectQuotationTasks.
         services.AddScoped<
             IQueryHandler<ListProjectQuotationTasksQuery, ProjectQuotationTasksDto>,

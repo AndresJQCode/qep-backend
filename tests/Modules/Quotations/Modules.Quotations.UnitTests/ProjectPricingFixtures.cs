@@ -1,4 +1,6 @@
+using BuildingBlocks.Domain;
 using BuildingBlocks.Domain.Catalog;
+using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.UnitTests;
@@ -118,6 +120,50 @@ internal sealed class ProjectPricingFixtures
             ],
             support ?? new ProjectSupport(0, null, null),
             milestones ?? []);
+
+    public static readonly string ClientRequest = "Un portal para agendar citas con cinco sedes";
+
+    /// <summary>El prototipo en «Pricing», con el 40/30/30 y la vigencia, sin empresa (IVA del catálogo y moneda del tenant): lo
+    /// que el líder dejaría guardado.</summary>
+    public Quotation PricedQuotation(ProjectClientViewSettings? view = null, ProjectSupport? support = null)
+    {
+        var lead = new MemberId(Guid.CreateVersion7());
+        var estimator = new MemberId(Guid.CreateVersion7());
+        var now = new DateTimeOffset(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.CreateVersion7(), "COT-2026-0001", Guid.CreateVersion7(), lead,
+            new ProjectPlanHeader("Portal de pacientes", ClientRequest, estimator.Value, null), "COP", false, [], lead, now);
+        quotation.ReplaceProjectPlanScope(UnpricedScope(), estimator, now);
+        quotation.SubmitProjectScope(estimator, now);
+        quotation.ApplyProjectPricing(
+            Edit(
+                [
+                    Percent("Al aprobar", 40m),
+                    Percent("Al entregar construcción", 30m, ProjectMilestoneTrigger.PhaseDelivery, Build),
+                    Percent("Al cierre", 30m, ProjectMilestoneTrigger.Closing),
+                ],
+                support),
+            null,
+            new DateOnly(2027, 1, 20),
+            MunicipalContext.None,
+            ServiceTypes,
+            lead,
+            now);
+        if (view is not null)
+        {
+            quotation.SetProjectClientView(view, lead, now);
+        }
+
+        return quotation;
+    }
+
+    /// <summary>Lo que ve el cliente de <paramref name="quotation"/>, con los nombres de la empresa y del cliente de las pruebas.</summary>
+    public static ProjectClientViewDto ClientViewOf(Quotation quotation) =>
+        ProjectClientView.Build(
+            quotation,
+            "Verde Esencial S.A.S.",
+            "Ferretería El Tornillo",
+            ProjectMilestoneAllocation.Allocate(quotation.ProjectPlan!, quotation.ProjectPricing!, new HashSet<Guid>(), itemizesVat: true));
 
     public static ProjectMilestone Percent(string name, decimal percent, ProjectMilestoneTrigger trigger = ProjectMilestoneTrigger.Approval, Guid? phaseId = null) =>
         new(Guid.CreateVersion7(), name, trigger, phaseId, null, ProjectMilestoneUnit.Percent, percent);

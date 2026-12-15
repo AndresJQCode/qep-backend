@@ -1,5 +1,4 @@
 using System.Text.Json;
-using BuildingBlocks.Domain;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 
@@ -12,49 +11,11 @@ namespace Modules.Quotations.UnitTests;
 /// </summary>
 public sealed class ProjectClientViewTests
 {
-    private const string ClientRequest = "Un portal para agendar citas con cinco sedes";
-
-    private static readonly MemberId Lead = new(Guid.CreateVersion7());
-    private static readonly DateTimeOffset Now = new(2026, 12, 15, 12, 0, 0, TimeSpan.Zero);
-
     private readonly ProjectPricingFixtures _prices = new();
 
-    // El prototipo en «Pricing», con el 40/30/30, sin empresa (IVA del catálogo y moneda del tenant).
-    private Quotation Priced(ProjectClientViewSettings? view = null)
-    {
-        var estimator = Guid.CreateVersion7();
-        var quotation = Quotation.CreateProjectPlan(
-            QuotationId.New(), Guid.CreateVersion7(), "COT-2026-0001", Guid.CreateVersion7(), Lead,
-            new ProjectPlanHeader("Portal de pacientes", ClientRequest, estimator, null), "COP", false, [], Lead, Now);
-        quotation.ReplaceProjectPlanScope(_prices.UnpricedScope(), new MemberId(estimator), Now);
-        quotation.SubmitProjectScope(new MemberId(estimator), Now);
-        quotation.ApplyProjectPricing(
-            _prices.Edit(
-            [
-                ProjectPricingFixtures.Percent("Al aprobar", 40m),
-                ProjectPricingFixtures.Percent("Al entregar construcción", 30m, ProjectMilestoneTrigger.PhaseDelivery, _prices.Build),
-                ProjectPricingFixtures.Percent("Al cierre", 30m, ProjectMilestoneTrigger.Closing),
-            ]),
-            null,
-            new DateOnly(2027, 1, 20),
-            MunicipalContext.None,
-            _prices.ServiceTypes,
-            Lead,
-            Now);
-        if (view is not null)
-        {
-            quotation.SetProjectClientView(view, Lead, Now);
-        }
+    private Quotation Priced(ProjectClientViewSettings? view = null) => _prices.PricedQuotation(view);
 
-        return quotation;
-    }
-
-    private static ProjectClientViewDto Build(Quotation quotation) =>
-        ProjectClientView.Build(
-            quotation,
-            "Verde Esencial S.A.S.",
-            "Ferretería El Tornillo",
-            ProjectMilestoneAllocation.Allocate(quotation.ProjectPlan!, quotation.ProjectPricing!, new HashSet<Guid>(), itemizesVat: true));
+    private static ProjectClientViewDto Build(Quotation quotation) => ProjectPricingFixtures.ClientViewOf(quotation);
 
     private static readonly string[] Forbidden =
         ["rate", "suggest", "comment", "clientrequest", "estimat", "role", "servicetype", "task"];
@@ -77,7 +38,7 @@ public sealed class ProjectClientViewTests
 
         Assert.NotEmpty(names);
         Assert.DoesNotContain(names, name => Forbidden.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)));
-        Assert.DoesNotContain(ClientRequest, json, StringComparison.Ordinal);
+        Assert.DoesNotContain(ProjectPricingFixtures.ClientRequest, json, StringComparison.Ordinal);
     }
 
     [Fact]

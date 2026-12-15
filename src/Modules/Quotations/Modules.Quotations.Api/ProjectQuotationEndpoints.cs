@@ -117,6 +117,14 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // El PDF de lo que ve el cliente: de quien gestiona, en «lista», enviada y aprobada. No lleva If-Match: no cambia la cotización.
+        group.MapPost("/{quotationId:guid}/pdf", ExportPdfAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<QuotationPdfExportDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{quotationId:guid}/history", HistoryAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectRead)
             .Produces<IReadOnlyList<QuotationHistoryEntryDto>>()
@@ -358,6 +366,10 @@ public static class ProjectQuotationEndpoints
         httpContext.Response.Headers.ETag = $"\"{view.Version}\"";
         return Results.Ok(view);
     }
+
+    private static async Task<IResult> ExportPdfAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new ExportProjectQuotationPdfCommand(tenantId, quotationId), cancellationToken));
 
     private static async Task<IResult> HistoryAsync(
         Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

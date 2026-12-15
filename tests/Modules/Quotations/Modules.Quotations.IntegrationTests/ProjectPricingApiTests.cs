@@ -333,6 +333,8 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
             ifMatch: quotation.Version.ToString(CultureInfo.InvariantCulture));
         Assert.Equal(HttpStatusCode.Forbidden, viewRead.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, viewWrite.StatusCode);
+        using var pdf = await SendAsync(setup.Estimator, HttpMethod.Post, $"{url}/pdf");
+        Assert.Equal(HttpStatusCode.Forbidden, pdf.StatusCode);
         await ProblemAsync(elsewhere, HttpStatusCode.Forbidden, "authorization.denied");
         Assert.NotEqual(setup.TenantId, otherTenantId);
         Assert.NotEqual(Guid.Empty, otherUserId);
