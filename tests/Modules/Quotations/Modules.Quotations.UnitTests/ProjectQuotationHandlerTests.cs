@@ -184,6 +184,7 @@ public sealed class ProjectQuotationHandlerTests
             new StubQuotationRepository(quotation),
             unitOfWork,
             audit,
+            new RecordingQuotationLifecycleEventPublisher(),
             new StubProjectRoleDirectory(roles),
             new StubMembershipDirectory(callerMembershipId),
             context,
@@ -454,6 +455,35 @@ public sealed class ProjectQuotationHandlerTests
 
         Assert.Equal("EstimatorMemberId", Assert.Single(error.Errors).PropertyName);
         Assert.Equal((0, Estimator), (unitOfWork.Saves, quotation.ProjectEstimatorId!.Value));
+    }
+
+    // CA-2: el aviso sale una sola vez, con el primer guardado con horas de una cotización que tiene tarea de estimación.
+    [Fact]
+    public async Task OnlyTheFirstSaveWithHoursOfAnEstimationTaskPublishesTheStart()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+        var events = new RecordingQuotationLifecycleEventPublisher();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new SaveProjectScopeHandler(
+            new StubQuotationRepository(quotation), new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+            events, new StubProjectRoleDirectory(Roles), new StubMembershipDirectory(Estimator.Value), context, new FixedClock(Now),
+            FixedTenantModules.Simulated, new ProjectPlanScopeValidator(), NewComposer(context));
+
+        async Task SaveAsync(SaveProjectScopeRequest request) =>
+            await handler.HandleAsync(
+                new SaveProjectScopeCommand(TenantId, quotation.Id.Value, quotation.Version, request),
+                TestContext.Current.CancellationToken);
+
+        await SaveAsync(new SaveProjectScopeRequest([], [], string.Empty, string.Empty));
+        Assert.Empty(events.ProjectEstimationTaskEvents);
+
+        await SaveAsync(ScopeWith(Development));
+        await SaveAsync(ScopeWith(Design));
+
+        Assert.Equal(
+            [("estimation-started", quotation.Id.Value, quotation.ProjectEstimationTaskId)],
+            events.ProjectEstimationTaskEvents);
     }
 
     private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>

@@ -64,6 +64,18 @@ public interface IQuotationLifecycleEventPublisher
     /// entrega tras devolver la cotización avisa de nuevo.
     /// </summary>
     void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.EstimationStarted"/> (spec 2026-12-15 §2): el primer guardado con horas del alcance con
+    /// tarea de estimación. Exige que la cotización tenga <c>EstimationTaskId</c>; la versión es la que dejó el guardado.
+    /// </summary>
+    void PublishProjectEstimationStarted(Quotation quotation, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.ReturnedToEstimation"/> (spec 2026-12-15 §2): el líder la devolvió a estimación. Exige que
+    /// la cotización tenga <c>EstimationTaskId</c>; la versión es la que dejó la devolución.
+    /// </summary>
+    void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt);
 }
 
 /// <summary>Quién originó el <c>prepared</c>: la consola (<c>Manual</c>) o el empaque con la app del WMS (<c>WmsPacking</c>, T7).</summary>

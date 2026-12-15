@@ -129,7 +129,23 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
         ArgumentNullException.ThrowIfNull(quotation);
         Add(ProjectQuotationEventNames.ScopeSubmitted, quotation.Id.Value, new ProjectScopeSubmittedPayload(
             quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ProjectName ?? string.Empty,
-            quotation.AdvisorId.Value, submittedBy.Value, quotation.Version, occurredAt), occurredAt);
+            quotation.AdvisorId.Value, submittedBy.Value, quotation.Version, occurredAt, quotation.ProjectEstimationTaskId), occurredAt);
+    }
+
+    public void PublishProjectEstimationStarted(Quotation quotation, DateTimeOffset occurredAt) =>
+        AddEstimationTaskEvent(ProjectQuotationEventNames.EstimationStarted, quotation, occurredAt);
+
+    public void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt) =>
+        AddEstimationTaskEvent(ProjectQuotationEventNames.ReturnedToEstimation, quotation, occurredAt);
+
+    // Los dos eventos que mueven la tarea de estimación llevan lo mínimo para que Soporte la encuentre y la ordene (spec 2026-12-15 §2).
+    private void AddEstimationTaskEvent(string eventName, Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        var taskId = quotation.ProjectEstimationTaskId
+            ?? throw new InvalidOperationException("Only a quotation with an estimation task publishes this event.");
+        Add(eventName, quotation.Id.Value, new ProjectEstimationTaskPayload(
+            quotation.TenantId, quotation.Id.Value, taskId, quotation.Version, occurredAt), occurredAt);
     }
 
     // Las líneas del pedido en su orden, con lo que el inventario necesita: el id de la línea, la variante, la cantidad y el tipo
@@ -207,7 +223,11 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     // que el aviso se pinte sin consultar la cotización.
     private sealed record ProjectScopeSubmittedPayload(
         Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
-        Guid submittedByMemberId, long version, DateTimeOffset occurredAt);
+        Guid submittedByMemberId, long version, DateTimeOffset occurredAt, Guid? estimationTaskId);
+
+    // Spec 2026-12-15 §2: lo que Soporte necesita para mover la tarea de estimación de la cotización.
+    private sealed record ProjectEstimationTaskPayload(
+        Guid tenantId, Guid quotationId, Guid estimationTaskId, long version, DateTimeOffset occurredAt);
 
     private sealed record WholesaleCancelledPayload(
         Guid tenantId, Guid orderId, Guid buyerTenantId, Guid purchaseOrderId, DateTimeOffset cancelledAt, bool byBuyer);

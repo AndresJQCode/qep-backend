@@ -1918,6 +1918,16 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt) =>
         ProjectScopeSubmissions.Add((quotation.Id.Value, submittedBy.Value));
 
+    /// <summary>Los eventos de la tarea de estimación publicados (<c>estimation-started</c> y <c>returned-to-estimation</c>), con la
+    /// cotización y la tarea que decía en ese momento.</summary>
+    public List<(string Event, Guid QuotationId, Guid? EstimationTaskId)> ProjectEstimationTaskEvents { get; } = [];
+
+    public void PublishProjectEstimationStarted(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectEstimationTaskEvents.Add(("estimation-started", quotation.Id.Value, quotation.ProjectEstimationTaskId));
+
+    public void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectEstimationTaskEvents.Add(("returned-to-estimation", quotation.Id.Value, quotation.ProjectEstimationTaskId));
+
     public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
     {
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));
