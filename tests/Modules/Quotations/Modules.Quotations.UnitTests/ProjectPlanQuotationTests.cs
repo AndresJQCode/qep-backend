@@ -746,6 +746,33 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
+    public void TheApprovalRoundTripsThroughJsonUnchanged()
+    {
+        var approval = new ProjectApproval(
+            ApprovedOn,
+            ProjectApprovalChannel.Link,
+            null,
+            Now,
+            [_prices.Mobile],
+            [
+                new ProjectApprovedMilestone(
+                    Guid.CreateVersion7(), "Al aprobar", ProjectMilestoneTrigger.Date, null, new DateOnly(2027, 1, 5),
+                    ProjectMilestoneUnit.Percent, 40m, 27_200_000m, 2_800_000m, 24_400_000m, 532_000m),
+                new ProjectApprovedMilestone(
+                    _prices.Mobile, "App móvil", ProjectMilestoneTrigger.PhaseDelivery, _prices.Mobile, null,
+                    ProjectMilestoneUnit.Amount, 9_500_000m, 9_500_000m, 0m, 9_500_000m, 0m)
+            ],
+            new ProjectMilestoneAmount(null, 1_000_000m, 1_000_000m, 0m, 190_000m));
+
+        var json = System.Text.Json.JsonSerializer.Serialize(approval, StoredPlanJson);
+        var reloaded = System.Text.Json.JsonSerializer.Deserialize<ProjectApproval>(json, StoredPlanJson);
+
+        Assert.Equal(approval, reloaded);
+        Assert.Contains("\"channel\":\"Link\"", json, StringComparison.Ordinal);
+        Assert.Contains("\"recordedBy\":null", json, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void ApprovingFromSentWorksToo()
     {
         var quotation = ReadyQuotation();
