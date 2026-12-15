@@ -298,6 +298,96 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoices"));
     }
 
+    private static readonly string[] NewPermissions =
+        [InvoicingPermissions.SettingsManage, InvoicingPermissions.InvoiceIssue, InvoicingPermissions.CallsRead];
+
+    private static readonly string[] OldPermissions =
+        [SiigoPermissions.SettingsManage, SiigoPermissions.InvoiceIssue, SiigoPermissions.CallsRead];
+
+    /// <summary>Las tres rutas de Siigo que cada permiso protege: la configuración, la vista previa de la factura y las llamadas fallidas.</summary>
+    private static string[] SiigoRoutes(SiigoInvoicingHarness.InvoicingWorld world) =>
+    [
+        SiigoRoute(world.TenantId, world.ConnectionId),
+        $"{world.BaseRoute}/preview",
+        $"/api/v1/tenants/{world.TenantId}/siigo/call-failures",
+    ];
+
+    private static async Task<HttpStatusCode[]> StatusesAsync(HttpClient client, IEnumerable<string> routes)
+    {
+        var statuses = new List<HttpStatusCode>();
+        foreach (var route in routes)
+        {
+            using var response = await client.GetAsync(route, Ct);
+            statuses.Add(response.StatusCode);
+        }
+
+        return [.. statuses];
+    }
+
+    // CA-2: un rol que sólo tiene los permisos nuevos usa las rutas /siigo equivalentes.
+    [Fact]
+    public async Task ARoleWithOnlyTheNewPermissionsUsesTheSiigoRoutes()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, NewPermissions);
+
+        using var request = new HttpRequestMessage(HttpMethod.Get, SiigoRoute(world.TenantId, world.ConnectionId));
+        using (var settings = await client.SendAsync(request, Ct))
+        {
+            await ApiEvidence.WriteAsync("siigo_settings_with_invoicing_permission.json", request, null, settings);
+            Assert.Equal(HttpStatusCode.OK, settings.StatusCode);
+            var body = (await settings.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
+            Assert.Equal(world.Company.Id, body["companyId"]!.GetValue<Guid>());
+        }
+
+        Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
+    }
+
+    // CA-1: el frontend viejo, con los permisos de siempre, sigue entrando.
+    [Fact]
+    public async Task ARoleWithOnlyTheOldPermissionsStillWorks()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, OldPermissions);
+
+        Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
+    }
+
+    [Fact]
+    public async Task WithOnlyTheInvoicingModuleTheSiigoRoutesAnswer()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key = 'siigo'",
+            ("tenant", world.TenantId));
+        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, NewPermissions);
+
+        Assert.All(await StatusesAsync(client, SiigoRoutes(world)), status => Assert.Equal(HttpStatusCode.OK, status));
+    }
+
+    [Fact]
+    public async Task WithNeitherModuleTheSiigoRoutesAre403()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE tenancy.tenant_modules SET status = 'inactive' WHERE tenant_id = @tenant AND module_key IN ('siigo', 'invoicing')",
+            ("tenant", world.TenantId));
+        using var client = CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, [.. NewPermissions, .. OldPermissions]);
+
+        foreach (var route in SiigoRoutes(world))
+        {
+            using var response = await client.GetAsync(route, Ct);
+            // Sin ninguno de los dos módulos la máscara de módulos quita también los permisos: la política responde 403 sin cuerpo.
+            Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        }
+    }
+
     [Fact]
     public async Task TheOldRouteWritesTheSameAssignment()
     {
