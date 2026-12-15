@@ -47,6 +47,14 @@ internal static class ProjectsRegistration
         return services;
     }
 
+    /// <summary>Adaptadores de Bootstrapper de Projects: conectan el módulo con el catálogo y con Siigo, que Projects no ve.</summary>
+    internal static IServiceCollection AddProjectsModuleAdapters(this IServiceCollection services)
+    {
+        services.AddScoped<Modules.Projects.Application.IProjectsCatalogLookup, ProjectsCatalogLookup>();
+        services.AddScoped<Modules.Projects.Application.IProjectsSiigoCodes, ProjectsSiigoCodes>();
+        return services;
+    }
+
     /// <summary>Los permisos de Projects, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddProjectsModulePermissions(this IServiceCollection services)
     {

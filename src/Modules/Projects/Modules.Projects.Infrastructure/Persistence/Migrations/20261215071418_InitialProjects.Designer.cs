@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Modules.Projects.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(ProjectsDbContext))]
-    [Migration("20261215070045_InitialProjects")]
+    [Migration("20261215071418_InitialProjects")]
     partial class InitialProjects
     {
         /// <inheritdoc />
@@ -140,6 +140,103 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ServiceType", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_archived");
+
+                    b.Property<bool>("IsDefault")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_default");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("name");
+
+                    b.Property<string>("NormalizedName")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(80)
+                        .HasColumnType("character varying(80)")
+                        .HasColumnName("normalized_name")
+                        .HasComputedColumnSql("lower(name)", true);
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_service_types_tenant_default")
+                        .HasFilter("is_default");
+
+                    b.HasIndex("TenantId", "NormalizedName")
+                        .IsUnique()
+                        .HasDatabaseName("IX_service_types_tenant_normalized_name");
+
+                    b.ToTable("service_types", "projects");
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ServiceType", b =>
+                {
+                    b.OwnsOne("Modules.Projects.Domain.ServiceVariantSnapshot", "Variant", b1 =>
+                        {
+                            b1.Property<Guid>("ServiceTypeId")
+                                .HasColumnType("uuid");
+
+                            b1.Property<string>("Code")
+                                .IsRequired()
+                                .HasMaxLength(60)
+                                .HasColumnType("character varying(60)")
+                                .HasColumnName("variant_code");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)")
+                                .HasColumnName("variant_name");
+
+                            b1.Property<Guid>("ProductId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("product_id");
+
+                            b1.Property<Guid>("VariantId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("variant_id");
+
+                            b1.HasKey("ServiceTypeId");
+
+                            b1.ToTable("service_types", "projects");
+
+                            b1.WithOwner()
+                                .HasForeignKey("ServiceTypeId");
+                        });
+
+                    b.Navigation("Variant")
+                        .IsRequired();
                 });
 #pragma warning restore 612, 618
         }

@@ -126,6 +126,74 @@ internal static class ProjectsApiHarness
     public static HttpClient CreateReader(QepApiFactory factory) =>
         CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read);
 
+    /// <summary>El cliente que además siembra el catálogo (productos y tasas): el stub concede sólo los permisos de tenancy.</summary>
+    public static HttpClient CreateCatalogManager(QepApiFactory factory) =>
+        CreateClient(
+            factory,
+            SubjectId,
+            TenantId,
+            ProjectsPermissions.Read,
+            ProjectsPermissions.Manage,
+            "catalog.product.read",
+            "catalog.product.manage",
+            "catalog.tax_rate.manage");
+
+    public sealed record CatalogVariant(Guid Id, string Code, string Name);
+
+    public sealed record CatalogProduct(Guid Id, IReadOnlyList<CatalogVariant> Variants);
+
+    /// <summary>Crea por la API del catálogo una tasa («IVA 19 %») y devuelve su id.</summary>
+    public static async Task<Guid> CreateTaxRateAsync(HttpClient client, string tenantId = TenantId)
+    {
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/tax-rates",
+            new { name = "IVA 19 %", percentage = 19m },
+            TestContext.Current.CancellationToken);
+        Assert.Equal(System.Net.HttpStatusCode.Created, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(TestContext.Current.CancellationToken);
+        return body.GetProperty("id").GetGuid();
+    }
+
+    /// <summary>Crea por la API del catálogo un producto de un tipo («Service» o «Physical») con su variante por defecto.</summary>
+    public static async Task<CatalogProduct> CreateCatalogProductAsync(
+        HttpClient client, string name, string code, string kind, Guid? taxRateId = null, string tenantId = TenantId)
+    {
+        using var response = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/products",
+            new
+            {
+                name,
+                kind,
+                salesUnit = kind == "Service" ? "Hour" : "Unit",
+                taxRateId,
+                variants = new[]
+                {
+                    new
+                    {
+                        code,
+                        pricing = new
+                        {
+                            prices = new Dictionary<string, decimal> { ["COP"] = 100_000m },
+                            scales = new[] { new { fromUnit = 1, toUnit = 999_999, discount = 0m, restriction = "multiple", multiple = 1 } },
+                            packagingUnits = Array.Empty<int>(),
+                        },
+                    },
+                },
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        var product = await response.Content.ReadFromJsonAsync<CatalogProduct>(TestContext.Current.CancellationToken);
+        Assert.NotNull(product);
+        return product;
+    }
+
+    public static async Task DeactivateCatalogProductAsync(HttpClient client, Guid productId, string tenantId = TenantId)
+    {
+        using var response = await client.PostAsync(
+            $"/api/v1/tenants/{tenantId}/catalog/products/{productId}/deactivate", null, TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+    }
+
     /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas.</summary>
     public static async Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAsync(
         IEnumerable<TenantModuleKey>? modules = null)

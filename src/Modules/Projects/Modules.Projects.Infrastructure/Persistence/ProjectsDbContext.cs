@@ -10,7 +10,16 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 {
     public const string Schema = "projects";
 
+    /// <summary>La llave del índice único del nombre de un tipo de servicio: <c>lower(name)</c>, calculada por la base.</summary>
+    internal const string ServiceTypeNormalizedName = "NormalizedName";
+
+    internal const string ServiceTypeNameIndex = "IX_service_types_tenant_normalized_name";
+
+    internal const string ServiceTypeDefaultIndex = "IX_service_types_tenant_default";
+
     public DbSet<ProjectRole> Roles => Set<ProjectRole>();
+
+    public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
 
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
@@ -19,6 +28,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
     {
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureRole(modelBuilder);
+        ConfigureServiceType(modelBuilder);
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -40,5 +50,37 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         role.Property(value => value.CreatedAt).HasColumnName("created_at");
         role.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         role.HasIndex(value => new { value.TenantId, value.Position }).HasDatabaseName("IX_roles_tenant_position");
+    }
+
+    // Sin FK a catalog (otro esquema): la variante es una referencia blanda y el tipo guarda su foto para pintarse si desaparece. El
+    // nombre es único entre activos y archivados (índice sobre lower(name), como las listas de precios de Catalog) y a lo sumo un tipo
+    // por tenant es el de por defecto (índice único parcial).
+    private static void ConfigureServiceType(ModelBuilder modelBuilder)
+    {
+        var type = modelBuilder.Entity<ServiceType>();
+        type.ToTable("service_types", Schema);
+        type.HasKey(value => value.Id);
+        type.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        type.Property(value => value.TenantId).HasColumnName("tenant_id");
+        type.Property(value => value.Name).HasColumnName("name").HasMaxLength(ServiceType.NameMaxLength);
+        type.Property<string>(ServiceTypeNormalizedName)
+            .HasColumnName("normalized_name")
+            .HasMaxLength(ServiceType.NameMaxLength)
+            .HasComputedColumnSql("lower(name)", stored: true);
+        type.OwnsOne(value => value.Variant, variant =>
+        {
+            variant.Property(value => value.VariantId).HasColumnName("variant_id");
+            variant.Property(value => value.ProductId).HasColumnName("product_id");
+            variant.Property(value => value.Name).HasColumnName("variant_name").HasMaxLength(ServiceVariantSnapshot.NameMaxLength);
+            variant.Property(value => value.Code).HasColumnName("variant_code").HasMaxLength(ServiceVariantSnapshot.CodeMaxLength);
+        });
+        type.Navigation(value => value.Variant).IsRequired();
+        type.Property(value => value.IsDefault).HasColumnName("is_default");
+        type.Property(value => value.IsArchived).HasColumnName("is_archived");
+        type.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        type.Property(value => value.CreatedAt).HasColumnName("created_at");
+        type.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        type.HasIndex(nameof(ServiceType.TenantId), ServiceTypeNormalizedName).IsUnique().HasDatabaseName(ServiceTypeNameIndex);
+        type.HasIndex(value => value.TenantId).IsUnique().HasDatabaseName(ServiceTypeDefaultIndex).HasFilter("is_default");
     }
 }

@@ -203,6 +203,7 @@ public static class QepServiceCollectionExtensions
         // IUserReferenceProbe es una colección: la consulta de referencias de usuario recorre los sondeos en este orden.
         services.AddPlatformCoreUserReferenceProbes();
         services.AddLoansModuleAdapters();
+        services.AddProjectsModuleAdapters();
         services.AddPurchasesModuleAdapters();
         services.AddWholesaleModuleAdapters();
         services.AddSupportModuleAdapters();

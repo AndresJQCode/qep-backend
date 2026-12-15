@@ -17,13 +17,19 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
         new("projects", "roles"),
+        new("projects", "service_types"),
     ];
 
     /// <summary>Nada de lo que la vista previa cuenta es de Proyectos.</summary>
     public Task<TenantDataCounts> CountAsync(Guid tenantId, CancellationToken cancellationToken) =>
         Task.FromResult(TenantDataCounts.Zero);
 
-    public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken) =>
-        await dbContext.Database.ExecuteSqlAsync(
+    public async Task<int> PurgeAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.roles WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.service_types WHERE tenant_id = {tenantId}", cancellationToken);
+        return rows;
+    }
 }

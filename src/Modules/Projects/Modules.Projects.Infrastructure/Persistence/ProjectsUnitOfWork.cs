@@ -1,5 +1,6 @@
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Modules.Projects.Application;
 using Modules.Projects.Domain;
 using Npgsql;
@@ -10,6 +11,10 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
 {
     // Se discrimina por nombre de índice y no sólo por SqlState: 23505 dice que se violó algún índice único, no cuál.
     private const string RolePrimaryKey = "PK_roles";
+
+    // Copia de SuppliersUnitOfWork.BeginTransactionAsync: el Dispose sin Commit deshace todo.
+    public async Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+        new ProjectsTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
     public async Task SaveChangesAsync(CancellationToken cancellationToken)
     {
@@ -24,6 +29,23 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
                 "concurrency.conflict",
                 "The projects configuration changed while the update was being committed.",
                 exception);
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ServiceTypeNameIndex))
+        {
+            throw new ProjectsDomainException(
+                ProjectsErrorCodes.ServiceTypeNameTaken,
+                "Another service type of this tenant already uses that name.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["Name"] = ["Ya existe un tipo de servicio con ese nombre."],
+                });
+        }
+        catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, ProjectsDbContext.ServiceTypeDefaultIndex))
+        {
+            // Dos «por defecto» a la vez: el segundo relee y decide con lo que ya guardó el primero.
+            throw new RequestConcurrencyException(
+                "concurrency.conflict",
+                "Another service type was marked as the default one while this one was being saved.");
         }
         catch (DbUpdateException exception) when (IsUniqueViolationOf(exception, RolePrimaryKey))
         {
@@ -43,4 +65,11 @@ internal sealed class ProjectsUnitOfWork(ProjectsDbContext dbContext) : IProject
         exception.InnerException is PostgresException postgres &&
         postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
         string.Equals(postgres.ConstraintName, indexName, StringComparison.Ordinal);
+
+    private sealed class ProjectsTransaction(IDbContextTransaction transaction) : IProjectsTransaction
+    {
+        public Task CommitAsync(CancellationToken cancellationToken) => transaction.CommitAsync(cancellationToken);
+
+        public ValueTask DisposeAsync() => transaction.DisposeAsync();
+    }
 }
