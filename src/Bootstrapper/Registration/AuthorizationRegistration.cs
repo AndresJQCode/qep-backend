@@ -32,6 +32,7 @@ using Modules.Suppliers.Application;
 using Modules.Tenancy.Application;
 using Modules.Wholesale.Application;
 using LoansPermissions = Modules.Loans.Application.LoansPermissions;
+using ProjectsPermissions = Modules.Projects.Application.ProjectsPermissions;
 using WmsPermissions = Modules.Wms.Application.WmsPermissions;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using ServiceContractsPermissions = Modules.ServiceContracts.Application.ServiceContractsPermissions;
@@ -246,6 +247,9 @@ internal static class AuthorizationRegistration
                 // Spec de préstamos (2026-10-31): los préstamos que la empresa otorga los administra quien administra la empresa.
                 LoansPermissions.Read,
                 LoansPermissions.Manage,
+                // Spec 2026-12-15 (proyectos, rebanada 1): de núcleo; la capacidad projects la revisa cada handler. De fábrica sólo en admin.
+                ProjectsPermissions.Read,
+                ProjectsPermissions.Manage,
                 // Spec 2026-11-20 (RRHH fase 1): empleados y contratos los administra quien administra la empresa; ningún otro rol de
                 // sistema los lleva (el salario y los datos bancarios son sensibles).
                 HrPermissions.EmployeeRead,
@@ -561,6 +565,7 @@ internal static class AuthorizationRegistration
         services.AddApiAccessModulePermissions();
         services.AddServiceContractsModulePermissions();
         services.AddLoansModulePermissions();
+        services.AddProjectsModulePermissions();
         services.AddHrModulePermissions();
         services.AddPayrollModulePermissions();
         services.AddSchedulingModulePermissions();
@@ -607,6 +612,7 @@ internal static class AuthorizationRegistration
             .AddCoordinadoraModulePolicies()
             .AddServiceContractsModulePolicies()
             .AddLoansModulePolicies()
+            .AddProjectsModulePolicies()
             .AddPayrollModulePolicies()
             .AddSchedulingModulePolicies()
             .AddSupportModulePolicies()

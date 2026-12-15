@@ -71,6 +71,7 @@ public static class PermissionVocabulary
         ["Ai"] = "Agentes IA",
         ["Contratos de servicio"] = "Contratos de servicio",
         ["Préstamos"] = "Préstamos",
+        ["Proyectos"] = "Proyectos",
         ["Soporte"] = "Soporte",
         ["Compras"] = "Compras",
         ["Mayorista"] = "Mayorista",

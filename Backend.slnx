@@ -175,6 +175,12 @@
     <Project Path="tests/Modules/Loans/Modules.Loans.UnitTests/Modules.Loans.UnitTests.csproj" />
     <Project Path="tests/Modules/Loans/Modules.Loans.IntegrationTests/Modules.Loans.IntegrationTests.csproj" />
   </Folder>
+  <Folder Name="/src/Modules/Projects/">
+    <Project Path="src/Modules/Projects/Modules.Projects.Api/Modules.Projects.Api.csproj" />
+    <Project Path="src/Modules/Projects/Modules.Projects.Application/Modules.Projects.Application.csproj" />
+    <Project Path="src/Modules/Projects/Modules.Projects.Domain/Modules.Projects.Domain.csproj" />
+    <Project Path="src/Modules/Projects/Modules.Projects.Infrastructure/Modules.Projects.Infrastructure.csproj" />
+  </Folder>
   <Folder Name="/src/Modules/Hr/">
     <Project Path="src/Modules/Hr/Modules.Hr.Api/Modules.Hr.Api.csproj" />
     <Project Path="src/Modules/Hr/Modules.Hr.Application/Modules.Hr.Application.csproj" />
