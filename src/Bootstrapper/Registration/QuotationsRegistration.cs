@@ -265,6 +265,16 @@ internal static class QuotationsRegistration
         services.AddScoped<
             IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
             ListProjectQuotationHistoryHandler>();
+        // El precio del líder, su vista previa y «lista para enviar» (spec 2026-12-15 de precio).
+        services.AddScoped<
+            ICommandHandler<SaveProjectPricingCommand, ProjectQuotationDto>,
+            SaveProjectPricingHandler>();
+        services.AddScoped<
+            IQueryHandler<PreviewProjectPricingQuery, ProjectPlanPricingDto>,
+            PreviewProjectPricingHandler>();
+        services.AddScoped<
+            ICommandHandler<MarkProjectReadyCommand, ProjectQuotationDto>,
+            MarkProjectReadyHandler>();
         // Las tareas que se generan desde la cotización (spec 2026-12-15 §2): se leen y se radican por IProjectQuotationTasks.
         services.AddScoped<
             IQueryHandler<ListProjectQuotationTasksQuery, ProjectQuotationTasksDto>,
@@ -322,6 +332,8 @@ internal static class QuotationsRegistration
         // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
         // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
         services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        // Spec 2026-12-15 de precio: los tipos de servicio de Proyectos para facturar cada ítem (Quotations no referencia Projects).
+        services.AddScoped<IProjectServiceTypeDirectory, ProjectServiceTypeDirectory>();
         // Spec 2026-12-15 §2: las tareas de una cotización de proyecto sobre el motor de Soporte (Quotations no referencia Support).
         services.AddScoped<IProjectQuotationTasks, ProjectQuotationTasks>();
         services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();

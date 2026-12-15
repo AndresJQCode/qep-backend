@@ -134,21 +134,81 @@ public sealed record ProjectPlanRoleHoursDto(Guid RoleId, string RoleName, decim
 public sealed record ProjectPlanGapDto(string Code, Guid? PhaseId, int Count);
 
 /// <summary>
-/// Lo que sólo ve quien gestiona: las tarifas del catálogo por rol con sus horas y el sugerido, el sugerido total, y por id el
-/// precio de cada fase y el tipo de servicio y el valor de cada ítem. Sin <c>total</c> ni plan de pagos: los define la rebanada 4.
-/// El sugerido incluye las fases opcionales y es la suma de los sugeridos por rol, cada uno redondeado a dos decimales.
+/// Lo que sólo ve quien gestiona (spec 2026-12-15 de precio). Notas BFF:
+/// <list type="bullet">
+/// <item><c>Rates</c> son las tarifas **congeladas** al primer guardado de precio, y las de la configuración mientras no haya precio
+/// guardado: cambiar la tarifa de un rol no mueve una cotización con precio guardado (CA-4). El sugerido de un rol, de un ítem y de una
+/// fase sale de esas tarifas; incluye las fases opcionales y cada parte es horas por tarifa a dos decimales, así el total es la suma
+/// de lo que se ve.</item>
+/// <item><c>Totals</c>, <c>Support</c> y <c>Milestones</c> viajan siempre (en cero o vacíos): una colección o un total que desaparece
+/// obliga a la pantalla a distinguir «sin dato» de «cero». Todo lo calcula el backend para que la vista previa y el guardado den lo
+/// mismo: el IVA de cada hito sale de lo que falta por asignar y la suma cierra con el IVA del documento.</item>
+/// <item><c>Totals.TotalWithOptional</c> es **antes de IVA** con las fases opcionales (el 77.500.000 del prototipo), mientras
+/// <c>Totals.Total</c> es con IVA y sin opcionales (69.330.000): la pantalla muestra los dos y no suma IVA a lo opcional.</item>
+/// <item><c>PricesCurrency</c> es la moneda del documento: la pantalla la manda de vuelta al guardar, y si no coincide con la que queda
+/// el guardado es <c>validation.failed</c> en ese campo (los precios nunca se convierten). <c>BillingAccount</c> y <c>ValidUntil</c> son
+/// de la cotización y viajan aquí porque el formulario de precio los edita.</item>
+/// <item><c>PricingMode</c> y <c>BillingMode</c> son <c>null</c> mientras no haya precio guardado; <c>Items[].Hours</c> y
+/// <c>Items[].Suggested</c> le ahorran a la pantalla cruzar el alcance con las tarifas.</item>
+/// </list>
 /// </summary>
 public sealed record ProjectPlanPricingDto(
     IReadOnlyList<ProjectRoleRateDto> Rates,
     decimal SuggestedTotal,
     IReadOnlyList<ProjectPhasePricingDto> Phases,
-    IReadOnlyList<ProjectItemPricingDto> Items);
+    IReadOnlyList<ProjectItemPricingDto> Items,
+    string? PricingMode,
+    decimal? GlobalPrice,
+    Guid? DefaultServiceTypeId,
+    string? BillingMode,
+    ProjectSupportPricingDto Support,
+    IReadOnlyList<ProjectMilestonePricingDto> Milestones,
+    QuotationBillingResponse? BillingAccount,
+    DateOnly? ValidUntil,
+    string PricesCurrency,
+    ProjectPricingTotalsDto Totals);
 
 public sealed record ProjectRoleRateDto(Guid RoleId, string RoleName, decimal HourlyRate, decimal Hours, decimal Suggested);
 
 public sealed record ProjectPhasePricingDto(Guid PhaseId, bool Optional, decimal Hours, decimal Suggested, decimal? Price);
 
-public sealed record ProjectItemPricingDto(Guid ItemId, Guid? ServiceTypeId, decimal? Value);
+public sealed record ProjectItemPricingDto(
+    Guid ItemId, Guid? ServiceTypeId, decimal? Value, decimal Hours, decimal Suggested);
+
+/// <summary>Un hito con lo que cobra: la base antes de IVA partida en gravada y exenta, y el IVA, todo calculado por el backend.
+/// <c>Trigger</c> y <c>Unit</c> viajan por nombre.</summary>
+public sealed record ProjectMilestonePricingDto(
+    Guid Id,
+    string Name,
+    string Trigger,
+    Guid? PhaseId,
+    DateOnly? Date,
+    string Unit,
+    decimal Amount,
+    decimal Base,
+    decimal TaxableBase,
+    decimal ExemptBase,
+    decimal TaxAmount);
+
+public sealed record ProjectMilestoneAmountDto(decimal Base, decimal TaxableBase, decimal ExemptBase, decimal TaxAmount);
+
+/// <summary>El soporte posterior del proyecto. <c>Milestone</c> es lo que cobra, con el IVA de su tipo de servicio, y viaja aquí y no en
+/// <c>milestones[]</c>: no tiene id ni se edita (siempre se cobra al cierre), y mezclarlo en la lista obligaría a la pantalla a
+/// distinguirlo por otro campo. <c>null</c> sin precio.</summary>
+public sealed record ProjectSupportPricingDto(
+    int Days, decimal? Price, Guid? ServiceTypeId, ProjectMilestoneAmountDto? Milestone);
+
+/// <summary>Los totales del precio, antes de IVA salvo <c>Tax</c> y <c>Total</c>: <c>Base</c> es lo de las fases no opcionales más el
+/// soporte, <c>TaxableBase</c> y <c>ExemptBase</c> la parten por si el IVA se cobra, <c>Tax</c> es el IVA del documento y
+/// <c>Total</c> la base más el IVA. Las retenciones no entran.</summary>
+public sealed record ProjectPricingTotalsDto(
+    decimal Base,
+    decimal TaxableBase,
+    decimal ExemptBase,
+    decimal Tax,
+    decimal Total,
+    decimal TotalWithOptional,
+    decimal Suggested);
 
 /// <summary>
 /// Una fila de la lista de cotizaciones de proyecto (mesa 1 del prototipo): lo que la tabla dibuja, con los nombres ya resueltos y

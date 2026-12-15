@@ -5,7 +5,7 @@ namespace Modules.Quotations.Domain;
 /// fase es opcional, su precio y el tipo y el valor de cada ítem, y el agregado reparte lo que venga sin valor. El 422 de cada campo
 /// lo da antes la aplicación; esto es la red del dominio y por eso lanza <see cref="ArgumentException"/>.
 /// </summary>
-internal static class ProjectPlanPricer
+public static class ProjectPlanPricer
 {
     public static ProjectPlanScope Price(ProjectPlanScope scope, ProjectPricingEdit edit)
     {

@@ -953,14 +953,18 @@ public sealed class Quotation
     /// <see cref="QuotationStatus.Sent"/> o <see cref="QuotationStatus.Approved"/>; si no, <c>stage_invalid</c>. No cambia nada.</summary>
     public void EnsureProjectPdfAvailable()
     {
-        var plan = RequireProjectPlan();
-        var available = Status is QuotationStatus.Sent or QuotationStatus.Approved
-            || (Status == QuotationStatus.Draft && plan.Stage == ProjectQuotationStage.Ready);
-        if (!available)
+        RequireProjectPlan();
+        if (!IsProjectPdfAvailable)
         {
             throw StageInvalid();
         }
     }
+
+    /// <summary>Si el PDF del plan está disponible (<see cref="EnsureProjectPdfAvailable"/> sin lanzar): lo usa la lista de acciones.</summary>
+    public bool IsProjectPdfAvailable =>
+        ProjectPlan is { } plan
+        && (Status is QuotationStatus.Sent or QuotationStatus.Approved
+            || (Status == QuotationStatus.Draft && plan.Stage == ProjectQuotationStage.Ready));
 
     /// <summary>La guarda de las rutas de noviembre: una cotización con plan no se atiende por ellas, sus precios y su
     /// estructura son otros. Una de proyecto de noviembre o una estándar pasan.</summary>

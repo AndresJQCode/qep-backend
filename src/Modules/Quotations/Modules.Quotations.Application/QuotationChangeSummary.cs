@@ -179,6 +179,9 @@ public static class QuotationChangeSummary
     /// <summary>«Pasar a precio» (spec 2026-12-15 §2): el estimador entregó el alcance al líder.</summary>
     public static string ProjectScopeSubmitted() => "El alcance pasó a precio.";
 
+    /// <summary>«Lista para enviar» (spec 2026-12-15 de precio): el líder dejó el precio y el plan de pagos completos.</summary>
+    public static string ProjectMarkedReady() => "La cotización quedó lista para enviar.";
+
     /// <summary>El líder devolvió la cotización al estimador, con la nota que le dejó (si la dejó).</summary>
     public static string ProjectReturnedToEstimation(string? note) =>
         string.IsNullOrWhiteSpace(note)

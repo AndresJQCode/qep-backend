@@ -222,6 +222,135 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.True(withoutNote.IsValid, Describe(withoutNote));
     }
 
+    // Un precio completo: una fase con un ítem, una tarifa y un hito del cien por ciento; cada caso de la teoría rompe un punto.
+    private static SaveProjectPricingRequest ValidPricing() =>
+        new(
+            "PerPhase",
+            null,
+            Someone,
+            "Fixed",
+            [new ProjectRoleRateRequest(Someone, 120_000m)],
+            [new ProjectPhasePriceRequest(Someone, false, 1_000_000m)],
+            [new ProjectItemPriceRequest(Guid.CreateVersion7(), null, null)],
+            new ProjectSupportRequest(0, null, null),
+            [new ProjectMilestoneRequest(Guid.CreateVersion7(), "Al aprobar", "Approval", null, null, "Percent", 100m)],
+            null,
+            null,
+            "COP");
+
+    private static ProjectMilestoneRequest Milestone(
+        string? name = "Al aprobar", string? trigger = "Approval", Guid? phaseId = null, DateOnly? date = null,
+        string? unit = "Percent", decimal? amount = 100m) =>
+        new(Guid.CreateVersion7(), name, trigger, phaseId, date, unit, amount);
+
+    public static TheoryData<string, string> PricingOutOfShape => new()
+    {
+        { "noMode", "PricingMode" },
+        { "unknownMode", "PricingMode" },
+        { "noBilling", "BillingMode" },
+        { "negativePhasePrice", "Phases[0].Price" },
+        { "threeDecimalsPrice", "Phases[0].Price" },
+        { "negativeItemValue", "Items[0].Value" },
+        { "negativeGlobal", "GlobalPrice" },
+        { "thirtyOneMilestones", "Milestones" },
+        { "emptyMilestoneName", "Milestones[0].Name" },
+        { "longMilestoneName", "Milestones[0].Name" },
+        { "unknownTrigger", "Milestones[0].Trigger" },
+        { "phaseDeliveryWithoutPhase", "Milestones[0].PhaseId" },
+        { "dateWithoutDate", "Milestones[0].Date" },
+        { "percentZero", "Milestones[0].Amount" },
+        { "percentOverAHundred", "Milestones[0].Amount" },
+        { "amountZero", "Milestones[0].Amount" },
+        { "negativeRate", "Rates[0].HourlyRate" },
+        { "supportDaysOver", "Support.Days" },
+        { "noCurrency", "PricesCurrency" },
+    };
+
+    [Theory]
+    [MemberData(nameof(PricingOutOfShape))]
+    public async Task APricingOutOfShapeIsAValidationErrorOnItsField(string shape, string field)
+    {
+        var valid = ValidPricing();
+        var request = shape switch
+        {
+            "noMode" => valid with { PricingMode = null },
+            "unknownMode" => valid with { PricingMode = "Mixed" },
+            "noBilling" => valid with { BillingMode = null },
+            "negativePhasePrice" => valid with { Phases = [new ProjectPhasePriceRequest(Someone, false, -1m)] },
+            "threeDecimalsPrice" => valid with { Phases = [new ProjectPhasePriceRequest(Someone, false, 1.001m)] },
+            "negativeItemValue" => valid with { Items = [new ProjectItemPriceRequest(Someone, null, -5m)] },
+            "negativeGlobal" => valid with { GlobalPrice = -1m },
+            "thirtyOneMilestones" => valid with { Milestones = [.. Enumerable.Range(0, 31).Select(_ => Milestone(amount: 1m))] },
+            "emptyMilestoneName" => valid with { Milestones = [Milestone(name: "  ")] },
+            "longMilestoneName" => valid with { Milestones = [Milestone(name: new string('a', 121))] },
+            "unknownTrigger" => valid with { Milestones = [Milestone(trigger: "Whenever")] },
+            "phaseDeliveryWithoutPhase" => valid with { Milestones = [Milestone(trigger: "PhaseDelivery")] },
+            "dateWithoutDate" => valid with { Milestones = [Milestone(trigger: "Date")] },
+            "percentZero" => valid with { Milestones = [Milestone(amount: 0m)] },
+            "percentOverAHundred" => valid with { Milestones = [Milestone(amount: 100.001m)] },
+            "amountZero" => valid with { Milestones = [Milestone(unit: "Amount", amount: 0m)] },
+            "negativeRate" => valid with { Rates = [new ProjectRoleRateRequest(Someone, -1m)] },
+            "supportDaysOver" => valid with { Support = new ProjectSupportRequest(3651, null, null) },
+            "noCurrency" => valid with { PricesCurrency = " " },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(field, result.Errors.Select(error => error.PropertyName).Distinct().Single());
+    }
+
+    [Fact]
+    public async Task APricingAtTheLimitsPasses()
+    {
+        var request = ValidPricing() with
+        {
+            Phases = [new ProjectPhasePriceRequest(Someone, true, 999_999_999_999.99m)],
+            Rates = [new ProjectRoleRateRequest(Someone, 999_999_999_999.99m)],
+            Support = new ProjectSupportRequest(3650, 2_000_000m, Someone),
+            Milestones =
+            [
+                .. Enumerable.Range(0, 30).Select(_ => Milestone(name: new string('a', 120), amount: 0.01m)),
+            ]
+        };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+    }
+
+    [Fact]
+    public async Task ARepeatedPhaseItemRoleOrMilestoneIsMarked()
+    {
+        var phase = Guid.CreateVersion7();
+        var request = ValidPricing() with
+        {
+            Rates = [new ProjectRoleRateRequest(Someone, 1m), new ProjectRoleRateRequest(Someone, 2m)],
+            Phases = [new ProjectPhasePriceRequest(phase, false, 1m), new ProjectPhasePriceRequest(phase, false, 1m)],
+            Items = [new ProjectItemPriceRequest(phase, null, null), new ProjectItemPriceRequest(phase, null, null)],
+        };
+
+        var result = await new ProjectPricingValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(["Items[1].Id", "Phases[1].Id", "Rates[1].RoleId"], result.Errors.Select(error => error.PropertyName).Order());
+    }
+
+    [Theory]
+    [InlineData(null, true, "ShowPhasePrices")]
+    [InlineData(true, null, "ShowHours")]
+    public async Task AClientViewNeedsBothFlags(bool? showPhasePrices, bool? showHours, string field)
+    {
+        var validator = new ProjectClientViewValidator();
+
+        var invalid = await validator.ValidateAsync(
+            new SaveProjectClientViewRequest(showPhasePrices, showHours), TestContext.Current.CancellationToken);
+        var valid = await validator.ValidateAsync(
+            new SaveProjectClientViewRequest(false, true), TestContext.Current.CancellationToken);
+
+        Assert.Equal(field, Assert.Single(invalid.Errors).PropertyName);
+        Assert.True(valid.IsValid, Describe(valid));
+    }
+
     private static string Describe(ValidationResult result) =>
         string.Join("; ", result.Errors.Select(error => $"{error.PropertyName}: {error.ErrorMessage}"));
 }
