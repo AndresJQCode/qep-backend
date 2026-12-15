@@ -261,6 +261,27 @@ public sealed class QuotationEventApplierTests
         Assert.Single(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.DealWon);
     }
 
+    // Un approved reentregado es el mismo hecho, no una aprobación nueva: no pisa la decisión de quien reabrió el negocio a mano.
+    [Fact]
+    public async Task ARepeatedApprovalDoesNotWinADealReopenedByHand()
+    {
+        var bed = new ApplierBed();
+        var fact = bed.Fact(Guid.CreateVersion7(), Guid.CreateVersion7(), 1_000m);
+        await bed.Applier.ApplyApprovedAsync(fact, Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        bed.Deals.Flush();
+        deal.Reopen(bed.Pipeline, null, DealActor.ForUser(Guid.CreateVersion7()), Later.AddMinutes(1));
+        var stageId = deal.StageId;
+        var version = deal.Version;
+        bed.Deals.Flush();
+
+        var applied = await bed.Applier.ApplyApprovedAsync(fact, Later.AddMinutes(2), Ct);
+
+        Assert.True(applied);
+        Assert.Equal((false, stageId, version), (deal.IsClosed, deal.StageId, deal.Version));
+        Assert.Single(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.DealWon);
+    }
+
     [Fact]
     public async Task AConvertedNonPrimaryDoesNotWin()
     {
