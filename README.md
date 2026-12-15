@@ -7065,7 +7065,8 @@ líder envía la cotización al correo del cliente con un **enlace de aprobació
 
 `allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt`.
 El historial deja `Sent`, `Resent` o `SendFailed`; se publica `quotations.quotation.sent.v1` sólo con el envío aceptado. El correo lleva
-`{Notifications:AppBaseUrl}/cotizacion/{tenantSlug}?token=…`.
+`{Notifications:AppBaseUrl}/cotizacion/{tenantSlug}#token=…`: el token va en el fragmento, que el navegador nunca manda al servidor, así que
+no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, lo quita de la barra y lo manda en el cuerpo de las rutas públicas.
 
 **Rutas públicas de proyectos**, anónimas (sin sesión, con `X-Qep-Client: web`), `Cache-Control: no-store` en toda respuesta y limitador por IP:
 
