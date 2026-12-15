@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-15 — Mergeado a `develop`, sin push: **módulo `Invoicing` con proveedor de facturación por empresa, rutas `/invoicing/companies`, permisos `invoicing.*` aceptados en Siigo y tres migraciones aditivas; despliegue con corte.**
   Rama `feature/invoicing-provider-per-company`, tarjeta Trello `6NJXVrOw`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **«lista» revalida el plan de pagos (`MilestonesInvalid` en `missing[]`), el IVA de los hitos se reparte por mayor residuo sin negativos y hitos/IVA del documento se calculan en un solo lugar.**
+  Rama `feature/projects-quotation-debt`, tarjeta Trello `UcgviCx7`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto tiene precio, plan de pagos con IVA por hito, vista del cliente y PDF; migración aditiva `AddProjectPlanPricing`.**
   Rama `feature/projects-quotation-pricing`, tarjeta Trello `WqTDchNn`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **reenviar el POST de la tarea de estimación con el `clientRequestId` original tras el desenlace la vuelve a enlazar (D-2); decisión fijada con una prueba de integración y la regla del módulo, sin cambio de código.**

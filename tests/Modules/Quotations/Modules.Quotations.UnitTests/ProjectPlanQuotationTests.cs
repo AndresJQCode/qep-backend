@@ -483,6 +483,26 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
+    public void TheDocumentVatOfThePlanIsTheTaxOfTheQuotation()
+    {
+        var charged = InPricing();
+        Price(charged, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        var exempt = InPricing();
+        Price(exempt, _prices.Edit(FortyThirtyThirty()), Account(chargesVat: false), new DateOnly(2027, 1, 15));
+        var none = new HashSet<Guid>();
+
+        var withVat = ProjectPlanLines.DocumentTax(
+            ProjectPlanLines.Build(charged.ProjectPlan!, charged.ProjectPricing!, none), itemizesVat: true);
+        var withoutVat = ProjectPlanLines.DocumentTax(
+            ProjectPlanLines.Build(exempt.ProjectPlan!, exempt.ProjectPricing!, none), itemizesVat: false);
+
+        Assert.Equal(1_330_000m, withVat);
+        Assert.Equal(charged.TaxAmount, withVat);
+        Assert.Equal(0m, withoutVat);
+        Assert.Equal(exempt.TaxAmount, withoutVat);
+    }
+
+    [Fact]
     public void ChangingTheCurrencyRebuildsTheLinesFromThePlan()
     {
         var quotation = InPricing();
@@ -558,6 +578,78 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(ProjectQuotationStage.Ready, quotation.ProjectStage);
         Assert.Equal(versionBefore + 2, quotation.Version);
         Assert.Empty(quotation.ProjectPricingGaps());
+    }
+
+    // Devolver a estimación y quitar del alcance una fase que un hito nombra deja el plan de pagos sin sentido: «Lista» lo dice
+    // como un solo hueco y no cambia nada.
+    [Fact]
+    public void ReadyRejectsAPaymentPlanThatNoLongerFitsTheScope()
+    {
+        var quotation = InPricing();
+        Price(
+            quotation,
+            _prices.Edit(
+            [
+                ProjectPricingFixtures.Amount("Entrega de descubrimiento", 12_000_000m, ProjectMilestoneTrigger.PhaseDelivery, _prices.Discovery),
+                ProjectPricingFixtures.Amount("Al cierre", 56_000_000m, ProjectMilestoneTrigger.Closing)
+            ]),
+            Account(),
+            new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(20));
+        quotation.ReturnProjectToEstimation(Lead, Now.AddMinutes(21));
+        quotation.ReplaceProjectPlanScope(WithoutPhase(_prices.Discovery), Estimator, Now.AddMinutes(22));
+        quotation.SubmitProjectScope(Estimator, Now.AddMinutes(23));
+        var versionBefore = quotation.Version;
+
+        var error = Assert.Throws<ProjectPricingIncompleteException>(() => quotation.MarkProjectReady(Lead, Now.AddMinutes(30)));
+
+        Assert.Equal("quotation.project.pricing_incomplete", error.Code);
+        var missing = Assert.IsAssignableFrom<IReadOnlyList<ProjectPlanGapView>>(error.ProblemExtensions["missing"]);
+        Assert.Equal([new ProjectPlanGapView("MilestonesInvalid", null, 1)], missing);
+        Assert.Equal(ProjectQuotationStage.Pricing, quotation.ProjectStage);
+        Assert.Equal(versionBefore, quotation.Version);
+        var gap = Assert.Single(quotation.ProjectPricingGaps());
+        Assert.Equal(new ProjectPricingGap(ProjectPricingGapCode.MilestonesInvalid, null, 1), gap);
+    }
+
+    // Quitar una fase que ningún hito nombra no es un hueco: el 40/30/30 sigue sumando el total.
+    [Fact]
+    public void ReadyKeepsAPercentPlanAfterAPhaseIsRemoved()
+    {
+        var quotation = InPricing();
+        Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(20));
+        quotation.ReturnProjectToEstimation(Lead, Now.AddMinutes(21));
+        quotation.ReplaceProjectPlanScope(WithoutPhase(_prices.Discovery), Estimator, Now.AddMinutes(22));
+        quotation.SubmitProjectScope(Estimator, Now.AddMinutes(23));
+
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(30));
+
+        Assert.Equal(ProjectQuotationStage.Ready, quotation.ProjectStage);
+        Assert.Empty(quotation.ProjectPricingGaps());
+    }
+
+    [Fact]
+    public void TheMilestoneAmountsFollowTheVatOfTheDocument()
+    {
+        var unpriced = InPricing();
+        var charged = InPricing();
+        Price(charged, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        var exempt = InPricing();
+        Price(exempt, _prices.Edit(FortyThirtyThirty()), Account(chargesVat: false), new DateOnly(2027, 1, 15));
+
+        Assert.Empty(unpriced.AllocateProjectMilestones().Milestones);
+        Assert.Null(unpriced.AllocateProjectMilestones().Support);
+        Assert.Equal([532_000m, 399_000m, 399_000m], charged.AllocateProjectMilestones().Milestones.Select(milestone => milestone.TaxAmount));
+        Assert.Equal([0m, 0m, 0m], exempt.AllocateProjectMilestones().Milestones.Select(milestone => milestone.TaxAmount));
+    }
+
+    // El alcance sin una fase, con las estimaciones y los valores que ya tenía (se conservan por id).
+    private ProjectPlanScope WithoutPhase(Guid phaseId)
+    {
+        var scope = _prices.UnpricedScope();
+        return ProjectPlanScope.Create(
+            [.. scope.Phases.Where(phase => phase.Id != phaseId)], scope.Items, scope.Assumptions, scope.Exclusions);
     }
 
     [Fact]

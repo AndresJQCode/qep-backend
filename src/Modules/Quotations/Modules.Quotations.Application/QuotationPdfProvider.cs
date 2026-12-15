@@ -79,9 +79,10 @@ public sealed class QuotationPdfProvider(
         var projectView = quotation.HasProjectPlan
             ? ProjectClientView.Build(
                 quotation,
-                await tenantDirectory.GetDisplayNameAsync(new TenantId(quotation.TenantId), cancellationToken) ?? string.Empty,
-                response.Client?.Name,
-                ProjectClientViews.AmountsOf(quotation))
+                // El PDF no imprime el nombre de la empresa de la consola (`CompanyName`): su emisor sale de la empresa facturadora
+                // (QuotationPdfDocumentMapper, `account.CompanyName`). Por eso no se lee el nombre del tenant aquí.
+                string.Empty,
+                response.Client?.Name)
             : null;
         var mapped = QuotationPdfDocumentMapper.From(response, calendar, pdfLogo, numberFormat, language, projectView);
         var content = await renderer.RenderAsync(

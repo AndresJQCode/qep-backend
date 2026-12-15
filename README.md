@@ -6984,7 +6984,7 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
 | --- | --- | --- |
 | `PUT /pricing` | sí | Guarda el precio. Cuerpo: `{ pricingMode: PerPhase\|Global, globalPrice, defaultServiceTypeId, billingMode: Fixed\|Executed, rates[{ roleId, hourlyRate }], phases[{ id, optional, price }], items[{ id, serviceTypeId, value }], support { days, price, serviceTypeId }, milestones[{ id, name, trigger: Approval\|PhaseDelivery\|Closing\|Date, phaseId, date, unit: Percent\|Amount, amount }], billingAccount, validUntil, pricesCurrency }`. 200 con el detalle y `ETag` |
 | `POST /pricing/preview` | no | El mismo cuerpo y los mismos pasos (`ProjectPricingApplication`) sobre un agregado leído sin rastreo; devuelve el `pricing` que quedaría. No escribe, no audita, no sube la versión |
-| `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
+| `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`, `MilestonesInvalid`: el plan de pagos ya no cuadra con el alcance tras devolver a estimación) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
 | `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours }` en el `PUT`). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
 | `POST /pdf` | no | El PDF de lo que ve el cliente, en `Ready`, `Sent` y `Approved` (si no, `422 quotation.project.stage_invalid`). `{ url, generatedAt }` |
 
@@ -7001,9 +7001,11 @@ cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuot
   `Round(base × (100 + tasa) / 100, 2)` con la tasa **efectiva** (0 si la empresa no cobra IVA o la moneda no es la de su país), y la cotización
   con plan fija `PriceRounding(2, Nearest)` (la regla del tenant no la mueve): `Subtotal` da exacta la base que escribió el líder.
 - **Plan de pagos** (`Fixed`): los porcentajes van sobre el total sin opcionales y sin soporte; el último por porcentaje absorbe una diferencia
-  que no pase de 0,01 % del total por cada hito de porcentaje (si no, `validation.failed` en `milestones`). El IVA de cada hito sale de lo que
+  que no pase de 0,01 % del total por cada hito de porcentaje (si no, `validation.failed` en `milestones`). La base de cada hito sale de lo que
   falta por asignar: los de monto atados a una fase toman la mezcla de tasas de esa fase, los demás la de lo que queda, y el último toma el
-  resto, así `Σ hitos + soporte == IVA del documento`. El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
+  resto. El IVA del documento sin opcionales se reparte en centavos por mayor residuo (`ProjectPricingMath.Distribute`) entre los hitos y el
+  soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y `Σ hitos + soporte == IVA del documento`. «Lista»
+  revalida el plan (`MilestonesInvalid`, un solo hueco). El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
   `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
 - **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
   la tarifa de un rol no mueve una cotización con precio guardado.
