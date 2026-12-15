@@ -21,7 +21,7 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private sealed record Setup(
+    internal sealed record Setup(
         QepApiFactory Factory,
         HttpClient Manager,
         HttpClient SupportReader,
@@ -36,7 +36,9 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
 
     // Un tenant con Proyectos (y Soporte, si se pide), el dueño como líder y dos miembros que reciben tareas y leen Proyectos por un
     // rol propio: «Tomás Rueda» y «Camila Ortiz».
-    private async Task<Setup> SetUpAsync(bool supportOn = true)
+    private Task<Setup> SetUpAsync(bool supportOn = true) => SetUpAsync(sharedHost, supportOn);
+
+    internal static async Task<Setup> SetUpAsync(SharedQuotationsHost sharedHost, bool supportOn = true)
     {
         var factory = await sharedHost.StartTestAsync();
         var (tenantId, ownerUserId, manager) = await RegisterTenantAsync(factory, ProjectManagerPermissions);
@@ -63,9 +65,9 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
             factory, manager, supportReader, tenantId, leadId, clientId, tomasId, tomasUserId, camilaId, camilaUserId, development);
     }
 
-    private static string QuotationsOf(Guid tenantId) => $"{ProjectsUrl(tenantId)}/quotations";
+    internal static string QuotationsOf(Guid tenantId) => $"{ProjectsUrl(tenantId)}/quotations";
 
-    private static Task<ProjectQuotationDto> NewQuotationAsync(Setup setup) =>
+    internal static Task<ProjectQuotationDto> NewQuotationAsync(Setup setup) =>
         CreateAsync(
             setup.Manager,
             setup.TenantId,
@@ -79,7 +81,7 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
                 promisedOn = "2027-02-01",
             });
 
-    private static object TaskBody(
+    internal static object TaskBody(
         Guid clientRequestId, Guid assigneeId, bool isEstimation = false, string? dueOn = null) => new
     {
         clientRequestId,
@@ -90,14 +92,14 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         isEstimation,
     };
 
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    internal static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
     {
         var text = await response.Content.ReadAsStringAsync(Ct);
         Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
         return JsonDocument.Parse(text).RootElement.Clone();
     }
 
-    private static async Task<IReadOnlyList<string>> AuditActionsOfAsync(QepApiFactory factory, Guid quotationId) =>
+    internal static async Task<IReadOnlyList<string>> AuditActionsOfAsync(QepApiFactory factory, Guid quotationId) =>
         [.. (await OutboxMessagesAsync(factory, "platform.audit.recorded.v1"))
             .Where(message => message.PayloadJson.Contains(quotationId.ToString(), StringComparison.OrdinalIgnoreCase))
             .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.GetProperty("action").GetString()!)];
@@ -232,7 +234,7 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         Assert.Empty((await JsonOfAsync(afterwards, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
     }
 
-    private static object CompleteScope(Guid roleId) => new
+    internal static object CompleteScope(Guid roleId) => new
     {
         phases = new object[]
         {

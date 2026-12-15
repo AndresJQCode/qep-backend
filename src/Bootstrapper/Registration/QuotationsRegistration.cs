@@ -115,6 +115,8 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<PrepareOrderCommand, OrderDto>, PrepareOrderHandler>();
         // Spec WMS T7 §5.6: lo que hace el empaque terminado del WMS (lo usa QuotationsWmsEventsProcessor).
         services.AddScoped<WmsOrderPackedApplier>();
+        // Spec 2026-12-15 (CA-3): lo que hace la reasignación de la tarea de estimación en Soporte (lo usa QuotationsSupportEventsProcessor).
+        services.AddScoped<ProjectEstimationTaskReassignedApplier>();
         // Mayorista fase 3 (D-1, D-2): aprobar el pedido de un distribuidor.
         services.AddScoped<ICommandHandler<ApproveWholesaleOrderCommand, OrderDto>, ApproveWholesaleOrderHandler>();
         services.AddScoped<ICommandHandler<UndoOrderPreparationCommand, OrderDto>, UndoOrderPreparationHandler>();

@@ -29,4 +29,16 @@ public sealed class ProjectQuotationTaskEventsParityTests
         Assert.Equal("quotations.project-quotation.scope-submitted.v1", SupportSubscribedEvents.ScopeSubmitted);
         Assert.Equal("quotations.project-quotation.returned-to-estimation.v1", SupportSubscribedEvents.ReturnedToEstimation);
     }
+
+    /// <summary>La otra dirección: Quotations consume el evento con que Soporte suelta a un responsable (<c>QuotationsSubscribedEvents</c>) y
+    /// compara la razón por su texto. Se amarra contra el nombre del productor y contra el literal del contrato.</summary>
+    [Fact]
+    public void QuotationsConsumesTheReleaseSupportPublishes()
+    {
+        Assert.Equal(SupportIntegrationEventNames.AssigneeReleased, QuotationsSubscribedEvents.SupportAssigneeReleased);
+        Assert.Equal("support.ticket.assignee-released.v1", SupportIntegrationEventNames.AssigneeReleased);
+        Assert.Equal("support.ticket.assignee-released.v1", QuotationsSubscribedEvents.SupportAssigneeReleased);
+        Assert.Equal(SupportAssigneeReleaseReasons.Reassigned, QuotationsSubscribedEvents.SupportReassignedReason);
+        Assert.Equal("Reassigned", QuotationsSubscribedEvents.SupportReassignedReason);
+    }
 }

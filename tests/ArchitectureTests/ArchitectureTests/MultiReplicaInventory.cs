@@ -93,6 +93,8 @@ public static class MultiReplicaInventory
         // Spec WMS T7 §5.6 y §11.8 (autorizado por el owner, 2026-12-02): el primer consumidor del outbox de Quotations.
         new("Modules.Quotations.Infrastructure.Messaging.QuotationsWmsEventsWorker", WorkerClassification.Claimed,
             "Modules/Quotations/Modules.Quotations.Infrastructure/Messaging/QuotationsWmsEventsProcessor.cs:39 — ClaimedOutboxConsumer genérico de BuildingBlocks, reclamo fijo de 2 min, marca condicional dentro de la transacción del procesador (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-13); consumidor quotations.wms-events"),
+        new("Modules.Quotations.Infrastructure.Messaging.QuotationsSupportEventsWorker", WorkerClassification.Claimed,
+            "Modules/Quotations/Modules.Quotations.Infrastructure/Messaging/QuotationsSupportEventsProcessor.cs:39 — ClaimedOutboxConsumer genérico de BuildingBlocks, reclamo fijo de 2 min, marca condicional dentro de la transacción del procesador (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-13); consumidor quotations.support-events"),
         // Spec 2026-12-15 (CA-2 y CA-6): el consumidor de Soporte para los eventos con que la cotización de proyecto mueve su tarea de estimación.
         new("Modules.Support.Infrastructure.Messaging.SupportProjectQuotationEventsWorker", WorkerClassification.Claimed,
             "Modules/Support/Modules.Support.Infrastructure/Messaging/SupportProjectQuotationEventsProcessor.cs:45 — ClaimedOutboxConsumer genérico de BuildingBlocks, reclamo fijo de 2 min, marca condicional dentro de la transacción del procesador (InboxClaims.cs:64, ON CONFLICT (consumer, message_id), spec 2026-12-13); consumidor support.project-quotation-events"),

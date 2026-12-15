@@ -63,6 +63,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddSingleton<QuotationsMetrics>();
         services.AddSingleton<QuotationsWmsEventsProcessor>();
         services.AddHostedService<QuotationsWmsEventsWorker>();
+        services.AddSingleton<QuotationsSupportEventsProcessor>();
+        services.AddHostedService<QuotationsSupportEventsWorker>();
         // Sin estado: una instancia por proceso alcanza. Cada export crea su propio temporal.
         services.AddSingleton<IExportWorkbookWriter, OpenXmlExportWorkbookWriter>();
         services.AddScoped<IQuotationNumberGenerator, QuotationNumberGenerator>();
