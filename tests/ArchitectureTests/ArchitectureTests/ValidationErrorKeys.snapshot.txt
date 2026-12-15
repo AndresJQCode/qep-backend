@@ -1096,6 +1096,9 @@ Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules |
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | hourlyRate
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
 Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
+Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
+Modules.Projects.Application.ServiceTypeWriteValidator | . | name
+Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | . | lines[]
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedQuantity
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedUnitCost
