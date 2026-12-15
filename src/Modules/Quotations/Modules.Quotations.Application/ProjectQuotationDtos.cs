@@ -1,0 +1,118 @@
+namespace Modules.Quotations.Application;
+
+// Spec 2026-12-15 §2. Las APIs de este repo se construyen como backend for frontend: cada forma se decide por lo que la pantalla
+// necesita dibujar, y el motivo se escribe en el DTO, porque desde el backend no se ve la pantalla que lo obligó.
+
+/// <summary>Lo que escribe el líder al crear: el cliente, el nombre del proyecto, lo que pidió el cliente, el líder, el estimador
+/// y la fecha prometida. Los campos son nulos para que un cuerpo incompleto sea un 422 de campo y no un error de lectura del JSON.</summary>
+public sealed record CreateProjectQuotationRequest(
+    Guid? ClientId,
+    string? Name,
+    string? ClientRequest,
+    Guid? LeadMemberId,
+    Guid? EstimatorMemberId,
+    DateOnly? PromisedOn) : IProjectQuotationHeaderRequest;
+
+/// <summary>Lo mismo sin el cliente: el cliente de una cotización de proyecto no cambia.</summary>
+public sealed record UpdateProjectQuotationRequest(
+    string? Name,
+    string? ClientRequest,
+    Guid? LeadMemberId,
+    Guid? EstimatorMemberId,
+    DateOnly? PromisedOn) : IProjectQuotationHeaderRequest;
+
+/// <summary>La cabecera que comparten crear y editar, para que las dos validen lo mismo.</summary>
+public interface IProjectQuotationHeaderRequest
+{
+    string? Name { get; }
+
+    string? ClientRequest { get; }
+
+    Guid? LeadMemberId { get; }
+
+    Guid? EstimatorMemberId { get; }
+}
+
+/// <summary>
+/// La cotización de proyecto con plan, completa, tal como la pinta la pantalla (mesas 1 y 3 del prototipo). Notas BFF:
+/// <list type="bullet">
+/// <item><c>Pricing</c> es <c>null</c> sin <c>projects.manage</c>, nunca omitido ni en cero: el estimador y los demás lectores no ven
+/// tarifa, sugerido ni precio por ninguna ruta (CA-2), y la pantalla decide qué dibujar por el <c>null</c>.</item>
+/// <item><c>Scope</c> no lleva dinero: sus fases e ítems traen sólo texto y horas. El precio de cada fase y el tipo de servicio y el
+/// valor de cada ítem viajan en <c>Pricing</c>, por id.</item>
+/// <item><c>Progress</c>, <c>Missing</c> y <c>AllowedActions</c> los calcula el backend: la pantalla no repite la regla de qué
+/// falta para pasar a precio ni de qué botón ofrecer. Un total que no cierra se explica con un campo y no con una omisión.</item>
+/// <item><c>Stage</c> y <c>Status</c> viajan por nombre (<c>Estimating</c>, <c>Draft</c>): el diccionario lo tiene el frontend.</item>
+/// <item><c>TasksAvailable</c> dice si el módulo de soporte está prendido: sin él, la pantalla no ofrece las tareas.</item>
+/// </list>
+/// </summary>
+public sealed record ProjectQuotationDto(
+    Guid Id,
+    string QuotationNumber,
+    string Name,
+    Guid ClientId,
+    string? ClientName,
+    string ClientRequest,
+    Guid LeadMemberId,
+    string? LeadName,
+    Guid EstimatorMemberId,
+    string? EstimatorName,
+    DateOnly? PromisedOn,
+    string Stage,
+    string Status,
+    ProjectPlanScopeDto Scope,
+    ProjectPlanPricingDto? Pricing,
+    ProjectPlanProgressDto Progress,
+    IReadOnlyList<ProjectPlanGapDto> Missing,
+    IReadOnlyList<string> AllowedActions,
+    bool TasksAvailable,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    long Version);
+
+/// <summary>Fases, ítems sueltos, supuestos y exclusiones. Las listas viajan siempre, vacías si no hay nada: una lista que
+/// desaparece obliga a la pantalla a distinguir «sin dato» de «cero».</summary>
+public sealed record ProjectPlanScopeDto(
+    IReadOnlyList<ProjectPlanPhaseDto> Phases,
+    IReadOnlyList<ProjectPlanItemDto> Items,
+    string Assumptions,
+    string Exclusions);
+
+public sealed record ProjectPlanPhaseDto(Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItemDto> Items);
+
+public sealed record ProjectPlanItemDto(
+    Guid Id, string Text, string? Detail, IReadOnlyList<ProjectPlanEstimateDto> Estimates);
+
+public sealed record ProjectPlanEstimateDto(Guid RoleId, decimal Hours);
+
+/// <summary>El avance en horas, calculado acá para que el total no dependa de lo que la pantalla alcance a sumar. Las horas
+/// incluyen las fases opcionales. <c>HoursByRole</c> sale en el orden de los roles de la configuración, con su nombre, para que la
+/// pantalla no cruce con otra consulta.</summary>
+public sealed record ProjectPlanProgressDto(
+    int Phases,
+    int Items,
+    decimal Hours,
+    IReadOnlyList<ProjectPlanRoleHoursDto> HoursByRole,
+    int ItemsWithoutEstimate);
+
+public sealed record ProjectPlanRoleHoursDto(Guid RoleId, string RoleName, decimal Hours);
+
+/// <summary>Un hueco de «Para pasarla a precio»: el código por nombre, la fase (o <c>null</c> en los ítems sueltos) y cuántos.</summary>
+public sealed record ProjectPlanGapDto(string Code, Guid? PhaseId, int Count);
+
+/// <summary>
+/// Lo que sólo ve quien gestiona: las tarifas del catálogo por rol con sus horas y el sugerido, el sugerido total, y por id el
+/// precio de cada fase y el tipo de servicio y el valor de cada ítem. Sin <c>total</c> ni plan de pagos: los define la rebanada 4.
+/// El sugerido incluye las fases opcionales y es la suma de los sugeridos por rol, cada uno redondeado a dos decimales.
+/// </summary>
+public sealed record ProjectPlanPricingDto(
+    IReadOnlyList<ProjectRoleRateDto> Rates,
+    decimal SuggestedTotal,
+    IReadOnlyList<ProjectPhasePricingDto> Phases,
+    IReadOnlyList<ProjectItemPricingDto> Items);
+
+public sealed record ProjectRoleRateDto(Guid RoleId, string RoleName, decimal HourlyRate, decimal Hours, decimal Suggested);
+
+public sealed record ProjectPhasePricingDto(Guid PhaseId, bool Optional, decimal Hours, decimal Suggested, decimal? Price);
+
+public sealed record ProjectItemPricingDto(Guid ItemId, Guid? ServiceTypeId, decimal? Value);

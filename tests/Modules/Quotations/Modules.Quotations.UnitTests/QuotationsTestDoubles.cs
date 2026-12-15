@@ -2176,3 +2176,24 @@ internal sealed class RecordingOrderVariantCostLookup(IReadOnlyDictionary<Guid, 
         return Task.FromResult(found);
     }
 }
+
+/// <summary>Las membresías activas del tenant (spec 2026-12-15 §2): devuelve sólo las pedidas que están sembradas, como el adaptador
+/// real, que deja fuera a la suspendida, a la de otro tenant y a la que no existe.</summary>
+internal sealed class StubQuotationActiveMembers(params Guid[] active) : IQuotationActiveMembers
+{
+    public Task<IReadOnlySet<Guid>> FindActiveAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(active.Contains).ToHashSet());
+}
+
+/// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>
+internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) : IProjectRoleDirectory
+{
+    public int ListCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectRoleFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        ListCalls++;
+        return Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
+    }
+}

@@ -234,6 +234,18 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<SetFreightTaxRateCommand, CarrierSettingsDto>, SetFreightTaxRateHandler>();
         services.AddScoped<ICommandHandler<SetFreightChargeModesCommand, CarrierSettingsDto>, SetFreightChargeModesHandler>();
         services.AddScoped<IQueryHandler<GetShippingOptionsQuery, ShippingOptionsDto>, GetShippingOptionsHandler>();
+        // Spec 2026-12-15 §2: la cotización de proyecto con plan, en las rutas de Proyectos. A mano, como el resto: un handler que falte
+        // compila, mapea su endpoint y responde 500. Los validadores entran con AddValidatorsFromAssemblyContaining de abajo.
+        services.AddScoped<
+            ICommandHandler<CreateProjectQuotationCommand, ProjectQuotationDto>,
+            CreateProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProjectQuotationQuery, ProjectQuotationDto>,
+            GetProjectQuotationHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateProjectQuotationCommand, ProjectQuotationDto>,
+            UpdateProjectQuotationHandler>();
+        services.AddScoped<ProjectQuotationComposer>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;
     }
@@ -264,6 +276,10 @@ internal static class QuotationsRegistration
         // AddCatalogInfrastructure.
         services.AddScoped<IQuotationCustomerLookup, QuotationCustomerLookup>();
         services.AddScoped<IQuotationAdvisorLookup, QuotationAdvisorLookup>();
+        // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
+        // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
+        services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();
         services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
         services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
         // Mismo patron (CAT-05) entre `quotations` y `geography`: resuelve la ciudad de una parte

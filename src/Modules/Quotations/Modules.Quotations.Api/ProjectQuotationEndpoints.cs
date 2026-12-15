@@ -1,0 +1,94 @@
+using BuildingBlocks.Application;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
+using Modules.Quotations.Application;
+
+namespace Modules.Quotations.Api;
+
+/// <summary>
+/// La cotización de proyecto con plan (spec 2026-12-15 §2), en la ruta de Proyectos: <c>/api/v1/tenants/{tenantId}/projects/quotations</c>.
+/// Los permisos son los de Proyectos (<c>projects.read</c> y <c>projects.manage</c>) y la política ya existe en
+/// <c>ProjectsRegistration</c>: la regla fina (el módulo apagado, el estimador, el precio sólo para quien gestiona) la aplica cada
+/// handler. Toda respuesta que trae el detalle lleva su <c>ETag</c>; las escrituras llevan <c>If-Match</c>.
+/// </summary>
+public static class ProjectQuotationEndpoints
+{
+    public static IEndpointRouteBuilder MapProjectQuotationEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        var group = endpoints
+            .MapGroup("/api/v1/tenants/{tenantId:guid}/projects/quotations")
+            .WithTags("Projects");
+
+        group.MapGet("/{quotationId:guid}", GetAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/", CreateAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<CreateProjectQuotationRequest>("application/json")
+            .Produces<ProjectQuotationDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPut("/{quotationId:guid}", UpdateAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<UpdateProjectQuotationRequest>("application/json")
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        return endpoints;
+    }
+
+    private static async Task<IResult> GetAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var quotation = await dispatcher.QueryAsync(
+            new GetProjectQuotationQuery(tenantId, quotationId), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> CreateAsync(
+        Guid tenantId,
+        CreateProjectQuotationRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var quotation = await dispatcher.SendAsync(new CreateProjectQuotationCommand(tenantId, request), cancellationToken);
+        httpContext.Response.Headers.ETag = ETagOf(quotation);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/quotations/{quotation.Id}", quotation);
+    }
+
+    private static async Task<IResult> UpdateAsync(
+        Guid tenantId,
+        Guid quotationId,
+        UpdateProjectQuotationRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new UpdateProjectQuotationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static IResult Ok(HttpContext httpContext, ProjectQuotationDto quotation)
+    {
+        httpContext.Response.Headers.ETag = ETagOf(quotation);
+        return Results.Ok(quotation);
+    }
+
+    private static string ETagOf(ProjectQuotationDto quotation) => $"\"{quotation.Version}\"";
+}

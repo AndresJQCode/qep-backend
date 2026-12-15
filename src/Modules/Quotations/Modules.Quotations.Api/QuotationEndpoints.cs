@@ -339,12 +339,7 @@ public static class QuotationEndpoints
         HttpContext httpContext,
         CancellationToken cancellationToken)
     {
-        if (!TryParseVersion(httpContext.Request.Headers.IfMatch, out var expectedVersion))
-        {
-            throw new PreconditionRequiredException(
-                "precondition.if_match_required",
-                "A valid If-Match header containing the loaded quotation version is required.");
-        }
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
 
         var quotation = await dispatcher.SendAsync(
             new SaveQuotationCommand(
@@ -408,26 +403,6 @@ public static class QuotationEndpoints
         (request.Items ?? [])
             .Select(item => new QuotationItemAddition(item.VariantId, item.Quantity))
             .ToArray();
-
-    // Copia de RoleEndpoints.TryParseVersion (src/Api), igual que OrderEndpoints.cs:435: este
-    // proyecto no puede referenciar Api. Acepta "3", 3 y W/"3".
-    private static bool TryParseVersion(string? etag, out long version)
-    {
-        version = 0;
-        if (string.IsNullOrWhiteSpace(etag))
-        {
-            return false;
-        }
-
-        var normalized = etag.Trim();
-        if (normalized.StartsWith("W/", StringComparison.OrdinalIgnoreCase))
-        {
-            normalized = normalized[2..].Trim();
-        }
-
-        normalized = normalized.Trim('"');
-        return long.TryParse(normalized, out version) && version > 0;
-    }
 
     // US-2 (revisada): cambiar el cliente arrastra las partes y los totales, asi que va por su
     // propia ruta y no como un campo mas del guardado del encabezado. Ver ChangeQuotationClientHandler.

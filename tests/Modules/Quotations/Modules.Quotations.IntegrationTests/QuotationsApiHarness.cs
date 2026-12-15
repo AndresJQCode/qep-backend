@@ -142,6 +142,50 @@ internal static class QuotationsApiHarness
 
     public static string QuotationsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/quotations";
 
+    /// <summary>Las rutas de Proyectos (spec 2026-12-15): <c>{ProjectsUrl}/quotations</c> y <c>{ProjectsUrl}/roles</c>.</summary>
+    public static string ProjectsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/projects";
+
+    /// <summary>
+    /// Una membresía más del tenant, escrita directo (sin invitación), como <c>PipelineApiHarness.SeedMemberAsync</c>: lo que
+    /// necesita una cotización de proyecto para tener un estimador distinto del dueño. Con <paramref name="state"/> distinto de
+    /// <c>Active</c> sirve para la que no puede ser líder ni estimador.
+    /// </summary>
+    public static async Task<(Guid MembershipId, Guid UserId)> SeedMemberAsync(
+        QepApiFactory factory, Guid tenantId, string? displayName, string state = "Active")
+    {
+        var membershipId = Guid.CreateVersion7();
+        var userId = Guid.CreateVersion7();
+        var name = displayName is null ? "NULL" : $"'{displayName.Replace("'", "''", StringComparison.Ordinal)}'";
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO tenancy.memberships (id, user_id, tenant_id, state, roles, origin, invited_at, accepted_at, expires_at, version, created_at, updated_at, display_name)
+            VALUES ('{membershipId}', '{userId}', '{tenantId}', '{state}', ARRAY['advisor']::text[], 'invitation', now(), now(), now() + interval '3 days', 1, now(), now(), {name})
+            """);
+        return (membershipId, userId);
+    }
+
+    /// <summary>Guarda la lista de roles del tenant (<c>PUT /projects/roles</c>, con <c>projects.manage</c>): «Desarrollo»
+    /// 120000 y «Diseño» 110000, los dos de la evidencia, con los ids que devuelve.</summary>
+    public static async Task<(Guid Development, Guid Design)> SaveProjectRolesAsync(HttpClient manager, Guid tenantId)
+    {
+        var development = Guid.CreateVersion7();
+        var design = Guid.CreateVersion7();
+        using var response = await manager.PutAsJsonAsync(
+            $"{ProjectsUrl(tenantId)}/roles",
+            new
+            {
+                roles = new[]
+                {
+                    new { id = development, name = "Desarrollo", hourlyRate = 120_000m, archived = false },
+                    new { id = design, name = "Diseño", hourlyRate = 110_000m, archived = false },
+                },
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return (development, design);
+    }
+
     /// <summary>
     /// Spec 2026-10-08 §3: apaga un módulo dejando su fila en <c>inactive</c>, como el SQL de respaldo
     /// del README. Ya no se borra: contratado = fila activa, y la fila inactiva es la que se reactiva.
@@ -456,6 +500,15 @@ internal static class QuotationsApiHarness
     /// que sólo convierte no tiene por qué poder aprobar.</summary>
     public static readonly string[] ApproverPermissions =
         [.. ManagerPermissions, OrdersPermissions.OrderApprove];
+
+    /// <summary>Quien gestiona cotizaciones de proyecto: lo de <see cref="ManagerPermissions"/> más <c>projects.read</c> y
+    /// <c>projects.manage</c>. El stub concede sólo lo que dice <c>X-Permissions</c>: cada prueba pide los suyos.</summary>
+    public static readonly string[] ProjectManagerPermissions =
+        [.. ManagerPermissions, QuotationsPermissions.ProjectRead, QuotationsPermissions.ProjectManage];
+
+    /// <summary>Quien sólo lee (el estimador, otro compañero): <c>projects.read</c> y leer cotizaciones, sin <c>projects.manage</c>.</summary>
+    public static readonly string[] ProjectReaderPermissions =
+        [QuotationsPermissions.ProjectRead, QuotationsPermissions.QuotationRead];
 
     /// <summary>Registra un tenant nuevo (signup publico) para conseguir una Membership de dueño
     /// ya en estado Active, y devuelve un cliente autenticado como ese dueño con los permisos

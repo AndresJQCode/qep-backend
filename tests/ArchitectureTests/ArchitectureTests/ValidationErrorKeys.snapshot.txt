@@ -1210,6 +1210,11 @@ Modules.Quotations.Application.CreateOrderValidator | paymentProofs[] ChildRules
 Modules.Quotations.Application.CreateOrderValidator | paymentProofs[] ChildRules | fileId
 Modules.Quotations.Application.CreateOrderValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.CreateOrderValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | clientId
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | clientRequest
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | estimatorMemberId
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | leadMemberId
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | name
 Modules.Quotations.Application.CreateQuotationValidator | . | clientId
 Modules.Quotations.Application.CreateQuotationValidator | . | items
 Modules.Quotations.Application.CreateQuotationValidator | . | items[]
@@ -1501,6 +1506,10 @@ Modules.Quotations.Application.UpdatePdfContentValidator | paymentNotice PdfSect
 Modules.Quotations.Application.UpdatePdfContentValidator | paymentNotice PdfSectionDtoValidator | title
 Modules.Quotations.Application.UpdatePdfContentValidator | terms PdfSectionDtoValidator | contentHtml
 Modules.Quotations.Application.UpdatePdfContentValidator | terms PdfSectionDtoValidator | title
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | clientRequest
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | estimatorMemberId
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | leadMemberId
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | name
 Modules.Quotations.Application.UpdateQuotationItemValidator | . | quantity
 Modules.Quotations.Application.UpdateQuotationSettingsValidator | . | minimumTotals
 Modules.Quotations.Application.UpdateQuotationSettingsValidator | . | minimumTotals
