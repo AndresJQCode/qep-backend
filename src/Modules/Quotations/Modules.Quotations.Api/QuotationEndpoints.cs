@@ -139,7 +139,7 @@ public static class QuotationEndpoints
         // navegador. Cuando el backend paso a generar el documento, el parametro quedo declarado
         // pero sin uso, y el frontend dejo de mandarlo -- con lo que cada envio moria con
         // `BadHttpRequestException: Implicit body inferred for parameter "request" but no body
-        // was provided`, que sale como 500 y no explica nada. Un cuerpo que igual llegue se
+        // was provided`, que salía como 500 y no explicaba nada. Un cuerpo que igual llegue se
         // ignora, asi que un frontend viejo sigue funcionando.
         group.MapPost("/{quotationId:guid}/send", SendQuotationAsync)
             .RequireAuthorization(QuotationsPermissions.QuotationManage)

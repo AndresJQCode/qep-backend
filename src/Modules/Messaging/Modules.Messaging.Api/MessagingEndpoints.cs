@@ -503,7 +503,7 @@ public static class MessagingEndpoints
         catch (BadHttpRequestException exception)
         {
             // Lo que Kestrel corta al leer (el tope superado, o un cuerpo más corto que su Content-Length): un request malo,
-            // no una falla nuestra. Sin esto ApiExceptionHandler lo volvería un 500 (mismo criterio que WebhookBodyReader).
+            // no una falla nuestra: se responde acá con su status (mismo criterio que WebhookBodyReader).
             return (null, Results.StatusCode(exception.StatusCode));
         }
     }

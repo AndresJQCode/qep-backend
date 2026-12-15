@@ -256,7 +256,7 @@ internal static class ChatbotEndpoints
         catch (BadHttpRequestException exception)
         {
             // Lo que Kestrel corta al leer (el tope en chunked, 413; un cuerpo más corto que su Content-Length, 400): un request malo,
-            // no una falla nuestra, que el ApiExceptionHandler volvería 500 (mismo criterio que WebhookBodyReader de Messaging).
+            // no una falla nuestra: se responde acá con su status (mismo criterio que WebhookBodyReader de Messaging).
             return (null, exception.StatusCode);
         }
 

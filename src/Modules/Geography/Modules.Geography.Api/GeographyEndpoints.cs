@@ -89,9 +89,8 @@ public static class GeographyEndpoints
         CancellationToken cancellationToken,
         Guid? departmentId = null)
     {
-        // El binding automático de un Guid requerido dispara BadHttpRequestException cuando el
-        // parámetro falta, pero ApiExceptionHandler intercepta *toda* excepción no reconocida y
-        // la reduce a 500 — no deja pasar el 400 automático de ASP.NET Core. Por eso el parámetro
+        // Si el parámetro falta se responde el 400 acá y no en el binder: así sale igual en todos los
+        // entornos (el binder lanza en Development y responde solo en producción). Por eso el parámetro
         // es nullable y la validación es manual acá, en vez de confiar en el binding.
         if (departmentId is not { } value)
         {

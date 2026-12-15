@@ -53,8 +53,8 @@ public static class WebTelemetryEndpoints
                 "The subject cannot send telemetry for this tenant.");
         }
 
-        // El cuerpo se lee a mano y después del tenant: el binder de minimal API convierte un JSON roto en 500 y corre antes
-        // que cualquier comprobación. Un cuerpo ilegible, mal tipado o de más de 16 KB es un 422 con el campo Samples.
+        // El cuerpo se lee a mano y después del tenant: el binder de minimal API responde un JSON roto con un 400 sin el
+        // mapa `errors` y corre antes que cualquier comprobación. Un cuerpo ilegible, mal tipado o de más de 16 KB es un 422 con el campo Samples.
         var request = await ReadBodyAsync(httpContext, cancellationToken);
         await validator.ValidateAndThrowAsync(request, cancellationToken);
 
