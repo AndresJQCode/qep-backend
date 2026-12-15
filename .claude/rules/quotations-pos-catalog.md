@@ -195,15 +195,23 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   y `scope.items[*].estimates[*].roleId`). Renombrar un campo del plan compila y deja la columna «cotizaciones» de los roles en cero
   sin fallar: se cambian juntos, y lo ata `ProjectRoleQuotationCountApiTests`.
 - **El estimador de una cotización con tarea de estimación lo escribe el consumidor `quotations.support-events` releyendo Soporte; la
-  cabecera no lo cambia** (spec 2026-12-15, D-9, D-11). Con `ProjectPlan.EstimationTaskId`, `PUT /projects/quotations/{id}` con otro
-  `estimatorMemberId` es `422 validation.failed` en `estimatorMemberId` (el mismo valor pasa) y el dominio lo repite como red
-  (`UpdateProjectPlanHeader`). Cuando la tarea se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
+  cabecera no lo cambia con `support` prendido** (spec 2026-12-15, D-9, D-11). Con `ProjectPlan.EstimationTaskId` y `support`
+  prendido, `PUT /projects/quotations/{id}` con otro `estimatorMemberId` es `422 validation.failed` en `estimatorMemberId` (el mismo
+  valor pasa) y el dominio lo repite como red (`UpdateProjectPlanHeader`, con `tasksAvailable` obligatorio). **Con `support` apagado**
+  nadie puede reasignar la tarea, así que la cabecera sí lo cambia y **desenlaza la tarea en el mismo guardado**
+  (`EstimationTaskId`, su espejo `project_estimation_task_id` y `EstimationStartedAt` en `null`, una sola subida de versión; tarjeta
+  512, spec 2026-12-15 estimador-soporte-apagado); el detalle trae `estimationTaskId` `null` mientras `support` esté apagado
+  (`ProjectQuotationComposer`), sin tocar la tarea vieja ni avisar a Soporte. Si se prende de nuevo tras el cambio, la tarea vieja
+  queda suelta (reasignarla no mueve al estimador y se puede generar otra de estimación); si no hubo cambio, el enlace y el candado
+  vuelven. Cuando la tarea enlazada se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
   `ProjectEstimationTaskReassignedApplier`, que **no usa el payload de `assignee-released`** para el nuevo estimador sino
   `IProjectQuotationTasks.FindAssigneeAsync`: así dos reasignaciones fuera de orden terminan en el responsable vigente. Si el cambio
   de estimador pasara a leerse del payload, o la cabecera volviera a escribirlo, hay dos escritores del mismo dato. El nuevo
   estimador lo es aunque no tenga `projects.read` (le responde 403 hasta que se lo den). El consumidor sólo toma `isInternal` con
   `reason == Reassigned` y pregunta `ITenantDeletionState` antes de escribir; `project_estimator_id` sigue siendo el espejo que lee
   `ProjectQuotationAccess.EnsureScopeEditorAsync`. Lo amarran `QuotationsSupportEventsConsumerTests` (CA-3, relectura fuera de orden,
-  mensajes ajenos, empresa en eliminación), `WithAnEstimationTaskTheHeaderKeepsTheEstimator` y
+  mensajes ajenos, empresa en eliminación), `WithAnEstimationTaskTheHeaderKeepsTheEstimator`, `WithSupportOffTheLeadChangesTheEstimatorOfAQuotationWithAnEstimationTask`,
+  `TurningSupportBackOnWithoutChangingTheEstimatorRestoresTheLock`,
+  `AfterChangingTheEstimatorWithSupportOffTheOldTaskNoLongerMovesIt` y
   `ProjectQuotationTaskEventsParityTests.QuotationsConsumesTheReleaseSupportPublishes`. Las tareas se leen y se crean sólo por el puerto
   `IProjectQuotationTasks` (nunca `support.tickets` por SQL), y sólo la de estimación sube la versión de la cotización.
