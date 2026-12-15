@@ -95,6 +95,8 @@ public static class NotificationsInfrastructureExtensions
         services.AddSingleton<InAppOutboxConsumer, WmsInAppConsumer>();
         // Spec Payroll 2026-12-14: the bell of a leave request (an approver's «nueva solicitud», the employee's answer).
         services.AddSingleton<InAppOutboxConsumer, PayrollInAppConsumer>();
+        // Spec 2026-12-15 (Proyectos): the bell of the lead when the estimator passes a project quotation's scope to pricing.
+        services.AddSingleton<InAppOutboxConsumer, ProjectsInAppConsumer>();
         services.AddScoped<IInAppNotificationRepository, InAppNotificationRepository>();
         // Spec 2026-11-28 §4.5: the registered installations of the mobile app. The stale ones go in InAppNotificationRetentionWorker.
         services.AddScoped<IPushDeviceRepository, PushDeviceRepository>();

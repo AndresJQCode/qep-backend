@@ -32,4 +32,8 @@ public enum InAppNotificationKind
     PayrollLeaveRequestApproved,
     PayrollLeaveRequestRejected,
     PayrollLeaveRequestAnnulled,
+
+    // Spec 2026-12-15 (Proyectos, rebanada 2): el estimador pasó el alcance de una cotización de proyecto a precio y el líder se entera.
+    // Se guarda por nombre (varchar(64), sin CHECK): sin migración.
+    ProjectQuotationScopeSubmitted,
 }
