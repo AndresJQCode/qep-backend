@@ -21,6 +21,7 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforeProjectPlan = "AddOrderPickupPoint";
     private const string LastMigrationBeforeEstimationTask = "AddProjectQuotationPlan";
     private const string LastMigrationBeforePricing = "AddProjectEstimationTask";
+    private const string LastMigrationBeforeApproval = "AddProjectPlanPricing";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -399,6 +400,92 @@ public sealed class ProjectQuotationsMigrationTests
             value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
         Assert.Null(reloaded.ProjectPricing);
         Assert.Equal(ProjectQuotationStage.Pricing, reloaded.ProjectPlan!.Stage);
+    }
+
+    /// <summary><c>AddProjectQuotationApproval</c> (spec 2026-12-15 de aprobación): sólo agrega una columna <c>jsonb</c> nula. Una cotización
+    /// vieja y una con plan se leen igual, con la aprobación en <c>NULL</c>, y ninguna fila cambia: ningún <c>UPDATE</c> ni relleno en el
+    /// <c>Up</c>.</summary>
+    [Fact]
+    public async Task TheApprovalMigrationOnlyAddsANullableColumn()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeApproval}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Ready', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Ready\",\"estimationTaskId\":null,\"estimationStartedAt\":null,"
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb, "
+            + "project_plan_pricing = '{\"mode\":\"PerPhase\",\"globalPrice\":null,\"defaultServiceTypeId\":null,"
+            + "\"billingMode\":\"Fixed\",\"rates\":[],\"serviceTypes\":[],\"support\":{\"days\":0,\"price\":null,\"serviceTypeId\":null},"
+            + "\"milestones\":[],\"clientView\":{\"showPhasePrices\":true,\"showHours\":false}}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || coalesce(project_stage, '-') || '|' "
+            + "|| coalesce(project_plan::text, '-') || '|' || coalesce(project_plan_pricing::text, '-') "
+            + "FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(
+            Enumerable.Repeat("-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_approval::text, '-') FROM quotations.quotations ORDER BY id"));
+        Assert.Equal(
+            ["jsonb|YES"],
+            await ListAsync(
+                connectionString,
+                "SELECT data_type || '|' || is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'quotations' AND table_name = 'quotations' AND column_name = 'project_approval'"));
+        await using var reading = NewContext(connectionString);
+        var reloaded = await reading.Quotations.SingleAsync(
+            value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+        Assert.Null(reloaded.ProjectApproval);
+        Assert.NotNull(reloaded.ProjectPricing);
+    }
+
+    /// <summary>La aprobación por enlace (rebanada 6) todavía no se escribe, pero un pod de esta rebanada tiene que poder leerla: un
+    /// <c>Link</c> sin quien la registró y los montos congelados vuelven iguales por su columna, aparte de <c>project_plan</c>.</summary>
+    [Fact]
+    public async Task AnApprovalByLinkIsReadFromItsOwnColumn()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        var milestoneId = Guid.CreateVersion7();
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_approval = "
+            + "'{\"approvedOn\":\"2026-12-15\",\"channel\":\"Link\",\"recordedBy\":null,\"approvedAt\":\"2026-12-15T15:00:00+00:00\","
+            + "\"acceptedOptionalPhaseIds\":[],\"milestones\":[{\"id\":\"" + milestoneId + "\",\"name\":\"Al aprobar\","
+            + "\"trigger\":\"Approval\",\"phaseId\":null,\"date\":null,\"unit\":\"Percent\",\"amount\":100,\"base\":1000,"
+            + "\"taxableBase\":400,\"exemptBase\":600,\"taxAmount\":76}],\"support\":null}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+
+        await using var reading = NewContext(connectionString);
+        var reloaded = await reading.Quotations.SingleAsync(
+            value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
+
+        var approval = reloaded.ProjectApproval!;
+        Assert.Equal(ProjectApprovalChannel.Link, approval.Channel);
+        Assert.Null(approval.RecordedBy);
+        Assert.Equal(new DateOnly(2026, 12, 15), approval.ApprovedOn);
+        var milestone = Assert.Single(approval.Milestones);
+        Assert.Equal((milestoneId, 1000m, 400m, 600m, 76m), (milestone.Id, milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount));
+        Assert.Null(approval.Support);
     }
 
     /// <summary>El precio va y vuelve por su columna (D-1): tarifas, fotos de tipos, soporte, hitos y vista del cliente se leen iguales,

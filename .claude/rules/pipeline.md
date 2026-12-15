@@ -22,3 +22,14 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   del triage se cierra con el índice único `IX_triage_decisions_conversation_inbound`, que
   `PipelineUnitOfWork` traduce a `pipeline.triage.already_decided` **por nombre de índice**: no la muevas a una
   comprobación previa en el handler, que dejaría dos negocios.
+- **`Approved` es terminal para `sent`, como `Converted`, pero la foto no tiene pedido.** `DealQuotationStatus.Approved` lo escribe el evento
+  `quotations.project-quotation.approved.v1` (misma forma que `sent.v1`; `QuotationEventApplier.ApplyApprovedAsync`, por el camino de
+  `converted`): gana la principal del negocio abierto sin pedido, crea la foto y el negocio si no hubo `sent` (aprobada desde «lista») y un `sent`
+  tardío o un `approved` repetido no cambian nada (`AnApprovedProjectWinsItsDealWithoutAnOrder`, `AnApprovalWithoutASnapshotCreatesAndWins`,
+  `ALateSentDoesNotUndoAnApproval`, `ARepeatedApprovalChangesNothing`, `AnApprovedProjectQuotationWinsItsDealThroughTheWorker`). El
+  `CK_deal_quotations_status` incluye `Approved` (migración `AllowApprovedDealQuotations`: quita y crea el CHECK, ninguna fila se toca). **Riesgo
+  de lectores viejos:** `status` se guarda como texto y un pod sin esta versión que lea una fila `Approved` (`DealDetailBuilder`,
+  `CustomerSummary`) falla al materializarla; un pod viejo no reclama `approved.v1` (no está en su lista), pero otro pod nuevo sí lo consume. El
+  despliegue de esta versión es con corte (`Recreate` o backend a cero réplicas) o sin aprobar ninguna cotización mientras convivan pods viejos,
+  y después de la primera aprobación no se vuelve a una versión anterior a ésta. No hay worker ni singleton nuevo: `MultiReplicaInventory` no
+  cambia.

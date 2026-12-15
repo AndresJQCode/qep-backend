@@ -163,6 +163,75 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
         Assert.Equal(1, handler.Calls);
     }
 
+    // Aprobación (spec 2026-12-15 de aprobación, §2 y CA-2): la vista del cliente y el PDF de una aprobada leen los hitos y totales
+    // congelados, con el hito de la fase opcional aceptada, y esa fase ya no sale como opcional. Sin fase aceptada, nada cambia.
+    [Fact]
+    public async Task AnApprovedQuotationPrintsTheFrozenMilestonesWithTheAcceptedPhase()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var seeding = new QepApiFactory(database.GetConnectionString(), hostedServices: false);
+        var handler = QCodePdfStubHandler.Returning();
+        using var host = QuotationPdfExportApiTests.WithRealQCodePdf(seeding, handler);
+        var setup = await ProjectPricingSupport.SetUpAsync(seeding);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var ownerSubject = Guid.Parse(setup.Manager.DefaultRequestHeaders.GetValues("X-Subject-Id").Single());
+        using var manager = QuotationPdfExportApiTests.ClientFor(host, ownerSubject, setup.TenantId, ProjectManagerPermissions);
+
+        async Task<ProjectQuotationDto> ApprovedAsync(params Guid[] acceptedPhases)
+        {
+            var quotation = await InPricingAsync(setup);
+            var priced = await SavePricingAsync(
+                setup,
+                quotation,
+                setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+            using var ready = await SendAsync(
+                setup.Manager,
+                HttpMethod.Post,
+                $"{QuotationUrl(setup, priced)}/ready",
+                ifMatch: priced.Version.ToString(CultureInfo.InvariantCulture));
+            var readied = await ReadAsync(ready, HttpStatusCode.OK);
+            using var approve = await SendAsync(
+                setup.Manager,
+                HttpMethod.Post,
+                $"{QuotationUrl(setup, readied)}/approve",
+                new { approvedOn = InDays(0), channel = "Meeting", acceptedOptionalPhaseIds = acceptedPhases },
+                ifMatch: readied.Version.ToString(CultureInfo.InvariantCulture));
+            return await ReadAsync(approve, HttpStatusCode.OK);
+        }
+
+        var withPhase = await ApprovedAsync(setup.Prototype.Mobile);
+        using var viewResponse = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationUrl(setup, withPhase)}/client-view");
+        var view = await JsonOfAsync(viewResponse, HttpStatusCode.OK);
+        AssertNothingForbidden(view);
+        Assert.Equal(
+            ["Al aprobar", "Al entregar construcción", "Al cierre", "App móvil"],
+            view.GetProperty("milestones").EnumerateArray().Select(milestone => milestone.GetProperty("name").GetString()));
+        var totals = view.GetProperty("totals");
+        Assert.Equal(
+            (78_830_000m, 77_500_000m),
+            (totals.GetProperty("total").GetDecimal(), totals.GetProperty("totalWithOptional").GetDecimal()));
+        Assert.False(view.GetProperty("phases").EnumerateArray().Single(phase => phase.GetProperty("name").GetString() == "App móvil")
+            .GetProperty("optional").GetBoolean());
+
+        using var pdf = await SendAsync(manager, HttpMethod.Post, $"{QuotationUrl(setup, withPhase)}/pdf");
+        await JsonOfAsync(pdf, HttpStatusCode.OK);
+        var plan = handler.Last.Json().GetProperty("data").GetProperty("projectPlan");
+        Assert.Equal(
+            ["Al aprobar", "Al entregar Construcción", "Al cierre", "Al entregar App móvil"],
+            plan.GetProperty("milestones").EnumerateArray().Select(milestone => milestone.GetProperty("when").GetString()));
+
+        // Sin fase aceptada la vista no cambia: tres hitos, la opcional sigue opcional y el total es el de siempre.
+        var without = await ApprovedAsync();
+        using var plain = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationUrl(setup, without)}/client-view");
+        var plainView = await JsonOfAsync(plain, HttpStatusCode.OK);
+        Assert.Equal(3, plainView.GetProperty("milestones").GetArrayLength());
+        Assert.Equal(69_330_000m, plainView.GetProperty("totals").GetProperty("total").GetDecimal());
+        Assert.True(plainView.GetProperty("phases").EnumerateArray().Single(phase => phase.GetProperty("name").GetString() == "App móvil")
+            .GetProperty("optional").GetBoolean());
+    }
+
     [Fact]
     public async Task ThePdfNeedsReadyAndManage()
     {

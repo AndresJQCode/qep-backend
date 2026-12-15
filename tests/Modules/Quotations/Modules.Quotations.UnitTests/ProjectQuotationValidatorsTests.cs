@@ -1,5 +1,6 @@
 using FluentValidation.Results;
 using Modules.Quotations.Application;
+using Modules.Quotations.Domain;
 
 namespace Modules.Quotations.UnitTests;
 
@@ -349,6 +350,52 @@ public sealed class ProjectQuotationValidatorsTests
 
         Assert.Equal(field, Assert.Single(invalid.Errors).PropertyName);
         Assert.True(valid.IsValid, Describe(valid));
+    }
+
+    private static ApproveProjectQuotationRequest ValidApproval() =>
+        new(new DateOnly(2026, 12, 15), "Phone", []);
+
+    [Fact]
+    public async Task ApproveRequiresDateChannelAndPhases()
+    {
+        var validator = new ApproveProjectQuotationValidator();
+        var repeated = Guid.CreateVersion7();
+
+        async Task<string> FieldOfAsync(ApproveProjectQuotationRequest request) =>
+            Assert.Single((await validator.ValidateAsync(request, TestContext.Current.CancellationToken)).Errors).PropertyName;
+
+        Assert.Equal("ApprovedOn", await FieldOfAsync(ValidApproval() with { ApprovedOn = null }));
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = null }));
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Link" }));
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Fax" }));
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "2" }));
+        // Enum.TryParse acepta listas con coma: "Phone,Meeting" daría un medio y "Meeting,Email" un valor sin nombre.
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Phone,Meeting" }));
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Meeting,Email" }));
+        Assert.Equal("AcceptedOptionalPhaseIds", await FieldOfAsync(ValidApproval() with { AcceptedOptionalPhaseIds = null }));
+        Assert.Equal("AcceptedOptionalPhaseIds", await FieldOfAsync(ValidApproval() with { AcceptedOptionalPhaseIds = [Guid.Empty] }));
+        Assert.Equal("AcceptedOptionalPhaseIds", await FieldOfAsync(ValidApproval() with { AcceptedOptionalPhaseIds = [repeated, repeated] }));
+        Assert.Equal(
+            "AcceptedOptionalPhaseIds",
+            await FieldOfAsync(ValidApproval() with
+            {
+                AcceptedOptionalPhaseIds = [.. Enumerable.Range(0, ProjectPlanLimits.Phases + 1).Select(_ => Guid.CreateVersion7())]
+            }));
+    }
+
+    [Theory]
+    [InlineData("Phone")]
+    [InlineData("Meeting")]
+    [InlineData("WhatsApp")]
+    [InlineData("Email")]
+    [InlineData("Other")]
+    public async Task EveryMeansOfAPersonPasses(string channel)
+    {
+        var result = await new ApproveProjectQuotationValidator().ValidateAsync(
+            ValidApproval() with { Channel = channel, AcceptedOptionalPhaseIds = [Guid.CreateVersion7()] },
+            TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
     }
 
     private static string Describe(ValidationResult result) =>

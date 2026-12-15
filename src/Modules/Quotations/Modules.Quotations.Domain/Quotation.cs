@@ -164,6 +164,14 @@ public sealed class Quotation
     /// </summary>
     public ProjectPricing? ProjectPricing { get; private set; }
 
+    /// <summary>
+    /// La aprobación a mano de una cotización con plan (spec 2026-12-15 de aprobación): fecha, medio, quién la registró, las fases
+    /// opcionales aceptadas y los hitos con sus montos congelados. Va en su propia columna (<c>project_approval</c>), aparte de
+    /// <see cref="ProjectPlan"/>, por el mismo motivo que <see cref="ProjectPricing"/>: un pod anterior que reescriba el plan no puede
+    /// perderla. <c>null</c> mientras no esté aprobada. Sólo la escribe <see cref="ApproveProject"/>.
+    /// </summary>
+    public ProjectApproval? ProjectApproval { get; private set; }
+
     /// <summary>Espejo de <see cref="ProjectPlan"/>: la etapa. Es el discriminador de las cotizaciones con plan
     /// (<c>project_stage IS NOT NULL</c>) y lo que filtra la lista. Sólo lo escribe <see cref="AssignProjectPlan"/>.</summary>
     public ProjectQuotationStage? ProjectStage { get; private set; }
@@ -842,7 +850,7 @@ public sealed class Quotation
         var priced = plan with { Scope = scope };
         ProjectPricing = pricing;
         AssignProjectPlan(priced);
-        RebuildProjectPlanLines(priced, pricing, occurredAt);
+        RebuildProjectPlanLines(priced, pricing, new HashSet<Guid>(), occurredAt);
         if (plan.Stage == ProjectQuotationStage.Ready && ProjectPricingGaps().Count > 0)
         {
             AssignProjectPlan(priced with { Stage = ProjectQuotationStage.Pricing });
@@ -866,9 +874,99 @@ public sealed class Quotation
             throw new ProjectPricingIncompleteException(gaps);
         }
 
-        RebuildProjectPlanLines(plan, ProjectPricing!, occurredAt);
+        RebuildProjectPlanLines(plan, ProjectPricing!, new HashSet<Guid>(), occurredAt);
         AssignProjectPlan(plan with { Stage = ProjectQuotationStage.Ready });
         Touch(markedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// La guarda de aprobar a mano (spec 2026-12-15 de aprobación): cotización con plan (<c>plan_required</c>), en borrador o enviada
+    /// (<c>not_editable</c> si no), con la etapa <see cref="ProjectQuotationStage.Ready"/> (<c>stage_invalid</c>) y sin huecos de
+    /// precio (<see cref="ProjectPricingIncompleteException"/> con la lista de <c>missing[]</c>). No cambia nada: la llama la
+    /// aplicación antes de validar los campos, porque no tiene sentido marcar la fecha de una cotización que no se puede aprobar.
+    /// </summary>
+    public void EnsureProjectApprovable()
+    {
+        var plan = RequireProjectPlan();
+        EnsureEditable();
+        if (plan.Stage != ProjectQuotationStage.Ready)
+        {
+            throw StageInvalid();
+        }
+
+        var gaps = ProjectPricingGaps();
+        if (gaps.Count > 0)
+        {
+            throw new ProjectPricingIncompleteException(gaps);
+        }
+    }
+
+    /// <summary>
+    /// El cliente dijo que sí y el líder lo registra (spec 2026-12-15 de aprobación). Congela el plan de pagos: reparte el documento
+    /// con las tarifas y las tasas que ya están en la foto del precio (no se relee el catálogo) y guarda cada hito con sus bases e
+    /// IVA; cada fase opcional aceptada suma su propio hito al final y sus ítems entran a las líneas del documento. La cotización
+    /// pasa a <see cref="QuotationStatus.Approved"/>, la etapa queda en <see cref="ProjectQuotationStage.Ready"/> y la versión sube una
+    /// vez. No crea pedido. <paramref name="recordedBy"/> es <c>null</c> sólo en la aprobación por enlace. Un id que no es una fase
+    /// opcional del plan es un <see cref="ArgumentException"/>: la aplicación ya lo convirtió en <c>validation.failed</c>.
+    /// </summary>
+    public void ApproveProject(
+        DateOnly approvedOn,
+        ProjectApprovalChannel channel,
+        IReadOnlySet<Guid> acceptedOptionalPhaseIds,
+        MemberId? recordedBy,
+        DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(acceptedOptionalPhaseIds);
+        EnsureProjectApprovable();
+        var plan = ProjectPlan!;
+        var pricing = ProjectPricing!;
+        var optionalPhases = plan.Scope.Phases.Where(phase => phase.Optional).ToList();
+        if (acceptedOptionalPhaseIds.Any(id => optionalPhases.All(phase => phase.Id != id)))
+        {
+            throw new ArgumentException("Only optional phases of the plan can be accepted.", nameof(acceptedOptionalPhaseIds));
+        }
+
+        RebuildProjectPlanLines(plan, pricing, acceptedOptionalPhaseIds, occurredAt);
+        var amounts = ProjectMilestoneAllocation.Allocate(plan, pricing, acceptedOptionalPhaseIds, ItemizesVat);
+        var milestones = new List<ProjectApprovedMilestone>();
+        for (var index = 0; index < pricing.Milestones.Count; index++)
+        {
+            var milestone = pricing.Milestones[index];
+            var amount = amounts.Milestones[index];
+            milestones.Add(new ProjectApprovedMilestone(
+                milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date, milestone.Unit, milestone.Amount,
+                amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount));
+        }
+
+        // Allocate pone los hitos de las fases aceptadas al final, con el id de la fase.
+        foreach (var amount in amounts.Milestones.Skip(pricing.Milestones.Count))
+        {
+            var phase = optionalPhases.Single(candidate => candidate.Id == amount.Id);
+            milestones.Add(new ProjectApprovedMilestone(
+                phase.Id, phase.Name, ProjectMilestoneTrigger.PhaseDelivery, phase.Id, null, ProjectMilestoneUnit.Amount, amount.Base,
+                amount.Base, amount.TaxableBase, amount.ExemptBase, amount.TaxAmount));
+        }
+
+        ProjectApproval = new Domain.ProjectApproval(
+            approvedOn,
+            channel,
+            recordedBy?.Value,
+            occurredAt,
+            [.. optionalPhases.Where(phase => acceptedOptionalPhaseIds.Contains(phase.Id)).Select(phase => phase.Id)],
+            milestones,
+            amounts.Support);
+        Status = QuotationStatus.Approved;
+        if (recordedBy is { } recorder)
+        {
+            Touch(recorder, occurredAt);
+        }
+        else
+        {
+            // Sin persona detrás (la aprobación por enlace): UpdatedBy conserva al último editor humano, como en Expire.
+            RecalculateTotals();
+            UpdatedAt = occurredAt;
+            Version++;
+        }
     }
 
     /// <summary>Lo que el cliente ve de la vista: el precio de cada fase y las horas. Sólo en borrador y en
@@ -963,12 +1061,18 @@ public sealed class Quotation
     /// Lo que cobra cada hito del documento y el soporte (base, parte gravada y exenta e IVA), con el IVA que discrimina el documento
     /// (<c>ChargesVat &amp;&amp; ItemizesTax</c>, el mismo con que se arman sus líneas) y sin las opcionales aceptadas, que las
     /// acepta el cliente al aprobar. Vacío si no hay precio. Es el único que decide con qué IVA se reparten los hitos: la consola
-    /// del líder y la vista del cliente lo leen de aquí.
+    /// del líder y la vista del cliente lo leen de aquí. Una aprobada devuelve lo que congeló al aprobar (con el hito de cada fase
+    /// opcional aceptada al final) y no recalcula.
     /// </summary>
     public ProjectMilestoneAmounts AllocateProjectMilestones() =>
-        ProjectPricing is { } pricing
-            ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)
-            : new ProjectMilestoneAmounts([], null);
+        ProjectApproval is { } approval
+            ? new ProjectMilestoneAmounts(
+                [.. approval.Milestones.Select(milestone => new ProjectMilestoneAmount(
+                    milestone.Id, milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount))],
+                approval.Support)
+            : ProjectPricing is { } pricing
+                ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)
+                : new ProjectMilestoneAmounts([], null);
 
     /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
     /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de
@@ -2090,12 +2194,13 @@ public sealed class Quotation
     }
 
     // Una línea por variante del plan, cantidad 1 y el precio con IVA que deja la base exacta con la tasa efectiva del documento
-    // (la del tipo de servicio si la empresa cobra IVA y la moneda es la de su país; si no, 0). Con las opcionales sin aceptar:
-    // las acepta el cliente al aprobar (rebanada 5).
-    private void RebuildProjectPlanLines(ProjectPlan plan, ProjectPricing pricing, DateTimeOffset occurredAt)
+    // (la del tipo de servicio si la empresa cobra IVA y la moneda es la de su país; si no, 0). Las fases opcionales entran sólo si
+    // están aceptadas: precio y «lista» pasan un conjunto vacío, y aprobar pasa las que acepta el cliente.
+    private void RebuildProjectPlanLines(
+        ProjectPlan plan, ProjectPricing pricing, IReadOnlySet<Guid> acceptedOptionalPhaseIds, DateTimeOffset occurredAt)
     {
         _items.Clear();
-        foreach (var line in ProjectPlanLines.Build(plan, pricing, new HashSet<Guid>()))
+        foreach (var line in ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds))
         {
             var effective = ItemizesVat ? line.TaxPercentage : 0;
             _items.Add(QuotationItem.Create(

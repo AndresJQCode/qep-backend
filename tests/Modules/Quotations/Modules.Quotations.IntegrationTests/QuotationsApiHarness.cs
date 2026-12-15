@@ -285,6 +285,9 @@ internal static class QuotationsApiHarness
 
         public Guid Design { get; init; }
 
+        /// <summary>La tasa de IVA del catálogo de «Implantación» (19 %): las pruebas la cambian después de guardar el precio.</summary>
+        public Guid TaxRateId { get; init; }
+
         public Guid DevelopmentType { get; init; }
 
         public Guid ImplantationType { get; init; }
@@ -328,6 +331,7 @@ internal static class QuotationsApiHarness
             {
                 Development = development,
                 Design = design,
+                TaxRateId = vat,
                 DevelopmentVariant = developmentVariant,
                 ImplantationVariant = implantationVariant,
                 DevelopmentType = await SaveProjectServiceTypeAsync(manager, tenantId, "Desarrollo", developmentVariant, isDefault: true),

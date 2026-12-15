@@ -21,21 +21,36 @@ public static class ProjectClientView
         var settings = pricing?.ClientView ?? ProjectClientViewSettings.Default;
         var totals = ProjectPricingTotals.Of(plan, pricing, quotation.ChargesVat && quotation.ItemizesTax);
 
+        // Una aprobada se imprime desde la foto que congeló al aprobar (spec 2026-12-15 de aprobación, §2): sus hitos incluyen el de cada
+        // fase opcional aceptada, esa fase deja de ser opcional, y los totales suman lo congelado, como el detalle y el evento.
+        var approval = quotation.ProjectApproval;
+        var accepted = approval?.AcceptedOptionalPhaseIds.ToHashSet() ?? [];
+        if (approval is not null)
+        {
+            totals = ProjectClientViews.FrozenTotals(totals, amounts);
+        }
+
         ProjectClientItemDto ItemOf(ProjectPlanItem item) =>
             new(item.Id, item.Text, item.Detail, settings.ShowHours ? item.Estimates.Sum(estimate => estimate.Hours) : null);
 
         var phases = plan.Scope.Phases
-            .Select(phase => new ProjectClientPhaseDto(
-                phase.Id,
-                phase.Name,
-                phase.Optional,
+            .Select(phase => (Phase: phase, Optional: phase.Optional && !accepted.Contains(phase.Id)))
+            .Select(entry => new ProjectClientPhaseDto(
+                entry.Phase.Id,
+                entry.Phase.Name,
+                entry.Optional,
                 // El precio de una fase opcional viaja siempre: el cliente lo necesita para aceptarla (D-10).
-                settings.ShowPhasePrices || phase.Optional ? phase.Price : null,
-                settings.ShowHours ? phase.Items.Sum(item => item.Estimates.Sum(estimate => estimate.Hours)) : null,
-                [.. phase.Items.Select(ItemOf)]))
+                settings.ShowPhasePrices || entry.Optional ? entry.Phase.Price : null,
+                settings.ShowHours ? entry.Phase.Items.Sum(item => item.Estimates.Sum(estimate => estimate.Hours)) : null,
+                [.. entry.Phase.Items.Select(ItemOf)]))
             .ToList();
         var phaseNames = plan.Scope.Phases.ToDictionary(phase => phase.Id, phase => phase.Name);
-        var milestones = (pricing?.Milestones ?? [])
+
+        // Los hitos y lo que cobran, de la foto si hay aprobación y del reparto del precio si no: una sola proyección para las dos.
+        var milestoneFacts = approval is not null
+            ? approval.Milestones.Select(milestone => (milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date))
+            : (pricing?.Milestones ?? []).Select(milestone => (milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date));
+        var milestones = milestoneFacts
             .Select((milestone, index) => new ProjectClientMilestoneDto(
                 milestone.Id,
                 milestone.Name,

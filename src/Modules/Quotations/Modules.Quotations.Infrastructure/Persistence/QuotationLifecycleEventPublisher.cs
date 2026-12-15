@@ -138,6 +138,15 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     public void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt) =>
         AddEstimationTaskEvent(ProjectQuotationEventNames.ReturnedToEstimation, quotation, occurredAt);
 
+    // Mismo payload que sent.v1: Pipeline lo lee con el mismo lector (spec 2026-12-15 de aprobación). El total es el del documento aprobado.
+    public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(ProjectQuotationEventNames.Approved, quotation.Id.Value, new SentPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ClientId, quotation.AdvisorId.Value,
+            quotation.Total, quotation.Currency, occurredAt), occurredAt);
+    }
+
     // Los dos eventos que mueven la tarea de estimación llevan lo mínimo para que Soporte la encuentre y la ordene (spec 2026-12-15 §2).
     private void AddEstimationTaskEvent(string eventName, Quotation quotation, DateTimeOffset occurredAt)
     {

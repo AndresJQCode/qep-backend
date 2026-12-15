@@ -1133,6 +1133,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("pdf_file_id");
 
+                    b.Property<string>("ProjectApproval")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_approval");
+
                     b.Property<Guid?>("ProjectEstimationTaskId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_estimation_task_id");

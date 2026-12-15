@@ -7024,6 +7024,34 @@ agrega esa columna nula (sin `UPDATE`, `DELETE`, `DROP` ni conversión); las tar
 `MarkedReady` del historial se guarda como texto: un pod viejo que lea esa fila falla hasta que termine el despliegue (mismo riesgo
 aceptado que `ScopeSubmitted`). **Orden de despliegue:** backend antes que frontend.
 
+### Cotización de proyecto (aprobarla a mano)
+
+Rebanada 5 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-aprobar-design.md`, tarjeta 495 del tablero). El
+cliente dice que sí por teléfono, en una reunión o por otro medio, y el líder lo registra: la aprobación congela los montos que después se cobran.
+Es de `projects.manage` (la política de la ruta más `ProjectQuotationAccess.EnsureManagerAsync` en el handler: otro tenant es 403, nunca 404; con
+`projects` apagado, `403 tenancy.module_not_enabled`). **Sin permiso nuevo.**
+
+**Ruta**, bajo `/api/v1/tenants/{tenantId}/projects/quotations/{id}`:
+
+| Método y ruta | `If-Match` | Qué hace |
+| --- | --- | --- |
+| `POST /approve` `{ approvedOn: "2026-12-15", channel: Phone\|Meeting\|WhatsApp\|Email\|Other, acceptedOptionalPhaseIds: [] }` | sí (428 sin él, 412 con una versión vieja o si otra persona la aprobó primero) | Desde «lista» sin enviar y desde enviada. 200 con el `ProjectQuotationDto` y su `ETag` (la versión sube en 1). `422 quotation.project.stage_invalid`, `quotation.project.pricing_incomplete` (con `missing[]`), `quotation.quotation.not_editable` y `validation.failed` en `approvedOn` (futura en la zona de la empresa), `channel` (`Link` no vale para una persona) y `acceptedOptionalPhaseIds` (vacía, repetida o con una fase que no es opcional de esta cotización). Deja fila de historial (`Approved`), audita `quotation.project.approved` y publica `quotations.project-quotation.approved.v1` |
+
+**Qué cambia en el detalle.** `approval { approvedOn, channel, recordedBy, acceptedOptionalPhaseIds }` (o `null`) viaja a todo lector y sin montos;
+`allowedActions` suma `Approve` al final del vocabulario (quien gestiona, en «lista» y en enviada); en una aprobada `pricing.milestones` y
+`pricing.support.milestone` son los montos **congelados** al aprobar (con el hito de cada fase opcional aceptada al final: `PhaseDelivery`, su
+base y el IVA de sus ítems) y `pricing.totals` es el del documento aprobado. Una aprobada no se edita, anula, vence ni convierte. **No se crea
+pedido.**
+
+**Embudo.** `quotations.project-quotation.approved.v1` lleva el payload de `sent.v1` (con el total del documento aprobado) y Pipeline gana el
+negocio sin pedido: la foto de la cotización queda `Approved` (valor nuevo de `DealQuotationDto.Status`, con `orderId: null`).
+
+**Persistencia.** La aprobación vive en `quotations.quotations.project_approval` (`jsonb`, nula), aparte de `project_plan` y de
+`project_plan_pricing`. La migración `AddProjectQuotationApproval` sólo agrega esa columna; `AllowApprovedDealQuotations` (Pipeline) quita y crea el
+`CHECK` de `deal_quotations.status` con `Approved`: ni `UPDATE`, `DELETE`, `DROP` ni conversión en el `Up` de ninguna. **Orden de despliegue:** la
+rebanada 2 en producción antes; y **con corte** (o sin aprobar mientras convivan pods viejos): un pod sin esta versión no lee una fila
+`deal_quotations` con `Approved`.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,

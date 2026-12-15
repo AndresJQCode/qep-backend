@@ -21,16 +21,42 @@ public sealed class ProjectQuotationActionsTests
         { "estimating", false, false, ["Comment"] },
         { "pricing", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "MarkReady", "EditClientView"] },
         { "pricing", false, true, ["Comment"] },
-        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf"] },
+        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf", "Approve"] },
         { "ready", false, true, ["Comment"] },
-        { "sent", true, false, ["Comment", "ExportPdf"] },
+        { "sent", true, false, ["Comment", "ExportPdf", "Approve"] },
         { "approved", true, false, ["Comment", "ExportPdf"] },
         { "voided", true, true, ["Comment"] },
     };
 
     [Theory]
     [MemberData(nameof(Cases))]
-    public void ActionsFollowStageStatusAndCaller(string state, bool canManage, bool isEstimator, string[] expected)
+    public void ActionsFollowStageStatusAndCaller(string state, bool canManage, bool isEstimator, string[] expected) =>
+        Assert.Equal(expected, ProjectQuotationActions.For(InState(state), canManage, isEstimator));
+
+    // Aprobar a mano (spec 2026-12-15 de aprobación): lo ofrece quien gestiona en «lista» y en enviada, y en ningún otro estado.
+    [Theory]
+    [InlineData("ready", true, true)]
+    [InlineData("sent", true, true)]
+    [InlineData("ready", false, false)]
+    [InlineData("sent", false, false)]
+    [InlineData("pricing", true, false)]
+    [InlineData("estimating", true, false)]
+    [InlineData("approved", true, false)]
+    [InlineData("voided", true, false)]
+    public void ApproveIsOfferedInReadyAndSentToWhoManages(string state, bool canManage, bool offered) =>
+        Assert.Equal(offered, ProjectQuotationActions.For(InState(state), canManage, isEstimator: false).Contains("Approve"));
+
+    // El dominio exige la etapa «lista» (stage_invalid): una enviada que volvió a otra etapa no ofrece aprobar.
+    [Fact]
+    public void ApproveIsNotOfferedForASentQuotationOutsideReady()
+    {
+        var quotation = InState("sent");
+        typeof(Quotation).GetProperty(nameof(Quotation.ProjectStage))!.SetValue(quotation, ProjectQuotationStage.Pricing);
+
+        Assert.DoesNotContain("Approve", ProjectQuotationActions.For(quotation, canManage: true, isEstimator: false));
+    }
+
+    private static Quotation InState(string state)
     {
         var quotation = Quotation.CreateProjectPlan(
             QuotationId.New(), Guid.CreateVersion7(), "QUO-2026-0001", Guid.CreateVersion7(), Lead,
@@ -66,6 +92,6 @@ public sealed class ProjectQuotationActionsTests
             quotation.Void(Lead, Now);
         }
 
-        Assert.Equal(expected, ProjectQuotationActions.For(quotation, canManage, isEstimator));
+        return quotation;
     }
 }

@@ -78,8 +78,9 @@ public sealed class ProjectQuotationApprovedApiTests(SharedQuotationsHost shared
 
         var read = await JsonOfAsync(detail);
         Assert.Equal("Approved", read.GetProperty("status").GetString());
-        // Aprobada es un estado final: sin acciones de edición, sólo comentar.
-        Assert.Equal(["Comment"], read.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        // Aprobada es un estado final: sin acciones de edición ni de aprobar, sólo comentar y exportar el PDF (que ya salía desde la
+        // rebanada de precio: la prueba se escribió antes y quedaba en rojo en develop).
+        Assert.Equal(["Comment", "ExportPdf"], read.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
         var page = await JsonOfAsync(listed);
         Assert.Equal([setup.Plan.Id], IdsOf(page));
         Assert.Equal("Approved", page.GetProperty("items")[0].GetProperty("status").GetString());

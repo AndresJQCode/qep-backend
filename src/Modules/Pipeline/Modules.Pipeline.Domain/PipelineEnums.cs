@@ -48,4 +48,8 @@ public enum DealQuotationStatus
 {
     Sent,
     Converted,
+
+    /// <summary>La cotización de proyecto que el cliente aprobó (spec 2026-12-15 de aprobación): como <see cref="Converted"/> no vuelve a
+    /// <see cref="Sent"/>, pero no tiene pedido. Va al final: se guarda como texto.</summary>
+    Approved,
 }

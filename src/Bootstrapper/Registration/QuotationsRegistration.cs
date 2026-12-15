@@ -275,6 +275,10 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<MarkProjectReadyCommand, ProjectQuotationDto>,
             MarkProjectReadyHandler>();
+        // Aprobar a mano (spec 2026-12-15 de aprobación).
+        services.AddScoped<
+            ICommandHandler<ApproveProjectQuotationCommand, ProjectQuotationDto>,
+            ApproveProjectQuotationHandler>();
         // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
         services.AddScoped<
             IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,

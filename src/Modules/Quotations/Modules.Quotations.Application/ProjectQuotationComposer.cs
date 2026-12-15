@@ -59,8 +59,16 @@ public sealed class ProjectQuotationComposer(
             quotation.CreatedAt,
             quotation.UpdatedAt,
             quotation.Version,
-            tasksAvailable ? plan.EstimationTaskId : null);
+            tasksAvailable ? plan.EstimationTaskId : null,
+            ApprovalOf(quotation));
     }
+
+    // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
+    private static ProjectQuotationApprovalDto? ApprovalOf(Quotation quotation) =>
+        quotation.ProjectApproval is { } approval
+            ? new ProjectQuotationApprovalDto(
+                approval.ApprovedOn, approval.Channel.ToString(), approval.RecordedBy, approval.AcceptedOptionalPhaseIds)
+            : null;
 
     /// <summary>
     /// El precio que quedaría (o el guardado) de una cotización, sin armar el resto del detalle: lo que devuelve la vista previa
@@ -202,23 +210,31 @@ public sealed class ProjectQuotationComposer(
         var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog);
 
         var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
+
+        // Una aprobada sale de la foto que congeló al aprobar (spec 2026-12-15 de aprobación): no se recalcula nada, ni con el catálogo
+        // ni con el reparto. Las demás, del reparto del precio que quedaría.
+        var approval = quotation.ProjectApproval;
         var amounts = quotation.AllocateProjectMilestones();
-        var milestones = pricing is null
-            ? []
-            : pricing.Milestones
-                .Select((milestone, index) => new ProjectMilestonePricingDto(
-                    milestone.Id,
-                    milestone.Name,
-                    milestone.Trigger.ToString(),
-                    milestone.PhaseId,
-                    milestone.Date,
-                    milestone.Unit.ToString(),
-                    milestone.Amount,
-                    amounts.Milestones[index].Base,
-                    amounts.Milestones[index].TaxableBase,
-                    amounts.Milestones[index].ExemptBase,
-                    amounts.Milestones[index].TaxAmount))
-                .ToList();
+        // Una sola proyección para las dos fuentes de la definición del hito: la foto congelada o el plan de pagos guardado.
+        var definitions = approval is not null
+            ? approval.Milestones.Select(milestone => (
+                milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date, milestone.Unit, milestone.Amount))
+            : (pricing?.Milestones ?? []).Select(milestone => (
+                milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date, milestone.Unit, milestone.Amount));
+        var milestones = definitions
+            .Select((milestone, index) => new ProjectMilestonePricingDto(
+                milestone.Id,
+                milestone.Name,
+                milestone.Trigger.ToString(),
+                milestone.PhaseId,
+                milestone.Date,
+                milestone.Unit.ToString(),
+                milestone.Amount,
+                amounts.Milestones[index].Base,
+                amounts.Milestones[index].TaxableBase,
+                amounts.Milestones[index].ExemptBase,
+                amounts.Milestones[index].TaxAmount))
+            .ToList();
         var support = pricing?.Support ?? new ProjectSupport(0, null, null);
         var billing = quotation.BillingAccount is { } account
             ? QuotationResponseComposer.ToBillingResponse(
@@ -249,12 +265,25 @@ public sealed class ProjectQuotationComposer(
             billing,
             quotation.ValidUntil,
             quotation.Currency,
-            TotalsOf(plan, pricing, itemizesVat, suggestedTotal));
+            TotalsOf(plan, pricing, approval, amounts, itemizesVat, suggestedTotal));
     }
 
-    private static ProjectPricingTotalsDto TotalsOf(ProjectPlan plan, ProjectPricing? pricing, bool itemizesVat, decimal suggestedTotal)
+    // Con aprobación, los totales son los del documento aprobado: las fases opcionales aceptadas suman a la base y al IVA (la suma de
+    // lo congelado en cada hito y en el soporte), y «con opcionales» no cambia, porque ya contaba todas.
+    private static ProjectPricingTotalsDto TotalsOf(
+        ProjectPlan plan,
+        ProjectPricing? pricing,
+        ProjectApproval? approval,
+        ProjectMilestoneAmounts amounts,
+        bool itemizesVat,
+        decimal suggestedTotal)
     {
         var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
+        if (approval is not null)
+        {
+            totals = ProjectClientViews.FrozenTotals(totals, amounts);
+        }
+
         return new ProjectPricingTotalsDto(
             totals.Base,
             totals.TaxableBase,

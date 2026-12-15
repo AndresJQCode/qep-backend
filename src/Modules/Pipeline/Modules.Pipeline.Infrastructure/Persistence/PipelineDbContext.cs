@@ -183,7 +183,7 @@ public sealed class PipelineDbContext(DbContextOptions<PipelineDbContext> option
     {
         var quotation = modelBuilder.Entity<DealQuotation>();
         quotation.ToTable("deal_quotations", Schema, table =>
-            table.HasCheckConstraint("CK_deal_quotations_status", "status IN ('Sent','Converted')"));
+            table.HasCheckConstraint("CK_deal_quotations_status", "status IN ('Sent','Converted','Approved')"));
         // §4.4: una cotización pertenece a lo sumo a un negocio.
         quotation.HasKey(value => new { value.TenantId, value.QuotationId });
         quotation.Property(value => value.TenantId).HasColumnName("tenant_id");

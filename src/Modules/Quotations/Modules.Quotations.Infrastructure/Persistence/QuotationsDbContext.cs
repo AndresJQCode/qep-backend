@@ -467,6 +467,25 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                         ? null
                         : JsonSerializer.Deserialize<ProjectPricing>(
                             JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
+        // Spec 2026-12-15 de aprobación: la aprobación a mano (fecha, medio, fases aceptadas y los hitos congelados) va en su propia
+        // columna jsonb, nula y sin default, por el mismo motivo que el precio: ReassignEstimator reescribe project_plan «en cualquier
+        // estado», y un pod anterior que lo haga sobre una aprobada perdería la aprobación si viviera dentro del plan. Una columna que
+        // el pod viejo no mapea, EF no la toca al guardar. Mismo conversor y comparador por JSON.
+        quotation.Property(value => value.ProjectApproval)
+            .HasColumnName("project_approval")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<ProjectApproval?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectPlanJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<ProjectApproval>(json, ProjectPlanJson)),
+                new ValueComparer<ProjectApproval?>(
+                    (left, right) => JsonSerializer.Serialize(left, ProjectPlanJson)
+                        == JsonSerializer.Serialize(right, ProjectPlanJson),
+                    value => JsonSerializer.Serialize(value, ProjectPlanJson).GetHashCode(StringComparison.Ordinal),
+                    value => value == null
+                        ? null
+                        : JsonSerializer.Deserialize<ProjectApproval>(
+                            JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
         quotation.Property(value => value.ProjectStage)
             .HasColumnName("project_stage")
             .HasConversion<string>();
