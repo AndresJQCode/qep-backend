@@ -1,6 +1,7 @@
+using Modules.Siigo.Application.Settings;
 using Modules.Siigo.Domain;
 
-namespace Modules.Siigo.Application.Settings;
+namespace Modules.Siigo.Application.Invoicing;
 
 /// <summary>Una factura de Siigo que todavía no terminó de salir, tal como la pide Facturación electrónica: el pedido, su número y si está
 /// <c>"Sending"</c> (saliendo) o <c>"ToConfirm"</c> (sin resolver: una persona tiene que mirar en Siigo).</summary>

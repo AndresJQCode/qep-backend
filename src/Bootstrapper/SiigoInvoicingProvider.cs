@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Infrastructure.Persistence;
+using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Application.Settings;
 using Modules.Siigo.Infrastructure.Persistence;
 
