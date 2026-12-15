@@ -187,7 +187,9 @@ public sealed class QuotationLifecycleEventsApiTests(SharedQuotationsHost shared
         Assert.Empty(await OutboxMessagesAsync(factory, Sent));
         var current = await client.GetFromJsonAsync<QuotationResponse>($"{QuotationsUrl(tenantId)}/{quotation.Id}", Ct);
         Assert.Equal("Draft", current!.Status);
-        Assert.Equal("SendFailed", (await ProjectPricingSupport.HistoryOfAsync(factory, quotation.Id))[^1]);
+        var history = await client.GetFromJsonAsync<QuotationHistoryResponse>($"{QuotationsUrl(tenantId)}/{quotation.Id}/history", Ct);
+        // El historial viene del más reciente al más viejo.
+        Assert.Equal("SendFailed", history!.Items.First().EventType);
     }
 
     // Spec 2026-10-13 §7: la conversión publica dentro de la transacción del contador. Si guardar falla, no queda evento, la

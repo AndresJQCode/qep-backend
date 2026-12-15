@@ -18,8 +18,8 @@ public interface ITenantSlugSuggestions
     Task<string> SuggestAsync(string displayName, CancellationToken cancellationToken);
 }
 
-/// <summary>Las reglas de forma del slug que valida <c>Tenant.Create</c>: 3 a 63 letras o dígitos ASCII en minúscula y
-/// guiones.</summary>
+/// <summary>Las reglas de forma del slug que valida <c>Tenant.Create</c>: de <see cref="MinLength"/> a <see cref="MaxLength"/>
+/// letras o dígitos ASCII en minúscula y guiones.</summary>
 public static class TenantSlugs
 {
     public const int MinLength = Tenant.SlugMinLength;

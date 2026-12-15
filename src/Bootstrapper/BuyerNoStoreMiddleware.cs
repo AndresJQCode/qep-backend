@@ -14,9 +14,9 @@ public sealed class BuyerNoStoreMiddleware(RequestDelegate next)
 {
     public Task InvokeAsync(HttpContext context)
     {
-        // El formulario público de Soporte también (plan fase 3, Global Constraints): sus respuestas llevan el radicado, el PIN recién
-        // emitido y el estado de un trámite. Mismo motivo para ir antes del limitador: el 429, el 413 y el 404 también.
-        // La página pública de las cotizaciones de proyecto (spec 2026-12-15 de envío) también: lleva la cotización del cliente y su token.
+        // Las rutas del comprador y las páginas públicas por slug: el formulario de Soporte (plan fase 3, Global Constraints) responde con
+        // el radicado, el PIN recién emitido y el estado de un trámite, y la cotización de proyecto (spec 2026-12-15 de envío) con la
+        // cotización del cliente. Por eso va antes del limitador: el 429, el 413 y el 404 también.
         if (PublicPagePaths.IsBuyer(context.Request.Path)
             || PublicPagePaths.IsTenantPublicPage(context.Request.Path))
         {

@@ -5,7 +5,7 @@ namespace Bootstrapper.UnitTests;
 /// <summary>
 /// La única fuente de las páginas públicas por slug (formulario de Soporte y cotización de proyecto) y de las rutas del comprador: de
 /// ella cuelgan el <c>no-store</c>, el <c>Retry-After</c> del 429 y el log de fallas. Los casi-aciertos cuidan que la regla siga siendo
-/// ordinal y con la barra final.
+/// ordinal y con la barra final; los de Soporte viven en <see cref="SupportPublicPathsTests"/>, porque su prefijo también gobierna CSRF.
 /// </summary>
 public sealed class PublicPagePathsTests
 {
@@ -13,7 +13,7 @@ public sealed class PublicPagePathsTests
     [InlineData("/api/v1/public/support/mi-empresa/form", true)]
     [InlineData("/api/v1/public/projects/mi-empresa/quotation/lookup", true)]
     [InlineData("/api/v1/public/stores/x/buyer/session", false)]
-    [InlineData("/api/v1/public/supportx/mi-empresa/form", false)]
+    [InlineData("/api/v1/public/projects", false)]
     [InlineData("/api/v1/public/projectsx/mi-empresa/quotation/lookup", false)]
     [InlineData("/API/v1/public/projects/mi-empresa/quotation/lookup", false)]
     [InlineData("/api/v1/tenants/x/projects/quotations", false)]
