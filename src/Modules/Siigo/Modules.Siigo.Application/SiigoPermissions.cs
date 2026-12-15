@@ -16,4 +16,18 @@ public static class SiigoPermissions
     /// <summary>Ver las llamadas a Siigo que fallaron, con su curl y la respuesta (spec 2026-11-21). De fábrica sólo <c>admin</c>: el cuerpo lleva
     /// datos del cliente. Quien deba verlas (soporte) recibe un rol personalizado con este permiso.</summary>
     public const string CallsRead = "siigo.calls.read";
+
+    // Spec 2026-12-15 (facturación electrónica): hasta que se retire lo viejo (rebanada 7), cada ruta /siigo acepta su permiso o el
+    // equivalente de Invoicing. Siigo no ve ese módulo, así que los códigos van literales; CompositionRootTests
+    // (TheSiigoEquivalentsAreTheInvoicingPermissions) los amarra a InvoicingPermissions. No son permisos de Siigo: no llevan
+    // PermissionDefinition ni política propia (los registra Invoicing).
+
+    /// <summary>Equivalente de <see cref="SettingsManage"/> en Invoicing.</summary>
+    public const string SettingsManageEquivalent = "invoicing.settings.manage";
+
+    /// <summary>Equivalente de <see cref="InvoiceIssue"/> en Invoicing.</summary>
+    public const string InvoiceIssueEquivalent = "invoicing.invoice.issue";
+
+    /// <summary>Equivalente de <see cref="CallsRead"/> en Invoicing.</summary>
+    public const string CallsReadEquivalent = "invoicing.calls.read";
 }

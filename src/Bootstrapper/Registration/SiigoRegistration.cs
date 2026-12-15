@@ -126,13 +126,15 @@ internal static class SiigoRegistration
     internal static AuthorizationBuilder AddSiigoModulePolicies(this AuthorizationBuilder authorization) =>
         authorization
             // Spec 2026-11-18 (integración Siigo): sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            // Spec 2026-12-15 (facturación electrónica), hasta la rebanada 7: el nombre de cada política no cambia (SiigoEndpoints no se
+            // toca), pero acepta el permiso de Siigo o su equivalente de Invoicing. CompositionRootTests lo amarra.
             .AddPolicy(
                 SiigoPermissions.SettingsManage,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.SettingsManage))
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.SettingsManage, SiigoPermissions.SettingsManageEquivalent))
             .AddPolicy(
                 SiigoPermissions.InvoiceIssue,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.InvoiceIssue))
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssueEquivalent))
             .AddPolicy(
                 SiigoPermissions.CallsRead,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.CallsRead));
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.CallsRead, SiigoPermissions.CallsReadEquivalent));
 }

@@ -616,6 +616,7 @@
           "Modules.Identity.Infrastructure": "[1.0.0, )",
           "Modules.Integrations.Application": "[1.0.0, )",
           "Modules.Integrations.Infrastructure": "[1.0.0, )",
+          "Modules.Invoicing.Application": "[1.0.0, )",
           "Modules.Loans.Application": "[1.0.0, )",
           "Modules.Loans.Infrastructure": "[1.0.0, )",
           "Modules.Messaging.Application": "[1.0.0, )",
