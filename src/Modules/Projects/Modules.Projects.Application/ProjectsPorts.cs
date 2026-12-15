@@ -14,6 +14,55 @@ public interface IProjectRoleRepository
 public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);
+
+    /// <summary>Copia de <c>ISuppliersUnitOfWork.BeginTransactionAsync</c>: soltarla sin <c>CommitAsync</c> deshace todo.</summary>
+    Task<IProjectsTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+}
+
+public interface IProjectsTransaction : IAsyncDisposable
+{
+    Task CommitAsync(CancellationToken cancellationToken);
+}
+
+public interface IServiceTypeRepository
+{
+    /// <summary>Todos los tipos del tenant, archivados incluidos. Sin orden garantizado: la presentación ordena.</summary>
+    Task<IReadOnlyList<ServiceType>> ListAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    Task<ServiceType?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    Task<ServiceType?> FindDefaultAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    void Add(ServiceType type);
+}
+
+/// <summary>
+/// Lo que Proyectos lee de una variante del catálogo, en el vocabulario de Proyectos. El adaptador vive en Bootstrapper: Projects.Application
+/// no ve Catalog. <c>IsActive</c> es variante <b>y</b> producto activos; <c>TaxPercentage</c> y <c>TaxKind</c> son el porcentaje de IVA y el
+/// tipo de la tasa del producto, <c>null</c> sin tasa o con una que ya no existe.
+/// </summary>
+public sealed record ProjectsVariantFacts(
+    Guid VariantId,
+    Guid ProductId,
+    string Name,
+    string Code,
+    bool IsActive,
+    bool IsService,
+    int? TaxPercentage,
+    string? TaxKind);
+
+public interface IProjectsCatalogLookup
+{
+    /// <summary>Una consulta por lote. Un id que no existe o es de otro tenant no aparece.</summary>
+    Task<IReadOnlyDictionary<Guid, ProjectsVariantFacts>> FindVariantsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+}
+
+public interface IProjectsSiigoCodes
+{
+    /// <summary>El código de producto de Siigo de cada variante vinculada; con varias conexiones gana el vínculo más reciente.</summary>
+    Task<IReadOnlyDictionary<Guid, string>> FindAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 }
 
 // Auditoría operativa como puerto propio del módulo (mismo contrato que ILoansAuditPublisher): el adaptador acumula la entrada en el

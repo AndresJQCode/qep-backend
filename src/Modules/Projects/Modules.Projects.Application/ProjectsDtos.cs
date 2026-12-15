@@ -19,3 +19,28 @@ public sealed record ProjectRoleDto(Guid Id, string Name, decimal? HourlyRate, b
 public sealed record ReplaceProjectRolesRequest(IReadOnlyList<ProjectRoleRequest?>? Roles);
 
 public sealed record ProjectRoleRequest(Guid? Id, string? Name, decimal? HourlyRate, bool? Archived);
+
+/// <summary>El cuerpo de <c>POST</c> y <c>PUT /service-types</c>: todo anulable para que su ausencia sea un <c>validation.failed</c> con el campo.</summary>
+public sealed record ServiceTypeWriteRequest(string? Name, Guid? VariantId, bool? IsDefault);
+
+/// <summary>
+/// Un tipo de servicio tal como la pantalla lo dibuja. El IVA (<c>TaxPercentage</c>, <c>TaxKind</c>) y el código de Siigo son de sólo
+/// lectura y salen del catálogo vigente, no de una copia: una copia quedaría vieja al cambiar la tasa o el vínculo, y el formulario no
+/// los edita. <c>SiigoCode</c> es <c>null</c> sin el módulo siigo o sin vínculo. Si la variante ya no existe, nombre y código salen de la
+/// foto guardada, el IVA es <c>null</c> y <c>VariantAvailable</c> es <c>false</c>: la pantalla marca el tipo sin buscar la variante.
+/// <c>VariantAvailable</c> es falso también con la variante desactivada o que dejó de ser servicio. La lista va por nombre sin distinguir
+/// mayúsculas y con los archivados, que son los que se restauran.
+/// </summary>
+public sealed record ServiceTypeDto(
+    Guid Id,
+    string Name,
+    Guid ProductId,
+    Guid VariantId,
+    string VariantName,
+    string VariantCode,
+    int? TaxPercentage,
+    string? TaxKind,
+    string? SiigoCode,
+    bool IsDefault,
+    bool VariantAvailable,
+    bool Archived);

@@ -25,6 +25,24 @@ internal static class ProjectsRegistration
         services.AddScoped<
             ICommandHandler<Modules.Projects.Application.ReplaceProjectRolesCommand, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
             Modules.Projects.Application.ReplaceProjectRolesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListServiceTypesQuery, IReadOnlyList<Modules.Projects.Application.ServiceTypeDto>>,
+            Modules.Projects.Application.ListServiceTypesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.CreateServiceTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.UpdateServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.UpdateServiceTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ArchiveServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.ArchiveServiceTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RestoreServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.RestoreServiceTypeHandler>();
+        // Lo comparten los handlers de tipos de servicio: la variante de servicio y el armado del DTO en lote.
+        services.AddScoped<Modules.Projects.Application.ServiceVariantResolver>();
+        services.AddScoped<Modules.Projects.Application.ServiceTypeComposer>();
         services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
         return services;
     }
