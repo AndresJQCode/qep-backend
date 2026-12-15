@@ -60,22 +60,6 @@ public sealed class ScopeTemplatesApiTests
         },
     };
 
-    private static async Task<(string? Code, Dictionary<string, string[]> Errors)> ProblemOfAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await BodyAsync(response));
-        var root = document.RootElement;
-        var errors = new Dictionary<string, string[]>();
-        if (root.TryGetProperty("errors", out var map))
-        {
-            foreach (var property in map.EnumerateObject())
-            {
-                errors[property.Name] = property.Value.EnumerateArray().Select(item => item.GetString()!).ToArray();
-            }
-        }
-
-        return (root.TryGetProperty("code", out var code) ? code.GetString() : null, errors);
-    }
-
     private static IEnumerable<string> PropertyNames(JsonElement element)
     {
         switch (element.ValueKind)

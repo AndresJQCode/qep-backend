@@ -207,6 +207,23 @@ internal static class ProjectsApiHarness
     public static async Task<string> BodyAsync(HttpResponseMessage response) =>
         await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
 
+    /// <summary>El <c>code</c> y el mapa <c>errors</c> (claves en minúscula inicial) de una respuesta de error del backend.</summary>
+    public static async Task<(string? Code, Dictionary<string, string[]> Errors)> ProblemOfAsync(HttpResponseMessage response)
+    {
+        using var document = System.Text.Json.JsonDocument.Parse(await BodyAsync(response));
+        var root = document.RootElement;
+        var errors = new Dictionary<string, string[]>();
+        if (root.TryGetProperty("errors", out var map))
+        {
+            foreach (var property in map.EnumerateObject())
+            {
+                errors[property.Name] = property.Value.EnumerateArray().Select(item => item.GetString()!).ToArray();
+            }
+        }
+
+        return (root.TryGetProperty("code", out var code) ? code.GetString() : null, errors);
+    }
+
     /// <summary>Manda la petición y deja el intercambio como evidencia de la tarjeta si se le da <paramref name="evidenceFile"/>.</summary>
     public static async Task<HttpResponseMessage> SendAsync(
         HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null)

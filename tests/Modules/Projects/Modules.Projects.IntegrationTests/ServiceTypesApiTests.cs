@@ -34,22 +34,6 @@ public sealed class ServiceTypesApiTests
         return (await response.Content.ReadFromJsonAsync<List<ServiceTypeDto>>(Ct))!;
     }
 
-    private static async Task<(string? Code, Dictionary<string, string[]> Errors)> ProblemOfAsync(HttpResponseMessage response)
-    {
-        using var document = JsonDocument.Parse(await BodyAsync(response));
-        var root = document.RootElement;
-        var errors = new Dictionary<string, string[]>();
-        if (root.TryGetProperty("errors", out var map))
-        {
-            foreach (var property in map.EnumerateObject())
-            {
-                errors[property.Name] = property.Value.EnumerateArray().Select(item => item.GetString()!).ToArray();
-            }
-        }
-
-        return (root.TryGetProperty("code", out var code) ? code.GetString() : null, errors);
-    }
-
     private static async Task<(Guid ServiceVariant, Guid ProductId)> SeedServiceAsync(
         HttpClient client, string name = "Desarrollo a la medida", string code = "SRV-DEV", Guid? taxRateId = null)
     {
