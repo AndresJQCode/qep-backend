@@ -2226,3 +2226,67 @@ internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) 
         return Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
     }
 }
+
+/// <summary>Los comentarios en memoria (spec 2026-12-15 §2): guarda lo que el caso de uso agrega, sin base. <see cref="FileIds"/> son
+/// los archivos que algún comentario ya nombra.</summary>
+internal sealed class InMemoryProjectQuotationCommentRepository : IProjectQuotationCommentRepository
+{
+    public List<ProjectQuotationComment> Added { get; } = [];
+
+    public Task<IReadOnlyList<ProjectQuotationComment>> ListAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectQuotationComment>>(
+            [.. Added.Where(comment => comment.TenantId == tenantId && comment.QuotationId == quotationId)
+                .OrderByDescending(comment => comment.CreatedAt)]);
+
+    public Task<bool> HasFileAsync(Guid tenantId, QuotationId quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(Added.Any(comment =>
+            comment.TenantId == tenantId && comment.QuotationId == quotationId && comment.Files.Any(file => file.FileId == fileId)));
+
+    public void Add(ProjectQuotationComment comment) => Added.Add(comment);
+}
+
+/// <summary>Storage visto desde los comentarios (spec 2026-12-15 §2): los archivos disponibles, cada uno de una cotización. Como el
+/// adaptador real, un archivo de otra cotización responde igual que uno que no existe. Guarda con qué cotización se le preguntó.</summary>
+internal sealed class StubProjectCommentAttachmentStorage : IProjectCommentAttachmentStorage
+{
+    private readonly Dictionary<Guid, (Guid QuotationId, ProjectCommentFileInfo Info)> _available = [];
+
+    public List<Guid> OpenedFor { get; } = [];
+
+    public ProjectCommentAttachmentCompletion Completion { get; set; } = ProjectCommentAttachmentCompletion.Available;
+
+    /// <summary>Un archivo disponible de esa cotización.</summary>
+    public Guid Seed(Guid quotationId, string name = "acta.pdf", string mimeType = "application/pdf", long sizeBytes = 2048)
+    {
+        var fileId = Guid.CreateVersion7();
+        _available[fileId] = (quotationId, new ProjectCommentFileInfo(fileId, name, mimeType, sizeBytes));
+        return fileId;
+    }
+
+    public Task<ProjectCommentUpload> OpenAsync(
+        Guid tenantId, Guid quotationId, string name, string mimeType, long sizeBytes, CancellationToken cancellationToken)
+    {
+        OpenedFor.Add(quotationId);
+        var fileId = Guid.CreateVersion7();
+        return Task.FromResult(new ProjectCommentUpload(
+            fileId,
+            new Uri($"https://r2.test/{fileId}"),
+            new Dictionary<string, string> { ["Content-Type"] = mimeType }));
+    }
+
+    public Task<ProjectCommentAttachmentCompletion> CompleteAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
+            ? Completion
+            : ProjectCommentAttachmentCompletion.NotFound);
+
+    public Task<ProjectCommentFileInfo?> FindAvailableAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId ? seeded.Info : null);
+
+    public Task<Uri?> CreateDownloadUrlAsync(Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
+            ? new Uri($"https://r2.test/{fileId}")
+            : null);
+}

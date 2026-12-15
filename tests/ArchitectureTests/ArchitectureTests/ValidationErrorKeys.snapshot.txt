@@ -1164,6 +1164,8 @@ Modules.Quotations.Application.AddOrderPaymentProofsValidator | paymentProofs[] 
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | updatedProofs[] OrderPaymentProofUpdateRequestValidator | amount
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | updatedProofs[] OrderPaymentProofUpdateRequestValidator | newFileId
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | updatedProofs[] OrderPaymentProofUpdateRequestValidator | proofId
+Modules.Quotations.Application.AddProjectCommentValidator | . | fileIds
+Modules.Quotations.Application.AddProjectCommentValidator | . | text
 Modules.Quotations.Application.AddQuotationItemValidator | . | quantity
 Modules.Quotations.Application.AddQuotationItemValidator | . | variantId
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | . | <sin nombre>

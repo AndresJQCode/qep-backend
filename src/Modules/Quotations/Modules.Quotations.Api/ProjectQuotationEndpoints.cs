@@ -96,6 +96,43 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Los comentarios y sus archivos (D-14): los puede leer y escribir quien lee (projects.read), en cualquier estado, y no cambian la
+        // versión de la cotización: no llevan If-Match.
+        group.MapGet("/{quotationId:guid}/comments", ListCommentsAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<IReadOnlyList<ProjectQuotationCommentDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/{quotationId:guid}/comments", AddCommentAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Accepts<AddProjectCommentRequest>("application/json")
+            .Produces<ProjectQuotationCommentDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/comments/attachments", OpenCommentAttachmentAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Accepts<ProjectCommentAttachmentRequest>("application/json")
+            .Produces<ProjectCommentAttachmentSessionDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/comments/attachments/{fileId:guid}/complete", CompleteCommentAttachmentAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<ProjectCommentAttachmentStatusDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapGet("/{quotationId:guid}/comments/attachments/{fileId:guid}/download", DownloadCommentFileAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<ProjectCommentDownloadDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return endpoints;
     }
 
@@ -208,6 +245,45 @@ public static class ProjectQuotationEndpoints
             new VoidProjectQuotationCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
+
+    private static async Task<IResult> ListCommentsAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectCommentsQuery(tenantId, quotationId), cancellationToken));
+
+    private static async Task<IResult> AddCommentAsync(
+        Guid tenantId,
+        Guid quotationId,
+        AddProjectCommentRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var comment = await dispatcher.SendAsync(
+            new AddProjectCommentCommand(tenantId, quotationId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/quotations/{quotationId}/comments", comment);
+    }
+
+    private static async Task<IResult> OpenCommentAttachmentAsync(
+        Guid tenantId,
+        Guid quotationId,
+        ProjectCommentAttachmentRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var session = await dispatcher.SendAsync(
+            new OpenProjectCommentAttachmentCommand(tenantId, quotationId, request), cancellationToken);
+        return Results.Created(
+            $"/api/v1/tenants/{tenantId}/projects/quotations/{quotationId}/comments/attachments/{session.FileId}", session);
+    }
+
+    private static async Task<IResult> CompleteCommentAttachmentAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(
+            new CompleteProjectCommentAttachmentCommand(tenantId, quotationId, fileId), cancellationToken));
+
+    private static async Task<IResult> DownloadCommentFileAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new GetProjectCommentFileDownloadQuery(tenantId, quotationId, fileId), cancellationToken));
 
     private static IResult Ok(HttpContext httpContext, ProjectQuotationDto quotation)
     {

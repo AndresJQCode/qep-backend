@@ -263,6 +263,22 @@ internal static class QuotationsRegistration
         services.AddScoped<
             IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
             ListProjectQuotationHistoryHandler>();
+        // Los comentarios del hilo y sus archivos (D-14).
+        services.AddScoped<
+            IQueryHandler<ListProjectCommentsQuery, IReadOnlyList<ProjectQuotationCommentDto>>,
+            ListProjectCommentsHandler>();
+        services.AddScoped<
+            ICommandHandler<AddProjectCommentCommand, ProjectQuotationCommentDto>,
+            AddProjectCommentHandler>();
+        services.AddScoped<
+            ICommandHandler<OpenProjectCommentAttachmentCommand, ProjectCommentAttachmentSessionDto>,
+            OpenProjectCommentAttachmentHandler>();
+        services.AddScoped<
+            ICommandHandler<CompleteProjectCommentAttachmentCommand, ProjectCommentAttachmentStatusDto>,
+            CompleteProjectCommentAttachmentHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProjectCommentFileDownloadQuery, ProjectCommentDownloadDto>,
+            GetProjectCommentFileDownloadHandler>();
         services.AddScoped<ProjectQuotationComposer>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;

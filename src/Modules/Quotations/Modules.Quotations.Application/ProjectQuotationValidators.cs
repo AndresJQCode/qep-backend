@@ -163,6 +163,26 @@ public sealed class ReturnToEstimationValidator : AbstractValidator<ReturnToEsti
             .WithMessage($"La nota admite hasta {ProjectPlanLimits.ReturnNoteMaxLength} caracteres.");
 }
 
+/// <summary>El comentario: texto de 1 a <see cref="ProjectPlanLimits.CommentTextMaxLength"/> tras recortar y a lo sumo
+/// <see cref="ProjectPlanLimits.CommentMaxFiles"/> archivos distintos. Que cada archivo sea de esta cotización y esté disponible lo
+/// comprueba el caso de uso: su código depende de Storage.</summary>
+public sealed class AddProjectCommentValidator : AbstractValidator<AddProjectCommentRequest>
+{
+    public AddProjectCommentValidator()
+    {
+        RuleFor(request => request.Text)
+            .Cascade(CascadeMode.Stop)
+            .Must(text => !string.IsNullOrWhiteSpace(text)).WithMessage("Escribe el comentario.")
+            .Must(text => text!.Trim().Length <= ProjectPlanLimits.CommentTextMaxLength)
+            .WithMessage($"El comentario admite hasta {ProjectPlanLimits.CommentTextMaxLength} caracteres.");
+        RuleFor(request => request.FileIds)
+            .Must(ids => ids is null || ids.Count <= ProjectPlanLimits.CommentMaxFiles)
+            .WithMessage($"Un comentario admite hasta {ProjectPlanLimits.CommentMaxFiles} archivos.")
+            .Must(ids => ids is null || ids.Distinct().Count() == ids.Count)
+            .WithMessage("No repitas el mismo archivo en un comentario.");
+    }
+}
+
 /// <summary>Lo que se declara antes de subir un adjunto: las reglas de <see cref="ProjectCommentAttachmentRules"/> (PDF, JPG, PNG o
 /// WEBP, hasta 10 MB y un nombre simple), cada una en su campo. Storage vuelve a revisar la declaración.</summary>
 public sealed class OpenProjectCommentAttachmentValidator : AbstractValidator<ProjectCommentAttachmentRequest>

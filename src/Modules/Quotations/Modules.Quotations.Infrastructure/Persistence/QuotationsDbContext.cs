@@ -22,6 +22,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<QuotationParty> QuotationParties => Set<QuotationParty>();
 
+    internal DbSet<ProjectQuotationComment> ProjectQuotationComments => Set<ProjectQuotationComment>();
+
     internal DbSet<QuotationNumberCounter> QuotationNumberCounters => Set<QuotationNumberCounter>();
 
     internal DbSet<DocumentNumberingFormat> DocumentNumberingFormats => Set<DocumentNumberingFormat>();
@@ -68,6 +70,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigureQuotationItem(modelBuilder);
         ConfigureQuotationParty(modelBuilder);
         ConfigureQuotationHistoryEntry(modelBuilder);
+        ConfigureProjectQuotationComment(modelBuilder);
         ConfigureQuotationPdf(modelBuilder);
         ConfigureQuotationNumberCounter(modelBuilder);
         ConfigureDocumentNumberingFormat(modelBuilder);
@@ -637,6 +640,63 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .WithMany()
             .HasForeignKey(value => value.QuotationId)
             .OnDelete(DeleteBehavior.Cascade);
+    }
+
+    // Spec 2026-12-15 §2 (D-14): los comentarios del hilo de una cotización con plan y sus archivos, dos tablas que sólo se insertan
+    // (calco de ConfigureTicketNote de Soporte). La cotización los lleva en cascada; el autor es una referencia blanda a una
+    // membresía (la sonda de usuarios lo cubre, QuotationUserReferenceProbe). El archivo es una referencia blanda a
+    // storage.file_resources (otro esquema, sin FK): guarda la foto del nombre, el tipo y el tamaño, y un único sobre file_id impide
+    // que un archivo esté en dos comentarios (QuotationsUnitOfWork lo traduce por nombre de índice).
+    internal const string CommentFileIndex = "IX_project_quotation_comment_files_file";
+
+    private static void ConfigureProjectQuotationComment(ModelBuilder modelBuilder)
+    {
+        var comment = modelBuilder.Entity<ProjectQuotationComment>();
+        comment.ToTable("project_quotation_comments", "quotations");
+        comment.HasKey(value => value.Id).HasName("PK_project_quotation_comments");
+        comment.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        comment.Property(value => value.TenantId).HasColumnName("tenant_id");
+        comment.Property(value => value.QuotationId)
+            .HasColumnName("quotation_id")
+            .HasConversion(id => id.Value, value => new QuotationId(value));
+        comment.Property(value => value.AuthorMemberId).HasColumnName("author_member_id");
+        comment.Property(value => value.Text).HasColumnName("text").HasMaxLength(ProjectPlanLimits.CommentTextMaxLength);
+        comment.Property(value => value.CreatedAt).HasColumnName("created_at");
+        comment.HasOne<Quotation>()
+            .WithMany()
+            .HasForeignKey(value => value.QuotationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        comment.HasMany(value => value.Files)
+            .WithOne()
+            .HasForeignKey(file => file.CommentId)
+            .OnDelete(DeleteBehavior.Cascade);
+        comment.Navigation(value => value.Files).UsePropertyAccessMode(PropertyAccessMode.Field);
+        comment.HasIndex(value => new { value.TenantId, value.QuotationId, value.CreatedAt, value.Id })
+            .IsDescending(false, false, true, true)
+            .HasDatabaseName("IX_project_quotation_comments_tenant_quotation_created");
+        // Para QuotationUserReferenceProbe, que busca sólo por la membresía.
+        comment.HasIndex(value => value.AuthorMemberId).HasDatabaseName("IX_project_quotation_comments_author");
+
+        var file = modelBuilder.Entity<ProjectQuotationCommentFile>();
+        file.ToTable("project_quotation_comment_files", "quotations", table =>
+        {
+            table.HasCheckConstraint("CK_project_quotation_comment_files_size", "size_bytes > 0");
+            table.HasCheckConstraint(
+                "CK_project_quotation_comment_files_position",
+                $"position BETWEEN 0 AND {ProjectPlanLimits.CommentMaxFiles - 1}");
+        });
+        file.HasKey(value => new { value.CommentId, value.FileId });
+        file.Property(value => value.CommentId).HasColumnName("comment_id");
+        file.Property(value => value.FileId).HasColumnName("file_id");
+        file.Property(value => value.Position).HasColumnName("position");
+        file.Property(value => value.FileName)
+            .HasColumnName("file_name")
+            .HasMaxLength(ProjectCommentAttachmentRules.NameMaxLength);
+        file.Property(value => value.MimeType)
+            .HasColumnName("mime_type")
+            .HasMaxLength(ProjectCommentAttachmentRules.MimeTypeMaxLength);
+        file.Property(value => value.SizeBytes).HasColumnName("size_bytes");
+        file.HasIndex(value => value.FileId).IsUnique().HasDatabaseName(CommentFileIndex);
     }
 
     /// <summary>

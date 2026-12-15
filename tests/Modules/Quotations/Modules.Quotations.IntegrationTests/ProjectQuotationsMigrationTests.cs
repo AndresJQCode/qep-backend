@@ -254,6 +254,73 @@ public sealed class ProjectQuotationsMigrationTests
                 + "WHERE key IN ('scope','stage')) FROM quotations.quotations")));
     }
 
+    // Las dos tablas de comentarios (spec 2026-12-15 §2, D-14): un comentario con sus archivos se guarda y se relee en su orden, un archivo
+    // sólo puede estar en un comentario, y borrar la cotización se lleva el hilo (cascada).
+    [Fact]
+    public async Task ACommentWithFilesRoundTripsAndEachFileIsInOneComment()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var member = new MemberId(Guid.Parse(MemberId));
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0011", Guid.CreateVersion7(), member,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal", Guid.CreateVersion7(), null),
+            "COP", false, [], member, Now);
+        var fileB = Guid.CreateVersion7();
+        var fileA = Guid.CreateVersion7();
+        var comment = ProjectQuotationComment.Create(
+            Guid.CreateVersion7(), quotation.TenantId, quotation.Id, member.Value, "Revisa el alcance.",
+            [
+                new ProjectQuotationCommentFile(fileB, "b.pdf", "application/pdf", 2048),
+                new ProjectQuotationCommentFile(fileA, "a.png", "image/png", 99),
+            ],
+            Now);
+        await using (var context = NewContext(connectionString))
+        {
+            await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            context.Add(quotation);
+            context.Add(comment);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using (var reading = NewContext(connectionString))
+        {
+            var reloaded = await new ProjectQuotationCommentRepository(reading).ListAsync(
+                quotation.TenantId, quotation.Id, TestContext.Current.CancellationToken);
+
+            var single = Assert.Single(reloaded);
+            Assert.Equal(("Revisa el alcance.", member.Value), (single.Text, single.AuthorMemberId));
+            Assert.Equal(
+                [(fileB, 0, "b.pdf", "application/pdf", 2048L), (fileA, 1, "a.png", "image/png", 99L)],
+                single.Files.Select(file => (file.FileId, file.Position, file.FileName, file.MimeType, file.SizeBytes)));
+            Assert.True(await new ProjectQuotationCommentRepository(reading).HasFileAsync(
+                quotation.TenantId, quotation.Id, fileA, TestContext.Current.CancellationToken));
+            Assert.False(await new ProjectQuotationCommentRepository(reading).HasFileAsync(
+                Guid.CreateVersion7(), quotation.Id, fileA, TestContext.Current.CancellationToken));
+        }
+
+        // El mismo archivo en otro comentario choca con el único sobre file_id (por nombre de índice, QuotationsUnitOfWork).
+        var duplicated = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
+            connectionString,
+            $"""
+            INSERT INTO quotations.project_quotation_comments (id, tenant_id, quotation_id, author_member_id, text, created_at)
+            VALUES ('{Guid.CreateVersion7()}', '{quotation.TenantId}', '{quotation.Id.Value}', '{MemberId}', 'Otro', now());
+            INSERT INTO quotations.project_quotation_comment_files (comment_id, file_id, position, file_name, mime_type, size_bytes)
+            SELECT id, '{fileA}', 0, 'a.png', 'image/png', 99 FROM quotations.project_quotation_comments WHERE text = 'Otro';
+            """));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicated.SqlState);
+        Assert.Equal("IX_project_quotation_comment_files_file", duplicated.ConstraintName);
+
+        // Una cotización borrada se lleva su hilo.
+        await ExecuteAsync(connectionString, $"DELETE FROM quotations.quotations WHERE id = '{quotation.Id.Value}'");
+        Assert.Equal(
+            "0|0",
+            Assert.Single(await ListAsync(
+                connectionString,
+                "SELECT (SELECT count(*) FROM quotations.project_quotation_comments) || '|' "
+                + "|| (SELECT count(*) FROM quotations.project_quotation_comment_files)")));
+    }
+
     private static (Quotation Quotation, Order Order) ConvertedStandard()
     {
         var member = new MemberId(Guid.Parse(MemberId));
