@@ -1,7 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Projects.Application;
+using Modules.Tenancy.Domain;
+using Npgsql;
 using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
 
 namespace Modules.Projects.IntegrationTests;
@@ -12,7 +16,7 @@ public sealed class ServiceTypesApiTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static string TypesUrl(string tenantId = TenantId) => $"{ProjectsUrl(tenantId)}/service-types";
+    private static string TypesUrl(string tenantId = ProjectsApiHarness.TenantId) => $"{ProjectsUrl(tenantId)}/service-types";
 
     private static object Write(string name, Guid variantId, bool isDefault = false) => new { name, variantId, isDefault };
 
@@ -255,5 +259,68 @@ public sealed class ServiceTypesApiTests
         Assert.Equal(HttpStatusCode.OK, list.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
         Assert.Empty(await ListAsync(manager));
+    }
+
+    // Es la prueba que amarra el SQL crudo de ProjectsSiigoCodes al esquema real de siigo.variant_links (sql-entre-modulos.md).
+    [Fact]
+    public async Task TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId, TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Siigo));
+        using var client = CreateCatalogManager(factory);
+        using var outsider = CreateClient(
+            factory, OtherSubjectId, OtherTenantId,
+            ProjectsPermissions.Read, ProjectsPermissions.Manage, "catalog.product.read", "catalog.product.manage");
+        var (variantId, _p) = await SeedServiceAsync(client);
+        var otherProduct = await CreateCatalogProductAsync(outsider, "Desarrollo a la medida", "SRV-DEV", "Service", tenantId: OtherTenantId);
+        using var created = await SendAsync(client, HttpMethod.Post, TypesUrl(), Write("Desarrollo", variantId));
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        using var otherCreated = await SendAsync(
+            outsider, HttpMethod.Post, TypesUrl(OtherTenantId), Write("Desarrollo", otherProduct.Variants[0].Id));
+        Assert.Equal(HttpStatusCode.Created, otherCreated.StatusCode);
+        // Dos conexiones de Siigo por tenant; la variante vinculada en ambas con códigos distintos: gana el vínculo de hoy.
+        await LinkVariantAsync(factory, Guid.Parse(ProjectsApiHarness.TenantId), variantId, "SRV-OLD", DateTimeOffset.UtcNow.AddDays(-1));
+        await LinkVariantAsync(factory, Guid.Parse(ProjectsApiHarness.TenantId), variantId, "SRV-NEW", DateTimeOffset.UtcNow);
+        await LinkVariantAsync(factory, Guid.Parse(OtherTenantId), otherProduct.Variants[0].Id, "SRV-OTHER", DateTimeOffset.UtcNow);
+
+        using var on = await SendAsync(client, HttpMethod.Get, TypesUrl(), evidenceFile: "projects_service_type_siigo_code.json");
+        using var off = await outsider.GetAsync(TypesUrl(OtherTenantId), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, on.StatusCode);
+        Assert.Equal("SRV-NEW", Assert.Single((await on.Content.ReadFromJsonAsync<List<ServiceTypeDto>>(Ct))!).SiigoCode);
+        // Con el módulo siigo apagado el código no sale aunque el vínculo exista.
+        Assert.Equal(HttpStatusCode.OK, off.StatusCode);
+        Assert.Null(Assert.Single((await off.Content.ReadFromJsonAsync<List<ServiceTypeDto>>(Ct))!).SiigoCode);
+    }
+
+    // Una conexión nueva de Siigo (sólo lo que la tabla exige) y el vínculo de la variante con su código.
+    private static async Task LinkVariantAsync(
+        QepApiFactory factory, Guid tenantId, Guid variantId, string code, DateTimeOffset linkedAt)
+    {
+        var connectionId = Guid.CreateVersion7();
+        await using var connection = new NpgsqlConnection(
+            factory.Services.GetRequiredService<IConfiguration>().GetConnectionString("QepDatabase"));
+        await connection.OpenAsync(Ct);
+        await using var settings = new NpgsqlCommand(
+            "INSERT INTO siigo.settings (connection_id, tenant_id) VALUES (@connection, @tenant)", connection);
+        settings.Parameters.AddWithValue("connection", connectionId);
+        settings.Parameters.AddWithValue("tenant", tenantId);
+        await settings.ExecuteNonQueryAsync(Ct);
+        await using var link = new NpgsqlCommand(
+            """
+            INSERT INTO siigo.variant_links
+                (connection_id, variant_id, tenant_id, siigo_product_code, siigo_product_id, siigo_product_name, linked_by, linked_at, origin)
+            VALUES (@connection, @variant, @tenant, @code, @code, 'Producto de prueba', @by, @linkedAt, 'Manual')
+            """,
+            connection);
+        link.Parameters.AddWithValue("connection", connectionId);
+        link.Parameters.AddWithValue("variant", variantId);
+        link.Parameters.AddWithValue("tenant", tenantId);
+        link.Parameters.AddWithValue("code", code);
+        link.Parameters.AddWithValue("by", Guid.CreateVersion7());
+        link.Parameters.AddWithValue("linkedAt", linkedAt);
+        await link.ExecuteNonQueryAsync(Ct);
     }
 }

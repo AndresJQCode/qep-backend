@@ -175,3 +175,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   pedida sale no operativa (sin token) y `ListOperationalAsync` no la lista. La ruta sigue saliendo para que el webhook la descarte con
   `tenant_deleted`. Lo amarran `ConnectionDirectoryOfATenantBeingDeletedIsNotOperational` y
   `ShopifyTenantDeletionIntakeTests.AnOperationalConnectionOfATenantBeingDeletedIsNotOperational`.
+- **`ProjectsSiigoCodes` lee `siigo.variant_links (tenant_id, variant_id, siigo_product_code, linked_at)` por nombre** (spec 2026-12-15,
+  tarjeta 487). Es SQL crudo en Bootstrapper sobre la conexión del `SiigoDbContext` (los `DbSet` de Siigo son internos y Projects no ve
+  Siigo), con `DISTINCT ON (variant_id) ... ORDER BY variant_id, linked_at DESC`: un tenant puede tener varias conexiones de Siigo y
+  gana el vínculo más reciente. Renombrar una de esas columnas compila y deja `GET /projects/service-types` en 500 (`42703`) en todo
+  tenant con el módulo `siigo` prendido; lo amarra `ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn`,
+  que inserta dos conexiones y dos vínculos contra el esquema migrado.
