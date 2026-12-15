@@ -328,7 +328,6 @@ public sealed class StoreSettingsApiTests
         Assert.Equal(false, (bool?)(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()))["showPrices"]);
     }
 
-    // No se fija el 400: este repo mapea BadHttpRequestException a 500. Importa que se rechace y que nada cambie.
     [Fact]
     public async Task ANonBooleanShowPricesIsRejectedAndChangesNothing()
     {
@@ -337,7 +336,7 @@ public sealed class StoreSettingsApiTests
 
         var response = await fixture.PutAsync(fixture.Body(b => b["showPrices"] = "no"), ifMatch: "1");
 
-        Assert.True((int)response.StatusCode >= 400, $"Se esperaba un rechazo, llegó {(int)response.StatusCode}.");
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var read = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
         Assert.Equal(true, (bool?)read["showPrices"]);
         Assert.Equal(1, (int)read["version"]!);

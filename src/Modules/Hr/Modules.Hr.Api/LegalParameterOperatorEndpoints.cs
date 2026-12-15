@@ -95,8 +95,8 @@ public static class LegalParameterOperatorEndpoints
         Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(new ListLegalParametersQuery(new TenantId(tenantId)), cancellationToken));
 
-    // La página llega como texto: un valor que el binder no entiende lanzaría una BadHttpRequestException y ApiExceptionHandler la
-    // reduce a 500. Uno ilegible vuelve al valor por defecto; el handler acota el rango.
+    // La página llega como texto: un valor que el binder no entiende respondería un 400 sin
+    // el mapa `errors`. Uno ilegible vuelve al valor por defecto; el handler acota el rango.
     private static async Task<IResult> HistoryAsync(
         Guid tenantId, string? page, string? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(

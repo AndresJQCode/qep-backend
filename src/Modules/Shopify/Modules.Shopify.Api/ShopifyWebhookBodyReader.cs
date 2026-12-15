@@ -39,7 +39,7 @@ internal static class ShopifyWebhookBodyReader
         catch (BadHttpRequestException exception)
         {
             // Lo que Kestrel corta al leer (413 en chunked, 400 si el cuerpo es más corto que su Content-Length): un request malo,
-            // no una falla nuestra; sin esto el ApiExceptionHandler lo volvería un 500.
+            // no una falla nuestra; se responde acá con su status, sin pasar por el ApiExceptionHandler.
             return new(null, exception.StatusCode);
         }
 
