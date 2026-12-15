@@ -287,50 +287,6 @@ public interface ISiigoInvoiceBatchRepository
         Guid tenantId, int page, int pageSize, CancellationToken cancellationToken);
 }
 
-/// <summary>Lo que pasó al facturar un pedido de una tanda. Una unión cerrada que decide el ejecutor y aplica el worker.</summary>
-public abstract record SiigoBatchItemOutcome
-{
-    private SiigoBatchItemOutcome()
-    {
-    }
-
-    /// <summary>La factura existe en Siigo (creada, estampada, o rechazada por la DIAN pero creada): el número que le dio y su fila.
-    /// <paramref name="OrderMarkFailed"/> dice que el pedido no se pudo marcar.</summary>
-    public sealed record Invoiced(string Number, Guid? InvoiceId = null, bool OrderMarkFailed = false) : SiigoBatchItemOutcome;
-
-    /// <summary>El pedido no estaba en condiciones: no listo, ya facturado, anulado, sin pagar… No se llamó a Siigo para crear nada.</summary>
-    public sealed record Skipped(string ErrorCode, IReadOnlyList<string> Missing) : SiigoBatchItemOutcome;
-
-    /// <summary>No se facturó y se sabe: Siigo la rechazó por un dato, la conexión no sirve, quien la pidió ya no puede facturar o el envío
-    /// se cortó antes de salir. <paramref name="InvoiceId"/> viene si quedó una fila. No se programa un reintento (owner,
-    /// 2026-11-24). Si el pedido ya tenía una factura por confirmar, <c>Unknown</c> o en camino, no es éste sino <see cref="ToConfirm"/>;
-    /// si ya la tenía creada y no queda una de flete <c>Pending</c>, es <see cref="Invoiced"/>. Es también el de un pedido cuya factura
-    /// existe y cuya de flete sigue <c>Pending</c> (decidido el 2026-11-25): va sin <paramref name="InvoiceId"/> y con
-    /// <c>siigo.invoice.freight_pending</c>, aunque lo que no se pudo haya sido el reenvío.</summary>
-    public sealed record Failed(string ErrorCode, Guid? InvoiceId = null) : SiigoBatchItemOutcome;
-
-    /// <summary>Se mandó (o se está mandando) y no se sabe si Siigo la creó: la fila sigue viva con la misma clave y la decide una persona
-    /// (spec 2026-11-24 §2). <paramref name="ErrorCode"/> es el de la fila o, si este reenvío no se pudo hacer, el motivo.</summary>
-    public sealed record ToConfirm(Guid InvoiceId, string? ErrorCode) : SiigoBatchItemOutcome;
-}
-
-/// <summary>
-/// Factura un pedido de una tanda <b>como la persona que la pidió</b>. El adaptador (Bootstrapper) resuelve los permisos que esa persona tiene
-/// <b>ahora</b>, corre <see cref="IssueSiigoInvoiceCommand"/> con ellos y traduce el resultado o la excepción a un
-/// <see cref="SiigoBatchItemOutcome"/>. Nunca lanza por el pedido: lo que pasa con un pedido es un resultado, no una excepción.
-/// </summary>
-public interface ISiigoBatchItemInvoker
-{
-    /// <param name="payments">Las formas de pago elegidas al pedir la tanda de un pedido; <c>null</c> usa la propuesta de la cuenta de
-    /// cobro.</param>
-    Task<SiigoBatchItemOutcome> InvokeAsync(
-        Guid tenantId,
-        Guid requestedBy,
-        Guid orderId,
-        IReadOnlyList<SiigoPaymentChoice>? payments,
-        CancellationToken cancellationToken);
-}
-
 /// <summary><c>POST …/siigo/invoice-batches</c> (<c>siigo.invoice.issue</c>). <paramref name="Payments"/> es opcional y sólo vale en una
 /// tanda de un pedido: las formas de pago son por comprobante de ese pedido.</summary>
 public sealed record CreateSiigoInvoiceBatchCommand(

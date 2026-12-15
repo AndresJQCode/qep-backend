@@ -11,7 +11,7 @@ namespace Modules.Siigo.Application.Invoicing;
 public sealed record SiigoPaymentChoice(string? Kind, Guid ProofId, string? SiigoPaymentTypeId);
 
 /// <summary>Generar la factura de un pedido (<c>siigo.invoice.issue</c>). No tiene ruta propia: lo corre el worker de las tandas por cada
-/// pedido (<c>SiigoBatchItemInvoker</c>). <paramref name="Payments"/> es opcional: sin él se usa la propuesta de la cuenta de
+/// pedido (<c>InvoicingBatchItemInvoker</c>). <paramref name="Payments"/> es opcional: sin él se usa la propuesta de la cuenta de
 /// cobro.</summary>
 public sealed record IssueSiigoInvoiceCommand(Guid TenantId, Guid OrderId, IReadOnlyList<SiigoPaymentChoice>? Payments)
     : ICommand<IReadOnlyList<SiigoInvoiceDto>>;

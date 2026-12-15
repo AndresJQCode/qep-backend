@@ -152,6 +152,21 @@ internal sealed class FakeAuditPublisher(EventLog log) : IInvoicingAuditPublishe
         log.Events.Add("audit");
         Published.Add((tenantId, actorId, action, resourceType, resourceId));
     }
+
+    public List<(Guid TenantId, Guid ActorId, string Action, string ResourceType, string ResourceId, string Details)> Details { get; } = [];
+
+    public void PublishDetails(
+        Guid tenantId,
+        Guid actorId,
+        string action,
+        string resourceType,
+        string resourceId,
+        string detailsJson,
+        DateTimeOffset occurredAt)
+    {
+        log.Events.Add("audit");
+        Details.Add((tenantId, actorId, action, resourceType, resourceId, detailsJson));
+    }
 }
 
 /// <summary>Las facturas del módulo, en memoria: es el repositorio real el que filtra por tenant en la base; aquí el borde son las filas.</summary>

@@ -31,4 +31,24 @@ internal sealed class InvoicingAuditPublisher(InvoicingDbContext dbContext) : II
             JsonSerializer.Serialize(changedFields),
             Source,
             occurredAt));
+
+    public void PublishDetails(
+        Guid tenantId,
+        Guid actorId,
+        string action,
+        string resourceType,
+        string resourceId,
+        string detailsJson,
+        DateTimeOffset occurredAt) =>
+        dbContext.AuditEntries.Add(AuditEntry.Create(
+            tenantId,
+            actorId,
+            AuditActorType.Human,
+            action,
+            resourceType,
+            resourceId,
+            "success",
+            detailsJson,
+            Source,
+            occurredAt));
 }

@@ -22,6 +22,24 @@ internal static class InvoicingAuthorization
         await TenantModuleGuard.EnsureEnabledAsync(tenantModules, tenantId, TenantModuleKeys.Invoicing, cancellationToken);
     }
 
+    /// <summary>La misma doble capa con lo que <see cref="InvoicingAccess"/> acepta: el permiso o su alias, y el módulo o su alias.</summary>
+    public static async Task EnsureAsync(
+        IExecutionContext executionContext,
+        ITenantModules tenantModules,
+        InvoicingAccess access,
+        Guid tenantId,
+        string permission,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        if (executionContext.TenantId.Value != tenantId || !access.HasPermission(executionContext, permission))
+        {
+            throw Denied();
+        }
+
+        await TenantModuleGuard.EnsureAnyEnabledAsync(tenantModules, tenantId, access.AcceptedModules, cancellationToken);
+    }
+
     public static RequestForbiddenException Denied() =>
         new(DeniedCode, "The subject cannot perform this invoicing operation for this tenant.");
 }

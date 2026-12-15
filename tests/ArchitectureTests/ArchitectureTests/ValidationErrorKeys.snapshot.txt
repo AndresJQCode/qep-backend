@@ -784,6 +784,22 @@ Modules.Integrations.Application.UpdateConnectionValidator | . | expectedVersion
 Modules.Integrations.Application.UpdateConnectionValidator | . | name
 Modules.Invoicing.Application.AssignInvoicingProviderValidator | . | companyId
 Modules.Invoicing.Application.AssignInvoicingProviderValidator | . | expectedVersion
+Modules.Invoicing.Application.CreateInvoiceBatchValidator | . | orderIds
+Modules.Invoicing.Application.CreateInvoiceBatchValidator | . | payments
+Modules.Invoicing.Application.CreateInvoiceBatchValidator | . | payments[]
+Modules.Invoicing.Application.CreateInvoiceBatchValidator | payments[] ChildRules | kind
+Modules.Invoicing.Application.CreateInvoiceBatchValidator | payments[] ChildRules | proofId
+Modules.Invoicing.Application.CreateInvoiceBatchValidator | payments[] ChildRules | providerPaymentTypeId
+Modules.Invoicing.Application.IssueInvoiceValidator | . | payments[]
+Modules.Invoicing.Application.IssueInvoiceValidator | payments[] ChildRules | kind
+Modules.Invoicing.Application.IssueInvoiceValidator | payments[] ChildRules | proofId
+Modules.Invoicing.Application.IssueInvoiceValidator | payments[] ChildRules | providerPaymentTypeId
+Modules.Invoicing.Application.ListInvoiceBatchesValidator | . | page
+Modules.Invoicing.Application.ListInvoiceBatchesValidator | . | pageSize
+Modules.Invoicing.Application.ResolveInvoiceValidator | . | kind
+Modules.Invoicing.Application.ResolveInvoiceValidator | . | number
+Modules.Invoicing.Application.ResolveInvoiceValidator | . | outcome
+Modules.Invoicing.Application.StampInvoiceValidator | . | kind
 Modules.Loans.Application.AddCapitalPaymentValidator | . | amount
 Modules.Loans.Application.AddCapitalPaymentValidator | . | note
 Modules.Loans.Application.AddCapitalPaymentValidator | . | paidOn

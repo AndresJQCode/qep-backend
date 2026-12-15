@@ -228,4 +228,75 @@ public interface IInvoicingAuditPublisher
         string outcome,
         IReadOnlyCollection<string> changedFields,
         DateTimeOffset occurredAt);
+
+    /// <summary>Como <see cref="Publish"/>, pero con el cuerpo ya armado: un objeto JSON con ids y estados (<paramref name="detailsJson"/>),
+    /// que es lo que las entradas de las facturas guardan. Resultado siempre <c>success</c>. Nunca lleva la petición, el cliente ni la
+    /// clave.</summary>
+    void PublishDetails(
+        Guid tenantId,
+        Guid actorId,
+        string action,
+        string resourceType,
+        string resourceId,
+        string detailsJson,
+        DateTimeOffset occurredAt);
+}
+
+/// <summary>Lo que pasó al facturar un pedido de una tanda. Una unión cerrada que decide el ejecutor y aplica el worker.</summary>
+public abstract record InvoiceBatchItemOutcome
+{
+    private InvoiceBatchItemOutcome()
+    {
+    }
+
+    /// <summary>La factura existe en el proveedor (creada, enviada a la DIAN, o rechazada por la DIAN pero creada): el número que le dio y su
+    /// fila. <paramref name="OrderMarkFailed"/> dice que el pedido no se pudo marcar.</summary>
+    public sealed record Invoiced(string Number, Guid? InvoiceId = null, bool OrderMarkFailed = false) : InvoiceBatchItemOutcome;
+
+    /// <summary>El pedido no estaba en condiciones: no listo, ya facturado, anulado, sin pagar… No se llamó al proveedor para crear nada.</summary>
+    public sealed record Skipped(string ErrorCode, IReadOnlyList<string> Missing) : InvoiceBatchItemOutcome;
+
+    /// <summary>No se facturó y se sabe: el proveedor la rechazó por un dato, la conexión no sirve, quien la pidió ya no puede facturar o el
+    /// envío se cortó antes de salir. <paramref name="InvoiceId"/> viene si quedó una fila. No se programa un reintento. Si el pedido ya tenía
+    /// una factura por confirmar, <c>Unknown</c> o en camino, no es éste sino <see cref="ToConfirm"/>; si ya la tenía creada y no queda una
+    /// de flete <c>Pending</c>, es <see cref="Invoiced"/>. Es también el de un pedido cuya factura existe y cuya de flete sigue
+    /// <c>Pending</c>: va sin <paramref name="InvoiceId"/> y con <c>invoicing.invoice.freight_pending</c>.</summary>
+    public sealed record Failed(string ErrorCode, Guid? InvoiceId = null) : InvoiceBatchItemOutcome;
+
+    /// <summary>Se mandó (o se está mandando) y no se sabe si el proveedor la creó: la fila sigue viva con la misma clave y la decide una
+    /// persona. <paramref name="ErrorCode"/> es el de la fila o, si este reenvío no se pudo hacer, el motivo.</summary>
+    public sealed record ToConfirm(Guid InvoiceId, string? ErrorCode) : InvoiceBatchItemOutcome;
+}
+
+/// <summary>
+/// Factura un pedido de una tanda <b>como la persona que la pidió</b>. El adaptador (Bootstrapper) resuelve los permisos que esa persona
+/// tiene <b>ahora</b>, corre <see cref="IssueInvoiceCommand"/> con ellos y traduce el resultado o la excepción a un
+/// <see cref="InvoiceBatchItemOutcome"/>. Nunca lanza por el pedido: lo que pasa con un pedido es un resultado, no una excepción.
+/// </summary>
+public interface IInvoiceBatchItemInvoker
+{
+    /// <param name="payments">Las formas de pago elegidas al pedir la tanda de un pedido; <c>null</c> usa la propuesta de la cuenta de
+    /// cobro.</param>
+    Task<InvoiceBatchItemOutcome> InvokeAsync(
+        Guid tenantId,
+        Guid requestedBy,
+        Guid orderId,
+        IReadOnlyList<InvoicePaymentInput>? payments,
+        CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Quotations. Entregar el PDF de una factura al WhatsApp del cliente del pedido. El adaptador (Bootstrapper) sólo reenvía al contrato de
+/// Quotations: canal, teléfono, plantilla y copia pública son de Quotations y este módulo no los conoce. Los errores de dominio
+/// (<c>invoice.whatsapp.*</c>) salen tal cual.
+/// </summary>
+public interface IInvoiceWhatsApp
+{
+    /// <summary>Manda la factura. El PDF viaja en memoria: ni este módulo ni este puerto lo guardan.</summary>
+    Task SendAsync(
+        Guid tenantId, Guid orderId, string invoiceNumber, decimal? invoiceTotal, ReadOnlyMemory<byte> pdf, CancellationToken cancellationToken);
+
+    /// <summary>Si hoy se podría mandar (canal que se resuelve y cliente con teléfono). Que falte algo (sin canal, sin teléfono) responde
+    /// <c>false</c>; una falla de infraestructura sí lanza, y quien la llama (la lista) decide qué hacer con ella.</summary>
+    Task<bool> CanSendAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 }

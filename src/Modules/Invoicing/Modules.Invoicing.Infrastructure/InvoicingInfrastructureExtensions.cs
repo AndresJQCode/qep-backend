@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Invoicing.Application;
+using Modules.Invoicing.Infrastructure.Batches;
 using Modules.Invoicing.Infrastructure.Persistence;
 
 namespace Modules.Invoicing.Infrastructure;
@@ -29,6 +30,11 @@ public static class InvoicingInfrastructureExtensions
         services.AddScoped<IInvoiceBatchRepository, InvoiceBatchRepository>();
         services.AddScoped<IInvoicingUnitOfWork, InvoicingUnitOfWork>();
         services.AddScoped<IInvoicingAuditPublisher, InvoicingAuditPublisher>();
+
+        // Las tandas de facturación: un worker por réplica, con timbre. Quien factura cada pedido (IInvoiceBatchItemInvoker) vive en
+        // Bootstrapper, porque corre el handler como la persona que pidió la tanda.
+        services.Configure<InvoiceBatchOptions>(configuration.GetSection(InvoiceBatchOptions.SectionName));
+        services.AddHostedService<InvoiceBatchWorker>();
 
         // Lo de la empresa que se elimina (borrado de tenant).
         services.AddScoped<ITenantDataPurger, InvoicingTenantDataPurger>();
