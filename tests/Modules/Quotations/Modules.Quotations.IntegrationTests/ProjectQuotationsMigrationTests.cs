@@ -22,6 +22,7 @@ public sealed class ProjectQuotationsMigrationTests
     private const string LastMigrationBeforeEstimationTask = "AddProjectQuotationPlan";
     private const string LastMigrationBeforePricing = "AddProjectEstimationTask";
     private const string LastMigrationBeforeApproval = "AddProjectPlanPricing";
+    private const string LastMigrationBeforeApprovalLinks = "AddProjectQuotationApproval";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -453,6 +454,86 @@ public sealed class ProjectQuotationsMigrationTests
             value => value.Id == new QuotationId(Guid.Parse(NewQuotation)), TestContext.Current.CancellationToken);
         Assert.Null(reloaded.ProjectApproval);
         Assert.NotNull(reloaded.ProjectPricing);
+    }
+
+    /// <summary><c>AddProjectApprovalLinks</c> (spec 2026-12-15 de envío, D-9): sólo crea la tabla de enlaces. Las cotizaciones de antes
+    /// (una vieja y una con plan, con su aprobación) quedan idénticas; la tabla trae sus columnas con su nulabilidad, el índice único
+    /// sobre el hash del token y la FK que borra en cascada. Ningún <c>UPDATE</c> ni relleno en el <c>Up</c>.</summary>
+    [Fact]
+    public async Task TheApprovalLinksMigrationOnlyCreatesItsTable()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeApprovalLinks}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Ready', project_name = 'Portal de pacientes', "
+            + $"project_estimator_id = '{MemberId}', status = 'Approved', project_plan = "
+            + "'{\"name\":\"Portal de pacientes\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"" + MemberId + "\","
+            + "\"promisedOn\":null,\"stage\":\"Ready\",\"estimationTaskId\":null,\"estimationStartedAt\":null,"
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}'::jsonb, "
+            + "project_approval = '{\"approvedOn\":\"2026-12-15\",\"channel\":\"Phone\",\"recordedBy\":null,"
+            + "\"approvedAt\":\"2026-12-15T15:00:00+00:00\",\"acceptedOptionalPhaseIds\":[],\"milestones\":[],\"support\":null}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || total::text || '|' || status || '|' "
+            + "|| coalesce(project_stage, '-') || '|' || coalesce(project_plan::text, '-') || '|' "
+            + "|| coalesce(project_approval::text, '-') || '|' || version::text FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(
+            [
+                "id|uuid|NO", "tenant_id|uuid|NO", "quotation_id|uuid|NO", "token_hash|bytea|NO", "quotation_version|bigint|NO",
+                "created_at|timestamp with time zone|NO", "revoked_at|timestamp with time zone|YES",
+                "approved_at|timestamp with time zone|YES"
+            ],
+            await ListAsync(
+                connectionString,
+                "SELECT column_name || '|' || data_type || '|' || is_nullable FROM information_schema.columns "
+                + "WHERE table_schema = 'quotations' AND table_name = 'project_approval_links' ORDER BY ordinal_position"));
+        Assert.Equal(
+            "0",
+            Assert.Single(await ListAsync(connectionString, "SELECT count(*)::text FROM quotations.project_approval_links")));
+        var indexes = await ListAsync(
+            connectionString,
+            "SELECT indexname || '|' || indexdef FROM pg_indexes "
+            + "WHERE schemaname = 'quotations' AND tablename = 'project_approval_links' AND indexname LIKE 'IX\\_%' ORDER BY indexname");
+        // Además de los dos del spec, EF crea el de la FK sobre quotation_id.
+        Assert.Equal(
+            [
+                "IX_project_approval_links_quotation_id", "IX_project_approval_links_tenant_quotation",
+                "IX_project_approval_links_token_hash"
+            ],
+            indexes.Select(index => index.Split('|')[0]));
+        Assert.Contains("CREATE INDEX", indexes[1], StringComparison.Ordinal);
+        Assert.Contains("(tenant_id, quotation_id)", indexes[1], StringComparison.Ordinal);
+        Assert.Contains("CREATE UNIQUE INDEX", indexes[2], StringComparison.Ordinal);
+        Assert.Contains("(token_hash)", indexes[2], StringComparison.Ordinal);
+
+        // La FK borra en cascada: borrar la cotización se lleva sus enlaces.
+        await ExecuteAsync(
+            connectionString,
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{NewQuotation}', '\\x0a0b'::bytea, 2, now())");
+        var duplicated = await Assert.ThrowsAsync<PostgresException>(() => ExecuteAsync(
+            connectionString,
+            "INSERT INTO quotations.project_approval_links (id, tenant_id, quotation_id, token_hash, quotation_version, created_at) "
+            + $"VALUES ('{Guid.CreateVersion7()}', '{TenantId}', '{NewQuotation}', '\\x0a0b'::bytea, 2, now())"));
+        Assert.Equal(PostgresErrorCodes.UniqueViolation, duplicated.SqlState);
+        Assert.Equal("IX_project_approval_links_token_hash", duplicated.ConstraintName);
+        await ExecuteAsync(connectionString, $"DELETE FROM quotations.quotations WHERE id = '{NewQuotation}'");
+        Assert.Equal(
+            "0",
+            Assert.Single(await ListAsync(connectionString, "SELECT count(*)::text FROM quotations.project_approval_links")));
     }
 
     /// <summary>La aprobación por enlace (rebanada 6) todavía no se escribe, pero un pod de esta rebanada tiene que poder leerla: un
