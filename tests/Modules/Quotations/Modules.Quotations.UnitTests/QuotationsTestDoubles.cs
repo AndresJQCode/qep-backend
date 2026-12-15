@@ -537,6 +537,17 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>(([quotation], 1));
 
+    public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+
     public Task<IReadOnlyList<Quotation>> ListForExportAsync(
         Guid tenantId,
         Guid? clientId,
@@ -791,6 +802,17 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+
+    public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
 
     /// <summary>Cuantas veces se leyo para exportar. Una exportacion rechazada (sin permiso, rango
     /// invalido) no debe llegar a leer nada, y el conteo es la asercion.</summary>

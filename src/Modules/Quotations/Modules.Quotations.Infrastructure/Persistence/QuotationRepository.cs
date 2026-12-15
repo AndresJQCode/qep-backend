@@ -92,6 +92,58 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         return (items, total);
     }
 
+    // Spec 2026-12-15 §2: la lista de cotizaciones con plan. El discriminador es el espejo project_stage; la búsqueda, ILIKE escapado
+    // sobre el número y el nombre del proyecto (el mismo LikePattern de arriba, para que un % o un _ buscado no sea comodín); el líder
+    // es el asesor. Sin Include: la fila no pinta líneas ni partes, y el alcance viaja en el jsonb. El desempate por número hace el
+    // orden total, para que dos páginas seguidas no repitan ni salten filas.
+    public async Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.Quotations
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage != null);
+
+        var pattern = LikePattern(search);
+        if (pattern is not null)
+        {
+            query = query.Where(quotation =>
+                EF.Functions.ILike(quotation.QuotationNumber, pattern, LikeEscapeCharacter)
+                || EF.Functions.ILike(quotation.ProjectName!, pattern, LikeEscapeCharacter));
+        }
+
+        if (stage is { } projectStage)
+        {
+            query = query.Where(quotation => quotation.ProjectStage == projectStage);
+        }
+
+        if (status is { } quotationStatus)
+        {
+            query = query.Where(quotation => quotation.Status == quotationStatus);
+        }
+
+        if (leadId is { } lead)
+        {
+            query = query.Where(quotation => quotation.AdvisorId == lead);
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(quotation => quotation.CreatedAt)
+            .ThenByDescending(quotation => quotation.QuotationNumber)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, total);
+    }
+
     // Keyset sobre (CreatedAt, QuotationNumber), los dos descendentes: el orden de la tabla con el
     // número —único por tenant— como desempate. El lote siguiente es "lo que viene después de la
     // última fila leída" y no un offset, así que una cotización creada o que sale del filtro

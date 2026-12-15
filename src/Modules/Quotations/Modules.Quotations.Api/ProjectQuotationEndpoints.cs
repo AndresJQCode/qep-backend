@@ -20,6 +20,12 @@ public static class ProjectQuotationEndpoints
             .MapGroup("/api/v1/tenants/{tenantId:guid}/projects/quotations")
             .WithTags("Projects");
 
+        group.MapGet("/", ListAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<ProjectQuotationPage>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{quotationId:guid}", GetAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectRead)
             .Produces<ProjectQuotationDto>()
@@ -45,6 +51,20 @@ public static class ProjectQuotationEndpoints
 
         return endpoints;
     }
+
+    private static async Task<IResult> ListAsync(
+        Guid tenantId,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken,
+        string? search = null,
+        string? stage = null,
+        string? status = null,
+        Guid? leadMemberId = null,
+        int page = 1,
+        int pageSize = QuotationPaging.DefaultPageSize) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new ListProjectQuotationsQuery(tenantId, search, stage, status, leadMemberId, page, pageSize),
+            cancellationToken));
 
     private static async Task<IResult> GetAsync(
         Guid tenantId,

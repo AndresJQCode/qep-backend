@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -163,6 +164,32 @@ internal static class QuotationsApiHarness
             VALUES ('{membershipId}', '{userId}', '{tenantId}', '{state}', ARRAY['advisor']::text[], 'invitation', now(), now(), now() + interval '3 days', 1, now(), now(), {name})
             """);
         return (membershipId, userId);
+    }
+
+    // Las opciones del DbContext (QuotationsDbContext.ProjectPlanJson): Web y enums por nombre.
+    private static readonly JsonSerializerOptions ProjectPlanJson =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    /// <summary>
+    /// Pone el plan de una cotización con plan por SQL, como lo guardaría una rebanada que todavía no existe (los precios los
+    /// escribe la 4) o un estado que ninguna ruta de esta rebanada alcanza: el <c>jsonb</c> con la forma camelCase que serializa el
+    /// <c>DbContext</c> y los espejos (<c>project_stage</c>, <c>project_name</c>, <c>project_estimator_id</c>) coherentes con él.
+    /// </summary>
+    public static async Task SeedProjectPlanAsync(QepApiFactory factory, Guid quotationId, ProjectPlan plan)
+    {
+        var json = JsonSerializer.Serialize(plan, ProjectPlanJson);
+        var stage = plan.Stage.ToString();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var updated = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE quotations.quotations
+            SET project_plan = {json}::jsonb, project_stage = {stage}, project_name = {plan.Name},
+                project_estimator_id = {plan.EstimatorMemberId}
+            WHERE id = {quotationId}
+            """,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(1, updated);
     }
 
     /// <summary>Guarda la lista de roles del tenant (<c>PUT /projects/roles</c>, con <c>projects.manage</c>): «Desarrollo»

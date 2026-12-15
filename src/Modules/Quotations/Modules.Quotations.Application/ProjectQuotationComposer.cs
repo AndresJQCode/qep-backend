@@ -57,6 +57,46 @@ public sealed class ProjectQuotationComposer(
             quotation.Version);
     }
 
+    /// <summary>Las filas de una página, con una llamada a cada puerto para toda la página (no una por fila).</summary>
+    public async Task<IReadOnlyList<ProjectQuotationListItemDto>> ComposeRowsAsync(
+        Guid tenantId, IReadOnlyList<Quotation> quotations, CancellationToken cancellationToken)
+    {
+        if (quotations.Count == 0)
+        {
+            return [];
+        }
+
+        var clientNames = await customers.FindNamesAsync(
+            tenantId, [.. quotations.Select(quotation => quotation.ClientId).Distinct()], cancellationToken);
+        var leads = await advisors.FindAsync(
+            tenantId, [.. quotations.Select(quotation => quotation.AdvisorId.Value).Distinct()], cancellationToken);
+        var catalog = await roles.ListAsync(tenantId, cancellationToken);
+        var canManage = ProjectQuotationAccess.CanSeePricing(executionContext);
+
+        return
+        [
+            .. quotations.Select(quotation =>
+            {
+                var plan = quotation.ProjectPlan!;
+                return new ProjectQuotationListItemDto(
+                    quotation.Id.Value,
+                    quotation.QuotationNumber,
+                    plan.Name,
+                    quotation.ClientId,
+                    clientNames.GetValueOrDefault(quotation.ClientId),
+                    quotation.AdvisorId.Value,
+                    leads.GetValueOrDefault(quotation.AdvisorId.Value)?.Label,
+                    plan.Stage.ToString(),
+                    quotation.Status.ToString(),
+                    plan.PromisedOn,
+                    quotation.CreatedAt,
+                    ProgressOf(plan.Scope, catalog),
+                    canManage ? new ProjectQuotationListPricingDto(PricingOf(plan.Scope, catalog).SuggestedTotal) : null,
+                    quotation.Version);
+            })
+        ];
+    }
+
     // Las tareas viven en Soporte (decisión 4 de la necesidad): sin ese módulo prendido, la pantalla no las ofrece. Con el tenant
     // simulado por el stub (sin conjunto de módulos) se ofrece, como ProjectModuleGuard.IsEnabledAsync.
     private async Task<bool> TasksAvailableAsync(Guid tenantId, CancellationToken cancellationToken)

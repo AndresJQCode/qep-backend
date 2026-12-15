@@ -234,4 +234,203 @@ public sealed class ProjectQuotationPlanApiTests(SharedQuotationsHost sharedHost
         await ProblemAsync(notAPlan, HttpStatusCode.NotFound, "quotation.quotation.not_found");
         await ProblemAsync(moduleOff, HttpStatusCode.Forbidden, "tenancy.module_not_enabled");
     }
+
+    // El alcance con precios sembrados (los escribe la rebanada 4; aquí, por SQL): una fase con precio, un ítem con tipo de servicio y
+    // valor, y uno suelto con valor. Desarrollo 12,5 h y Diseño 4 h.
+    private static readonly Guid PhaseId = Guid.CreateVersion7();
+    private static readonly Guid PricedItemId = Guid.CreateVersion7();
+    private static readonly Guid ServiceTypeId = Guid.CreateVersion7();
+
+    private static async Task SeedPricedScopeAsync(Setup setup, ProjectQuotationDto quotation)
+    {
+        var plan = new ProjectPlan(
+            quotation.Name,
+            quotation.ClientRequest,
+            setup.EstimatorId,
+            quotation.PromisedOn,
+            ProjectQuotationStage.Estimating,
+            ProjectPlanScope.Create(
+                [
+                    new ProjectPlanPhase(
+                        PhaseId, "Descubrimiento", false,
+                        [
+                            new ProjectPlanItem(
+                                PricedItemId, "Talleres con el equipo", "Dos jornadas",
+                                [new ProjectPlanEstimate(setup.Development, 12.5m), new ProjectPlanEstimate(setup.Design, 4m)],
+                                ServiceTypeId, 2_000_000m),
+                        ],
+                        5_000_000m),
+                ],
+                [new ProjectPlanItem(Guid.CreateVersion7(), "Soporte", null, [], null, 1_000_000m)],
+                "Supuestos del cliente",
+                "Sin integraciones"));
+        await SeedProjectPlanAsync(setup.Factory, quotation.Id, plan);
+    }
+
+    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
+    {
+        var text = await response.Content.ReadAsStringAsync(Ct);
+        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    private static IEnumerable<string> PropertyNamesDeep(JsonElement element) => element.ValueKind switch
+    {
+        JsonValueKind.Object => element.EnumerateObject()
+            .SelectMany(property => PropertyNamesDeep(property.Value).Prepend(property.Name)),
+        JsonValueKind.Array => element.EnumerateArray().SelectMany(PropertyNamesDeep),
+        _ => [],
+    };
+
+    private static readonly string[] PricingWords = ["rate", "price", "suggested", "total", "value"];
+
+    private static void AssertNoPricingNames(JsonElement element) =>
+        Assert.DoesNotContain(
+            PropertyNamesDeep(element),
+            name => PricingWords.Any(word => name.Contains(word, StringComparison.OrdinalIgnoreCase)));
+
+    [Fact]
+    public async Task TheListFiltersBySearchStageStatusAndLead()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var (otherLeadId, _) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Lina Líder");
+        object Body(string name, Guid? lead = null) => new
+        {
+            clientId = setup.ClientId,
+            name,
+            clientRequest = "Pedido del cliente",
+            leadMemberId = lead ?? setup.LeadId,
+            estimatorMemberId = setup.EstimatorId,
+            promisedOn = (string?)null,
+        };
+
+        var portal = await CreateAsync(setup.Manager, setup.TenantId, Body("Portal de pacientes"));
+        var shop = await CreateAsync(setup.Manager, setup.TenantId, Body("Tienda en línea"));
+        var intranet = await CreateAsync(setup.Manager, setup.TenantId, Body("Intranet de ventas", otherLeadId));
+        // Una estándar del mismo cliente: la lista de proyectos no la trae.
+        await CreateQuotationAsync(setup.Manager, setup.TenantId, setup.ClientId);
+        var shopPlan = new ProjectPlan(
+            shop.Name, shop.ClientRequest, setup.EstimatorId, null, ProjectQuotationStage.Pricing, ProjectPlanScope.Empty);
+        await SeedProjectPlanAsync(setup.Factory, shop.Id, shopPlan);
+        var url = QuotationsOf(setup.TenantId);
+
+        async Task<JsonElement> ListAsync(string query, HttpStatusCode expected = HttpStatusCode.OK, string? evidence = null)
+        {
+            using var response = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}{query}", evidence: evidence);
+            return await JsonOfAsync(response, expected);
+        }
+
+        static string[] Numbers(JsonElement page) =>
+            [.. page.GetProperty("items").EnumerateArray().Select(row => row.GetProperty("quotationNumber").GetString()!)];
+
+        var all = await ListAsync(string.Empty, evidence: "projects_quotation_list.json");
+        Assert.Equal(3, all.GetProperty("total").GetInt32());
+        Assert.Equal(
+            [intranet.QuotationNumber, shop.QuotationNumber, portal.QuotationNumber], Numbers(all));
+        var row = all.GetProperty("items").EnumerateArray().Last();
+        Assert.Equal(
+            ("Portal de pacientes", "Verde Esencial S.A.S.", "Estimating", "Draft"),
+            (row.GetProperty("name").GetString(), row.GetProperty("clientName").GetString(),
+                row.GetProperty("stage").GetString(), row.GetProperty("status").GetString()));
+        Assert.Equal(JsonValueKind.Object, row.GetProperty("pricing").ValueKind);
+
+        Assert.Equal([portal.QuotationNumber], Numbers(await ListAsync("?search=pacientes")));
+        Assert.Equal([shop.QuotationNumber], Numbers(await ListAsync($"?search={shop.QuotationNumber}")));
+        Assert.Equal([shop.QuotationNumber], Numbers(await ListAsync("?stage=Pricing")));
+        Assert.Equal(2, (await ListAsync("?stage=estimating")).GetProperty("total").GetInt32());
+        Assert.Equal(
+            [shop.QuotationNumber, portal.QuotationNumber], Numbers(await ListAsync($"?leadMemberId={setup.LeadId}")));
+        Assert.Equal(3, (await ListAsync("?status=Draft")).GetProperty("total").GetInt32());
+        Assert.Equal(0, (await ListAsync("?status=Voided")).GetProperty("total").GetInt32());
+
+        var paged = await ListAsync("?page=2&pageSize=2");
+        Assert.Equal((3, 2, 2), (paged.GetProperty("total").GetInt32(), paged.GetProperty("page").GetInt32(), paged.GetProperty("pageSize").GetInt32()));
+        Assert.Equal([portal.QuotationNumber], Numbers(paged));
+
+        foreach (var (query, field) in new[] { ("?stage=Other", "stage"), ("?status=Other", "status"), ("?stage=1", "stage") })
+        {
+            using var invalid = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}{query}");
+            var problem = await ProblemAsync(invalid, HttpStatusCode.UnprocessableEntity, "validation.failed");
+            Assert.Equal([field], problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+        }
+    }
+
+    // CA-2: quien sólo lee no recibe tarifa, sugerido, precio ni total por ninguna ruta de la cotización con plan. El detalle y cada
+    // fila de la lista traen `pricing: null` y ni una propiedad con esos nombres, aunque el alcance guardado tenga precios. (Las rutas
+    // de noviembre, que responden plan_required, las cubre ProjectPlanNovemberRoutesApiTests.)
+    [Fact]
+    public async Task WithOnlyReadNoRouteReturnsRatesSuggestedPricesOrTotals()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup));
+        await SeedPricedScopeAsync(setup, created);
+        using var reader = CreateClient(
+            setup.Factory, setup.EstimatorUserId.ToString(), setup.TenantId.ToString(), ProjectReaderPermissions);
+
+        using var detailResponse = await SendAsync(
+            reader, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{created.Id}",
+            evidence: "projects_quotation_detail_reader_without_pricing.json");
+        using var listResponse = await SendAsync(
+            reader, HttpMethod.Get, QuotationsOf(setup.TenantId), evidence: "projects_quotation_list_reader.json");
+
+        var detail = await JsonOfAsync(detailResponse, HttpStatusCode.OK);
+        var page = await JsonOfAsync(listResponse, HttpStatusCode.OK);
+        var rows = page.GetProperty("items");
+        Assert.Equal(JsonValueKind.Null, detail.GetProperty("pricing").ValueKind);
+        AssertNoPricingNames(detail);
+        Assert.Equal(1, rows.GetArrayLength());
+        Assert.All(rows.EnumerateArray(), row => Assert.Equal(JsonValueKind.Null, row.GetProperty("pricing").ValueKind));
+        AssertNoPricingNames(rows);
+        // Lo que el lector sí ve: el alcance con sus horas.
+        Assert.Equal(16.5m, detail.GetProperty("progress").GetProperty("hours").GetDecimal());
+        Assert.Equal("Talleres con el equipo", detail.GetProperty("scope").GetProperty("phases")[0].GetProperty("items")[0].GetProperty("text").GetString());
+        // Ni el número de un precio sembrado aparece en el cuerpo, con ningún nombre.
+        var raw = detail.GetRawText() + rows.GetRawText();
+        foreach (var seeded in new[] { "5000000", "2000000", "1000000", "120000", "110000" })
+        {
+            Assert.DoesNotContain(seeded, raw, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public async Task WithManageTheDetailCarriesThePricing()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        var created = await CreateAsync(setup.Manager, setup.TenantId, CreateBody(setup));
+        await SeedPricedScopeAsync(setup, created);
+
+        using var response = await SendAsync(
+            setup.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{created.Id}",
+            evidence: "projects_quotation_detail_manager_with_pricing.json");
+
+        var detail = await JsonOfAsync(response, HttpStatusCode.OK);
+        var pricing = detail.GetProperty("pricing");
+        var rates = pricing.GetProperty("rates");
+        Assert.Equal(2, rates.GetArrayLength());
+        Assert.Equal(("Desarrollo", 120_000m, 12.5m, 1_500_000m),
+            (rates[0].GetProperty("roleName").GetString(), rates[0].GetProperty("hourlyRate").GetDecimal(),
+                rates[0].GetProperty("hours").GetDecimal(), rates[0].GetProperty("suggested").GetDecimal()));
+        Assert.Equal(("Diseño", 110_000m, 4m, 440_000m),
+            (rates[1].GetProperty("roleName").GetString(), rates[1].GetProperty("hourlyRate").GetDecimal(),
+                rates[1].GetProperty("hours").GetDecimal(), rates[1].GetProperty("suggested").GetDecimal()));
+        Assert.Equal(1_940_000m, pricing.GetProperty("suggestedTotal").GetDecimal());
+        var phase = Assert.Single(pricing.GetProperty("phases").EnumerateArray());
+        Assert.Equal(
+            (PhaseId, 16.5m, 1_940_000m, 5_000_000m),
+            (phase.GetProperty("phaseId").GetGuid(), phase.GetProperty("hours").GetDecimal(),
+                phase.GetProperty("suggested").GetDecimal(), phase.GetProperty("price").GetDecimal()));
+        var items = pricing.GetProperty("items").EnumerateArray().ToArray();
+        var priced = Assert.Single(items, item => item.GetProperty("itemId").GetGuid() == PricedItemId);
+        Assert.Equal((ServiceTypeId, 2_000_000m), (priced.GetProperty("serviceTypeId").GetGuid(), priced.GetProperty("value").GetDecimal()));
+        Assert.Contains(items, item => item.GetProperty("serviceTypeId").ValueKind == JsonValueKind.Null && item.GetProperty("value").GetDecimal() == 1_000_000m);
+        // El alcance en sí no lleva dinero, ni para quien gestiona.
+        AssertNoPricingNames(detail.GetProperty("scope"));
+        // Y la lista del gestor trae el sugerido de la fila.
+        using var listResponse = await SendAsync(setup.Manager, HttpMethod.Get, QuotationsOf(setup.TenantId));
+        var row = (await JsonOfAsync(listResponse, HttpStatusCode.OK)).GetProperty("items")[0];
+        Assert.Equal(1_940_000m, row.GetProperty("pricing").GetProperty("suggestedTotal").GetDecimal());
+    }
 }

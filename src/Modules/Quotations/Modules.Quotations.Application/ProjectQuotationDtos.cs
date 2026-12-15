@@ -116,3 +116,30 @@ public sealed record ProjectRoleRateDto(Guid RoleId, string RoleName, decimal Ho
 public sealed record ProjectPhasePricingDto(Guid PhaseId, bool Optional, decimal Hours, decimal Suggested, decimal? Price);
 
 public sealed record ProjectItemPricingDto(Guid ItemId, Guid? ServiceTypeId, decimal? Value);
+
+/// <summary>
+/// Una fila de la lista de cotizaciones de proyecto (mesa 1 del prototipo): lo que la tabla dibuja, con los nombres ya resueltos y
+/// el avance de cada fila calculado acá, para que la pantalla no pida un detalle por fila. <c>Pricing</c> es <c>null</c> sin
+/// <c>projects.manage</c> (CA-2) y con él trae sólo el sugerido total: el detalle tiene el resto.
+/// </summary>
+public sealed record ProjectQuotationListItemDto(
+    Guid Id,
+    string QuotationNumber,
+    string Name,
+    Guid ClientId,
+    string? ClientName,
+    Guid LeadMemberId,
+    string? LeadName,
+    string Stage,
+    string Status,
+    DateOnly? PromisedOn,
+    DateTimeOffset CreatedAt,
+    ProjectPlanProgressDto Progress,
+    ProjectQuotationListPricingDto? Pricing,
+    long Version);
+
+public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal);
+
+/// <summary>Una página de la lista y el total que la pantalla necesita para paginar: un conteo de cotizaciones, no de dinero.</summary>
+public sealed record ProjectQuotationPage(
+    IReadOnlyList<ProjectQuotationListItemDto> Items, int Total, int Page, int PageSize);

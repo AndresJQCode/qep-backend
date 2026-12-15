@@ -131,6 +131,22 @@ public interface IQuotationRepository
         IReadOnlyCollection<QuotationId> quotationIds,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Una página de las cotizaciones con plan (spec 2026-12-15 §2), de la más nueva a la más vieja, y el total que la acompaña.
+    /// Sólo las que tienen etapa (<c>project_stage IS NOT NULL</c>): las de noviembre no están. <paramref name="search"/> busca en
+    /// el número y en el nombre del proyecto, sin comodines. Cada filtro es opcional y se combinan con AND. Sin las líneas ni las
+    /// partes: la fila no las pinta.
+    /// </summary>
+    Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
     void Add(Quotation quotation);
 
     /// <summary>
