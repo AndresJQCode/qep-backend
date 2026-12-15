@@ -6929,6 +6929,57 @@ procesado sin efecto; los dos entran en `MultiReplicaInventory` como `Claimed` (
 `support.inbox_messages`) y Quotations `AddProjectEstimationTask` (la columna nula `project_estimation_task_id` y un índice único
 parcial); ni `UPDATE`, `DELETE`, `DROP` ni conversión. **Orden de despliegue:** backend antes que frontend.
 
+### Cotización de proyecto (precio y plan de pagos)
+
+Rebanada 4 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-precio-design.md`, tarjeta 493 del tablero).
+El líder pone precio antes de IVA, por fase o global, y arma el plan de pagos; el sistema calcula el IVA de cada cobro y lo que ve el
+cliente. Todo es de `projects.manage` (la política de la ruta más `ProjectQuotationAccess.EnsureManagerAsync` en cada handler: otro tenant es
+403, nunca 404; con `projects` apagado, `403 tenancy.module_not_enabled`).
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects/quotations/{id}`:
+
+| Método y ruta | `If-Match` | Qué hace |
+| --- | --- | --- |
+| `PUT /pricing` | sí | Guarda el precio. Cuerpo: `{ pricingMode: PerPhase\|Global, globalPrice, defaultServiceTypeId, billingMode: Fixed\|Executed, rates[{ roleId, hourlyRate }], phases[{ id, optional, price }], items[{ id, serviceTypeId, value }], support { days, price, serviceTypeId }, milestones[{ id, name, trigger: Approval\|PhaseDelivery\|Closing\|Date, phaseId, date, unit: Percent\|Amount, amount }], billingAccount, validUntil, pricesCurrency }`. 200 con el detalle y `ETag` |
+| `POST /pricing/preview` | no | El mismo cuerpo y los mismos pasos (`ProjectPricingApplication`) sobre un agregado leído sin rastreo; devuelve el `pricing` que quedaría. No escribe, no audita, no sube la versión |
+| `POST /ready` | sí | «Lista para enviar»: `422 quotation.project.pricing_incomplete` con `missing[]` (`BillingAccountMissing`, `ValidUntilMissing`, `PriceMissing`, `ServiceTypeMissing`, `ItemValuesUnbalanced`, `MilestonesMissing`) o 200 en `Ready`. Deja fila de historial (`MarkedReady`) y audita `quotation.project.marked_ready` |
+| `GET`, `PUT /client-view` | `PUT` sí | Lo que ve el cliente (`{ showPhasePrices, showHours }` en el `PUT`). Devuelve `ProjectClientViewDto` con su versión en el `ETag`; audita `quotation.project.client_view_changed` |
+| `POST /pdf` | no | El PDF de lo que ve el cliente, en `Ready`, `Sent` y `Approved` (si no, `422 quotation.project.stage_invalid`). `{ url, generatedAt }` |
+
+**Reglas de cálculo** (`ProjectPricingMath`, `ProjectPlanLines`, `ProjectMilestoneAllocation`, funciones puras con sus pruebas):
+
+- Los precios van **antes de IVA**, en la moneda del documento; `pricesCurrency` distinta de la que queda es `validation.failed` en ese campo y
+  nada se convierte. El IVA sale del catálogo, por el tipo de servicio de cada ítem (`IProjectServiceTypeDirectory`, con adaptador en
+  Bootstrapper; la tasa, si la variante está activa y si es un servicio salen de `IQuotationProductPricingLookup`). Un tipo ya fotografiado en
+  el precio guardado no se revalida (uno archivado después no bloquea); uno nuevo sí: `422 quotation.project.service_type_invalid` con el
+  campo en `errors`.
+- **El precio manda y el valor de los ítems lo reparte**: sin valores, en proporción al sugerido (en partes iguales si es 0) y el residuo en el
+  último; con valores, tienen que sumar el precio de la fase (o el global). En `PerPhase` no hay ítems sueltos; en `Global`, fases opcionales no.
+- **Una línea del documento por variante**, cantidad 1 y la suma de sus ítems y del soporte con precio. El precio de la línea es
+  `Round(base × (100 + tasa) / 100, 2)` con la tasa **efectiva** (0 si la empresa no cobra IVA o la moneda no es la de su país), y la cotización
+  con plan fija `PriceRounding(2, Nearest)` (la regla del tenant no la mueve): `Subtotal` da exacta la base que escribió el líder.
+- **Plan de pagos** (`Fixed`): los porcentajes van sobre el total sin opcionales y sin soporte; el último por porcentaje absorbe una diferencia
+  que no pase de 0,01 % del total por cada hito de porcentaje (si no, `validation.failed` en `milestones`). El IVA de cada hito sale de lo que
+  falta por asignar: los de monto atados a una fase toman la mezcla de tasas de esa fase, los demás la de lo que queda, y el último toma el
+  resto, así `Σ hitos + soporte == IVA del documento`. El soporte con valor agrega su propio hito al cierre (`pricing.support.milestone`, no en
+  `milestones[]`); una fase opcional aceptada agrega el suyo sin mover los demás. En `Executed` sólo cabe un anticipo `Approval`.
+- **Las tarifas se congelan en el primer `PUT /pricing`** (`pricing.rates`); antes de eso el detalle muestra las de la configuración. Cambiar
+  la tarifa de un rol no mueve una cotización con precio guardado.
+- `totals.totalWithOptional` es antes de IVA con las fases opcionales (77.500.000 del prototipo); `totals.total`, con IVA y sin ellas.
+
+**Lo que ve el cliente** (`ProjectClientView`, pantalla 5 y PDF): fases (precio sólo con `showPhasePrices`, salvo las opcionales, que lo traen
+siempre; horas sólo con `showHours`), ítems con su detalle, hitos con base, IVA y total, soporte, supuestos, exclusiones y totales. **Nunca**
+tarifas, sugerido, roles, comentarios, lo que pidió el cliente, estimador, tareas ni tipos de servicio: el DTO no tiene dónde ponerlos.
+`quotation.typ` pinta el plan (con «Opcional», plan de pagos, soporte, supuestos y exclusiones) insertando todo texto del tenant como
+cadena, nunca con `eval`. La huella de `QuotationPdfSectionsBuilder.Fingerprint` no cambia (no se regeneran los PDF ya guardados): una
+cotización con plan se regenera por su `Version`.
+
+**Persistencia.** El precio vive en `quotations.quotations.project_plan_pricing` (`jsonb`, nula), **aparte de `project_plan`** a propósito:
+un pod de la rebanada 3 que reescribe el plan durante el rollout no la conoce y no la pierde. La migración `AddProjectPlanPricing` sólo
+agrega esa columna nula (sin `UPDATE`, `DELETE`, `DROP` ni conversión); las tarifas no se rellenan en las cotizaciones vivas. El estado
+`MarkedReady` del historial se guarda como texto: un pod viejo que lea esa fila falla hasta que termine el despliegue (mismo riesgo
+aceptado que `ScopeSubmitted`). **Orden de despliegue:** backend antes que frontend.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,
