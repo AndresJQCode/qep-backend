@@ -178,10 +178,12 @@ public sealed class CopyTenantModulesApiTests
 
         // GUID mal formado: lo responde el binder.
         using var malformed = new StringContent("""{"sourceTenantId":"abc","activationReason":"contract"}""", Encoding.UTF8, "application/json");
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsync(
-            Url($"tenants/{target}/modules/copy"), malformed, TestContext.Current.CancellationToken)).StatusCode);
-        Assert.Equal(HttpStatusCode.BadRequest, (await client.GetAsync(
-            Url($"tenants/{target}/modules/copy-preview?sourceTenantId=abc"), TestContext.Current.CancellationToken)).StatusCode);
+        await AssertProblemAsync(
+            await client.PostAsync(Url($"tenants/{target}/modules/copy"), malformed, TestContext.Current.CancellationToken),
+            HttpStatusCode.BadRequest, "request.failed");
+        await AssertProblemAsync(
+            await client.GetAsync(Url($"tenants/{target}/modules/copy-preview?sourceTenantId=abc"), TestContext.Current.CancellationToken),
+            HttpStatusCode.BadRequest, "request.failed");
     }
 
     private static HttpClient OperatorClient(QepApiFactory factory) =>

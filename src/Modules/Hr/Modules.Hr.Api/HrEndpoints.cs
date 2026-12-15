@@ -498,8 +498,8 @@ public static class HrEndpoints
         Results.Ok(await dispatcher.SendAsync(
             new SetHrDocumentCommand(tenantId, employeeId, contractId, target, recordId, request.FileId), cancellationToken));
 
-    // Los números llegan como texto y el handler los valida, ya autorizado: un `page=abc` que dejara al binding automático lanzaría una
-    // BadHttpRequestException, y ApiExceptionHandler la reduce a 500. Lo que no se puede leer se pasa como 0 para que el validador
+    // Los números llegan como texto y el handler los valida, ya autorizado: un `page=abc` que dejara al binding automático respondería un
+    // 400 sin el mapa `errors`. Lo que no se puede leer se pasa como 0 para que el validador
     // responda 422 sobre el campo.
     private static async Task<IResult> ListEmployeesAsync(
         Guid tenantId,
@@ -627,7 +627,7 @@ public static class HrEndpoints
         Results.Ok(await dispatcher.QueryAsync(new ListAvailableMembersQuery(tenantId), cancellationToken));
 
     // La fecha llega como texto y el handler la lee, ya autorizado: un valor mal formado que dejara al binding automático
-    // lanzaría una BadHttpRequestException, y ApiExceptionHandler la reduce a 500.
+    // respondería un 400 sin el mapa `errors`.
     private static async Task<IResult> GetSalaryRulesAsync(
         Guid tenantId,
         IRequestDispatcher dispatcher,

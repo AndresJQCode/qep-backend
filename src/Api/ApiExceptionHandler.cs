@@ -219,6 +219,11 @@ internal sealed class ApiExceptionHandler(
                 (StatusCodes.Status422UnprocessableEntity, "Datos no válidos", "validation.failed"),
             DomainException value =>
                 (StatusCodes.Status422UnprocessableEntity, "Business rule failed", value.Code),
+            // Lo que el binder no puede leer (un GUID mal formado, un JSON de otro tipo) y el cuerpo que corta Kestrel ya traen
+            // su 4xx. En Development el binder lo lanza en vez de responderlo (ThrowOnBadRequest), y sin este caso salía como
+            // 500. El código es el que RequestFailureCapture le pone a un 400 que no pasó por acá, como en producción.
+            BadHttpRequestException value =>
+                (value.StatusCode, "Bad request", "request.failed"),
             _ => (
                 StatusCodes.Status500InternalServerError,
                 "Unexpected server error",

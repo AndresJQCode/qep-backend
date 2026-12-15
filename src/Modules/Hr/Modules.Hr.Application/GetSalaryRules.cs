@@ -30,8 +30,8 @@ public sealed class GetSalaryRulesHandler(
         await HrAuthorization.EnsureAsync(
             executionContext, tenantModules, query.TenantId, cancellationToken, HrPermissions.ContractRead);
 
-        // Mal formada es un 422 con errors.date: un valor que dejara al binding automático lanzaría una BadHttpRequestException,
-        // y ApiExceptionHandler la reduce a 500.
+        // Mal formada es un 422 con errors.date: un valor que dejara al binding automático respondería un 400
+        // sin el mapa `errors`.
         DateOnly? requested = null;
         if (!string.IsNullOrWhiteSpace(query.Date))
         {
