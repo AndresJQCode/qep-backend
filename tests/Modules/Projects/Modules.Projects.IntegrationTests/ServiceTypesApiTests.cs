@@ -267,7 +267,8 @@ public sealed class ServiceTypesApiTests
         // Dos conexiones de Siigo por tenant; la variante vinculada en ambas con códigos distintos: gana el vínculo de hoy.
         await LinkVariantAsync(factory, Guid.Parse(ProjectsApiHarness.TenantId), variantId, "SRV-OLD", DateTimeOffset.UtcNow.AddDays(-1));
         await LinkVariantAsync(factory, Guid.Parse(ProjectsApiHarness.TenantId), variantId, "SRV-NEW", DateTimeOffset.UtcNow);
-        await LinkVariantAsync(factory, Guid.Parse(OtherTenantId), otherProduct.Variants[0].Id, "SRV-OTHER", DateTimeOffset.UtcNow);
+        // La otra empresa vincula el MISMO id de variante con un código más reciente: si la consulta no filtrara por tenant, ganaría.
+        await LinkVariantAsync(factory, Guid.Parse(OtherTenantId), variantId, "SRV-OTHER", DateTimeOffset.UtcNow.AddMinutes(1));
 
         using var on = await SendAsync(client, HttpMethod.Get, TypesUrl(), evidenceFile: "projects_service_type_siigo_code.json");
         using var off = await outsider.GetAsync(TypesUrl(OtherTenantId), Ct);
