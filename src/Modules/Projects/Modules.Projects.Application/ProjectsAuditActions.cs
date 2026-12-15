@@ -1,0 +1,31 @@
+namespace Modules.Projects.Application;
+
+/// <summary>Las acciones y los recursos que Proyectos escribe en <c>audit.entries</c>.</summary>
+internal static class ProjectsAuditActions
+{
+    public const string RolesReplaced = "projects.roles.replaced";
+
+    public const string ServiceTypeCreated = "projects.service_type.created";
+
+    public const string ServiceTypeUpdated = "projects.service_type.updated";
+
+    public const string ServiceTypeArchived = "projects.service_type.archived";
+
+    public const string ServiceTypeRestored = "projects.service_type.restored";
+
+    public const string ScopeTemplateCreated = "projects.scope_template.created";
+
+    public const string ScopeTemplateUpdated = "projects.scope_template.updated";
+
+    public const string ScopeTemplateDeleted = "projects.scope_template.deleted";
+
+    public static class Resources
+    {
+        // La lista de roles es un solo recurso por tenant: el resourceId es el tenant.
+        public const string RoleList = "role_list";
+
+        public const string ServiceType = "service_type";
+
+        public const string ScopeTemplate = "scope_template";
+    }
+}

@@ -25,6 +25,8 @@
     <ProjectReference Include="..\Modules\Scheduling\Modules.Scheduling.Infrastructure\Modules.Scheduling.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Loans\Modules.Loans.Application\Modules.Loans.Application.csproj" />
     <ProjectReference Include="..\Modules\Loans\Modules.Loans.Infrastructure\Modules.Loans.Infrastructure.csproj" />
+    <ProjectReference Include="..\Modules\Projects\Modules.Projects.Application\Modules.Projects.Application.csproj" />
+    <ProjectReference Include="..\Modules\Projects\Modules.Projects.Infrastructure\Modules.Projects.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Purchases\Modules.Purchases.Application\Modules.Purchases.Application.csproj" />
     <ProjectReference Include="..\Modules\Purchases\Modules.Purchases.Infrastructure\Modules.Purchases.Infrastructure.csproj" />
     <ProjectReference Include="..\Modules\Wholesale\Modules.Wholesale.Application\Modules.Wholesale.Application.csproj" />

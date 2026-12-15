@@ -1,0 +1,115 @@
+using BuildingBlocks.Application;
+using FluentValidation;
+using Microsoft.AspNetCore.Authorization;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Authorization.Application;
+using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
+using ProjectsPermissions = Modules.Projects.Application.ProjectsPermissions;
+using static Bootstrapper.Registration.AuthorizationRegistration;
+
+namespace Bootstrapper.Registration;
+
+/// <summary>
+/// Registro del módulo Projects en el composition root (spec 2026-12-15, rebanada 1). `AddQepPlatform` llama cada método en el orden
+/// que fija su propio comentario.
+/// </summary>
+internal static class ProjectsRegistration
+{
+    /// <summary>Casos de uso y validadores de Projects, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
+    internal static IServiceCollection AddProjectsModule(this IServiceCollection services)
+    {
+        // Spec 2026-12-15 (proyectos, rebanada 1). A mano y con ruta completa, como Loans: un handler olvidado responde 500.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectRolesQuery, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
+            Modules.Projects.Application.ListProjectRolesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ReplaceProjectRolesCommand, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
+            Modules.Projects.Application.ReplaceProjectRolesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListServiceTypesQuery, IReadOnlyList<Modules.Projects.Application.ServiceTypeDto>>,
+            Modules.Projects.Application.ListServiceTypesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.CreateServiceTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.UpdateServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.UpdateServiceTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ArchiveServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.ArchiveServiceTypeHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.RestoreServiceTypeCommand, Modules.Projects.Application.ServiceTypeDto>,
+            Modules.Projects.Application.RestoreServiceTypeHandler>();
+        // Lo comparten los handlers de tipos de servicio: la variante de servicio y el armado del DTO en lote.
+        services.AddScoped<Modules.Projects.Application.ServiceVariantResolver>();
+        services.AddScoped<Modules.Projects.Application.ServiceTypeComposer>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListScopeTemplatesQuery, IReadOnlyList<Modules.Projects.Application.ScopeTemplateSummaryDto>>,
+            Modules.Projects.Application.ListScopeTemplatesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetScopeTemplateQuery, Modules.Projects.Application.ScopeTemplateDto>,
+            Modules.Projects.Application.GetScopeTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateScopeTemplateCommand, Modules.Projects.Application.ScopeTemplateDto>,
+            Modules.Projects.Application.CreateScopeTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.UpdateScopeTemplateCommand, Modules.Projects.Application.ScopeTemplateDto>,
+            Modules.Projects.Application.UpdateScopeTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.DeleteScopeTemplateCommand, bool>,
+            Modules.Projects.Application.DeleteScopeTemplateHandler>();
+        // Lo comparte crear y editar plantillas: cada roleId de las estimaciones es un rol del tenant.
+        services.AddScoped<Modules.Projects.Application.ScopeTemplateRoles>();
+        services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
+        return services;
+    }
+
+    /// <summary>Adaptadores de Bootstrapper de Projects: conectan el módulo con el catálogo y con Siigo, que Projects no ve.</summary>
+    internal static IServiceCollection AddProjectsModuleAdapters(this IServiceCollection services)
+    {
+        services.AddScoped<Modules.Projects.Application.IProjectsCatalogLookup, ProjectsCatalogLookup>();
+        services.AddScoped<Modules.Projects.Application.IProjectsSiigoCodes, ProjectsSiigoCodes>();
+        return services;
+    }
+
+    /// <summary>Los permisos de Projects, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
+    internal static IServiceCollection AddProjectsModulePermissions(this IServiceCollection services)
+    {
+        // Spec 2026-12-15 §2: de núcleo (RequiredModules vacío) y no [projects], como Ai y Pipeline: con [projects] el 403 con el módulo
+        // apagado saldría authorization.denied y el contrato pide tenancy.module_not_enabled. OfferedWith lo declara el catálogo de roles
+        // (EveryCorePermissionOutsideThePlatformDeclaresItsCapability); la capacidad la revisa cada handler.
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.Read,
+            "Ver proyectos",
+            "Permite ver los roles, los tipos de servicio y las plantillas de alcance de proyectos, sin las tarifas.",
+            "Proyectos",
+            "low",
+            RequiredModules: [])
+        {
+            Shape = new("projects.project", "Proyectos", "read"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
+        services.AddSingleton(new PermissionDefinition(
+            ProjectsPermissions.Manage,
+            "Gestionar proyectos",
+            "Permite configurar los roles con su tarifa, los tipos de servicio y las plantillas de alcance de proyectos.",
+            "Proyectos",
+            "medium",
+            RequiredModules: [])
+        {
+            Shape = new("projects.project", "Proyectos", "manage"),
+            OfferedWith = [ModuleKeys.Projects],
+        });
+        return services;
+    }
+
+    /// <summary>Las políticas de Projects: una por permiso. La otra mitad de cada permiso de `AddProjectsModulePermissions`: sin la política, `RequireAuthorization` no resuelve y el síntoma es 500, no 403.</summary>
+    internal static AuthorizationBuilder AddProjectsModulePolicies(this AuthorizationBuilder authorization) =>
+        authorization
+            .AddPolicy(
+                ProjectsPermissions.Read,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Read))
+            .AddPolicy(
+                ProjectsPermissions.Manage,
+                policy => AddPermissionRequirement(policy, ProjectsPermissions.Manage));
+}

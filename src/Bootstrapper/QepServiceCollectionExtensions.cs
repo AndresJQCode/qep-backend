@@ -26,6 +26,7 @@ using Modules.Payroll.Infrastructure;
 using Modules.Pipeline.Infrastructure;
 using Modules.Platform.Infrastructure;
 using Modules.Pos.Infrastructure;
+using Modules.Projects.Infrastructure;
 using Modules.Purchases.Infrastructure;
 using Modules.Quotations.Infrastructure;
 using Modules.Reporting.Infrastructure;
@@ -70,6 +71,7 @@ public static class QepServiceCollectionExtensions
         services.AddMessagingModuleApiScopes();
         services.AddServiceContractsModule();
         services.AddLoansModule();
+        services.AddProjectsModule();
         services.AddHrModule();
         services.AddPayrollModule();
         services.AddSchedulingModule();
@@ -101,6 +103,7 @@ public static class QepServiceCollectionExtensions
         services.AddApiAccessInfrastructure(configuration);
         services.AddServiceContractsInfrastructure(configuration);
         services.AddLoansInfrastructure(configuration);
+        services.AddProjectsInfrastructure(configuration);
         services.AddHrInfrastructure(configuration);
         // Después de AddHrInfrastructure y no en AddQepValkey: envuelve el ILegalParameterSource que ésta registra (spec 2026-11-22).
         services.AddLegalParameterCache(configuration);
@@ -200,6 +203,7 @@ public static class QepServiceCollectionExtensions
         // IUserReferenceProbe es una colección: la consulta de referencias de usuario recorre los sondeos en este orden.
         services.AddPlatformCoreUserReferenceProbes();
         services.AddLoansModuleAdapters();
+        services.AddProjectsModuleAdapters();
         services.AddPurchasesModuleAdapters();
         services.AddWholesaleModuleAdapters();
         services.AddSupportModuleAdapters();

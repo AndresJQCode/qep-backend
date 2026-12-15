@@ -62,6 +62,10 @@
     <ProjectReference Include="..\..\..\src\Modules\Loans\Modules.Loans.Application\Modules.Loans.Application.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Loans\Modules.Loans.Domain\Modules.Loans.Domain.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Loans\Modules.Loans.Infrastructure\Modules.Loans.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Projects\Modules.Projects.Api\Modules.Projects.Api.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Projects\Modules.Projects.Application\Modules.Projects.Application.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Projects\Modules.Projects.Domain\Modules.Projects.Domain.csproj" />
+    <ProjectReference Include="..\..\..\src\Modules\Projects\Modules.Projects.Infrastructure\Modules.Projects.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Purchases\Modules.Purchases.Api\Modules.Purchases.Api.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Purchases\Modules.Purchases.Application\Modules.Purchases.Application.csproj" />
     <ProjectReference Include="..\..\..\src\Modules\Purchases\Modules.Purchases.Domain\Modules.Purchases.Domain.csproj" />

@@ -57,6 +57,9 @@ Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferen
 **Pago en tienda** (`PayInStore`):
 Método de pago en que se paga al recoger; sólo con recoger en tienda.
 
+**Plantilla de alcance** (`ScopeTemplate`):
+Fases, ítems y horas reutilizables, sin precios.
+
 **Precio fijo del envío** (`shippingPrice`):
 Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del tenant; 0 es envío gratis.
 
@@ -65,6 +68,10 @@ Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horari
 
 **Recoger en tienda** (`StorePickup`, `IsStorePickup`):
 Método de envío en que el comprador recoge en un **Punto de recogida**, sin flete.
+
+**Rol** (`ProjectRole`):
+Perfil que trabaja en un proyecto, con su tarifa por hora.
+_Evitar:_ cargo, rol de permisos.
 
 **Saldo de vacaciones** (`VacationBalance`):
 Días hábiles que un **Empleado** tiene disponibles.
@@ -77,6 +84,12 @@ Petición de un **Empleado** de vacaciones, licencia o reporte de incapacidad, q
 
 **Soporte de la incapacidad** (`attachment`):
 Archivo que respalda una **Solicitud**.
+
+**Tarifa** (`HourlyRate`):
+Valor de una hora de un **Rol**.
+
+**Tipo de servicio** (`ServiceType`):
+Nombre con que se cobra un ítem, apoyado en una variante de servicio del catálogo.
 
 **Transferencia** (`Transfer`):
 Método de pago en que el comprador paga a la cuenta de la moneda del pedido (`StoreCurrency.BillingAccount`).

@@ -1090,6 +1090,38 @@ Modules.Pos.Application.SearchPosProductsValidator | . | page
 Modules.Pos.Application.SearchPosProductsValidator | . | pageSize
 Modules.Pos.Application.SearchPosProductsValidator | . | search
 Modules.Pos.Application.VoidPosSaleValidator | . | reason
+Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles
+Modules.Projects.Application.ReplaceProjectRolesValidator | . | roles[]
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | archived
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | hourlyRate
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | id
+Modules.Projects.Application.ReplaceProjectRolesValidator | roles[] ChildRules | name
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.assumptions
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.exclusions
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.items[]
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.phases
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | content.phases[]
+Modules.Projects.Application.ScopeTemplateWriteValidator | . | name
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.items[] ChildRules > estimates[] ChildRules | hours
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.items[] ChildRules > estimates[] ChildRules | roleId
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.items[] ChildRules | detail
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.items[] ChildRules | estimates
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.items[] ChildRules | estimates[]
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.items[] ChildRules | text
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules > estimates[] ChildRules | hours
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules > estimates[] ChildRules | roleId
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | detail
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | estimates
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | estimates[]
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules > items[] ChildRules | text
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | items[]
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | name
+Modules.Projects.Application.ScopeTemplateWriteValidator | content.phases[] ChildRules | optional
+Modules.Projects.Application.ServiceTypeWriteValidator | . | isDefault
+Modules.Projects.Application.ServiceTypeWriteValidator | . | name
+Modules.Projects.Application.ServiceTypeWriteValidator | . | variantId
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | . | lines[]
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedQuantity
 Modules.Purchases.Application.ConfirmPurchaseOrderValidator | lines[] ChildRules | confirmedUnitCost

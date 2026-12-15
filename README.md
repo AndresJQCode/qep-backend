@@ -1015,7 +1015,7 @@ por unidad.
 Cada tenant tiene prendidos los módulos comerciales que contrató, en `tenancy.tenant_modules`: la
 fila **activa** (`status = 'active'`) es el módulo. Una fila `inactive` es un módulo apagado que
 conserva quién lo prendió y desde cuándo (`source`, `enabled_at`, `status_changed_at`). Las claves son
-`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling` y `coordinadora`; `quotations` exige
+`catalog`, `customers`, `companies`, `quotations`, `orders`, `reporting`, `pos`, `messaging`, `pipeline`, `shopify`, `automations`, `suppliers`, `billing`, `developer`, `loans`, `store`, `ai`, `support`, `purchases`, `wholesale`, `siigo`, `hr`, `payroll`, `scheduling`, `projects` y `coordinadora`; `quotations` exige
 `catalog`, `customers` y `companies`, `orders` exige lo mismo (no `quotations`: un pedido nace sin cotización, así que la consola de plataforma puede ocultar cotizaciones y el tenant sigue vendiendo por pedidos; la configuración de envíos, el contenido del PDF, los canales de WhatsApp y Zenvia los comparten ambos módulos y quedan disponibles con cualquiera de los dos), `pos` exige `catalog` y
 `companies`, `shopify` exige `orders` y `automations` exige `messaging`, `loans` exige `customers`, `store` exige `orders`, `ai` exige `messaging` y `coordinadora` exige `orders`. `messaging` (la bandeja de WhatsApp, sin dependencias) no viene con el signup y se prende por tenant desde la consola de operador o con el SQL de respaldo. `pipeline` (el embudo de ventas) exige `customers`, no viene con el signup y se prende igual. `automations` (el constructor de chatbots) no viene con el signup y se prende por tenant desde la consola de operador. `suppliers` (el directorio de proveedores; sin dependencias) tampoco viene con el signup y se prende igual. `developer` (las claves de API de integración; sin dependencias) tampoco viene con el signup y se prende por tenant; a diferencia de los demás, su guarda falla cerrada: un tenant sin fila no pasa, ni siquiera con el stub de desarrollo. `support` (los tickets y PQRSF, [Soporte](#soporte); sin dependencias) tampoco viene con el signup y se prende igual. `purchases` (las órdenes de compra a proveedores) exige `suppliers` y `catalog`; no viene con el signup y se prende por tenant. `wholesale` (el mayorista: listas de precios y distribuidores invitados, ver [Mayorista](#mayorista-listas-de-precios-distribuidores-e-invitación)) exige `orders`; no viene con el signup y se prende por tenant. Sin `messaging`, `pipeline` no ofrece triage; sin `quotations`, no le llegan eventos. Un módulo sin su dependencia cuenta como apagado. Identidad, Tenancy, Authorization,
 Storage, Platform, Geography, Audit, Notifications e Integrations son núcleo y no se apagan;
@@ -6769,6 +6769,38 @@ importadas conservan el monto que trae el Excel: no se recalculan con la tasa ni
 - Después de cargar se verifica que `loans.loans.outstanding_principal` sea igual al `balance_after` del último abono vigente de
   cada préstamo (o a `principal_amount` si no tiene abonos); si no coinciden, el saldo que ve la pantalla y el interés que cobra el
   worker divergen.
+
+### Proyectos (configuración)
+
+Módulo `Modules.Projects.{Domain,Application,Infrastructure,Api}`, esquema `projects`, clave de módulo `projects` (`Dependencies =
+[Quotations, Orders]`, fuera de `DefaultForNewTenants`). Es la rebanada 1 de 6 de «Proyectos» (spec
+`docs/superpowers/specs/2026-12-15-projects-config-design.md`): la configuración que la cotización de proyecto necesitará para estimar y
+poner precio. Todavía no hay cotización, tareas ni precio.
+
+**Permisos.** `projects.read` y `projects.manage` (`ProjectsPermissions`, categoría «Proyectos»), de **núcleo** (`RequiredModules: []`)
+con `OfferedWith = [projects]`, para que con el módulo apagado cada ruta responda `403 tenancy.module_not_enabled` y no un
+`authorization.denied` pelado: cada handler revisa el tenant, el permiso y después el módulo (`ProjectsAuthorization`). De fábrica sólo
+`admin` los tiene; ninguna plantilla de rol. La **tarifa** de un rol es dato comercial sensible: sin `projects.manage` viaja `null`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects`. Otra empresa en la ruta da `403 authorization.denied`, nunca 404.
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /roles` | `projects.read` | Roles en el orden guardado, archivados incluidos: `{ id, name, hourlyRate, archived, quotationCount }` |
+| `PUT /roles` | `projects.manage` | Guarda la lista entera en ese orden. Un rol guardado que falta es `validation.failed` en `roles`: se archiva, no se borra |
+| `GET`, `POST /service-types` | `read`, `manage` | Tipos de servicio apoyados en una variante de servicio activa del catálogo (`201` al crear) |
+| `PUT /service-types/{id}` · `POST /{id}/archive` · `/{id}/restore` | `projects.manage` | Edita, archiva (desmarca el por defecto) y restaura |
+| `GET`, `POST /scope-templates` · `GET`, `PUT`, `DELETE /scope-templates/{id}` | `read` / `manage` | Plantillas de alcance (`jsonb`): fases, ítems y horas por rol, sin precios |
+
+`quotationCount` responde 0 hasta la rebanada 2. El IVA (`taxPercentage`, `taxKind`) de un tipo sale del catálogo vigente y `siigoCode`
+de `siigo.variant_links` (el vínculo más reciente; `null` con el módulo `siigo` apagado o sin vínculo); ninguno se guarda. Un tipo cuya
+variante ya no está disponible sale con `variantAvailable: false`. Errores 422: `projects.role.name_taken`,
+`projects.service_type.name_taken`, `projects.service_type.variant_invalid` y `validation.failed` con el mapa `errors`; las claves salen
+en minúscula inicial (`roles[1].name`).
+
+**Migración:** `Projects` `InitialProjects` (esquema `projects`, tablas `roles`, `service_types` y `scope_templates`), aditiva.
+**Eliminar una empresa:** las tres tablas van en `ProjectsTenantDataPurger`. **Avisos para quien opera:** el backend se despliega antes
+que el frontend; `ProjectsSiigoCodes` lee `siigo.variant_links` por nombre (ver `.claude/rules/sql-entre-modulos.md`).
 
 ### Soporte
 

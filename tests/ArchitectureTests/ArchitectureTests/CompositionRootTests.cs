@@ -22,6 +22,7 @@ using Modules.Messaging.Application;
 using Modules.Payroll.Application;
 using Modules.Pipeline.Application;
 using Modules.Pos.Application;
+using Modules.Projects.Application;
 using Modules.Purchases.Application;
 using Modules.Reporting.Application;
 using Modules.Scheduling.Application;
@@ -479,7 +480,8 @@ public sealed class CompositionRootTests
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
         // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
         // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
-        Assert.Equal(148, PermissionConstants().Length);
+        // + los dos de Proyectos (projects.read, projects.manage, spec 2026-12-15, rebanada 1).
+        Assert.Equal(150, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
@@ -933,6 +935,52 @@ public sealed class CompositionRootTests
         }
     }
 
+    /// <summary>Spec 2026-12-15 (proyectos, rebanada 1): de núcleo (con <c>[projects]</c> el 403 con el módulo apagado saldría
+    /// <c>authorization.denied</c> y no <c>tenancy.module_not_enabled</c>; cada handler revisa la capacidad) y de fábrica sólo en
+    /// <c>admin</c>: la tarifa por hora de un rol es dato comercial sensible. Ninguna plantilla de rol los lleva.</summary>
+    [Fact]
+    public void TheProjectsPermissionsAreCoreAndGoOnlyToAdmin()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var catalog = provider.GetRequiredService<IRoleCatalog>();
+        string[] projectsPermissions = [ProjectsPermissions.Read, ProjectsPermissions.Manage];
+
+        Assert.Equal(["projects.read", "projects.manage"], projectsPermissions);
+        Assert.All(projectsPermissions, permission => Assert.Contains(permission, FactoryPermissions(provider, "admin")));
+        foreach (var role in new[]
+        {
+            "advisor", "billing", "cashier", "scheduling_manager", "scheduling_provider", "warehouse_supervisor",
+            "warehouse_operator", "employee",
+        })
+        {
+            Assert.All(projectsPermissions, permission => Assert.DoesNotContain(permission, FactoryPermissions(provider, role)));
+        }
+
+        var definitions = catalog.ListPermissions()
+            .Where(definition => projectsPermissions.Contains(definition.Permission))
+            .ToArray();
+        Assert.Equal(2, definitions.Length);
+        Assert.All(definitions, definition =>
+        {
+            Assert.Equal("Proyectos", definition.Category);
+            Assert.Empty(definition.RequiredModules!);
+            Assert.Equal("projects.project", definition.Shape!.Entity);
+        });
+    }
+
+    /// <summary>La otra mitad de los permisos de Proyectos: sin su política la ruta responde 500, no 403.</summary>
+    [Fact]
+    public async Task TheProjectsPermissionsHaveTheirPolicies()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<Microsoft.AspNetCore.Authorization.IAuthorizationPolicyProvider>();
+
+        foreach (var permission in new[] { ProjectsPermissions.Read, ProjectsPermissions.Manage })
+        {
+            Assert.NotNull(await policies.GetPolicyAsync(permission));
+        }
+    }
+
     /// <summary>Spec 2026-12-08: son de núcleo para la autorización (el 403 sale con su código) y el catálogo de roles sólo
     /// los ofrece con la capacidad prendida.</summary>
     [Theory]
@@ -953,6 +1001,8 @@ public sealed class CompositionRootTests
     [InlineData("ai.agent.manage", "ai")]
     [InlineData("ai.copilot.use", "copilot")]
     [InlineData("ai.copilot.manage", "copilot")]
+    [InlineData("projects.read", "projects")]
+    [InlineData("projects.manage", "projects")]
     public void TheCorePermissionsOfACapabilityAreOfferedOnlyWithIt(string permission, string capability)
     {
         var definition = RegisteredPermissionDefinitions().Single(item => item.Permission == permission);

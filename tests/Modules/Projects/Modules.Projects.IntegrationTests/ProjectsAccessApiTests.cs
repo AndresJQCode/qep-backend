@@ -1,0 +1,74 @@
+using System.Net;
+using System.Text.Json;
+using Modules.Projects.Application;
+using Modules.Tenancy.Domain;
+using static Modules.Projects.IntegrationTests.ProjectsApiHarness;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>Spec 2026-12-15, tarea 1.5: el acceso al módulo por HTTP: otra empresa, módulo apagado y sin permiso.</summary>
+public sealed class ProjectsAccessApiTests
+{
+    private static string RolesUrl(string tenantId = ProjectsApiHarness.TenantId) => $"{ProjectsUrl(tenantId)}/roles";
+
+    private static async Task<string?> CodeOfAsync(HttpResponseMessage response)
+    {
+        using var document = JsonDocument.Parse(await BodyAsync(response));
+        return document.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
+    }
+
+    private static object OneRole() => new { roles = new[] { new { id = Guid.CreateVersion7(), name = "Intruso", hourlyRate = 1m, archived = false } } };
+
+    [Fact]
+    public async Task AnotherTenantInTheRouteIs403Never404()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        await SeedTenantAsync(factory, OtherTenantId);
+        // Quien opera en el otro tenant y apunta a la ruta de éste: 403, nunca 404.
+        using var outsider = CreateClient(
+            factory, OtherSubjectId, OtherTenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+        using var read = await SendAsync(outsider, HttpMethod.Get, RolesUrl(), evidenceFile: "projects_roles_other_tenant_forbidden.json");
+        using var write = await SendAsync(outsider, HttpMethod.Put, RolesUrl(), OneRole());
+
+        Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(read));
+        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+        Assert.Equal("authorization.denied", await CodeOfAsync(write));
+    }
+
+    [Fact]
+    public async Task WithTheModuleOffEveryRouteIs403ModuleNotEnabled()
+    {
+        var (database, factory) = await OpenAsync(TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Projects));
+        await using var _ = database;
+        using var __ = factory;
+        using var manager = CreateManager(factory);
+
+        using var read = await SendAsync(manager, HttpMethod.Get, RolesUrl(), evidenceFile: "projects_module_not_enabled.json");
+        using var write = await SendAsync(manager, HttpMethod.Put, RolesUrl(), OneRole());
+
+        Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(read));
+        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+        Assert.Equal("tenancy.module_not_enabled", await CodeOfAsync(write));
+    }
+
+    [Fact]
+    public async Task WithoutAnyProjectsPermissionTheRolesAre403()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+        // Con permisos de otro módulo, pero sin projects.read: la política frena antes del handler.
+        using var client = CreateClient(factory, SubjectId, ProjectsApiHarness.TenantId, "tenancy.settings.read");
+
+        using var read = await client.GetAsync(RolesUrl(), TestContext.Current.CancellationToken);
+        using var write = await SendAsync(client, HttpMethod.Put, RolesUrl(), OneRole());
+
+        Assert.Equal(HttpStatusCode.Forbidden, read.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, write.StatusCode);
+    }
+}
