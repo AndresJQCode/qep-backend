@@ -401,6 +401,16 @@ El contrato está «propuesto» (no «aprobado por el owner»); lo que difiere d
    `dueOn`** (anterior a hoy, D-6).
 6. **El reintento responde 201** (la tarjeta no fija el status, D-3).
 7. **Payload aditivo** de `quotations.project-quotation.scope-submitted.v1`: suma `estimationTaskId` (contrato entre módulos, no HTTP).
+8. **Prueba de arquitectura modificada** (aviso «Requiere autorización del owner» de `.\scripts\test-feature.ps1`):
+   `tests/ArchitectureTests/ArchitectureTests/SupportLayerTests.cs`. `SupportOriginTaskApplier` y `SupportOriginTasks` entran a
+   `SystemPathsThatLoadATicket`, porque cargan un ticket por id (`ISupportTicketRepository.FindAsync`) sin `SupportTicketScope`; la
+   autorización no es de Soporte sino de quien llama (el consumidor del outbox no tiene miembro; el contrato de servicio lo usa la
+   cotización, que exige `projects.read` o `projects.manage`). Sin cambio de código en la corrección: sólo se registra.
+9. **Contratos entre módulos que crecieron en la corrección de la revisión** (no HTTP): `ISupportOriginTasks.FindByClientRequestAsync` y
+   `SupportOriginTaskDraft/View.FollowsOriginEvents` (D-2, D-3), `IProjectQuotationTasks.FindByClientRequestAsync` y
+   `CanReadProjectsAsync` (D-3, D-10), `ProjectTaskDraft.IsEstimation` y `ProjectTaskView.RequestedAsEstimation`, y la columna
+   `support.tickets.origin_event_version` (D-17) en `AddTaskOrigin`, que no se había aplicado en ningún ambiente: el `Up` sólo suma una
+   columna nula.
 
 ### Decisiones abiertas
 
@@ -619,6 +629,8 @@ Pruebas:
 - `tests/Bootstrapper/Bootstrapper.UnitTests/ProjectQuotationTaskEventsParityTests.cs` (nuevo): nombres en los dos sentidos.
 - `tests/Bootstrapper/Bootstrapper.UnitTests/ProjectTaskLimitsParityTests.cs` (nuevo): topes de título y detalle.
 - `tests/ArchitectureTests/ArchitectureTests/MultiReplicaInventory.cs` y `ValidationErrorKeys.snapshot.txt`.
+- `tests/ArchitectureTests/ArchitectureTests/SupportLayerTests.cs` (modificada, desviación 8): `SupportOriginTaskApplier` y `SupportOriginTasks` en
+  `SystemPathsThatLoadATicket`, porque cargan un ticket por id sin `SupportTicketScope` y la autorización es de quien llama.
 
 ## 6. Pasos
 
