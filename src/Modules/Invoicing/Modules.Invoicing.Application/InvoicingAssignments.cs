@@ -47,10 +47,10 @@ public sealed class AssignmentWriter(
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
-        // Tarjeta 516: el exclusivo de la asignación de cada empresa (ordenadas por id) va antes de cualquier guardado, que toma el
-        // compartido de la empresa (orden fijo: asignación, luego referencia). Una emisión que ya leyó «factura con A» tiene el
+        // Tarjeta 516: el exclusivo de la asignación de cada empresa (LockAssignmentsAsync las ordena) va antes de cualquier guardado, que
+        // toma el compartido de la empresa (orden fijo: asignación, luego referencia). Una emisión que ya leyó «factura con A» tiene el
         // compartido y confirma su factura antes de que este exclusivo se conceda; una que llega después espera y lee la conexión nueva.
-        await unitOfWork.LockAssignmentsAsync(tenantId, [.. steps.Select(step => step.CompanyId).Distinct().Order()], cancellationToken);
+        await unitOfWork.LockAssignmentsAsync(tenantId, [.. steps.Select(step => step.CompanyId)], cancellationToken);
 
         // Segunda comprobación, ya con el candado y en sentencia aparte: ve la factura que una emisión confirmó mientras se esperaba.
         await EnsureNoOpenInvoicesAsync(tenantId, steps, byKey, cancellationToken);
