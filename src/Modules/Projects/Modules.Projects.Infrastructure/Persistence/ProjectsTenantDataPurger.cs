@@ -18,6 +18,7 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
     [
         new("projects", "roles"),
         new("projects", "service_types"),
+        new("projects", "scope_templates"),
     ];
 
     /// <summary>Nada de lo que la vista previa cuenta es de Proyectos.</summary>
@@ -30,6 +31,8 @@ internal sealed class ProjectsTenantDataPurger(ProjectsDbContext dbContext) : IT
             $"DELETE FROM projects.roles WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM projects.service_types WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM projects.scope_templates WHERE tenant_id = {tenantId}", cancellationToken);
         return rows;
     }
 }

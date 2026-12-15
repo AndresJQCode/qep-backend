@@ -43,6 +43,23 @@ internal static class ProjectsRegistration
         // Lo comparten los handlers de tipos de servicio: la variante de servicio y el armado del DTO en lote.
         services.AddScoped<Modules.Projects.Application.ServiceVariantResolver>();
         services.AddScoped<Modules.Projects.Application.ServiceTypeComposer>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListScopeTemplatesQuery, IReadOnlyList<Modules.Projects.Application.ScopeTemplateSummaryDto>>,
+            Modules.Projects.Application.ListScopeTemplatesHandler>();
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.GetScopeTemplateQuery, Modules.Projects.Application.ScopeTemplateDto>,
+            Modules.Projects.Application.GetScopeTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.CreateScopeTemplateCommand, Modules.Projects.Application.ScopeTemplateDto>,
+            Modules.Projects.Application.CreateScopeTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.UpdateScopeTemplateCommand, Modules.Projects.Application.ScopeTemplateDto>,
+            Modules.Projects.Application.UpdateScopeTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.DeleteScopeTemplateCommand, bool>,
+            Modules.Projects.Application.DeleteScopeTemplateHandler>();
+        // Lo comparte crear y editar plantillas: cada roleId de las estimaciones es un rol del tenant.
+        services.AddScoped<Modules.Projects.Application.ScopeTemplateRoles>();
         services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
         return services;
     }

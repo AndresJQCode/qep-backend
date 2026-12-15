@@ -65,7 +65,66 @@ public static class ProjectsEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status412PreconditionFailed);
 
+        group.MapGet("/scope-templates", ListScopeTemplatesAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<IReadOnlyList<ScopeTemplateSummaryDto>>()
+            .ProducesProblem(StatusCodes.Status403Forbidden);
+
+        group.MapGet("/scope-templates/{id:guid}", GetScopeTemplateAsync)
+            .RequireAuthorization(ProjectsPermissions.Read)
+            .Produces<ScopeTemplateDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPost("/scope-templates", CreateScopeTemplateAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ScopeTemplateWriteRequest>("application/json")
+            .Produces<ScopeTemplateDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPut("/scope-templates/{id:guid}", UpdateScopeTemplateAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Accepts<ScopeTemplateWriteRequest>("application/json")
+            .Produces<ScopeTemplateDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapDelete("/scope-templates/{id:guid}", DeleteScopeTemplateAsync)
+            .RequireAuthorization(ProjectsPermissions.Manage)
+            .Produces(StatusCodes.Status204NoContent)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> ListScopeTemplatesAsync(
+        Guid tenantId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListScopeTemplatesQuery(tenantId), cancellationToken));
+
+    private static async Task<IResult> GetScopeTemplateAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new GetScopeTemplateQuery(tenantId, id), cancellationToken));
+
+    private static async Task<IResult> CreateScopeTemplateAsync(
+        Guid tenantId, ScopeTemplateWriteRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        var created = await dispatcher.SendAsync(new CreateScopeTemplateCommand(tenantId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/projects/scope-templates/{created.Id}", created);
+    }
+
+    private static async Task<IResult> UpdateScopeTemplateAsync(
+        Guid tenantId, Guid id, ScopeTemplateWriteRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new UpdateScopeTemplateCommand(tenantId, id, request), cancellationToken));
+
+    private static async Task<IResult> DeleteScopeTemplateAsync(
+        Guid tenantId, Guid id, IRequestDispatcher dispatcher, CancellationToken cancellationToken)
+    {
+        await dispatcher.SendAsync(new DeleteScopeTemplateCommand(tenantId, id), cancellationToken);
+        return Results.NoContent();
     }
 
     private static async Task<IResult> ListServiceTypesAsync(

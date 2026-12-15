@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace Modules.Projects.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(ProjectsDbContext))]
-    [Migration("20261215071418_InitialProjects")]
+    [Migration("20261215072937_InitialProjects")]
     partial class InitialProjects
     {
         /// <inheritdoc />
@@ -140,6 +140,48 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_roles_hourly_rate", "hourly_rate >= 0");
                         });
+                });
+
+            modelBuilder.Entity("Modules.Projects.Domain.ScopeTemplate", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("jsonb")
+                        .HasColumnName("content");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(120)
+                        .HasColumnType("character varying(120)")
+                        .HasColumnName("name");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("updated_at");
+
+                    b.Property<long>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("bigint")
+                        .HasColumnName("version");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId")
+                        .HasDatabaseName("IX_scope_templates_tenant");
+
+                    b.ToTable("scope_templates", "projects");
                 });
 
             modelBuilder.Entity("Modules.Projects.Domain.ServiceType", b =>

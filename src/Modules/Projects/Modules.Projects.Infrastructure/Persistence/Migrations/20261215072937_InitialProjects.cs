@@ -35,6 +35,24 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "scope_templates",
+                schema: "projects",
+                columns: table => new
+                {
+                    id = table.Column<Guid>(type: "uuid", nullable: false),
+                    tenant_id = table.Column<Guid>(type: "uuid", nullable: false),
+                    name = table.Column<string>(type: "character varying(120)", maxLength: 120, nullable: false),
+                    content = table.Column<string>(type: "jsonb", nullable: false),
+                    version = table.Column<long>(type: "bigint", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    updated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_scope_templates", x => x.id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "service_types",
                 schema: "projects",
                 columns: table => new
@@ -65,6 +83,12 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
                 columns: new[] { "tenant_id", "position" });
 
             migrationBuilder.CreateIndex(
+                name: "IX_scope_templates_tenant",
+                schema: "projects",
+                table: "scope_templates",
+                column: "tenant_id");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_service_types_tenant_default",
                 schema: "projects",
                 table: "service_types",
@@ -85,6 +109,10 @@ namespace Modules.Projects.Infrastructure.Persistence.Migrations
         {
             migrationBuilder.DropTable(
                 name: "roles",
+                schema: "projects");
+
+            migrationBuilder.DropTable(
+                name: "scope_templates",
                 schema: "projects");
 
             migrationBuilder.DropTable(

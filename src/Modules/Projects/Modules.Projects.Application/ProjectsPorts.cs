@@ -36,6 +36,18 @@ public interface IServiceTypeRepository
     void Add(ServiceType type);
 }
 
+public interface IScopeTemplateRepository
+{
+    /// <summary>Todas las plantillas del tenant para la lista, sin seguimiento. Sin orden garantizado: la presentación ordena.</summary>
+    Task<IReadOnlyList<ScopeTemplate>> ListSummariesAsync(Guid tenantId, CancellationToken cancellationToken);
+
+    Task<ScopeTemplate?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
+
+    void Add(ScopeTemplate scopeTemplate);
+
+    void Remove(ScopeTemplate scopeTemplate);
+}
+
 /// <summary>
 /// Lo que Proyectos lee de una variante del catálogo, en el vocabulario de Proyectos. El adaptador vive en Bootstrapper: Projects.Application
 /// no ve Catalog. <c>IsActive</c> es variante <b>y</b> producto activos; <c>TaxPercentage</c> y <c>TaxKind</c> son el porcentaje de IVA y el

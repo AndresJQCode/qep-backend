@@ -1,6 +1,8 @@
+using BuildingBlocks.Application;
 using FluentValidation;
 using FluentValidation.Results;
 using Modules.Projects.Domain;
+using Modules.Tenancy.Application;
 
 namespace Modules.Projects.Application;
 
@@ -131,4 +133,187 @@ public sealed class ScopeTemplateRoles(IProjectRoleRepository roles)
             }
         }
     }
+}
+
+public sealed record ListScopeTemplatesQuery(Guid TenantId) : IQuery<IReadOnlyList<ScopeTemplateSummaryDto>>;
+
+public sealed record GetScopeTemplateQuery(Guid TenantId, Guid Id) : IQuery<ScopeTemplateDto>;
+
+public sealed record CreateScopeTemplateCommand(Guid TenantId, ScopeTemplateWriteRequest Request) : ICommand<ScopeTemplateDto>;
+
+public sealed record UpdateScopeTemplateCommand(Guid TenantId, Guid Id, ScopeTemplateWriteRequest Request) : ICommand<ScopeTemplateDto>;
+
+public sealed record DeleteScopeTemplateCommand(Guid TenantId, Guid Id) : ICommand<bool>;
+
+public sealed class ListScopeTemplatesHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IScopeTemplateRepository templates)
+    : IQueryHandler<ListScopeTemplatesQuery, IReadOnlyList<ScopeTemplateSummaryDto>>
+{
+    public async Task<IReadOnlyList<ScopeTemplateSummaryDto>> HandleAsync(
+        ListScopeTemplatesQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        return (await templates.ListSummariesAsync(query.TenantId, cancellationToken))
+            .OrderBy(template => template.Name, StringComparer.InvariantCultureIgnoreCase)
+            .ThenBy(template => template.Id)
+            .Select(template => new ScopeTemplateSummaryDto(
+                template.Id, template.Name, template.Content.PhaseCount, template.Content.ItemCount))
+            .ToList();
+    }
+}
+
+public sealed class GetScopeTemplateHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IScopeTemplateRepository templates)
+    : IQueryHandler<GetScopeTemplateQuery, ScopeTemplateDto>
+{
+    public async Task<ScopeTemplateDto> HandleAsync(GetScopeTemplateQuery query, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, query.TenantId, ProjectsPermissions.Read, cancellationToken);
+
+        var template = await templates.FindAsync(query.TenantId, query.Id, cancellationToken)
+            ?? throw ProjectsNotFound.ScopeTemplate(query.Id);
+        return ScopeTemplateMapping.ToDto(template);
+    }
+}
+
+public sealed class CreateScopeTemplateHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IScopeTemplateRepository templates,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<ScopeTemplateWriteRequest> validator,
+    ScopeTemplateRoles knownRoles)
+    : ICommandHandler<CreateScopeTemplateCommand, ScopeTemplateDto>
+{
+    public async Task<ScopeTemplateDto> HandleAsync(CreateScopeTemplateCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        await knownRoles.EnsureKnownAsync(command.TenantId, command.Request.Content!, cancellationToken);
+
+        var now = clock.UtcNow;
+        var template = ScopeTemplate.Create(
+            command.TenantId, command.Request.Name!, ScopeTemplateMapping.ToContent(command.Request.Content!), now);
+        templates.Add(template);
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.ScopeTemplateCreated,
+            ProjectsAuditActions.Resources.ScopeTemplate,
+            template.Id.ToString(),
+            "success",
+            ["name", "content"],
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ScopeTemplateMapping.ToDto(template);
+    }
+}
+
+/// <summary>Reemplaza la plantilla entera: lo que no viene en el cuerpo desaparece.</summary>
+public sealed class UpdateScopeTemplateHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IScopeTemplateRepository templates,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher,
+    IValidator<ScopeTemplateWriteRequest> validator,
+    ScopeTemplateRoles knownRoles)
+    : ICommandHandler<UpdateScopeTemplateCommand, ScopeTemplateDto>
+{
+    public async Task<ScopeTemplateDto> HandleAsync(UpdateScopeTemplateCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
+        await knownRoles.EnsureKnownAsync(command.TenantId, command.Request.Content!, cancellationToken);
+
+        var template = await templates.FindAsync(command.TenantId, command.Id, cancellationToken)
+            ?? throw ProjectsNotFound.ScopeTemplate(command.Id);
+        var now = clock.UtcNow;
+        template.Update(command.Request.Name!, ScopeTemplateMapping.ToContent(command.Request.Content!), now);
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.ScopeTemplateUpdated,
+            ProjectsAuditActions.Resources.ScopeTemplate,
+            template.Id.ToString(),
+            "success",
+            ["name", "content"],
+            now);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return ScopeTemplateMapping.ToDto(template);
+    }
+}
+
+public sealed class DeleteScopeTemplateHandler(
+    IExecutionContext executionContext,
+    ITenantModules tenantModules,
+    IClock clock,
+    IScopeTemplateRepository templates,
+    IProjectsUnitOfWork unitOfWork,
+    IProjectsAuditPublisher auditPublisher)
+    : ICommandHandler<DeleteScopeTemplateCommand, bool>
+{
+    public async Task<bool> HandleAsync(DeleteScopeTemplateCommand command, CancellationToken cancellationToken)
+    {
+        await ProjectsAuthorization.EnsureAsync(
+            executionContext, tenantModules, command.TenantId, ProjectsPermissions.Manage, cancellationToken);
+
+        var template = await templates.FindAsync(command.TenantId, command.Id, cancellationToken)
+            ?? throw ProjectsNotFound.ScopeTemplate(command.Id);
+        templates.Remove(template);
+        auditPublisher.Publish(
+            command.TenantId,
+            executionContext.SubjectId,
+            ProjectsAuditActions.ScopeTemplateDeleted,
+            ProjectsAuditActions.Resources.ScopeTemplate,
+            template.Id.ToString(),
+            "success",
+            ["deleted"],
+            clock.UtcNow);
+        await unitOfWork.SaveChangesAsync(cancellationToken);
+
+        return true;
+    }
+}
+
+/// <summary>Del cuerpo (ya validado) al contenido del dominio y del dominio al DTO, con las listas siempre presentes.</summary>
+internal static class ScopeTemplateMapping
+{
+    public static ScopeTemplateContent ToContent(ScopeTemplateContentRequest request) => new(
+        (request.Phases ?? []).Select(phase => new ScopePhase(
+            phase!.Name!.Trim(), phase.Optional!.Value, (phase.Items ?? []).Select(ToItem).ToList())).ToList(),
+        (request.Items ?? []).Select(ToItem).ToList(),
+        (request.Assumptions ?? string.Empty).Trim(),
+        (request.Exclusions ?? string.Empty).Trim());
+
+    public static ScopeTemplateDto ToDto(ScopeTemplate template) => new(
+        template.Id,
+        template.Name,
+        new ScopeTemplateContentDto(
+            template.Content.Phases.Select(phase => new ScopePhaseDto(phase.Name, phase.Optional, phase.Items.Select(ToDto).ToList())).ToList(),
+            template.Content.Items.Select(ToDto).ToList(),
+            template.Content.Assumptions,
+            template.Content.Exclusions));
+
+    private static ScopeItem ToItem(ScopeItemRequest? item) => new(
+        item!.Text!.Trim(),
+        string.IsNullOrWhiteSpace(item.Detail) ? null : item.Detail.Trim(),
+        (item.Estimates ?? []).Select(estimate => new ScopeEstimate(estimate!.RoleId!.Value, estimate.Hours!.Value)).ToList());
+
+    private static ScopeItemDto ToDto(ScopeItem item) =>
+        new(item.Text, item.Detail, item.Estimates.Select(estimate => new ScopeEstimateDto(estimate.RoleId, estimate.Hours)).ToList());
 }

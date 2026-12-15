@@ -10,4 +10,7 @@ internal static class ProjectsNotFound
 {
     public static ResourceNotFoundException ServiceType(Guid id) =>
         new("projects.service_type.not_found", $"The service type '{id}' does not exist.");
+
+    public static ResourceNotFoundException ScopeTemplate(Guid id) =>
+        new("projects.scope_template.not_found", $"The scope template '{id}' does not exist.");
 }

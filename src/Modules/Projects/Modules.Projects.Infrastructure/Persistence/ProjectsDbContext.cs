@@ -1,4 +1,7 @@
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.ChangeTracking;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Modules.Audit.Domain;
 using Modules.Audit.Infrastructure.Persistence;
 using Modules.Projects.Domain;
@@ -21,6 +24,8 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
 
     public DbSet<ServiceType> ServiceTypes => Set<ServiceType>();
 
+    public DbSet<ScopeTemplate> ScopeTemplates => Set<ScopeTemplate>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -29,6 +34,7 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureRole(modelBuilder);
         ConfigureServiceType(modelBuilder);
+        ConfigureScopeTemplate(modelBuilder);
     }
 
     // Sin índice único sobre el nombre: el PUT reemplaza la lista entera, y intercambiar dos nombres en un guardado chocaría a mitad
@@ -82,5 +88,33 @@ public sealed class ProjectsDbContext(DbContextOptions<ProjectsDbContext> option
         type.Property(value => value.UpdatedAt).HasColumnName("updated_at");
         type.HasIndex(nameof(ServiceType.TenantId), ServiceTypeNormalizedName).IsUnique().HasDatabaseName(ServiceTypeNameIndex);
         type.HasIndex(value => value.TenantId).IsUnique().HasDatabaseName(ServiceTypeDefaultIndex).HasFilter("is_default");
+    }
+
+    // El contenido es jsonb y no tablas: es una foto que viaja y se reemplaza entera y nunca se consulta por campo (calco de ConfigureProject
+    // de QuotationsDbContext). Es un record con listas, así que el comparador también va por el JSON.
+    private static void ConfigureScopeTemplate(ModelBuilder modelBuilder)
+    {
+        var json = ScopeTemplateContent.JsonOptions;
+        var template = modelBuilder.Entity<ScopeTemplate>();
+        template.ToTable("scope_templates", Schema);
+        template.HasKey(value => value.Id);
+        template.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        template.Property(value => value.TenantId).HasColumnName("tenant_id");
+        template.Property(value => value.Name).HasColumnName("name").HasMaxLength(ScopeTemplateLimits.NameMaxLength);
+        template.Property(value => value.Content)
+            .HasColumnName("content")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<ScopeTemplateContent, string>(
+                    value => JsonSerializer.Serialize(value, json),
+                    text => JsonSerializer.Deserialize<ScopeTemplateContent>(text, json)!),
+                new ValueComparer<ScopeTemplateContent>(
+                    (left, right) => JsonSerializer.Serialize(left, json) == JsonSerializer.Serialize(right, json),
+                    value => JsonSerializer.Serialize(value, json).GetHashCode(StringComparison.Ordinal),
+                    value => JsonSerializer.Deserialize<ScopeTemplateContent>(JsonSerializer.Serialize(value, json), json)!));
+        template.Property(value => value.Version).HasColumnName("version").HasColumnType("bigint").IsConcurrencyToken();
+        template.Property(value => value.CreatedAt).HasColumnName("created_at");
+        template.Property(value => value.UpdatedAt).HasColumnName("updated_at");
+        template.HasIndex(value => value.TenantId).HasDatabaseName("IX_scope_templates_tenant");
     }
 }
