@@ -75,7 +75,9 @@ public sealed record ReturnToEstimationRequest(string? Note);
 /// <item><c>TasksAvailable</c> dice si el módulo de soporte está prendido: sin él, la pantalla no ofrece las tareas.</item>
 /// <item><c>EstimationTaskId</c> es la tarea de estimación, o <c>null</c> si no hay: con ella el estimador es el responsable de la tarea y
 /// el formulario de cabecera lo muestra sin editar, para que el cambio se haga reasignando la tarea en «Tareas». Viaja aquí y no se
-/// deduce de la lista de tareas porque la cabecera se pinta antes de pedirla.</item>
+/// deduce de la lista de tareas porque la cabecera se pinta antes de pedirla. Viaja <c>null</c> también con el módulo de soporte
+/// apagado, aunque la tarea siga guardada: nadie puede reasignarla, así que la cabecera deja cambiar el estimador y guardarlo desenlaza
+/// la tarea; la pantalla no necesita conocer la regla del módulo para dejar de bloquear el campo.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(

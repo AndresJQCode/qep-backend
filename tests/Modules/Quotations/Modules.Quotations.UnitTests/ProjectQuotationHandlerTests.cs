@@ -609,6 +609,26 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Null(dto.EstimationTaskId);
     }
 
+    [Fact]
+    public async Task WithSupportOffTheDetailHidesTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        var taskId = Guid.CreateVersion7();
+        quotation.AssignEstimationTask(taskId, Estimator, Lead, Now);
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        var off = await new GetProjectQuotationHandler(
+            new StubQuotationRepository(quotation), context, FixedTenantModules.WithoutSupport,
+            NewComposer(context, FixedTenantModules.WithoutSupport))
+            .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+        var on = await GetAsync(quotation, context);
+
+        Assert.Null(off.EstimationTaskId);
+        Assert.False(off.TasksAvailable);
+        Assert.Equal(taskId, quotation.ProjectEstimationTaskId);
+        Assert.Equal(taskId, on.EstimationTaskId);
+    }
+
     // CA-2: el aviso sale una sola vez, con el primer guardado con horas de una cotización que tiene tarea de estimación.
     [Fact]
     public async Task OnlyTheFirstSaveWithHoursOfAnEstimationTaskPublishesTheStart()
