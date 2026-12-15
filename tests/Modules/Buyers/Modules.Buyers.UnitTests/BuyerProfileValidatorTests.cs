@@ -1,3 +1,4 @@
+using FluentValidation;
 using Modules.Buyers.Application;
 
 namespace Modules.Buyers.UnitTests;
@@ -41,6 +42,52 @@ public sealed class BuyerProfileValidatorTests
     [Fact]
     public void APassportWithLettersIsAccepted() =>
         Assert.Empty(Errors(Billing() with { IdentificationType = "PASAPORTE", IdentificationNumber = "AB123456" }));
+
+    private static async Task<List<string>> ErrorsWithAsync(BuyerBillingDto billing, bool documentRequired)
+    {
+        try
+        {
+            await BuyerProfileValidation.ValidateAsync(
+                Validator, new BuyerProfileDto(billing, null, true), documentRequired, TestContext.Current.CancellationToken);
+            return [];
+        }
+        catch (ValidationException exception)
+        {
+            return exception.Errors.Select(error => error.PropertyName).Distinct().Order(StringComparer.Ordinal).ToList();
+        }
+    }
+
+    [Fact]
+    public void AProfileWithoutDocumentIsInvalidWithoutTheStoreSetting() =>
+        Assert.Equal(
+            ["Billing.IdentificationType", "Billing.IdentificationNumber"],
+            Errors(Billing() with { IdentificationType = null, IdentificationNumber = null }).Distinct());
+
+    [Theory]
+    [InlineData(null, null)]
+    [InlineData("", "")]
+    public async Task WithTheDocumentOptionalAProfileWithoutDocumentIsValid(string? type, string? number) =>
+        Assert.Empty(await ErrorsWithAsync(
+            Billing() with { IdentificationType = type, IdentificationNumber = number }, documentRequired: false));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalATypeWithoutNumberFailsOnTheNumber() =>
+        Assert.Equal(
+            ["Billing.IdentificationNumber"],
+            await ErrorsWithAsync(Billing() with { IdentificationNumber = null }, documentRequired: false));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalANumberWithoutTypeFailsOnTheType() =>
+        Assert.Equal(
+            ["Billing.IdentificationType"],
+            await ErrorsWithAsync(Billing() with { IdentificationType = null }, documentRequired: false));
+
+    [Fact]
+    public async Task WithTheDocumentOptionalTheEmailIsStillRequired() =>
+        Assert.Equal(
+            ["Billing.Email"],
+            await ErrorsWithAsync(
+                Billing() with { IdentificationType = null, IdentificationNumber = null, Email = "" }, documentRequired: false));
 
     [Fact]
     public void AColombianCcIsValid() => Assert.Empty(Errors(Billing()));

@@ -582,6 +582,107 @@ public sealed class PublicOrderBuyerAccountApiTests
         Assert.Equal("ana@test.co", (string)profile["billing"]!["email"]!);
     }
 
+    // Spec 2026-12-14 (documento opcional, D4 y D5): la cuenta sí admite un perfil sin documento.
+    private static Task<Rig> OpenRigWithOptionalDocumentAsync() =>
+        OpenRigAsync(settings: body => body["checkoutFields"] = new { documentRequired = false });
+
+    private static Dictionary<string, object?> WithoutDocument(Dictionary<string, object?> body)
+    {
+        var billing = (Dictionary<string, object?>)body["billing"]!;
+        billing["identificationType"] = null;
+        billing["identificationNumber"] = null;
+        return body;
+    }
+
+    private static object AccountProfile(Rig rig) => new
+    {
+        billing = new
+        {
+            name = "Ana Pérez",
+            identificationType = (string?)null,
+            identificationNumber = (string?)null,
+            phone = "3001234567",
+            email = "ana@test.co",
+            address = "Calle 1 # 2-3",
+            country = "CO",
+            departmentId = rig.Department,
+            cityId = rig.City,
+            cityName = (string?)null,
+        },
+        shipping = (object?)null,
+        shippingSameAsBilling = true,
+    };
+
+    private static HttpRequestMessage PutProfile(object body, string session)
+    {
+        var request = new HttpRequestMessage(HttpMethod.Put, Url("/buyer/profile")) { Content = JsonContent.Create(body) };
+        request.Headers.Add("X-Qep-Visitor-Ip", NextIp());
+        request.Headers.Add("X-Qep-Buyer-Session", session);
+        return request;
+    }
+
+    [Fact]
+    public async Task TheAccountProfileSavesWithoutDocumentWhenTheStoreMakesItOptional()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+        var body = AccountProfile(rig);
+
+        using var request = PutProfile(body, session);
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+        await Qep.Testing.ApiEvidence.WriteAsync("buyer_profile_without_document_when_optional.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var billing = (await BuyerAsync(rig, session))["profile"]!["billing"]!;
+        Assert.Null(billing["identificationType"]);
+        Assert.Null(billing["identificationNumber"]);
+        Assert.Equal("ana@test.co", (string)billing["email"]!);
+    }
+
+    [Fact]
+    public async Task TheAccountProfileWithoutDocumentIs422WhenTheStoreRequiresIt()
+    {
+        await using var rig = await OpenRigAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+
+        using var request = PutProfile(AccountProfile(rig), session);
+        var response = await rig.Fixture.Storefront.SendAsync(request, TestContext.Current.CancellationToken);
+
+        await AssertValidationAsync(response, "billing.identificationNumber");
+    }
+
+    [Fact]
+    public async Task UpdateProfileFromAnOrderWithoutDocumentSavesItWithoutDocument()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+        await rig.RegisterVerifiedAsync("ana@test.co");
+        var session = await LoginAsync(rig);
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, WithoutDocument(UpdatingProfile(rig)), session: session));
+
+        Assert.False((bool)receipt["buyerSessionRejected"]!);
+        var billing = (await BuyerAsync(rig, session))["profile"]!["billing"]!;
+        Assert.Equal("Ana María Pérez", (string)billing["name"]!);
+        Assert.Null(billing["identificationType"]);
+        Assert.Null(billing["identificationNumber"]);
+    }
+
+    [Fact]
+    public async Task CreateAccountFromAnOrderWithoutDocumentKeepsTheProfile()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+
+        await CreatedAsync(await SubmitAsync(rig, WithoutDocument(WithAccount(rig))));
+        await rig.DrainBuyerSignupsAsync();
+
+        var profile = JsonNode.Parse((await rig.ScalarTextAsync("SELECT data::text FROM buyers.profiles"))!)!;
+        Assert.Equal("Ana Pérez", (string)profile["billing"]!["name"]!);
+        Assert.Null(profile["billing"]!["identificationType"]);
+        Assert.Null(profile["billing"]!["identificationNumber"]);
+    }
+
     // Spec 2026-12-13 (recoger en tienda): un pedido de recogida no trae envío, y eso no es «envío igual a la facturación»: la
     // dirección de envío guardada se queda como estaba.
     [Fact]

@@ -246,6 +246,48 @@ public sealed class StorePersistenceTests
         Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
     }
 
+    // Spec 2026-12-14 (documento opcional): mismo riesgo que el correo, en su propia columna.
+    [Fact]
+    public async Task CheckoutDocumentRoundTripsAndANewStoreSavesFalse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(
+                Tenant,
+                currencies: [],
+                primaryCurrency: null,
+                checkoutFields: new StoreCheckoutFields(true, DocumentRequired: false)));
+
+        Assert.False((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.DocumentRequired);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
+            Configure(store!, currencies: [], primaryCurrency: null, checkoutFields: new StoreCheckoutFields(true, true));
+            await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        var reloaded = await ReloadStoreAsync(factory, Tenant);
+        Assert.True(reloaded.CheckoutFields.DocumentRequired);
+        Assert.True(reloaded.CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public async Task APreExistingStoreRowRequiresTheDocument()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await InsertBareStoreAsync(factory, Tenant);
+
+        Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.DocumentRequired);
+    }
+
     [Fact]
     public async Task ANewStoreSavedWithShowPricesFalseReadsBackFalse()
     {

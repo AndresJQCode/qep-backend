@@ -5,8 +5,8 @@ namespace Modules.Buyers.Application;
 /// <param name="CityName">Sólo fuera de Colombia; con <c>CO</c> van los ids de DIVIPOLA.</param>
 public sealed record BuyerBillingDto(
     string Name,
-    string IdentificationType,
-    string IdentificationNumber,
+    string? IdentificationType,
+    string? IdentificationNumber,
     string Phone,
     string Email,
     string Address,
@@ -59,12 +59,16 @@ public static class BuyerProfileMapping
         {
             Billing = dto.Billing with
             {
-                IdentificationType = dto.Billing.IdentificationType.Trim().ToUpperInvariant(),
+                // El documento vacío se guarda como null, igual que en el pedido (spec 2026-12-14).
+                IdentificationType = Trimmed(dto.Billing.IdentificationType)?.ToUpperInvariant(),
+                IdentificationNumber = Trimmed(dto.Billing.IdentificationNumber),
                 Country = dto.Billing.Country.Trim().ToUpperInvariant(),
             },
             Shipping = dto.Shipping is null ? null : dto.Shipping with { Country = dto.Shipping.Country.Trim().ToUpperInvariant() },
         };
     }
+
+    private static string? Trimmed(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     public static BuyerProfileDto ToDto(this BuyerProfileData data)
     {

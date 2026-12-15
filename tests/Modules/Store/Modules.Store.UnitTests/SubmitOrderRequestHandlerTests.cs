@@ -502,6 +502,74 @@ public sealed class SubmitOrderRequestHandlerTests
         Assert.Empty(rig.Orders.Drafts);
     }
 
+    // ---- El documento opcional (spec 2026-12-14) ----------------------------------------------------------------------------
+
+    private static CheckoutRig StoreWithOptionalDocument() =>
+        new(ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(true, DocumentRequired: false) }));
+
+    private static PublicOrderRequestBody BodyWithDocument(string? type, string? number, string? email = "ana@test.co") =>
+        CheckoutRig.Body() with
+        {
+            Billing = CheckoutRig.Billing() with { IdentificationType = type, IdentificationNumber = number, Email = email },
+        };
+
+    [Fact]
+    public async Task WithTheDocumentOptionalAnOrderWithoutDocumentCreatesAnIncompleteCustomerWithoutLookingItUp()
+    {
+        var rig = StoreWithOptionalDocument();
+
+        var (_, created) = await rig.SubmitAsync(BodyWithDocument(null, null));
+
+        Assert.True(created);
+        Assert.Equal(("Ana Pérez", "300 123 4567", "ana@test.co", "CO"), Assert.Single(rig.Customers.IncompleteCalls));
+        Assert.Empty(rig.Customers.CreateCalls);
+        Assert.Empty(rig.Customers.CompleteCalls);
+        Assert.DoesNotContain("customers.find", rig.Log.Entries);
+        var draft = Assert.Single(rig.Orders.Drafts);
+        Assert.Equal(FakeCustomers.IncompleteId, draft.ClientId);
+        Assert.Null(draft.Billing.IdentificationType);
+        Assert.Null(draft.Billing.IdentificationNumber);
+        var logged = Assert.Single(
+            rig.Logger.At(LogLevel.Information), message => message.Contains("no document", StringComparison.Ordinal));
+        Assert.DoesNotContain("Ana", logged, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task WithEmailAndDocumentOptionalAnOrderWithNeitherCreatesAnIncompleteCustomerWithoutEmail()
+    {
+        var rig = new CheckoutRig(
+            ConfiguredStore(Input() with { CheckoutFields = new StoreCheckoutFields(false, DocumentRequired: false) }));
+
+        await rig.SubmitAsync(BodyWithDocument(null, null, email: null));
+
+        Assert.Null(Assert.Single(rig.Customers.IncompleteCalls).Email);
+    }
+
+    [Fact]
+    public async Task WithTheDocumentRequiredAnOrderWithoutDocumentIs422AndCallsNoCaptcha()
+    {
+        var rig = new CheckoutRig();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithDocument(null, null)));
+
+        Assert.Equal(
+            ["Billing.IdentificationNumber", "Billing.IdentificationType"],
+            error.Errors.Select(failure => failure.PropertyName).Distinct().Order(StringComparer.Ordinal));
+        Assert.Equal(0, rig.Captcha.Calls);
+        Assert.Empty(rig.Orders.Drafts);
+    }
+
+    [Fact]
+    public async Task WithTheDocumentOptionalATypeWithoutNumberIs422OnTheNumber()
+    {
+        var rig = StoreWithOptionalDocument();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => rig.SubmitAsync(BodyWithDocument("CC", null)));
+
+        Assert.Equal("Billing.IdentificationNumber", Assert.Single(error.Errors).PropertyName);
+        Assert.Empty(rig.Orders.Drafts);
+    }
+
     private static CheckoutRig StoreWithBothPaymentMethods() =>
         new(ConfiguredStore(Input() with { PaymentMethods = new StorePaymentMethods(true, true) }));
 
