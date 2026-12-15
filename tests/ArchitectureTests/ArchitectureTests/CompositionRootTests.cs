@@ -480,7 +480,8 @@ public sealed class CompositionRootTests
         // + el de eliminar empresas (operator.tenants.delete, spec 2026-12-08, contrato aprobado por el owner).
         // + el de las solicitudes propias del empleado (payroll.request.own, spec 2026-12-13).
         // + el de gestionar el saldo y las solicitudes de los empleados (payroll.request.manage, spec 2026-12-13).
-        Assert.Equal(148, PermissionConstants().Length);
+        // + los dos de Proyectos (projects.read, projects.manage, spec 2026-12-15, rebanada 1).
+        Assert.Equal(150, PermissionConstants().Length);
     }
 
     /// <summary>Spec 2026-10-26 §6: categoría <c>Operator</c> y de núcleo, como las tres <c>operator.*</c> de la consola. Las lleva
