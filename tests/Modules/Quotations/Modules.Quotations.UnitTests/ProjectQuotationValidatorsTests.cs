@@ -369,6 +369,9 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Link" }));
         Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Fax" }));
         Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "2" }));
+        // Enum.TryParse acepta listas con coma: "Phone,Meeting" daría un medio y "Meeting,Email" un valor sin nombre.
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Phone,Meeting" }));
+        Assert.Equal("Channel", await FieldOfAsync(ValidApproval() with { Channel = "Meeting,Email" }));
         Assert.Equal("AcceptedOptionalPhaseIds", await FieldOfAsync(ValidApproval() with { AcceptedOptionalPhaseIds = null }));
         Assert.Equal("AcceptedOptionalPhaseIds", await FieldOfAsync(ValidApproval() with { AcceptedOptionalPhaseIds = [Guid.Empty] }));
         Assert.Equal("AcceptedOptionalPhaseIds", await FieldOfAsync(ValidApproval() with { AcceptedOptionalPhaseIds = [repeated, repeated] }));

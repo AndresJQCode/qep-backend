@@ -351,12 +351,15 @@ public sealed class ApproveProjectQuotationValidator : AbstractValidator<Approve
     }
 
     /// <summary>El medio con que el cliente dijo que sí, por nombre, o <c>null</c> si no es uno de una persona.</summary>
-    internal static ProjectApprovalChannel? ParseMeansOfAPerson(string? channel) =>
-        Enum.TryParse<ProjectApprovalChannel>(channel, ignoreCase: true, out var parsed)
-        && !int.TryParse(channel, out _)
-        && parsed != ProjectApprovalChannel.Link
+    internal static ProjectApprovalChannel? ParseMeansOfAPerson(string? channel)
+    {
+        // Por nombre, sin Enum.TryParse: éste acepta números y listas con coma ("Meeting,Email" daría un valor sin nombre).
+        var name = Enum.GetNames<ProjectApprovalChannel>()
+            .FirstOrDefault(candidate => string.Equals(candidate, channel?.Trim(), StringComparison.OrdinalIgnoreCase));
+        return name is not null && Enum.Parse<ProjectApprovalChannel>(name) is var parsed && parsed != ProjectApprovalChannel.Link
             ? parsed
             : null;
+    }
 
     private static bool IsMeansOfAPerson(string? channel) => ParseMeansOfAPerson(channel) is not null;
 }
