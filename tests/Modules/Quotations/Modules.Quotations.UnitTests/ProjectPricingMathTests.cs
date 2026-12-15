@@ -19,6 +19,17 @@ public sealed class ProjectPricingMathTests
         Assert.Equal([33.33m, 33.33m, 33.34m], ProjectPricingMath.Distribute(100m, [0m, 0m, 0m]));
     }
 
+    // El residuo de redondear cada parte no puede dejar la última en negativo (100,01 entre 1, 1 y 0 daba 50,01 + 50,01 y -0,01).
+    [Fact]
+    public void NoPartIsNegativeWhenTheRoundingOvershoots()
+    {
+        var parts = ProjectPricingMath.Distribute(100.01m, [1m, 1m, 0m]);
+
+        Assert.Equal(100.01m, parts.Sum());
+        Assert.All(parts, part => Assert.True(part >= 0m));
+        Assert.Equal(0m, parts[2]);
+    }
+
     [Fact]
     public void AnEmptyListDistributesNothing()
     {
@@ -31,7 +42,10 @@ public sealed class ProjectPricingMathTests
         var random = new Random(493);
         for (var round = 0; round < 200; round++)
         {
-            var suggested = Enumerable.Range(0, random.Next(1, 9)).Select(_ => random.Next(0, 5_000_000) / 100m).ToList();
+            // Con sugeridos en 0 y repetidos, y precios con centavos: donde el redondeo de cada parte se pasa del precio.
+            var suggested = Enumerable.Range(0, random.Next(1, 9))
+                .Select(_ => random.Next(3) == 0 ? 0m : random.Next(1, 4) * 1m)
+                .ToList();
             var price = random.Next(1, 900_000_000) / 100m;
 
             var parts = ProjectPricingMath.Distribute(price, suggested);
