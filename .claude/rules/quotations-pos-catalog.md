@@ -194,3 +194,16 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
 - **`CountProjectPlansByRoleAsync` lee el `jsonb` `project_plan` por la ruta de sus nombres camelCase** (`scope.phases[*].items[*].estimates[*].roleId`
   y `scope.items[*].estimates[*].roleId`). Renombrar un campo del plan compila y deja la columna «cotizaciones» de los roles en cero
   sin fallar: se cambian juntos, y lo ata `ProjectRoleQuotationCountApiTests`.
+- **El estimador de una cotización con tarea de estimación lo escribe el consumidor `quotations.support-events` releyendo Soporte; la
+  cabecera no lo cambia** (spec 2026-12-15, D-9, D-11). Con `ProjectPlan.EstimationTaskId`, `PUT /projects/quotations/{id}` con otro
+  `estimatorMemberId` es `422 validation.failed` en `estimatorMemberId` (el mismo valor pasa) y el dominio lo repite como red
+  (`UpdateProjectPlanHeader`). Cuando la tarea se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
+  `ProjectEstimationTaskReassignedApplier`, que **no usa el payload de `assignee-released`** para el nuevo estimador sino
+  `IProjectQuotationTasks.FindAssigneeAsync`: así dos reasignaciones fuera de orden terminan en el responsable vigente. Si el cambio
+  de estimador pasara a leerse del payload, o la cabecera volviera a escribirlo, hay dos escritores del mismo dato. El nuevo
+  estimador lo es aunque no tenga `projects.read` (le responde 403 hasta que se lo den). El consumidor sólo toma `isInternal` con
+  `reason == Reassigned` y pregunta `ITenantDeletionState` antes de escribir; `project_estimator_id` sigue siendo el espejo que lee
+  `ProjectQuotationAccess.EnsureScopeEditorAsync`. Lo amarran `QuotationsSupportEventsConsumerTests` (CA-3, relectura fuera de orden,
+  mensajes ajenos, empresa en eliminación), `WithAnEstimationTaskTheHeaderKeepsTheEstimator` y
+  `ProjectQuotationTaskEventsParityTests.QuotationsConsumesTheReleaseSupportPublishes`. Las tareas se leen y se crean sólo por el puerto
+  `IProjectQuotationTasks` (nunca `support.tickets` por SQL), y sólo la de estimación sube la versión de la cotización.

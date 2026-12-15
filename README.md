@@ -6872,6 +6872,63 @@ cotizaciones arrastra el hilo y sus archivos); `QuotationUserReferenceProbe` ret
 comentario. **Orden de despliegue:** esta versión tiene que estar en producción antes que la rebanada 5, porque un pod sin ella falla al
 leer una cotización `Approved`.
 
+### Cotización de proyecto (tareas)
+
+Rebanada 3 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-tareas-design.md`, tarjeta 491 del tablero).
+Desde la cotización de proyecto el líder reparte tareas (estimar, revisar, preparar algo) con **el motor de tareas internas de Soporte**:
+no hay ticket de cotización ni tabla de tareas en Quotations, la tarea es un `SupportTicket` interno que **señala a la cotización** por su
+origen (`ProjectQuotation`, ver [Tareas internas y su origen](#tareas-internas-y-su-origen)). Quotations no referencia a Soporte: usa el
+puerto `IProjectQuotationTasks`, con adaptador `ProjectQuotationTasks` en Bootstrapper sobre `ISupportOriginTasks`,
+`ISupportMemberDirectory` e `IRolePermissionChecker`.
+
+**Rutas**, bajo `/api/v1/tenants/{tenantId}/projects/quotations`. Ninguna lleva `If-Match` (no cambian la versión de la cotización, salvo
+la tarea de estimación).
+
+| Método y ruta | Política | Qué hace |
+| --- | --- | --- |
+| `GET /{id}/tasks` | `projects.read` | `{ tasks[{ id, number, title, assigneeMemberId, assigneeName, dueOn, state, doneAt, isEstimation }], assignees[{ memberId, name }] }`; las dos listas siempre presentes, las tareas por número |
+| `POST /{id}/tasks` | `projects.manage` | `{ clientRequestId, title, detail, assigneeMemberId, dueOn, isEstimation }` → 201 con la tarea y `Location` a `/support/tickets/{id}` (también en el reintento) |
+
+**`clientRequestId` es obligatorio** y es la clave de idempotencia: repetirlo devuelve la misma tarea con el mismo 201 y no repite la
+auditoría; la misma clave con otra cotización es `422 validation.failed` en `clientRequestId`. Las dos escrituras (la tarea en Soporte y
+el id en la cotización) no comparten transacción: si la segunda falla, el reintento encuentra la tarea y la vuelve a enlazar.
+
+**Estados** (`state`, por nombre; la traducción vive en `ProjectQuotationTasks`): `New` → `Pending`; `Open`, `WaitingInternal` y
+`WaitingOnCustomer` → `InProgress`; `Resolved` y `Closed` → `Done`, con `doneAt = ClosedAt ?? ResolvedAt` sólo en `Done`.
+
+**A quién se ofrece (CA-4).** `assignees` y la validación del alta son el mismo filtro, calculado con los **roles en la base** (no con
+los claims de quien llama): membresía activa que puede recibir tareas (`support.task.use` o `support.ticket.manage`) **y** tiene
+`projects.read`. Fuera de esa lista: `422 quotation.project.member_invalid` con `errors.assigneeMemberId`. Sin caché.
+
+**Tarea de estimación (`EstimationTaskId`).** Con `isEstimation: true` (sólo en `Draft` y etapa `Estimating`, una por cotización) el
+responsable de la tarea pasa a ser el **estimador** (`AssignEstimationTask`: sube la versión y audita
+`quotation.project.estimation_task_assigned`); por eso el estimador ya no se cambia en la cabecera: `PUT /{id}` con otro
+`estimatorMemberId` es `422 validation.failed` en esa clave. Las demás tareas sólo auditan `quotation.project.task_created`.
+
+**Los eventos mueven la tarea (CA-2), sin que el handler toque Soporte.** La cotización escribe en el outbox, en el mismo guardado:
+`quotations.project-quotation.estimation-started.v1` (el primer `PUT /scope` con horas > 0 después de asignar la tarea, una sola vez),
+`…scope-submitted.v1` (ahora con `estimationTaskId`; Notifications ignora el campo) y `…returned-to-estimation.v1`. El consumidor
+`support.project-quotation-events` de Soporte (`SupportOriginTaskTransitions`) mueve la tarea: empezar sólo pasa `New` a `Open`; pasar a
+precio resuelve `New`, `Open` y `WaitingInternal`; devolver sólo reabre `Resolved`; una `Closed` nunca cambia.
+
+**La reasignación mueve al estimador (CA-3).** El consumidor `quotations.support-events` (`QuotationsSupportEventsProcessor`) lee
+`support.ticket.assignee-released.v1` con `reason: Reassigned` e `isInternal`, y **relee el responsable vigente en Soporte**
+(`FindAssigneeAsync`) en vez de confiar en el payload: dos reasignaciones fuera de orden terminan en el responsable de ahora. El nuevo
+responsable edita el alcance y el anterior recibe 403; audita `quotation.project.estimator_reassigned`. Es estimador aunque no tenga
+`projects.read` (reasignar es de Soporte): la ruta le responde 403 hasta que se lo den.
+
+**Empresa en eliminación (CA-6).** Los dos consumidores preguntan `ITenantDeletionState` (sin caché) antes de escribir y marcan el mensaje
+procesado sin efecto; los dos entran en `MultiReplicaInventory` como `Claimed` (`ClaimedOutboxConsumer` de BuildingBlocks).
+
+**Con `support` apagado (CA-5)** la cotización funciona igual (`tasksAvailable: false` en el detalle) y `GET`/`POST /tasks` responden
+`422 quotation.project.tasks_unavailable`. Otros 422: `quotation.project.stage_invalid` (una tarea exige `Draft`; la de estimación, etapa
+`Estimating`), `validation.failed` en `isEstimation` (ya hay una), `dueOn` (anterior a hoy en la zona de la empresa) y `clientRequestId`.
+404 `quotation.quotation.not_found` con un id inexistente o sin plan.
+
+**Migraciones, las dos aditivas:** Support `AddTaskOrigin` (tres columnas nulas en `support.tickets`, un `CHECK`, un índice y la tabla
+`support.inbox_messages`) y Quotations `AddProjectEstimationTask` (la columna nula `project_estimation_task_id` y un índice único
+parcial); ni `UPDATE`, `DELETE`, `DROP` ni conversión. **Orden de despliegue:** backend antes que frontend.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,
@@ -7528,6 +7585,19 @@ default 0`, `extension_reason varchar(1000)`, `extended_at timestamptz`, el CHEC
 - **«El doble del término» se mide contra el término vigente al prorrogar** (P-3 y P-5). Si después le cambias el tipo a uno de
   término menor, la prórroga se conserva y el total puede pasar del doble del término nuevo. Es lo decidido: no lo «arregles»
   recortando la prórroga.
+
+#### Tareas internas y su origen
+
+Una tarea interna (`SupportTicket` con `IsInternal`) puede **señalar a otra cosa**: `origin { kind, id, label }` (`SupportTaskOrigin`),
+o `null`. Hoy el único `kind` es `ProjectQuotation` (la cotización de proyecto; un valor nuevo va al final del enum); `label` es la foto
+del nombre al crear la tarea y el frontend arma el enlace con `kind` e `id`. Sale en el detalle y en la bandeja (`SupportTaskOriginDto`).
+Se guarda en `origin_kind`, `origin_id` y `origin_label` de `support.tickets` (las tres nulas o las tres con valor y la tarea interna:
+`CK_tickets_origin`) y nada lo cambia después. **`POST /support/tasks` no acepta origen** (un campo `origin` en el cuerpo se ignora): una
+tarea con origen sólo nace por el contrato de servicio `ISupportOriginTasks` (alta con `clientRequestId`, lista por origen y búsqueda),
+que comparte con `CreateTaskHandler` el alta (`SupportTaskFiling`: radicado, auditoría, `task-assigned` y aviso en tiempo real).
+El estado de una tarea con origen lo mueve además el consumidor `support.project-quotation-events` (`SupportOriginTaskApplier`,
+`SupportOriginTaskTransitions`), con actor nulo (el sistema); un cambio de estado del sistema publica la liberación del responsable
+(`support.ticket.assignee-released.v1`) como uno manual (`SupportTicketReleases`).
 
 #### PIN nuevo de un ticket anónimo
 
