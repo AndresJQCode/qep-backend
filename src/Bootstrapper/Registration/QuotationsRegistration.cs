@@ -313,6 +313,8 @@ internal static class QuotationsRegistration
         // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
         // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
         services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        // Spec 2026-12-15 §2: las tareas de una cotización de proyecto sobre el motor de Soporte (Quotations no referencia Support).
+        services.AddScoped<IProjectQuotationTasks, ProjectQuotationTasks>();
         services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();
         // Spec 2026-12-15 §2: los adjuntos de los comentarios de una cotización de proyecto sobre la subida sin miembro de Storage
         // (Quotations no referencia Storage). El dueño del archivo es la cotización.
