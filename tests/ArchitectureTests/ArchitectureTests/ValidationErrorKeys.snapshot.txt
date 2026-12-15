@@ -160,6 +160,8 @@ Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | co
 Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | email
 Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | identificationNumber
 Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | identificationNumber
+Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | identificationNumber
+Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | identificationType
 Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | identificationType
 Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | identificationType
 Modules.Buyers.Application.BuyerProfileValidator | billing BillingValidator | name
@@ -192,6 +194,8 @@ Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileVali
 Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | email
 Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | identificationNumber
 Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | identificationNumber
+Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | identificationNumber
+Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | identificationType
 Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | identificationType
 Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | identificationType
 Modules.Buyers.Application.RegisterBuyerBodyValidator | profile BuyerProfileValidator > billing BillingValidator | name
@@ -1749,6 +1753,8 @@ Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValid
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | email
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationNumber
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationNumber
+Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationNumber
+Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationType
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationType
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationType
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | name

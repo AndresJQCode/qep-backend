@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-15 — Mergeado a `develop`, sin push: **los 7 mensajes de nómina e importación que decían «compañía» dicen «empresa»; el glosario define Empresa (`Company`) y Espacio de trabajo (`Tenant`); sin cambio de contrato.**
   Rama `fix/company-wording`, tarjeta Trello `bdrPR1iM`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la tienda puede dejar el documento del checkout opcional (`checkoutFields.documentRequired`, por defecto obligatorio); «Mi cuenta» lo admite vacío; marcar pagado y facturar lo exige también en los pedidos de la tienda; migración aditiva.**
+  Rama `feature/store-optional-document`, tarjeta Trello `3kLoaDWq`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **la tienda puede dejar el correo del checkout opcional (`checkoutFields.emailRequired`, por defecto obligatorio); los pedidos de la tienda admiten correo nulo; migración aditiva.**
   Rama `feature/store-optional-email`, tarjeta Trello `APadSg6N`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **la campana tiene «eliminar leídas» (`POST …/notifications/delete-read`); las ocultas quedan para que un aviso republicado no reaparezca; migración aditiva.**

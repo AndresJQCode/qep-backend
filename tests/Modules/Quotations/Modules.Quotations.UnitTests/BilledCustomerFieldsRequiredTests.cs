@@ -65,6 +65,61 @@ public sealed class BilledCustomerFieldsRequiredTests
             CityId = Guid.CreateVersion7(),
         };
 
+    // Un pedido de la tienda lleva su propia parte de facturación, que puede ir sin documento (spec 2026-12-14).
+    private static Order StoreOrder(QuotationPartyDetails billing) =>
+        Order.CreateFromStore(
+            OrderId.New(), TenantId, "PED-2026-0001",
+            new OrderHeader(Guid.CreateVersion7(), AdvisorId, "COP", null, IsRetail: true, null, false, []),
+            new QuotationParties(
+                billing,
+                billing with { IdentificationNumber = null, IdentificationType = null },
+                BillingVatSurplus: false),
+            new QuotationBillingAccount
+            {
+                CompanyId = Guid.CreateVersion7(), BankName = "Bancolombia", AccountNumber = "7542", Currency = "COP",
+            },
+            [new(Guid.CreateVersion7(), Guid.CreateVersion7(), 2m, 11_900m, 0m, 19, new QuotationProductSnapshot("ABC", "Aceite"))],
+            null, AdvisorId, Now, DateOnly.FromDateTime(Now.UtcDateTime), "store-checkout:abc");
+
+    private static QuotationPartyDetails PartyWithoutDocument() =>
+        Party("Ana Pérez") with { IdentificationNumber = null, IdentificationType = null };
+
+    [Fact]
+    public async Task AStoreOrderWithoutBillingDocumentIsRejectedWhenRequired()
+    {
+        var lookup = Customer();
+
+        var error = await Assert.ThrowsAsync<BilledCustomerFieldRequiredException>(() =>
+            EnsureAsync(Directory(OnBilling, NotOnBilling), lookup, StoreOrder(PartyWithoutDocument())));
+
+        Assert.Equal("order.order.billed_document_required", error.Code);
+        Assert.Equal("BillingParty", error.ProblemExtensions["missingOn"]);
+        Assert.Equal(0, lookup.FindCalls);
+    }
+
+    [Fact]
+    public async Task AStoreOrderWithoutBillingDocumentPassesWhenNotRequired()
+    {
+        var directory = Directory(NotOnBilling, NotOnBilling);
+        var lookup = Customer();
+
+        await EnsureAsync(directory, lookup, StoreOrder(PartyWithoutDocument()));
+
+        Assert.Equal(0, lookup.FindCalls);
+    }
+
+    [Fact]
+    public async Task AStoreOrderWithBillingDocumentIsNotChecked()
+    {
+        var directory = Directory(OnBilling, OnBilling);
+        var lookup = Customer(identificationType: null, identificationNumber: null);
+
+        await EnsureAsync(directory, lookup, StoreOrder(Party("Ana Pérez")));
+
+        Assert.Equal(0, directory.RegionalCalls);
+        Assert.Equal(0, lookup.FindCalls);
+    }
+
     [Fact]
     public async Task ACustomerWithoutDocumentPassesWhenTheDocumentIsNotRequiredOnBilling()
     {

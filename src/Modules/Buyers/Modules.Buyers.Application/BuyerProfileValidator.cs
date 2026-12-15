@@ -55,16 +55,23 @@ public sealed class BuyerProfileValidator : AbstractValidator<BuyerProfileDto>
         public BillingValidator()
         {
             RuleFor(b => b.Name).NotEmpty().MaximumLength(NameMaxLength);
+            // Sin contexto el documento es obligatorio; con la tienda en opcional, sólo cuando viene una de las dos mitades.
             RuleFor(b => b.IdentificationType)
                 .NotEmpty()
-                .Must(type => type is null || DocumentTypesByCountry.IsKnown(type))
-                .WithMessage("El tipo de documento no es válido.");
+                .When((b, context) => BuyerProfileValidation.DocumentDemanded(b.IdentificationType, b.IdentificationNumber, context));
+            RuleFor(b => b.IdentificationType)
+                .Must(DocumentTypesByCountry.IsKnown)
+                .WithMessage("El tipo de documento no es válido.")
+                .When(b => !string.IsNullOrWhiteSpace(b.IdentificationType));
             // Cadena aparte para no callar la regla del código conocido; sólo corre con país de forma válida.
             RuleFor(b => b.IdentificationType)
                 .Must((b, type) => DocumentTypesByCountry.IsAllowed(type, b.Country!))
                 .WithMessage("El tipo de documento no es válido para el país.")
                 .When(b => DocumentTypesByCountry.IsKnown(b.IdentificationType) && !string.IsNullOrWhiteSpace(b.Country) && CountryShape(b.Country));
-            RuleFor(b => b.IdentificationNumber).NotEmpty().MaximumLength(IdentificationNumberMaxLength);
+            RuleFor(b => b.IdentificationNumber)
+                .NotEmpty()
+                .When((b, context) => BuyerProfileValidation.DocumentDemanded(b.IdentificationType, b.IdentificationNumber, context));
+            RuleFor(b => b.IdentificationNumber).MaximumLength(IdentificationNumberMaxLength);
             // NIT, CC y CE solo llevan dígitos. Corre con un tipo conocido y un número no vacío (que falte lo dice la regla de
             // arriba); marca IdentificationNumber para que el 422 lleve el mapa errors con la clave del input.
             RuleFor(b => b.IdentificationNumber)
@@ -101,5 +108,37 @@ public sealed class BuyerProfileValidator : AbstractValidator<BuyerProfileDto>
                 .Must((s, id) => ColombianIdsComplete(s.Country, s.DepartmentId, id))
                 .WithMessage("En Colombia el departamento y la ciudad van juntos.");
         }
+    }
+}
+
+/// <summary>
+/// Valida el perfil de «Mi cuenta» con lo que la tienda tiene opcional, que el validador no conoce. Como
+/// <c>PublicOrderRequestValidation</c> de Store, del que Buyers no puede depender.
+/// </summary>
+public static class BuyerProfileValidation
+{
+    /// <summary>La clave de <c>RootContextData</c> que vuelve opcional el documento (el tipo y el número juntos).</summary>
+    public const string DocumentOptionalKey = "CheckoutDocumentOptional";
+
+    // Sin contexto, o con una de las dos mitades presente, el par se exige: así el error sale en la mitad que falta.
+    internal static bool DocumentDemanded(string? type, string? number, IValidationContext context) =>
+        !context.RootContextData.ContainsKey(DocumentOptionalKey)
+        || !string.IsNullOrWhiteSpace(type)
+        || !string.IsNullOrWhiteSpace(number);
+
+    public static async Task ValidateAsync(
+        IValidator<BuyerProfileDto> validator,
+        BuyerProfileDto profile,
+        bool documentRequired,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(validator);
+        var context = ValidationContext<BuyerProfileDto>.CreateWithOptions(profile, options => options.ThrowOnFailures());
+        if (!documentRequired)
+        {
+            context.RootContextData[DocumentOptionalKey] = true;
+        }
+
+        await validator.ValidateAsync(context, cancellationToken);
     }
 }
