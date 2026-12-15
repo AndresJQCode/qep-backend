@@ -1,3 +1,5 @@
+using BuildingBlocks.Application;
+using FluentValidation;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
@@ -14,7 +16,18 @@ namespace Bootstrapper.Registration;
 internal static class ProjectsRegistration
 {
     /// <summary>Casos de uso y validadores de Projects, registrados a mano uno por uno: un caso de uso que se olvide compila, mapea su endpoint y responde 500, no 404.</summary>
-    internal static IServiceCollection AddProjectsModule(this IServiceCollection services) => services;
+    internal static IServiceCollection AddProjectsModule(this IServiceCollection services)
+    {
+        // Spec 2026-12-15 (proyectos, rebanada 1). A mano y con ruta completa, como Loans: un handler olvidado responde 500.
+        services.AddScoped<
+            IQueryHandler<Modules.Projects.Application.ListProjectRolesQuery, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
+            Modules.Projects.Application.ListProjectRolesHandler>();
+        services.AddScoped<
+            ICommandHandler<Modules.Projects.Application.ReplaceProjectRolesCommand, IReadOnlyList<Modules.Projects.Application.ProjectRoleDto>>,
+            Modules.Projects.Application.ReplaceProjectRolesHandler>();
+        services.AddValidatorsFromAssemblyContaining<Modules.Projects.Application.ReplaceProjectRolesValidator>();
+        return services;
+    }
 
     /// <summary>Los permisos de Projects, tal como el catálogo de roles los lee: el orden entre módulos es el de las definiciones de `AddAuthorizationCapability`.</summary>
     internal static IServiceCollection AddProjectsModulePermissions(this IServiceCollection services)
