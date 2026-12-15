@@ -1,0 +1,209 @@
+namespace Modules.Quotations.Application;
+
+// Spec 2026-12-15 §2. Las APIs de este repo se construyen como backend for frontend: cada forma se decide por lo que la pantalla
+// necesita dibujar, y el motivo se escribe en el DTO, porque desde el backend no se ve la pantalla que lo obligó.
+
+/// <summary>Lo que escribe el líder al crear: el cliente, el nombre del proyecto, lo que pidió el cliente, el líder, el estimador
+/// y la fecha prometida. Los campos son nulos para que un cuerpo incompleto sea un 422 de campo y no un error de lectura del JSON.</summary>
+public sealed record CreateProjectQuotationRequest(
+    Guid? ClientId,
+    string? Name,
+    string? ClientRequest,
+    Guid? LeadMemberId,
+    Guid? EstimatorMemberId,
+    DateOnly? PromisedOn) : IProjectQuotationHeaderRequest;
+
+/// <summary>Lo mismo sin el cliente: el cliente de una cotización de proyecto no cambia.</summary>
+public sealed record UpdateProjectQuotationRequest(
+    string? Name,
+    string? ClientRequest,
+    Guid? LeadMemberId,
+    Guid? EstimatorMemberId,
+    DateOnly? PromisedOn) : IProjectQuotationHeaderRequest;
+
+/// <summary>La cabecera que comparten crear y editar, para que las dos validen lo mismo.</summary>
+public interface IProjectQuotationHeaderRequest
+{
+    string? Name { get; }
+
+    string? ClientRequest { get; }
+
+    Guid? LeadMemberId { get; }
+
+    Guid? EstimatorMemberId { get; }
+}
+
+/// <summary>
+/// El alcance que arma el estimador (mesa 3): fases, ítems sueltos, supuestos y exclusiones, completo, porque la pantalla guarda
+/// mientras se escribe y el servidor lo reemplaza entero. Notas BFF: no tiene ningún campo de precio, valor ni tipo de servicio, a
+/// propósito: el estimador no los ve ni los manda, y lo que el cuerpo traiga de más lo descarta el deserializador. El precio de una
+/// fase y el valor y el tipo de servicio de un ítem se conservan por id de lo ya guardado (CA-3). Los campos son nulos para que un
+/// cuerpo incompleto sea un 422 de campo y no un error de lectura del JSON; un nombre o un texto vacíos sí se guardan (D-7), y
+/// <c>missing[]</c> del detalle los reporta.
+/// </summary>
+public sealed record SaveProjectScopeRequest(
+    IReadOnlyList<ProjectPlanPhaseRequest?>? Phases,
+    IReadOnlyList<ProjectPlanItemRequest?>? Items,
+    string? Assumptions,
+    string? Exclusions);
+
+/// <summary>Una fase del alcance. El <c>Id</c> lo pone quien arma la pantalla (el mismo en cada guardado): por él se conserva el
+/// precio que le puso el líder.</summary>
+public sealed record ProjectPlanPhaseRequest(
+    Guid? Id, string? Name, bool? Optional, IReadOnlyList<ProjectPlanItemRequest?>? Items);
+
+/// <summary>Un ítem del alcance, con sus horas por rol. Su <c>Id</c> sigue al ítem aunque cambie de fase.</summary>
+public sealed record ProjectPlanItemRequest(
+    Guid? Id, string? Text, string? Detail, IReadOnlyList<ProjectPlanEstimateRequest?>? Estimates);
+
+public sealed record ProjectPlanEstimateRequest(Guid? RoleId, decimal? Hours);
+
+/// <summary>La nota con la que el líder devuelve la cotización al estimador (mesa 4): qué falta o qué revisar. Es opcional y queda
+/// en el historial; nulo es «sin nota».</summary>
+public sealed record ReturnToEstimationRequest(string? Note);
+
+/// <summary>
+/// La cotización de proyecto con plan, completa, tal como la pinta la pantalla (mesas 1 y 3 del prototipo). Notas BFF:
+/// <list type="bullet">
+/// <item><c>Pricing</c> es <c>null</c> sin <c>projects.manage</c>, nunca omitido ni en cero: el estimador y los demás lectores no ven
+/// tarifa, sugerido ni precio por ninguna ruta (CA-2), y la pantalla decide qué dibujar por el <c>null</c>.</item>
+/// <item><c>Scope</c> no lleva dinero: sus fases e ítems traen sólo texto y horas. El precio de cada fase y el tipo de servicio y el
+/// valor de cada ítem viajan en <c>Pricing</c>, por id.</item>
+/// <item><c>Progress</c>, <c>Missing</c> y <c>AllowedActions</c> los calcula el backend: la pantalla no repite la regla de qué
+/// falta para pasar a precio ni de qué botón ofrecer. Un total que no cierra se explica con un campo y no con una omisión.</item>
+/// <item><c>Stage</c> y <c>Status</c> viajan por nombre (<c>Estimating</c>, <c>Draft</c>): el diccionario lo tiene el frontend.</item>
+/// <item><c>TasksAvailable</c> dice si el módulo de soporte está prendido: sin él, la pantalla no ofrece las tareas.</item>
+/// </list>
+/// </summary>
+public sealed record ProjectQuotationDto(
+    Guid Id,
+    string QuotationNumber,
+    string Name,
+    Guid ClientId,
+    string? ClientName,
+    string ClientRequest,
+    Guid LeadMemberId,
+    string? LeadName,
+    Guid EstimatorMemberId,
+    string? EstimatorName,
+    DateOnly? PromisedOn,
+    string Stage,
+    string Status,
+    ProjectPlanScopeDto Scope,
+    ProjectPlanPricingDto? Pricing,
+    ProjectPlanProgressDto Progress,
+    IReadOnlyList<ProjectPlanGapDto> Missing,
+    IReadOnlyList<string> AllowedActions,
+    bool TasksAvailable,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset UpdatedAt,
+    long Version);
+
+/// <summary>Fases, ítems sueltos, supuestos y exclusiones. Las listas viajan siempre, vacías si no hay nada: una lista que
+/// desaparece obliga a la pantalla a distinguir «sin dato» de «cero».</summary>
+public sealed record ProjectPlanScopeDto(
+    IReadOnlyList<ProjectPlanPhaseDto> Phases,
+    IReadOnlyList<ProjectPlanItemDto> Items,
+    string Assumptions,
+    string Exclusions);
+
+public sealed record ProjectPlanPhaseDto(Guid Id, string Name, bool Optional, IReadOnlyList<ProjectPlanItemDto> Items);
+
+public sealed record ProjectPlanItemDto(
+    Guid Id, string Text, string? Detail, IReadOnlyList<ProjectPlanEstimateDto> Estimates);
+
+public sealed record ProjectPlanEstimateDto(Guid RoleId, decimal Hours);
+
+/// <summary>El avance en horas, calculado acá para que el total no dependa de lo que la pantalla alcance a sumar. Las horas
+/// incluyen las fases opcionales. <c>HoursByRole</c> sale en el orden de los roles de la configuración, con su nombre, para que la
+/// pantalla no cruce con otra consulta.</summary>
+public sealed record ProjectPlanProgressDto(
+    int Phases,
+    int Items,
+    decimal Hours,
+    IReadOnlyList<ProjectPlanRoleHoursDto> HoursByRole,
+    int ItemsWithoutEstimate);
+
+public sealed record ProjectPlanRoleHoursDto(Guid RoleId, string RoleName, decimal Hours);
+
+/// <summary>Un hueco de «Para pasarla a precio»: el código por nombre, la fase (o <c>null</c> en los ítems sueltos) y cuántos.</summary>
+public sealed record ProjectPlanGapDto(string Code, Guid? PhaseId, int Count);
+
+/// <summary>
+/// Lo que sólo ve quien gestiona: las tarifas del catálogo por rol con sus horas y el sugerido, el sugerido total, y por id el
+/// precio de cada fase y el tipo de servicio y el valor de cada ítem. Sin <c>total</c> ni plan de pagos: los define la rebanada 4.
+/// El sugerido incluye las fases opcionales y es la suma de los sugeridos por rol, cada uno redondeado a dos decimales.
+/// </summary>
+public sealed record ProjectPlanPricingDto(
+    IReadOnlyList<ProjectRoleRateDto> Rates,
+    decimal SuggestedTotal,
+    IReadOnlyList<ProjectPhasePricingDto> Phases,
+    IReadOnlyList<ProjectItemPricingDto> Items);
+
+public sealed record ProjectRoleRateDto(Guid RoleId, string RoleName, decimal HourlyRate, decimal Hours, decimal Suggested);
+
+public sealed record ProjectPhasePricingDto(Guid PhaseId, bool Optional, decimal Hours, decimal Suggested, decimal? Price);
+
+public sealed record ProjectItemPricingDto(Guid ItemId, Guid? ServiceTypeId, decimal? Value);
+
+/// <summary>
+/// Una fila de la lista de cotizaciones de proyecto (mesa 1 del prototipo): lo que la tabla dibuja, con los nombres ya resueltos y
+/// el avance de cada fila calculado acá, para que la pantalla no pida un detalle por fila. <c>Pricing</c> es <c>null</c> sin
+/// <c>projects.manage</c> (CA-2) y con él trae sólo el sugerido total: el detalle tiene el resto.
+/// </summary>
+public sealed record ProjectQuotationListItemDto(
+    Guid Id,
+    string QuotationNumber,
+    string Name,
+    Guid ClientId,
+    string? ClientName,
+    Guid LeadMemberId,
+    string? LeadName,
+    string Stage,
+    string Status,
+    DateOnly? PromisedOn,
+    DateTimeOffset CreatedAt,
+    ProjectPlanProgressDto Progress,
+    ProjectQuotationListPricingDto? Pricing,
+    long Version);
+
+public sealed record ProjectQuotationListPricingDto(decimal SuggestedTotal);
+
+/// <summary>Una página de la lista y el total que la pantalla necesita para paginar: un conteo de cotizaciones, no de dinero.</summary>
+public sealed record ProjectQuotationPage(
+    IReadOnlyList<ProjectQuotationListItemDto> Items, int Total, int Page, int PageSize);
+
+/// <summary>
+/// Un comentario del hilo de la cotización (mesas 3 y 4), con el autor ya nombrado y sus archivos en el orden en que se mandaron.
+/// Notas BFF: <c>Files</c> viaja siempre, vacía si no hay adjuntos, con el nombre, el tipo y el tamaño ya guardados, para que la pantalla
+/// pinte el chip sin pedir cada archivo a Storage; <c>AuthorName</c> es nulo sólo si la membresía ya no existe. La lista va del más
+/// nuevo al más viejo y completa (sin paginar): es el orden en que el hilo se lee.
+/// </summary>
+public sealed record ProjectQuotationCommentDto(
+    Guid Id,
+    Guid AuthorMemberId,
+    string? AuthorName,
+    string Text,
+    DateTimeOffset CreatedAt,
+    IReadOnlyList<ProjectQuotationCommentFileDto> Files);
+
+public sealed record ProjectQuotationCommentFileDto(Guid FileId, string Name, string MimeType, long SizeBytes);
+
+/// <summary>Lo que se manda para comentar. <c>FileIds</c> son subidas que se abrieron y se completaron para esta misma cotización, en
+/// el orden en que el comentario las muestra. Los campos son nulos para que un cuerpo incompleto sea un 422 de campo y no un error de
+/// lectura del JSON.</summary>
+public sealed record AddProjectCommentRequest(string? Text, IReadOnlyList<Guid>? FileIds);
+
+/// <summary>Lo que el navegador está por subir, para abrir la sesión antes del PUT.</summary>
+public sealed record ProjectCommentAttachmentRequest(string? Name, string? MimeType, long? SizeBytes);
+
+/// <summary>La sesión de subida: la URL firmada (absoluta) y las cabeceras, que el navegador manda tal cual en el PUT porque van
+/// firmadas. No hay clave de subida: el dueño del archivo es la cotización y el servidor lo deriva.</summary>
+public sealed record ProjectCommentAttachmentSessionDto(
+    Guid FileId, string UploadUrl, IReadOnlyDictionary<string, string> Headers);
+
+/// <summary><c>available</c> o <c>rejected</c>: un archivo rechazado no es un error, la pantalla lo dice antes de enviar el comentario.</summary>
+public sealed record ProjectCommentAttachmentStatusDto(string Status);
+
+/// <summary>La URL firmada de 5 minutos para bajar un archivo de un comentario.</summary>
+public sealed record ProjectCommentDownloadDto(string Url);

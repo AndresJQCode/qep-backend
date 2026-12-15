@@ -57,6 +57,13 @@ public interface IQuotationLifecycleEventPublisher
     /// <summary><c>quotations.order.unarchived.v1</c>, con el mismo <c>isPrepared</c> de su archivo: un archivado no puede
     /// prepararse ni deshacerse, así que la marca no cambia mientras está archivado.</summary>
     void PublishOrderUnarchived(Order order, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.ScopeSubmitted"/> (spec 2026-12-15 §2): el estimador pasó el alcance a precio. Lo consume la
+    /// campanita del líder de Notifications; <c>version</c> es la que dejó «Pasar a precio» y deduplica el aviso, así que una segunda
+    /// entrega tras devolver la cotización avisa de nuevo.
+    /// </summary>
+    void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt);
 }
 
 /// <summary>Quién originó el <c>prepared</c>: la consola (<c>Manual</c>) o el empaque con la app del WMS (<c>WmsPacking</c>, T7).</summary>

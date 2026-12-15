@@ -74,6 +74,7 @@ public sealed class ConvertQuotationToOrderHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
+        ProjectPlanGuard.EnsureNone(quotation);
 
         // US-18 rest: revalidar CUC/activo al aprobar, por si el estado del cliente cambió
         // después de enviar la cotización.

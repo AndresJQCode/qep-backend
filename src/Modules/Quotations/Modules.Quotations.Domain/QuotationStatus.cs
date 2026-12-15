@@ -16,7 +16,8 @@ namespace Modules.Quotations.Domain;
 /// Historia: existió un <c>Approved</c> que la migración <c>NormalizeApprovedQuotationStatus</c>
 /// pasó a <see cref="Sent"/> antes de sacarlo del enum. <c>Status</c> se guarda como texto
 /// (<c>HasConversion&lt;string&gt;()</c>), así que agregar un valor no necesita migración, pero
-/// quitarlo sí: una fila con un valor que el enum ya no tiene rompe al leerla.
+/// quitarlo sí: una fila con un valor que el enum ya no tiene rompe al leerla. Por eso <see cref="Approved"/>
+/// vuelve (spec 2026-12-15, proyectos, rebanada 2) antes de que alguien lo escriba.
 /// </summary>
 public enum QuotationStatus
 {
@@ -24,5 +25,11 @@ public enum QuotationStatus
     Sent,
     Voided,
     Expired,
-    Converted
+    Converted,
+
+    /// <summary>
+    /// Spec 2026-12-15 (proyectos, rebanada 2): la cotización de proyecto que el cliente aprobó. Lo escribirá la rebanada
+    /// 5; existe antes para que un pod de esta versión pueda leerla (un pod sin este valor rompe al leer la fila).
+    /// </summary>
+    Approved
 }

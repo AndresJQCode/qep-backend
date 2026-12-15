@@ -275,6 +275,6 @@ internal static class ProjectIgnoredShipping
         Guid quotationId,
         CancellationToken cancellationToken) =>
         !ShippingRequestValidator.Accepts(shipping)
-        && await repository.FindKindAsync(tenantId, new QuotationId(quotationId), cancellationToken)
+        && (await repository.FindHeaderAsync(tenantId, new QuotationId(quotationId), cancellationToken))?.Kind
             == QuotationKind.Project;
 }

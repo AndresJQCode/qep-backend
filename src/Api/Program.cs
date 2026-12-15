@@ -395,6 +395,7 @@ app.MapTaxUnitOperatorEndpoints();
 // Spec 2026-11-22: la consola de valores legales de nómina del operador.
 app.MapLegalParameterOperatorEndpoints();
 app.MapQuotationEndpoints();
+app.MapProjectQuotationEndpoints();
 app.MapOrderEndpoints();
 app.MapOrdersExportLayoutEndpoints();
 app.MapOrderSettingsEndpoints();

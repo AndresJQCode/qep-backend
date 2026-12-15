@@ -85,6 +85,7 @@ public sealed class PreviewQuotationConversionHandler(
             ?? throw QuotationNotFound.For(query.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, query.TenantId, quotation.Kind, cancellationToken);
+        ProjectPlanGuard.EnsureNone(quotation);
 
         // Las mismas precondiciones que la conversión revisa antes de pedir el número. La elegibilidad del cliente y el
         // tipo de persona no (spec alerta UVT §5.3): son errores del POST, y el asistente ya los muestra ahí.

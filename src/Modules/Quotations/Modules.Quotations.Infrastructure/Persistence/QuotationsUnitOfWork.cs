@@ -67,6 +67,12 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
     // ExternalOrderServiceTests.AttachShippingLosingTheRaceForTheShippingPartyIsAConcurrencyConflict.
     private const string OrderPartyRoleIndex = "IX_order_parties_order_role";
 
+    // Un archivo en dos comentarios a la vez (spec 2026-12-15 §2, D-14). El handler pregunta a Storage si el archivo es de esta
+    // cotización y está disponible, pero no si ya está en otro comentario: dos comentarios simultáneos con el mismo archivo pasan los
+    // dos y el segundo choca acá. Es el mismo 422 que un archivo ajeno, en el campo FileIds. La prueba es
+    // ProjectQuotationCommentsApiTests.TheSameFileCannotBeInTwoComments.
+    private const string CommentFileIndex = QuotationsDbContext.CommentFileIndex;
+
     // IOrderNumberGenerator recibe el mismo QuotationsDbContext scoped que esta clase, así que su
     // SQL crudo corre en esta conexión y queda dentro de la transacción. Si alguna vez se
     // registrara con un DbContext propio, el incremento volvería a autocommitearse aparte.
@@ -248,6 +254,19 @@ internal sealed class QuotationsUnitOfWork(QuotationsDbContext dbContext) : IQuo
                 "concurrency.conflict",
                 "The quotation settings were saved by another request while this one was being committed.",
                 exception);
+        }
+        catch (DbUpdateException exception)
+            when (exception.InnerException is PostgresException postgres &&
+                  postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+                  string.Equals(postgres.ConstraintName, CommentFileIndex, StringComparison.Ordinal))
+        {
+            throw new QuotationsDomainException(
+                ProjectErrors.CommentFileInvalid,
+                "Un archivo del comentario ya está en otro comentario.",
+                new Dictionary<string, string[]>(StringComparer.Ordinal)
+                {
+                    ["FileIds"] = ["Este archivo ya está en otro comentario: súbelo de nuevo."],
+                });
         }
         catch (DbUpdateException exception)
             when (exception.InnerException is PostgresException postgres &&

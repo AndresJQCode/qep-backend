@@ -140,6 +140,9 @@ internal static class InAppNotificationMapper
             ["requestId", "startDate", "endDate", "compensatedDays"],
         InAppNotificationKind.PayrollLeaveRequestRejected =>
             ["requestId", "startDate", "endDate", "rejectionReason", "compensatedDays"],
+        // Sólo el nombre del proyecto y quién pasó el alcance a precio: nunca costos ni líneas del alcance.
+        InAppNotificationKind.ProjectQuotationScopeSubmitted =>
+            ["name", "quotationId", "quotationNumber", "submittedByMemberId"],
         _ => [],
     };
 

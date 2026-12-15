@@ -42,12 +42,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
                 quotation => quotation.TenantId == tenantId && quotation.Id == quotationId,
                 cancellationToken);
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         dbContext.Quotations
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
-            .Select(quotation => (QuotationKind?)quotation.Kind)
+            .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
             .SingleOrDefaultAsync(cancellationToken);
 
     private const string LikeEscapeCharacter = "\\";
@@ -90,6 +90,92 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
             .ToListAsync(cancellationToken);
 
         return (items, total);
+    }
+
+    // Spec 2026-12-15 §2: la lista de cotizaciones con plan. El discriminador es el espejo project_stage; la búsqueda, ILIKE escapado
+    // sobre el número y el nombre del proyecto (el mismo LikePattern de arriba, para que un % o un _ buscado no sea comodín); el líder
+    // es el asesor. Sin Include: la fila no pinta líneas ni partes, y el alcance viaja en el jsonb. El desempate por número hace el
+    // orden total, para que dos páginas seguidas no repitan ni salten filas.
+    public async Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        var query = dbContext.Quotations
+            .AsNoTracking()
+            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage != null);
+
+        var pattern = LikePattern(search);
+        if (pattern is not null)
+        {
+            query = query.Where(quotation =>
+                EF.Functions.ILike(quotation.QuotationNumber, pattern, LikeEscapeCharacter)
+                || EF.Functions.ILike(quotation.ProjectName!, pattern, LikeEscapeCharacter));
+        }
+
+        if (stage is { } projectStage)
+        {
+            query = query.Where(quotation => quotation.ProjectStage == projectStage);
+        }
+
+        if (status is { } quotationStatus)
+        {
+            query = query.Where(quotation => quotation.Status == quotationStatus);
+        }
+
+        if (leadId is { } lead)
+        {
+            query = query.Where(quotation => quotation.AdvisorId == lead);
+        }
+
+        var total = await query.CountAsync(cancellationToken);
+        var items = await query
+            .OrderByDescending(quotation => quotation.CreatedAt)
+            .ThenByDescending(quotation => quotation.QuotationNumber)
+            .Skip((page - 1) * pageSize)
+            .Take(pageSize)
+            .ToListAsync(cancellationToken);
+
+        return (items, total);
+    }
+
+    // Spec 2026-12-15 §2 (D-17): cuántas cotizaciones con plan, no anuladas, usan cada rol. Es SQL sobre la propia tabla del módulo: las
+    // estimaciones viven en el jsonb project_plan (forma camelCase que serializa el DbContext, sin tabla propia, a propósito), así que
+    // el conteo recorre las de las fases (scope.phases[*].items[*].estimates[*]) y las de los ítems sueltos (scope.items[*].estimates[*]).
+    // count(DISTINCT quotation_id): un rol en varios ítems de la misma cotización suma una. El tenant se filtra en las dos ramas; la
+    // prueba que ata los nombres de la ruta del jsonb es ProjectRoleQuotationCountApiTests. Si cambia la forma del plan, esta consulta
+    // devuelve cero sin fallar: renombrar un campo del plan es tocar también estas dos rutas.
+    public async Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(
+        Guid tenantId, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Database.SqlQuery<RoleCountRow>($"""
+            SELECT used.role_id AS "RoleId", count(DISTINCT used.quotation_id)::int AS "Count"
+            FROM (
+                SELECT q.id AS quotation_id, (estimate.value ->> 'roleId')::uuid AS role_id
+                FROM quotations.quotations q,
+                    jsonb_path_query(q.project_plan, '$.scope.phases[*].items[*].estimates[*]') AS estimate(value)
+                WHERE q.tenant_id = {tenantId} AND q.project_stage IS NOT NULL AND q.status <> 'Voided'
+                UNION ALL
+                SELECT q.id AS quotation_id, (estimate.value ->> 'roleId')::uuid AS role_id
+                FROM quotations.quotations q,
+                    jsonb_path_query(q.project_plan, '$.scope.items[*].estimates[*]') AS estimate(value)
+                WHERE q.tenant_id = {tenantId} AND q.project_stage IS NOT NULL AND q.status <> 'Voided'
+            ) used
+            GROUP BY used.role_id
+            """).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.RoleId, row => row.Count);
+    }
+
+    private sealed class RoleCountRow
+    {
+        public Guid RoleId { get; init; }
+
+        public int Count { get; init; }
     }
 
     // Keyset sobre (CreatedAt, QuotationNumber), los dos descendentes: el orden de la tabla con el
@@ -167,9 +253,11 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         string? quotationNumber,
         QuotationKindFilter kind)
     {
+        // Spec 2026-12-15 §2: una cotización con plan no está en la lista, ni en el histórico del cliente, ni en el Excel: los tres
+        // salen de este filtro. Las ve la lista de Proyectos.
         var query = dbContext.Quotations
             .AsNoTracking()
-            .Where(quotation => quotation.TenantId == tenantId);
+            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null);
 
         if (kind != QuotationKindFilter.All)
         {

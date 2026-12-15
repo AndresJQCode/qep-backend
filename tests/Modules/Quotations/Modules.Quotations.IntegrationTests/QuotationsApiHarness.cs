@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -141,6 +142,76 @@ internal static class QuotationsApiHarness
     public static readonly DateTimeOffset NewYearsEveInBogota = new(2027, 1, 1, 4, 0, 0, TimeSpan.Zero);
 
     public static string QuotationsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/quotations";
+
+    /// <summary>Las rutas de Proyectos (spec 2026-12-15): <c>{ProjectsUrl}/quotations</c> y <c>{ProjectsUrl}/roles</c>.</summary>
+    public static string ProjectsUrl(Guid tenantId) => $"/api/v1/tenants/{tenantId}/projects";
+
+    /// <summary>
+    /// Una membresía más del tenant, escrita directo (sin invitación), como <c>PipelineApiHarness.SeedMemberAsync</c>: lo que
+    /// necesita una cotización de proyecto para tener un estimador distinto del dueño. Con <paramref name="state"/> distinto de
+    /// <c>Active</c> sirve para la que no puede ser líder ni estimador.
+    /// </summary>
+    public static async Task<(Guid MembershipId, Guid UserId)> SeedMemberAsync(
+        QepApiFactory factory, Guid tenantId, string? displayName, string state = "Active")
+    {
+        var membershipId = Guid.CreateVersion7();
+        var userId = Guid.CreateVersion7();
+        var name = displayName is null ? "NULL" : $"'{displayName.Replace("'", "''", StringComparison.Ordinal)}'";
+        await ExecuteSqlAsync(
+            factory,
+            $"""
+            INSERT INTO tenancy.memberships (id, user_id, tenant_id, state, roles, origin, invited_at, accepted_at, expires_at, version, created_at, updated_at, display_name)
+            VALUES ('{membershipId}', '{userId}', '{tenantId}', '{state}', ARRAY['advisor']::text[], 'invitation', now(), now(), now() + interval '3 days', 1, now(), now(), {name})
+            """);
+        return (membershipId, userId);
+    }
+
+    // Las opciones del DbContext (QuotationsDbContext.ProjectPlanJson): Web y enums por nombre.
+    private static readonly JsonSerializerOptions ProjectPlanJson =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    /// <summary>
+    /// Pone el plan de una cotización con plan por SQL, como lo guardaría una rebanada que todavía no existe (los precios los
+    /// escribe la 4) o un estado que ninguna ruta de esta rebanada alcanza: el <c>jsonb</c> con la forma camelCase que serializa el
+    /// <c>DbContext</c> y los espejos (<c>project_stage</c>, <c>project_name</c>, <c>project_estimator_id</c>) coherentes con él.
+    /// </summary>
+    public static async Task SeedProjectPlanAsync(QepApiFactory factory, Guid quotationId, ProjectPlan plan)
+    {
+        var json = JsonSerializer.Serialize(plan, ProjectPlanJson);
+        var stage = plan.Stage.ToString();
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        var updated = await dbContext.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE quotations.quotations
+            SET project_plan = {json}::jsonb, project_stage = {stage}, project_name = {plan.Name},
+                project_estimator_id = {plan.EstimatorMemberId}
+            WHERE id = {quotationId}
+            """,
+            TestContext.Current.CancellationToken);
+        Assert.Equal(1, updated);
+    }
+
+    /// <summary>Guarda la lista de roles del tenant (<c>PUT /projects/roles</c>, con <c>projects.manage</c>): «Desarrollo»
+    /// 120000 y «Diseño» 110000, los dos de la evidencia, con los ids que devuelve.</summary>
+    public static async Task<(Guid Development, Guid Design)> SaveProjectRolesAsync(HttpClient manager, Guid tenantId)
+    {
+        var development = Guid.CreateVersion7();
+        var design = Guid.CreateVersion7();
+        using var response = await manager.PutAsJsonAsync(
+            $"{ProjectsUrl(tenantId)}/roles",
+            new
+            {
+                roles = new[]
+                {
+                    new { id = development, name = "Desarrollo", hourlyRate = 120_000m, archived = false },
+                    new { id = design, name = "Diseño", hourlyRate = 110_000m, archived = false },
+                },
+            },
+            TestContext.Current.CancellationToken);
+        Assert.True(response.IsSuccessStatusCode, await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken));
+        return (development, design);
+    }
 
     /// <summary>
     /// Spec 2026-10-08 §3: apaga un módulo dejando su fila en <c>inactive</c>, como el SQL de respaldo
@@ -456,6 +527,15 @@ internal static class QuotationsApiHarness
     /// que sólo convierte no tiene por qué poder aprobar.</summary>
     public static readonly string[] ApproverPermissions =
         [.. ManagerPermissions, OrdersPermissions.OrderApprove];
+
+    /// <summary>Quien gestiona cotizaciones de proyecto: lo de <see cref="ManagerPermissions"/> más <c>projects.read</c> y
+    /// <c>projects.manage</c>. El stub concede sólo lo que dice <c>X-Permissions</c>: cada prueba pide los suyos.</summary>
+    public static readonly string[] ProjectManagerPermissions =
+        [.. ManagerPermissions, QuotationsPermissions.ProjectRead, QuotationsPermissions.ProjectManage];
+
+    /// <summary>Quien sólo lee (el estimador, otro compañero): <c>projects.read</c> y leer cotizaciones, sin <c>projects.manage</c>.</summary>
+    public static readonly string[] ProjectReaderPermissions =
+        [QuotationsPermissions.ProjectRead, QuotationsPermissions.QuotationRead];
 
     /// <summary>Registra un tenant nuevo (signup publico) para conseguir una Membership de dueño
     /// ya en estado Active, y devuelve un cliente autenticado como ese dueño con los permisos

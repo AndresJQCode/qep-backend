@@ -139,6 +139,52 @@ public static class QuotationChangeSummary
 
     public static string Voided() => "Anulada.";
 
+    /// <summary>
+    /// La cabecera de una cotización de proyecto con plan (spec 2026-12-15 §2): qué campos tocó la edición, sin sus valores (el
+    /// pedido del cliente es largo y el líder y el estimador son ids). <c>null</c> si no cambió ninguno: guardar sin cambios no
+    /// deja fila.
+    /// </summary>
+    public static string? ProjectHeaderChanged(
+        bool name, bool clientRequest, bool lead, bool estimator, bool promisedOn)
+    {
+        var parts = new List<string>();
+        if (name)
+        {
+            parts.Add("el nombre del proyecto");
+        }
+
+        if (clientRequest)
+        {
+            parts.Add("lo que pidió el cliente");
+        }
+
+        if (lead)
+        {
+            parts.Add("el líder");
+        }
+
+        if (estimator)
+        {
+            parts.Add("el estimador");
+        }
+
+        if (promisedOn)
+        {
+            parts.Add("la fecha prometida");
+        }
+
+        return parts.Count == 0 ? null : Trim($"Cambió {string.Join(", ", parts)}.");
+    }
+
+    /// <summary>«Pasar a precio» (spec 2026-12-15 §2): el estimador entregó el alcance al líder.</summary>
+    public static string ProjectScopeSubmitted() => "El alcance pasó a precio.";
+
+    /// <summary>El líder devolvió la cotización al estimador, con la nota que le dejó (si la dejó).</summary>
+    public static string ProjectReturnedToEstimation(string? note) =>
+        string.IsNullOrWhiteSpace(note)
+            ? "Se devolvió a estimación."
+            : Trim($"Se devolvió a estimación: {note.Trim()}");
+
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 
     public static string ConvertedToOrder(string orderNumber) =>

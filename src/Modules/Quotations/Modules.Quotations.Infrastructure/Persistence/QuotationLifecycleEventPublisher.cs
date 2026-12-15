@@ -124,6 +124,14 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             order.TenantId, order.Id.Value, order.Version, occurredAt, order.IsPrepared), occurredAt);
     }
 
+    public void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(quotation);
+        Add(ProjectQuotationEventNames.ScopeSubmitted, quotation.Id.Value, new ProjectScopeSubmittedPayload(
+            quotation.TenantId, quotation.Id.Value, quotation.QuotationNumber, quotation.ProjectName ?? string.Empty,
+            quotation.AdvisorId.Value, submittedBy.Value, quotation.Version, occurredAt), occurredAt);
+    }
+
     // Las líneas del pedido en su orden, con lo que el inventario necesita: el id de la línea, la variante, la cantidad y el tipo
     // de producto congelado (sólo las físicas mueven stock; las de servicio viajan igual y el consumidor las aparta).
     private static OrderLinePayload[] LinesOf(Order order) =>
@@ -194,6 +202,12 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record WholesaleApprovedLinePayload(
         Guid? sourcePurchaseOrderLineId, Guid variantId, string code, string name, decimal quantity, decimal unitPrice,
         decimal taxPercentage, Guid lineId, string productKind);
+
+    // Evento para la campanita de Notifications (spec 2026-12-15 §2): el líder y quién lo pasó, por id; el nombre y el número, para
+    // que el aviso se pinte sin consultar la cotización.
+    private sealed record ProjectScopeSubmittedPayload(
+        Guid tenantId, Guid quotationId, string quotationNumber, string name, Guid leadMemberId,
+        Guid submittedByMemberId, long version, DateTimeOffset occurredAt);
 
     private sealed record WholesaleCancelledPayload(
         Guid tenantId, Guid orderId, Guid buyerTenantId, Guid purchaseOrderId, DateTimeOffset cancelledAt, bool byBuyer);

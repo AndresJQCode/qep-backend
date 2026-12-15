@@ -1,5 +1,8 @@
 # Glosario
 
+**Alcance** (`ProjectPlanScope`):
+Fases, ítems, supuestos y exclusiones de una cotización de proyecto.
+
 **Archivo plano** (`PayrollBankFile`):
 Archivo de texto con el que el banco dispersa los pagos de una quincena.
 
@@ -29,6 +32,10 @@ _Evitar:_ bono de incapacidad.
 **Contra entrega** (`CashOnDelivery`):
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 
+**Cotización de proyecto** (`Quotation` con `ProjectPlan`):
+Propuesta por fases e ítems estimada en horas.
+_Evitar:_ ticket de cotización.
+
 **Cuenta pagadora** (`PayingAccount`):
 Cuenta de la **Compañía** de la que sale el dinero.
 
@@ -44,9 +51,21 @@ Espacio de trabajo con sus propios datos y usuarios.
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
+**Estimador** (`Estimator`):
+Quien arma el alcance y las horas de una cotización de proyecto, sin ver precios.
+
 **Excepción de complemento** (`topUpChoice`):
 Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Compañía**.
 _Evitar:_ excepción por empleado.
+
+**Fase** (`ProjectPlanPhase`) e **Ítem** (`ProjectPlanItem`):
+Etapa del alcance y cada trabajo que contiene.
+
+**Fase opcional** (`Optional`):
+La que el cliente puede aceptar o no; no suma al total.
+
+**Líder** (`Lead`):
+Quien responde por una cotización de proyecto y le pone precio.
 
 **Método de envío**:
 Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Recoger en tienda**.

@@ -487,9 +487,9 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotation);
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationKind?>(quotation.Kind);
+        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.HasProjectPlan));
 
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
@@ -536,6 +536,20 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>(([quotation], 1));
+
+    public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
 
     public Task<IReadOnlyList<Quotation>> ListForExportAsync(
         Guid tenantId,
@@ -773,9 +787,10 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotations.FirstOrDefault());
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationKind?>(quotations.FirstOrDefault()?.Kind);
+        Task.FromResult(
+            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind, first.HasProjectPlan) : null);
 
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,
@@ -791,6 +806,20 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         int pageSize,
         CancellationToken cancellationToken) =>
         Task.FromResult<(IReadOnlyList<Quotation>, int)>((quotations, quotations.Length));
+
+    public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken) =>
+        Task.FromResult<(IReadOnlyList<Quotation>, int)>(([], 0));
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, int>>(new Dictionary<Guid, int>());
 
     /// <summary>Cuantas veces se leyo para exportar. Una exportacion rechazada (sin permiso, rango
     /// invalido) no debe llegar a leer nada, y el conteo es la asercion.</summary>
@@ -1871,6 +1900,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishOrderUnarchived(Order order, DateTimeOffset occurredAt) =>
         StockEvents.Add(StockEventRecord.Of("unarchived", order, null));
 
+    /// <summary>Los «Pasar a precio» publicados: la cotización y quién la pasó.</summary>
+    public List<(Guid QuotationId, Guid SubmittedBy)> ProjectScopeSubmissions { get; } = [];
+
+    public void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt) =>
+        ProjectScopeSubmissions.Add((quotation.Id.Value, submittedBy.Value));
+
     public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
     {
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));
@@ -2175,4 +2210,89 @@ internal sealed class RecordingOrderVariantCostLookup(IReadOnlyDictionary<Guid, 
             .ToDictionary(pair => pair.Key, pair => pair.Value);
         return Task.FromResult(found);
     }
+}
+
+/// <summary>Las membresías activas del tenant (spec 2026-12-15 §2): devuelve sólo las pedidas que están sembradas, como el adaptador
+/// real, que deja fuera a la suspendida, a la de otro tenant y a la que no existe.</summary>
+internal sealed class StubQuotationActiveMembers(params Guid[] active) : IQuotationActiveMembers
+{
+    public Task<IReadOnlySet<Guid>> FindActiveAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> memberIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlySet<Guid>>(memberIds.Where(active.Contains).ToHashSet());
+}
+
+/// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>
+internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) : IProjectRoleDirectory
+{
+    public int ListCalls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectRoleFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        ListCalls++;
+        return Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
+    }
+}
+
+/// <summary>Los comentarios en memoria (spec 2026-12-15 §2): guarda lo que el caso de uso agrega, sin base. <see cref="FileIds"/> son
+/// los archivos que algún comentario ya nombra.</summary>
+internal sealed class InMemoryProjectQuotationCommentRepository : IProjectQuotationCommentRepository
+{
+    public List<ProjectQuotationComment> Added { get; } = [];
+
+    public Task<IReadOnlyList<ProjectQuotationComment>> ListAsync(
+        Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectQuotationComment>>(
+            [.. Added.Where(comment => comment.TenantId == tenantId && comment.QuotationId == quotationId)
+                .OrderByDescending(comment => comment.CreatedAt)]);
+
+    public Task<bool> HasFileAsync(Guid tenantId, QuotationId quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(Added.Any(comment =>
+            comment.TenantId == tenantId && comment.QuotationId == quotationId && comment.Files.Any(file => file.FileId == fileId)));
+
+    public void Add(ProjectQuotationComment comment) => Added.Add(comment);
+}
+
+/// <summary>Storage visto desde los comentarios (spec 2026-12-15 §2): los archivos disponibles, cada uno de una cotización. Como el
+/// adaptador real, un archivo de otra cotización responde igual que uno que no existe. Guarda con qué cotización se le preguntó.</summary>
+internal sealed class StubProjectCommentAttachmentStorage : IProjectCommentAttachmentStorage
+{
+    private readonly Dictionary<Guid, (Guid QuotationId, ProjectCommentFileInfo Info)> _available = [];
+
+    public List<Guid> OpenedFor { get; } = [];
+
+    public ProjectCommentAttachmentCompletion Completion { get; set; } = ProjectCommentAttachmentCompletion.Available;
+
+    /// <summary>Un archivo disponible de esa cotización.</summary>
+    public Guid Seed(Guid quotationId, string name = "acta.pdf", string mimeType = "application/pdf", long sizeBytes = 2048)
+    {
+        var fileId = Guid.CreateVersion7();
+        _available[fileId] = (quotationId, new ProjectCommentFileInfo(fileId, name, mimeType, sizeBytes));
+        return fileId;
+    }
+
+    public Task<ProjectCommentUpload> OpenAsync(
+        Guid tenantId, Guid quotationId, string name, string mimeType, long sizeBytes, CancellationToken cancellationToken)
+    {
+        OpenedFor.Add(quotationId);
+        var fileId = Guid.CreateVersion7();
+        return Task.FromResult(new ProjectCommentUpload(
+            fileId,
+            new Uri($"https://r2.test/{fileId}"),
+            new Dictionary<string, string> { ["Content-Type"] = mimeType }));
+    }
+
+    public Task<ProjectCommentAttachmentCompletion> CompleteAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
+            ? Completion
+            : ProjectCommentAttachmentCompletion.NotFound);
+
+    public Task<ProjectCommentFileInfo?> FindAvailableAsync(
+        Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId ? seeded.Info : null);
+
+    public Task<Uri?> CreateDownloadUrlAsync(Guid tenantId, Guid quotationId, Guid fileId, CancellationToken cancellationToken) =>
+        Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
+            ? new Uri($"https://r2.test/{fileId}")
+            : null);
 }

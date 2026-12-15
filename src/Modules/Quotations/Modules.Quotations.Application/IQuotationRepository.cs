@@ -11,6 +11,9 @@ public enum QuotationKindFilter
     All
 }
 
+/// <summary>Lo que se sabe de una cotización sin cargarla: su tipo y si es de las que tienen plan (<c>project_stage IS NOT NULL</c>).</summary>
+public sealed record QuotationHeader(QuotationKind Kind, bool HasProjectPlan);
+
 // Todo metodo recibe tenantId primero: el filtro de tenant es parte de la consulta, nunca un
 // argumento opcional que el llamador se pueda olvidar. Mismo criterio que ICustomerRepository.
 //
@@ -19,9 +22,9 @@ public enum QuotationKindFilter
 // repositorio no decide husos.
 public interface IQuotationRepository
 {
-    /// <summary>Sólo el tipo de la cotización, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
-    /// para la guarda de módulo (spec 2026-11-26 §7).</summary>
-    Task<QuotationKind?> FindKindAsync(
+    /// <summary>El tipo de la cotización y si tiene plan, sin cargarla; <c>null</c> si no existe en el tenant. Lo usa el historial
+    /// para la guarda de módulo (spec 2026-11-26 §7) y la de plan (spec 2026-12-15 §2).</summary>
+    Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 
     Task<Quotation?> FindAsync(
@@ -130,6 +133,30 @@ public interface IQuotationRepository
         Guid tenantId,
         IReadOnlyCollection<QuotationId> quotationIds,
         CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Una página de las cotizaciones con plan (spec 2026-12-15 §2), de la más nueva a la más vieja, y el total que la acompaña.
+    /// Sólo las que tienen etapa (<c>project_stage IS NOT NULL</c>): las de noviembre no están. <paramref name="search"/> busca en
+    /// el número y en el nombre del proyecto, sin comodines. Cada filtro es opcional y se combinan con AND. Sin las líneas ni las
+    /// partes: la fila no las pinta.
+    /// </summary>
+    Task<(IReadOnlyList<Quotation> Items, int Total)> SearchProjectPlansAsync(
+        Guid tenantId,
+        string? search,
+        ProjectQuotationStage? stage,
+        QuotationStatus? status,
+        MemberId? leadId,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Cuántas cotizaciones con plan <b>no anuladas</b> usan cada rol en alguna estimación, de una fase o suelta (spec 2026-12-15 §2,
+    /// D-17): el diccionario es <c>roleId → cotizaciones</c> y un rol que ninguna usa no aparece. Cuenta cotizaciones y no estimaciones:
+    /// un rol en varios ítems de la misma cotización suma uno. Sólo las del tenant. Lo pide Projects por el puerto
+    /// <c>IProjectRoleQuotationCounts</c> para la columna «cotizaciones» de su tabla de roles.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken);
 
     void Add(Quotation quotation);
 

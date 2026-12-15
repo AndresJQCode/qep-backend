@@ -38,6 +38,9 @@ internal sealed class QuotationsTenantDataPurger(
         new("quotations", "orders_export_layouts"),
         new("quotations", "pdf_payment_account"),
         new("quotations", "pdf_sections"),
+        // Spec 2026-12-15 §2: el hilo de comentarios de una cotización con plan. Lleva tenant_id, así que se declara; el borrado de
+        // quotations.quotations lo arrastra en cascada (y sus archivos con él), sin DELETE propio.
+        new("quotations", "project_quotation_comments"),
         new("quotations", "quotation_number_counters"),
         new("quotations", "quotation_pdfs"),
         new("quotations", "quotations"),
@@ -74,7 +77,8 @@ internal sealed class QuotationsTenantDataPurger(
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.orders WHERE tenant_id = {tenantId}", cancellationToken);
 
-        // RESTRICT desde orders: por eso va después. Cascada a ítems, partes, historial y quotation_pdfs.
+        // RESTRICT desde orders: por eso va después. Cascada a ítems, partes, historial, quotation_pdfs y el hilo de comentarios con
+        // sus archivos (project_quotation_comments y project_quotation_comment_files).
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM quotations.quotations WHERE tenant_id = {tenantId}", cancellationToken);
 

@@ -69,6 +69,8 @@ internal static class ProjectsRegistration
     {
         services.AddScoped<Modules.Projects.Application.IProjectsCatalogLookup, ProjectsCatalogLookup>();
         services.AddScoped<Modules.Projects.Application.IProjectsSiigoCodes, ProjectsSiigoCodes>();
+        // Spec 2026-12-15 §2 (D-17): la columna «cotizaciones» de la tabla de roles la cuenta Quotations (Projects no lo referencia).
+        services.AddScoped<Modules.Projects.Application.IProjectRoleQuotationCounts, ProjectRoleQuotationCounts>();
         return services;
     }
 

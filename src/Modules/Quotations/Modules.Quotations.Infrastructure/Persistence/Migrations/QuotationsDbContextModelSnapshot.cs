@@ -904,6 +904,93 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.ToTable("orders_export_layouts", "quotations");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<Guid>("AuthorMemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("author_member_id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<string>("Text")
+                        .IsRequired()
+                        .HasMaxLength(4000)
+                        .HasColumnType("character varying(4000)")
+                        .HasColumnName("text");
+
+                    b.HasKey("Id")
+                        .HasName("PK_project_quotation_comments");
+
+                    b.HasIndex("AuthorMemberId")
+                        .HasDatabaseName("IX_project_quotation_comments_author");
+
+                    b.HasIndex("QuotationId");
+
+                    b.HasIndex("TenantId", "QuotationId", "CreatedAt", "Id")
+                        .IsDescending(false, false, true, true)
+                        .HasDatabaseName("IX_project_quotation_comments_tenant_quotation_created");
+
+                    b.ToTable("project_quotation_comments", "quotations");
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationCommentFile", b =>
+                {
+                    b.Property<Guid>("CommentId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("comment_id");
+
+                    b.Property<Guid>("FileId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("file_id");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasMaxLength(260)
+                        .HasColumnType("character varying(260)")
+                        .HasColumnName("file_name");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .HasMaxLength(150)
+                        .HasColumnType("character varying(150)")
+                        .HasColumnName("mime_type");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer")
+                        .HasColumnName("position");
+
+                    b.Property<long>("SizeBytes")
+                        .HasColumnType("bigint")
+                        .HasColumnName("size_bytes");
+
+                    b.HasKey("CommentId", "FileId");
+
+                    b.HasIndex("FileId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_quotation_comment_files_file");
+
+                    b.ToTable("project_quotation_comment_files", "quotations", t =>
+                        {
+                            t.HasCheckConstraint("CK_project_quotation_comment_files_position", "position BETWEEN 0 AND 4");
+
+                            t.HasCheckConstraint("CK_project_quotation_comment_files_size", "size_bytes > 0");
+                        });
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.Quotation", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1046,6 +1133,19 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("pdf_file_id");
 
+                    b.Property<Guid?>("ProjectEstimatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_estimator_id");
+
+                    b.Property<string>("ProjectName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("project_name");
+
+                    b.Property<string>("ProjectPlan")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_plan");
+
                     b.Property<string>("ProjectPricingMode")
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");
@@ -1053,6 +1153,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProjectScope")
                         .HasColumnType("jsonb")
                         .HasColumnName("project_scope");
+
+                    b.Property<string>("ProjectStage")
+                        .HasColumnType("text")
+                        .HasColumnName("project_stage");
 
                     b.Property<string>("QuotationNumber")
                         .IsRequired()
@@ -1171,6 +1275,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_quotations_kind", "kind IN ('Standard','Project')");
 
                             t.HasCheckConstraint("CK_quotations_project_pricing_mode", "project_pricing_mode IN ('Global','PerPhase')");
+
+                            t.HasCheckConstraint("CK_quotations_project_stage", "project_stage IN ('Estimating','Pricing','Ready')");
                         });
                 });
 
@@ -2138,6 +2244,24 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Navigation("Columns");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.Quotation", null)
+                        .WithMany()
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationCommentFile", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.ProjectQuotationComment", null)
+                        .WithMany("Files")
+                        .HasForeignKey("CommentId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.Quotation", b =>
                 {
                     b.OwnsMany("Modules.Quotations.Domain.DocumentWithholding", "Withholdings", b1 =>
@@ -2346,6 +2470,11 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Navigation("Parties");
 
                     b.Navigation("PaymentProofs");
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
+                {
+                    b.Navigation("Files");
                 });
 
             modelBuilder.Entity("Modules.Quotations.Domain.Quotation", b =>

@@ -234,6 +234,52 @@ internal static class QuotationsRegistration
         services.AddScoped<ICommandHandler<SetFreightTaxRateCommand, CarrierSettingsDto>, SetFreightTaxRateHandler>();
         services.AddScoped<ICommandHandler<SetFreightChargeModesCommand, CarrierSettingsDto>, SetFreightChargeModesHandler>();
         services.AddScoped<IQueryHandler<GetShippingOptionsQuery, ShippingOptionsDto>, GetShippingOptionsHandler>();
+        // Spec 2026-12-15 §2: la cotización de proyecto con plan, en las rutas de Proyectos. A mano, como el resto: un handler que falte
+        // compila, mapea su endpoint y responde 500. Los validadores entran con AddValidatorsFromAssemblyContaining de abajo.
+        services.AddScoped<
+            ICommandHandler<CreateProjectQuotationCommand, ProjectQuotationDto>,
+            CreateProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProjectQuotationQuery, ProjectQuotationDto>,
+            GetProjectQuotationHandler>();
+        services.AddScoped<
+            ICommandHandler<UpdateProjectQuotationCommand, ProjectQuotationDto>,
+            UpdateProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationsQuery, ProjectQuotationPage>,
+            ListProjectQuotationsHandler>();
+        services.AddScoped<
+            ICommandHandler<SaveProjectScopeCommand, ProjectQuotationDto>,
+            SaveProjectScopeHandler>();
+        services.AddScoped<
+            ICommandHandler<SubmitProjectScopeCommand, ProjectQuotationDto>,
+            SubmitProjectScopeHandler>();
+        services.AddScoped<
+            ICommandHandler<ReturnProjectToEstimationCommand, ProjectQuotationDto>,
+            ReturnProjectToEstimationHandler>();
+        services.AddScoped<
+            ICommandHandler<VoidProjectQuotationCommand, ProjectQuotationDto>,
+            VoidProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
+            ListProjectQuotationHistoryHandler>();
+        // Los comentarios del hilo y sus archivos (D-14).
+        services.AddScoped<
+            IQueryHandler<ListProjectCommentsQuery, IReadOnlyList<ProjectQuotationCommentDto>>,
+            ListProjectCommentsHandler>();
+        services.AddScoped<
+            ICommandHandler<AddProjectCommentCommand, ProjectQuotationCommentDto>,
+            AddProjectCommentHandler>();
+        services.AddScoped<
+            ICommandHandler<OpenProjectCommentAttachmentCommand, ProjectCommentAttachmentSessionDto>,
+            OpenProjectCommentAttachmentHandler>();
+        services.AddScoped<
+            ICommandHandler<CompleteProjectCommentAttachmentCommand, ProjectCommentAttachmentStatusDto>,
+            CompleteProjectCommentAttachmentHandler>();
+        services.AddScoped<
+            IQueryHandler<GetProjectCommentFileDownloadQuery, ProjectCommentDownloadDto>,
+            GetProjectCommentFileDownloadHandler>();
+        services.AddScoped<ProjectQuotationComposer>();
         services.AddValidatorsFromAssemblyContaining<CreateQuotationValidator>();
         return services;
     }
@@ -264,6 +310,13 @@ internal static class QuotationsRegistration
         // AddCatalogInfrastructure.
         services.AddScoped<IQuotationCustomerLookup, QuotationCustomerLookup>();
         services.AddScoped<IQuotationAdvisorLookup, QuotationAdvisorLookup>();
+        // Spec 2026-12-15 §2: los roles y las tarifas de Proyectos para estimar y sugerir (Quotations no referencia Projects), y la regla
+        // «membresía activa del tenant» de Pipeline para el líder y el estimador: un adaptador para dos puertos.
+        services.AddScoped<IProjectRoleDirectory, ProjectRoleDirectory>();
+        services.AddScoped<IQuotationActiveMembers, PipelineActiveMembers>();
+        // Spec 2026-12-15 §2: los adjuntos de los comentarios de una cotización de proyecto sobre la subida sin miembro de Storage
+        // (Quotations no referencia Storage). El dueño del archivo es la cotización.
+        services.AddScoped<IProjectCommentAttachmentStorage, ProjectCommentAttachmentStorage>();
         services.AddScoped<IQuotationProductLookup, QuotationProductLookup>();
         services.AddScoped<IQuotationCompanyLookup, QuotationCompanyLookup>();
         // Mismo patron (CAT-05) entre `quotations` y `geography`: resuelve la ciudad de una parte

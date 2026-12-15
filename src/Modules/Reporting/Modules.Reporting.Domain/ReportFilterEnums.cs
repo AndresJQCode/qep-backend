@@ -35,13 +35,15 @@ public enum OrderSourceFilter
 }
 
 /// <summary>
-/// Los cinco estados de <c>QuotationStatus</c>. Ver <see cref="OrderPaymentStatusFilter"/> sobre
+/// Los seis estados de <c>QuotationStatus</c>. Ver <see cref="OrderPaymentStatusFilter"/> sobre
 /// por qué se redeclaran.
 ///
-/// <see cref="Converted"/> es la cotización que ya terminó en pedido. **No hay "Approved"**: ése
-/// es un estado del pedido, no de la cotización. Las que se convirtieron antes de que existiera
-/// <see cref="Converted"/> siguen en <see cref="Sent"/> (no hubo backfill), así que para "las
-/// cotizaciones que terminaron en pedido" el reporte que no se equivoca sigue siendo el de pedidos.
+/// <see cref="Converted"/> es la cotización que ya terminó en pedido. Las que se convirtieron antes de
+/// que existiera <see cref="Converted"/> siguen en <see cref="Sent"/> (no hubo backfill), así que para
+/// "las cotizaciones que terminaron en pedido" el reporte que no se equivoca sigue siendo el de pedidos.
+/// <see cref="Approved"/> (spec 2026-12-15, Proyectos) es la cotización de proyecto que el cliente aprobó:
+/// la escribirá la rebanada 5, y el informe ya la cuenta para que un pod de esta versión pueda leerla.
+/// No es el «Approved» del pedido.
 /// </summary>
 public enum QuotationStatusFilter
 {
@@ -49,7 +51,8 @@ public enum QuotationStatusFilter
     Sent,
     Expired,
     Voided,
-    Converted
+    Converted,
+    Approved
 }
 
 /// <summary>The two values of Catalog's <c>ProductPriceField</c>; a base-price row says its

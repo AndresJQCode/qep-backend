@@ -1164,6 +1164,8 @@ Modules.Quotations.Application.AddOrderPaymentProofsValidator | paymentProofs[] 
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | updatedProofs[] OrderPaymentProofUpdateRequestValidator | amount
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | updatedProofs[] OrderPaymentProofUpdateRequestValidator | newFileId
 Modules.Quotations.Application.AddOrderPaymentProofsValidator | updatedProofs[] OrderPaymentProofUpdateRequestValidator | proofId
+Modules.Quotations.Application.AddProjectCommentValidator | . | fileIds
+Modules.Quotations.Application.AddProjectCommentValidator | . | text
 Modules.Quotations.Application.AddQuotationItemValidator | . | quantity
 Modules.Quotations.Application.AddQuotationItemValidator | . | variantId
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | . | <sin nombre>
@@ -1210,6 +1212,11 @@ Modules.Quotations.Application.CreateOrderValidator | paymentProofs[] ChildRules
 Modules.Quotations.Application.CreateOrderValidator | paymentProofs[] ChildRules | fileId
 Modules.Quotations.Application.CreateOrderValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.CreateOrderValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | clientId
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | clientRequest
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | estimatorMemberId
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | leadMemberId
+Modules.Quotations.Application.CreateProjectQuotationValidator | . | name
 Modules.Quotations.Application.CreateQuotationValidator | . | clientId
 Modules.Quotations.Application.CreateQuotationValidator | . | items
 Modules.Quotations.Application.CreateQuotationValidator | . | items[]
@@ -1255,6 +1262,9 @@ Modules.Quotations.Application.ExportQuotationsValidator | . | createdFrom
 Modules.Quotations.Application.ExportQuotationsValidator | . | createdTo
 Modules.Quotations.Application.ExportQuotationsValidator | . | createdTo
 Modules.Quotations.Application.ExportQuotationsValidator | . | createdTo
+Modules.Quotations.Application.OpenProjectCommentAttachmentValidator | . | mimeType
+Modules.Quotations.Application.OpenProjectCommentAttachmentValidator | . | name
+Modules.Quotations.Application.OpenProjectCommentAttachmentValidator | . | sizeBytes
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | clientId
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | items
 Modules.Quotations.Application.PreviewNewQuotationValidator | . | items[]
@@ -1388,6 +1398,36 @@ Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeR
 Modules.Quotations.Application.PreviewQuotationValidator | project ProjectScopeRequestValidator | serviceVariantId
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewQuotationValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | <sin nombre>
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | assumptions
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | exclusions
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | items
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | items
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | items[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | phases
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | phases
+Modules.Quotations.Application.ProjectPlanScopeValidator | . | phases[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules > estimates[] ChildRules | hours
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules > estimates[] ChildRules | roleId
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | detail
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | estimates[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | id
+Modules.Quotations.Application.ProjectPlanScopeValidator | items[] ChildRules | text
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules > estimates[] ChildRules | hours
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules > estimates[] ChildRules | roleId
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | detail
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | estimates[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | id
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules > items[] ChildRules | text
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | id
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | items[]
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | name
+Modules.Quotations.Application.ProjectPlanScopeValidator | phases[] ChildRules | optional
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | <sin nombre>
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | globalPrice
 Modules.Quotations.Application.ProjectScopeRequestValidator | . | items[]
@@ -1404,6 +1444,7 @@ Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRule
 Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | name
 Modules.Quotations.Application.ProjectScopeRequestValidator | phases[] ChildRules | price
 Modules.Quotations.Application.RecognizeOrderCarrierValidator | . | carrierId
+Modules.Quotations.Application.ReturnToEstimationValidator | . | note
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.country
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.identificationNumber
 Modules.Quotations.Application.SaveOrderEditsValidator | . | billing.party.identificationNumber
@@ -1501,6 +1542,10 @@ Modules.Quotations.Application.UpdatePdfContentValidator | paymentNotice PdfSect
 Modules.Quotations.Application.UpdatePdfContentValidator | paymentNotice PdfSectionDtoValidator | title
 Modules.Quotations.Application.UpdatePdfContentValidator | terms PdfSectionDtoValidator | contentHtml
 Modules.Quotations.Application.UpdatePdfContentValidator | terms PdfSectionDtoValidator | title
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | clientRequest
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | estimatorMemberId
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | leadMemberId
+Modules.Quotations.Application.UpdateProjectQuotationValidator | . | name
 Modules.Quotations.Application.UpdateQuotationItemValidator | . | quantity
 Modules.Quotations.Application.UpdateQuotationSettingsValidator | . | minimumTotals
 Modules.Quotations.Application.UpdateQuotationSettingsValidator | . | minimumTotals
