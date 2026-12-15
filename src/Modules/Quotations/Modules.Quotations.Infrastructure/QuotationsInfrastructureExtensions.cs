@@ -39,6 +39,8 @@ public static class QuotationsInfrastructureExtensions
         services.AddScoped<IQuotationRepository, QuotationRepository>();
         // Spec 2026-12-15 §2: los comentarios de la cotización de proyecto con plan, en tablas propias.
         services.AddScoped<IProjectQuotationCommentRepository, ProjectQuotationCommentRepository>();
+        // Spec 2026-12-15 de envío: los enlaces de aprobación (sólo el hash del token), en su tabla propia.
+        services.AddScoped<IProjectApprovalLinkRepository, ProjectApprovalLinkRepository>();
         services.AddScoped<IQuotationsUnitOfWork, QuotationsUnitOfWork>();
         // Spec 2026-12-08: lo que el alta siembra y la eliminación de una empresa borra.
         services.AddScoped<ITenantDataPurger, QuotationsTenantDataPurger>();

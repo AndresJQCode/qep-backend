@@ -997,4 +997,131 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(QuotationStatus.Draft, quotation.Status);
         Assert.Null(quotation.ProjectApproval);
     }
+
+    // --- Enviar por correo (spec 2026-12-15 de envío, rebanada 6) ---
+
+    [Fact]
+    public void SendingAReadyDraftMarksItSentAndBumpsTheVersionOnce()
+    {
+        var quotation = ReadyQuotation();
+        var versionBefore = quotation.Version;
+        var sentAt = Now.AddHours(1);
+
+        var undo = quotation.SendProject(Lead, sentAt);
+
+        Assert.Equal(QuotationStatus.Sent, quotation.Status);
+        Assert.Equal(sentAt, quotation.SentAt);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(new ProjectSendUndo(QuotationStatus.Draft, null), undo);
+    }
+
+    [Fact]
+    public void ResendingKeepsItSentAndReturnsThePreviousSentAt()
+    {
+        var quotation = ReadyQuotation();
+        var firstSentAt = Now.AddHours(1);
+        quotation.SendProject(Lead, firstSentAt);
+        var versionBefore = quotation.Version;
+        var resentAt = Now.AddHours(2);
+
+        var undo = quotation.SendProject(OtherLead, resentAt);
+
+        Assert.Equal(QuotationStatus.Sent, quotation.Status);
+        Assert.Equal(resentAt, quotation.SentAt);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(new ProjectSendUndo(QuotationStatus.Sent, firstSentAt), undo);
+    }
+
+    [Theory]
+    [InlineData(QuotationStatus.Approved)]
+    [InlineData(QuotationStatus.Voided)]
+    [InlineData(QuotationStatus.Expired)]
+    public void ASendOutsideDraftOrSentIsNotEditable(QuotationStatus status)
+    {
+        var quotation = ReadyQuotation();
+        SeedStatus(quotation, status);
+        var versionBefore = quotation.Version;
+
+        Assert.Equal("quotation.quotation.not_editable", Rejected(() => quotation.SendProject(Lead, Now)).Code);
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(status, quotation.Status);
+        Assert.Null(quotation.SentAt);
+    }
+
+    [Fact]
+    public void ASendBeforeReadyIsStageInvalid()
+    {
+        var estimating = NewPlan();
+        var pricing = InPricing();
+        Price(pricing, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+
+        foreach (var quotation in new[] { estimating, pricing })
+        {
+            var versionBefore = quotation.Version;
+
+            Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => quotation.SendProject(Lead, Now)).Code);
+            Assert.Equal(versionBefore, quotation.Version);
+            Assert.Null(quotation.SentAt);
+        }
+    }
+
+    [Fact]
+    public void ASendWithPricingGapsIsPricingIncomplete()
+    {
+        var quotation = InPricing();
+        Price(quotation);
+        SeedPlan(quotation, quotation.ProjectPlan! with { Stage = ProjectQuotationStage.Ready });
+        var versionBefore = quotation.Version;
+
+        var error = Assert.Throws<ProjectPricingIncompleteException>(() => quotation.SendProject(Lead, Now));
+
+        Assert.Equal("quotation.project.pricing_incomplete", error.Code);
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+    }
+
+    [Fact]
+    public void ASendWithoutAPlanIsPlanRequired()
+    {
+        var november = Quotation.Create(
+            QuotationId.New(), TenantId, "QUO-2026-0004", ClientId, Lead, null, null, null, QuotationParties.Empty, null,
+            "COP", false, [], MunicipalContext.None, Lead, Now, QuotationKind.Project);
+
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.SendProject(Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.PlanRequired, Rejected(november.EnsureProjectSendable).Code);
+    }
+
+    [Fact]
+    public void RevertingASendRestoresStatusAndSentAt()
+    {
+        var quotation = ReadyQuotation();
+        var versionBefore = quotation.Version;
+        var updatedByBefore = quotation.UpdatedBy;
+        var undo = quotation.SendProject(OtherLead, Now.AddHours(1));
+
+        quotation.RevertProjectSend(undo, Now.AddHours(2));
+
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+        Assert.Null(quotation.SentAt);
+        Assert.Equal(versionBefore + 2, quotation.Version);
+        Assert.Equal(OtherLead, quotation.UpdatedBy);
+        Assert.NotEqual(updatedByBefore, quotation.UpdatedBy);
+        Assert.Equal(Now.AddHours(2), quotation.UpdatedAt);
+    }
+
+    [Fact]
+    public void RevertingAResendGoesBackToSentWithThePreviousSentAt()
+    {
+        var quotation = ReadyQuotation();
+        var firstSentAt = Now.AddHours(1);
+        quotation.SendProject(Lead, firstSentAt);
+        var versionBefore = quotation.Version;
+        var undo = quotation.SendProject(OtherLead, Now.AddHours(2));
+
+        quotation.RevertProjectSend(undo, Now.AddHours(3));
+
+        Assert.Equal(QuotationStatus.Sent, quotation.Status);
+        Assert.Equal(firstSentAt, quotation.SentAt);
+        Assert.Equal(versionBefore + 2, quotation.Version);
+    }
 }

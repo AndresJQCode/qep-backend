@@ -30,5 +30,7 @@
     <ProjectReference Include="..\..\..\src\Modules\Buyers\Modules.Buyers.Api\Modules.Buyers.Api.csproj" />
     <!-- SupportPublicPathsTests ata el prefijo y la política CORS de Bootstrapper al grupo público de Support.Api. -->
     <ProjectReference Include="..\..\..\src\Modules\Support\Modules.Support.Api\Modules.Support.Api.csproj" />
+    <!-- ProjectPublicPathsTests ata el prefijo de Bootstrapper al grupo público de cotizaciones de proyecto de Quotations.Api. -->
+    <ProjectReference Include="..\..\..\src\Modules\Quotations\Modules.Quotations.Api\Modules.Quotations.Api.csproj" />
   </ItemGroup>
 </Project>

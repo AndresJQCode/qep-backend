@@ -1,0 +1,30 @@
+namespace Modules.Quotations.Application;
+
+/// <summary>
+/// Lo que la página pública del cliente muestra de una cotización de proyecto (spec 2026-12-15 de envío, D-7). Notas BFF:
+/// <list type="bullet">
+/// <item><c>Quotation</c> es la misma vista del cliente de la consola y del PDF (<see cref="ProjectClientViewDto"/>): por construcción
+/// no tiene dónde poner tarifas, sugerido, roles, comentarios, lo que pidió el cliente, el estimador ni los tipos de servicio. Con la
+/// aprobación hecha lee los montos congelados.</item>
+/// <item><c>State</c> es <c>Open</c> (se puede aprobar) o <c>Approved</c> (sólo lectura, con <c>Approval</c>): la página decide qué
+/// botón dibuja sin conocer el estado del backend. Una cotización cerrada (editada, reenviada, anulada, vencida) no llega acá: es el
+/// 409 <c>quotation.approval.closed</c>, que no dice por qué.</item>
+/// <item><c>Approval</c> no lleva el medio ni quién la registró: en esta página siempre fue el enlace. <c>AcceptedOptionalPhaseIds</c>
+/// viaja siempre, vacía si no aceptó ninguna.</item>
+/// <item><c>LogoUrl</c> es la URL pública del logo de la empresa, o <c>null</c> sin logo publicado.</item>
+/// </list>
+/// </summary>
+public sealed record PublicProjectQuotationDto(
+    string TenantName,
+    string? LogoUrl,
+    string State,
+    ProjectClientViewDto Quotation,
+    PublicProjectApprovalDto? Approval);
+
+public sealed record PublicProjectApprovalDto(DateOnly ApprovedOn, IReadOnlyList<Guid> AcceptedOptionalPhaseIds);
+
+/// <summary>El cuerpo de consultar: el token va en el cuerpo, nunca en la ruta (no queda en los logs de acceso).</summary>
+public sealed record PublicProjectLookupRequest(string? Token);
+
+/// <summary>El cuerpo de aprobar: el token y las fases opcionales que el cliente acepta (vacía si ninguna; viaja siempre).</summary>
+public sealed record PublicProjectApproveRequest(string? Token, IReadOnlyList<Guid>? AcceptedOptionalPhaseIds);

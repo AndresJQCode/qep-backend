@@ -657,6 +657,10 @@ internal sealed class RecordingQuotationAuditPublisher : IQuotationAuditPublishe
     public void PublishByIntegration(
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
         Actions.Add(action);
+
+    public void PublishBySystem(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
+        Actions.Add(action);
 }
 
 internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
@@ -674,6 +678,11 @@ internal sealed class NoOpQuotationAuditPublisher : IQuotationAuditPublisher
     }
 
     public void PublishByIntegration(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt)
+    {
+    }
+
+    public void PublishBySystem(
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt)
     {
     }

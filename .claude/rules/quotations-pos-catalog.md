@@ -261,3 +261,20 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   Dos aprobaciones a la vez dejan una por el token de concurrencia `Version`: la segunda cae con 412 y se lleva su historial, su auditoría y su
   evento, que van en la misma transacción (`TwoApprovalsAtOnceLeaveOne`). El evento `quotations.project-quotation.approved.v1` lleva el payload de
   `sent.v1` (contrato con Pipeline) con el total del documento aprobado, fases aceptadas incluidas.
+- **El enlace de aprobación (`ProjectApprovalLink`, spec 2026-12-15 de envío, tarjeta 497) se cierra por la versión, no revocando en cada
+  handler.** `IsOpenFor` exige `Sent`, sin revocar ni aprobar y `quotation.Version == QuotationVersion`: editar la cabecera, anular, vencer,
+  aprobar a mano, reasignar el estimador o cualquier otro cambio que suba la versión lo cierra sin tocar su fila
+  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La vigencia se mira aparte: una `Sent`
+  con `ValidUntil` anterior a «hoy» de la empresa es `closed` aunque el barrido no la haya marcado `Expired`
+  (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
+  guarda **sólo el SHA-256** del token (`ProjectApprovalTokens`): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
+  una ruta, la respuesta de `send`, un evento, la auditoría, el historial o un log (`TheTokenIsNowhereButInTheEmail`,
+  `AChannelFailureIsFailedAndLogsOnlyTheExceptionType`). **El orden del envío** (`SendProjectQuotationHandler`): guardado A (enviada y enlace),
+  correo, y guardado B (`sent.v1`, sólo con el envío aceptado) o guardado C (deshace estado y `SentAt` con `RevertProjectSend`, revoca; si cae
+  por concurrencia, revoca el enlace aparte). Lo que sigue a que el proveedor aceptó guarda con `CancellationToken.None` y es
+  `quotation.send.unrecorded` si falla (`ARejectedEmailGoesBackRevokesTheLinkAndCanBeRetried`, `AnAcceptedEmailWhoseEventIsNotSavedIsUnrecorded`).
+  **Las rutas públicas** (`/api/v1/public/projects/{slug}/quotation/…`): el tenant sale del slug (`ProjectPublicResolver`, falla cerrado sin fila de
+  módulos), toda causa de «no existe» es el mismo `404 quotation.approval.not_found` por un solo método (`EveryUnknownTokenIsTheSame404`), un
+  enlace cerrado es `409 quotation.approval.closed` sin decir por qué, con `no-store` y CSRF puesto (la página es de la SPA; no hay excepción:
+  `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). El enlace y la cotización se leen en dos consultas: antes de decir «cerrado» se
+  relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).

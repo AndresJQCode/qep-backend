@@ -1,9 +1,23 @@
 namespace Modules.Quotations.Domain;
 
-/// <summary>Los códigos de contrato de las cotizaciones y los pedidos de proyecto (spec 2026-11-26 §6.7). Todos son
-/// 422.</summary>
+/// <summary>Los códigos de contrato de las cotizaciones y los pedidos de proyecto (spec 2026-11-26 §6.7). Son 422, salvo los del
+/// enlace de aprobación y el correo (spec 2026-12-15 de envío): <see cref="EmailFailed"/> es 502, <see cref="ApprovalNotFound"/> 404 y
+/// <see cref="ApprovalClosed"/> 409; los mapea <c>ApiExceptionHandler</c> por el tipo de excepción, no por el código.</summary>
 public static class ProjectErrors
 {
+    /// <summary>Enviar la cotización a un cliente sin correo en su ficha (422).</summary>
+    public const string CustomerEmailRequired = "quotation.project.customer_email_required";
+
+    /// <summary>El proveedor de correo rechazó el envío: la cotización vuelve a su estado y el enlace se revoca (502).</summary>
+    public const string EmailFailed = "quotation.project.email_failed";
+
+    /// <summary>El enlace de aprobación no existe, es de otra empresa, está mal formado o su empresa no sirve proyectos: un solo 404
+    /// para todo (404).</summary>
+    public const string ApprovalNotFound = "quotation.approval.not_found";
+
+    /// <summary>El enlace de aprobación existe pero ya no está abierto: se editó, reenvió, anuló, venció o aprobó otra vía (409).</summary>
+    public const string ApprovalClosed = "quotation.approval.closed";
+
     /// <summary>El servicio elegido no existe, está inactivo o no es un servicio.</summary>
     public const string ServiceInvalid = "quotation.project.service_invalid";
 

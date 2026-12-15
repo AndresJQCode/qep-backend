@@ -1177,6 +1177,7 @@ Modules.Quotations.Application.AddQuotationItemValidator | . | variantId
 Modules.Quotations.Application.ApproveProjectQuotationValidator | . | acceptedOptionalPhaseIds
 Modules.Quotations.Application.ApproveProjectQuotationValidator | . | approvedOn
 Modules.Quotations.Application.ApproveProjectQuotationValidator | . | channel
+Modules.Quotations.Application.ApprovePublicProjectQuotationValidator | . | acceptedOptionalPhaseIds
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | . | <sin nombre>
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | . | toAdd[]
 Modules.Quotations.Application.BatchUpdateQuotationItemsValidator | toAdd[] ChildRules | quantity

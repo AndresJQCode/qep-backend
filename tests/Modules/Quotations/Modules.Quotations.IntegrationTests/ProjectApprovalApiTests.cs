@@ -27,23 +27,6 @@ public sealed class ProjectApprovalApiTests(SharedQuotationsHost sharedHost) : I
 
     private async Task<Setup> SetUpAsync() => await ProjectPricingSupport.SetUpAsync(await sharedHost.StartTestAsync());
 
-    // Una cotización con el prototipo al 40/30/30, empresa que cobra IVA y vigencia, en «lista».
-    private static async Task<ProjectQuotationDto> ReadyAsync(Setup setup)
-    {
-        var quotation = await InPricingAsync(setup);
-        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
-        var saved = await SavePricingAsync(
-            setup,
-            quotation,
-            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
-        using var response = await SendAsync(
-            setup.Manager,
-            HttpMethod.Post,
-            $"{QuotationsOf(setup.TenantId)}/{quotation.Id}/ready",
-            ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
-        return await ReadAsync(response, HttpStatusCode.OK);
-    }
-
     private static object ApprovalBody(string approvedOn, string channel = "Meeting", params Guid[] acceptedPhases) =>
         new { approvedOn, channel, acceptedOptionalPhaseIds = acceptedPhases };
 
@@ -68,11 +51,6 @@ public sealed class ProjectApprovalApiTests(SharedQuotationsHost sharedHost) : I
         using var response = await ApproveAsync(setup, quotation, ApprovalBody(InDays(0), "Meeting", acceptedPhases));
         return await ReadAsync(response, HttpStatusCode.OK);
     }
-
-    private static async Task<IReadOnlyList<JsonElement>> EventsOfAsync(QepApiFactory factory, string eventName, Guid quotationId) =>
-        [.. (await OutboxMessagesAsync(factory, eventName))
-            .Where(message => message.PayloadJson.Contains(quotationId.ToString(), StringComparison.OrdinalIgnoreCase))
-            .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.Clone())];
 
     private static async Task<int> OrdersOfAsync(QepApiFactory factory, Guid quotationId)
     {
