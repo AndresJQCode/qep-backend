@@ -18,6 +18,7 @@ namespace Modules.Quotations.IntegrationTests;
 public sealed class ProjectQuotationsMigrationTests
 {
     private const string LastMigrationBeforeProjects = "AddOrdersExportLayoutPhoneDialCode";
+    private const string LastMigrationBeforeProjectPlan = "AddOrderPickupPoint";
 
     private const string TenantId = "01900000-0000-7000-8000-000000007a01";
     private const string MemberId = "01900000-0000-7000-8000-000000007f01";
@@ -152,6 +153,105 @@ public sealed class ProjectQuotationsMigrationTests
         Assert.Equal(new[] { standard.Id.Value }, quotations);
         // El control positivo: la misma consulta sí devuelve el pedido estándar con línea física.
         Assert.Equal(new[] { standardOrder.Id.Value }, orders);
+    }
+
+    /// <summary><c>AddProjectQuotationPlan</c> (spec 2026-12-15 §2): sólo agrega. Lo que ya existía (una estándar y una de
+    /// proyecto de noviembre con su alcance) se lee igual y las columnas nuevas quedan en <c>NULL</c>; el <c>CHECK</c> cierra
+    /// los nombres de la etapa.</summary>
+    [Fact]
+    public async Task TheProjectPlanMigrationOnlyAddsNullableColumns()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await using var context = NewContext(connectionString);
+        var migrator = context.GetService<IMigrator>();
+        var target = context.Database.GetMigrations()
+            .Single(id => id.EndsWith($"_{LastMigrationBeforeProjectPlan}", StringComparison.Ordinal));
+        await migrator.MigrateAsync(target, TestContext.Current.CancellationToken);
+        await ExecuteAsync(connectionString, Insert(OldQuotation, OldOrder));
+        await ExecuteAsync(connectionString, Insert(NewQuotation, NewOrder));
+        await ExecuteAsync(
+            connectionString,
+            $"UPDATE quotations.quotations SET kind = 'Project', project_pricing_mode = 'Global', "
+            + "project_scope = '{\"pricingMode\":\"Global\",\"phases\":[],\"items\":[]}'::jsonb "
+            + $"WHERE id = '{NewQuotation}'");
+        const string snapshot =
+            "SELECT id::text || '|' || quotation_number || '|' || kind || '|' || total::text || '|' "
+            + "|| coalesce(project_scope::text, '-') FROM quotations.quotations ORDER BY id";
+        var before = await ListAsync(connectionString, snapshot);
+
+        await migrator.MigrateAsync(null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(before, await ListAsync(connectionString, snapshot));
+        Assert.Equal(
+            Enumerable.Repeat("-|-|-|-", 2),
+            await ListAsync(
+                connectionString,
+                "SELECT coalesce(project_plan::text, '-') || '|' || coalesce(project_stage, '-') || '|' "
+                + "|| coalesce(project_name, '-') || '|' || coalesce(project_estimator_id::text, '-') "
+                + "FROM quotations.quotations ORDER BY id"));
+        await AssertCheckViolationAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Other'",
+            "CK_quotations_project_stage");
+        // Las tres etapas válidas sí pasan.
+        await ExecuteAsync(
+            connectionString,
+            "UPDATE quotations.quotations SET project_stage = 'Estimating' WHERE quotation_number LIKE '%7101'");
+    }
+
+    [Fact]
+    public async Task APlanQuotationRoundTripsThroughTheDbContext()
+    {
+        await using var database = await StartEmptyDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        var member = new MemberId(Guid.Parse(MemberId));
+        var estimator = Guid.CreateVersion7();
+        var roleId = Guid.CreateVersion7();
+        var quotation = Quotation.CreateProjectPlan(
+            QuotationId.New(), Guid.Parse(TenantId), "COT-2026-0010", Guid.CreateVersion7(), member,
+            new ProjectPlanHeader("Portal de pacientes", "Un portal \"a la medida\" — con citas", estimator, new DateOnly(2027, 2, 1)),
+            "COP", false, [], member, Now);
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [
+                    new ProjectPlanPhase(
+                        Guid.CreateVersion7(), "Descubrimiento", false,
+                        [new ProjectPlanItem(Guid.CreateVersion7(), "Talleres", "Con ventas", [new ProjectPlanEstimate(roleId, 12.5m)])]),
+                    new ProjectPlanPhase(Guid.CreateVersion7(), "Opcional", true, []),
+                ],
+                [new ProjectPlanItem(Guid.CreateVersion7(), "Soporte", null, [])],
+                "Supuestos",
+                "Exclusiones"),
+            member,
+            Now);
+        await using (var context = NewContext(connectionString))
+        {
+            await context.Database.MigrateAsync(TestContext.Current.CancellationToken);
+            context.Add(quotation);
+            await context.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        await using var reading = NewContext(connectionString);
+        var reloaded = await reading.Quotations.SingleAsync(
+            value => value.Id == quotation.Id, TestContext.Current.CancellationToken);
+
+        Assert.Equal(quotation.ProjectPlan, reloaded.ProjectPlan);
+        Assert.Equal(ProjectQuotationStage.Estimating, reloaded.ProjectStage);
+        Assert.Equal("Portal de pacientes", reloaded.ProjectName);
+        Assert.Equal(new MemberId(estimator), reloaded.ProjectEstimatorId);
+        Assert.Null(reloaded.ProjectScope);
+        Assert.Null(reloaded.ProjectPricingMode);
+        // Releer no es un cambio: sin comparador por valor, EF reescribiría el jsonb en cada guardado.
+        reading.ChangeTracker.DetectChanges();
+        Assert.False(reading.ChangeTracker.HasChanges());
+        Assert.Equal(
+            "Estimating|Portal de pacientes|Estimating|scope,stage",
+            Assert.Single(await ListAsync(
+                connectionString,
+                "SELECT project_stage || '|' || project_name || '|' || (project_plan ->> 'stage') || '|' "
+                + "|| (SELECT string_agg(key, ',' ORDER BY key) FROM jsonb_object_keys(project_plan) AS key "
+                + "WHERE key IN ('scope','stage')) FROM quotations.quotations")));
     }
 
     private static (Quotation Quotation, Order Order) ConvertedStandard()

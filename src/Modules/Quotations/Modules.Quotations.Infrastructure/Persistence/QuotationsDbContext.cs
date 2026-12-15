@@ -112,6 +112,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             table.HasCheckConstraint("CK_quotations_kind", DocumentKindCheck);
             table.HasCheckConstraint(
                 "CK_quotations_project_pricing_mode", "project_pricing_mode IN ('Global','PerPhase')");
+            table.HasCheckConstraint(
+                "CK_quotations_project_stage", "project_stage IN ('Estimating','Pricing','Ready')");
         });
         quotation.HasKey(value => value.Id);
         quotation.Property(value => value.Id)
@@ -138,6 +140,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         quotation.Property(value => value.ProjectPricingMode)
             .HasColumnName("project_pricing_mode")
             .HasConversion<string>();
+        ConfigureProjectPlan(quotation);
         quotation.Property(value => value.GlobalScaleFloor)
             .HasColumnName("global_scale_floor");
         quotation.Property(value => value.CreatedAt).HasColumnName("created_at");
@@ -418,6 +421,44 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
                         ? null
                         : JsonSerializer.Deserialize<ProjectScope>(
                             JsonSerializer.Serialize(value, ProjectScopeJson), ProjectScopeJson)));
+    }
+
+    // Spec 2026-12-15 §2: el plan de una cotización de proyecto con alcance en horas. Foto jsonb (cabecera, etapa y alcance,
+    // enums por nombre) con tres espejos que sólo escribe el agregado: project_stage (discriminador y filtro, con CHECK),
+    // project_name (búsqueda y fila) y project_estimator_id (sonda de usuarios). Todas nulas y sin default: una cotización
+    // de antes, y lo que escriba un pod viejo, no tiene plan. El comparador va por el JSON, como el del alcance.
+    private static readonly JsonSerializerOptions ProjectPlanJson =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    private static void ConfigureProjectPlan(EntityTypeBuilder<Quotation> quotation)
+    {
+        quotation.Property(value => value.ProjectPlan)
+            .HasColumnName("project_plan")
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<ProjectPlan?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectPlanJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<ProjectPlan>(json, ProjectPlanJson)),
+                new ValueComparer<ProjectPlan?>(
+                    (left, right) => JsonSerializer.Serialize(left, ProjectPlanJson)
+                        == JsonSerializer.Serialize(right, ProjectPlanJson),
+                    value => JsonSerializer.Serialize(value, ProjectPlanJson).GetHashCode(StringComparison.Ordinal),
+                    value => value == null
+                        ? null
+                        : JsonSerializer.Deserialize<ProjectPlan>(
+                            JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
+        quotation.Property(value => value.ProjectStage)
+            .HasColumnName("project_stage")
+            .HasConversion<string>();
+        quotation.Property(value => value.ProjectName)
+            .HasColumnName("project_name")
+            .HasMaxLength(ProjectPlanLimits.NameMaxLength);
+        quotation.Property(value => value.ProjectEstimatorId)
+            .HasColumnName("project_estimator_id")
+            .HasConversion(
+                id => id.HasValue ? id.Value.Value : (Guid?)null,
+                value => value.HasValue ? new MemberId(value.Value) : null);
+        quotation.Ignore(value => value.HasProjectPlan);
     }
 
     // Spec 2026-11-18 §3.4: tipo y unidad de la línea, por nombre, text not null. El default de la base es el valor de

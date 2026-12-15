@@ -1046,6 +1046,19 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("pdf_file_id");
 
+                    b.Property<Guid?>("ProjectEstimatorId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_estimator_id");
+
+                    b.Property<string>("ProjectName")
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)")
+                        .HasColumnName("project_name");
+
+                    b.Property<string>("ProjectPlan")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_plan");
+
                     b.Property<string>("ProjectPricingMode")
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");
@@ -1053,6 +1066,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.Property<string>("ProjectScope")
                         .HasColumnType("jsonb")
                         .HasColumnName("project_scope");
+
+                    b.Property<string>("ProjectStage")
+                        .HasColumnType("text")
+                        .HasColumnName("project_stage");
 
                     b.Property<string>("QuotationNumber")
                         .IsRequired()
@@ -1171,6 +1188,8 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                             t.HasCheckConstraint("CK_quotations_kind", "kind IN ('Standard','Project')");
 
                             t.HasCheckConstraint("CK_quotations_project_pricing_mode", "project_pricing_mode IN ('Global','PerPhase')");
+
+                            t.HasCheckConstraint("CK_quotations_project_stage", "project_stage IN ('Estimating','Pricing','Ready')");
                         });
                 });
 
