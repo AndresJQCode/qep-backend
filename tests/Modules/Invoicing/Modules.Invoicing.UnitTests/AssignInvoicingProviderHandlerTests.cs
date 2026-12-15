@@ -171,16 +171,16 @@ public sealed class AssignInvoicingProviderHandlerTests
         RowWith(_company, _connectionA);
         _provider.OpenInvoices[_connectionA] =
         [
-            new InvoicingOpenInvoice(firstOrder, "PED-1001", "Sending"),
-            new InvoicingOpenInvoice(secondOrder, "PED-1002", "ToConfirm"),
+            new InvoicingOpenInvoice(firstOrder, "PED-1001", InvoicingOpenInvoiceStatus.Sending),
+            new InvoicingOpenInvoice(secondOrder, "PED-1002", InvoicingOpenInvoiceStatus.ToConfirm),
         ];
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => AssignAsync(_connectionB, 1));
 
         Assert.Equal("invoicing.assignment.open_invoices", error.Code);
         Assert.Equal(2, error.OpenInvoices.Count);
-        Assert.Equal(new InvoicingOpenInvoice(firstOrder, "PED-1001", "Sending"), error.OpenInvoices[0]);
-        Assert.Equal(new InvoicingOpenInvoice(secondOrder, "PED-1002", "ToConfirm"), error.OpenInvoices[1]);
+        Assert.Equal(new InvoicingOpenInvoice(firstOrder, "PED-1001", InvoicingOpenInvoiceStatus.Sending), error.OpenInvoices[0]);
+        Assert.Equal(new InvoicingOpenInvoice(secondOrder, "PED-1002", InvoicingOpenInvoiceStatus.ToConfirm), error.OpenInvoices[1]);
         Assert.Equal(0, _unitOfWork.Saves);
         Assert.Equal(0, _unitOfWork.Transactions);
         Assert.Empty(_provider.Applied);
@@ -192,7 +192,7 @@ public sealed class AssignInvoicingProviderHandlerTests
     {
         var order = Guid.CreateVersion7();
         var row = RowWith(_company, _connectionA);
-        _provider.OpenInvoices[_connectionA] = [new InvoicingOpenInvoice(order, null, "ToConfirm")];
+        _provider.OpenInvoices[_connectionA] = [new InvoicingOpenInvoice(order, null, InvoicingOpenInvoiceStatus.ToConfirm)];
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => AssignAsync(null, 1));
 

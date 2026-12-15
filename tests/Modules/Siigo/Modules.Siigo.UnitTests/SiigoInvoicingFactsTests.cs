@@ -99,10 +99,10 @@ public sealed class SiigoInvoicingFactsTests
 
         Assert.Equal(
             [
-                new SiigoOpenInvoice(sendingOrder, "PED-1001", "Sending"),
-                new SiigoOpenInvoice(unknownOrder, "PED-1002", "ToConfirm"),
+                new SiigoOpenInvoice(sendingOrder, "PED-1001", SiigoOpenInvoiceStatus.Sending),
+                new SiigoOpenInvoice(unknownOrder, "PED-1002", SiigoOpenInvoiceStatus.ToConfirm),
                 // Un pedido con una fila por confirmar y otra saliendo cuenta una vez, por confirmar; sin etiqueta, el número es nulo.
-                new SiigoOpenInvoice(both, null, "ToConfirm"),
+                new SiigoOpenInvoice(both, null, SiigoOpenInvoiceStatus.ToConfirm),
             ],
             open);
     }

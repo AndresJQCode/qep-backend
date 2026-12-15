@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
+using Modules.Invoicing.Domain;
 using Modules.Invoicing.Infrastructure.Persistence;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Application.Settings;
@@ -43,8 +44,15 @@ internal sealed class SiigoInvoicingProvider(
         Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
         [
             .. (await facts.ListOpenInvoicesAsync(tenantId, connectionId, cancellationToken))
-                .Select(invoice => new InvoicingOpenInvoice(invoice.OrderId, invoice.OrderNumber, invoice.Status)),
+                .Select(invoice => new InvoicingOpenInvoice(invoice.OrderId, invoice.OrderNumber, ToInvoicingStatus(invoice.Status))),
         ];
+
+    private static InvoicingOpenInvoiceStatus ToInvoicingStatus(SiigoOpenInvoiceStatus status) => status switch
+    {
+        SiigoOpenInvoiceStatus.Sending => InvoicingOpenInvoiceStatus.Sending,
+        SiigoOpenInvoiceStatus.ToConfirm => InvoicingOpenInvoiceStatus.ToConfirm,
+        _ => throw new ArgumentOutOfRangeException(nameof(status), status, null),
+    };
 
     public async Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken)
     {

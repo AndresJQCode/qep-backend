@@ -126,7 +126,7 @@ public sealed class InvoicingAssignmentsTests
     public async Task OpenInvoicesOnTheMovedConnectionAre409()
     {
         var previous = RowWith(_companyX, _connectionA);
-        _provider.OpenInvoices[_connectionA] = [new InvoicingOpenInvoice(Guid.CreateVersion7(), "PED-1001", "Sending")];
+        _provider.OpenInvoices[_connectionA] = [new InvoicingOpenInvoice(Guid.CreateVersion7(), "PED-1001", InvoicingOpenInvoiceStatus.Sending)];
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
 
