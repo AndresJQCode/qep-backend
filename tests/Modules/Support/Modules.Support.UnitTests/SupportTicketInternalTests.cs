@@ -257,4 +257,47 @@ public sealed class SupportTicketInternalTests
             Clock);
         Assert.Null(fromForm.CreatedByMemberId);
     }
+
+    private static readonly Guid OriginQuotation = Guid.Parse("0193a000-0000-7000-8000-0000000000b1");
+    private static readonly Guid RequestKey = Guid.Parse("0193a000-0000-7000-8000-0000000000d1");
+
+    private static SupportTicket NewOriginTask(SupportTaskOrigin? origin, Guid? clientRequestId) =>
+        SupportTicket.CreateInternal(
+            SupportTicketId.New(), TenantId, 5, Task, "Estimar alcance y horas", "Estimar el alcance.", SupportTicketPriority.Medium,
+            OtherMember, dueOn: null, Actor, Received, Clock, origin, clientRequestId);
+
+    [Fact]
+    public void ATaskCanCarryAnOriginAndAClientRequestId()
+    {
+        var origin = SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, "QUO-0001 · Portal de pacientes");
+
+        var withOrigin = NewOriginTask(origin, RequestKey);
+        var without = NewOriginTask(null, null);
+
+        Assert.Equal(origin, withOrigin.Origin);
+        Assert.Equal(SupportTaskOriginKind.ProjectQuotation, withOrigin.Origin!.Kind);
+        Assert.Equal(OriginQuotation, withOrigin.Origin.Id);
+        Assert.Equal("QUO-0001 · Portal de pacientes", withOrigin.Origin.Label);
+        Assert.Equal(RequestKey, withOrigin.ClientRequestId);
+        Assert.Null(without.Origin);
+        Assert.Null(without.ClientRequestId);
+    }
+
+    [Fact]
+    public void AnOriginLabelLongerThanItsLimitIsCut()
+    {
+        var origin = SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, new string('x', 250));
+
+        Assert.Equal(200, origin.Label.Length);
+        Assert.Equal(SupportTaskOrigin.LabelMaxLength, origin.Label.Length);
+    }
+
+    [Fact]
+    public void AnOriginWithoutIdOrLabelIsRejected()
+    {
+        Assert.Throws<ArgumentException>(
+            () => SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, Guid.Empty, "QUO-0001 · Portal de pacientes"));
+        Assert.Throws<ArgumentException>(
+            () => SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, "   "));
+    }
 }

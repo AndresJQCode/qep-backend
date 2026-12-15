@@ -155,6 +155,10 @@ public sealed class SupportTicket
     /// written to the trace.</summary>
     public Guid? ClientRequestId { get; private set; }
 
+    /// <summary>Spec 2026-12-15: de qué cosa de otro módulo nació la tarea (el enlace de vuelta). Sólo una tarea la tiene y nada la cambia
+    /// después: <see cref="CreateInternal"/> es la única fábrica que la recibe.</summary>
+    public SupportTaskOrigin? Origin { get; private set; }
+
     public int LastEventOrdinal { get; private set; }
 
     /// <summary>Los eventos de esta instancia: al crear, el <see cref="SupportTicketEventKind.Created"/>; cargado de la base, sólo
@@ -310,7 +314,9 @@ public sealed class SupportTicket
         DateOnly? dueOn,
         Guid actorMemberId,
         DateTimeOffset now,
-        SupportClockContext clock)
+        SupportClockContext clock,
+        SupportTaskOrigin? origin = null,
+        Guid? clientRequestId = null)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(clock);
@@ -319,12 +325,19 @@ public sealed class SupportTicket
             throw new ArgumentException("A task needs the internal ticket type.", nameof(type));
         }
 
+        if (clientRequestId == Guid.Empty)
+        {
+            throw new ArgumentException("The client request id cannot be the empty UUID.", nameof(clientRequestId));
+        }
+
         EnsureDueOnNotPast(dueOn, clock.LocalDate(now));
         var ticket = Start(
             id, tenantId, number, type, subject, description, priority, SupportTicketIntake.Internal, medium: null,
             SupportReplyChannel.None, conversation: null, customerId: null, requester: null, assigneeMemberId, actorMemberId, now, clock,
             internalTask: true);
         ticket.DueOn = dueOn;
+        ticket.Origin = origin;
+        ticket.ClientRequestId = clientRequestId;
         return ticket;
     }
 
