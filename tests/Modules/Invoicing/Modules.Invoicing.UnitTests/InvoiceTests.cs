@@ -1,25 +1,25 @@
-using Modules.Siigo.Domain;
+using Modules.Invoicing.Domain;
 
-namespace Modules.Siigo.UnitTests;
+namespace Modules.Invoicing.UnitTests;
 
-/// <summary>Spec 2026-11-18 §5.4 y §5.6: los estados de una factura de Siigo y lo que cada transición deja.</summary>
-public sealed class SiigoInvoiceTests
+/// <summary>Spec 2026-11-18 §5.4 y §5.6: los estados de una factura del proveedor y lo que cada transición deja.</summary>
+public sealed class InvoiceTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 18, 12, 0, 0, TimeSpan.Zero);
 
-    private static SiigoInvoice NewPending(SiigoInvoiceKind kind = SiigoInvoiceKind.Order) =>
-        SiigoInvoice.PendingFor(
-            Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), Guid.CreateVersion7(), kind, """{"a":1}""", 7, Guid.CreateVersion7(), Now);
+    private static Invoice NewPending(InvoiceKind kind = InvoiceKind.Order) =>
+        Invoice.PendingFor(
+            Guid.CreateVersion7(), Guid.CreateVersion7(), InvoiceFixtures.Provider, Guid.CreateVersion7(), Guid.CreateVersion7(), kind, """{"a":1}""", 7, Guid.CreateVersion7(), Now, InvoiceFixtures.Timings);
 
-    private static string CodeOf(Action action) => Assert.Throws<SiigoDomainException>(action).Code;
+    private static string CodeOf(Action action) => Assert.Throws<InvoicingDomainException>(action).Code;
 
     [Fact]
     public void ANewInvoiceIsPendingWithItsKeyAndItsBytesAndIsBeingSent()
     {
         var invoice = NewPending();
 
-        Assert.Equal(SiigoInvoiceStatus.Pending, invoice.Status);
-        Assert.Equal(SiigoIdempotencyKey.For(invoice.Id), invoice.IdempotencyKey);
+        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
+        Assert.Equal(InvoiceIdempotencyKey.For(invoice.Id), invoice.IdempotencyKey);
         Assert.Equal("""{"a":1}""", invoice.RequestJson);
         Assert.Equal(7, invoice.OrderVersion);
         Assert.Equal(0, invoice.Attempts);
@@ -37,12 +37,12 @@ public sealed class SiigoInvoiceTests
 
         Assert.Equal(1, invoice.Attempts);
         Assert.True(invoice.IsBeingSent(Now.AddSeconds(30)));
-        Assert.False(invoice.IsBeingSent(Now + SiigoInvoice.SendLease + TimeSpan.FromSeconds(1)));
+        Assert.False(invoice.IsBeingSent(Now + InvoiceFixtures.Timings.SendLease + TimeSpan.FromSeconds(1)));
 
         invoice.MarkTransient(null, Now.AddSeconds(31));
 
         Assert.False(invoice.IsBeingSent(Now.AddSeconds(32)));
-        Assert.Equal(SiigoInvoiceStatus.Pending, invoice.Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
     }
 
     [Fact]
@@ -52,8 +52,8 @@ public sealed class SiigoInvoiceTests
 
         invoice.MarkCreated("id-1", "FV-1-123", 288490.5m, null, Now);
 
-        Assert.Equal(SiigoInvoiceStatus.Created, invoice.Status);
-        Assert.Equal(("id-1", "FV-1-123", 288490.5m), (invoice.SiigoInvoiceId, invoice.Number, invoice.SiigoTotal));
+        Assert.Equal(InvoiceStatus.Created, invoice.Status);
+        Assert.Equal(("id-1", "FV-1-123", 288490.5m), (invoice.ProviderInvoiceId, invoice.Number, invoice.ProviderTotal));
         Assert.Null(invoice.Cufe);
         Assert.False(invoice.IsBeingSent(Now));
     }
@@ -65,7 +65,7 @@ public sealed class SiigoInvoiceTests
 
         invoice.MarkCreated("id-1", "FV-1-123", 100m, "cufe-abc", Now);
 
-        Assert.Equal(SiigoInvoiceStatus.Stamped, invoice.Status);
+        Assert.Equal(InvoiceStatus.Stamped, invoice.Status);
         Assert.Equal("cufe-abc", invoice.Cufe);
     }
 
@@ -74,10 +74,10 @@ public sealed class SiigoInvoiceTests
     {
         var invoice = NewPending();
 
-        invoice.MarkRejected("siigo.invoice.totals_mismatch", "invalid_total_payments: 288490.5", 288490.5m, Now);
+        invoice.MarkRejected("invoicing.invoice.totals_mismatch", "invalid_total_payments: 288490.5", 288490.5m, Now);
 
-        Assert.Equal(SiigoInvoiceStatus.Rejected, invoice.Status);
-        Assert.Equal("siigo.invoice.totals_mismatch", invoice.ErrorCode);
+        Assert.Equal(InvoiceStatus.Rejected, invoice.Status);
+        Assert.Equal("invoicing.invoice.totals_mismatch", invoice.ErrorCode);
         Assert.Equal(288490.5m, invoice.ExpectedPaymentsTotal);
         Assert.False(invoice.IsLive);
         Assert.False(invoice.IsOpen);
@@ -90,7 +90,7 @@ public sealed class SiigoInvoiceTests
 
         invoice.MarkRejected("x", new string('e', 5000), null, Now);
 
-        Assert.Equal(SiigoInvoice.ErrorDetailMaxLength, invoice.ErrorDetail!.Length);
+        Assert.Equal(Invoice.ErrorDetailMaxLength, invoice.ErrorDetail!.Length);
     }
 
     [Fact]
@@ -99,10 +99,10 @@ public sealed class SiigoInvoiceTests
         var invoice = NewPending();
 
         Assert.False(invoice.ExpireIfStale(Now.AddHours(23).AddMinutes(59)));
-        Assert.Equal(SiigoInvoiceStatus.Pending, invoice.Status);
+        Assert.Equal(InvoiceStatus.Pending, invoice.Status);
 
         Assert.True(invoice.ExpireIfStale(Now.AddHours(24).AddSeconds(1)));
-        Assert.Equal(SiigoInvoiceStatus.Unknown, invoice.Status);
+        Assert.Equal(InvoiceStatus.Unknown, invoice.Status);
         Assert.True(invoice.IsOpen);
         Assert.True(invoice.IsLive);
     }
@@ -114,7 +114,7 @@ public sealed class SiigoInvoiceTests
         invoice.MarkCreated("id-1", "FV-1-123", 100m, null, Now);
 
         Assert.False(invoice.ExpireIfStale(Now.AddDays(5)));
-        Assert.Equal(SiigoInvoiceStatus.Created, invoice.Status);
+        Assert.Equal(InvoiceStatus.Created, invoice.Status);
     }
 
     [Fact]
@@ -129,19 +129,16 @@ public sealed class SiigoInvoiceTests
 
         foreach (var invoice in new[] { sending, created, rejected })
         {
-            Assert.Equal("siigo.invoice.state_invalid", CodeOf(() => invoice.ResolveExists("FV-1-999", Now)));
-            Assert.Equal("siigo.invoice.state_invalid", CodeOf(() => invoice.ResolveMissing(Now)));
+            Assert.Equal("invoicing.invoice.state_invalid", CodeOf(() => invoice.ResolveExists("FV-1-999", Now)));
+            Assert.Equal("invoicing.invoice.state_invalid", CodeOf(() => invoice.ResolveMissing(Now)));
         }
 
         var idle = NewPending();
 
         idle.ResolveMissing(Now);
 
-        Assert.Equal(SiigoInvoiceStatus.Failed, idle.Status);
+        Assert.Equal(InvoiceStatus.Failed, idle.Status);
     }
-
-    [Fact]
-    public void TheSendLeaseIsEightMinutes() => Assert.Equal(TimeSpan.FromMinutes(8), SiigoInvoice.SendLease);
 
     [Fact]
     public void AnUnknownResolvedAsExistsBecomesCreatedWithThatNumber()
@@ -151,9 +148,9 @@ public sealed class SiigoInvoiceTests
 
         invoice.ResolveExists(" FV-1-999 ", Now.AddDays(2));
 
-        Assert.Equal(SiigoInvoiceStatus.Created, invoice.Status);
+        Assert.Equal(InvoiceStatus.Created, invoice.Status);
         Assert.Equal("FV-1-999", invoice.Number);
-        Assert.Null(invoice.SiigoInvoiceId);
+        Assert.Null(invoice.ProviderInvoiceId);
     }
 
     [Fact]
@@ -162,8 +159,8 @@ public sealed class SiigoInvoiceTests
         var invoice = NewPending();
         invoice.ExpireIfStale(Now.AddDays(2));
 
-        Assert.Equal("siigo.invoice.state_invalid", CodeOf(() => invoice.ResolveExists(" ", Now)));
-        Assert.Equal(SiigoInvoiceStatus.Unknown, invoice.Status);
+        Assert.Equal("invoicing.invoice.state_invalid", CodeOf(() => invoice.ResolveExists(" ", Now)));
+        Assert.Equal(InvoiceStatus.Unknown, invoice.Status);
     }
 
     [Fact]
@@ -174,7 +171,7 @@ public sealed class SiigoInvoiceTests
 
         invoice.ResolveMissing(Now.AddDays(2));
 
-        Assert.Equal(SiigoInvoiceStatus.Failed, invoice.Status);
+        Assert.Equal(InvoiceStatus.Failed, invoice.Status);
         Assert.False(invoice.IsLive);
     }
 
@@ -189,35 +186,35 @@ public sealed class SiigoInvoiceTests
         stamped.MarkStamped("cufe-1", Now);
         rejected.MarkStampRejected("dian.rejected", "Regla 90", Now);
 
-        Assert.Equal((SiigoInvoiceStatus.Stamped, "cufe-1"), (stamped.Status, stamped.Cufe));
-        Assert.Equal((SiigoInvoiceStatus.StampRejected, "dian.rejected"), (rejected.Status, rejected.ErrorCode));
-        // Una rechazada por la DIAN se vuelve a estampar desde Siigo.
+        Assert.Equal((InvoiceStatus.Stamped, "cufe-1"), (stamped.Status, stamped.Cufe));
+        Assert.Equal((InvoiceStatus.StampRejected, "dian.rejected"), (rejected.Status, rejected.ErrorCode));
+        // Una rechazada por la DIAN se vuelve a estampar desde el proveedor.
         rejected.MarkStamped("cufe-2", Now);
-        Assert.Equal(SiigoInvoiceStatus.Stamped, rejected.Status);
+        Assert.Equal(InvoiceStatus.Stamped, rejected.Status);
         Assert.Null(rejected.ErrorCode);
     }
 
     [Fact]
-    public void OnlyACreatedOrStampRejectedInvoiceWithASiigoIdCanBeStamped()
+    public void OnlyACreatedOrStampRejectedInvoiceWithAProviderIdCanBeStamped()
     {
         var pending = NewPending();
         var noId = NewPending();
         noId.ExpireIfStale(Now.AddDays(2));
         noId.ResolveExists("FV-1-5", Now);
 
-        Assert.Equal("siigo.invoice.state_invalid", CodeOf(() => pending.MarkStamped("c", Now)));
-        Assert.Equal("siigo.invoice.state_invalid", CodeOf(() => noId.MarkStamped("c", Now)));
+        Assert.Equal("invoicing.invoice.state_invalid", CodeOf(() => pending.MarkStamped("c", Now)));
+        Assert.Equal("invoicing.invoice.state_invalid", CodeOf(() => noId.MarkStamped("c", Now)));
         Assert.False(noId.CanStamp);
     }
 
     [Fact]
     public void AnInvoiceNeverSentCanBeFailed()
     {
-        var invoice = NewPending(SiigoInvoiceKind.Freight);
+        var invoice = NewPending(InvoiceKind.Freight);
 
-        invoice.MarkFailed("siigo.invoice.order_rejected", "The order invoice was rejected.", Now);
+        invoice.MarkFailed("invoicing.invoice.order_rejected", "The order invoice was rejected.", Now);
 
-        Assert.Equal(SiigoInvoiceStatus.Failed, invoice.Status);
+        Assert.Equal(InvoiceStatus.Failed, invoice.Status);
         Assert.False(invoice.IsLive);
     }
 
@@ -231,20 +228,20 @@ public sealed class SiigoInvoiceTests
         Assert.True(invoice.OrderChanged);
     }
 
-    // Spec 2026-11-25 §1: la factura que una persona anuló en Siigo deja de ser vigente y conserva lo que la identifica allá.
+    // Spec 2026-11-25 §1: la factura que una persona anuló en el proveedor deja de ser vigente y conserva lo que la identifica allá.
     [Fact]
-    public void ACreatedInvoiceIsAnnulledKeepingItsSiigoData()
+    public void ACreatedInvoiceIsAnnulledKeepingItsProviderData()
     {
         var invoice = NewPending();
         invoice.MarkCreated("id-1", "FV-1-1", 100m, null, Now);
 
         invoice.MarkAnnulled(false, Now.AddMinutes(1));
 
-        Assert.Equal(SiigoInvoiceStatus.Annulled, invoice.Status);
+        Assert.Equal(InvoiceStatus.Annulled, invoice.Status);
         Assert.False(invoice.IsLive);
         Assert.False(invoice.IsOpen);
-        Assert.Equal("siigo.invoice.annulled_in_siigo", invoice.ErrorCode);
-        Assert.Equal(("id-1", "FV-1-1", 100m), (invoice.SiigoInvoiceId, invoice.Number, invoice.SiigoTotal));
+        Assert.Equal("invoicing.invoice.annulled_by_provider", invoice.ErrorCode);
+        Assert.Equal(("id-1", "FV-1-1", 100m), (invoice.ProviderInvoiceId, invoice.Number, invoice.ProviderTotal));
         Assert.False(invoice.HasPdf);
         Assert.False(invoice.CanStamp);
         Assert.Equal(Now.AddMinutes(1), invoice.UpdatedAt);
@@ -258,8 +255,8 @@ public sealed class SiigoInvoiceTests
 
         invoice.MarkAnnulled(true, Now.AddMinutes(1));
 
-        Assert.Equal(SiigoInvoiceStatus.Annulled, invoice.Status);
-        Assert.Equal("siigo.invoice.deleted_in_siigo", invoice.ErrorCode);
+        Assert.Equal(InvoiceStatus.Annulled, invoice.Status);
+        Assert.Equal("invoicing.invoice.deleted_by_provider", invoice.ErrorCode);
     }
 
     [Fact]
@@ -271,7 +268,7 @@ public sealed class SiigoInvoiceTests
         Assert.True(invoice.IsAnnulmentVerifiable);
         invoice.MarkAnnulled(false, Now.AddMinutes(1));
 
-        Assert.Equal((SiigoInvoiceStatus.Annulled, "cufe-abc"), (invoice.Status, invoice.Cufe));
+        Assert.Equal((InvoiceStatus.Annulled, "cufe-abc"), (invoice.Status, invoice.Cufe));
     }
 
     [Fact]
@@ -284,7 +281,7 @@ public sealed class SiigoInvoiceTests
         Assert.True(invoice.IsAnnulmentVerifiable);
         invoice.MarkAnnulled(false, Now.AddMinutes(1));
 
-        Assert.Equal(SiigoInvoiceStatus.Annulled, invoice.Status);
+        Assert.Equal(InvoiceStatus.Annulled, invoice.Status);
         Assert.Null(invoice.ErrorDetail);
     }
 
@@ -321,7 +318,7 @@ public sealed class SiigoInvoiceTests
         var before = invoice.Status;
 
         Assert.False(invoice.IsAnnulmentVerifiable);
-        Assert.Equal("siigo.invoice.state_invalid", CodeOf(() => invoice.MarkAnnulled(false, Now.AddDays(2))));
+        Assert.Equal("invoicing.invoice.state_invalid", CodeOf(() => invoice.MarkAnnulled(false, Now.AddDays(2))));
         Assert.Equal(before, invoice.Status);
     }
 
