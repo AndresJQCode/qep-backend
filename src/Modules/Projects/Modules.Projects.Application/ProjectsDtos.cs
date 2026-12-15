@@ -44,3 +44,44 @@ public sealed record ServiceTypeDto(
     bool IsDefault,
     bool VariantAvailable,
     bool Archived);
+
+/// <summary>
+/// El cuerpo de <c>POST</c> y <c>PUT /scope-templates</c>. Todo anulable, las listas también: su ausencia es un <c>validation.failed</c>
+/// con la ruta del campo (<c>Content.Phases[0].Items[1].Estimates[0].Hours</c>) y no un 400 del binding; las listas ausentes valen vacías.
+/// La plantilla se reemplaza entera en cada guardado, como los roles.
+/// </summary>
+public sealed record ScopeTemplateWriteRequest(string? Name, ScopeTemplateContentRequest? Content);
+
+public sealed record ScopeTemplateContentRequest(
+    IReadOnlyList<ScopePhaseRequest?>? Phases,
+    IReadOnlyList<ScopeItemRequest?>? Items,
+    string? Assumptions,
+    string? Exclusions);
+
+public sealed record ScopePhaseRequest(string? Name, bool? Optional, IReadOnlyList<ScopeItemRequest?>? Items);
+
+public sealed record ScopeItemRequest(string? Text, string? Detail, IReadOnlyList<ScopeEstimateRequest?>? Estimates);
+
+public sealed record ScopeEstimateRequest(Guid? RoleId, decimal? Hours);
+
+/// <summary>
+/// Una fila de la lista de plantillas. Trae <c>PhaseCount</c> e <c>ItemCount</c> para que la lista dibuje «3 fases · 12 ítems» sin pedir
+/// el detalle de cada una. Nunca precios: la plantilla sólo guarda horas por rol, y el precio sale de la tarifa al cotizar.
+/// </summary>
+public sealed record ScopeTemplateSummaryDto(Guid Id, string Name, int PhaseCount, int ItemCount);
+
+/// <summary>El detalle: la misma forma del cuerpo, con las listas siempre presentes (vacías, nunca <c>null</c>) y supuestos y
+/// exclusiones como texto (<c>""</c> si no hay), para que el formulario repinte sin comprobar nulos.</summary>
+public sealed record ScopeTemplateDto(Guid Id, string Name, ScopeTemplateContentDto Content);
+
+public sealed record ScopeTemplateContentDto(
+    IReadOnlyList<ScopePhaseDto> Phases,
+    IReadOnlyList<ScopeItemDto> Items,
+    string Assumptions,
+    string Exclusions);
+
+public sealed record ScopePhaseDto(string Name, bool Optional, IReadOnlyList<ScopeItemDto> Items);
+
+public sealed record ScopeItemDto(string Text, string? Detail, IReadOnlyList<ScopeEstimateDto> Estimates);
+
+public sealed record ScopeEstimateDto(Guid RoleId, decimal Hours);
