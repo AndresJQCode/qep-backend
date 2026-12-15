@@ -14,13 +14,10 @@ _Evitar:_ color primario.
 Color del sidebar del backoffice.
 
 **Colores de la empresa** (`CompanyColors`):
-Color de marca y Color de acción que una **Empresa** define para su backoffice y que heredan sus usuarios.
+Color de marca y Color de acción que un **Espacio de trabajo** define para su backoffice y que heredan sus usuarios.
 
 **Colores personalizados** (`customColors`):
-Color de marca y Color de acción que un usuario elige para sí en una **Empresa**, en lugar de los Colores de la empresa.
-
-**Compañía** (`Company`):
-Persona jurídica que factura y paga dentro de una **Empresa**.
+Color de marca y Color de acción que un usuario elige para sí en un **Espacio de trabajo**, en lugar de los Colores de la empresa.
 
 **Complemento de incapacidad**:
 Lo que la empresa paga por encima del auxilio legal de incapacidad.
@@ -30,22 +27,26 @@ _Evitar:_ bono de incapacidad.
 Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un método de pago, no de envío.
 
 **Cuenta pagadora** (`PayingAccount`):
-Cuenta de la **Compañía** de la que sale el dinero.
+Cuenta de la **Empresa** de la que sale el dinero.
 
 **Eliminación de empresa** (`TenantDeletion`):
-Borrado irreversible de una **Empresa**, distinto de inactivarla.
+Borrado irreversible de un **Espacio de trabajo**, distinto de inactivarla.
 
 **Empleado** (`Employee`):
 Persona con ficha en RRHH.
 
-**Empresa** (`Tenant`):
-Espacio de trabajo con sus propios datos y usuarios.
+**Empresa** (`Company`):
+Persona jurídica que factura y paga dentro de un **Espacio de trabajo**.
+_Evitar:_ compañía.
 
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
+**Espacio de trabajo** (`Tenant`):
+Cuenta de QEP con sus propios datos y usuarios.
+
 **Excepción de complemento** (`topUpChoice`):
-Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Compañía**.
+Decisión propia de una incapacidad común que reemplaza, en sus días 1 y 2, el **Complemento de incapacidad** configurado en la **Empresa**.
 _Evitar:_ excepción por empleado.
 
 **Método de envío**:
@@ -58,7 +59,7 @@ Cómo paga el comprador un pedido de la tienda: **Contra entrega**, **Transferen
 Método de pago en que se paga al recoger; sólo con recoger en tienda.
 
 **Precio fijo del envío** (`shippingPrice`):
-Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del tenant; 0 es envío gratis.
+Valor por moneda de la tienda que suma el envío a domicilio, IVA incluido con la tasa de IVA del flete del **Espacio de trabajo**; 0 es envío gratis.
 
 **Punto de recogida** (`pickupPoint`):
 Lugar de la tienda donde se recoge un pedido (nombre, dirección, ciudad, horario, activo). El pedido guarda una copia. No es una sede de Agenda, un centro de trabajo de RR. HH. ni una bodega de WMS.
