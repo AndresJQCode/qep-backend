@@ -32,6 +32,10 @@ public sealed class ProjectQuotationEmailTemplateTests
         Assert.Contains("https://app.example.com/cotizacion/acme?token=abc_DEF-123", message.TextBody, StringComparison.Ordinal);
         Assert.Contains("15/01/2027", message.TextBody, StringComparison.Ordinal);
         Assert.Contains("cotización", message.TextBody, StringComparison.Ordinal);
+        // «Cotización» es femenino: la concordancia va con ella.
+        Assert.Contains("Es válida hasta el 15/01/2027.", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("Revísala y apruébala en este enlace:", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("Es v&#225;lida hasta el 15/01/2027.", message.HtmlBody, StringComparison.Ordinal);
         Assert.DoesNotContain("presupuesto", message.TextBody, StringComparison.OrdinalIgnoreCase);
         foreach (var voseo in new[] { "revisá", "Revisá", "aprobá", "Aprobá", "tenés", "podés", "elegí" })
         {
@@ -46,6 +50,8 @@ public sealed class ProjectQuotationEmailTemplateTests
 
         Assert.Equal("Acme te envía el presupuesto COT-000123", message.Subject);
         Assert.Contains("presupuesto", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("Es válido hasta el 15/01/2027.", message.TextBody, StringComparison.Ordinal);
+        Assert.Contains("Revísalo y apruébalo en este enlace:", message.TextBody, StringComparison.Ordinal);
         Assert.DoesNotContain("cotización", message.TextBody, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("cotización", message.Subject, StringComparison.OrdinalIgnoreCase);
     }

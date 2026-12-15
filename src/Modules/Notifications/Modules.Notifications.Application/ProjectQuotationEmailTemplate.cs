@@ -34,21 +34,23 @@ public static class ProjectQuotationEmailTemplate
         var spain = SupportedLanguages.OrDefault(input.Language) == SupportedLanguages.SpainSpanish;
         var document = spain ? "presupuesto" : "cotización";
         var article = spain ? "el" : "la";
+        // La concordancia sigue al género del documento: «presupuesto» masculino, «cotización» femenino.
+        var ending = spain ? "o" : "a";
         var subject = $"{input.TenantName} te envía {article} {document} {input.QuotationNumber}";
         var url = input.ApprovalUrl.AbsoluteUri;
 
         var textBody =
             $"Hola,\n\n" +
             $"{input.TenantName} te envía {article} {document} {input.QuotationNumber} del proyecto «{input.ProjectName}». " +
-            $"Es válido hasta el {input.ValidUntil}.\n\n" +
-            $"Revísalo y apruébalo en este enlace:\n\n" +
+            $"Es válid{ending} hasta el {input.ValidUntil}.\n\n" +
+            $"Revísal{ending} y apruébal{ending} en este enlace:\n\n" +
             $"{url}\n\n" +
             $"El enlace es personal: no lo compartas. Si necesitas cambios, responde a {input.TenantName} y te enviaremos una versión nueva.\n";
 
         var htmlBody =
             $"<p>Hola,</p>" +
             $"<p>{Html(input.TenantName)} te envía {article} {document} <strong>{Html(input.QuotationNumber)}</strong> del proyecto " +
-            $"«{Html(input.ProjectName)}». Es válido hasta el {Html(input.ValidUntil)}.</p>" +
+            $"«{Html(input.ProjectName)}». {Html($"Es válid{ending}")} hasta el {Html(input.ValidUntil)}.</p>" +
             $"<p><a href=\"{Html(url)}\">{Html($"Revisa y aprueba {article} {document}")}</a></p>" +
             $"<p>{Html("Si el enlace no abre, copia esta dirección en tu navegador:")} {Html(url)}</p>" +
             $"<p>{Html($"El enlace es personal: no lo compartas. Si necesitas cambios, responde a {input.TenantName} y te enviaremos una versión nueva.")}</p>";
