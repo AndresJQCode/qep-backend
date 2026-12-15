@@ -59,7 +59,7 @@ public sealed class ProjectQuotationComposer(
             quotation.CreatedAt,
             quotation.UpdatedAt,
             quotation.Version,
-            plan.EstimationTaskId);
+            tasksAvailable ? plan.EstimationTaskId : null);
     }
 
     /// <summary>

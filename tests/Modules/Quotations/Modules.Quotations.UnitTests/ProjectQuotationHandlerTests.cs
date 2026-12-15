@@ -37,12 +37,12 @@ public sealed class ProjectQuotationHandlerTests
     private static StubQuotationCustomerLookup Customer() =>
         new(new QuotationCustomerRef(ClientId, TenantId, "CUC-1", true, "Ferretería El Tornillo", null, null, false, false));
 
-    private static ProjectQuotationComposer NewComposer(IExecutionContext context) =>
+    private static ProjectQuotationComposer NewComposer(IExecutionContext context, ITenantModules? modules = null) =>
         new(
             Customer(),
             new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
             new StubProjectRoleDirectory(Roles),
-            FixedTenantModules.Simulated,
+            modules ?? FixedTenantModules.Simulated,
             new StubMembershipDirectory(Lead.Value),
             context,
             new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()));
@@ -584,6 +584,52 @@ public sealed class ProjectQuotationHandlerTests
 
         Assert.Equal("EstimatorMemberId", Assert.Single(error.Errors).PropertyName);
         Assert.Equal((0, Estimator), (unitOfWork.Saves, quotation.ProjectEstimatorId!.Value));
+    }
+
+    [Fact]
+    public async Task WithSupportOffAnotherEstimatorInTheHeaderUnlinksTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var other = Guid.CreateVersion7();
+        var handler = new UpdateProjectQuotationHandler(
+            new StubQuotationRepository(quotation), unitOfWork, new RecordingQuotationAuditPublisher(),
+            new StubQuotationActiveMembers(Lead.Value, Estimator.Value, other), new StubMembershipDirectory(Lead.Value), context,
+            new FixedClock(Now), FixedTenantModules.WithoutSupport, new UpdateProjectQuotationValidator(),
+            NewComposer(context, FixedTenantModules.WithoutSupport));
+
+        var dto = await handler.HandleAsync(
+            new UpdateProjectQuotationCommand(
+                TenantId, quotation.Id.Value, quotation.Version,
+                new UpdateProjectQuotationRequest("Portal", "Un portal", Lead.Value, other, null)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, unitOfWork.Saves);
+        Assert.Null(quotation.ProjectEstimationTaskId);
+        Assert.Equal(other, dto.EstimatorMemberId);
+        Assert.Null(dto.EstimationTaskId);
+    }
+
+    [Fact]
+    public async Task WithSupportOffTheDetailHidesTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        var taskId = Guid.CreateVersion7();
+        quotation.AssignEstimationTask(taskId, Estimator, Lead, Now);
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        var off = await new GetProjectQuotationHandler(
+            new StubQuotationRepository(quotation), context, FixedTenantModules.WithoutSupport,
+            NewComposer(context, FixedTenantModules.WithoutSupport))
+            .HandleAsync(new GetProjectQuotationQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken);
+        var on = await GetAsync(quotation, context);
+
+        Assert.Null(off.EstimationTaskId);
+        Assert.False(off.TasksAvailable);
+        Assert.Equal(taskId, quotation.ProjectEstimationTaskId);
+        Assert.Equal(taskId, on.EstimationTaskId);
     }
 
     // CA-2: el aviso sale una sola vez, con el primer guardado con horas de una cotización que tiene tarea de estimación.

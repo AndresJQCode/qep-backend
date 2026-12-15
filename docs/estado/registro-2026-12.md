@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **reenviar el POST de la tarea de estimación con el `clientRequestId` original tras el desenlace la vuelve a enlazar (D-2); decisión fijada con una prueba de integración y la regla del módulo, sin cambio de código.**
+  Rama `fix/estimation-task-idempotent-replay`, tarjeta Trello `l6qRZdlQ`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **con `support` apagado el líder puede cambiar el estimador de una cotización de proyecto con tarea de estimación (se desenlaza) y el detalle trae `estimationTaskId: null`; sin migraciones.**
+  Rama `fix/project-quotation-estimator-support-off`, tarjeta Trello `kDc36hl4`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto genera tareas de Soporte (`origin` en el ticket) y una tarea de estimación que fija al estimador; los eventos de Soporte mueven la etapa; dos migraciones aditivas.**
   Rama `feature/projects-quotation-tasks`, tarjeta Trello `QZDBkVfU`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **una solicitud que el binder o Kestrel no pueden leer responde su 4xx con `request.failed` y un texto fijo, no un 500; corrige la prueba de copia de módulos que fallaba en `develop`.**

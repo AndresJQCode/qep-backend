@@ -171,6 +171,56 @@ public sealed class QuotationsSupportEventsConsumerTests(SharedQuotationsHost sh
         await JsonOfAsync(saved, HttpStatusCode.OK);
     }
 
+    // Tarjeta 512 (b): el estimador cambió con support apagado y se desenlazó la tarea; al volver support, la tarea vieja quedó suelta.
+    [Fact]
+    public async Task AfterChangingTheEstimatorWithSupportOffTheOldTaskNoLongerMovesIt()
+    {
+        var setup = await SetUpAsync(sharedHost);
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var (created, taskId, url) = await EstimationTaskForTomasAsync(setup);
+        await DisableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+        using var changed = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            url,
+            HeaderBody(setup, setup.CamilaId),
+            ifMatch: (created.Version + 1).ToString(CultureInfo.InvariantCulture));
+        await JsonOfAsync(changed, HttpStatusCode.OK);
+        await EnableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+
+        using var detail = await SendAsync(
+            setup.Manager, HttpMethod.Get, url, evidence: "projects_quotation_detail_support_back_on_unlinked.json");
+        var unlinked = await JsonOfAsync(detail, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, unlinked.GetProperty("estimationTaskId").ValueKind);
+        var version = unlinked.GetProperty("version").GetInt64();
+
+        // La tarea vieja sigue en «Tareas» con su origen y ya no es la de estimación.
+        using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks");
+        var row = Assert.Single((await JsonOfAsync(listed, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
+        Assert.Equal(taskId, row.GetProperty("id").GetGuid());
+        Assert.False(row.GetProperty("isEstimation").GetBoolean());
+        using var ticket = await SendAsync(setup.SupportReader, HttpMethod.Get, TicketUrl(setup.TenantId, taskId));
+        var origin = (await JsonOfAsync(ticket, HttpStatusCode.OK)).GetProperty("origin");
+        Assert.Equal("ProjectQuotation", origin.GetProperty("kind").GetString());
+        Assert.Equal(created.Id, origin.GetProperty("id").GetGuid());
+
+        // Reasignarla ya no mueve al estimador ni sube la versión.
+        await ReassignAsync(setup, taskId, setup.TomasId);
+        await DrainAsync(setup.Factory);
+        Assert.Equal((setup.CamilaId, version), await QuotationAsync(setup, url));
+
+        // Y se puede generar otra tarea de estimación.
+        using var another = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/tasks", TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true));
+        var generated = await JsonOfAsync(another, HttpStatusCode.Created);
+        Assert.True(generated.GetProperty("isEstimation").GetBoolean());
+        using var after = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var final = await JsonOfAsync(after, HttpStatusCode.OK);
+        Assert.Equal(generated.GetProperty("id").GetGuid(), final.GetProperty("estimationTaskId").GetGuid());
+        Assert.Equal(setup.TomasId, final.GetProperty("estimatorMemberId").GetGuid());
+    }
+
     [Fact]
     public async Task TakingTheTaskAlsoMovesTheEstimator()
     {
