@@ -147,7 +147,7 @@ public sealed class TenantModulesApiTests(OwnTenancyHost host) : IClassFixture<O
 
         var modules = await ModulesAsync(client, tenantId);
 
-        Assert.Equal(28, modules.Modules.Count);
+        Assert.Equal(29, modules.Modules.Count);
         Assert.All(modules.Modules, module =>
         {
             Assert.True(module.Enabled);
