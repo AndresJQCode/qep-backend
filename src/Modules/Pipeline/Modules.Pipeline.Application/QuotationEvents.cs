@@ -238,10 +238,11 @@ public sealed class QuotationEventApplier(
 
         // Con converted gana si su pedido no llegó anulado; con approved, sólo en la primera aprobación (un approved repetido es el mismo
         // hecho reentregado y no pisa un negocio que alguien reabrió a mano). Sent no gana.
-        var canWin = snapshot.OrderCancelledAt is null;
+        // Para converted la condición se evalúa DESPUÉS de Refresh (un converted con pedido nuevo borra la anulación anterior).
+        bool? firstApproval = null;
         if (effect == QuotationEffect.Approved)
         {
-            canWin = snapshot.MarkApproved(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, now);
+            firstApproval = snapshot.MarkApproved(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, now);
         }
         else
         {
@@ -313,7 +314,7 @@ public sealed class QuotationEventApplier(
                 Record(fact.TenantId, PipelineAuditActions.DealMoved, deal.Id, now);
             }
         }
-        else if (deal.PrimaryQuotationId == fact.QuotationId && !deal.IsClosed && canWin)
+        else if (deal.PrimaryQuotationId == fact.QuotationId && !deal.IsClosed && (firstApproval ?? snapshot.OrderCancelledAt is null))
         {
             deal.Win(pipeline, DealActor.ForSystem, now);
             Record(fact.TenantId, PipelineAuditActions.DealWon, deal.Id, now);

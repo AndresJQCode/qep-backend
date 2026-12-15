@@ -363,6 +363,29 @@ public sealed class QuotationEventApplierTests
         Assert.Equal((false, version), (deal.IsClosed, deal.Version));
     }
 
+    // Un converted con un pedido NUEVO borra la anulación del anterior (Refresh): la cotización se volvió a convertir y el negocio gana otra vez.
+    [Fact]
+    public async Task AConvertedWithANewOrderAfterTheCancellationWinsAgain()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        var orderX = Guid.CreateVersion7();
+        var orderY = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(clientId, quotationId), Later, Ct);
+        await bed.Applier.ApplyConvertedAsync(bed.Fact(clientId, quotationId, orderId: orderX), Later.AddDays(1), Ct);
+        bed.Deals.Flush();
+        await bed.Applier.ApplyOrderCancelledAsync(new OrderCancelledFact(bed.TenantId, orderX, quotationId, "Quotation"), Later.AddDays(2), Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        Assert.False(deal.IsClosed);
+
+        await bed.Applier.ApplyConvertedAsync(bed.Fact(clientId, quotationId, orderId: orderY), Later.AddDays(3), Ct);
+
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Null(snapshot.OrderCancelledAt);
+        Assert.True(deal.IsClosed);
+    }
+
     // Orden (a): el order.cancelled del pedido X llega ANTES que su converted. La anulación adopta X; el converted de X es "el mismo
     // pedido", no una conversión nueva: no borra la anulación ni gana el negocio por un pedido anulado.
     [Fact]
