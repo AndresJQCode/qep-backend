@@ -29,6 +29,14 @@ public sealed class SupportDbContext(DbContextOptions<SupportDbContext> options)
     /// canal <c>None</c>. El dominio lo exige; el CHECK lo respalda contra el SQL crudo.</summary>
     public const string TicketInternalCheck = "CK_tickets_internal";
 
+    /// <summary>Spec 2026-12-15: el origen de una tarea es entero (tipo, id y rótulo, o ninguno) y sólo lo tiene una tarea.</summary>
+    public const string TicketOriginCheck = "CK_tickets_origin";
+
+    /// <summary>Spec 2026-12-15: las tareas de una cosa de otro módulo, por <c>(tenant_id, origin_kind, origin_id)</c>, parcial en
+    /// <c>origin_id IS NOT NULL</c>. Creado a mano en <c>AddTaskOrigin</c> (<c>CreateIndex</c>) y no en el modelo: EF no indexa
+    /// propiedades de un tipo complejo. Un valor nuevo del origen no lo toca.</summary>
+    public const string TicketOriginIndex = "IX_tickets_tenant_origin";
+
     /// <summary>Único del ordinal de la traza: dos guardados que agregan el mismo ordinal chocan acá.</summary>
     public const string TicketEventOrdinalIndex = "IX_ticket_events_ticket_ordinal";
 
@@ -147,10 +155,14 @@ public sealed class SupportDbContext(DbContextOptions<SupportDbContext> options)
     // Proyección de escritura de platform.outbox_messages (ExcludeFromMigrations): Tenancy es dueña de la tabla. Spec 2026-11-22 §12.
     internal DbSet<SupportOutboxMessage> Outbox => Set<SupportOutboxMessage>();
 
+    // Spec 2026-12-15: el inbox del consumidor de Soporte (support.inbox_messages), con su reclamo (InboxClaims).
+    internal DbSet<SupportInboxMessage> Inbox => Set<SupportInboxMessage>();
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         AuditDbContext.ConfigureEntry(modelBuilder, ownsTable: false);
         ConfigureOutboxProjection(modelBuilder);
+        ConfigureInbox(modelBuilder);
         ConfigureSettings(modelBuilder);
         ConfigureTicketType(modelBuilder);
         ConfigureTicket(modelBuilder);
@@ -182,6 +194,20 @@ public sealed class SupportDbContext(DbContextOptions<SupportDbContext> options)
         claim.Property(value => value.TenantId).HasColumnName("tenant_id");
         claim.Property(value => value.RecipientCount).HasColumnName("recipient_count");
         claim.Property(value => value.AlertedAt).HasColumnName("alerted_at");
+    }
+
+    // Spec 2026-12-15: el inbox del primer consumidor de Soporte, con la forma del de Quotations. Sin tenant_id, como los demás inbox.
+    private static void ConfigureInbox(ModelBuilder modelBuilder)
+    {
+        var inbox = modelBuilder.Entity<SupportInboxMessage>();
+        inbox.ToTable("inbox_messages", Schema);
+        inbox.HasKey(value => new { value.Consumer, value.MessageId });
+        inbox.Property(value => value.Consumer).HasColumnName("consumer").HasMaxLength(200);
+        inbox.Property(value => value.MessageId).HasColumnName("message_id");
+        inbox.Property(value => value.ProcessedAt).HasColumnName("processed_at");
+        // Los nombres van a mano porque InboxClaims (BuildingBlocks) los escribe en SQL crudo.
+        inbox.Property(value => value.ClaimedUntil).HasColumnName("claimed_until");
+        inbox.Property(value => value.Attempts).HasColumnName("attempts").HasDefaultValue(1);
     }
 
     private static void ConfigureOutboxProjection(ModelBuilder modelBuilder)
@@ -607,6 +633,12 @@ public sealed class SupportDbContext(DbContextOptions<SupportDbContext> options)
                 TicketInternalCheck,
                 $"(NOT is_internal OR (customer_id IS NULL AND conversation_id IS NULL AND manual_medium IS NULL AND NOT is_anonymous AND {string.Join(" AND ", RequesterColumns.Select(column => $"{column} IS NULL"))}))"
                 + " AND ((reply_channel = 'None') = is_internal)");
+            // Spec 2026-12-15: el origen va entero o no va, con un nombre de la lista cerrada, y sólo una tarea lo tiene. Un valor nuevo
+            // del enum entra en esta lista en su migración.
+            table.HasCheckConstraint(
+                TicketOriginCheck,
+                "(origin_kind IS NULL AND origin_id IS NULL AND origin_label IS NULL)"
+                + $" OR ({InList("origin_kind", Enum.GetNames<SupportTaskOriginKind>())} AND origin_id IS NOT NULL AND origin_label IS NOT NULL AND is_internal)");
         });
         ticket.HasKey(value => value.Id);
         ticket.Property(value => value.Id)
@@ -678,6 +710,15 @@ public sealed class SupportDbContext(DbContextOptions<SupportDbContext> options)
             requester.Property(value => value.CityName)
                 .HasColumnName("requester_city_name")
                 .HasMaxLength(TicketRequester.CityNameMaxLength);
+        });
+        // Spec 2026-12-15: el enlace de vuelta de una tarea. Las tres columnas son nulas (un ticket de cliente no tiene origen) y el
+        // CHECK las exige juntas y sólo en una tarea. Complejo y no owned: el record trae una propiedad llamada Id, que EF tomaría por
+        // clave del owned.
+        ticket.ComplexProperty(value => value.Origin, origin =>
+        {
+            origin.Property(value => value.Kind).HasColumnName("origin_kind").HasConversion<string>().HasMaxLength(30);
+            origin.Property(value => value.Id).HasColumnName("origin_id");
+            origin.Property(value => value.Label).HasColumnName("origin_label").HasMaxLength(SupportTaskOrigin.LabelMaxLength);
         });
         // Fase 3 (plan F22): el anónimo del formulario público y la versión del formulario con que se radicó (sin FK: las versiones
         // nunca se borran).
