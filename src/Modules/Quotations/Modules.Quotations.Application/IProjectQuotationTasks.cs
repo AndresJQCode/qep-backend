@@ -68,6 +68,11 @@ public interface IProjectQuotationTasks
     /// <summary>Las tareas de la cotización, por número ascendente.</summary>
     Task<IReadOnlyList<ProjectTaskView>> ListAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken);
 
+    /// <summary>La tarea que esa clave ya radicó para esa cotización (el reintento del mismo POST); <c>null</c> si la clave no se ha usado o
+    /// es de otra cosa.</summary>
+    Task<ProjectTaskView?> FindByClientRequestAsync(
+        Guid tenantId, Guid quotationId, Guid clientRequestId, CancellationToken cancellationToken);
+
     /// <summary>El responsable vigente de la tarea, leído de Soporte; <c>null</c> si la tarea no existe o no tiene.</summary>
     Task<Guid?> FindAssigneeAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
 

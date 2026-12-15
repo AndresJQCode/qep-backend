@@ -407,6 +407,61 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(1, unitOfWork.Saves);
     }
 
+    // D-3: reenviar el mismo POST de la tarea de estimación ya enlazada responde la misma tarea, sin radicar otra, sin guardar ni auditar:
+    // la guarda de D-5 sólo aplica a una clave distinta.
+    [Fact]
+    public async Task RepeatingTheRequestOfTheLinkedEstimationTaskAnswersTheSameTask()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        quotation.AssignEstimationTask(tasks.TaskId, new MemberId(TaskAssignee), Lead, Now);
+        tasks.ByKey = new ProjectTaskView(
+            tasks.TaskId, "TAR-0001", "Estimar alcance y horas", TaskAssignee, "Tomás Rueda", null, ProjectTaskState.Pending, null);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var task = await NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+            new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(tasks.TaskId, task.Id);
+        Assert.True(task.IsEstimation);
+        Assert.Empty(tasks.Created);
+        Assert.Equal(2L, quotation.Version);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+    }
+
+    // D-3: tampoco importa que la cotización ya haya pasado a precio: el reintento no es una tarea de estimación nueva.
+    [Fact]
+    public async Task RepeatingTheLinkedEstimationTaskAfterPricingAnswersTheSameTask()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        quotation.AssignEstimationTask(tasks.TaskId, new MemberId(TaskAssignee), Lead, Now);
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [new ProjectPlanPhase(Guid.CreateVersion7(), "Fase", false,
+                    [new ProjectPlanItem(Guid.CreateVersion7(), "Uno", null, [new ProjectPlanEstimate(Development, 4m)])])],
+                [], string.Empty, string.Empty),
+            new MemberId(TaskAssignee),
+            Now);
+        quotation.SubmitProjectScope(new MemberId(TaskAssignee), Now);
+        tasks.ByKey = new ProjectTaskView(
+            tasks.TaskId, "TAR-0001", "Estimar alcance y horas", TaskAssignee, "Tomás Rueda", null, ProjectTaskState.Done, Now);
+
+        var task = await NewCreateTaskHandler(
+                quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.Simulated)
+            .HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken);
+
+        Assert.Equal(tasks.TaskId, task.Id);
+        Assert.True(task.IsEstimation);
+        Assert.Empty(tasks.Created);
+    }
+
     // CA-4 y D-5: la estimación se pide en «Estimating»; en precio la cotización ya no la acepta, y Soporte no se entera.
     [Fact]
     public async Task AnEstimationTaskOutsideEstimatingIsStageInvalid()

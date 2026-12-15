@@ -390,6 +390,40 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         Assert.Single((await JsonOfAsync(afterwards, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
     }
 
+    // D-3: reenviar el mismo POST de la tarea de estimación ya enlazada responde 201 con la misma tarea, también cuando la cotización ya
+    // pasó a precio; no radica otra en Soporte ni sube la versión.
+    [Fact]
+    public async Task RepeatingTheEstimationTaskRequestAnswersTheSameTask()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        var body = TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true);
+        using var first = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/tasks", body);
+        var taskId = (await JsonOfAsync(first, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+
+        using var again = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/tasks", body);
+        var repeated = await JsonOfAsync(again, HttpStatusCode.Created);
+        Assert.Equal(taskId, repeated.GetProperty("id").GetGuid());
+        Assert.True(repeated.GetProperty("isEstimation").GetBoolean());
+
+        using var saved = await SendAsync(
+            setup.Manager, HttpMethod.Put, $"{url}/scope", CompleteScope(setup.Development), ifMatch: "2");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+        using var submitted = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/submit-scope", ifMatch: "3");
+        var priced = await JsonOfAsync(submitted, HttpStatusCode.OK);
+        using var afterPricing = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/tasks", body);
+        Assert.Equal(taskId, (await JsonOfAsync(afterPricing, HttpStatusCode.Created)).GetProperty("id").GetGuid());
+
+        using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks");
+        Assert.Single((await JsonOfAsync(listed, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        Assert.Equal(
+            priced.GetProperty("version").GetInt64(), (await JsonOfAsync(fetched, HttpStatusCode.OK)).GetProperty("version").GetInt64());
+    }
+
     [Fact]
     public async Task AnEstimationTaskInPricingIsStageInvalid()
     {

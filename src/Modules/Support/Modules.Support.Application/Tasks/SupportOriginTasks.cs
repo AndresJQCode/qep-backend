@@ -63,6 +63,11 @@ public interface ISupportOriginTasks
 
     /// <summary>Una tarea con origen por <c>(tenantId, taskId)</c>; null si no existe, es de otro tenant o no es una tarea con origen.</summary>
     Task<SupportOriginTaskView?> FindAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>La tarea que esa clave ya radicó con ese origen (el reintento del mismo pedido); null si la clave no se ha usado, es de otro
+    /// origen o es de un ticket que no es una tarea. No radica nada.</summary>
+    Task<SupportOriginTaskView?> FindByClientRequestAsync(
+        Guid tenantId, SupportTaskOriginKind kind, Guid originId, Guid clientRequestId, CancellationToken cancellationToken);
 }
 
 /// <summary>
@@ -133,6 +138,15 @@ public sealed class SupportOriginTasks(
     {
         var ticket = await tickets.FindAsync(tenantId, new SupportTicketId(taskId), cancellationToken);
         return ticket is { IsInternal: true, Origin: not null }
+            ? (await ToViewsAsync(tenantId, [ticket], cancellationToken))[0]
+            : null;
+    }
+
+    public async Task<SupportOriginTaskView?> FindByClientRequestAsync(
+        Guid tenantId, SupportTaskOriginKind kind, Guid originId, Guid clientRequestId, CancellationToken cancellationToken)
+    {
+        var ticket = await tickets.FindByClientRequestAsync(tenantId, clientRequestId, cancellationToken);
+        return ticket is { IsInternal: true, Origin: { } found } && found.Kind == kind && found.Id == originId
             ? (await ToViewsAsync(tenantId, [ticket], cancellationToken))[0]
             : null;
     }

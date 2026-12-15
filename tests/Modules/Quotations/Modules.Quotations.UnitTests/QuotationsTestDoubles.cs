@@ -2332,6 +2332,9 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
 
     public List<ProjectTaskView> Listed { get; } = [];
 
+    /// <summary>La tarea que ya radicó la clave que se consulta con <see cref="FindByClientRequestAsync"/>; <c>null</c>: la clave es nueva.</summary>
+    public ProjectTaskView? ByKey { get; set; }
+
     public int Calls { get; private set; }
 
     public Task<IReadOnlyList<ProjectTaskAssignee>> ListAssigneesAsync(Guid tenantId, CancellationToken cancellationToken)
@@ -2360,6 +2363,13 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
     {
         Calls++;
         return Task.FromResult<Guid?>(null);
+    }
+
+    public Task<ProjectTaskView?> FindByClientRequestAsync(
+        Guid tenantId, Guid quotationId, Guid clientRequestId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(ByKey);
     }
 
     public Task<bool> CanReadProjectsAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)

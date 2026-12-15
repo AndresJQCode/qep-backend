@@ -91,6 +91,13 @@ internal sealed class ProjectQuotationTasks(
         Guid tenantId, Guid quotationId, CancellationToken cancellationToken) =>
         [.. (await tasks.ListAsync(tenantId, SupportTaskOriginKind.ProjectQuotation, quotationId, cancellationToken)).Select(ToView)];
 
+    public async Task<ProjectTaskView?> FindByClientRequestAsync(
+        Guid tenantId, Guid quotationId, Guid clientRequestId, CancellationToken cancellationToken) =>
+        await tasks.FindByClientRequestAsync(
+            tenantId, SupportTaskOriginKind.ProjectQuotation, quotationId, clientRequestId, cancellationToken) is { } found
+            ? ToView(found)
+            : null;
+
     public async Task<Guid?> FindAssigneeAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         (await tasks.FindAsync(tenantId, taskId, cancellationToken))?.AssigneeMemberId;
 

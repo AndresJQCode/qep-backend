@@ -70,6 +70,29 @@ public sealed class SupportOriginTasksTests(SharedSupportHost host) : IClassFixt
         return (long)(await command.ExecuteScalarAsync(Ct))!;
     }
 
+    private static async Task<SupportOriginTaskView?> FindByKeyAsync(World world, Guid key, Guid originId)
+    {
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        return await scope.ServiceProvider.GetRequiredService<ISupportOriginTasks>().FindByClientRequestAsync(
+            world.TenantId, SupportTaskOriginKind.ProjectQuotation, originId, key, Ct);
+    }
+
+    // El reintento del mismo pedido se reconoce por la clave y el origen, sin radicar nada; otra clave u otro origen no es de esa tarea.
+    [Fact]
+    public async Task FindingByClientRequestOnlyAnswersTheTaskOfThatKeyAndOrigin()
+    {
+        var world = await StartAsync();
+        var key = Guid.NewGuid();
+        var created = await CreateAsync(world, Draft(world, key));
+
+        var found = await FindByKeyAsync(world, key, QuotationId);
+
+        Assert.Equal(created.Task!.Id, found!.Id);
+        Assert.Null(await FindByKeyAsync(world, Guid.NewGuid(), QuotationId));
+        Assert.Null(await FindByKeyAsync(world, key, OtherQuotationId));
+        Assert.Equal(1, await RowsWithKeyAsync(world, key));
+    }
+
     [Fact]
     public async Task CreatingATaskWithAnOriginFilesAnInternalTask()
     {

@@ -99,6 +99,19 @@ public sealed class CreateProjectQuotationTaskHandler(
             repository, command.TenantId, command.QuotationId, cancellationToken);
         quotation.EnsureAcceptsTasks();
         var isEstimation = request.IsEstimation!.Value;
+        if (isEstimation && quotation.ProjectPlan!.EstimationTaskId is not null)
+        {
+            // D-3: reenviar el mismo POST de la tarea de estimación ya enlazada responde la misma tarea. Va antes de la guarda de D-5 (que es
+            // para una clave distinta) y antes de la etapa: una cotización que ya pasó a precio igual devuelve su tarea en el reintento.
+            await ProjectQuotationTaskGuard.EnsureAvailableAsync(tenantModules, command.TenantId, cancellationToken);
+            if (await tasks.FindByClientRequestAsync(
+                    command.TenantId, quotation.Id.Value, request.ClientRequestId!.Value, cancellationToken) is { } linked
+                && linked.Id == quotation.ProjectPlan.EstimationTaskId)
+            {
+                return ProjectQuotationTaskMapping.ToDto(linked, quotation);
+            }
+        }
+
         if (isEstimation)
         {
             quotation.EnsureAcceptsEstimationTask();
@@ -107,7 +120,7 @@ public sealed class CreateProjectQuotationTaskHandler(
         await ProjectQuotationTaskGuard.EnsureAvailableAsync(tenantModules, command.TenantId, cancellationToken);
         if (isEstimation && quotation.ProjectPlan!.EstimationTaskId is not null)
         {
-            // D-5: una sola. Se revisa antes de radicar para no dejar una tarea huérfana en Soporte.
+            // D-5: una sola, para una clave distinta. Se revisa antes de radicar para no dejar una tarea huérfana en Soporte.
             throw new ValidationException(
                 [new ValidationFailure(
                     nameof(CreateProjectTaskRequest.IsEstimation), "Esta cotización ya tiene una tarea de estimación.")]);
