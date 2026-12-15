@@ -11,6 +11,17 @@ public interface IProjectRoleRepository
     void Add(ProjectRole role);
 }
 
+/// <summary>
+/// Cuántas cotizaciones con plan usan cada rol (spec 2026-12-15 §2, D-17): la columna «cotizaciones» de la tabla de roles. Declarado acá y
+/// no como referencia a <c>Modules.Quotations.*</c>: ningún módulo de negocio referencia a otro (<c>ProjectsLayerTests</c>), y el
+/// adaptador vive en Bootstrapper. Cuenta las cotizaciones no anuladas con alguna estimación del rol; un rol que ninguna usa no aparece
+/// en el diccionario (el llamador lo toma como 0).
+/// </summary>
+public interface IProjectRoleQuotationCounts
+{
+    Task<IReadOnlyDictionary<Guid, int>> CountAsync(Guid tenantId, CancellationToken cancellationToken);
+}
+
 public interface IProjectsUnitOfWork
 {
     Task SaveChangesAsync(CancellationToken cancellationToken);

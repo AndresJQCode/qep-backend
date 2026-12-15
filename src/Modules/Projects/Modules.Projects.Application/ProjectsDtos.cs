@@ -6,8 +6,8 @@ namespace Modules.Projects.Application;
 /// <summary>
 /// Una fila de la tabla de roles. <c>HourlyRate</c> viaja <c>null</c> (no se omite) sin <c>projects.manage</c>: la tarifa es dato
 /// comercial sensible y la pantalla no debe poder mostrarla aunque quisiera; con <c>null</c> dibuja la celda vacía sin conocer el
-/// permiso. <c>QuotationCount</c> vale 0 hasta la rebanada 2 (cotización de proyecto): la pantalla ya dibuja la columna y no se
-/// entera de qué rebanada la llena. La lista llega en el orden guardado y con los archivados, que son los que se restauran.
+/// permiso. <c>QuotationCount</c> es cuántas cotizaciones con plan no anuladas usan el rol (spec 2026-12-15, D-17): lo cuenta
+/// el servidor porque la pantalla no ve las cotizaciones, y viaja con o sin <c>projects.manage</c> (no es dato comercial). La lista llega en el orden guardado y con los archivados, que son los que se restauran.
 /// </summary>
 public sealed record ProjectRoleDto(Guid Id, string Name, decimal? HourlyRate, bool Archived, int QuotationCount);
 

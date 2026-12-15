@@ -53,6 +53,19 @@ internal sealed class FakeProjectRoleRepository : IProjectRoleRepository
     }
 }
 
+/// <summary>Las cotizaciones con plan que usan cada rol (spec 2026-12-15 §2, D-17), fijas por prueba: el conteo real es SQL de Quotations
+/// detrás de un puerto, que se prueba contra Postgres.</summary>
+internal sealed class FakeProjectRoleQuotationCounts(IReadOnlyDictionary<Guid, int>? counts = null) : IProjectRoleQuotationCounts
+{
+    public List<Guid> AskedFor { get; } = [];
+
+    public Task<IReadOnlyDictionary<Guid, int>> CountAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        AskedFor.Add(tenantId);
+        return Task.FromResult(counts ?? new Dictionary<Guid, int>());
+    }
+}
+
 internal sealed class FakeProjectsUnitOfWork : IProjectsUnitOfWork
 {
     public int Saves { get; private set; }

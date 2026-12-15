@@ -144,6 +144,40 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         return (items, total);
     }
 
+    // Spec 2026-12-15 §2 (D-17): cuántas cotizaciones con plan, no anuladas, usan cada rol. Es SQL sobre la propia tabla del módulo: las
+    // estimaciones viven en el jsonb project_plan (forma camelCase que serializa el DbContext, sin tabla propia, a propósito), así que
+    // el conteo recorre las de las fases (scope.phases[*].items[*].estimates[*]) y las de los ítems sueltos (scope.items[*].estimates[*]).
+    // count(DISTINCT quotation_id): un rol en varios ítems de la misma cotización suma una. El tenant se filtra en las dos ramas; la
+    // prueba que ata los nombres de la ruta del jsonb es ProjectRoleQuotationCountApiTests. Si cambia la forma del plan, esta consulta
+    // devuelve cero sin fallar: renombrar un campo del plan es tocar también estas dos rutas.
+    public async Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(
+        Guid tenantId, CancellationToken cancellationToken)
+    {
+        var rows = await dbContext.Database.SqlQuery<RoleCountRow>($"""
+            SELECT used.role_id AS "RoleId", count(DISTINCT used.quotation_id)::int AS "Count"
+            FROM (
+                SELECT q.id AS quotation_id, (estimate.value ->> 'roleId')::uuid AS role_id
+                FROM quotations.quotations q,
+                    jsonb_path_query(q.project_plan, '$.scope.phases[*].items[*].estimates[*]') AS estimate(value)
+                WHERE q.tenant_id = {tenantId} AND q.project_stage IS NOT NULL AND q.status <> 'Voided'
+                UNION ALL
+                SELECT q.id AS quotation_id, (estimate.value ->> 'roleId')::uuid AS role_id
+                FROM quotations.quotations q,
+                    jsonb_path_query(q.project_plan, '$.scope.items[*].estimates[*]') AS estimate(value)
+                WHERE q.tenant_id = {tenantId} AND q.project_stage IS NOT NULL AND q.status <> 'Voided'
+            ) used
+            GROUP BY used.role_id
+            """).ToListAsync(cancellationToken);
+        return rows.ToDictionary(row => row.RoleId, row => row.Count);
+    }
+
+    private sealed class RoleCountRow
+    {
+        public Guid RoleId { get; init; }
+
+        public int Count { get; init; }
+    }
+
     // Keyset sobre (CreatedAt, QuotationNumber), los dos descendentes: el orden de la tabla con el
     // número —único por tenant— como desempate. El lote siguiente es "lo que viene después de la
     // última fila leída" y no un offset, así que una cotización creada o que sale del filtro

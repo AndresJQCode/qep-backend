@@ -46,7 +46,8 @@ public sealed class ReplaceProjectRolesValidator : AbstractValidator<ReplaceProj
 public sealed class ListProjectRolesHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    IProjectRoleRepository roles)
+    IProjectRoleRepository roles,
+    IProjectRoleQuotationCounts quotationCounts)
     : IQueryHandler<ListProjectRolesQuery, IReadOnlyList<ProjectRoleDto>>
 {
     public async Task<IReadOnlyList<ProjectRoleDto>> HandleAsync(ListProjectRolesQuery query, CancellationToken cancellationToken)
@@ -56,6 +57,7 @@ public sealed class ListProjectRolesHandler(
 
         return ProjectRoleMapping.ToDtos(
             await roles.ListAsync(query.TenantId, cancellationToken),
+            await quotationCounts.CountAsync(query.TenantId, cancellationToken),
             ProjectsAuthorization.CanSeeRates(executionContext));
     }
 }
@@ -69,6 +71,7 @@ public sealed class ReplaceProjectRolesHandler(
     ITenantModules tenantModules,
     IClock clock,
     IProjectRoleRepository roles,
+    IProjectRoleQuotationCounts quotationCounts,
     IProjectsUnitOfWork unitOfWork,
     IProjectsAuditPublisher auditPublisher,
     IValidator<ReplaceProjectRolesRequest> validator)
@@ -107,16 +110,23 @@ public sealed class ReplaceProjectRolesHandler(
 
         return ProjectRoleMapping.ToDtos(
             await roles.ListAsync(command.TenantId, cancellationToken),
+            await quotationCounts.CountAsync(command.TenantId, cancellationToken),
             ProjectsAuthorization.CanSeeRates(executionContext));
     }
 }
 
 internal static class ProjectRoleMapping
 {
-    // QuotationCount: 0 hasta la rebanada 2 (la cotización de proyecto), ver ProjectRoleDto.
-    public static IReadOnlyList<ProjectRoleDto> ToDtos(IReadOnlyList<ProjectRole> roles, bool canSeeRates) =>
+    // QuotationCount sale del puerto de Quotations (D-17); el rol que ninguna cotización usa no aparece en él y vale 0.
+    public static IReadOnlyList<ProjectRoleDto> ToDtos(
+        IReadOnlyList<ProjectRole> roles, IReadOnlyDictionary<Guid, int> quotationCounts, bool canSeeRates) =>
         roles
             .OrderBy(role => role.Position)
-            .Select(role => new ProjectRoleDto(role.Id, role.Name, canSeeRates ? role.HourlyRate : null, role.IsArchived, 0))
+            .Select(role => new ProjectRoleDto(
+                role.Id,
+                role.Name,
+                canSeeRates ? role.HourlyRate : null,
+                role.IsArchived,
+                quotationCounts.GetValueOrDefault(role.Id)))
             .ToList();
 }

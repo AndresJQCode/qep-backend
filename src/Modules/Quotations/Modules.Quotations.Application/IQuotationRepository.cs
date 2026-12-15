@@ -150,6 +150,14 @@ public interface IQuotationRepository
         int pageSize,
         CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Cuántas cotizaciones con plan <b>no anuladas</b> usan cada rol en alguna estimación, de una fase o suelta (spec 2026-12-15 §2,
+    /// D-17): el diccionario es <c>roleId → cotizaciones</c> y un rol que ninguna usa no aparece. Cuenta cotizaciones y no estimaciones:
+    /// un rol en varios ítems de la misma cotización suma uno. Sólo las del tenant. Lo pide Projects por el puerto
+    /// <c>IProjectRoleQuotationCounts</c> para la columna «cotizaciones» de su tabla de roles.
+    /// </summary>
+    Task<IReadOnlyDictionary<Guid, int>> CountProjectPlansByRoleAsync(Guid tenantId, CancellationToken cancellationToken);
+
     void Add(Quotation quotation);
 
     /// <summary>

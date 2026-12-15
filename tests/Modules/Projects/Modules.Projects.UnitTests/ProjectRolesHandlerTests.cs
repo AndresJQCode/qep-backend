@@ -13,8 +13,10 @@ public sealed class ProjectRolesHandlerTests
     private readonly FakeProjectsUnitOfWork _unitOfWork = new();
     private readonly FakeProjectsAuditPublisher _audit = new();
 
+    private FakeProjectRoleQuotationCounts _counts = new();
+
     private ListProjectRolesHandler ListHandler(params string[] permissions) =>
-        new(new FakeExecutionContext(Tenant, permissions), new FakeTenantModules(), _roles);
+        new(new FakeExecutionContext(Tenant, permissions), new FakeTenantModules(), _roles, _counts);
 
     private ReplaceProjectRolesHandler ReplaceHandler(Guid contextTenant, params string[] permissions) =>
         new(
@@ -22,6 +24,7 @@ public sealed class ProjectRolesHandlerTests
             new FakeTenantModules(),
             new FakeClock(Now),
             _roles,
+            _counts,
             _unitOfWork,
             _audit,
             new ReplaceProjectRolesValidator());
@@ -49,6 +52,50 @@ public sealed class ProjectRolesHandlerTests
         Assert.Equal([120_000m, 90_000m], asManager.Select(role => role.HourlyRate));
         Assert.Equal(["Desarrollador", "Diseñador"], asManager.Select(role => role.Name));
         Assert.Equal([false, true], asManager.Select(role => role.Archived));
+    }
+
+    // D-17: la columna «cotizaciones» de la pantalla la llena el puerto de Quotations; el rol que no aparece en él no tiene ninguna.
+    [Fact]
+    public async Task TheListCarriesTheQuotationCountOfEachRole()
+    {
+        var development = Guid.CreateVersion7();
+        var design = Guid.CreateVersion7();
+        _roles.Stored.Add(ProjectRole.Create(Tenant, development, "Desarrollo", 120_000m, false, 1, Now.AddDays(-1)));
+        _roles.Stored.Add(ProjectRole.Create(Tenant, design, "Diseño", 110_000m, false, 2, Now.AddDays(-1)));
+        _counts = new FakeProjectRoleQuotationCounts(new Dictionary<Guid, int> { [development] = 2 });
+
+        var asReader = await ListHandler(ProjectsPermissions.Read)
+            .HandleAsync(new ListProjectRolesQuery(Tenant), CancellationToken.None);
+        var asManager = await ListHandler(ProjectsPermissions.Read, ProjectsPermissions.Manage)
+            .HandleAsync(new ListProjectRolesQuery(Tenant), CancellationToken.None);
+
+        // Con o sin projects.manage: el conteo no es dato comercial, la tarifa sí.
+        foreach (var list in new[] { asReader, asManager })
+        {
+            Assert.Equal([("Desarrollo", 2), ("Diseño", 0)], list.Select(role => (role.Name, role.QuotationCount)));
+        }
+
+        Assert.Equal([Tenant, Tenant], _counts.AskedFor);
+    }
+
+    // El guardado repinta la lista entera: sus filas traen el mismo conteo que la lectura.
+    [Fact]
+    public async Task ReplacingReturnsTheQuotationCountsToo()
+    {
+        var development = Guid.CreateVersion7();
+        _counts = new FakeProjectRoleQuotationCounts(new Dictionary<Guid, int> { [development] = 3 });
+
+        var result = await ReplaceHandler(Tenant, ProjectsPermissions.Manage).HandleAsync(
+            new ReplaceProjectRolesCommand(
+                Tenant,
+                new ReplaceProjectRolesRequest(
+                [
+                    new ProjectRoleRequest(development, "Desarrollo", 120_000m, false),
+                    new ProjectRoleRequest(Guid.CreateVersion7(), "Diseño", 110_000m, false),
+                ])),
+            CancellationToken.None);
+
+        Assert.Equal([("Desarrollo", 3), ("Diseño", 0)], result.Select(role => (role.Name, role.QuotationCount)));
     }
 
     [Fact]
