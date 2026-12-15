@@ -674,4 +674,192 @@ public sealed class ProjectPlanQuotationTests
 
         Assert.Throws<ArgumentException>(() => Price(quotation, edit));
     }
+
+    // --- Aprobar a mano (spec 2026-12-15 de aprobación, rebanada 5) ---
+
+    private static readonly DateOnly ApprovedOn = new(2026, 12, 15);
+
+    private static readonly HashSet<Guid> NoPhases = [];
+
+    // El prototipo en «lista»: precio 40/30/30, empresa que cobra IVA en pesos y vigencia.
+    private Quotation ReadyQuotation()
+    {
+        var quotation = InPricing();
+        Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(20));
+        return quotation;
+    }
+
+    [Fact]
+    public void ApprovingFreezesEachMilestoneWithItsTaxableExemptAndTax()
+    {
+        var quotation = ReadyQuotation();
+        var versionBefore = quotation.Version;
+        var approvedAt = Now.AddHours(1);
+
+        quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, approvedAt);
+
+        Assert.Equal(QuotationStatus.Approved, quotation.Status);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(ProjectQuotationStage.Ready, quotation.ProjectStage);
+        var approval = quotation.ProjectApproval!;
+        Assert.Equal(ApprovedOn, approval.ApprovedOn);
+        Assert.Equal(ProjectApprovalChannel.Phone, approval.Channel);
+        Assert.Equal(Lead.Value, approval.RecordedBy);
+        Assert.Empty(approval.AcceptedOptionalPhaseIds);
+        Assert.Equal(["Al aprobar", "Al entregar construcción", "Al cierre"], approval.Milestones.Select(milestone => milestone.Name));
+        Assert.Equal(
+            [ProjectMilestoneTrigger.Approval, ProjectMilestoneTrigger.PhaseDelivery, ProjectMilestoneTrigger.Closing],
+            approval.Milestones.Select(milestone => milestone.Trigger));
+        Assert.Equal(_prices.Build, approval.Milestones[1].PhaseId);
+        Assert.Equal([27_200_000m, 20_400_000m, 20_400_000m], approval.Milestones.Select(milestone => milestone.Base));
+        Assert.Equal([2_800_000m, 2_100_000m, 2_100_000m], approval.Milestones.Select(milestone => milestone.TaxableBase));
+        Assert.Equal([24_400_000m, 18_300_000m, 18_300_000m], approval.Milestones.Select(milestone => milestone.ExemptBase));
+        Assert.Equal([532_000m, 399_000m, 399_000m], approval.Milestones.Select(milestone => milestone.TaxAmount));
+        Assert.Equal(1_330_000m, quotation.TaxAmount);
+        Assert.Equal(69_330_000m, quotation.Total);
+    }
+
+    [Fact]
+    public void AcceptingTheOptionalPhaseAddsItsOwnMilestone()
+    {
+        var quotation = ReadyQuotation();
+
+        quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Meeting, new HashSet<Guid> { _prices.Mobile }, Lead, Now.AddHours(1));
+
+        var approval = quotation.ProjectApproval!;
+        Assert.Equal([_prices.Mobile], approval.AcceptedOptionalPhaseIds);
+        Assert.Equal(4, approval.Milestones.Count);
+        Assert.Equal([27_200_000m, 20_400_000m, 20_400_000m, 9_500_000m], approval.Milestones.Select(milestone => milestone.Base));
+        Assert.Equal([2_800_000m, 2_100_000m, 2_100_000m, 0m], approval.Milestones.Select(milestone => milestone.TaxableBase));
+        Assert.Equal([532_000m, 399_000m, 399_000m, 0m], approval.Milestones.Select(milestone => milestone.TaxAmount));
+        var phase = approval.Milestones[3];
+        Assert.Equal("App móvil", phase.Name);
+        Assert.Equal(ProjectMilestoneTrigger.PhaseDelivery, phase.Trigger);
+        Assert.Equal(_prices.Mobile, phase.PhaseId);
+        Assert.Equal(ProjectMilestoneUnit.Amount, phase.Unit);
+        Assert.Equal(9_500_000m, phase.Amount);
+        Assert.Equal(9_500_000m, phase.ExemptBase);
+        Assert.Equal(77_500_000m, quotation.Subtotal);
+        Assert.Equal(1_330_000m, quotation.TaxAmount);
+        Assert.Equal(approval.Milestones.Sum(milestone => milestone.TaxAmount), quotation.TaxAmount);
+    }
+
+    [Fact]
+    public void ApprovingFromSentWorksToo()
+    {
+        var quotation = ReadyQuotation();
+        SeedStatus(quotation, QuotationStatus.Sent);
+
+        quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Email, NoPhases, Lead, Now.AddHours(1));
+
+        Assert.Equal(QuotationStatus.Approved, quotation.Status);
+        Assert.Equal(3, quotation.ProjectApproval!.Milestones.Count);
+    }
+
+    [Fact]
+    public void ApprovingOutsideReadyIsStageInvalid()
+    {
+        var estimating = NewPlan();
+        var pricing = InPricing();
+        Price(pricing, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        var sentWithoutReady = ReadyQuotation();
+        SeedStatus(sentWithoutReady, QuotationStatus.Sent);
+        SeedPlan(sentWithoutReady, sentWithoutReady.ProjectPlan! with { Stage = ProjectQuotationStage.Pricing });
+
+        foreach (var quotation in new[] { estimating, pricing, sentWithoutReady })
+        {
+            var versionBefore = quotation.Version;
+
+            Assert.Equal(
+                ProjectErrors.StageInvalid,
+                Rejected(() => quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, Now)).Code);
+            Assert.Equal(versionBefore, quotation.Version);
+            Assert.Null(quotation.ProjectApproval);
+        }
+    }
+
+    [Theory]
+    [InlineData(QuotationStatus.Approved)]
+    [InlineData(QuotationStatus.Voided)]
+    [InlineData(QuotationStatus.Expired)]
+    [InlineData(QuotationStatus.Converted)]
+    public void ApprovingAnApprovedVoidedExpiredOrConvertedIsNotEditable(QuotationStatus status)
+    {
+        var quotation = ReadyQuotation();
+        SeedStatus(quotation, status);
+        var versionBefore = quotation.Version;
+
+        var error = Rejected(() => quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, Now));
+
+        Assert.Equal("quotation.quotation.not_editable", error.Code);
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(status, quotation.Status);
+        Assert.Null(quotation.ProjectApproval);
+    }
+
+    [Fact]
+    public void ApprovingWithPricingGapsIsPricingIncomplete()
+    {
+        var quotation = InPricing();
+        Price(quotation);
+        SeedPlan(quotation, quotation.ProjectPlan! with { Stage = ProjectQuotationStage.Ready });
+        var versionBefore = quotation.Version;
+
+        var error = Assert.Throws<ProjectPricingIncompleteException>(
+            () => quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, Now));
+
+        Assert.Equal("quotation.project.pricing_incomplete", error.Code);
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+        Assert.Null(quotation.ProjectApproval);
+    }
+
+    [Fact]
+    public void AnApprovedQuotationRejectsEveryChange()
+    {
+        var quotation = ReadyQuotation();
+        quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, Now.AddHours(1));
+        var versionBefore = quotation.Version;
+
+        Assert.Equal(
+            ProjectErrors.StageInvalid,
+            Rejected(() => Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15))).Code);
+        Assert.Equal(
+            ProjectErrors.StageInvalid,
+            Rejected(() => quotation.SetProjectClientView(ProjectClientViewSettings.Default, Lead, Now)).Code);
+        Assert.Equal(
+            "quotation.quotation.not_editable",
+            Rejected(() => quotation.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: false)).Code);
+        Assert.Equal(
+            ProjectErrors.StageInvalid,
+            Rejected(() => quotation.ReplaceProjectPlanScope(_prices.UnpricedScope(), Estimator, Now)).Code);
+        Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => quotation.ReturnProjectToEstimation(Lead, Now)).Code);
+        Assert.Equal("quotation.quotation.not_editable", Rejected(() => quotation.Void(Lead, Now)).Code);
+        Assert.Equal("quotation.quotation.not_sent", Rejected(() => quotation.Expire(Now)).Code);
+        Assert.Equal("quotation.quotation.status_not_convertible", Rejected(quotation.EnsureConvertibleToOrder).Code);
+        Assert.Equal(
+            "quotation.quotation.not_editable",
+            Rejected(() => quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Phone, NoPhases, Lead, Now)).Code);
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(QuotationStatus.Approved, quotation.Status);
+    }
+
+    [Fact]
+    public void AnUnknownOrRequiredPhaseIsRejected()
+    {
+        var quotation = ReadyQuotation();
+        var versionBefore = quotation.Version;
+
+        Assert.Throws<ArgumentException>(
+            () => quotation.ApproveProject(
+                ApprovedOn, ProjectApprovalChannel.Phone, new HashSet<Guid> { Guid.CreateVersion7() }, Lead, Now));
+        Assert.Throws<ArgumentException>(
+            () => quotation.ApproveProject(
+                ApprovedOn, ProjectApprovalChannel.Phone, new HashSet<Guid> { _prices.Build }, Lead, Now));
+
+        Assert.Equal(versionBefore, quotation.Version);
+        Assert.Equal(QuotationStatus.Draft, quotation.Status);
+        Assert.Null(quotation.ProjectApproval);
+    }
 }
