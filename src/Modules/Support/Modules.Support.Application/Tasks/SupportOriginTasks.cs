@@ -6,7 +6,8 @@ namespace Modules.Support.Application;
 /// obligatoria: repetirla con el mismo origen devuelve la misma tarea. <paramref name="Label"/> es la foto del nombre del origen.
 /// <paramref name="ActorMemberId"/> es la membresía que la radica (el líder que la pidió), <paramref name="ActorSubjectId"/> su usuario
 /// (el que firma la auditoría: el contrato no lee el contexto HTTP, así que no depende de que lo haya) y <paramref name="AssigneeMemberId"/>
-/// el responsable.</summary>
+/// el responsable. <paramref name="FollowsOriginEvents"/> radica la tarea para seguir los eventos de su origen (la de estimación de una
+/// cotización); Soporte lo recuerda (<see cref="SupportOriginTaskView.FollowsOriginEvents"/>).</summary>
 public sealed record SupportOriginTaskDraft(
     Guid TenantId,
     Guid ClientRequestId,
@@ -18,7 +19,8 @@ public sealed record SupportOriginTaskDraft(
     Guid AssigneeMemberId,
     DateOnly? DueOn,
     Guid ActorMemberId,
-    Guid ActorSubjectId);
+    Guid ActorSubjectId,
+    bool FollowsOriginEvents = false);
 
 /// <summary>Una tarea con origen tal como la ve quien la pidió. <paramref name="Number"/> es el radicado de pantalla
 /// (<see cref="SupportTicket.DisplayNumber"/>) y <paramref name="AssigneeName"/> el nombre visible del responsable (null si ya no existe).</summary>
@@ -32,7 +34,8 @@ public sealed record SupportOriginTaskView(
     SupportTicketStatus Status,
     DateTimeOffset? ResolvedAt,
     DateTimeOffset? ClosedAt,
-    DateTimeOffset CreatedAt);
+    DateTimeOffset CreatedAt,
+    bool FollowsOriginEvents = false);
 
 /// <summary><see cref="SupportOriginTaskOutcome.Created"/>: tarea nueva. <see cref="SupportOriginTaskOutcome.Repeated"/>: la clave ya la
 /// había radicado con el mismo origen y <c>Task</c> es esa. <see cref="SupportOriginTaskOutcome.KeyTaken"/>: la clave es de un ticket con
@@ -112,7 +115,8 @@ public sealed class SupportOriginTasks(
                     draft.ActorMemberId,
                     draft.ActorSubjectId,
                     origin,
-                    draft.ClientRequestId),
+                    draft.ClientRequestId,
+                    draft.FollowsOriginEvents),
                 cancellationToken);
         }
         catch (SupportClientRequestTakenException)
@@ -182,7 +186,8 @@ public sealed class SupportOriginTasks(
                 ticket.Status,
                 ticket.ResolvedAt,
                 ticket.ClosedAt,
-                ticket.CreatedAt))
+                ticket.CreatedAt,
+                ticket.FollowsOriginEvents))
             .ToList();
     }
 }

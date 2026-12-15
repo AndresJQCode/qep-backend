@@ -15,7 +15,8 @@ public sealed record SupportTaskFilingRequest(
     Guid ActorMemberId,
     Guid AuditActorId,
     SupportTaskOrigin? Origin = null,
-    Guid? ClientRequestId = null);
+    Guid? ClientRequestId = null,
+    bool FollowsOriginEvents = false);
 
 /// <summary>La tarea radicada y el contexto con que se compone su detalle. <paramref name="AlreadyFiled"/> es verdadero cuando otra
 /// radicación con la misma clave ya estaba confirmada: <paramref name="Ticket"/> es esa y no se escribió ni se avisó nada.</summary>
@@ -90,7 +91,8 @@ public sealed class SupportTaskFiling(
                 now,
                 context.Clock,
                 request.Origin,
-                request.ClientRequestId);
+                request.ClientRequestId,
+                request.FollowsOriginEvents);
             tickets.Add(ticket);
             auditPublisher.Publish(
                 request.TenantId,

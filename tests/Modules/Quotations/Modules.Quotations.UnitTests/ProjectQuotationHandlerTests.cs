@@ -407,6 +407,74 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(1, unitOfWork.Saves);
     }
 
+    private static async Task<ValidationException> RepeatedEstimationFailsAsync(StubProjectQuotationTasks tasks, Quotation quotation)
+    {
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken));
+        Assert.Null(quotation.ProjectPlan!.EstimationTaskId);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+        return error;
+    }
+
+    // D-2: al volver a enlazar la tarea que quedó sin enlazar, el estimador es su responsable de ahora (lo que devuelve el puerto) y no el
+    // que traiga el cuerpo del reintento.
+    [Fact]
+    public async Task RepeatingAnUnlinkedEstimationTaskLinksItsCurrentAssignee()
+    {
+        var current = Guid.CreateVersion7();
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(
+            new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"), new ProjectTaskAssignee(current, "Camila Ortiz"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+            TaskAssignee = current,
+        };
+
+        await NewCreateTaskHandler(quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.Simulated)
+            .HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest() with { IsEstimation = true }),
+                TestContext.Current.CancellationToken);
+
+        Assert.Equal(new MemberId(current), quotation.ProjectEstimatorId);
+        Assert.Equal(tasks.TaskId, quotation.ProjectPlan!.EstimationTaskId);
+    }
+
+    // D-2: una tarea que ya terminó no se enlaza como la de estimación.
+    [Fact]
+    public async Task RepeatingAnEstimationTaskThatIsDoneIsAValidationError()
+    {
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+            TaskState = ProjectTaskState.Done,
+        };
+
+        var error = await RepeatedEstimationFailsAsync(tasks, NewPlan());
+
+        Assert.Equal("IsEstimation", Assert.Single(error.Errors).PropertyName);
+    }
+
+    // D-2: la clave de una tarea que no se pidió de estimación no la convierte en la de estimación.
+    [Fact]
+    public async Task RepeatingAKeyOfATaskNotAskedAsEstimationIsAValidationError()
+    {
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.Repeated,
+            RequestedAsEstimation = false,
+        };
+
+        var error = await RepeatedEstimationFailsAsync(tasks, NewPlan());
+
+        Assert.Equal("IsEstimation", Assert.Single(error.Errors).PropertyName);
+    }
+
     // D-3: reenviar el mismo POST de la tarea de estimación ya enlazada responde la misma tarea, sin radicar otra, sin guardar ni auditar:
     // la guarda de D-5 sólo aplica a una clave distinta.
     [Fact]

@@ -2332,6 +2332,15 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
 
     public List<ProjectTaskView> Listed { get; } = [];
 
+    /// <summary>El responsable real de la tarea que contesta el alta; <c>null</c>: el del borrador.</summary>
+    public Guid? TaskAssignee { get; set; }
+
+    /// <summary>El estado de la tarea que contesta el alta.</summary>
+    public ProjectTaskState TaskState { get; set; } = ProjectTaskState.Pending;
+
+    /// <summary>Si la tarea que contesta el alta se pidió de estimación; <c>null</c>: lo que dijo el borrador.</summary>
+    public bool? RequestedAsEstimation { get; set; }
+
     /// <summary>La tarea que ya radicó la clave que se consulta con <see cref="FindByClientRequestAsync"/>; <c>null</c>: la clave es nueva.</summary>
     public ProjectTaskView? ByKey { get; set; }
 
@@ -2348,7 +2357,8 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
         Calls++;
         Created.Add(draft);
         var view = new ProjectTaskView(
-            TaskId, "TAR-0001", draft.Title, draft.AssigneeMemberId, "Tomás Rueda", draft.DueOn, ProjectTaskState.Pending, null);
+            TaskId, "TAR-0001", draft.Title, TaskAssignee ?? draft.AssigneeMemberId, "Tomás Rueda", draft.DueOn, TaskState,
+            TaskState == ProjectTaskState.Done ? DateTimeOffset.UtcNow : null, RequestedAsEstimation ?? draft.IsEstimation);
         return Task.FromResult(
             new ProjectTaskCreation(Outcome, Outcome == ProjectTaskCreationOutcome.KeyTaken ? null : view));
     }

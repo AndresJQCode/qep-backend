@@ -160,7 +160,8 @@ public sealed class CreateProjectQuotationTaskHandler(
                 string.IsNullOrEmpty(detail) ? title : detail,
                 assigneeId,
                 request.DueOn,
-                actor.Value),
+                actor.Value,
+                isEstimation),
             cancellationToken);
         if (creation.Outcome == ProjectTaskCreationOutcome.KeyTaken || creation.Task is null)
         {
@@ -172,8 +173,40 @@ public sealed class CreateProjectQuotationTaskHandler(
         {
             // Creada o encontrada por la clave (la vez anterior la tarea quedó sin enlazar, D-2): su responsable pasa a ser el
             // estimador y la cotización sube de versión. Es lo único que una tarea le cambia a la cotización (D-4).
+            var estimator = assigneeId;
+            if (creation.Outcome == ProjectTaskCreationOutcome.Repeated)
+            {
+                // Una tarea que ya existe no es la que describe el cuerpo: se enlaza sólo si se pidió de estimación con esa clave y sigue
+                // viva, y su estimador es su responsable de ahora (que puede ser otro que el del cuerpo) y no el del cuerpo.
+                if (!creation.Task.RequestedAsEstimation)
+                {
+                    throw new ValidationException(
+                        [new ValidationFailure(
+                            nameof(CreateProjectTaskRequest.IsEstimation), "Esa solicitud ya se usó para una tarea que no es de estimación.")]);
+                }
+
+                if (creation.Task.State == ProjectTaskState.Done)
+                {
+                    throw new ValidationException(
+                        [new ValidationFailure(
+                            nameof(CreateProjectTaskRequest.IsEstimation), "La tarea de estimación de esa solicitud ya terminó.")]);
+                }
+
+                estimator = creation.Task.AssigneeMemberId ?? assigneeId;
+                if (estimator != assigneeId && !offered.Any(assignee => assignee.MemberId == estimator))
+                {
+                    throw new QuotationsDomainException(
+                        ProjectErrors.MemberInvalid,
+                        "El responsable tiene que ser un miembro activo que reciba tareas y pueda ver Proyectos.",
+                        new Dictionary<string, string[]>(StringComparer.Ordinal)
+                        {
+                            ["AssigneeMemberId"] = ["Elige a alguien que pueda recibir tareas y ver Proyectos."],
+                        });
+                }
+            }
+
             var now = calendar.UtcNow;
-            quotation.AssignEstimationTask(creation.Task.Id, new MemberId(assigneeId), actor, now);
+            quotation.AssignEstimationTask(creation.Task.Id, new MemberId(estimator), actor, now);
             auditPublisher.Publish(
                 command.TenantId,
                 executionContext.SubjectId,

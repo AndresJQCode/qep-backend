@@ -329,7 +329,13 @@ El contrato no fija esto; se implementa así y se nombra en el comentario de cie
    respuesta: se crea por `ISupportOriginTasks` dentro del request. Lo que la cotización le hace después a su tarea (en curso, resuelta,
    reabierta) y lo que la tarea le hace al estimador viajan por el outbox, como entre Quotations y Pipeline o Wms. Las dos escrituras
    (tarea en Soporte, id en la cotización) no comparten transacción: si la segunda falla, el reintento con la misma `clientRequestId`
-   encuentra la tarea (`Repeated`) y la vuelve a enlazar. Por eso la clave es obligatoria.
+   encuentra la tarea (`Repeated`) y la vuelve a enlazar. Por eso la clave es obligatoria. **Al volver a enlazar** el estimador es el
+   responsable que devuelve el puerto (no el `assigneeId` del cuerpo, que puede estar viejo) y sólo se enlaza una tarea que se pidió de
+   estimación con esa clave (`ProjectTaskView.RequestedAsEstimation`, que Soporte recuerda: la tarea radicada con
+   `SupportOriginTaskDraft.FollowsOriginEvents` arranca con `origin_event_version = 0`) y que no terminó (`Done`); si no, `422
+   validation.failed` en `isEstimation`. Un responsable actual que ya no se ofrece (sin `projects.read`) es `member_invalid`, como en
+   D-10. **El reintento de una tarea de estimación ya enlazada** (misma clave, cotización con `EstimationTaskId` igual a la tarea que
+   esa clave radicó) responde 201 con la misma tarea antes de la guarda de D-5 y de la etapa, por `ISupportOriginTasks.FindByClientRequestAsync`.
 3. **D-3. El reintento responde 201 con la misma tarea**, igual que el primero; la misma clave con otra cotización es `422
    validation.failed` en `clientRequestId`.
 4. **D-4. Sólo la tarea de estimación sube la versión de la cotización** (cambia el estimador). Las demás no tocan la cotización, como

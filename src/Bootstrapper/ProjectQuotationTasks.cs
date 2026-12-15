@@ -74,7 +74,8 @@ internal sealed class ProjectQuotationTasks(
                 draft.AssigneeMemberId,
                 draft.DueOn,
                 draft.ActorMemberId,
-                executionContext.SubjectId),
+                executionContext.SubjectId,
+                draft.IsEstimation),
             cancellationToken);
         return new ProjectTaskCreation(
             result.Outcome switch
@@ -132,6 +133,7 @@ internal sealed class ProjectQuotationTasks(
             task.AssigneeName,
             task.DueOn,
             state,
-            state == ProjectTaskState.Done ? task.ClosedAt ?? task.ResolvedAt : null);
+            state == ProjectTaskState.Done ? task.ClosedAt ?? task.ResolvedAt : null,
+            task.FollowsOriginEvents);
     }
 }

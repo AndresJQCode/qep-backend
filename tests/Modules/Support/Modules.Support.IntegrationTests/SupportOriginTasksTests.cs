@@ -77,6 +77,25 @@ public sealed class SupportOriginTasksTests(SharedSupportHost host) : IClassFixt
             world.TenantId, SupportTaskOriginKind.ProjectQuotation, originId, key, Ct);
     }
 
+    // D-3: Soporte recuerda que la tarea se radicó para seguir los eventos de su origen; el reintento lo ve.
+    [Fact]
+    public async Task ATaskFiledToFollowItsOriginRemembersIt()
+    {
+        var world = await StartAsync();
+        var following = Guid.NewGuid();
+        var common = Guid.NewGuid();
+
+        var created = await CreateAsync(world, Draft(world, following) with { FollowsOriginEvents = true });
+        await CreateAsync(world, Draft(world, common));
+
+        Assert.True(created.Task!.FollowsOriginEvents);
+        Assert.True((await FindByKeyAsync(world, following, QuotationId))!.FollowsOriginEvents);
+        Assert.False((await FindByKeyAsync(world, common, QuotationId))!.FollowsOriginEvents);
+        var again = await CreateAsync(world, Draft(world, following) with { FollowsOriginEvents = true });
+        Assert.Equal(SupportOriginTaskOutcome.Repeated, again.Outcome);
+        Assert.True(again.Task!.FollowsOriginEvents);
+    }
+
     // El reintento del mismo pedido se reconoce por la clave y el origen, sin radicar nada; otra clave u otro origen no es de esa tarea.
     [Fact]
     public async Task FindingByClientRequestOnlyAnswersTheTaskOfThatKeyAndOrigin()

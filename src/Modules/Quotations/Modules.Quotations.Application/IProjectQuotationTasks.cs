@@ -3,7 +3,8 @@ namespace Modules.Quotations.Application;
 /// <summary>Lo que se necesita para generar una tarea desde una cotización de proyecto (spec 2026-12-15 §2).
 /// <paramref name="Label"/> es la foto del nombre de la cotización que Soporte guarda en el origen;
 /// <paramref name="ClientRequestId"/> es la clave que hace que un reintento devuelva la misma tarea;
-/// <paramref name="ActorMemberId"/> es el líder que la pide.</summary>
+/// <paramref name="ActorMemberId"/> es el líder que la pide y <paramref name="IsEstimation"/> si se pide como la tarea de estimación (Soporte lo
+/// recuerda: es lo que permite reconocer, en un reintento, qué se pidió con esa clave).</summary>
 public sealed record ProjectTaskDraft(
     Guid TenantId,
     Guid QuotationId,
@@ -13,7 +14,8 @@ public sealed record ProjectTaskDraft(
     string Description,
     Guid AssigneeMemberId,
     DateOnly? DueOn,
-    Guid ActorMemberId);
+    Guid ActorMemberId,
+    bool IsEstimation = false);
 
 /// <summary>Los tres estados que la pantalla dibuja en una tarea de la cotización; la traducción desde el estado de Soporte vive
 /// en el adaptador. Se guardan y viajan por nombre.</summary>
@@ -25,7 +27,8 @@ public enum ProjectTaskState
 }
 
 /// <summary>Una tarea de la cotización tal como la ve Quotations. <paramref name="Number"/> es el radicado de pantalla y
-/// <paramref name="DoneAt"/> sólo viene cuando la tarea está <see cref="ProjectTaskState.Done"/>.</summary>
+/// <paramref name="DoneAt"/> sólo viene cuando la tarea está <see cref="ProjectTaskState.Done"/>. <paramref name="RequestedAsEstimation"/> dice si
+/// se radicó pidiéndola como tarea de estimación (no si hoy es la enlazada).</summary>
 public sealed record ProjectTaskView(
     Guid Id,
     string Number,
@@ -34,7 +37,8 @@ public sealed record ProjectTaskView(
     string? AssigneeName,
     DateOnly? DueOn,
     ProjectTaskState State,
-    DateTimeOffset? DoneAt);
+    DateTimeOffset? DoneAt,
+    bool RequestedAsEstimation = false);
 
 /// <summary><see cref="ProjectTaskCreationOutcome.Created"/>: tarea nueva. <see cref="ProjectTaskCreationOutcome.Repeated"/>: la clave ya
 /// la había generado para esta cotización y <c>Task</c> es esa. <see cref="ProjectTaskCreationOutcome.KeyTaken"/>: la clave es de otra

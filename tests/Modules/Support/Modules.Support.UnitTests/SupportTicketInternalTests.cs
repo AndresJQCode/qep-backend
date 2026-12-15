@@ -300,6 +300,26 @@ public sealed class SupportTicketInternalTests
         Assert.Equal(version, task.Version);
     }
 
+    // D-3: una tarea radicada para seguir los eventos de su origen arranca en la versión 0; las demás, sin versión.
+    [Fact]
+    public void ATaskCanBeFiledToFollowTheEventsOfItsOrigin()
+    {
+        var origin = SupportTaskOrigin.Create(SupportTaskOriginKind.ProjectQuotation, OriginQuotation, "QUO-0001 · Portal de pacientes");
+        SupportTicket File(SupportTaskOrigin? taskOrigin, bool follows) =>
+            SupportTicket.CreateInternal(
+                SupportTicketId.New(), TenantId, 5, Task, "Estimar alcance y horas", "Estimar el alcance.", SupportTicketPriority.Medium,
+                OtherMember, dueOn: null, Actor, Received, Clock, taskOrigin, RequestKey, follows);
+
+        var following = File(origin, true);
+        var common = File(origin, false);
+
+        Assert.True(following.FollowsOriginEvents);
+        Assert.Equal(0L, following.OriginEventVersion);
+        Assert.False(common.FollowsOriginEvents);
+        Assert.Null(common.OriginEventVersion);
+        Assert.Throws<ArgumentException>(() => File(null, true));
+    }
+
     [Fact]
     public void AnOriginLabelLongerThanItsLimitIsCut()
     {

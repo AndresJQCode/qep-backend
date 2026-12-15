@@ -165,6 +165,11 @@ public sealed class SupportTicket
     /// <see cref="Version"/>, no deja traza ni se audita.</summary>
     public long? OriginEventVersion { get; private set; }
 
+    /// <summary>D-3: la tarea se radicó para seguir los eventos de su origen (la de estimación de una cotización): arranca en versión 0, y
+    /// ninguna otra tarea tiene <see cref="OriginEventVersion"/> antes de que un evento la toque. Es lo que deja reconocer, en un
+    /// reintento, que la clave se pidió como tarea de estimación.</summary>
+    public bool FollowsOriginEvents => OriginEventVersion is not null;
+
     public int LastEventOrdinal { get; private set; }
 
     /// <summary>Los eventos de esta instancia: al crear, el <see cref="SupportTicketEventKind.Created"/>; cargado de la base, sólo
@@ -322,7 +327,8 @@ public sealed class SupportTicket
         DateTimeOffset now,
         SupportClockContext clock,
         SupportTaskOrigin? origin = null,
-        Guid? clientRequestId = null)
+        Guid? clientRequestId = null,
+        bool followsOriginEvents = false)
     {
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(clock);
@@ -336,6 +342,11 @@ public sealed class SupportTicket
             throw new ArgumentException("The client request id cannot be the empty UUID.", nameof(clientRequestId));
         }
 
+        if (followsOriginEvents && origin is null)
+        {
+            throw new ArgumentException("A task can only follow the events of its origin if it has one.", nameof(followsOriginEvents));
+        }
+
         EnsureDueOnNotPast(dueOn, clock.LocalDate(now));
         var ticket = Start(
             id, tenantId, number, type, subject, description, priority, SupportTicketIntake.Internal, medium: null,
@@ -344,6 +355,7 @@ public sealed class SupportTicket
         ticket.DueOn = dueOn;
         ticket.Origin = origin;
         ticket.ClientRequestId = clientRequestId;
+        ticket.OriginEventVersion = followsOriginEvents ? 0 : null;
         return ticket;
     }
 
