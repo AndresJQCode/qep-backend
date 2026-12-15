@@ -51,7 +51,8 @@ public sealed record StoreSettingsRequest(
 /// <param name="EmailRequired">
 /// Ausente o null conserva lo guardado: cada campo del checkout se cambia sin tener que mandar los demás.
 /// </param>
-public sealed record StoreCheckoutFieldsRequest(bool? EmailRequired);
+/// <param name="DocumentRequired">Si el documento (tipo y número) es obligatorio; ausente o null conserva lo guardado.</param>
+public sealed record StoreCheckoutFieldsRequest(bool? EmailRequired, bool? DocumentRequired = null);
 
 /// <summary>Contra entrega y transferencia viajan juntas: presente el objeto, a ninguna se le adivina el valor.</summary>
 /// <param name="PayInStore">
@@ -133,10 +134,10 @@ public sealed record StorePaymentMethodsDto(bool CashOnDelivery, bool Transfer, 
 public sealed record StoreDeliveryMethodsDto(bool HomeDelivery, bool StorePickup);
 
 /// <summary>
-/// Qué exige el checkout. Viaja siempre, en los ajustes y en la tienda pública (BFF): el formulario pinta el interruptor y el
-/// checkout decide si marca el correo como obligatorio sin conocer el valor inicial de una tienda.
+/// Qué exige el checkout. Viaja siempre, en los ajustes y en la tienda pública (BFF): el formulario pinta los interruptores y
+/// el checkout decide si marca el correo y el documento como obligatorios sin conocer el valor inicial de una tienda.
 /// </summary>
-public sealed record StoreCheckoutFieldsDto(bool EmailRequired);
+public sealed record StoreCheckoutFieldsDto(bool EmailRequired, bool DocumentRequired);
 
 /// <param name="DepartmentName">Resuelto junto con <paramref name="CityName"/> para pintar el punto sin consultar la geografía (BFF);
 /// null fuera de Colombia.</param>
