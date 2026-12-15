@@ -28,6 +28,7 @@ internal static class SiigoInvoiceSupport
     public static async Task<SiigoInvoicingContext> LoadAsync(
         ISiigoOrderSource orders,
         ISiigoSettingsRepository settingsRepository,
+        ISiigoCompanyAssignments assignments,
         Guid tenantId,
         Guid orderId,
         CancellationToken cancellationToken)
@@ -44,12 +45,26 @@ internal static class SiigoInvoiceSupport
             throw new SiigoDomainException(SiigoErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
         }
 
-        var settings = await settingsRepository.FindByCompanyAsync(
-                tenantId, companyId, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken)
+        // Spec 2026-12-15: con qué conexión factura la empresa lo dice Facturación electrónica (la asignación vigente), no
+        // siigo.settings.company_id, que sólo la espeja. Sin asignación de Siigo, o con una conexión que nunca se configuró, es lo mismo
+        // de siempre: ninguna conexión factura con la empresa del pedido.
+        var settings = await FindSettingsAsync(
+            assignments, settingsRepository, tenantId, companyId, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken)
             ?? throw new SiigoDomainException(
                 SiigoErrorCodes.InvoiceNoConnection, "No Siigo connection is configured to invoice with the company of the order.");
         return new SiigoInvoicingContext(input, settings);
     }
+
+    private static async Task<SiigoSettings?> FindSettingsAsync(
+        ISiigoCompanyAssignments assignments,
+        ISiigoSettingsRepository settingsRepository,
+        Guid tenantId,
+        Guid companyId,
+        IReadOnlyCollection<Guid> variantIds,
+        CancellationToken cancellationToken) =>
+        await assignments.FindConnectionOfCompanyAsync(tenantId, companyId, cancellationToken) is { } connectionId
+            ? await settingsRepository.FindByConnectionForInvoiceAsync(tenantId, connectionId, variantIds, cancellationToken)
+            : null;
 
     /// <summary>Las credenciales de la conexión, o 409 <c>siigo.connection_unavailable</c> (pausada, clave rechazada, ilegible…).</summary>
     public static async Task<SiigoCredentials> CredentialsAsync(

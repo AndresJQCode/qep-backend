@@ -52,7 +52,10 @@ internal sealed partial class SiigoBatchItemInvoker(
         CancellationToken cancellationToken)
     {
         var permissions = await authorization.ResolvePermissionsAsync(requestedBy, tenantId, cancellationToken);
-        if (permissions is null || !permissions.Contains(SiigoPermissions.InvoiceIssue, StringComparer.Ordinal))
+        // Spec 2026-12-15 (facturación electrónica): hasta la rebanada 7 basta el permiso de Siigo o su equivalente de Invoicing.
+        if (permissions is null
+            || !(permissions.Contains(SiigoPermissions.InvoiceIssue, StringComparer.Ordinal)
+                || permissions.Contains(SiigoPermissions.InvoiceIssueEquivalent, StringComparer.Ordinal)))
         {
             return new SiigoBatchItemOutcome.Failed(SiigoErrorCodes.InvoiceBatchForbidden);
         }

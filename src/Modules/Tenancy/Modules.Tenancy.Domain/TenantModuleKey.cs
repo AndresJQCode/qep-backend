@@ -137,8 +137,14 @@ public static class TenantModuleKeys
     /// prende por tenant.</summary>
     public static readonly TenantModuleKey Coordinadora = TenantModuleKey.Define("coordinadora");
 
+    /// <summary>Spec 2026-12-15 (facturación electrónica): el proveedor de facturación de cada empresa, que deja de vivir dentro de
+    /// Siigo. Depende de <see cref="Orders"/> (lo que se factura es un <c>Order</c>) y queda fuera de
+    /// <see cref="DefaultForNewTenants"/>: se prende por tenant. Los tenants que ya tenían <see cref="Siigo"/> la reciben en la
+    /// migración <c>AddInvoicingModuleKey</c>; prender Siigo después no la prende (queda para el operador).</summary>
+    public static readonly TenantModuleKey Invoicing = TenantModuleKey.Define("invoicing");
+
     public static readonly IReadOnlyList<TenantModuleKey> All =
-        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Siigo, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora];
+        [Catalog, Customers, Companies, Quotations, Orders, Reporting, Pos, Messaging, Pipeline, Shopify, Automations, Suppliers, ServiceContracts, Developer, Loans, Store, Ai, Copilot, Support, Purchases, Wholesale, Siigo, Hr, Payroll, Scheduling, Wms, Projects, Coordinadora, Invoicing];
 
     /// <summary>Los seis base más <c>shopify</c>, sin <c>pos</c>, <c>messaging</c> ni <c>pipeline</c>: el signup con el interruptor prendido.</summary>
     public static readonly IReadOnlyList<TenantModuleKey> DefaultForNewTenants =
@@ -183,6 +189,8 @@ public static class TenantModuleKeys
         [Projects] = [Quotations, Orders],
         // Spec 2026-11-21 (integración Coordinadora): la guía se genera para un pedido.
         [Coordinadora] = [Orders],
+        // Spec 2026-12-15 (facturación electrónica): lo que se factura es un pedido.
+        [Invoicing] = [Orders],
     };
 
     public static IReadOnlyList<TenantModuleKey> DependenciesOf(TenantModuleKey key) =>

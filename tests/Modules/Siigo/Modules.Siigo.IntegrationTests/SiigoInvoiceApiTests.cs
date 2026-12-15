@@ -777,7 +777,11 @@ public sealed class SiigoInvoiceApiTests
         await using var lease = await RentAsync();
         var database = lease.Database;
         using var world = await ArrangeAsync(database);
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.settings SET company_id = NULL");
+        // La asignación de Facturación electrónica es la fuente de la conexión que factura (spec 2026-12-15): se la deja sin proveedor.
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE invoicing.company_providers SET provider_key = NULL, connection_id = NULL, version = version + 1 WHERE tenant_id = @tenant",
+            ("tenant", world.TenantId));
 
         var availability = await ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
 

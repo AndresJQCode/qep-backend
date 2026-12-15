@@ -782,6 +782,8 @@ Modules.Integrations.Application.Shopify.StartShopifyInstallValidator | . | redi
 Modules.Integrations.Application.Shopify.StartShopifyInstallValidator | . | shop
 Modules.Integrations.Application.UpdateConnectionValidator | . | expectedVersion
 Modules.Integrations.Application.UpdateConnectionValidator | . | name
+Modules.Invoicing.Application.AssignInvoicingProviderValidator | . | companyId
+Modules.Invoicing.Application.AssignInvoicingProviderValidator | . | expectedVersion
 Modules.Loans.Application.AddCapitalPaymentValidator | . | amount
 Modules.Loans.Application.AddCapitalPaymentValidator | . | note
 Modules.Loans.Application.AddCapitalPaymentValidator | . | paidOn

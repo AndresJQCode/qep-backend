@@ -281,6 +281,10 @@ public sealed class SiigoInvoiceBatchReadTests
         public Task<IReadOnlyList<SiigoInvoice>> ListByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        Task<IReadOnlyList<SiigoInvoice>> ISiigoInvoiceRepository.ListOpenByConnectionAsync(
+            Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         void ISiigoInvoiceRepository.Add(SiigoInvoice invoice) => throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(

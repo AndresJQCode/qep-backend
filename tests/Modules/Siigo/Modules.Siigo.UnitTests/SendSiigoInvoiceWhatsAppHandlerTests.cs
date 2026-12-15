@@ -284,6 +284,10 @@ public sealed class SendSiigoInvoiceWhatsAppHandlerTests
             Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
             Task.FromResult<IReadOnlyList<SiigoInvoice>>([.. rows.Where(row => row.TenantId == tenantId && invoiceIds.Contains(row.Id))]);
 
+        public Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(
+            Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public void Add(SiigoInvoice invoice) => throw new NotSupportedException();
     }
 

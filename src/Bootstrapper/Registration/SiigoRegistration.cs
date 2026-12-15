@@ -80,6 +80,12 @@ internal static class SiigoRegistration
         // Spec 2026-11-21: enviar el PDF de la factura por WhatsApp. Siigo no ve Quotations: el puerto reenvía a su fachada.
         services.AddScoped<ISiigoInvoiceWhatsApp, SiigoInvoiceWhatsApp>();
         services.AddScoped<ISiigoBatchItemInvoker, SiigoBatchItemInvoker>();
+        // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
+        // empresa en siigo.settings.company_id.
+        services.AddScoped<SiigoInvoicingFacts>();
+        services.AddScoped<SiigoCompanyMirror>();
+        // La ruta vieja PUT …/company y la emisión leen y escriben la asignación de Invoicing por este puerto.
+        services.AddScoped<ISiigoCompanyAssignments, SiigoCompanyAssignments>();
         return services;
     }
 
@@ -126,13 +132,15 @@ internal static class SiigoRegistration
     internal static AuthorizationBuilder AddSiigoModulePolicies(this AuthorizationBuilder authorization) =>
         authorization
             // Spec 2026-11-18 (integración Siigo): sin estas políticas, RequireAuthorization no resuelve y el síntoma es 500, no 403.
+            // Spec 2026-12-15 (facturación electrónica), hasta la rebanada 7: el nombre de cada política no cambia (SiigoEndpoints no se
+            // toca), pero acepta el permiso de Siigo o su equivalente de Invoicing. CompositionRootTests lo amarra.
             .AddPolicy(
                 SiigoPermissions.SettingsManage,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.SettingsManage))
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.SettingsManage, SiigoPermissions.SettingsManageEquivalent))
             .AddPolicy(
                 SiigoPermissions.InvoiceIssue,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.InvoiceIssue))
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssueEquivalent))
             .AddPolicy(
                 SiigoPermissions.CallsRead,
-                policy => AddPermissionRequirement(policy, SiigoPermissions.CallsRead));
+                policy => AddAnyPermissionRequirement(policy, SiigoPermissions.CallsRead, SiigoPermissions.CallsReadEquivalent));
 }

@@ -185,10 +185,13 @@ internal static class SiigoSettingsSupport
                 : new SiigoStepReadinessDto(step.Step.ToString(), step.Complete, step.MissingCodes)),
         ];
 
-    private static SiigoStepReadinessDto CredentialsStep(SiigoConnectionInfo connection) =>
-        connection.Status is "Active" or "Paused"
+    // Una conexión que ya no existe (null) tampoco tiene credenciales. Es la única regla de credenciales: la usan el asistente y
+    // SiigoInvoicingFacts, para que Facturación electrónica no diverja de lo que la pantalla de Siigo muestra.
+    internal static SiigoStepReadinessDto CredentialsStep(SiigoConnectionInfo? connection) =>
+        connection?.Status is "Active" or "Paused"
             ? new SiigoStepReadinessDto(SiigoSetupStep.Credentials.ToString(), true, [])
-            : new SiigoStepReadinessDto(SiigoSetupStep.Credentials.ToString(), false, [$"connection_{ToSnakeCase(connection.Status)}"]);
+            : new SiigoStepReadinessDto(
+                SiigoSetupStep.Credentials.ToString(), false, [$"connection_{ToSnakeCase(connection?.Status ?? "missing")}"]);
 
     private static string ToSnakeCase(string value) =>
         string.Concat(value.Select((character, index) => index > 0 && char.IsUpper(character) ? $"_{char.ToLowerInvariant(character)}" : char.ToLowerInvariant(character).ToString()));
