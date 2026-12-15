@@ -182,6 +182,8 @@ internal static class SupportRegistration
         // (la cotización de proyecto las radica por ISupportOriginTasks, nunca por SQL).
         services.AddScoped<Modules.Support.Application.SupportTaskFiling>();
         services.AddScoped<Modules.Support.Application.ISupportOriginTasks, Modules.Support.Application.SupportOriginTasks>();
+        // Spec 2026-12-15: lo que la cotización le hace a su tarea de estimación (el consumidor de Infrastructure lo llama en su transacción).
+        services.AddScoped<Modules.Support.Application.SupportOriginTaskApplier>();
         services.AddScoped<Modules.Support.Application.SupportTicketDtoComposer>();
         // Spec 2026-11-22 (tareas internas) §5.6: la puerta única de todo ticket; una instancia por request memoiza el acceso.
         services.AddScoped<Modules.Support.Application.SupportTicketScope>();
