@@ -1150,6 +1150,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("project_plan");
 
+                    b.Property<string>("ProjectPricing")
+                        .HasColumnType("jsonb")
+                        .HasColumnName("project_plan_pricing");
+
                     b.Property<string>("ProjectPricingMode")
                         .HasColumnType("text")
                         .HasColumnName("project_pricing_mode");

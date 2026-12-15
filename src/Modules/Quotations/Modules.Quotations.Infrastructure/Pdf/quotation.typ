@@ -476,6 +476,92 @@
   #v(14pt)
 ]
 
+// ---------------------------------------------------------------------------- plan del proyecto
+
+// Sólo en una cotización de proyecto con alcance en horas (spec 2026-12-15 de precio): `data.projectPlan` llega en `none` en las
+// demás. Es lo que ve el cliente, así que no trae tarifas ni sugerido. Las fases van con «(Opcional)» cuando lo son, el precio y las
+// horas sólo si la vista los deja ver, y cada ítem con su detalle. Después, el plan de pagos, el soporte y las notas. Todo lo escribe
+// el tenant: se inserta como cadena (`[#paso.text]`), nunca como markup ni con `eval`.
+#let plan = data.projectPlan
+#let pasos(lista, horas) = list(..lista.map(paso => {
+  [#paso.text]
+  if paso.detail != none [ #linebreak() #text(size: 8pt, fill: apagado)[#paso.detail]]
+  if horas and paso.hours != none [ #text(size: 8pt, fill: apagado)[#("(" + cantidad(paso.hours) + " h)")]]
+}))
+#let lineas(texto) = texto.split("\n").map(linea => [#linea]).join(linebreak())
+
+#if plan != none and (plan.phases.len() > 0 or plan.items.len() > 0) [
+  #text(size: 10pt, weight: "bold")[Alcance]
+  #v(6pt, weak: true)
+  #for etapa in plan.phases {
+    // Sin separarse de su primer ítem, como en el alcance de noviembre.
+    block(sticky: true, width: 100%)[
+      #grid(
+        columns: (1fr, auto),
+        column-gutter: 6mm,
+        align: (left, right),
+        [#strong[#etapa.name]#if etapa.optional [ #text(fill: apagado)[(Opcional)]]],
+        [#if etapa.price != none [#strong[#moneda#importe(etapa.price)]]#if plan.showHours and etapa.hours != none [ #text(fill: apagado)[#(cantidad(etapa.hours) + " h")]]],
+      )
+    ]
+    if etapa.items.len() > 0 { pasos(etapa.items, plan.showHours) }
+  }
+  #if plan.items.len() > 0 { pasos(plan.items, plan.showHours) }
+  #v(14pt)
+]
+
+#if plan != none and plan.milestones.len() > 0 [
+  #text(size: 10pt, weight: "bold")[Plan de pagos]
+  #v(6pt, weak: true)
+  #table(
+    columns: (1fr, auto, auto, auto, auto),
+    align: (left, left, right, right, right),
+    inset: (x: 8pt, y: 7.5pt),
+    fill: (x, y) => if y == 0 { tinta } else if calc.even(y) { panel },
+    stroke: (x, y) => (bottom: if y == 0 { none } else { 0.4pt + filete }),
+    table.header(
+      ..("Hito", "Cuándo", "Valor antes de IVA", "IVA", "Total").map(titulo => rotulo(titulo, color: white)),
+    ),
+    ..plan.milestones
+      .map(hito => (
+        [#hito.name],
+        [#hito.when],
+        [#(moneda + importe(hito.base))],
+        [#(moneda + importe(hito.taxAmount))],
+        [#(moneda + importe(hito.total))],
+      ))
+      .flatten(),
+  )
+  #v(14pt)
+]
+
+#if plan != none and plan.support.days > 0 [
+  #text(size: 10pt, weight: "bold")[Soporte]
+  #v(6pt, weak: true)
+  #{
+    let dias = str(plan.support.days) + if plan.support.days == 1 { " día" } else { " días" }
+    let valor = if plan.support.price != none {
+      ": " + moneda + importe(plan.support.price) + " antes de IVA (IVA " + moneda + importe(plan.support.taxAmount) + ")"
+    } else { "" }
+    [#(dias + " de soporte posterior al lanzamiento" + valor + ".")]
+  }
+  #v(14pt)
+]
+
+#if plan != none and plan.assumptions != "" [
+  #text(size: 10pt, weight: "bold")[Supuestos]
+  #v(6pt, weak: true)
+  #lineas(plan.assumptions)
+  #v(14pt)
+]
+
+#if plan != none and plan.exclusions != "" [
+  #text(size: 10pt, weight: "bold")[Exclusiones]
+  #v(6pt, weak: true)
+  #lineas(plan.exclusions)
+  #v(14pt)
+]
+
 // ---------------------------------------------------------------------------- totales
 
 // Sin corte de página en el medio: un total separado de sus sumandos se lee como otra cosa.

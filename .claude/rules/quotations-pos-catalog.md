@@ -221,3 +221,16 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee` y
   `ProjectQuotationTaskEventsParityTests.QuotationsConsumesTheReleaseSupportPublishes`. Las tareas se leen y se crean sólo por el puerto
   `IProjectQuotationTasks` (nunca `support.tickets` por SQL), y sólo la de estimación sube la versión de la cotización.
+- **Una cotización con plan fija `PriceRounding(2, Nearest)` y rehace sus líneas desde el plan (`ProjectPlanLines`) en `ApplyProjectPricing` y
+  `MarkProjectReady`; su precio vive en `project_plan_pricing`, aparte de `project_plan`, para que un pod viejo no lo pise** (spec 2026-12-15
+  de precio, D-1 y D-4). La regla de redondeo del tenant **no** aplica a estas cotizaciones: en COP movería a pesos enteros la base que
+  escribió el líder, y `UsePriceRounding` no la cambia (`ATenantRoundingRuleDoesNotMoveTheBase`). Las líneas se rehacen desde el plan, no
+  repreciando desde el precio con IVA, así que cambiar la cuenta o la moneda no pierde nada (`ChangingTheCurrencyRebuildsTheLinesFromThePlan`).
+  Las tarifas se congelan en el primer guardado de precio y el detalle las lee de ahí: cambiar la del rol en Configuración no mueve la cotización
+  (`ARoleRateChangedInSettingsDoesNotMoveTheQuotation`). La columna es aditiva y nula, y el `project_plan` de una rebanada anterior queda
+  intacto (`ThePricingMigrationOnlyAddsANullableColumn`). El IVA de cada hito sale de lo que falta por asignar y el último toma el resto:
+  calcularlo con la mezcla del documento entero (1.855.294 en vez de 760.000 + 570.000) rompe `Σ hitos == IVA del documento`. La vista del
+  cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
+  `APlanPrintsPhasesMilestonesSupportAndAssumptions`), y `quotation.typ` inserta todo texto del plan como cadena
+  (`TheTemplateNeverEvaluatesTheTextOfAProjectPlan`). `QuotationPdfSectionsBuilder.Fingerprint` no cambió (`TheFingerprintOfAQuotationWithoutAPlanDoesNotChange`).
+

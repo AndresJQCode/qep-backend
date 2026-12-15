@@ -13,4 +13,13 @@ internal static class ProjectQuotationLoader
         var quotation = await repository.FindAsync(tenantId, new QuotationId(quotationId), cancellationToken);
         return quotation is { HasProjectPlan: true } ? quotation : throw QuotationNotFound.For(quotationId);
     }
+
+    /// <summary>Lo mismo sin rastreo, para un cálculo previo que muta el agregado en memoria y no puede dejar nada en el change tracker
+    /// (como <c>PreviewQuotationHandler</c>).</summary>
+    public static async Task<Quotation> LoadUntrackedAsync(
+        IQuotationRepository repository, Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        var quotation = await repository.FindUntrackedAsync(tenantId, new QuotationId(quotationId), cancellationToken);
+        return quotation is { HasProjectPlan: true } ? quotation : throw QuotationNotFound.For(quotationId);
+    }
 }

@@ -154,6 +154,169 @@ public sealed class ProjectPlanScopeValidator : AbstractValidator<SaveProjectSco
     }
 }
 
+/// <summary>
+/// El precio que guarda el líder y que la vista previa calcula (spec 2026-12-15 de precio). Las claves son la ruta CLR del cuerpo
+/// (<c>Milestones[0].Name</c>, <c>Phases[1].Price</c>); <c>ApiExceptionHandler</c> las baja a camelCase. Los precios van de 0 al tope de
+/// la columna, con dos decimales; las tarifas, de 0 a <see cref="ProjectPricingLimits.MaxHourlyRate"/>. Que las fases y los ítems sean
+/// los del alcance, que los valores sumen y que el plan de pagos cuadre lo comprueba <see cref="ProjectPricingApplication"/>, que ve
+/// la cotización. La vigencia no se exige aquí: la exige «lista».
+/// </summary>
+public sealed class ProjectPricingValidator : AbstractValidator<SaveProjectPricingRequest>
+{
+    public ProjectPricingValidator()
+    {
+        RuleFor(request => request.PricingMode)
+            .Must(mode => Enum.TryParse<ProjectPricingMode>(mode, ignoreCase: true, out _) && !int.TryParse(mode, out _))
+            .WithMessage("Elige cómo se precia el proyecto: por fase o un precio global.");
+        RuleFor(request => request.BillingMode)
+            .Must(mode => Enum.TryParse<ProjectBillingMode>(mode, ignoreCase: true, out _) && !int.TryParse(mode, out _))
+            .WithMessage("Elige cómo se cobra el proyecto: fijo o por lo ejecutado.");
+        RuleFor(request => request.GlobalPrice)
+            .Must(IsPrice).When(request => request.GlobalPrice is not null).WithMessage(PriceMessage);
+        RuleFor(request => request.PricesCurrency)
+            .Must(currency => !string.IsNullOrWhiteSpace(currency))
+            .WithMessage("Indica la moneda en la que escribiste los precios.");
+
+        RuleFor(request => request.Rates).NotNull().WithMessage("Falta la lista de tarifas.");
+        RuleForEach(request => request.Rates)
+            .NotNull().WithMessage("Una tarifa viene vacía.")
+            .ChildRules(rate =>
+            {
+                rate.RuleFor(value => value!.RoleId)
+                    .Must(id => id is { } value && value != Guid.Empty).WithMessage("Elige el rol de la tarifa.");
+                rate.RuleFor(value => value!.HourlyRate)
+                    .Cascade(CascadeMode.Stop)
+                    .NotNull().WithMessage("Escribe la tarifa por hora.")
+                    .GreaterThanOrEqualTo(0m).WithMessage("La tarifa no puede ser negativa.")
+                    .LessThanOrEqualTo(ProjectPricingLimits.MaxHourlyRate).WithMessage("La tarifa es demasiado alta.")
+                    .Must(value => decimal.Round(value!.Value, 2) == value).WithMessage("La tarifa admite hasta dos decimales.");
+            });
+
+        RuleFor(request => request.Phases).NotNull().WithMessage("Falta la lista de fases.");
+        RuleForEach(request => request.Phases)
+            .NotNull().WithMessage("Una fase viene vacía.")
+            .ChildRules(phase =>
+            {
+                phase.RuleFor(value => value!.Id)
+                    .Must(id => id is { } value && value != Guid.Empty).WithMessage("Falta el identificador de la fase.");
+                phase.RuleFor(value => value!.Optional).NotNull().WithMessage("Indica si la fase es opcional.");
+                phase.RuleFor(value => value!.Price)
+                    .Must(IsPrice).When(value => value!.Price is not null).WithMessage(PriceMessage);
+            });
+
+        RuleFor(request => request.Items).NotNull().WithMessage("Falta la lista de ítems.");
+        RuleForEach(request => request.Items)
+            .NotNull().WithMessage("Un ítem viene vacío.")
+            .ChildRules(item =>
+            {
+                item.RuleFor(value => value!.Id)
+                    .Must(id => id is { } value && value != Guid.Empty).WithMessage("Falta el identificador del ítem.");
+                item.RuleFor(value => value!.Value)
+                    .Must(IsPrice).When(value => value!.Value is not null).WithMessage(PriceMessage);
+            });
+
+        RuleFor(request => request.Support).ChildRules(support =>
+        {
+            support.RuleFor(value => value!.Days)
+                .Must(days => days is null or >= 0 and <= ProjectPricingLimits.MaxSupportDays)
+                .WithMessage($"Los días de soporte van de 0 a {ProjectPricingLimits.MaxSupportDays}.");
+            support.RuleFor(value => value!.Price)
+                .Must(IsPrice).When(value => value!.Price is not null).WithMessage(PriceMessage);
+        }).When(request => request.Support is not null);
+
+        RuleFor(request => request.Milestones).NotNull().WithMessage("Falta la lista de hitos del plan de pagos.");
+        RuleFor(request => request.Milestones)
+            .Must(milestones => milestones is null || milestones.Count <= ProjectPricingLimits.Milestones)
+            .WithMessage($"El plan de pagos admite hasta {ProjectPricingLimits.Milestones} hitos.");
+        RuleForEach(request => request.Milestones)
+            .NotNull().WithMessage("Un hito viene vacío.")
+            .ChildRules(milestone =>
+            {
+                milestone.RuleFor(value => value!.Id)
+                    .Must(id => id is { } value && value != Guid.Empty).WithMessage("Falta el identificador del hito.");
+                milestone.RuleFor(value => value!.Name)
+                    .Cascade(CascadeMode.Stop)
+                    .Must(name => !string.IsNullOrWhiteSpace(name)).WithMessage("Escribe el nombre del hito.")
+                    .Must(name => name!.Trim().Length <= ProjectPricingLimits.MilestoneNameMaxLength)
+                    .WithMessage($"El nombre del hito admite hasta {ProjectPricingLimits.MilestoneNameMaxLength} caracteres.");
+                milestone.RuleFor(value => value!.Trigger)
+                    .Must(trigger => Enum.TryParse<ProjectMilestoneTrigger>(trigger, ignoreCase: true, out _) && !int.TryParse(trigger, out _))
+                    .WithMessage("Elige cuándo se cobra el hito.");
+                milestone.RuleFor(value => value!.PhaseId)
+                    .Must(id => id is { } value && value != Guid.Empty)
+                    .When(value => IsTrigger(value!.Trigger, ProjectMilestoneTrigger.PhaseDelivery))
+                    .WithMessage("Elige la fase que se entrega.");
+                milestone.RuleFor(value => value!.Date)
+                    .NotNull().When(value => IsTrigger(value!.Trigger, ProjectMilestoneTrigger.Date))
+                    .WithMessage("Escribe la fecha del cobro.");
+                milestone.RuleFor(value => value!.Unit)
+                    .Must(unit => Enum.TryParse<ProjectMilestoneUnit>(unit, ignoreCase: true, out _) && !int.TryParse(unit, out _))
+                    .WithMessage("Elige si el hito es un porcentaje o un valor.");
+                milestone.RuleFor(value => value!.Amount)
+                    .Cascade(CascadeMode.Stop)
+                    .NotNull().WithMessage("Escribe el monto del hito.")
+                    .Must(amount => decimal.Round(amount!.Value, 2) == amount).WithMessage("El monto admite hasta dos decimales.")
+                    .Must(amount => amount > 0m).WithMessage("El monto del hito tiene que ser mayor que cero.")
+                    .Must((value, amount) =>
+                        amount <= (string.Equals(value!.Unit, nameof(ProjectMilestoneUnit.Percent), StringComparison.OrdinalIgnoreCase)
+                            ? 100m
+                            : ProjectPricingLimits.MaxPrice))
+                    .WithMessage("El monto del hito es demasiado alto.");
+            });
+
+        // Un rol, una fase, un ítem o un hito aparecen una sola vez: se marca la segunda aparición.
+        RuleFor(request => request).Custom((request, context) =>
+        {
+            Repeated(context, request.Rates?.Select(rate => rate?.RoleId), "Rates", "RoleId");
+            Repeated(context, request.Phases?.Select(phase => phase?.Id), "Phases", "Id");
+            Repeated(context, request.Items?.Select(item => item?.Id), "Items", "Id");
+            Repeated(context, request.Milestones?.Select(milestone => milestone?.Id), "Milestones", "Id");
+        });
+    }
+
+    private const string PriceMessage = "Los precios van de 0 al máximo que admite el documento, con dos decimales.";
+
+    private static bool IsPrice(decimal? price) =>
+        price is { } value && value >= 0m && value <= ProjectPricingLimits.MaxPrice && decimal.Round(value, 2) == value;
+
+    private static bool IsTrigger(string? trigger, ProjectMilestoneTrigger expected) =>
+        Enum.TryParse<ProjectMilestoneTrigger>(trigger, ignoreCase: true, out var parsed) && parsed == expected;
+
+    private static void Repeated(
+        FluentValidation.ValidationContext<SaveProjectPricingRequest> context,
+        IEnumerable<Guid?>? ids,
+        string list,
+        string field)
+    {
+        if (ids is null)
+        {
+            return;
+        }
+
+        var seen = new HashSet<Guid>();
+        var index = 0;
+        foreach (var id in ids)
+        {
+            if (id is { } value && value != Guid.Empty && !seen.Add(value))
+            {
+                context.AddFailure($"{list}[{index}].{field}", "Ese identificador ya está en la lista.");
+            }
+
+            index++;
+        }
+    }
+}
+
+/// <summary>Qué muestra al cliente la vista que se envía: las dos casillas son obligatorias, para que ausente no sea «apagado».</summary>
+public sealed class ProjectClientViewValidator : AbstractValidator<SaveProjectClientViewRequest>
+{
+    public ProjectClientViewValidator()
+    {
+        RuleFor(request => request.ShowPhasePrices).NotNull().WithMessage("Indica si el cliente ve el precio de cada fase.");
+        RuleFor(request => request.ShowHours).NotNull().WithMessage("Indica si el cliente ve las horas.");
+    }
+}
+
 /// <summary>La nota de «devolver a estimación»: opcional, hasta <see cref="ProjectPlanLimits.ReturnNoteMaxLength"/> caracteres.</summary>
 public sealed class ReturnToEstimationValidator : AbstractValidator<ReturnToEstimationRequest>
 {

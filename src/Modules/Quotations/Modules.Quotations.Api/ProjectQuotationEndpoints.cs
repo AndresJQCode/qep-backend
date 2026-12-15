@@ -71,6 +71,60 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // El precio del líder (spec 2026-12-15 de precio): todo de quien gestiona. La vista previa calcula sin escribir, así que no lleva
+        // If-Match; las demás escrituras sí.
+        group.MapPut("/{quotationId:guid}/pricing", SavePricingAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<SaveProjectPricingRequest>("application/json")
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/pricing/preview", PreviewPricingAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<SaveProjectPricingRequest>("application/json")
+            .Produces<ProjectPlanPricingDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/ready", MarkReadyAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // Lo que ve el cliente (spec 2026-12-15 de precio): de quien gestiona. Devuelve la vista, con su versión en el ETag.
+        group.MapGet("/{quotationId:guid}/client-view", GetClientViewAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<ProjectClientViewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{quotationId:guid}/client-view", SaveClientViewAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<SaveProjectClientViewRequest>("application/json")
+            .Produces<ProjectClientViewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        // El PDF de lo que ve el cliente: de quien gestiona, en «lista», enviada y aprobada. No lleva If-Match: no cambia la cotización.
+        group.MapPost("/{quotationId:guid}/pdf", ExportPdfAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<QuotationPdfExportDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{quotationId:guid}/history", HistoryAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectRead)
             .Produces<IReadOnlyList<QuotationHistoryEntryDto>>()
@@ -249,6 +303,73 @@ public static class ProjectQuotationEndpoints
             new SubmitProjectScopeCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
+
+    private static async Task<IResult> SavePricingAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectPricingRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new SaveProjectPricingCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> PreviewPricingAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectPricingRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new PreviewProjectPricingQuery(tenantId, quotationId, request), cancellationToken));
+
+    private static async Task<IResult> MarkReadyAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new MarkProjectReadyCommand(tenantId, quotationId, expectedVersion), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> GetClientViewAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var view = await dispatcher.QueryAsync(new GetProjectClientViewQuery(tenantId, quotationId), cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{view.Version}\"";
+        return Results.Ok(view);
+    }
+
+    private static async Task<IResult> SaveClientViewAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectClientViewRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var view = await dispatcher.SendAsync(
+            new SaveProjectClientViewCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{view.Version}\"";
+        return Results.Ok(view);
+    }
+
+    private static async Task<IResult> ExportPdfAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.SendAsync(new ExportProjectQuotationPdfCommand(tenantId, quotationId), cancellationToken));
 
     private static async Task<IResult> HistoryAsync(
         Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

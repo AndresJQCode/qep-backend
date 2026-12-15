@@ -10,7 +10,11 @@ public enum ProjectQuotationAction
     SubmitScope,
     ReturnToEstimation,
     Void,
-    Comment
+    Comment,
+    SavePricing,
+    MarkReady,
+    EditClientView,
+    ExportPdf
 }
 
 /// <summary>
@@ -48,6 +52,29 @@ internal static class ProjectQuotationActions
 
         // Comentar es de cualquier lector y en cualquier estado (D-14).
         actions.Add(ProjectQuotationAction.Comment);
+
+        // El precio es de quien gestiona (spec 2026-12-15 de precio): guardarlo y la vista del cliente en «precio» y «lista»; dejarla
+        // lista sólo desde «precio»; el PDF cuando está disponible. Al final, para no mover el orden de las que ya existían.
+        var pricing = stage is ProjectQuotationStage.Pricing or ProjectQuotationStage.Ready;
+        if (canManage && draft && pricing)
+        {
+            actions.Add(ProjectQuotationAction.SavePricing);
+        }
+
+        if (canManage && draft && stage == ProjectQuotationStage.Pricing)
+        {
+            actions.Add(ProjectQuotationAction.MarkReady);
+        }
+
+        if (canManage && draft && pricing)
+        {
+            actions.Add(ProjectQuotationAction.EditClientView);
+        }
+
+        if (canManage && quotation.IsProjectPdfAvailable)
+        {
+            actions.Add(ProjectQuotationAction.ExportPdf);
+        }
         return [.. actions.Select(action => action.ToString())];
     }
 }

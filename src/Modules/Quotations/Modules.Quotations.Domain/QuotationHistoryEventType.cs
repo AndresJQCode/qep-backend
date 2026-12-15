@@ -52,4 +52,10 @@ public enum QuotationHistoryEventType
     /// final: se guarda como texto.
     /// </summary>
     ReturnedToEstimation,
+
+    /// <summary>
+    /// El líder dejó la cotización de proyecto lista para enviar (spec 2026-12-15 de precio, D-12): precio y plan de pagos
+    /// completos. Va al final: se guarda como texto.
+    /// </summary>
+    MarkedReady,
 }

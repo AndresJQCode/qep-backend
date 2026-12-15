@@ -403,4 +403,275 @@ public sealed class ProjectPlanQuotationTests
         Assert.Null(plan.EstimationTaskId);
         Assert.Null(plan.EstimationStartedAt);
     }
+
+    // --- Precio del líder (spec 2026-12-15 de precio) ---
+
+    private readonly ProjectPricingFixtures _prices = new();
+
+    private Quotation InPricing()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(_prices.UnpricedScope(), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        return quotation;
+    }
+
+    private void Price(
+        Quotation quotation,
+        ProjectPricingEdit? edit = null,
+        QuotationBillingAccount? account = null,
+        DateOnly? validUntil = null) =>
+        quotation.ApplyProjectPricing(
+            edit ?? _prices.Edit(), account, validUntil, MunicipalContext.None, _prices.ServiceTypes, Lead, Now.AddMinutes(10));
+
+    private static QuotationBillingAccount Account(string currency = "COP", bool bank = false, bool chargesVat = true) =>
+        new()
+        {
+            CompanyId = Guid.CreateVersion7(),
+            BankName = bank ? "Banco de pruebas" : null,
+            AccountNumber = bank ? "000123" : null,
+            Currency = currency,
+            Country = "CO",
+            ChargesVat = chargesVat
+        };
+
+    private IReadOnlyList<ProjectMilestone> FortyThirtyThirty() =>
+    [
+        ProjectPricingFixtures.Percent("Al aprobar", 40m),
+        ProjectPricingFixtures.Percent("Al entregar construcción", 30m, ProjectMilestoneTrigger.PhaseDelivery, _prices.Build),
+        ProjectPricingFixtures.Percent("Al cierre", 30m, ProjectMilestoneTrigger.Closing)
+    ];
+
+    private static void SeedStatus(Quotation quotation, QuotationStatus status) =>
+        typeof(Quotation).GetProperty(nameof(Quotation.Status))!.SetValue(quotation, status);
+
+    [Fact]
+    public void ApplyingThePricingBuildsOneLinePerVariantBeforeTaxes()
+    {
+        var quotation = InPricing();
+        var versionBefore = quotation.Version;
+
+        Price(quotation);
+
+        Assert.Equal(68_000_000m, quotation.Subtotal);
+        Assert.Equal(1_330_000m, quotation.TaxAmount);
+        Assert.Equal(69_330_000m, quotation.Total);
+        Assert.Equal(2, quotation.Items.Count);
+        Assert.Equal(new BuildingBlocks.Domain.Pricing.PriceRounding(2, BuildingBlocks.Domain.Pricing.PriceRoundingMode.Nearest), quotation.PriceRounding);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        var scope = quotation.ProjectPlan!.Scope;
+        Assert.Equal(31_000_000m, scope.Phases.Single(phase => phase.Id == _prices.Build).Items.Single().Value);
+        Assert.Equal(16_000_000m, scope.Phases.Single(phase => phase.Id == _prices.Testing).Items.Single().Value);
+        Assert.Equal(9_500_000m, scope.Phases.Single(phase => phase.Id == _prices.Mobile).Items.Single().Value);
+        Assert.True(scope.Phases.Single(phase => phase.Id == _prices.Mobile).Optional);
+        Assert.Equal(12_000_000m, scope.Phases.Single(phase => phase.Id == _prices.Discovery).Price);
+        Assert.Equal(ProjectPricingMode.PerPhase, quotation.ProjectPricing!.Mode);
+        Assert.Equal(_prices.Rates, quotation.ProjectPricing.Rates);
+        Assert.Equal(_prices.ServiceTypes, quotation.ProjectPricing.ServiceTypes);
+    }
+
+    [Fact]
+    public void ATenantRoundingRuleDoesNotMoveTheBase()
+    {
+        var quotation = InPricing();
+        Price(quotation);
+
+        quotation.UsePriceRounding(new BuildingBlocks.Domain.Pricing.PriceRounding(0, BuildingBlocks.Domain.Pricing.PriceRoundingMode.Up), Now);
+
+        Assert.Equal(new BuildingBlocks.Domain.Pricing.PriceRounding(2, BuildingBlocks.Domain.Pricing.PriceRoundingMode.Nearest), quotation.PriceRounding);
+        Assert.Equal(68_000_000m, quotation.Subtotal);
+    }
+
+    [Fact]
+    public void ChangingTheCurrencyRebuildsTheLinesFromThePlan()
+    {
+        var quotation = InPricing();
+        Price(quotation);
+
+        // Una cuenta en dólares: el IVA ya no se discrimina y la línea vale su base, sin repreciar desde un precio con IVA.
+        Price(quotation, account: Account("USD", bank: true));
+
+        Assert.Equal("USD", quotation.Currency);
+        Assert.Equal(2, quotation.Items.Count);
+        Assert.All(quotation.Items, item => Assert.Equal(0, item.TaxPercentage));
+        Assert.Equal(68_000_000m, quotation.Subtotal);
+        Assert.Equal(0m, quotation.TaxAmount);
+        Assert.Equal(68_000_000m, quotation.Total);
+        Assert.Equal(0m, quotation.FreightAmount);
+    }
+
+    [Fact]
+    public void WithoutVatTheLineIsTheValue()
+    {
+        var quotation = InPricing();
+
+        Price(quotation, account: Account(chargesVat: false));
+
+        Assert.Equal(0m, quotation.TaxAmount);
+        Assert.Equal(68_000_000m, quotation.Total);
+        Assert.Equal(7_000_000m, quotation.Items.Single(item => item.VariantId == _prices.ImplantationVariant).Subtotal);
+        Assert.Equal(19, quotation.Items.Single(item => item.VariantId == _prices.ImplantationVariant).ProductTaxRate);
+    }
+
+    [Fact]
+    public void PricingOutsidePricingOrReadyIsStageInvalid()
+    {
+        var estimating = NewPlan();
+        var voided = InPricing();
+        voided.Void(Lead, Now);
+
+        Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => Price(estimating)).Code);
+        Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => Price(voided)).Code);
+        Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => estimating.EnsureProjectPricingStage()).Code);
+        Assert.Equal(1, estimating.Version);
+        Assert.Null(estimating.ProjectPricing);
+    }
+
+    [Fact]
+    public void ReadyNamesWhatIsMissing()
+    {
+        var quotation = InPricing();
+        var withoutTestingPrice = _prices.Edit() with
+        {
+            Phases = [.. _prices.Edit().Phases.Select(phase => phase.Id == _prices.Testing ? phase with { Price = null } : phase)]
+        };
+        Price(quotation, withoutTestingPrice);
+
+        var error = Assert.Throws<ProjectPricingIncompleteException>(() => quotation.MarkProjectReady(Lead, Now.AddMinutes(20)));
+
+        Assert.Equal("quotation.project.pricing_incomplete", error.Code);
+        var missing = Assert.IsAssignableFrom<IReadOnlyList<ProjectPlanGapView>>(error.ProblemExtensions["missing"]);
+        Assert.Equal(
+            [
+                new ProjectPlanGapView("BillingAccountMissing", null, 1),
+                new ProjectPlanGapView("ValidUntilMissing", null, 1),
+                new ProjectPlanGapView("PriceMissing", _prices.Testing, 1),
+                new ProjectPlanGapView("MilestonesMissing", null, 1)
+            ],
+            missing);
+        Assert.Equal(ProjectQuotationStage.Pricing, quotation.ProjectStage);
+        var versionBefore = quotation.Version;
+
+        Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now.AddMinutes(30));
+
+        Assert.Equal(ProjectQuotationStage.Ready, quotation.ProjectStage);
+        Assert.Equal(versionBefore + 2, quotation.Version);
+        Assert.Empty(quotation.ProjectPricingGaps());
+    }
+
+    [Fact]
+    public void ReadyOnlyFromPricing()
+    {
+        var estimating = NewPlan();
+        var ready = InPricing();
+        Price(ready, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        ready.MarkProjectReady(Lead, Now);
+
+        Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => estimating.MarkProjectReady(Lead, Now)).Code);
+        Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => ready.MarkProjectReady(Lead, Now)).Code);
+    }
+
+    [Fact]
+    public void SavingWithGapsInReadyGoesBackToPricing()
+    {
+        var quotation = InPricing();
+        Price(quotation, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        quotation.MarkProjectReady(Lead, Now);
+        Assert.Equal(ProjectQuotationStage.Ready, quotation.ProjectStage);
+
+        Price(quotation, _prices.Edit(), Account(), new DateOnly(2027, 1, 15));
+
+        Assert.Equal(ProjectQuotationStage.Pricing, quotation.ProjectStage);
+        var gap = Assert.Single(quotation.ProjectPricingGaps());
+        Assert.Equal(ProjectPricingGapCode.MilestonesMissing, gap.Code);
+    }
+
+    [Theory]
+    [InlineData(QuotationStatus.Draft, ProjectQuotationStage.Pricing, true)]
+    [InlineData(QuotationStatus.Draft, ProjectQuotationStage.Ready, true)]
+    [InlineData(QuotationStatus.Draft, ProjectQuotationStage.Estimating, false)]
+    [InlineData(QuotationStatus.Sent, ProjectQuotationStage.Ready, false)]
+    [InlineData(QuotationStatus.Voided, ProjectQuotationStage.Pricing, false)]
+    public void TheClientViewIsSetOnlyInPricingOrReady(QuotationStatus status, ProjectQuotationStage stage, bool allowed)
+    {
+        var quotation = InPricing();
+        SeedStatus(quotation, status);
+        SeedPlan(quotation, quotation.ProjectPlan! with { Stage = stage });
+        var versionBefore = quotation.Version;
+        var settings = new ProjectClientViewSettings(ShowPhasePrices: false, ShowHours: true);
+
+        if (allowed)
+        {
+            quotation.SetProjectClientView(settings, Lead, Now.AddMinutes(5));
+
+            Assert.Equal(settings, quotation.ProjectPricing!.ClientView);
+            Assert.Equal(versionBefore + 1, quotation.Version);
+        }
+        else
+        {
+            Assert.Equal(ProjectErrors.StageInvalid, Rejected(() => quotation.SetProjectClientView(settings, Lead, Now)).Code);
+            Assert.Equal(versionBefore, quotation.Version);
+        }
+    }
+
+    [Theory]
+    [InlineData(QuotationStatus.Draft, ProjectQuotationStage.Ready, true)]
+    [InlineData(QuotationStatus.Sent, ProjectQuotationStage.Ready, true)]
+    [InlineData(QuotationStatus.Approved, ProjectQuotationStage.Ready, true)]
+    [InlineData(QuotationStatus.Draft, ProjectQuotationStage.Pricing, false)]
+    [InlineData(QuotationStatus.Draft, ProjectQuotationStage.Estimating, false)]
+    [InlineData(QuotationStatus.Voided, ProjectQuotationStage.Ready, false)]
+    [InlineData(QuotationStatus.Expired, ProjectQuotationStage.Ready, false)]
+    public void ThePdfIsAvailableInReadySentOrApproved(QuotationStatus status, ProjectQuotationStage stage, bool available)
+    {
+        var quotation = InPricing();
+        SeedStatus(quotation, status);
+        SeedPlan(quotation, quotation.ProjectPlan! with { Stage = stage });
+
+        if (available)
+        {
+            quotation.EnsureProjectPdfAvailable();
+        }
+        else
+        {
+            Assert.Equal(ProjectErrors.StageInvalid, Rejected(quotation.EnsureProjectPdfAvailable).Code);
+        }
+    }
+
+    [Fact]
+    public void AGlobalPlanAdmitsNoOptionalPhase()
+    {
+        var quotation = InPricing();
+        var global = _prices.Edit() with
+        {
+            Mode = ProjectPricingMode.Global,
+            GlobalPrice = 68_000_000m,
+            Phases = [.. _prices.Edit().Phases.Select(phase => phase with { Price = null })]
+        };
+
+        Assert.Throws<ArgumentException>(() => Price(quotation, global));
+    }
+
+    [Fact]
+    public void APerPhasePlanAdmitsNoLooseItem()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(
+            ProjectPlanScope.Create(
+                [],
+                [new ProjectPlanItem(_prices.Workshops, "Suelto", null, [new ProjectPlanEstimate(Development, 8m)])],
+                string.Empty,
+                string.Empty),
+            Estimator,
+            Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        var edit = _prices.Edit() with
+        {
+            Phases = [],
+            Items = [new ProjectItemPriceEdit(_prices.Workshops, null, 1_000m)]
+        };
+
+        Assert.Throws<ArgumentException>(() => Price(quotation, edit));
+    }
 }

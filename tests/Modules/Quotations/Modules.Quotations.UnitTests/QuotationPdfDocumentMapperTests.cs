@@ -757,6 +757,64 @@ public sealed class QuotationPdfDocumentMapperTests
         Assert.Equal(expected.Items.Select(item => item.Text), actual.Items.Select(item => item.Text));
     }
 
+    // Spec 2026-12-15 de precio, CA-6: un plan se imprime desde la vista del cliente (no desde el detalle del líder), con el rótulo de
+    // cada hito ya escrito en español. Sin plan, el documento es el de siempre.
+    [Fact]
+    public void APlanMapsPhasesMilestonesSupportAndNotes()
+    {
+        var prices = new ProjectPricingFixtures();
+        var quotation = prices.PricedQuotation(
+            new ProjectClientViewSettings(ShowPhasePrices: true, ShowHours: true),
+            new ProjectSupport(30, 2_000_000m, prices.ImplantationType));
+        var view = ProjectPricingFixtures.ClientViewOf(quotation);
+
+        var document = QuotationPdfDocumentMapper.From(Response(), Calendar, logo: null, projectView: view);
+
+        var plan = document.ProjectPlan!;
+        Assert.Equal(
+            ["Descubrimiento", "Construcción", "Pruebas", "Salida a producción", "App móvil"], plan.Phases.Select(phase => phase.Name));
+        Assert.Equal([false, false, false, false, true], plan.Phases.Select(phase => phase.Optional));
+        Assert.Equal([12_000_000m, 31_000_000m, 16_000_000m, 9_000_000m, 9_500_000m], plan.Phases.Select(phase => phase.Price));
+        Assert.Equal([60m, 100m, 60m, 30m, 50m], plan.Phases.Select(phase => phase.Hours));
+        Assert.True(plan.ShowHours);
+        Assert.Equal(
+            ["Al aprobar", "Al entregar Construcción", "Al cierre"], plan.Milestones.Select(milestone => milestone.When));
+        Assert.Equal(["Al aprobar", "Al entregar construcción", "Al cierre"], plan.Milestones.Select(milestone => milestone.Name));
+        Assert.Equal([27_200_000m, 20_400_000m, 20_400_000m], plan.Milestones.Select(milestone => milestone.Base));
+        Assert.Equal(
+            [27_732_000m, 20_799_000m, 20_799_000m], plan.Milestones.Select(milestone => milestone.Total));
+        Assert.Equal(new QuotationPdfPlanSupport(30, 2_000_000m, 380_000m), plan.Support);
+        Assert.Equal(("Supuestos del cliente", "Fuera del alcance: hosting"), (plan.Assumptions, plan.Exclusions));
+    }
+
+    [Fact]
+    public void ADateMilestoneIsLabelledWithItsDate()
+    {
+        var prices = new ProjectPricingFixtures();
+        var quotation = prices.PricedQuotation();
+        var view = ProjectPricingFixtures.ClientViewOf(quotation) with
+        {
+            Milestones =
+            [
+                new ProjectClientMilestoneDto(
+                    Guid.CreateVersion7(), "Anticipo", "Date", null, new DateOnly(2027, 1, 15), 100m, 19m, 119m),
+            ],
+        };
+
+        var plan = QuotationPdfDocumentMapper.From(Response(), Calendar, logo: null, projectView: view).ProjectPlan!;
+
+        Assert.Equal("El 15 de enero de 2027", Assert.Single(plan.Milestones).When);
+    }
+
+    [Fact]
+    public void WithoutAPlanThereIsNoProjectPlan()
+    {
+        var document = Map(Response());
+
+        Assert.Null(document.ProjectPlan);
+        Assert.Null(document.Scope);
+    }
+
     private static QuotationResponse Response() => new(
         Guid.CreateVersion7(),
         "QUO-2026-0042",

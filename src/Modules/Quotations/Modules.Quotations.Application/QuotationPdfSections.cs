@@ -109,7 +109,7 @@ public static class QuotationPdfSectionsBuilder
             : null;
 
     // Como `fecha()` de la plantilla: «16 de noviembre de 2026», día sin cero y mes en minúscula.
-    private static string DateText(DateOnly date) =>
+    internal static string DateText(DateOnly date) =>
         $"{date.Day.ToString(CultureInfo.InvariantCulture)} de {Months[date.Month - 1]} de {date.Year.ToString(CultureInfo.InvariantCulture)}";
 
     // Como `importe()` de la plantilla: sin decimales redondea al entero; con decimales imprime siempre dos, sea cual sea

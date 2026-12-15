@@ -16,7 +16,8 @@ public sealed class ProjectQuotationComposer(
     IProjectRoleDirectory roles,
     ITenantModules tenantModules,
     IMembershipDirectory membershipDirectory,
-    IExecutionContext executionContext)
+    IExecutionContext executionContext,
+    IQuotationCompanyLookup companies)
 {
     public async Task<ProjectQuotationDto> ComposeAsync(
         Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
@@ -31,6 +32,9 @@ public sealed class ProjectQuotationComposer(
         var canManage = ProjectQuotationAccess.CanSeePricing(executionContext);
         var isEstimator = await membershipDirectory.FindActiveMembershipIdAsync(
             executionContext.SubjectId, tenantId, cancellationToken) == plan.EstimatorMemberId;
+        var company = canManage && quotation.BillingAccount is { } account
+            ? await companies.FindAsync(tenantId, account.CompanyId, cancellationToken)
+            : null;
 
         return new ProjectQuotationDto(
             quotation.Id.Value,
@@ -47,15 +51,30 @@ public sealed class ProjectQuotationComposer(
             plan.Stage.ToString(),
             quotation.Status.ToString(),
             ToDto(plan.Scope),
-            canManage ? PricingOf(plan.Scope, catalog) : null,
+            canManage ? PricingOf(quotation, catalog, company) : null,
             ProgressOf(plan.Scope, catalog),
-            [.. plan.Scope.Gaps().Select(gap => new ProjectPlanGapDto(gap.Code.ToString(), gap.PhaseId, gap.Count))],
+            MissingOf(quotation),
             ProjectQuotationActions.For(quotation, canManage, isEstimator),
             tasksAvailable,
             quotation.CreatedAt,
             quotation.UpdatedAt,
             quotation.Version,
             tasksAvailable ? plan.EstimationTaskId : null);
+    }
+
+    /// <summary>
+    /// El precio que quedaría (o el guardado) de una cotización, sin armar el resto del detalle: lo que devuelve la vista previa
+    /// (spec 2026-12-15 de precio, CA-4). Es la misma <see cref="PricingOf"/> que usa el detalle, así que la vista previa y el guardado
+    /// dan lo mismo campo a campo.
+    /// </summary>
+    public async Task<ProjectPlanPricingDto> ComposePricingAsync(
+        Guid tenantId, Quotation quotation, CancellationToken cancellationToken)
+    {
+        var catalog = await roles.ListAsync(tenantId, cancellationToken);
+        var company = quotation.BillingAccount is { } account
+            ? await companies.FindAsync(tenantId, account.CompanyId, cancellationToken)
+            : null;
+        return PricingOf(quotation, catalog, company);
     }
 
     /// <summary>Las filas de una página, con una llamada a cada puerto para toda la página (no una por fila).</summary>
@@ -92,7 +111,7 @@ public sealed class ProjectQuotationComposer(
                     plan.PromisedOn,
                     quotation.CreatedAt,
                     ProgressOf(plan.Scope, catalog),
-                    canManage ? new ProjectQuotationListPricingDto(PricingOf(plan.Scope, catalog).SuggestedTotal) : null,
+                    canManage ? new ProjectQuotationListPricingDto(PricingOf(quotation, catalog, null).SuggestedTotal) : null,
                     quotation.Version);
             })
         ];
@@ -121,21 +140,42 @@ public sealed class ProjectQuotationComposer(
             progress.Items,
             progress.Hours,
             [.. InRoleOrder(progress.HoursByRole, catalog)
-                .Select(role => new ProjectPlanRoleHoursDto(role.RoleId, NameOf(role.RoleId, catalog), role.Hours))],
+                .Select(role => new ProjectPlanRoleHoursDto(role.RoleId, CatalogNameOf(role.RoleId, catalog), role.Hours))],
             progress.ItemsWithoutEstimate);
     }
 
-    // Sólo quien gestiona: la tarifa, el sugerido por rol, por fase y en total, y por id lo que le pone el líder.
-    private static ProjectPlanPricingDto PricingOf(ProjectPlanScope scope, IReadOnlyList<ProjectRoleFacts> catalog)
+    // Lo que falta: en estimación, el alcance; en precio y en lista, el precio (spec 2026-12-15 de precio, D-8).
+    private static List<ProjectPlanGapDto> MissingOf(Quotation quotation)
     {
-        var rates = InRoleOrder(scope.Progress().HoursByRole, catalog)
+        var plan = quotation.ProjectPlan!;
+        return plan.Stage == ProjectQuotationStage.Estimating
+            ? [.. plan.Scope.Gaps().Select(gap => new ProjectPlanGapDto(gap.Code.ToString(), gap.PhaseId, gap.Count))]
+            : [.. quotation.ProjectPricingGaps().Select(gap => new ProjectPlanGapDto(gap.Code.ToString(), gap.PhaseId, gap.Count))];
+    }
+
+    // Sólo quien gestiona: la tarifa (la congelada, y la de la configuración mientras no haya precio guardado), el sugerido por rol,
+    // por fase, por ítem y en total, y por id lo que le pone el líder, más el plan de pagos y los totales.
+    private static ProjectPlanPricingDto PricingOf(
+        Quotation quotation, IReadOnlyList<ProjectRoleFacts> catalog, QuotationCompanyRef? company)
+    {
+        var plan = quotation.ProjectPlan!;
+        var scope = plan.Scope;
+        var pricing = quotation.ProjectPricing;
+        var frozen = pricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
+
+        // Un rol con horas que no está en la foto (posible tras devolver a estimación) toma la tarifa de la configuración hasta el
+        // próximo guardado.
+        decimal RateOf(Guid roleId) =>
+            frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog);
+        string NameOf(Guid roleId) =>
+            frozen.TryGetValue(roleId, out var photo) ? photo.Name : CatalogNameOf(roleId, catalog);
+
+        var hoursByRole = InRoleOrder(scope.Progress().HoursByRole, catalog).ToList();
+        var rates = hoursByRole
             .Select(role => new ProjectRoleRateDto(
-                role.RoleId,
-                NameOf(role.RoleId, catalog),
-                RateOf(role.RoleId, catalog),
-                role.Hours,
-                Suggested(role.Hours, RateOf(role.RoleId, catalog))))
+                role.RoleId, NameOf(role.RoleId), RateOf(role.RoleId), role.Hours, Suggested(role.Hours, RateOf(role.RoleId))))
             .ToList();
+        var rateMap = hoursByRole.ToDictionary(role => role.RoleId, role => RateOf(role.RoleId));
         var phases = scope.Phases
             .Select(phase =>
             {
@@ -148,28 +188,97 @@ public sealed class ProjectQuotationComposer(
                     phase.Id,
                     phase.Optional,
                     byRole.Sum(role => role.Hours),
-                    byRole.Sum(role => Suggested(role.Hours, RateOf(role.RoleId, catalog))),
+                    byRole.Sum(role => Suggested(role.Hours, RateOf(role.RoleId))),
                     phase.Price);
             })
             .ToList();
         var items = scope.Phases.SelectMany(phase => phase.Items).Concat(scope.Items)
-            .Select(item => new ProjectItemPricingDto(item.Id, item.ServiceTypeId, item.Value))
+            .Select(item => new ProjectItemPricingDto(
+                item.Id,
+                item.ServiceTypeId,
+                item.Value,
+                item.Estimates.Sum(estimate => estimate.Hours),
+                ProjectPricingMath.SuggestedOf(item, rateMap)))
             .ToList();
-        return new ProjectPlanPricingDto(rates, rates.Sum(rate => rate.Suggested), phases, items);
+        var suggestedTotal = rates.Sum(rate => rate.Suggested);
+
+        var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
+        var amounts = pricing is null
+            ? new ProjectMilestoneAmounts([], null)
+            : ProjectMilestoneAllocation.Allocate(plan, pricing, new HashSet<Guid>(), itemizesVat);
+        var milestones = pricing is null
+            ? []
+            : pricing.Milestones
+                .Select((milestone, index) => new ProjectMilestonePricingDto(
+                    milestone.Id,
+                    milestone.Name,
+                    milestone.Trigger.ToString(),
+                    milestone.PhaseId,
+                    milestone.Date,
+                    milestone.Unit.ToString(),
+                    milestone.Amount,
+                    amounts.Milestones[index].Base,
+                    amounts.Milestones[index].TaxableBase,
+                    amounts.Milestones[index].ExemptBase,
+                    amounts.Milestones[index].TaxAmount))
+                .ToList();
+        var support = pricing?.Support ?? new ProjectSupport(0, null, null);
+        var billing = quotation.BillingAccount is { } account
+            ? QuotationResponseComposer.ToBillingResponse(
+                new QuotationBillingAccountDto(
+                    account.CompanyId, account.BankName, account.AccountNumber, account.Currency, account.Country, account.CityId,
+                    account.ChargesVat),
+                company)
+            : null;
+
+        return new ProjectPlanPricingDto(
+            rates,
+            suggestedTotal,
+            phases,
+            items,
+            pricing?.Mode.ToString(),
+            pricing?.GlobalPrice,
+            pricing?.DefaultServiceTypeId,
+            pricing?.BillingMode.ToString(),
+            new ProjectSupportPricingDto(
+                support.Days,
+                support.Price,
+                support.ServiceTypeId,
+                amounts.Support is { } supportAmount
+                    ? new ProjectMilestoneAmountDto(
+                        supportAmount.Base, supportAmount.TaxableBase, supportAmount.ExemptBase, supportAmount.TaxAmount)
+                    : null),
+            milestones,
+            billing,
+            quotation.ValidUntil,
+            quotation.Currency,
+            TotalsOf(plan, pricing, itemizesVat, suggestedTotal));
+    }
+
+    private static ProjectPricingTotalsDto TotalsOf(ProjectPlan plan, ProjectPricing? pricing, bool itemizesVat, decimal suggestedTotal)
+    {
+        var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
+        return new ProjectPricingTotalsDto(
+            totals.Base,
+            totals.TaxableBase,
+            totals.Base - totals.TaxableBase,
+            totals.Tax,
+            totals.Base + totals.Tax,
+            totals.TotalWithOptional,
+            suggestedTotal);
     }
 
     // El sugerido de un rol es horas por tarifa, a dos decimales y con el medio hacia arriba (D-19): el total es la suma de lo
     // que se ve, no de otro cálculo.
-    private static decimal Suggested(decimal hours, decimal hourlyRate) =>
-        Math.Round(hours * hourlyRate, 2, MidpointRounding.AwayFromZero);
+    private static decimal Suggested(decimal hours, decimal hourlyRate) => ProjectPricingMath.SuggestedOf(hours, hourlyRate);
 
     private static IEnumerable<ProjectPlanRoleHours> InRoleOrder(
         IReadOnlyList<ProjectPlanRoleHours> hoursByRole, IReadOnlyList<ProjectRoleFacts> catalog) =>
         hoursByRole.OrderBy(role => catalog.FirstOrDefault(fact => fact.Id == role.RoleId)?.Position ?? int.MaxValue);
 
-    private static string NameOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog) =>
+    private static string CatalogNameOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog) =>
         catalog.FirstOrDefault(fact => fact.Id == roleId)?.Name ?? string.Empty;
 
-    private static decimal RateOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog) =>
+    private static decimal CatalogRateOf(Guid roleId, IReadOnlyList<ProjectRoleFacts> catalog) =>
         catalog.FirstOrDefault(fact => fact.Id == roleId)?.HourlyRate ?? 0m;
 }

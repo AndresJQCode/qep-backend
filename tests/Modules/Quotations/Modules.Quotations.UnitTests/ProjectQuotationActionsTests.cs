@@ -19,8 +19,12 @@ public sealed class ProjectQuotationActionsTests
         { "estimating", true, false, ["Update", "EditScope", "SubmitScope", "Void", "Comment"] },
         { "estimating", false, true, ["EditScope", "SubmitScope", "Comment"] },
         { "estimating", false, false, ["Comment"] },
-        { "pricing", true, false, ["Update", "ReturnToEstimation", "Void", "Comment"] },
+        { "pricing", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "MarkReady", "EditClientView"] },
         { "pricing", false, true, ["Comment"] },
+        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf"] },
+        { "ready", false, true, ["Comment"] },
+        { "sent", true, false, ["Comment", "ExportPdf"] },
+        { "approved", true, false, ["Comment", "ExportPdf"] },
         { "voided", true, true, ["Comment"] },
     };
 
@@ -31,7 +35,7 @@ public sealed class ProjectQuotationActionsTests
         var quotation = Quotation.CreateProjectPlan(
             QuotationId.New(), Guid.CreateVersion7(), "QUO-2026-0001", Guid.CreateVersion7(), Lead,
             new ProjectPlanHeader("Portal", "Pedido", Estimator.Value, null), "COP", false, [], Lead, Now);
-        if (state == "pricing")
+        if (state is "pricing" or "ready" or "sent" or "approved")
         {
             quotation.ReplaceProjectPlanScope(
                 ProjectPlanScope.Create(
@@ -40,6 +44,21 @@ public sealed class ProjectQuotationActionsTests
                 Estimator,
                 Now);
             quotation.SubmitProjectScope(Estimator, Now);
+        }
+
+        // Lo que ninguna ruta de esta rebanada alcanza (enviada y aprobada las escriben las rebanadas 5 y 6) se siembra como lo
+        // materializa EF, por la propiedad.
+        if (state is "ready" or "sent" or "approved")
+        {
+            typeof(Quotation).GetProperty(nameof(Quotation.ProjectPlan))!.SetValue(
+                quotation, quotation.ProjectPlan! with { Stage = ProjectQuotationStage.Ready });
+            typeof(Quotation).GetProperty(nameof(Quotation.ProjectStage))!.SetValue(quotation, ProjectQuotationStage.Ready);
+        }
+
+        if (state is "sent" or "approved")
+        {
+            typeof(Quotation).GetProperty(nameof(Quotation.Status))!.SetValue(
+                quotation, state == "sent" ? QuotationStatus.Sent : QuotationStatus.Approved);
         }
 
         if (state == "voided")

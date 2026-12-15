@@ -73,7 +73,17 @@ public sealed class QuotationPdfProvider(
         // Sólo se registra el logo que de verdad se imprimió: si no se pudo leer, el PDF queda
         // sin LogoFileId, el próximo export lo ve vencido y vuelve a intentar con el logo.
         var printedLogoFileId = pdfLogo is null ? null : logo?.FileId;
-        var mapped = QuotationPdfDocumentMapper.From(response, calendar, pdfLogo, numberFormat, language);
+        // Una cotización con plan imprime lo que ve el cliente (spec 2026-12-15 de precio): la misma vista que la pantalla, así que ni
+        // tarifas, ni sugerido, ni comentarios, ni lo que pidió el cliente llegan al documento. La huella no cambia: el plan es dato
+        // de la cotización y lo cubre su `Version`, que sube con cada guardado.
+        var projectView = quotation.HasProjectPlan
+            ? ProjectClientView.Build(
+                quotation,
+                await tenantDirectory.GetDisplayNameAsync(new TenantId(quotation.TenantId), cancellationToken) ?? string.Empty,
+                response.Client?.Name,
+                ProjectClientViews.AmountsOf(quotation))
+            : null;
+        var mapped = QuotationPdfDocumentMapper.From(response, calendar, pdfLogo, numberFormat, language, projectView);
         var content = await renderer.RenderAsync(
             mapped with { Sections = QuotationPdfSectionsBuilder.Build(pdfContent, mapped, richTextReader) }, cancellationToken);
         var storageKey = await storage.SaveAsync(

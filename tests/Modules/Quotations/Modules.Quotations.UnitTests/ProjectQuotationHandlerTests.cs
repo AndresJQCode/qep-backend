@@ -1,4 +1,5 @@
 using BuildingBlocks.Application;
+using BuildingBlocks.Domain.Catalog;
 using FluentValidation;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
@@ -43,7 +44,8 @@ public sealed class ProjectQuotationHandlerTests
             new StubProjectRoleDirectory(Roles),
             modules ?? FixedTenantModules.Simulated,
             new StubMembershipDirectory(Lead.Value),
-            context);
+            context,
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()));
 
     [Fact]
     public async Task AnInactiveLeadOrEstimatorIsMemberInvalid()
@@ -197,7 +199,8 @@ public sealed class ProjectQuotationHandlerTests
                 new StubProjectRoleDirectory(roles),
                 FixedTenantModules.Simulated,
                 new StubMembershipDirectory(callerMembershipId),
-                context));
+                context,
+                new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>())));
 
     [Fact]
     public async Task AnotherReaderCannotEditTheScope()
@@ -656,6 +659,209 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(
             [("estimation-started", quotation.Id.Value, quotation.ProjectEstimationTaskId)],
             events.ProjectEstimationTaskEvents);
+    }
+
+    // --- Precio del líder (spec 2026-12-15 de precio) ---
+
+    private readonly ProjectPricingFixtures _prices = new();
+
+    private Quotation InPricing()
+    {
+        var quotation = NewPlan();
+        quotation.ReplaceProjectPlanScope(_prices.UnpricedScope(), Estimator, Now);
+        quotation.SubmitProjectScope(Estimator, Now);
+        return quotation;
+    }
+
+    // Los dos tipos del prototipo en la configuración, sobre variantes de servicio activas del catálogo (sin tipo de otro tenant).
+    private ProjectServiceTypeFacts[] ConfiguredTypes(bool archivedImplantation = false) =>
+    [
+        new(_prices.DevelopmentType, "Desarrollo", _prices.DevelopmentVariant, true, false),
+        new(_prices.ImplantationType, "Implantación", _prices.ImplantationVariant, false, archivedImplantation),
+    ];
+
+    private QuotationVariantPricingRef[] CatalogVariants(
+        bool implantationActive = true, ProductKind implantationKind = ProductKind.Service) =>
+    [
+        new(_prices.DevelopmentVariant, _prices.DevelopmentVariant, TenantId, "Desarrollo", "DEV", true,
+            new Dictionary<string, decimal>(), [], 0, ProductKind.Service, SalesUnit.Hour),
+        new(_prices.ImplantationVariant, _prices.ImplantationVariant, TenantId, "Implantación", "IMP", implantationActive,
+            new Dictionary<string, decimal>(), [], 19, implantationKind, SalesUnit.Service),
+    ];
+
+    private static StubQuotationCompanyLookup CompanyWithAccount(Guid companyId, string currency) =>
+        new(new Dictionary<Guid, QuotationCompanyRef>
+        {
+            [companyId] = new(
+                companyId, "QEP Comercial S.A.S.", "901.555.444-2", "NIT", "CO", true, null, null,
+                [new QuotationCompanyAccountRef("Bancolombia", "000123", currency)]),
+        });
+
+    private SaveProjectPricingRequest PricingRequest(
+        string currency = "COP", QuotationBillingAccountRequest? account = null, Guid? itemType = null) =>
+        new(
+            "PerPhase",
+            null,
+            _prices.DevelopmentType,
+            "Fixed",
+            [.. _prices.Rates.Select(rate => new ProjectRoleRateRequest(rate.RoleId, rate.HourlyRate))],
+            [.. _prices.Edit().Phases.Select(phase => new ProjectPhasePriceRequest(phase.Id, phase.Optional, phase.Price))],
+            [
+                // Todos con el tipo por defecto salvo «Levantamiento», el segundo del cuerpo, que toma el que la prueba pida.
+                .. _prices.Edit().Items.Select(item => new ProjectItemPriceRequest(
+                    item.Id, item.Id == _prices.Survey ? itemType : null, item.Value))
+            ],
+            new ProjectSupportRequest(0, null, null),
+            [new ProjectMilestoneRequest(Guid.CreateVersion7(), "Al aprobar", "Approval", null, null, "Percent", 100m)],
+            account,
+            null,
+            currency);
+
+    private static SaveProjectPricingHandler NewPricingHandler(
+        ProjectPricingFixtures prices,
+        Quotation quotation,
+        IProjectServiceTypeDirectory types,
+        IQuotationProductPricingLookup products,
+        IQuotationCompanyLookup companies,
+        IExecutionContext context,
+        IQuotationsUnitOfWork? unitOfWork = null,
+        IQuotationAuditPublisher? audit = null) =>
+        new(
+            new StubQuotationRepository(quotation),
+            unitOfWork ?? new TokenAwareQuotationsUnitOfWork(),
+            audit ?? new RecordingQuotationAuditPublisher(),
+            companies,
+            products,
+            types,
+            new StubProjectRoleDirectory(
+                new ProjectRoleFacts(prices.DevelopmentRole, "Desarrollo", 120_000m, false, 1),
+                new ProjectRoleFacts(prices.DesignRole, "Diseño", 110_000m, false, 2)),
+            new StubQuotationWithholdingLookup(),
+            new StubQuotationGeographyLookup(new Dictionary<Guid, string>()),
+            new FixedTenantClock(Now),
+            new StubMembershipDirectory(Lead.Value),
+            context,
+            new FixedClock(Now),
+            FixedTenantModules.Simulated,
+            new ProjectPricingValidator(),
+            NewComposer(context));
+
+    // CA-5: precios escritos en otra moneda no se aceptan en silencio ni se convierten: 68 millones de pesos serían 68 millones de dólares.
+    [Fact]
+    public async Task PricesInAnotherCurrencyArePricesCurrency()
+    {
+        var quotation = InPricing();
+        var company = Guid.CreateVersion7();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()), CompanyWithAccount(company, "USD"), context, unitOfWork);
+        var versionBefore = quotation.Version;
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, versionBefore,
+                PricingRequest("COP", new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD"))),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("PricesCurrency", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal((versionBefore, "COP", 0), (quotation.Version, quotation.Currency, unitOfWork.Saves));
+        Assert.Null(quotation.ProjectPricing);
+    }
+
+    [Fact]
+    public async Task PricesInTheCurrencyOfTheAccountAreAccepted()
+    {
+        var quotation = InPricing();
+        var company = Guid.CreateVersion7();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()), CompanyWithAccount(company, "USD"), context);
+
+        var saved = await handler.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version,
+                PricingRequest("USD", new QuotationBillingAccountRequest(company, "Bancolombia", "000123", "USD"))),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("USD", quotation.Currency);
+        Assert.Equal(68_000_000m, saved.Pricing!.Totals.Base);
+        Assert.Equal("USD", saved.Pricing.PricesCurrency);
+    }
+
+    public static TheoryData<string> UnavailableServiceTypes => new()
+    {
+        { "archived" },
+        { "foreign" },
+        { "inactiveVariant" },
+        { "notAService" },
+    };
+
+    [Theory]
+    [MemberData(nameof(UnavailableServiceTypes))]
+    public async Task AnArchivedOrForeignServiceTypeIsInvalid(string shape)
+    {
+        var quotation = InPricing();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var types = shape switch
+        {
+            "archived" => ConfiguredTypes(archivedImplantation: true),
+            "foreign" => [.. ConfiguredTypes().Where(type => type.Id != _prices.ImplantationType)],
+            _ => ConfiguredTypes(),
+        };
+        var products = shape switch
+        {
+            "inactiveVariant" => CatalogVariants(implantationActive: false),
+            "notAService" => CatalogVariants(implantationKind: ProductKind.Physical),
+            _ => CatalogVariants(),
+        };
+        var handler = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(types), new StubQuotationProductPricingLookup(products),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), context, unitOfWork);
+
+        // El ítem «Levantamiento» (el segundo del cuerpo) se factura con «Implantación».
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => handler.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version, PricingRequest(itemType: _prices.ImplantationType)),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.service_type_invalid", error.Code);
+        Assert.Equal(["Items[1].ServiceTypeId"], error.FieldErrors.Keys);
+        Assert.Equal((0, null), (unitOfWork.Saves, quotation.ProjectPricing));
+    }
+
+    // Como el servicio de noviembre: uno archivado después de guardar no bloquea el documento.
+    [Fact]
+    public async Task AServiceTypeAlreadyPhotographedIsNotRevalidated()
+    {
+        var quotation = InPricing();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var first = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes()),
+            new StubQuotationProductPricingLookup(CatalogVariants()),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), context);
+        await first.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version, PricingRequest(itemType: _prices.ImplantationType)),
+            TestContext.Current.CancellationToken);
+        Assert.Contains(quotation.ProjectPricing!.ServiceTypes, type => type.Id == _prices.ImplantationType);
+        var photographed = quotation.ProjectPricing.ServiceTypes;
+
+        // La variante de «Implantación» se desactiva y el tipo se archiva en Configuración: guardar otra vez lo sigue aceptando.
+        var second = NewPricingHandler(
+            _prices, quotation, new StubProjectServiceTypeDirectory(ConfiguredTypes(archivedImplantation: true)),
+            new StubQuotationProductPricingLookup(CatalogVariants(implantationActive: false)),
+            new StubQuotationCompanyLookup(new Dictionary<Guid, QuotationCompanyRef>()), context);
+        await second.HandleAsync(
+            new SaveProjectPricingCommand(
+                TenantId, quotation.Id.Value, quotation.Version, PricingRequest(itemType: _prices.ImplantationType)),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(photographed, quotation.ProjectPricing!.ServiceTypes);
+        Assert.Equal(68_000_000m, quotation.Subtotal);
     }
 
     private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>
