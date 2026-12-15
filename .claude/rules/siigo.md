@@ -100,7 +100,31 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `Failed` y `Annulled`. Es SQL crudo sobre `siigo.invoices` en el Bootstrapper (`SiigoOpenInvoiceCheck`): renombrar `status`,
   `order_id` o `tenant_id` compila y deja ambas operaciones en 500. La misma lista está en el filtro del índice
   `IX_invoices_tenant_order_kind` y en `SiigoInvoice.IsLive`: un estado nuevo se decide en los tres.
-  **Con el módulo `siigo` apagado no bloquea nada** (sin módulo no hay pantalla para resolver una `Pending`); un tenant sin Siigo sigue marcando a mano como siempre.
+  **Con `siigo` e `invoicing` apagados no bloquea nada** (sin ninguno de los dos no hay pantalla para resolver una `Pending`); un
+  tenant sin Siigo sigue marcando a mano como siempre. Con uno de los dos prendido sí bloquea: las rutas de Siigo aceptan cualquiera
+  de los dos (`SiigoAuthorization`, `SiigoRegistration`), y `SiigoOpenInvoiceCheck` y `ServiceTypeComposer` (Projects, códigos de
+  Siigo) repiten esa misma regla en sus propias claves, porque la lista de `SiigoAuthorization` es interna de Siigo. **Es una
+  equivalencia transitoria hasta la rebanada 7 de Facturación electrónica**, que la retira: cuando salga, esos tres sitios se quitan
+  juntos. Lo mismo vale para el permiso `invoicing.settings.manage`: mientras dure, habilita TODA la configuración de Siigo y su
+  descripción lo dice (`TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent`).
+- **La asignación de facturación de una empresa y la emisión se serializan con un candado de Postgres por empresa** (tarjeta 516,
+  `BuildingBlocks.Infrastructure.InvoicingAssignmentLock`, advisory de transacción, clave `invoicing.company-assignment:{tenant}:{company}`).
+  La emisión (`IssueSiigoInvoiceHandler.BuildNewAsync`, vía `ISiigoUnitOfWork.HoldCompanyAssignmentAsync`) toma el **compartido** después
+  del candado del pedido y **antes de leer con qué conexión factura la empresa**, y lo sostiene hasta el commit de sus filas `Pending`.
+  El escritor de la asignación (`AssignmentWriter`, vía `IInvoicingUnitOfWork.LockAssignmentsAsync`) toma el **exclusivo** de cada empresa
+  del cambio, ordenadas por id, al abrir su transacción y antes del primer guardado, y **vuelve a comprobar las facturas abiertas** ya con
+  el candado (la comprobación de antes de la transacción es sólo un rechazo barato): si una emisión confirmó su `Pending` mientras tanto,
+  409 `invoicing.assignment.open_invoices`. Orden de candados, sin ciclo: pedido → asignación compartida (emisión); asignación exclusiva
+  → referencia de la empresa (`CompanyReferenceLock`, al guardar) → filas de `siigo.settings` (escritor). Un camino nuevo que cree filas
+  de `siigo.invoices` leyendo la asignación **tiene que tomar el compartido antes de leerla**; `ResumeAsync`, la vista previa y la
+  disponibilidad no lo toman (no crean filas). **Costo aceptado:** la emisión sostiene el compartido mientras crea el cliente en Siigo, y
+  una reasignación de esa empresa espera con el plazo de comando de Npgsql (30 s); las otras empresas no compiten. Lo fijan
+  `AReassignmentDuringAnIssueNeverLeavesAnOpenInvoiceOnTheReleasedConnection` y
+  `AnIssueThatStartsDuringAReassignmentInvoicesWithTheNewConnection`.
+- **El `If-Match` del `PUT /siigo/connections/{id}/company` se compara otra vez en el espejo** (tarjeta 516): la versión viaja por
+  `AssignmentStep.ExpectedConnectionVersion` → `InvoicingAssignmentChange.ExpectedConnectionVersion` (opaca para Invoicing; en el primer
+  cambio que toca la conexión) hasta `SiigoCompanyMirror`, que la compara contra lo que relee dentro de la transacción. Sin eso, un cambio
+  de la configuración entre la lectura del handler y el espejo daba 200 en vez de 412.
 - **Soltar un pedido por una factura anulada en Siigo se verifica, es todo o nada y guarda Siigo primero** (spec 2026-11-25, `POST
   …/siigo-invoice/annulment`). QEP no anula allá: lee cada factura viva y sólo si **todas** (la del pedido y la de flete) contestan
   anuladas pasan a `Annulled`. Falla cerrado: lo que no se entiende, y una anulada que además dice `stamp.status = Accepted`, no cambia

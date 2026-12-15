@@ -394,6 +394,9 @@ public sealed class SendSiigoInvoiceWhatsAppHandlerTests
         public Task<ISiigoTransaction> BeginTransactionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 
     /// <summary>Un <see cref="ISiigoApi"/> que sólo sabe entregar el PDF; cualquier otra llamada es un error de la prueba.</summary>

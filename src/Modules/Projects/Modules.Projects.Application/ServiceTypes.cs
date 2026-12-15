@@ -62,8 +62,8 @@ public sealed class ServiceVariantResolver(IProjectsCatalogLookup catalog)
 }
 
 /// <summary>
-/// Arma los <see cref="ServiceTypeDto"/> de una lista en un lote: una llamada al catálogo y, sólo con el módulo <c>siigo</c> prendido
-/// (o el tenant del stub, sin fila), una a los códigos de Siigo.
+/// Arma los <see cref="ServiceTypeDto"/> de una lista en un lote: una llamada al catálogo y, sólo con el módulo <c>siigo</c> o el <c>invoicing</c>
+/// prendido (o el tenant del stub, sin fila), una a los códigos de Siigo.
 /// </summary>
 public sealed class ServiceTypeComposer(
     IProjectsCatalogLookup catalog,
@@ -81,7 +81,9 @@ public sealed class ServiceTypeComposer(
         var variantIds = types.Select(type => type.Variant.VariantId).Distinct().ToArray();
         var facts = await catalog.FindVariantsAsync(tenantId, variantIds, cancellationToken);
         var modules = await tenantModules.FindAsync(tenantId, cancellationToken);
-        var codes = modules is null || modules.IsEnabled(TenantModuleKeys.Siigo)
+        // Siigo o Facturación electrónica: las rutas de Siigo aceptan cualquiera de los dos (la regla de SiigoAuthorization, que es interna
+        // de Siigo y no se comparte) hasta que la rebanada 7 retire la equivalencia.
+        var codes = modules is null || modules.IsEnabled(TenantModuleKeys.Siigo) || modules.IsEnabled(TenantModuleKeys.Invoicing)
             ? await siigoCodes.FindAsync(tenantId, variantIds, cancellationToken)
             : new Dictionary<Guid, string>();
 

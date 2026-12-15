@@ -1736,6 +1736,28 @@ public sealed class CompositionRootTests
     }
 
     /// <summary>
+    /// Tarjeta 516: mientras la política <c>siigo.settings.manage</c> acepte <c>invoicing.settings.manage</c>, quien tiene este permiso
+    /// configura TODO Siigo (empresa, documento, impuestos, formas de pago, vendedores, vínculos de productos), no sólo elige proveedor y
+    /// conexión. La descripción que ve quien arma un rol lo dice. Cuando la rebanada 7 quite la equivalencia, la prueba deja de exigirlo.
+    /// </summary>
+    [Fact]
+    public async Task TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent()
+    {
+        using var provider = BuildPlatformServices().BuildServiceProvider();
+        var policies = provider.GetRequiredService<IAuthorizationPolicyProvider>();
+        var siigoPolicy = await policies.GetPolicyAsync("siigo.settings.manage");
+        Assert.NotNull(siigoPolicy);
+        if (!AcceptedPermissions(siigoPolicy).Contains(InvoicingPermissions.SettingsManage))
+        {
+            return;
+        }
+
+        var definition = RegisteredPermissionDefinitions().Single(value => value.Permission == InvoicingPermissions.SettingsManage);
+
+        Assert.Contains("Siigo", definition.Description, StringComparison.Ordinal);
+    }
+
+    /// <summary>
     /// Spec 2026-11-17 (mayorista, P-3 aprobada): los tres permisos exigen el módulo <c>wholesale</c> y van a admin; el asesor
     /// sólo ve los distribuidores. Facturación y cajero, ninguno.
     /// </summary>
