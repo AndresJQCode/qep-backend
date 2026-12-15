@@ -24,6 +24,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<ProjectQuotationComment> ProjectQuotationComments => Set<ProjectQuotationComment>();
 
+    internal DbSet<ProjectApprovalLink> ProjectApprovalLinks => Set<ProjectApprovalLink>();
+
     internal DbSet<QuotationNumberCounter> QuotationNumberCounters => Set<QuotationNumberCounter>();
 
     internal DbSet<DocumentNumberingFormat> DocumentNumberingFormats => Set<DocumentNumberingFormat>();
@@ -71,6 +73,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigureQuotationParty(modelBuilder);
         ConfigureQuotationHistoryEntry(modelBuilder);
         ConfigureProjectQuotationComment(modelBuilder);
+        ConfigureProjectApprovalLink(modelBuilder);
         ConfigureQuotationPdf(modelBuilder);
         ConfigureQuotationNumberCounter(modelBuilder);
         ConfigureDocumentNumberingFormat(modelBuilder);
@@ -702,6 +705,31 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasMaxLength(ProjectCommentAttachmentRules.MimeTypeMaxLength);
         file.Property(value => value.SizeBytes).HasColumnName("size_bytes");
         file.HasIndex(value => value.FileId).IsUnique().HasDatabaseName(CommentFileIndex);
+    }
+
+    // Spec 2026-12-15 de envío, D-9: el enlace de aprobación guarda sólo el hash del token; sin columna de IP ni de navegador.
+    private static void ConfigureProjectApprovalLink(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<ProjectApprovalLink>();
+        link.ToTable("project_approval_links", "quotations");
+        link.HasKey(value => value.Id).HasName("PK_project_approval_links");
+        link.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        link.Property(value => value.TenantId).HasColumnName("tenant_id");
+        link.Property(value => value.QuotationId)
+            .HasColumnName("quotation_id")
+            .HasConversion(id => id.Value, value => new QuotationId(value));
+        link.Property(value => value.TokenHash).HasColumnName("token_hash");
+        link.Property(value => value.QuotationVersion).HasColumnName("quotation_version");
+        link.Property(value => value.CreatedAt).HasColumnName("created_at");
+        link.Property(value => value.RevokedAt).HasColumnName("revoked_at");
+        link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
+        link.HasOne<Quotation>()
+            .WithMany()
+            .HasForeignKey(value => value.QuotationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        link.HasIndex(value => value.TokenHash).IsUnique().HasDatabaseName("IX_project_approval_links_token_hash");
+        link.HasIndex(value => new { value.TenantId, value.QuotationId })
+            .HasDatabaseName("IX_project_approval_links_tenant_quotation");
     }
 
     /// <summary>

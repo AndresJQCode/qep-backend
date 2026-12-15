@@ -279,6 +279,19 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<ApproveProjectQuotationCommand, ProjectQuotationDto>,
             ApproveProjectQuotationHandler>();
+        // Enviar o reenviar por correo, con el enlace de aprobación del cliente (spec 2026-12-15 de envío).
+        services.AddScoped<
+            ICommandHandler<SendProjectQuotationCommand, ProjectQuotationDto>,
+            SendProjectQuotationHandler>();
+        // La página pública del cliente (spec 2026-12-15 de envío): consultar y aprobar por el enlace del correo, sin sesión.
+        services.AddScoped<ProjectPublicResolver>();
+        services.AddScoped<PublicProjectApprovals>();
+        services.AddScoped<
+            IQueryHandler<LookupPublicProjectQuotationQuery, PublicProjectQuotationDto>,
+            LookupPublicProjectQuotationHandler>();
+        services.AddScoped<
+            ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
+            ApprovePublicProjectQuotationHandler>();
         // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
         services.AddScoped<
             IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,
@@ -325,6 +338,12 @@ internal static class QuotationsRegistration
         services.AddScoped<IExternalOrderDeliveryCheck, ExternalOrderDeliveryCheck>();
         // El pedido congela el mismo costo con su propio puerto (spec costo de producto §4.3); mismo adaptador.
         services.AddScoped<IOrderVariantCostLookup, CatalogVariantCostLookup>();
+
+        // Spec 2026-12-15 de envío: la cotización de proyecto al cliente por correo, el enlace de aprobación sobre la base de la SPA y
+        // el logo público de la página del cliente, sobre Notifications, Tenancy y Storage, que Quotations no ve.
+        services.AddScoped<IProjectQuotationEmail, ProjectQuotationEmailSender>();
+        services.AddScoped<IProjectApprovalUrls, ProjectApprovalUrls>();
+        services.AddScoped<IProjectQuotationBranding, ProjectQuotationBranding>();
 
         // Y entre `quotations` y `storage`, para el Excel de las exportaciones asíncronas.
         services.AddScoped<IExportFileStorage, ExportFileStorage>();

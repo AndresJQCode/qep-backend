@@ -17,7 +17,10 @@ public sealed class BuyerNoStoreMiddleware(RequestDelegate next)
     {
         // El formulario público de Soporte también (plan fase 3, Global Constraints): sus respuestas llevan el radicado, el PIN recién
         // emitido y el estado de un trámite. Mismo motivo para ir antes del limitador: el 429, el 413 y el 404 también.
-        if (IsBuyerPath(context.Request.Path) || SupportPublicPaths.IsSupportPublic(context.Request.Path))
+        // La página pública de las cotizaciones de proyecto (spec 2026-12-15 de envío) también: lleva la cotización del cliente y su token.
+        if (IsBuyerPath(context.Request.Path)
+            || SupportPublicPaths.IsSupportPublic(context.Request.Path)
+            || ProjectPublicPaths.IsProjectPublic(context.Request.Path))
         {
             context.Response.OnStarting(
                 static state =>

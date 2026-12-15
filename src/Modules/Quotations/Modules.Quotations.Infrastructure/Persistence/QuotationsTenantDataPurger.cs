@@ -41,6 +41,9 @@ internal sealed class QuotationsTenantDataPurger(
         // Spec 2026-12-15 §2: el hilo de comentarios de una cotización con plan. Lleva tenant_id, así que se declara; el borrado de
         // quotations.quotations lo arrastra en cascada (y sus archivos con él), sin DELETE propio.
         new("quotations", "project_quotation_comments"),
+        // Spec 2026-12-15 de envío: los enlaces de aprobación llevan tenant_id; el borrado de quotations.quotations los arrastra en
+        // cascada, sin DELETE propio.
+        new("quotations", "project_approval_links"),
         new("quotations", "quotation_number_counters"),
         new("quotations", "quotation_pdfs"),
         new("quotations", "quotations"),

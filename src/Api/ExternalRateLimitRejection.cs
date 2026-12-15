@@ -17,9 +17,11 @@ internal static class ExternalRateLimitRejection
     {
         ArgumentNullException.ThrowIfNull(context);
         var httpContext = context.HttpContext;
-        // El formulario público de Soporte, como la tienda, sólo suma el Retry-After: la página decide qué mostrar.
+        // El formulario público de Soporte y la página de las cotizaciones de proyecto, como la tienda, sólo suman el Retry-After: la
+        // página decide qué mostrar.
         var storefront = StorefrontPaths.IsStorefront(httpContext.Request.Path)
-            || SupportPublicPaths.IsSupportPublic(httpContext.Request.Path);
+            || SupportPublicPaths.IsSupportPublic(httpContext.Request.Path)
+            || ProjectPublicPaths.IsProjectPublic(httpContext.Request.Path);
         if (!ExternalApiPaths.IsExternal(httpContext.Request.Path) && !storefront)
         {
             return;

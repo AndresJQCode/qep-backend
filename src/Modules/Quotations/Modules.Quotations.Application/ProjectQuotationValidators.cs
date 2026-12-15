@@ -341,13 +341,7 @@ public sealed class ApproveProjectQuotationValidator : AbstractValidator<Approve
         RuleFor(request => request.Channel)
             .Must(IsMeansOfAPerson)
             .WithMessage("Elige cómo te dijo que sí el cliente: Phone, Meeting, WhatsApp, Email u Other.");
-        RuleFor(request => request.AcceptedOptionalPhaseIds)
-            .Cascade(CascadeMode.Stop)
-            .NotNull().WithMessage("Falta la lista de fases opcionales que aceptó el cliente (vacía si no aceptó ninguna).")
-            .Must(ids => ids!.All(id => id != Guid.Empty)).WithMessage("Una fase aceptada viene sin identificador.")
-            .Must(ids => ids!.Distinct().Count() == ids!.Count).WithMessage("No repitas la misma fase aceptada.")
-            .Must(ids => ids!.Count <= ProjectPlanLimits.Phases)
-            .WithMessage($"Una cotización admite hasta {ProjectPlanLimits.Phases} fases.");
+        RuleFor(request => request.AcceptedOptionalPhaseIds).MustBeTheAcceptedOptionalPhases();
     }
 
     /// <summary>El medio con que el cliente dijo que sí, por nombre, o <c>null</c> si no es uno de una persona.</summary>
@@ -362,6 +356,23 @@ public sealed class ApproveProjectQuotationValidator : AbstractValidator<Approve
     }
 
     private static bool IsMeansOfAPerson(string? channel) => ParseMeansOfAPerson(channel) is not null;
+}
+
+/// <summary>
+/// La regla de las fases opcionales que acepta el cliente, compartida por aprobar a mano y aprobar por el enlace (spec 2026-12-15 de
+/// envío): la lista viaja completa (vacía si no aceptó ninguna), sin ids vacíos ni repetidos y a lo sumo
+/// <see cref="ProjectPlanLimits.Phases"/>. Que sean fases opcionales de esta cotización lo comprueba <see cref="ProjectAcceptedPhases"/>.
+/// </summary>
+internal static class AcceptedOptionalPhaseRules
+{
+    public static IRuleBuilderOptions<T, IReadOnlyList<Guid>?> MustBeTheAcceptedOptionalPhases<T>(
+        this IRuleBuilderInitial<T, IReadOnlyList<Guid>?> rule) =>
+        rule.Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage("Falta la lista de fases opcionales que aceptó el cliente (vacía si no aceptó ninguna).")
+            .Must(ids => ids!.All(id => id != Guid.Empty)).WithMessage("Una fase aceptada viene sin identificador.")
+            .Must(ids => ids!.Distinct().Count() == ids!.Count).WithMessage("No repitas la misma fase aceptada.")
+            .Must(ids => ids!.Count <= ProjectPlanLimits.Phases)
+            .WithMessage($"Una cotización admite hasta {ProjectPlanLimits.Phases} fases.");
 }
 
 /// <summary>El comentario: texto de 1 a <see cref="ProjectPlanLimits.CommentTextMaxLength"/> tras recortar y a lo sumo
