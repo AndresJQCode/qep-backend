@@ -2084,6 +2084,11 @@ internal static class QuotationsApiHarness
             // export-load one. The seed tests turn it on with WithWebHostBuilder, which wins.
             builder.UseSetting("Seed:Enabled", "false");
 
+            // Las páginas públicas de proyectos (spec 2026-12-15 de envío) limitan por la IP del visitante, que detrás del ingress de
+            // confianza llega en X-Real-IP: con la red del ingress de las pruebas cada cliente público tiene su propia cubeta (mismo
+            // valor que SupportPublicHarness). Ningún otro cliente de este harness llega desde esa red.
+            builder.UseSetting("ForwardedHeaders:KnownNetworks:0", "10.50.0.0/24");
+
             builder.ConfigureServices(services =>
             {
                 // El envío sale por la conexión de Zenvia del tenant (plan 2026-10-21), y ninguna prueba llama a

@@ -283,6 +283,15 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<SendProjectQuotationCommand, ProjectQuotationDto>,
             SendProjectQuotationHandler>();
+        // La página pública del cliente (spec 2026-12-15 de envío): consultar y aprobar por el enlace del correo, sin sesión.
+        services.AddScoped<ProjectPublicResolver>();
+        services.AddScoped<PublicProjectApprovals>();
+        services.AddScoped<
+            IQueryHandler<LookupPublicProjectQuotationQuery, PublicProjectQuotationDto>,
+            LookupPublicProjectQuotationHandler>();
+        services.AddScoped<
+            ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
+            ApprovePublicProjectQuotationHandler>();
         // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
         services.AddScoped<
             IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,

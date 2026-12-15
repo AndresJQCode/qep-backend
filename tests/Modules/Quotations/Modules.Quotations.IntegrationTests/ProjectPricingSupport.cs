@@ -145,14 +145,15 @@ internal static class ProjectPricingSupport
 
     // Una cotización con el prototipo al 40/30/30, empresa que cobra IVA y vigencia, en «lista». La comparten la aprobación a mano, el
     // envío por correo y la aprobación del cliente.
-    public static async Task<ProjectQuotationDto> ReadyAsync(Setup setup)
+    public static async Task<ProjectQuotationDto> ReadyAsync(Setup setup, decimal developmentRate = 120_000m)
     {
         var quotation = await InPricingAsync(setup);
         var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
         var saved = await SavePricingAsync(
             setup,
             quotation,
-            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+            setup.Prototype.PricingBody(
+                setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30), developmentRate: developmentRate));
         using var response = await SendAsync(
             setup.Manager,
             HttpMethod.Post,

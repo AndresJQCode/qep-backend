@@ -53,6 +53,9 @@ internal static class RequestFailureCapture
             && statusCode is StatusCodes.Status401Unauthorized or StatusCodes.Status429TooManyRequests)
         // El formulario público de Soporte (plan fase 3) también: es anónimo, y su 429 es el mismo ruido gratis.
         && !(SupportPublicPaths.IsSupportPublic(httpContext.Request.Path)
+            && statusCode is StatusCodes.Status429TooManyRequests)
+        // La página pública de las cotizaciones de proyecto (spec 2026-12-15 de envío) igual: su 429 es ruido anónimo gratis.
+        && !(ProjectPublicPaths.IsProjectPublic(httpContext.Request.Path)
             && statusCode is StatusCodes.Status429TooManyRequests);
 
     /// <summary>
