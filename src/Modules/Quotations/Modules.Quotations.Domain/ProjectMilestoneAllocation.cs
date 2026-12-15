@@ -9,16 +9,18 @@ public sealed record ProjectMilestoneAmount(Guid? Id, decimal Base, decimal Taxa
 public sealed record ProjectMilestoneAmounts(IReadOnlyList<ProjectMilestoneAmount> Milestones, ProjectMilestoneAmount? Support);
 
 /// <summary>
-/// La base y el IVA de cada hito del plan de pagos (spec 2026-12-15 de precio, §2; spec base §5). Función pura. El IVA de un hito
-/// sale de lo que falta por asignar, para que la suma dé el IVA del documento:
+/// La base y el IVA de cada hito del plan de pagos (spec 2026-12-15 de precio, §2; spec base §5). Función pura. La base de un hito
+/// sale de lo que falta por asignar:
 /// <list type="number">
 /// <item>los hitos por monto atados a una fase toman la mezcla de tasas de los ítems de esa fase, hasta agotar su base (lo que se
 /// pase sale de la mezcla de lo que queda);</item>
 /// <item>los demás por monto, y después los de porcentaje, en orden, toman la mezcla de lo que queda;</item>
-/// <item>el último toma todo el resto, base e IVA.</item>
+/// <item>el último toma todo el resto de la base.</item>
 /// </list>
-/// El soporte con precio va aparte, con el IVA de su tipo, y una fase opcional aceptada agrega su propio hito sin mover los demás.
-/// Con <see cref="ProjectBillingMode.Executed"/> el anticipo toma sólo su parte: no hay «último».
+/// El IVA del documento sin opcionales se reparte en centavos, por mayor residuo (<see cref="ProjectPricingMath.Distribute"/>), entre
+/// los hitos y el soporte con precio, en proporción a su IVA sin redondear: ninguna parte es negativa y la suma es exactamente el IVA
+/// del documento. Una fase opcional aceptada agrega su propio hito con lo que el documento suma de más al aceptarla, sin mover los
+/// demás. Con <see cref="ProjectBillingMode.Executed"/> el anticipo toma sólo su parte y su IVA es el de esa parte: no hay reparto.
 /// </summary>
 public static class ProjectMilestoneAllocation
 {
@@ -51,18 +53,17 @@ public static class ProjectMilestoneAllocation
 
         var total = remaining.Sum;
 
-        // El IVA del documento, el de las líneas que arma el plan: lo que el último hito tiene que cerrar.
-        var documentTax = ProjectPlanLines.DocumentTax(ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds), itemizesVat);
+        // El IVA del documento sin opcionales: lo que se reparte entre los hitos y el soporte.
+        var documentTax = ProjectPlanLines.DocumentTax(ProjectPlanLines.Build(plan, pricing, none), itemizesVat);
 
-        var support = SupportOf(plan, pricing, itemizesVat);
-        var optional = OptionalOf(plan, pricing, acceptedOptionalPhaseIds, RateOf);
-        var distributableTax = documentTax - (support?.TaxAmount ?? 0m) - optional.Sum(amount => amount.TaxAmount);
+        var (support, supportWeight) = SupportOf(plan, pricing, itemizesVat);
+        var (optional, optionalWeights) = OptionalOf(plan, pricing, acceptedOptionalPhaseIds, RateOf);
 
         var milestones = pricing.Milestones;
         var executed = pricing.BillingMode == ProjectBillingMode.Executed;
         var results = new ProjectMilestoneAmount?[milestones.Count];
+        var weights = new decimal[milestones.Count];
         var order = ProcessingOrder(milestones);
-        var taxSoFar = 0m;
         for (var position = 0; position < order.Count; position++)
         {
             var index = order[position];
@@ -83,9 +84,46 @@ public static class ProjectMilestoneAllocation
 
             var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
             var exempt = parts.GetValueOrDefault(0);
-            var tax = isLast ? distributableTax - taxSoFar : TaxOf(parts);
-            taxSoFar += tax;
-            results[index] = new ProjectMilestoneAmount(milestone.Id, taxable + exempt, taxable, exempt, tax);
+            // El IVA de «lo que cobra» el hito, en su forma de anticipo: lo que sale de redondear cada tasa. En cobro fijo con hitos
+            // se reemplaza abajo por su parte del IVA del documento.
+            results[index] = new ProjectMilestoneAmount(milestone.Id, taxable + exempt, taxable, exempt, TaxOf(parts));
+            weights[index] = WeightOf(parts);
+        }
+
+        // En cobro fijo con hitos, el IVA del documento se reparte en centavos entre los hitos (en el orden del líder) y el soporte con
+        // precio (al final), en proporción a su IVA sin redondear: ninguna parte es negativa, la suma es exactamente el IVA del
+        // documento y, con montos redondos, cada parte es la de siempre.
+        if (!executed && milestones.Count > 0)
+        {
+            var toShare = new List<decimal>(weights);
+            if (support is not null)
+            {
+                toShare.Add(supportWeight);
+            }
+
+            var shares = ProjectPricingMath.Distribute(documentTax, toShare);
+            for (var index = 0; index < results.Length; index++)
+            {
+                results[index] = results[index]! with { TaxAmount = shares[index] };
+            }
+
+            if (support is not null)
+            {
+                support = support with { TaxAmount = shares[^1] };
+            }
+        }
+
+        // Las opcionales aceptadas se llevan lo que el documento con ellas suma de más (nunca baja al crecer la base), repartido
+        // entre ellas: así una opcional aceptada no mueve los hitos ni el soporte.
+        if (optional.Count > 0)
+        {
+            var optionalTax = ProjectPlanLines.DocumentTax(
+                ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds), itemizesVat) - documentTax;
+            var shares = ProjectPricingMath.Distribute(optionalTax, optionalWeights);
+            for (var index = 0; index < optional.Count; index++)
+            {
+                optional[index] = optional[index] with { TaxAmount = shares[index] };
+            }
         }
 
         return new ProjectMilestoneAmounts([.. results.Select(result => result!), .. optional], support);
@@ -199,26 +237,36 @@ public static class ProjectMilestoneAllocation
     private static decimal TaxOf(Dictionary<int, decimal> parts) =>
         parts.Where(pair => pair.Key > 0).Sum(pair => Math.Round(pair.Value * pair.Key / 100m, 2, MidpointRounding.AwayFromZero));
 
-    private static ProjectMilestoneAmount? SupportOf(ProjectPlan plan, ProjectPricing pricing, bool itemizesVat)
+    // El IVA de una parte sin redondear: el peso con el que se reparte el IVA del documento en centavos.
+    private static decimal WeightOf(Dictionary<int, decimal> parts) =>
+        parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value * pair.Key / 100m);
+
+    // El soporte con precio, con su IVA redondeado por si no hay reparto (anticipo o cobro fijo sin hitos), y su peso.
+    private static (ProjectMilestoneAmount? Amount, decimal Weight) SupportOf(
+        ProjectPlan plan, ProjectPricing pricing, bool itemizesVat)
     {
         var entry = ProjectPlanLines.Entries(plan, pricing, new HashSet<Guid>()).SingleOrDefault(entry => entry.IsSupport);
         if (entry is null)
         {
-            return null;
+            return (null, 0m);
         }
 
         var rate = itemizesVat && entry.Type is { } type ? type.TaxPercentage : 0;
         var tax = Math.Round(entry.Value * rate / 100m, 2, MidpointRounding.AwayFromZero);
-        return new ProjectMilestoneAmount(null, entry.Value, rate > 0 ? entry.Value : 0m, rate > 0 ? 0m : entry.Value, tax);
+        return (
+            new ProjectMilestoneAmount(null, entry.Value, rate > 0 ? entry.Value : 0m, rate > 0 ? 0m : entry.Value, tax),
+            entry.Value * rate / 100m);
     }
 
-    private static List<ProjectMilestoneAmount> OptionalOf(
+    // Un hito por fase opcional aceptada, con el IVA redondeado de su mezcla (se reemplaza por su parte del reparto) y su peso.
+    private static (List<ProjectMilestoneAmount> Amounts, List<decimal> Weights) OptionalOf(
         ProjectPlan plan,
         ProjectPricing pricing,
         IReadOnlySet<Guid> accepted,
         Func<ProjectValuedEntry, int> rateOf)
     {
         var result = new List<ProjectMilestoneAmount>();
+        var weights = new List<decimal>();
         foreach (var phase in plan.Scope.Phases.Where(phase => phase.Optional && accepted.Contains(phase.Id)))
         {
             var bag = new Bag();
@@ -230,9 +278,10 @@ public static class ProjectMilestoneAllocation
             var parts = bag.Snapshot();
             var taxable = parts.Where(pair => pair.Key > 0).Sum(pair => pair.Value);
             result.Add(new ProjectMilestoneAmount(phase.Id, bag.Sum, taxable, parts.GetValueOrDefault(0), TaxOf(parts)));
+            weights.Add(WeightOf(parts));
         }
 
-        return result;
+        return (result, weights);
     }
 
     /// <summary>Una mezcla de bases por tasa. Se parte de a poco, en proporción, con la tasa exenta de última para que lo exento

@@ -121,6 +121,32 @@ public sealed class ProjectMilestoneAllocationTests
         }
     }
 
+    // Resuelto a mano: 0,12 gravados al 19 % dan 0,02 de IVA en el documento (0,12 × 1,19 = 0,1428 → 0,14, y 0,14 × 19/119 = 0,02),
+    // y cada hito de 0,03 pesa 0,0057 de IVA: las cuotas son de 0,5 centavos y, en empate, los dos centavos van a los dos últimos.
+    // El último ya no resta lo que los demás redondearon: no queda en −0,01.
+    [Fact]
+    public void TheVatOfTheLastMilestoneIsNeverNegative()
+    {
+        var phase = Guid.CreateVersion7();
+        var item = new ProjectPlanItem(Guid.CreateVersion7(), "Ítem", null, [], _fixtures.ImplantationType, 0.12m);
+        var plan = _fixtures.Plan(
+            ProjectPlanScope.Create([new ProjectPlanPhase(phase, "Fase", false, [item], 0.12m)], [], string.Empty, string.Empty));
+        var pricing = _fixtures.Pricing(
+        [
+            ProjectPricingFixtures.Amount("A", 0.03m),
+            ProjectPricingFixtures.Amount("B", 0.03m, ProjectMilestoneTrigger.Closing),
+            ProjectPricingFixtures.Amount("C", 0.03m, ProjectMilestoneTrigger.Closing),
+            ProjectPricingFixtures.Amount("D", 0.03m, ProjectMilestoneTrigger.Closing)
+        ]);
+        Assert.Empty(ProjectMilestoneAllocation.Validate(plan, pricing));
+
+        var amounts = ProjectMilestoneAllocation.Allocate(plan, pricing, _noOptional, itemizesVat: true);
+
+        Assert.Equal([0.03m, 0.03m, 0.03m, 0.03m], amounts.Milestones.Select(milestone => milestone.Base));
+        Assert.Equal([0m, 0m, 0.01m, 0.01m], amounts.Milestones.Select(milestone => milestone.TaxAmount));
+        Assert.Equal(0.02m, amounts.Milestones.Sum(milestone => milestone.TaxAmount));
+    }
+
     [Fact]
     public void PercentsThatDoNotAddUpMarkMilestones()
     {
