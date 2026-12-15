@@ -15,22 +15,23 @@ public sealed class ReportFilterParserTests
     [InlineData("Expired", QuotationStatusFilter.Expired)]
     [InlineData("Voided", QuotationStatusFilter.Voided)]
     [InlineData("Converted", QuotationStatusFilter.Converted)]
-    public void ParsesTheFiveQuotationStatuses(string value, QuotationStatusFilter expected) =>
+    [InlineData("Approved", QuotationStatusFilter.Approved)]
+    public void ParsesTheSixQuotationStatuses(string value, QuotationStatusFilter expected) =>
         Assert.Equal(expected, ReportFilterParser.ParseQuotationStatus(value));
 
     /// <summary>
-    /// `Approved` dejó de ser un estado de cotización: convertirla en pedido la deja en
-    /// `Converted`. `Approved` es un estado del pedido (`OrderStatus`), no de la cotización.
+    /// `Approved` vuelve a ser un estado de cotización (spec 2026-12-15, Proyectos): es el de la cotización de proyecto que el cliente
+    /// aprobó, y lo escribirá la rebanada 5. Un valor que no es de la lista sigue siendo un error y no un filtro vacío.
     ///
     /// Esta prueba existe porque el enum del filtro se redeclara acá en vez de referenciar
     /// `QuotationStatus` —el dominio de un módulo no referencia el de otro—, así que el
-    /// compilador no puede avisar cuando los dos se desalinean. Y ya se desalinearon una vez: el
+    /// compilador no puede avisar cuando los dos se desalinean. Ya se desalinearon una vez: el
     /// módulo nació con los cinco estados y una rama paralela bajó el quinto.
     /// </summary>
     [Fact]
-    public void ApprovedIsNotAQuotationStatusAnyMore() =>
+    public void AStatusThatDoesNotExistIsRejected() =>
         Assert.Throws<ReportingDomainException>(
-            () => ReportFilterParser.ParseQuotationStatus("Approved"));
+            () => ReportFilterParser.ParseQuotationStatus("Other"));
 
     [Fact]
     public void AnAbsentFilterParsesToNull() =>

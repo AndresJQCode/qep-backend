@@ -67,21 +67,21 @@ public sealed class QuotationsReportSummaryHandlerTests
 
         var error = await Assert.ThrowsAsync<ValidationException>(() =>
             handler.HandleAsync(
-                new GetQuotationsReportSummaryQuery(Filter(status: "Approved")),
+                new GetQuotationsReportSummaryQuery(Filter(status: "Other")),
                 TestContext.Current.CancellationToken));
 
         Assert.Contains(error.Errors, failure => failure.PropertyName == "Status");
         Assert.Empty(source.SummarizedCriteria);
     }
 
-    /// <summary>Los cinco estados reales, <c>Converted</c> incluido. «Aprobada» sigue sin existir
-    /// para una cotizacion (ver <see cref="SummarizingRejectsAnUnknownStatus"/>): que el validador
-    /// la rechace es lo que evita que alguien filtre por un estado inventado y lea un cero como
-    /// "no hubo".</summary>
+    /// <summary>Los seis estados reales, <c>Converted</c> y <c>Approved</c> incluidos (spec 2026-12-15: lo escribirá la rebanada 5 de
+    /// Proyectos y el informe ya lo cuenta). Que el validador rechace un valor inventado (ver
+    /// <see cref="SummarizingRejectsAnUnknownStatus"/>) es lo que evita que alguien filtre por un estado que no existe y lea un cero
+    /// como "no hubo".</summary>
     [Fact]
-    public async Task SummarizingAcceptsTheFiveRealStatuses()
+    public async Task SummarizingAcceptsTheSixRealStatuses()
     {
-        foreach (var status in new[] { "Draft", "Sent", "Expired", "Voided", "Converted" })
+        foreach (var status in new[] { "Draft", "Sent", "Expired", "Voided", "Converted", "Approved" })
         {
             var source = new FakeQuotationsReportSource();
             var handler = Handler(source, Tenant, ReportingPermissions.QuotationRead);

@@ -519,6 +519,7 @@ internal sealed class QuotationsReportSource(
         QuotationStatusFilter.Expired => QuotationStatus.Expired,
         QuotationStatusFilter.Voided => QuotationStatus.Voided,
         QuotationStatusFilter.Converted => QuotationStatus.Converted,
+        QuotationStatusFilter.Approved => QuotationStatus.Approved,
         _ => throw new ArgumentOutOfRangeException(nameof(value), value, "Unknown status.")
     };
 
