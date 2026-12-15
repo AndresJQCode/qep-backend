@@ -44,7 +44,14 @@ public sealed record StoreSettingsRequest(
     // Ausente o null conserva lo guardado, como PaymentMethods: el backoffice desplegado no conoce estos dos campos (BFF).
     StoreDeliveryMethodsRequest? DeliveryMethods = null,
     // Si viene, reemplaza la lista entera: id null es un punto nuevo y un id que no viene se borra.
-    IReadOnlyList<StorePickupPointRequest?>? PickupPoints = null);
+    IReadOnlyList<StorePickupPointRequest?>? PickupPoints = null,
+    // Ausente o null conserva lo guardado, como PaymentMethods: el backoffice desplegado no conoce el campo (BFF).
+    StoreCheckoutFieldsRequest? CheckoutFields = null);
+
+/// <param name="EmailRequired">
+/// Ausente o null conserva lo guardado: cada campo del checkout se cambia sin tener que mandar los demás.
+/// </param>
+public sealed record StoreCheckoutFieldsRequest(bool? EmailRequired);
 
 /// <summary>Contra entrega y transferencia viajan juntas: presente el objeto, a ninguna se le adivina el valor.</summary>
 /// <param name="PayInStore">
@@ -108,6 +115,8 @@ public sealed record StoreSettingsDto(
     StoreDeliveryMethodsDto DeliveryMethods,
     // Todos los puntos, activos e inactivos, en el orden guardado: la pantalla repinta la lista entera (BFF).
     IReadOnlyList<StorePickupPointDto> PickupPoints,
+    // Viaja siempre, incluso en true (BFF): el formulario pinta el interruptor sin conocer el valor inicial de una tienda.
+    StoreCheckoutFieldsDto CheckoutFields,
     // Si el tenant tiene una tasa activa de IVA del flete: la pantalla pinta el aviso sin consultar Quotations (BFF).
     bool FreightTaxRateConfigured,
     IReadOnlyList<string> SalesCountries,
@@ -122,6 +131,12 @@ public sealed record StoreSettingsDto(
 public sealed record StorePaymentMethodsDto(bool CashOnDelivery, bool Transfer, bool PayInStore = false);
 
 public sealed record StoreDeliveryMethodsDto(bool HomeDelivery, bool StorePickup);
+
+/// <summary>
+/// Qué exige el checkout. Viaja siempre, en los ajustes y en la tienda pública (BFF): el formulario pinta el interruptor y el
+/// checkout decide si marca el correo como obligatorio sin conocer el valor inicial de una tienda.
+/// </summary>
+public sealed record StoreCheckoutFieldsDto(bool EmailRequired);
 
 /// <param name="DepartmentName">Resuelto junto con <paramref name="CityName"/> para pintar el punto sin consultar la geografía (BFF);
 /// null fuera de Colombia.</param>

@@ -105,6 +105,7 @@ public sealed class StoreSettingsComposer(
                     point.Schedule,
                     point.IsActive))
                 .ToList(),
+            new StoreCheckoutFieldsDto(store.CheckoutFields.EmailRequired),
             freightTaxRateConfigured,
             store.SalesCountries.ToList(),
             featured,

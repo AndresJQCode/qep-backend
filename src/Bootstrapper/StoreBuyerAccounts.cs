@@ -24,7 +24,7 @@ internal sealed class StoreBuyerAccounts(
         ArgumentNullException.ThrowIfNull(billing);
         var profile = new BuyerProfileDto(
             new BuyerBillingDto(
-                billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email,
+                billing.Name, billing.IdentificationType, billing.IdentificationNumber, billing.Phone, billing.Email ?? string.Empty,
                 billing.Address, billing.Country, billing.DepartmentId, billing.CityId, billing.CityName),
             shipping is null
                 ? null

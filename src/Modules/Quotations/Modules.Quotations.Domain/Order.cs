@@ -774,8 +774,8 @@ public sealed class Order
     /// ya resuelto en <paramref name="header"/>, pago pendiente y sin comprobantes. Se envía, con las dos partes, o se
     /// recoge en tienda (<c>parties.IsStorePickup</c>), sin parte de entrega y con la copia del punto en
     /// <paramref name="pickupPoint"/> (spec 2026-12-13); un punto sin recogida es un error de quien llama. El flete es el
-    /// que arma la tienda (<paramref name="shipping"/>, sin transportadora); <c>null</c> es sin envío. Pasa por <see cref="EnsureCreatable"/> sin cambios: el correo de la tienda es
-    /// obligatorio, así que la regla completa de partes aplica tal cual. No hay solicitud detrás, así que no
+    /// que arma la tienda (<paramref name="shipping"/>, sin transportadora); <c>null</c> es sin envío. Sus partes pueden ir sin correo: la tienda puede tenerlo
+    /// opcional (spec 2026-12-14), y el resto de la regla de partes aplica tal cual. No hay solicitud detrás, así que no
     /// lleva referencia externa; la clave sale del <c>clientRequestId</c> del checkout y hace idempotente el
     /// reintento del navegador.
     /// </summary>
@@ -958,9 +958,9 @@ public sealed class Order
                 "An order needs at least one product.");
         }
 
-        EnsureBillingRules(Billing, PartyVatSurplus);
+        EnsureBillingRules(Billing, PartyVatSurplus, Source);
 
-        if (Shipping is { } shipping && !shipping.IsComplete)
+        if (Shipping is { } shipping && !IsPartyComplete(shipping, Source))
         {
             throw new QuotationsDomainException(
                 ExternalOrderErrors.ShippingPartyIncomplete,
@@ -968,16 +968,21 @@ public sealed class Order
         }
     }
 
+    // El correo sólo es opcional en el pedido de la tienda (spec 2026-12-14, D1): el comprador puede no dejarlo y el asesor
+    // no inventa uno al editar. Los demás orígenes exigen la parte completa.
+    private static bool IsPartyComplete(OrderParty party, OrderSource source) =>
+        source == OrderSource.Store ? party.IsCompleteWithoutEmail : party.IsComplete;
+
     // Las reglas de facturación del alta, compartidas con SetBilling para que editar no pueda dejar un
     // pedido que crear habría rechazado (spec 2026-10-26).
-    private static void EnsureBillingRules(OrderParty? billing, bool? partyVatSurplus)
+    private static void EnsureBillingRules(OrderParty? billing, bool? partyVatSurplus, OrderSource source)
     {
         if (billing is null)
         {
             return;
         }
 
-        if (!billing.IsComplete)
+        if (!IsPartyComplete(billing, source))
         {
             throw new QuotationsDomainException(
                 "order.billing.party_incomplete",
@@ -1008,7 +1013,8 @@ public sealed class Order
     /// y no se reemplaza: borrar y re-crear en el mismo guardado choca con <c>IX_order_parties_order_role</c>.
     /// Devuelve <c>false</c>, sin tocar la versión, si nada cambió. Con <paramref name="enforceCompleteness"/> en
     /// <c>false</c> (el cálculo previo, que se hace mientras la persona teclea) se omiten las exigencias de fila
-    /// completa, identificación y excedente de IVA; la consistencia con el consumidor final sigue. Las retenciones
+    /// completa, identificación y excedente de IVA; la consistencia con el consumidor final sigue. En un pedido de la tienda
+    /// el correo no es parte de la fila completa (spec 2026-12-14). Las retenciones
     /// no cambian acá: el pedido tiene una sola fuente y la cambia <see cref="SetWithholdings"/>.
     /// </summary>
     public bool SetBilling(
@@ -1028,7 +1034,7 @@ public sealed class Order
         var vatSurplus = billing is null ? null : partyVatSurplus;
         if (enforceCompleteness)
         {
-            EnsureBillingRules(candidate, vatSurplus);
+            EnsureBillingRules(candidate, vatSurplus, Source);
         }
 
         var current = Billing;
@@ -1083,7 +1089,8 @@ public sealed class Order
     /// reemplaza (<c>IX_order_parties_order_role</c>, como <see cref="SetBilling"/>). Devuelve <c>false</c>, sin tocar la
     /// versión, si nada cambió. Una parte propia debe venir completa, como en el alta
     /// (<c>order.shipping.party_incomplete</c>); con <paramref name="enforceCompleteness"/> en <c>false</c> (el cálculo
-    /// previo, que se hace mientras la persona teclea) no se exige.
+    /// previo, que se hace mientras la persona teclea) no se exige. En un pedido de la tienda el correo no se exige
+    /// (spec 2026-12-14).
     /// </summary>
     public bool SetDelivery(
         bool isStorePickup,
@@ -1103,7 +1110,7 @@ public sealed class Order
         var candidate = shipping is null
             ? null
             : OrderParty.Create(Id, QuotationPartyRole.Shipping, shipping, "Delivery.Shipping");
-        if (enforceCompleteness && candidate is { IsComplete: false })
+        if (enforceCompleteness && candidate is not null && !IsPartyComplete(candidate, Source))
         {
             throw new QuotationsDomainException(
                 ExternalOrderErrors.ShippingPartyIncomplete, "The shipping party must have all its fields filled.");

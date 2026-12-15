@@ -37,7 +37,7 @@ public interface IStoreOrders
 public sealed record StoreOrderPartyInput(
     string Name,
     string Phone,
-    string Email,
+    string? Email,
     string Address,
     string Country,
     Guid? DepartmentId,

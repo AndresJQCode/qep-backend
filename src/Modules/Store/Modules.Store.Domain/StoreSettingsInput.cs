@@ -27,4 +27,6 @@ public sealed record StoreSettingsInput(
     StorePaymentMethods? PaymentMethods = null,
     // Null = conservar lo guardado, como PaymentMethods.
     StoreDeliveryMethods? DeliveryMethods = null,
-    IReadOnlyList<StorePickupPoint>? PickupPoints = null);
+    IReadOnlyList<StorePickupPoint>? PickupPoints = null,
+    // Null = conservar lo guardado, como PaymentMethods.
+    StoreCheckoutFields? CheckoutFields = null);

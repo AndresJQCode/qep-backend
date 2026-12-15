@@ -95,6 +95,29 @@ public sealed class StoreSettingsApiTests
             await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), cashOnDelivery: true, transfer: true);
     }
 
+    // Spec 2026-12-14, CA-4: una tienda que no tocó el ajuste exige el correo, y un cuerpo sin el campo lo conserva.
+    [Fact]
+    public async Task CheckoutFieldsRoundTripAndAnAbsentValueKeepsThem()
+    {
+        await using var fixture = await StoreSettingsFixture.OpenAsync();
+
+        var never = await StoreSettingsFixture.JsonAsync(await fixture.GetAsync());
+        AssertEmailRequired(never, expected: true);
+
+        var saved = await PutWithEvidenceAsync(
+            fixture,
+            fixture.Body(b => b["checkoutFields"] = new { emailRequired = false }),
+            "0",
+            "store_settings_checkout_email_optional.json");
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        AssertEmailRequired(await StoreSettingsFixture.JsonAsync(saved), expected: false);
+
+        var absent = await fixture.PutAsync(fixture.Body(), ifMatch: "1");
+        Assert.Equal(HttpStatusCode.OK, absent.StatusCode);
+        AssertEmailRequired(await StoreSettingsFixture.JsonAsync(absent), expected: false);
+        AssertEmailRequired(await StoreSettingsFixture.JsonAsync(await fixture.GetAsync()), expected: false);
+    }
+
     // CA-1.
     [Fact]
     public async Task TransferWithACurrencyWithoutAccountIs422WithThatCurrencyKey()
@@ -235,6 +258,9 @@ public sealed class StoreSettingsApiTests
         command.Parameters.AddWithValue("tenant", Tenant);
         Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
     }
+
+    private static void AssertEmailRequired(JsonNode settings, bool expected) =>
+        Assert.Equal(expected, (bool)settings["checkoutFields"]!["emailRequired"]!);
 
     private static void AssertPaymentMethods(JsonNode settings, bool cashOnDelivery, bool transfer)
     {

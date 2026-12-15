@@ -11,7 +11,7 @@ public sealed record StoreNewCustomer(
     string IdentificationType,
     string IdentificationNumber,
     string Phone,
-    string Email,
+    string? Email,
     string Address,
     string Country,
     Guid? CityId,

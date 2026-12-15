@@ -1730,6 +1730,7 @@ Modules.Siigo.Application.Settings.UpdateSiigoTaxesValidator | withholdings[] Ch
 Modules.Siigo.Application.Settings.UpdateSiigoTaxesValidator | withholdings[] ChildRules | taxRateId
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | billing
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | billing
+Modules.Store.Application.PublicOrderRequestBodyValidator | . | billing.email
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | clientRequestId
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | createAccount
 Modules.Store.Application.PublicOrderRequestBodyValidator | . | createAccount
@@ -1744,6 +1745,7 @@ Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValid
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | cityName
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | cityName
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | country
+Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | email
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | email
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationNumber
 Modules.Store.Application.PublicOrderRequestBodyValidator | billing BillingValidator | identificationNumber

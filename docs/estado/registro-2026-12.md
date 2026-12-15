@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-14 — Mergeado a `develop`, sin push: **la tienda puede dejar el correo del checkout opcional (`checkoutFields.emailRequired`, por defecto obligatorio); los pedidos de la tienda admiten correo nulo; migración aditiva.**
+  Rama `feature/store-optional-email`, tarjeta Trello `APadSg6N`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **la campana tiene «eliminar leídas» (`POST …/notifications/delete-read`); las ocultas quedan para que un aviso republicado no reaparezca; migración aditiva.**
   Rama `feature/notifications-delete-read`, tarjeta Trello `0IyDwS9Q`.
 - 2026-12-14 — Mergeado a `develop`, sin push: **las sondas `/health/live` y `/health/ready` cortan el pipeline (`ShortCircuit`) y un request sin `X-Api-Key` ya no escribe «API key rejected: Missing» en Information; la consola del pod deja de llenarse con cada sonda.**

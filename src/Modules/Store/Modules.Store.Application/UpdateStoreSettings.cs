@@ -263,6 +263,9 @@ public sealed class UpdateStoreSettingsHandler(
                 requested.Transfer!.Value,
                 requested.PayInStore ?? store.PaymentMethods.PayInStore)
             : store.PaymentMethods;
+        var checkoutFields = body.CheckoutFields is { } fields
+            ? new StoreCheckoutFields(fields.EmailRequired ?? store.CheckoutFields.EmailRequired)
+            : store.CheckoutFields;
         var pickupPoints = body.PickupPoints is null
             ? store.PickupPoints
             : await ResolvePickupPointsAsync(store, body.PickupPoints, cancellationToken);
@@ -322,7 +325,8 @@ public sealed class UpdateStoreSettingsHandler(
             body.ShowPrices ?? store.ShowPrices,
             paymentMethods,
             deliveryMethods,
-            pickupPoints);
+            pickupPoints,
+            checkoutFields);
 
         var previousSlug = store.Slug;
         var before = Snapshot(store);
@@ -533,6 +537,7 @@ public sealed class UpdateStoreSettingsHandler(
         ["paymentMethods"] = store.PaymentMethods.ToString(),
         ["deliveryMethods"] = store.DeliveryMethods.ToString(),
         ["pickupPoints"] = string.Join('|', store.PickupPoints),
+        ["checkoutFields"] = store.CheckoutFields.ToString(),
         ["currencies"] = string.Join(
             '|',
             store.Currencies.Select(currency =>

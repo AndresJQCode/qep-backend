@@ -40,12 +40,13 @@ public sealed class StorePersistenceTests
         Guid? iconFileId = null,
         Guid? desktopBannerFileId = null,
         Guid? mobileBannerFileId = null,
-        StorePaymentMethods? paymentMethods = null)
+        StorePaymentMethods? paymentMethods = null,
+        StoreCheckoutFields? checkoutFields = null)
     {
         var store = OnlineStore.CreateEmpty(tenant, Now);
         Configure(
             store, slug, currencies, primaryCurrency, countries, featured, showPrices, iconFileId, desktopBannerFileId, mobileBannerFileId,
-            paymentMethods);
+            paymentMethods, checkoutFields);
         return store;
     }
 
@@ -60,7 +61,8 @@ public sealed class StorePersistenceTests
         Guid? iconFileId = null,
         Guid? desktopBannerFileId = null,
         Guid? mobileBannerFileId = null,
-        StorePaymentMethods? paymentMethods = null) =>
+        StorePaymentMethods? paymentMethods = null,
+        StoreCheckoutFields? checkoutFields = null) =>
         store.Configure(
             new StoreSettingsInput(
                 slug,
@@ -81,7 +83,8 @@ public sealed class StorePersistenceTests
                 FeaturedCategoryIds: featured ?? [],
                 AdvisorMembershipId: null,
                 ShowPrices: showPrices,
-                PaymentMethods: paymentMethods),
+                PaymentMethods: paymentMethods,
+                CheckoutFields: checkoutFields),
             KnowsSomeCountries,
             Caller,
             Now);
@@ -205,6 +208,42 @@ public sealed class StorePersistenceTests
         await InsertBareStoreAsync(factory, Tenant);
 
         Assert.Equal(new StorePaymentMethods(true, false), (await ReloadStoreAsync(factory, Tenant)).PaymentMethods);
+    }
+
+    // Spec 2026-12-14: el false de una tienda nueva no puede perderse por el default de la base, ni el true al volver a exigirlo.
+    [Fact]
+    public async Task CheckoutFieldsRoundTripAndANewStoreSavesFalse()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await SaveStoreAsync(
+            factory,
+            ConfiguredStore(Tenant, currencies: [], primaryCurrency: null, checkoutFields: new StoreCheckoutFields(false)));
+
+        Assert.False((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
+
+        await using (var scope = factory.Services.CreateAsyncScope())
+        {
+            var store = await scope.ServiceProvider.GetRequiredService<IOnlineStoreRepository>().FindAsync(Tenant, Ct);
+            Configure(store!, currencies: [], primaryCurrency: null, checkoutFields: new StoreCheckoutFields(true));
+            await scope.ServiceProvider.GetRequiredService<IStoreUnitOfWork>().SaveChangesAsync(Ct);
+        }
+
+        Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
+    }
+
+    [Fact]
+    public async Task APreExistingStoreRowRequiresTheEmail()
+    {
+        var (database, factory) = await OpenAsync();
+        await using var _ = database;
+        using var __ = factory;
+
+        await InsertBareStoreAsync(factory, Tenant);
+
+        Assert.True((await ReloadStoreAsync(factory, Tenant)).CheckoutFields.EmailRequired);
     }
 
     [Fact]

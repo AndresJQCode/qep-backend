@@ -63,10 +63,13 @@ public sealed class OrderParty
     /// <summary>The postal code of the delivery party; see <see cref="QuotationPartyDetails.PostalCode"/>.</summary>
     public string? PostalCode { get; private set; }
 
-    public bool IsComplete =>
+    public bool IsComplete => IsCompleteWithoutEmail && !string.IsNullOrWhiteSpace(Email);
+
+    /// <summary>Todo lo de <see cref="IsComplete"/> menos el correo: la regla del pedido de la tienda, donde el correo puede
+    /// ser opcional (spec 2026-12-14).</summary>
+    public bool IsCompleteWithoutEmail =>
         !string.IsNullOrWhiteSpace(Name)
         && !string.IsNullOrWhiteSpace(Phone)
-        && !string.IsNullOrWhiteSpace(Email)
         && !string.IsNullOrWhiteSpace(Address)
         && new QuotationPartyDetails
         {
