@@ -10,7 +10,7 @@ public sealed record ProjectPublicTenant(Guid TenantId, string Slug, string Name
 
 /// <summary>
 /// Del slug de la ruta a la empresa que atiende el grupo público de cotizaciones de proyecto (spec 2026-12-15 de envío, D-3; calco de
-/// <c>SupportPublicResolver.ServedTenantAsync</c>): slug normalizado y dentro de los límites de <c>Tenant.ValidateSlug</c> → empresa
+/// <c>SupportPublicResolver.ServedTenantAsync</c>): slug normalizado y dentro de los límites de <c>TenantSlugs</c> → empresa
 /// <c>Active</c> → módulo <c>projects</c> prendido. Un slug que no es de nadie, una empresa inactiva y el módulo apagado dan el mismo
 /// 404 <c>quotation.approval.not_found</c>, con el mismo cuerpo que un token que no existe (<see cref="ApprovalNotFound"/>): quien
 /// sondea no distingue una causa de otra. Falla CERRADO: una empresa sin fila de módulos tampoco se sirve (no es
@@ -22,15 +22,11 @@ public sealed class ProjectPublicResolver(
     ITenantDirectory tenants,
     ITenantModules tenantModules)
 {
-    // Los límites de Tenant.ValidateSlug: un slug fuera de ellos no puede existir y no vale una consulta.
-    private const int SlugMinLength = 3;
-
-    private const int SlugMaxLength = 63;
-
     public async Task<ProjectPublicTenant> ServedTenantAsync(string? slug, CancellationToken cancellationToken)
     {
+        // Un slug fuera de los límites de Tenancy no puede existir y no vale una consulta.
         var normalized = slug?.Trim().ToLowerInvariant();
-        if (string.IsNullOrEmpty(normalized) || normalized.Length is < SlugMinLength or > SlugMaxLength)
+        if (string.IsNullOrEmpty(normalized) || normalized.Length is < TenantSlugs.MinLength or > TenantSlugs.MaxLength)
         {
             throw ApprovalNotFound();
         }

@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Tenancy.Application;
 
@@ -21,9 +22,9 @@ public interface ITenantSlugSuggestions
 /// guiones.</summary>
 public static class TenantSlugs
 {
-    public const int MinLength = 3;
+    public const int MinLength = Tenant.SlugMinLength;
 
-    public const int MaxLength = 63;
+    public const int MaxLength = Tenant.SlugMaxLength;
 
     /// <summary>El slug de respaldo cuando el nombre no deja al menos <see cref="MinLength"/> caracteres útiles.</summary>
     public const string Fallback = "distribuidor";
