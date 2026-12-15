@@ -775,7 +775,9 @@ public sealed class Order
     /// recoge en tienda (<c>parties.IsStorePickup</c>), sin parte de entrega y con la copia del punto en
     /// <paramref name="pickupPoint"/> (spec 2026-12-13); un punto sin recogida es un error de quien llama. El flete es el
     /// que arma la tienda (<paramref name="shipping"/>, sin transportadora); <c>null</c> es sin envío. Sus partes pueden ir sin correo: la tienda puede tenerlo
-    /// opcional (spec 2026-12-14), y el resto de la regla de partes aplica tal cual. No hay solicitud detrás, así que no
+    /// opcional (spec 2026-12-14), y la de facturación sin documento (los dos campos a la vez, nunca medio par) porque la tienda
+    /// también puede tenerlo opcional; se exige al editar la facturación y, según el tenant, al marcar pagado y facturar. El resto
+    /// de la regla de partes aplica tal cual. No hay solicitud detrás, así que no
     /// lleva referencia externa; la clave sale del <c>clientRequestId</c> del checkout y hace idempotente el
     /// reintento del navegador.
     /// </summary>
@@ -958,7 +960,7 @@ public sealed class Order
                 "An order needs at least one product.");
         }
 
-        EnsureBillingRules(Billing, PartyVatSurplus, Source);
+        EnsureBillingRules(Billing, PartyVatSurplus, Source, requireIdentification: Source != OrderSource.Store);
 
         if (Shipping is { } shipping && !IsPartyComplete(shipping, Source))
         {
@@ -974,8 +976,10 @@ public sealed class Order
         source == OrderSource.Store ? party.IsCompleteWithoutEmail : party.IsComplete;
 
     // Las reglas de facturación del alta, compartidas con SetBilling para que editar no pueda dejar un
-    // pedido que crear habría rechazado (spec 2026-10-26).
-    private static void EnsureBillingRules(OrderParty? billing, bool? partyVatSurplus, OrderSource source)
+    // pedido que crear habría rechazado (spec 2026-10-26). Una excepción (spec 2026-12-14, D1): el alta del pedido de la tienda
+    // no pide el documento (requireIdentification en false), sólo rechaza la mitad del par; editar la facturación sí lo pide.
+    private static void EnsureBillingRules(
+        OrderParty? billing, bool? partyVatSurplus, OrderSource source, bool requireIdentification)
     {
         if (billing is null)
         {
@@ -989,8 +993,10 @@ public sealed class Order
                 "The billing party must have all its fields filled.");
         }
 
-        if (!string.IsNullOrWhiteSpace(billing.Name)
-            && (string.IsNullOrWhiteSpace(billing.IdentificationNumber) || billing.IdentificationType is null))
+        var numberMissing = string.IsNullOrWhiteSpace(billing.IdentificationNumber);
+        var typeMissing = billing.IdentificationType is null;
+        var documentIncomplete = requireIdentification ? numberMissing || typeMissing : numberMissing != typeMissing;
+        if (!string.IsNullOrWhiteSpace(billing.Name) && documentIncomplete)
         {
             throw new QuotationsDomainException(
                 "order.billing.identification_required",
@@ -1034,7 +1040,7 @@ public sealed class Order
         var vatSurplus = billing is null ? null : partyVatSurplus;
         if (enforceCompleteness)
         {
-            EnsureBillingRules(candidate, vatSurplus, Source);
+            EnsureBillingRules(candidate, vatSurplus, Source, requireIdentification: true);
         }
 
         var current = Billing;
