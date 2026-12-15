@@ -34,4 +34,14 @@ public sealed record InvoicingCompaniesDto(bool HasConnections, IReadOnlyList<In
 /// <summary>Un proveedor con las conexiones que la empresa puede elegir: las libres y la que ya usa.</summary>
 public sealed record InvoicingProviderOptionDto(string Key, string Name, IReadOnlyList<InvoicingConnectionDto> Connections);
 
+/// <summary>
+/// Los proveedores que ofrecen al menos una conexión elegible. <b>Un proveedor sin conexiones elegibles se omite, no viaja vacío</b>
+/// (decisión de la tarjeta 516, excepción deliberada a la regla de CLAUDE.md de que las colecciones de tamaño fijo viajan completas
+/// aun en cero). Esa regla existe para que la pantalla no tenga que conocer el enum del backend para dibujar el elemento que falta; acá
+/// la lista de proveedores no es un enum que el frontend tenga: el nombre y la clave salen de este mismo endpoint, y un proveedor sin
+/// conexiones elegibles no tiene nada que dibujar en un selector de conexiones (un grupo vacío obligaría a la pantalla a filtrarlo o a
+/// dibujar un grupo deshabilitado sin acción). Que el tenant no tenga <b>ninguna</b> conexión ya lo dice
+/// <see cref="InvoicingCompaniesDto.HasConnections"/>. Si el frontend necesita los proveedores vacíos, es una tarjeta nueva con su
+/// contrato.
+/// </summary>
 public sealed record InvoicingOptionsDto(IReadOnlyList<InvoicingProviderOptionDto> Providers);
