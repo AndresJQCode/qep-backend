@@ -220,7 +220,7 @@ build), GREEN y commit propio.
    amarran. Commit `docs:` aparte.
 
 Cobertura: (a) pasos 1, 2, 4; (b) pasos 1, 3, 5; (c) pasos 1, 3, 6; (d) pasos 1, 2, 7. Evidencia en `TestResults/evidencia/` del worktree,
-con los seis nombres de los pasos 4–6.
+con los cinco nombres de los pasos 4–6.
 
 ## 7. Atajos prohibidos
 
