@@ -92,6 +92,7 @@ public sealed class ProjectQuotationValidatorsTests
         { "zeroHours", "Items[0].Estimates[0].Hours" },
         { "threeDecimalHours", "Items[0].Estimates[0].Hours" },
         { "repeatedRole", "Items[0].Estimates[1].RoleId" },
+        { "repeatedRoleInPhase", "Phases[0].Items[0].Estimates[1].RoleId" },
         { "repeatedId", "Items[0].Id" },
         { "longAssumptions", "Assumptions" },
     };
@@ -124,6 +125,13 @@ public sealed class ProjectQuotationValidatorsTests
             "zeroHours" => valid with { Items = [valid.Items![0]! with { Estimates = [new(Someone, 0m)] }] },
             "threeDecimalHours" => valid with { Items = [valid.Items![0]! with { Estimates = [new(Someone, 1.005m)] }] },
             "repeatedRole" => valid with { Items = [valid.Items![0]! with { Estimates = [new(Someone, 1m), new(Someone, 2m)] }] },
+            "repeatedRoleInPhase" => valid with
+            {
+                Phases = [valid.Phases[0]! with
+                {
+                    Items = [valid.Phases[0]!.Items![0]! with { Estimates = [new(Someone, 1m), new(Someone, 2m)] }],
+                }],
+            },
             "repeatedId" => valid with { Items = [valid.Items![0]! with { Id = phaseId }] },
             "longAssumptions" => valid with { Assumptions = new string('s', 4001) },
             _ => throw new ArgumentOutOfRangeException(nameof(shape)),
