@@ -555,6 +555,43 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         await ProblemAsync(forbidden, HttpStatusCode.Forbidden, "authorization.denied");
     }
 
+    // Tarjeta 513: la tarea que 512 desenlazó se vuelve a enlazar si se reenvía el POST con el clientRequestId original (D-2), y su
+    // responsable es el estimador de ahora.
+    [Fact]
+    public async Task ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        var body = TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true);
+        using var first = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/tasks", body);
+        var taskId = (await JsonOfAsync(first, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        await DisableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+
+        using var changed = await SendAsync(
+            setup.Manager, HttpMethod.Put, url, HeaderBody(setup, setup.CamilaId), ifMatch: "2");
+        var unlinked = await JsonOfAsync(changed, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, unlinked.GetProperty("estimationTaskId").ValueKind);
+        await EnableModuleAsync(setup.Factory, setup.TenantId, TenantModuleKeys.Support);
+
+        using var again = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/tasks", body);
+        var repeated = await JsonOfAsync(again, HttpStatusCode.Created);
+        Assert.Equal(taskId, repeated.GetProperty("id").GetGuid());
+        Assert.True(repeated.GetProperty("isEstimation").GetBoolean());
+        Assert.Equal(setup.TomasId, repeated.GetProperty("assigneeMemberId").GetGuid());
+
+        // El estimador de la cabecera (Camila) cede ante el responsable que la tarea sigue teniendo (Tomás).
+        using var detail = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var relinked = await JsonOfAsync(detail, HttpStatusCode.OK);
+        Assert.Equal(taskId, relinked.GetProperty("estimationTaskId").GetGuid());
+        Assert.Equal(setup.TomasId, relinked.GetProperty("estimatorMemberId").GetGuid());
+        using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks");
+        var row = Assert.Single((await JsonOfAsync(listed, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
+        Assert.Equal(setup.TomasId, row.GetProperty("assigneeMemberId").GetGuid());
+    }
+
     // Tarjeta 512 (c): si el estimador no cambió, volver a prender support deja el candado como estaba.
     [Fact]
     public async Task TurningSupportBackOnWithoutChangingTheEstimatorRestoresTheLock()
