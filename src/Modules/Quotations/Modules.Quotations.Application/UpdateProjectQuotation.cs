@@ -42,6 +42,16 @@ public sealed class UpdateProjectQuotationHandler(
 
         var leadId = request.LeadMemberId!.Value;
         var estimatorId = request.EstimatorMemberId!.Value;
+        if (quotation.ProjectPlan!.EstimationTaskId is not null && quotation.ProjectPlan.EstimatorMemberId != estimatorId)
+        {
+            // D-11: con tarea de estimación el estimador es el responsable de la tarea, y un solo escritor lo cambia: el consumidor de
+            // Soporte, cuando la tarea se reasigna. Antes de tocar el agregado.
+            throw new ValidationException(
+                [new FluentValidation.Results.ValidationFailure(
+                    nameof(UpdateProjectQuotationRequest.EstimatorMemberId),
+                    "Cambia el responsable de la tarea de estimación en Tareas.")]);
+        }
+
         await ProjectPlanMembers.EnsureActiveAsync(
             activeMembers, command.TenantId, leadId, estimatorId, cancellationToken);
         var updatedBy = await QuotationAdvisorResolver.ResolveAsync(

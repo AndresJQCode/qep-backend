@@ -14,12 +14,14 @@ public sealed record SaveProjectScopeCommand(
 /// Guarda el alcance entero mientras se estima (spec 2026-12-15 §2, CA-1 y CA-3). Lo guarda quien gestiona o el estimador de la
 /// cotización con sólo <c>projects.read</c>; otro lector es 403. Los precios, valores y tipos de servicio no llegan en el cuerpo: el
 /// agregado los conserva por id de lo ya guardado. Guardar sube la versión pero no deja fila de historial (se guarda mientras se
-/// escribe, D-12); la auditoría sí registra cada guardado.
+/// escribe, D-12); la auditoría sí registra cada guardado. El primero con horas de una cotización con tarea de estimación publica
+/// <see cref="ProjectQuotationEventNames.EstimationStarted"/>.
 /// </summary>
 public sealed class SaveProjectScopeHandler(
     IQuotationRepository repository,
     IQuotationsUnitOfWork unitOfWork,
     IQuotationAuditPublisher auditPublisher,
+    IQuotationLifecycleEventPublisher lifecycleEvents,
     IProjectRoleDirectory roleDirectory,
     IMembershipDirectory membershipDirectory,
     IExecutionContext executionContext,
@@ -50,7 +52,12 @@ public sealed class SaveProjectScopeHandler(
         await ProjectPlanRoles.EnsureKnownAsync(
             roleDirectory, command.TenantId, scope, quotation.ProjectPlan!.Scope, cancellationToken);
         var now = clock.UtcNow;
-        quotation.ReplaceProjectPlanScope(scope, savedBy, now);
+        if (quotation.ReplaceProjectPlanScope(scope, savedBy, now))
+        {
+            // El primer guardado con horas de una cotización con tarea de estimación (D-12): la tarea pasa a «en curso». Sale en la
+            // misma transacción que el guardado, o no sale.
+            lifecycleEvents.PublishProjectEstimationStarted(quotation, now);
+        }
 
         auditPublisher.Publish(
             command.TenantId,

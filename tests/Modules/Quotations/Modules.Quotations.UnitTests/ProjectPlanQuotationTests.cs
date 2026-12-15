@@ -35,6 +35,13 @@ public sealed class ProjectPlanQuotationTests
             "Supuestos",
             string.Empty);
 
+    // Las opciones con que la base guarda el jsonb del plan (QuotationsDbContext.ProjectPlanJson).
+    private static readonly System.Text.Json.JsonSerializerOptions StoredPlanJson =
+        new(System.Text.Json.JsonSerializerDefaults.Web)
+        {
+            Converters = { new System.Text.Json.Serialization.JsonStringEnumConverter() }
+        };
+
     private static void SeedPlan(Quotation quotation, ProjectPlan plan) =>
         typeof(Quotation).GetProperty(nameof(Quotation.ProjectPlan))!.SetValue(quotation, plan);
 
@@ -243,5 +250,122 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.ReturnProjectToEstimation(Lead, Now)).Code);
         Assert.Equal(
             ProjectErrors.PlanRequired, Rejected(() => november.UpdateProjectPlanHeader(Header(), Lead, Lead, Now)).Code);
+    }
+
+    [Fact]
+    public void AssigningTheEstimationTaskSetsTheEstimatorAndBumpsTheVersion()
+    {
+        var quotation = NewPlan();
+        var taskId = Guid.CreateVersion7();
+        var otherEstimator = new MemberId(Guid.CreateVersion7());
+        var versionBefore = quotation.Version;
+
+        quotation.AssignEstimationTask(taskId, otherEstimator, Lead, Now.AddMinutes(1));
+
+        Assert.Equal(taskId, quotation.ProjectPlan!.EstimationTaskId);
+        Assert.Equal(taskId, quotation.ProjectEstimationTaskId);
+        Assert.Equal(otherEstimator.Value, quotation.ProjectPlan.EstimatorMemberId);
+        Assert.Equal(otherEstimator, quotation.ProjectEstimatorId);
+        Assert.Null(quotation.ProjectPlan.EstimationStartedAt);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(Lead, quotation.UpdatedBy);
+
+        // Una segunda tarea de estimación no entra: el handler lo revisa antes, esto es la red del dominio.
+        Assert.Throws<InvalidOperationException>(
+            () => quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now));
+    }
+
+    [Fact]
+    public void AssigningTheEstimationTaskOutsideEstimatingOrOnAVoidedQuotationIsStageInvalid()
+    {
+        var inPricing = NewPlan();
+        inPricing.ReplaceProjectPlanScope(CompleteScope(), Estimator, Now);
+        inPricing.SubmitProjectScope(Estimator, Now);
+        var voided = NewPlan();
+        voided.Void(Lead, Now);
+
+        Assert.Equal(
+            ProjectErrors.StageInvalid,
+            Rejected(() => inPricing.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now)).Code);
+        Assert.Equal(
+            ProjectErrors.StageInvalid,
+            Rejected(() => voided.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now)).Code);
+    }
+
+    [Fact]
+    public void TheFirstScopeSaveWithHoursStartsTheEstimationOnce()
+    {
+        var withoutTask = NewPlan();
+        Assert.False(withoutTask.ReplaceProjectPlanScope(CompleteScope(), Estimator, Now));
+        Assert.Null(withoutTask.ProjectPlan!.EstimationStartedAt);
+
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+
+        Assert.False(quotation.ReplaceProjectPlanScope(ProjectPlanScope.Empty, Estimator, Now.AddMinutes(1)));
+        Assert.Null(quotation.ProjectPlan!.EstimationStartedAt);
+
+        Assert.True(quotation.ReplaceProjectPlanScope(CompleteScope(), Estimator, Now.AddMinutes(2)));
+        Assert.Equal(Now.AddMinutes(2), quotation.ProjectPlan.EstimationStartedAt);
+
+        Assert.False(quotation.ReplaceProjectPlanScope(CompleteScope("Otra"), Estimator, Now.AddMinutes(3)));
+        Assert.Equal(Now.AddMinutes(2), quotation.ProjectPlan.EstimationStartedAt);
+    }
+
+    [Fact]
+    public void ReassigningTheEstimatorChangesItOnlyWhenItDiffers()
+    {
+        var quotation = NewPlan();
+        var versionBefore = quotation.Version;
+
+        Assert.False(quotation.ReassignEstimator(Estimator, Now.AddMinutes(1)));
+        Assert.Equal(versionBefore, quotation.Version);
+
+        var other = new MemberId(Guid.CreateVersion7());
+        Assert.True(quotation.ReassignEstimator(other, Now.AddMinutes(2)));
+        Assert.Equal(other.Value, quotation.ProjectPlan!.EstimatorMemberId);
+        Assert.Equal(other, quotation.ProjectEstimatorId);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+        Assert.Equal(other, quotation.UpdatedBy);
+        Assert.Equal(Now.AddMinutes(2), quotation.UpdatedAt);
+
+        // Refleja un hecho de Soporte: vale en Pricing y anulada.
+        quotation.ReplaceProjectPlanScope(CompleteScope(), other, Now);
+        quotation.SubmitProjectScope(other, Now);
+        var third = new MemberId(Guid.CreateVersion7());
+        Assert.True(quotation.ReassignEstimator(third, Now.AddMinutes(3)));
+        quotation.ReturnProjectToEstimation(Lead, Now);
+        quotation.Void(Lead, Now);
+        Assert.True(quotation.ReassignEstimator(Estimator, Now.AddMinutes(4)));
+        Assert.Equal(Estimator, quotation.ProjectEstimatorId);
+    }
+
+    [Fact]
+    public void WithAnEstimationTaskTheHeaderCannotChangeTheEstimator()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+
+        Assert.Throws<InvalidOperationException>(
+            () => quotation.UpdateProjectPlanHeader(Header(Guid.CreateVersion7()), Lead, Lead, Now));
+
+        quotation.UpdateProjectPlanHeader(Header(), OtherLead, OtherLead, Now.AddMinutes(1));
+        Assert.Equal(OtherLead, quotation.AdvisorId);
+        Assert.Equal(Estimator, quotation.ProjectEstimatorId);
+    }
+
+    [Fact]
+    public void ThePlanWithoutTheNewFieldsReadsThemAsNull()
+    {
+        // El jsonb de la rebanada 2, tal como lo escribe la base: camelCase y sin los campos de la tarea de estimación.
+        const string old =
+            "{\"name\":\"Portal\",\"clientRequest\":\"x\",\"estimatorMemberId\":\"0197a1b2-0000-7000-8000-000000000001\","
+            + "\"promisedOn\":null,\"stage\":\"Estimating\","
+            + "\"scope\":{\"phases\":[],\"items\":[],\"assumptions\":\"\",\"exclusions\":\"\"}}";
+        var plan = System.Text.Json.JsonSerializer.Deserialize<ProjectPlan>(old, StoredPlanJson);
+
+        Assert.NotNull(plan);
+        Assert.Null(plan.EstimationTaskId);
+        Assert.Null(plan.EstimationStartedAt);
     }
 }

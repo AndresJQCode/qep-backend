@@ -133,7 +133,42 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound);
 
+        // Las tareas de la cotización (spec 2026-12-15 §2): viven en Soporte y no cambian la versión de la cotización (salvo la de
+        // estimación, que cambia el estimador), así que no llevan If-Match. Generarlas es de quien gestiona.
+        group.MapGet("/{quotationId:guid}/tasks", ListTasksAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<ProjectQuotationTasksDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/tasks", CreateTaskAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<CreateProjectTaskRequest>("application/json")
+            .Produces<ProjectQuotationTaskDto>(StatusCodes.Status201Created)
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
+    }
+
+    private static async Task<IResult> ListTasksAsync(
+        Guid tenantId, Guid quotationId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListProjectQuotationTasksQuery(tenantId, quotationId), cancellationToken));
+
+    // 201 también en el reintento con la misma clave (D-3): quien reenvía recibe la misma respuesta que la primera vez. El Location es la
+    // tarea en Soporte («Tareas»), donde vive.
+    private static async Task<IResult> CreateTaskAsync(
+        Guid tenantId,
+        Guid quotationId,
+        CreateProjectTaskRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken)
+    {
+        var task = await dispatcher.SendAsync(
+            new CreateProjectQuotationTaskCommand(tenantId, quotationId, request), cancellationToken);
+        return Results.Created($"/api/v1/tenants/{tenantId}/support/tickets/{task.Id}", task);
     }
 
     private static async Task<IResult> ListAsync(

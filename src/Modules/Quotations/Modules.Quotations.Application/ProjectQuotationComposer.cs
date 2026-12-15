@@ -27,7 +27,7 @@ public sealed class ProjectQuotationComposer(
         var people = await advisors.FindAsync(
             tenantId, [.. new[] { quotation.AdvisorId.Value, plan.EstimatorMemberId }.Distinct()], cancellationToken);
         var catalog = await roles.ListAsync(tenantId, cancellationToken);
-        var tasksAvailable = await TasksAvailableAsync(tenantId, cancellationToken);
+        var tasksAvailable = await ProjectTaskAvailability.IsAvailableAsync(tenantModules, tenantId, cancellationToken);
         var canManage = ProjectQuotationAccess.CanSeePricing(executionContext);
         var isEstimator = await membershipDirectory.FindActiveMembershipIdAsync(
             executionContext.SubjectId, tenantId, cancellationToken) == plan.EstimatorMemberId;
@@ -54,7 +54,8 @@ public sealed class ProjectQuotationComposer(
             tasksAvailable,
             quotation.CreatedAt,
             quotation.UpdatedAt,
-            quotation.Version);
+            quotation.Version,
+            plan.EstimationTaskId);
     }
 
     /// <summary>Las filas de una página, con una llamada a cada puerto para toda la página (no una por fila).</summary>
@@ -95,14 +96,6 @@ public sealed class ProjectQuotationComposer(
                     quotation.Version);
             })
         ];
-    }
-
-    // Las tareas viven en Soporte (decisión 4 de la necesidad): sin ese módulo prendido, la pantalla no las ofrece. Con el tenant
-    // simulado por el stub (sin conjunto de módulos) se ofrece, como ProjectModuleGuard.IsEnabledAsync.
-    private async Task<bool> TasksAvailableAsync(Guid tenantId, CancellationToken cancellationToken)
-    {
-        var set = await tenantModules.FindAsync(tenantId, cancellationToken);
-        return set is null || set.IsEnabled(TenantModuleKeys.Support);
     }
 
     private static ProjectPlanScopeDto ToDto(ProjectPlanScope scope) =>

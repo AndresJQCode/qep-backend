@@ -169,6 +169,10 @@ public sealed class Quotation
 
     public bool HasProjectPlan => ProjectPlan is not null;
 
+    /// <summary>Espejo de <see cref="Domain.ProjectPlan.EstimationTaskId"/>: la tarea de estimación, que el consumidor de
+    /// Soporte busca por ella. Sólo lo escribe <see cref="AssignProjectPlan"/>.</summary>
+    public Guid? ProjectEstimationTaskId { get; private set; }
+
     /// <summary>
     /// El piso de escala que el asesor eligió para toda la cotización, o <c>null</c> si no
     /// eligió ninguno. No es un porcentaje: es el <c>FromUnit</c> de un tramo, y cada línea
@@ -638,6 +642,14 @@ public sealed class Quotation
         ArgumentNullException.ThrowIfNull(header);
         var plan = RequireProjectPlan();
         EnsureEditable();
+        if (plan.EstimationTaskId is not null && plan.EstimatorMemberId != header.EstimatorMemberId)
+        {
+            // Con tarea de estimación el estimador es el responsable de la tarea: se cambia reasignándola en Soporte. La
+            // aplicación lo revisa antes y responde 422; esto es la red del dominio.
+            throw new InvalidOperationException(
+                "The estimator of a quotation with an estimation task follows the task assignee.");
+        }
+
         AdvisorId = leadId;
         AssignProjectPlan(plan with
         {
@@ -654,12 +666,77 @@ public sealed class Quotation
     /// valores y los tipos de servicio no vienen de quien guarda: se conservan por id de lo ya guardado
     /// (<see cref="ProjectPlanScope.WithPricingOf"/>, CA-3). Cada guardado sube la versión.
     /// </summary>
-    public void ReplaceProjectPlanScope(ProjectPlanScope scope, MemberId updatedBy, DateTimeOffset occurredAt)
+    public bool ReplaceProjectPlanScope(ProjectPlanScope scope, MemberId updatedBy, DateTimeOffset occurredAt)
     {
         ArgumentNullException.ThrowIfNull(scope);
         var plan = EnsurePlanStage(ProjectQuotationStage.Estimating);
-        AssignProjectPlan(plan with { Scope = scope.WithPricingOf(plan.Scope) });
+        var replaced = scope.WithPricingOf(plan.Scope);
+        // «El primer guardado con horas» (D-12): una vez por tarea de estimación, aunque el alcance ya trajera horas.
+        var started = plan.EstimationTaskId is not null
+            && plan.EstimationStartedAt is null
+            && replaced.Progress().Hours > 0;
+        AssignProjectPlan(plan with
+        {
+            Scope = replaced,
+            EstimationStartedAt = started ? occurredAt : plan.EstimationStartedAt
+        });
         Touch(updatedBy, occurredAt);
+        return started;
+    }
+
+    /// <summary>Cualquier tarea que se genera desde la cotización exige que siga en borrador (D-5): anulada o en otro estado es
+    /// <c>stage_invalid</c>. No cambia nada.</summary>
+    public void EnsureAcceptsTasks()
+    {
+        RequireProjectPlan();
+        if (Status != QuotationStatus.Draft)
+        {
+            throw StageInvalid();
+        }
+    }
+
+    /// <summary>La tarea de estimación sólo se pide en borrador y en <see cref="ProjectQuotationStage.Estimating"/> (D-5): fuera de
+    /// eso es <c>stage_invalid</c>. No cambia nada; la llama la aplicación antes de crear la tarea en Soporte.</summary>
+    public void EnsureAcceptsEstimationTask() => EnsurePlanStage(ProjectQuotationStage.Estimating);
+
+    /// <summary>
+    /// Enlaza la tarea de estimación (spec 2026-12-15, D-5): una sola por cotización, en borrador y en
+    /// <see cref="ProjectQuotationStage.Estimating"/>. Su responsable pasa a ser el estimador y sube la versión. Que ya haya
+    /// una lo revisa la aplicación antes; aquí es la red del dominio.
+    /// </summary>
+    public void AssignEstimationTask(Guid taskId, MemberId estimator, MemberId by, DateTimeOffset occurredAt)
+    {
+        var plan = EnsurePlanStage(ProjectQuotationStage.Estimating);
+        if (plan.EstimationTaskId is not null)
+        {
+            throw new InvalidOperationException("The quotation already has an estimation task.");
+        }
+
+        AssignProjectPlan(plan with
+        {
+            EstimationTaskId = taskId,
+            EstimatorMemberId = estimator.Value,
+            EstimationStartedAt = null
+        });
+        Touch(by, occurredAt);
+    }
+
+    /// <summary>
+    /// El responsable de la tarea de estimación cambió en Soporte: el estimador lo sigue. Con el mismo estimador no cambia
+    /// nada (<c>false</c>). Vale en cualquier estado y etapa, porque refleja un hecho de Soporte; lo atribuye al nuevo
+    /// estimador, que es a quien el sistema se lo hizo.
+    /// </summary>
+    public bool ReassignEstimator(MemberId estimator, DateTimeOffset occurredAt)
+    {
+        var plan = RequireProjectPlan();
+        if (plan.EstimatorMemberId == estimator.Value)
+        {
+            return false;
+        }
+
+        AssignProjectPlan(plan with { EstimatorMemberId = estimator.Value });
+        Touch(estimator, occurredAt);
+        return true;
     }
 
     /// <summary>
@@ -1755,6 +1832,7 @@ public sealed class Quotation
         ProjectStage = plan.Stage;
         ProjectName = plan.Name;
         ProjectEstimatorId = new MemberId(plan.EstimatorMemberId);
+        ProjectEstimationTaskId = plan.EstimationTaskId;
     }
 
     private ProjectPlan RequireProjectPlan() =>

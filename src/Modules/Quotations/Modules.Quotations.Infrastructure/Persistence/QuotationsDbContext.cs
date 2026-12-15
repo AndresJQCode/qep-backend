@@ -461,6 +461,13 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasConversion(
                 id => id.HasValue ? id.Value.Value : (Guid?)null,
                 value => value.HasValue ? new MemberId(value.Value) : null);
+        // Espejo de ProjectPlan.EstimationTaskId (spec 2026-12-15 §2): el consumidor de Soporte busca la cotización por la
+        // tarea. Nula y sin default; el índice único parcial impide que dos cotizaciones compartan tarea.
+        quotation.Property(value => value.ProjectEstimationTaskId).HasColumnName("project_estimation_task_id");
+        quotation.HasIndex(value => new { value.TenantId, value.ProjectEstimationTaskId })
+            .IsUnique()
+            .HasFilter("project_estimation_task_id IS NOT NULL")
+            .HasDatabaseName("IX_quotations_tenant_estimation_task");
         quotation.Ignore(value => value.HasProjectPlan);
     }
 

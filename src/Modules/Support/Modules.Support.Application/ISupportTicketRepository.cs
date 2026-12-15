@@ -48,6 +48,11 @@ public interface ISupportTicketRepository
     /// none. Always filtered by tenant: the same key in another tenant is another ticket.</summary>
     Task<SupportTicket?> FindByClientRequestAsync(Guid tenantId, Guid clientRequestId, CancellationToken cancellationToken);
 
+    /// <summary>Spec 2026-12-15: las tareas que nacieron de una cosa de otro módulo (<c>origin_kind</c> y <c>origin_id</c>), por número
+    /// ascendente y sin tracking. Siempre por tenant: <c>IX_tickets_tenant_origin</c> la cubre.</summary>
+    Task<IReadOnlyList<SupportTicket>> ListByOriginAsync(
+        Guid tenantId, SupportTaskOriginKind kind, Guid originId, CancellationToken cancellationToken);
+
     /// <summary>Fase 4a (plan G4): si algún ticket del tenant, en cualquier estado, usa el tipo. Es la pregunta previa del borrado; la
     /// regla la cierra la FK.</summary>
     Task<bool> AnyOfTypeAsync(Guid tenantId, SupportTicketTypeId typeId, CancellationToken cancellationToken);

@@ -28,6 +28,14 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
                 quotation => quotation.TenantId == tenantId && quotation.Id == quotationId,
                 cancellationToken);
 
+    // Con tracking: el consumidor de Soporte cambia el estimador de la cotización que encuentra. Sin Include: el plan no
+    // usa líneas ni partes.
+    public Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        dbContext.Quotations.SingleOrDefaultAsync(
+            quotation => quotation.TenantId == tenantId && quotation.ProjectEstimationTaskId == taskId,
+            cancellationToken);
+
     // Mismos Include que FindAsync —el cálculo previo pinta las líneas y recalcula con ellas—, sin
     // tracking a propósito (spec 2026-09-17, decisión 4). AsSingleQuery por el mismo motivo que
     // en FindAsync.

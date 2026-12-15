@@ -1221,6 +1221,11 @@ Modules.Quotations.Application.CreateProjectQuotationValidator | . | clientReque
 Modules.Quotations.Application.CreateProjectQuotationValidator | . | estimatorMemberId
 Modules.Quotations.Application.CreateProjectQuotationValidator | . | leadMemberId
 Modules.Quotations.Application.CreateProjectQuotationValidator | . | name
+Modules.Quotations.Application.CreateProjectTaskValidator | . | assigneeMemberId
+Modules.Quotations.Application.CreateProjectTaskValidator | . | clientRequestId
+Modules.Quotations.Application.CreateProjectTaskValidator | . | detail
+Modules.Quotations.Application.CreateProjectTaskValidator | . | isEstimation
+Modules.Quotations.Application.CreateProjectTaskValidator | . | title
 Modules.Quotations.Application.CreateQuotationValidator | . | clientId
 Modules.Quotations.Application.CreateQuotationValidator | . | items
 Modules.Quotations.Application.CreateQuotationValidator | . | items[]
