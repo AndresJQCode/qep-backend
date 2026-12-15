@@ -454,4 +454,57 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         var detail = await JsonOfAsync(same, HttpStatusCode.OK);
         Assert.Equal(setup.TomasId, detail.GetProperty("estimatorMemberId").GetGuid());
     }
+
+    // CA-2, lectura: el estado de la tarea de estimación en la cotización es el de Soporte, traducido. El movimiento automático lo
+    // cubren los eventos de la cotización (productor) y los de Soporte (consumidor); acá se mueve a mano, como lo haría el responsable.
+    [Fact]
+    public async Task TheEstimationTaskStateFollowsTheQuotation()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var task = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/tasks", TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true));
+        var taskId = (await JsonOfAsync(task, HttpStatusCode.Created)).GetProperty("id").GetGuid();
+        var ticketUrl = $"/api/v1/tenants/{setup.TenantId}/support/tickets/{taskId}";
+
+        async Task<JsonElement> MoveToAsync(string status)
+        {
+            using var current = await SendAsync(setup.SupportReader, HttpMethod.Get, ticketUrl);
+            var version = (await JsonOfAsync(current, HttpStatusCode.OK)).GetProperty("version").GetInt64();
+            using var moved = await SendAsync(
+                setup.SupportReader,
+                HttpMethod.Put,
+                $"{ticketUrl}/status",
+                new { status },
+                ifMatch: version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+            return await JsonOfAsync(moved, HttpStatusCode.OK);
+        }
+
+        async Task<JsonElement> RowAsync(string? evidence = null)
+        {
+            using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks", evidence: evidence);
+            return Assert.Single((await JsonOfAsync(listed, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray()).Clone();
+        }
+
+        Assert.Equal("Pending", (await RowAsync()).GetProperty("state").GetString());
+
+        await MoveToAsync("Open");
+        var inProgress = await RowAsync();
+        Assert.Equal("InProgress", inProgress.GetProperty("state").GetString());
+        Assert.Equal(JsonValueKind.Null, inProgress.GetProperty("doneAt").ValueKind);
+
+        await MoveToAsync("Resolved");
+        var resolved = await RowAsync("projects_quotation_tasks_estimation_done.json");
+        Assert.Equal("Done", resolved.GetProperty("state").GetString());
+        Assert.True(resolved.GetProperty("isEstimation").GetBoolean());
+        Assert.NotEqual(JsonValueKind.Null, resolved.GetProperty("doneAt").ValueKind);
+
+        await MoveToAsync("Closed");
+        var closed = await RowAsync();
+        Assert.Equal("Done", closed.GetProperty("state").GetString());
+        Assert.NotEqual(JsonValueKind.Null, closed.GetProperty("doneAt").ValueKind);
+    }
 }
