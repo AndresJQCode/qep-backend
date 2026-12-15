@@ -23,6 +23,9 @@ internal sealed class ApiExceptionHandler(
     // escrito por nosotros, a veces para la persona, y se conservan. El frontend no decide por este texto sino por `code`.
     private const string UnexpectedDetail = "Ocurrió un error inesperado en el servidor. Intenta de nuevo en unos minutos.";
 
+    // El Message de BadHttpRequestException lo escribe el framework, en inglés y con el tipo CLR del parámetro: tampoco sale.
+    private const string UnreadableRequestDetail = "La solicitud no se pudo leer. Revisa los datos e intenta de nuevo.";
+
     private static readonly Action<ILogger, Exception?> LogUnhandledException =
         LoggerMessage.Define(
             LogLevel.Error,
@@ -187,9 +190,12 @@ internal sealed class ApiExceptionHandler(
     }
 
     private static string DetailFor(Exception exception, int status) =>
-        exception is ValidationException
-            ? ValidationDetail
-            : status == StatusCodes.Status500InternalServerError ? UnexpectedDetail : exception.Message;
+        exception switch
+        {
+            ValidationException => ValidationDetail,
+            BadHttpRequestException => UnreadableRequestDetail,
+            _ => status == StatusCodes.Status500InternalServerError ? UnexpectedDetail : exception.Message
+        };
 
     private static (int Status, string Title, string Code) MapException(
         Exception exception) =>
