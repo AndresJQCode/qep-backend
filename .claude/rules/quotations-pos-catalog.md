@@ -233,4 +233,21 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
   `APlanPrintsPhasesMilestonesSupportAndAssumptions`), y `quotation.typ` inserta todo texto del plan como cadena
   (`TheTemplateNeverEvaluatesTheTextOfAProjectPlan`). `QuotationPdfSectionsBuilder.Fingerprint` no cambió (`TheFingerprintOfAQuotationWithoutAPlanDoesNotChange`).
-
+- **Aprobar a mano una cotización con plan congela el plan de pagos en `project_approval`, aparte de `project_plan` y de `project_plan_pricing`, y no
+  se recalcula nunca** (spec 2026-12-15 de aprobación, tarjeta 495). `Quotation.ApproveProject` reparte el documento una sola vez con
+  `ProjectMilestoneAllocation.Allocate` sobre las tarifas y las tasas que ya están en la foto del precio (no relee el catálogo ni la configuración de
+  roles) y guarda cada hito con sus bases e IVA, el del soporte y el de cada fase opcional aceptada; de ahí en adelante el detalle, la vista del cliente
+  y el PDF leen esos montos (`ProjectClientViews.AmountsOf`, `ProjectQuotationComposer`): llamar `Allocate` para una aprobada movería montos que la
+  entrega 3 cobra (`ApprovingUsesTheSnapshotAfterTheCatalogTaxChanged`, `ApprovingFreezesEachMilestoneWithItsTaxableExemptAndTax`,
+  `AcceptingTheOptionalPhaseAddsItsOwnMilestone`). Va en su propia columna por lo mismo que el precio: `ReassignEstimator` reescribe `project_plan`
+  «en cualquier estado» y un pod anterior perdería la aprobación si viviera dentro del plan; la migración `AddProjectQuotationApproval` sólo agrega
+  la columna nula (`TheApprovalMigrationOnlyAddsANullableColumn`). `ProjectApprovalChannel.Link` ya se lee aunque esta rebanada no lo escribe (la 6):
+  un valor de enum desconocido dentro del `jsonb` rompe la lectura de toda la cotización (`AnApprovalByLinkIsReadFromItsOwnColumn`); la API lo
+  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Aprobar **no crea pedido** ni publica `converted.v1` u `order.created.v1`
+  (`ApprovingCreatesNoOrder`), y una aprobada no se edita, anula, vence ni convierte con el código de siempre: `EnsureEditable`,
+  `EnsurePlanStage`, el barrido sólo toma `Sent` y `ProjectPlanGuard` corta la conversión (`AnApprovedQuotationRejectsEveryChange`,
+  `AnApprovedQuotationCannotBeEditedVoidedExpiredNorConverted`). «Hoy» para la fecha es el del calendario de la empresa (`ITenantClock`), no
+  `DateTime.Today` ni UTC: de 19:00 a medianoche en Bogotá el reloj del servidor ya está en «mañana» (`AFutureDateInTheCompanyZoneMarksApprovedOn`).
+  Dos aprobaciones a la vez dejan una por el token de concurrencia `Version`: la segunda cae con 412 y se lleva su historial, su auditoría y su
+  evento, que van en la misma transacción (`TwoApprovalsAtOnceLeaveOne`). El evento `quotations.project-quotation.approved.v1` lleva el payload de
+  `sent.v1` (contrato con Pipeline) con el total del documento aprobado, fases aceptadas incluidas.
