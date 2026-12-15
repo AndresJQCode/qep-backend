@@ -90,6 +90,8 @@ public static class QuotationChangeSummary
             "WhatsApp rechazó el mensaje.",
         QuotationSendStage.Persistence =>
             "el mensaje salió pero no pudimos registrar el envío. Revisa con el cliente antes de reintentar.",
+        QuotationSendStage.Email =>
+            "el proveedor de correo rechazó el mensaje. La cotización quedó como estaba y puedes reintentar.",
         _ => "falló por un motivo no previsto."
     };
 
@@ -202,6 +204,13 @@ public static class QuotationChangeSummary
         };
         return $"Aprobada por el cliente ({means}).";
     }
+
+    /// <summary>Se envió la cotización de proyecto al correo del cliente con su enlace de aprobación (spec 2026-12-15 de envío). Sin la
+    /// dirección ni el enlace: el historial no guarda el token ni datos personales.</summary>
+    public static string ProjectSent() => "Enviada al correo del cliente con su enlace de aprobación.";
+
+    /// <summary>Un reenvío: el enlace anterior queda cerrado y el cliente recibe uno nuevo. Mismo criterio que <see cref="ProjectSent"/>.</summary>
+    public static string ProjectResent() => "Reenviada al correo del cliente con un enlace de aprobación nuevo.";
 
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 

@@ -17,6 +17,7 @@ using Microsoft.Extensions.Hosting;
 using Modules.Catalog.Application;
 using Modules.Companies.Application;
 using Modules.Customers.Application;
+using Modules.Notifications.Application;
 using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
 using Modules.Quotations.Infrastructure.Exports;
@@ -2018,6 +2019,10 @@ internal static class QuotationsApiHarness
         /// <summary>Lo que el envío le entregó al sender, sin salir a Zenvia.</summary>
         public RecordingWhatsAppSender WhatsAppSender { get; } = new();
 
+        /// <summary>El canal de correo (spec 2026-12-15 de envío): anota los correos de las cotizaciones de proyecto sin salir a ningún
+        /// proveedor, y falla o se retiene por dirección.</summary>
+        internal RecordingEmailChannel Email { get; } = new();
+
         /// <summary>Sólo en el host compartido de una clase: los eventos del outbox que existían cuando empezó la
         /// prueba en curso, que <see cref="OutboxMessagesAsync"/> descarta. <c>null</c> en un host propio.</summary>
         internal IReadOnlySet<Guid>? OutboxBaseline { get; set; }
@@ -2033,6 +2038,7 @@ internal static class QuotationsApiHarness
             PublicObjectStorage.Reset();
             WhatsAppChannels.Reset();
             WhatsAppSender.Reset();
+            Email.Reset();
             OutboxBaseline = null;
         }
 
@@ -2089,6 +2095,11 @@ internal static class QuotationsApiHarness
 
                 services.RemoveAll<IObjectStorage>();
                 services.AddSingleton<IObjectStorage>(ObjectStorage);
+
+                // El correo de la cotización de proyecto no sale a ningún proveedor (spec 2026-12-15 de envío): el doble anota cada
+                // intento, y la prueba saca de él el enlace que le llegaría al cliente.
+                services.RemoveAll<IEmailChannel>();
+                services.AddSingleton<IEmailChannel>(Email);
 
                 // Reloj fijo sólo para las pruebas que lo piden (spec 2026-09-17): cortar un instante
                 // en días se prueba en la frontera, y el reloj real la cruza cuando quiere. Scoped,

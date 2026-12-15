@@ -114,6 +114,12 @@ internal static class ProjectPricingSupport
             .Where(message => message.PayloadJson.Contains(quotationId.ToString(), StringComparison.OrdinalIgnoreCase))
             .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.GetProperty("action").GetString()!)];
 
+    // Los eventos del outbox de ese nombre que nombran a esta cotización, ya leídos como JSON.
+    public static async Task<IReadOnlyList<JsonElement>> EventsOfAsync(QepApiFactory factory, string eventName, Guid quotationId) =>
+        [.. (await OutboxMessagesAsync(factory, eventName))
+            .Where(message => message.PayloadJson.Contains(quotationId.ToString(), StringComparison.OrdinalIgnoreCase))
+            .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.Clone())];
+
     public static async Task<IReadOnlyList<string>> HistoryOfAsync(QepApiFactory factory, Guid quotationId)
     {
         await using var scope = factory.Services.CreateAsyncScope();
@@ -135,6 +141,24 @@ internal static class ProjectPricingSupport
             .AsNoTracking()
             .Include(value => value.Items)
             .SingleAsync(value => value.Id == new QuotationId(quotationId), Ct);
+    }
+
+    // Una cotización con el prototipo al 40/30/30, empresa que cobra IVA y vigencia, en «lista». La comparten la aprobación a mano, el
+    // envío por correo y la aprobación del cliente.
+    public static async Task<ProjectQuotationDto> ReadyAsync(Setup setup)
+    {
+        var quotation = await InPricingAsync(setup);
+        var company = await CreateCompanyWithBankAccountAsync(setup.Manager, setup.TenantId);
+        var saved = await SavePricingAsync(
+            setup,
+            quotation,
+            setup.Prototype.PricingBody(setup.Prototype.FortyThirtyThirty(), AccountOf(company), InDays(30)));
+        using var response = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{quotation.Id}/ready",
+            ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
+        return await ReadAsync(response, HttpStatusCode.OK);
     }
 
     public static string InDays(int days) => TodayInBogota().AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
