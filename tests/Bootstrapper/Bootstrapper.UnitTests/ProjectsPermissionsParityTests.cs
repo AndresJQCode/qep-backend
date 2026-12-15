@@ -1,5 +1,6 @@
 using Modules.Projects.Application;
 using Modules.Quotations.Application;
+using Modules.Reporting.Application;
 
 namespace Bootstrapper.UnitTests;
 
@@ -17,4 +18,8 @@ public sealed class ProjectsPermissionsParityTests
         Assert.Equal(ProjectsPermissions.Read, QuotationsPermissions.ProjectRead);
         Assert.Equal(ProjectsPermissions.Manage, QuotationsPermissions.ProjectManage);
     }
+
+    [Fact]
+    public void ReportingRepeatsTheProjectsManageLiteral() =>
+        Assert.Equal(ProjectsPermissions.Manage, ReportingPermissions.ProjectManage);
 }
