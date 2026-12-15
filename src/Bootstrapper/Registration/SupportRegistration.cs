@@ -178,6 +178,10 @@ internal static class SupportRegistration
         services.AddScoped<
             IQueryHandler<Modules.Support.Application.ListTaskAssigneesQuery, Modules.Support.Application.SupportAssigneesDto>,
             Modules.Support.Application.ListTaskAssigneesHandler>();
+        // Spec 2026-12-15: el alta de una tarea compartida por POST /tasks y por el contrato de servicio de las tareas con origen
+        // (la cotización de proyecto las radica por ISupportOriginTasks, nunca por SQL).
+        services.AddScoped<Modules.Support.Application.SupportTaskFiling>();
+        services.AddScoped<Modules.Support.Application.ISupportOriginTasks, Modules.Support.Application.SupportOriginTasks>();
         services.AddScoped<Modules.Support.Application.SupportTicketDtoComposer>();
         // Spec 2026-11-22 (tareas internas) §5.6: la puerta única de todo ticket; una instancia por request memoiza el acceso.
         services.AddScoped<Modules.Support.Application.SupportTicketScope>();
