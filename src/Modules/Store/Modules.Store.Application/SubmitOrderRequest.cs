@@ -491,7 +491,8 @@ public sealed partial class SubmitOrderRequestHandler(
         return await members.FindOwnerMembershipIdAsync(store.TenantId, cancellationToken);
     }
 
-    // §4.5: por documento; el teléfono no decide. Existente se usa (y se completa si está incompleto, sin pisar nada); inexistente se
+    // §4.5: por documento; el teléfono no decide. Sin documento (la tienda lo tiene opcional) va directo a un incompleto. Con él,
+    // existente se usa (y se completa si está incompleto, sin pisar nada); inexistente se
     // crea completo. Si Customers no lo da completo, o el documento es de un cliente inactivo o fusionado (D8), se crea un incompleto
     // sin documento y el pedido sigue: el asesor lo fusiona después.
     private async Task<StoreCustomerRef> ResolveCustomerAsync(Guid tenantId, StoreRequestBilling billing, CancellationToken cancellationToken)
@@ -499,6 +500,7 @@ public sealed partial class SubmitOrderRequestHandler(
         // Sin documento (spec 2026-12-14) no hay a quién buscar, ni se busca por correo o teléfono: un incompleto que el asesor fusiona.
         if (!billing.HasDocument)
         {
+            LogCustomerCreatedWithoutDocument(logger, tenantId);
             return await customers.CreateIncompleteAsync(
                 tenantId, billing.Name, billing.Phone, billing.Email, billing.Place.Country, cancellationToken);
         }
@@ -685,6 +687,10 @@ public sealed partial class SubmitOrderRequestHandler(
     [LoggerMessage(Level = LogLevel.Information,
         Message = "Store checkout created an incomplete customer in tenant {TenantId}: the complete profile gave outcome {Outcome}.")]
     private static partial void LogCustomerCreatedIncomplete(ILogger logger, Guid tenantId, StoreCustomerCreationOutcome outcome);
+
+    [LoggerMessage(Level = LogLevel.Information,
+        Message = "Store checkout created an incomplete customer in tenant {TenantId}: the order has no document.")]
+    private static partial void LogCustomerCreatedWithoutDocument(ILogger logger, Guid tenantId);
 
     // Antes del pedido no hay id de pedido: se registra el cliente, que es lo que el asesor revisa.
     [LoggerMessage(Level = LogLevel.Information,
