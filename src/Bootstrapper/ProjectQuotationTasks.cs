@@ -94,6 +94,16 @@ internal sealed class ProjectQuotationTasks(
     public async Task<Guid?> FindAssigneeAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
         (await tasks.FindAsync(tenantId, taskId, cancellationToken))?.AssigneeMemberId;
 
+    public async Task<bool> CanReadProjectsAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        var tenant = new TenantId(tenantId);
+        var id = new MembershipId(memberId);
+        var membership = await tenancy.Memberships.AsNoTracking()
+            .SingleOrDefaultAsync(candidate => candidate.TenantId == tenant && candidate.Id == id, cancellationToken);
+        return membership is not null
+            && await permissions.AnyGrantsAsync(tenant, membership.Roles, ProjectsPermissions.Read, cancellationToken);
+    }
+
     /// <summary>La traducción de estado (D-8): <c>New</c> es pendiente; <c>Open</c>, <c>WaitingInternal</c> y <c>WaitingOnCustomer</c> (que
     /// una tarea no alcanza) están en curso; <c>Resolved</c> y <c>Closed</c> están hechas, con <c>DoneAt</c> el cierre o, sin él, la
     /// resolución.</summary>

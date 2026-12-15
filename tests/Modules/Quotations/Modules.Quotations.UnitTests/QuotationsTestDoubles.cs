@@ -2361,4 +2361,10 @@ internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] ass
         Calls++;
         return Task.FromResult<Guid?>(null);
     }
+
+    public Task<bool> CanReadProjectsAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult(assignees.Any(assignee => assignee.MemberId == memberId));
+    }
 }

@@ -348,8 +348,13 @@ El contrato no fija esto; se implementa así y se nombra en el comentario de cie
    tarea lo publica, también tomarla uno mismo); el consumidor no usa el payload para el nuevo responsable sino `FindAssigneeAsync`, así
    dos reasignaciones fuera de orden terminan en el responsable vigente. Entre la reasignación y el consumo (el timbre lo hace casi
    inmediato; la red de seguridad, 10 s) manda el estimador anterior.
-10. **D-10. El nuevo responsable es estimador aunque no tenga `projects.read`.** CA-4 filtra a quién se ofrece y acepta desde la cotización;
-    reasignar es de Soporte, que no conoce Proyectos. Sin `projects.read` la ruta le responde 403 hasta que le den el permiso.
+10. **D-10. El nuevo responsable sólo es estimador si tiene `projects.read`.** CA-4 filtra a quién se ofrece y acepta desde la cotización;
+    reasignar es de Soporte, que no conoce Proyectos, y quien tiene `support.ticket.manage` sin `projects.manage` podría tomar la tarea
+    allá y ganar escritura sobre el alcance (`EnsureScopeEditorAsync`). Por eso el consumidor (`ProjectEstimationTaskReassignedApplier`)
+    pregunta por el puerto (`IProjectQuotationTasks.CanReadProjectsAsync`, en la base y no en claims): sin `projects.read` el estimador
+    queda como está, se registra un log con los ids y el mensaje se marca procesado, sin falla ni reintento (reintentar no cambia nada).
+    Cuando le den el permiso, una reasignación nueva lo mueve. Prueba:
+    `QuotationsSupportEventsConsumerTests.AReassignmentToSomeoneWithoutProjectsReadLeavesTheEstimatorAsIs`.
 11. **D-11. Con tarea de estimación, el estimador se cambia en «Tareas»:** `PUT /projects/quotations/{id}` con otro `estimatorMemberId` es
     `422 validation.failed` en `estimatorMemberId` (el mismo valor pasa). Un solo escritor del dato; la alternativa (reasignar la tarea
     desde la cabecera) es otra escritura cruzada en un `PUT` con `If-Match`.

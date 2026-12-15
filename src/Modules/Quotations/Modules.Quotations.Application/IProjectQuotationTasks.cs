@@ -70,4 +70,8 @@ public interface IProjectQuotationTasks
 
     /// <summary>El responsable vigente de la tarea, leído de Soporte; <c>null</c> si la tarea no existe o no tiene.</summary>
     Task<Guid?> FindAssigneeAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
+    /// <summary>Si el miembro tiene <c>projects.read</c>, revisado en la base sobre los roles de su membresía y no en los claims de quien
+    /// llama (el mismo criterio con que <see cref="ListAssigneesAsync"/> ofrece a un responsable).</summary>
+    Task<bool> CanReadProjectsAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 }

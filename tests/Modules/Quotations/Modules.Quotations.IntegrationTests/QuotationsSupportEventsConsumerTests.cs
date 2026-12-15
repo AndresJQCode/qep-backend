@@ -197,6 +197,28 @@ public sealed class QuotationsSupportEventsConsumerTests(SharedQuotationsHost sh
         Assert.Equal(setup.CamilaId, (await QuotationAsync(setup, url)).EstimatorId);
     }
 
+    // D-10: quien recibe la tarea en Soporte pero no tiene projects.read no gana la escritura del alcance: el estimador queda como está.
+    [Fact]
+    public async Task AReassignmentToSomeoneWithoutProjectsReadLeavesTheEstimatorAsIs()
+    {
+        var setup = await SetUpAsync(sharedHost);
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        await SeedCustomRoleAsync(setup.Factory, setup.TenantId, "task-only", "Sólo tareas", SupportPermissions.TaskUse);
+        var (withoutProjects, _) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Beatriz Bernal", roles: ["task-only"]);
+        var (created, taskId, url) = await EstimationTaskForTomasAsync(setup);
+        await ReassignAsync(setup, taskId, withoutProjects);
+        var before = await QuotationAsync(setup, url);
+
+        await DrainAsync(setup.Factory);
+
+        Assert.Equal(before, await QuotationAsync(setup, url));
+        Assert.Equal(setup.TomasId, before.EstimatorId);
+        Assert.DoesNotContain("quotation.project.estimator_reassigned", await AuditActionsOfAsync(setup.Factory, created.Id));
+        // Procesado sin falla ni reintento: el siguiente lote no lo vuelve a tomar.
+        Assert.Equal(0, await PendingAsync(setup.Factory, setup.TenantId));
+    }
+
     // D-9: el consumidor relee el responsable vigente, así que el orden en que llegan los mensajes no importa. Tres reasignaciones
     // (Camila, Tomás, Camila) y los mensajes en orden inverso: el estimador es el responsable de ahora.
     [Fact]
