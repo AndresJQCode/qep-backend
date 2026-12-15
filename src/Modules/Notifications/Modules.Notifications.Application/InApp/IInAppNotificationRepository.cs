@@ -8,7 +8,7 @@ namespace Modules.Notifications.Application;
 /// </summary>
 public interface IInAppNotificationRepository
 {
-    /// <summary>Newest first (created, then id). <paramref name="after"/> is the last entry of the previous page. Asks for what it is told:
+    /// <summary>Newest first (created, then id), without the dismissed ones. <paramref name="after"/> is the last entry of the previous page. Asks for what it is told:
     /// the handler passes one more than the page to know whether there is a next one.</summary>
     Task<IReadOnlyList<InAppNotification>> ListAsync(
         Guid tenantId,
@@ -20,7 +20,7 @@ public interface IInAppNotificationRepository
 
     Task<int> CountUnreadAsync(Guid tenantId, Guid memberId, CancellationToken cancellationToken);
 
-    /// <returns>The entry marked read (the first <c>ReadAt</c> stays when it already was), or <c>null</c> when it is not the caller's.</returns>
+    /// <returns>The entry marked read (the first <c>ReadAt</c> stays when it already was), or <c>null</c> when it is not the caller's or was dismissed.</returns>
     Task<InAppNotification?> MarkReadAsync(Guid tenantId, Guid memberId, Guid notificationId, DateTimeOffset now, CancellationToken cancellationToken);
 
     /// <summary>Marks the caller's unread entries of <paramref name="kind"/> about <paramref name="resourceId"/> (task-notices spec D-2).</summary>
@@ -30,4 +30,8 @@ public interface IInAppNotificationRepository
 
     /// <summary>Marks the unread ones created at or before <paramref name="upTo"/>, or every unread one when it is <c>null</c>.</summary>
     Task MarkAllReadAsync(Guid tenantId, Guid memberId, DateTimeOffset? upTo, DateTimeOffset now, CancellationToken cancellationToken);
+
+    /// <summary>Dismisses the caller's read entries (spec 2026-12-14): they leave the screen, the rows stay until retention.</summary>
+    /// <returns>How many it dismissed now; the ones already dismissed do not count.</returns>
+    Task<int> DismissReadAsync(Guid tenantId, Guid memberId, DateTimeOffset now, CancellationToken cancellationToken);
 }

@@ -86,6 +86,19 @@ public sealed class NotificationsDbContextMappingTests
         Assert.Contains(entry.GetIndexes(), index => index.GetDatabaseName() == "IX_in_app_notifications_created");
     }
 
+    // Spec 2026-12-14 (delete read): a dismissed entry stays in the table so the dedupe key keeps blocking a republished event. Nullable and
+    // additive: the pods of the previous version do not read it.
+    [Fact]
+    public void InAppNotificationsHaveANullableDismissedAt()
+    {
+        using var context = new NotificationsDbContextFactory().CreateDbContext([]);
+        var dismissedAt = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(InAppNotification))!
+            .FindProperty(nameof(InAppNotification.DismissedAt))!;
+
+        Assert.Equal("dismissed_at", dismissedAt.GetColumnName());
+        Assert.True(dismissedAt.IsNullable);
+    }
+
     // The worker claims by (status, due_at) and the writer's ON CONFLICT names the unique index by column, so both are part of the contract.
     [Fact]
     public void TaskNoticeEscalationsHaveAUniqueIndexOnTheEntry()
