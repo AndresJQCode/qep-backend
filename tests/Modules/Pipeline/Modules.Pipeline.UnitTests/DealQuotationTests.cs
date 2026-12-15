@@ -105,6 +105,22 @@ public sealed class DealQuotationTests
         Assert.Equal(((Guid?)orderId, (DateTimeOffset?)Now.AddDays(1)), (quotation.OrderId, quotation.OrderCancelledAt));
     }
 
+    // MarkApproved dice si la foto entró a Approved ahora: la aprobación repetida y la foto convertida devuelven false.
+    [Fact]
+    public void ARepeatedApprovalReportsItWasAlreadyApproved()
+    {
+        var quotation = Sent();
+        var first = quotation.MarkApproved("COT-0001", quotation.CustomerId, 1_000m, "COP", Now);
+        var second = quotation.MarkApproved("COT-0001", quotation.CustomerId, 1_000m, "COP", Now.AddHours(1));
+
+        var converted = Sent();
+        converted.Refresh("COT-0001", converted.CustomerId, 1_000m, "COP", converted: true, Guid.CreateVersion7(), Now);
+        var onConverted = converted.MarkApproved("COT-0001", converted.CustomerId, 1_000m, "COP", Now.AddHours(1));
+
+        Assert.Equal((true, false, false, DealQuotationStatus.Approved, DealQuotationStatus.Converted),
+            (first, second, onConverted, quotation.Status, converted.Status));
+    }
+
     // Un order.cancelled viejo (de un pedido que ya no es el vigente) no marca la foto.
     [Fact]
     public void ACancellationOfAnotherOrderChangesNothing()

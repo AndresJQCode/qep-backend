@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **un `approved.v1` repetido ya no gana un negocio reabierto a mano, un solo helper `Jsonb<T>` mapea las columnas jsonb de proyecto y `ApproveProject` pasa por `Touch`; sin migración.**
+  Rama `feature/projects-approve-debt`, tarjeta Trello `kjnA49EB`. Pendiente de prueba manual del owner: PDF real de una aprobada con fase aceptada contra qcode-pdf.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se aprueba a mano: congela montos e IVA por hito, no crea pedido y gana el negocio del embudo; migraciones aditivas `AddProjectQuotationApproval` y `AllowApprovedDealQuotations`.**
   Rama `feature/projects-quotation-approve`, tarjeta Trello `u3desxde`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **módulo `Invoicing` con proveedor de facturación por empresa, rutas `/invoicing/companies`, permisos `invoicing.*` aceptados en Siigo y tres migraciones aditivas; despliegue con corte.**

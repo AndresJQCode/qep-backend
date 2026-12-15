@@ -79,18 +79,22 @@ public sealed class DealQuotation
     /// <summary>Spec 2026-12-15 de aprobación: el cliente aprobó la cotización de proyecto. Deja la foto en
     /// <see cref="DealQuotationStatus.Approved"/> y sin pedido (<see cref="OrderId"/> no se toca: una aprobación no es una conversión).
     /// Una foto ya <see cref="DealQuotationStatus.Converted"/> sigue siéndolo.</summary>
-    public void MarkApproved(string quotationNumber, Guid customerId, decimal total, string currency, DateTimeOffset now)
+    /// <returns><c>true</c> sólo si la foto entra a <see cref="DealQuotationStatus.Approved"/> ahora; <c>false</c> si ya lo estaba
+    /// (aprobación repetida, el mismo hecho reentregado) o es <see cref="DealQuotationStatus.Converted"/>.</returns>
+    public bool MarkApproved(string quotationNumber, Guid customerId, decimal total, string currency, DateTimeOffset now)
     {
         QuotationNumber = quotationNumber;
         CustomerId = customerId;
         Total = total;
         Currency = currency;
+        var entersApproved = Status != DealQuotationStatus.Converted && Status != DealQuotationStatus.Approved;
         if (Status != DealQuotationStatus.Converted)
         {
             Status = DealQuotationStatus.Approved;
         }
 
         UpdatedAt = now;
+        return entersApproved;
     }
 
     public void LinkTo(Guid dealId, DateTimeOffset now)
