@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Support.Application;
 using Modules.Support.Infrastructure.Legal;
+using Modules.Support.Infrastructure.Messaging;
 using Modules.Support.Infrastructure.Pdf;
 using Modules.Support.Infrastructure.Persistence;
 
@@ -84,6 +85,8 @@ public static class SupportInfrastructureExtensions
         services.AddScoped<SupportUnassignedAlertStore>();
         // Task-notices spec 2026-11-22 §5.7 and D-7: what the notice escalation re-checks before sending; reached through a Bootstrapper port.
         services.AddScoped<ISupportTaskNoticeReader, SupportTaskNoticeReader>();
+        // Spec 2026-12-15: el consumidor del outbox para los eventos de la cotización de proyecto (el worker, con los demás, abajo).
+        services.AddSingleton<SupportProjectQuotationEventsProcessor>();
         services.AddOptions<SupportWorkerOptions>().Bind(configuration.GetSection(SupportWorkerOptions.SectionName));
         if (configuration.GetValue($"{SupportWorkerOptions.SectionName}:Enabled", true))
         {
@@ -91,6 +94,7 @@ public static class SupportInfrastructureExtensions
             services.AddHostedService<SupportSurveyWorker>();
             services.AddHostedService<SupportAutoCloseWorker>();
             services.AddHostedService<SupportUnassignedAlertWorker>();
+            services.AddHostedService<SupportProjectQuotationEventsWorker>();
         }
 
         return services;
