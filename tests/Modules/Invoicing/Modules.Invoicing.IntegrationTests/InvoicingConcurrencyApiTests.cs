@@ -1,7 +1,5 @@
 using System.Net;
-using BuildingBlocks.Application;
-using Microsoft.Extensions.DependencyInjection;
-using Modules.Invoicing.Application;
+using System.Net.Http.Json;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -64,26 +62,19 @@ public sealed class InvoicingConcurrencyApiTests
         (await world.Client.GetAsync(world.CompaniesRoute, Ct)).EnsureSuccessStatusCode();
         using var gate = new Barrier(2);
 
-        // La ruta vieja de Siigo se conecta al servicio de aplicación en el bloque 3: aquí se maneja el mismo servicio que usará.
+        // La ruta vieja real de Siigo (la que el frontend viejo todavía llama): escribe en la misma asignación por InvoicingAssignments.
         async Task<HttpStatusCode> OldRouteAsync()
         {
             await Task.Yield();
             gate.SignalAndWait(Ct);
-            await using var scope = world.Factory.Services.CreateAsyncScope();
-            try
+            using var request = new HttpRequestMessage(
+                HttpMethod.Put, $"/api/v1/tenants/{world.TenantId}/siigo/connections/{world.MainConnection}/company")
             {
-                await scope.ServiceProvider.GetRequiredService<InvoicingAssignments>().MoveConnectionAsync(
-                    world.TenantId, world.OwnerUserId, "siigo", world.MainConnection, world.NorthCompany, Ct);
-                return HttpStatusCode.OK;
-            }
-            catch (ResourceConflictException)
-            {
-                return HttpStatusCode.Conflict;
-            }
-            catch (RequestConcurrencyException)
-            {
-                return HttpStatusCode.PreconditionFailed;
-            }
+                Content = JsonContent.Create(new { companyId = world.NorthCompany }),
+            };
+            request.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+            using var response = await world.Client.SendAsync(request, Ct);
+            return response.StatusCode;
         }
 
         async Task<HttpStatusCode> NewRouteAsync()

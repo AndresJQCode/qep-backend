@@ -20,11 +20,14 @@ public sealed class AssignSiigoCompanyValidator : AbstractValidator<AssignSiigoC
 }
 
 /// <summary>
-/// Spec 2026-11-18 §5.3, paso 2. En orden: tenant, permiso y módulo (403); la forma (422); la conexión del tenant (403); la versión
-/// (412 <c>concurrency.conflict</c>); la empresa del tenant y activa (422 <c>siigo.settings.company_invalid</c>). Si otra conexión del
-/// tenant ya factura con esa empresa, el guardado choca con <c>IX_settings_tenant_company</c> y <c>SiigoUnitOfWork</c> lo traduce, por
-/// nombre de índice, a 409 <c>siigo.settings.company_taken</c>: la comprobación previa sería sólo una respuesta amable y la carrera
-/// la cerraría el índice igual (salvo que quien la tiene ya no tenga conexión: esa fila huérfana se borra antes). Audita <c>siigo.settings.updated</c> con el nombre del paso, en la misma transacción.
+/// Spec 2026-11-18 §5.3, paso 2, y spec 2026-12-15 (Facturación electrónica). En orden: tenant, permiso y módulo (403); la forma (422); la
+/// conexión del tenant (403); la versión (412 <c>concurrency.conflict</c>); la empresa del tenant y activa (422
+/// <c>siigo.settings.company_invalid</c>). La escritura ya no es de Siigo: la hace <see cref="ISiigoCompanyAssignments"/> sobre la
+/// asignación común de Invoicing, con las mismas reglas que <c>PUT /invoicing/companies/{id}/provider</c>, y Invoicing refleja la empresa
+/// en <c>siigo.settings.company_id</c> dentro de su transacción. Si otra conexión viva ya factura con esa empresa, 409
+/// <c>siigo.settings.company_taken</c> como hoy; con facturas en envío o por confirmar en la conexión que se mueve, 409
+/// <c>invoicing.assignment.open_invoices</c> (la ruta nueva lo hace igual: dos caminos, un resultado). La configuración que este handler
+/// leyó la modificó otro contexto, así que se relee antes de armar la respuesta.
 /// </summary>
 public sealed class AssignSiigoCompanyHandler(
     IExecutionContext executionContext,
@@ -32,11 +35,9 @@ public sealed class AssignSiigoCompanyHandler(
     ISiigoConnectionDirectory connections,
     ISiigoSettingsRepository settingsRepository,
     ISiigoCompanyDirectory companies,
+    ISiigoCompanyAssignments assignments,
     ISiigoTaxRateDirectory taxRates,
     ISiigoMemberDirectory members,
-    ISiigoUnitOfWork unitOfWork,
-    ISiigoAuditRecorder auditRecorder,
-    IClock clock,
     IValidator<AssignSiigoCompanyCommand> validator) : ICommandHandler<AssignSiigoCompanyCommand, SiigoSettingsDto>
 {
     public async Task<SiigoSettingsDto> HandleAsync(AssignSiigoCompanyCommand command, CancellationToken cancellationToken)
@@ -55,20 +56,15 @@ public sealed class AssignSiigoCompanyHandler(
                 SiigoErrorCodes.SettingsCompanyInvalid, "The company does not exist in this tenant or is not active.");
         }
 
-        // Deleting a connection does not clean its settings (soft reference, no FK), so a row can outlive its connection and keep the
-        // company locked through IX_settings_tenant_company. Whoever holds it and no longer has a connection is released here; a live
-        // holder is left alone and the index answers 409 company_taken.
-        var holder = await settingsRepository.FindByCompanyAsync(command.TenantId, company.Id, [], cancellationToken);
-        if (holder is not null
-            && holder.ConnectionId != settings.ConnectionId
-            && await connections.FindAsync(command.TenantId, holder.ConnectionId, cancellationToken) is null)
+        var outcome = await assignments.AssignAsync(
+            command.TenantId, executionContext.SubjectId, command.ConnectionId, company.Id, cancellationToken);
+        if (outcome == SiigoCompanyAssignmentOutcome.CompanyTaken)
         {
-            settingsRepository.Remove(holder);
+            throw new ResourceConflictException(
+                SiigoErrorCodes.SettingsCompanyTaken, "Another Siigo connection of this tenant already invoices with that company.");
         }
 
-        settings.AssignCompany(company.Id);
-        SiigoSettingsSupport.Audit(auditRecorder, executionContext, settings, SiigoSettingsSteps.Company, clock.UtcNow);
-        await unitOfWork.SaveChangesAsync(cancellationToken);
+        await settingsRepository.ReloadAsync(settings, cancellationToken);
         return await SiigoSettingsSupport.ToDtoAsync(settings, connection, companies, taxRates, members, cancellationToken);
     }
 }

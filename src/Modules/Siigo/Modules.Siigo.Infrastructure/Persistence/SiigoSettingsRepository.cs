@@ -62,4 +62,7 @@ internal sealed class SiigoSettingsRepository(SiigoDbContext dbContext) : ISiigo
     }
 
     public void Remove(SiigoSettings settings) => dbContext.Settings.Remove(settings);
+
+    public Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken) =>
+        dbContext.Entry(settings).ReloadAsync(cancellationToken);
 }

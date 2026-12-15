@@ -195,6 +195,8 @@ public sealed class SiigoAccountChangeTests
             throw new NotSupportedException();
 
         public void Remove(SiigoSettings settings) => throw new NotSupportedException();
+
+        public Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class FakeUnitOfWork : ISiigoUnitOfWork

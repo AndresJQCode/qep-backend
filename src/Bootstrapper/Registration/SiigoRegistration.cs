@@ -84,6 +84,8 @@ internal static class SiigoRegistration
         // empresa en siigo.settings.company_id.
         services.AddScoped<SiigoInvoicingFacts>();
         services.AddScoped<SiigoCompanyMirror>();
+        // La ruta vieja PUT …/company y la emisión leen y escriben la asignación de Invoicing por este puerto.
+        services.AddScoped<ISiigoCompanyAssignments, SiigoCompanyAssignments>();
         return services;
     }
 

@@ -141,6 +141,8 @@ public sealed class SiigoInvoicingFactsTests
             throw new NotSupportedException();
 
         public void Remove(SiigoSettings settings) => throw new NotSupportedException();
+
+        public Task ReloadAsync(SiigoSettings settings, CancellationToken cancellationToken) => throw new NotSupportedException();
     }
 
     private sealed class Invoices(IReadOnlyList<SiigoInvoice> rows) : ISiigoInvoiceRepository

@@ -10,10 +10,13 @@ namespace Modules.Siigo.Application.Settings;
 /// hasta que se retire (fuera de este spec). Facturación electrónica es la fuente; esto sólo refleja lo que ella escribe, dentro de su
 /// transacción (el adaptador <c>SiigoInvoicingProvider</c> enrola el <c>SiigoDbContext</c> en ella). Primero suelta, después asigna: el
 /// índice <c>IX_settings_tenant_company</c> no ve nunca a dos conexiones con la misma empresa. Audita <c>siigo.settings.updated</c> con el
-/// nombre del paso (<c>company</c>), como el paso «Empresa» del asistente.
+/// nombre del paso (<c>company</c>), como el paso «Empresa» del asistente. Borrar una conexión no limpia su configuración (<c>siigo.settings</c>
+/// no tiene FK a Integrations): la fila huérfana que todavía lleva a la empresa se borra, como lo hacía la ruta vieja, y una conexión viva
+/// sólo suelta la empresa.
 /// </summary>
 public sealed class SiigoCompanyMirror(
     ISiigoSettingsRepository settingsRepository,
+    ISiigoConnectionDirectory connections,
     ISiigoUnitOfWork unitOfWork,
     ISiigoAuditRecorder auditRecorder,
     IClock clock)
@@ -32,8 +35,7 @@ public sealed class SiigoCompanyMirror(
             && await settingsRepository.FindAsync(tenantId, releasedId, withVariantLinks: false, cancellationToken) is { } previous
             && previous.CompanyId == companyId)
         {
-            previous.ReleaseCompany();
-            Audit(previous, actorId, now);
+            await ReleaseAsync(previous, actorId, now, cancellationToken);
             released = true;
         }
 
@@ -50,10 +52,11 @@ public sealed class SiigoCompanyMirror(
         // Otra conexión (o una fila huérfana de una conexión borrada) que todavía lleva a la empresa la suelta: Invoicing ya decidió que
         // la empresa es de la conexión nueva.
         var holder = await settingsRepository.FindByCompanyAsync(tenantId, companyId, [], cancellationToken);
-        if (holder is not null && holder.ConnectionId != assignedId)
+        // La conexión que Invoicing acaba de soltar ya quedó sin empresa en memoria: la consulta la sigue viendo porque el guardado es
+        // después, y soltarla otra vez subiría su versión y su auditoría por segunda vez.
+        if (holder is not null && holder.ConnectionId != assignedId && holder.CompanyId == companyId)
         {
-            holder.ReleaseCompany();
-            Audit(holder, actorId, now);
+            await ReleaseAsync(holder, actorId, now, cancellationToken);
             released = true;
         }
 
@@ -70,6 +73,18 @@ public sealed class SiigoCompanyMirror(
             Audit(settings, actorId, now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
         }
+    }
+
+    private async Task ReleaseAsync(SiigoSettings settings, Guid actorId, DateTimeOffset now, CancellationToken cancellationToken)
+    {
+        if (await connections.FindAsync(settings.TenantId, settings.ConnectionId, cancellationToken) is null)
+        {
+            settingsRepository.Remove(settings);
+            return;
+        }
+
+        settings.ReleaseCompany();
+        Audit(settings, actorId, now);
     }
 
     private void Audit(SiigoSettings settings, Guid actorId, DateTimeOffset now) =>
