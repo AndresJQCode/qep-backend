@@ -202,7 +202,7 @@ public sealed class ProjectQuotationComposer(
         var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog);
 
         var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
-        var amounts = quotation.ProjectMilestoneAmounts();
+        var amounts = quotation.AllocateProjectMilestones();
         var milestones = pricing is null
             ? []
             : pricing.Milestones
@@ -265,8 +265,6 @@ public sealed class ProjectQuotationComposer(
             suggestedTotal);
     }
 
-    // El sugerido de un rol es horas por tarifa, a dos decimales y con el medio hacia arriba (D-19): el total es la suma de lo
-    // que se ve, no de otro cálculo.
     // El sugerido de todo el alcance: horas por rol por su tarifa (la congelada, o la de la configuración mientras no haya precio
     // guardado). La fila de la lista sólo necesita esto, sin armar el reparto de hitos ni los totales del precio.
     private static decimal SuggestedTotalOf(
@@ -280,6 +278,8 @@ public sealed class ProjectQuotationComposer(
         Guid roleId, Dictionary<Guid, ProjectRoleRate> frozen, IReadOnlyList<ProjectRoleFacts> catalog) =>
         frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog);
 
+    // El sugerido de un rol es horas por tarifa, a dos decimales y con el medio hacia arriba (D-19): el total es la suma de lo
+    // que se ve, no de otro cálculo.
     private static decimal Suggested(decimal hours, decimal hourlyRate) => ProjectPricingMath.SuggestedOf(hours, hourlyRate);
 
     private static IEnumerable<ProjectPlanRoleHours> InRoleOrder(

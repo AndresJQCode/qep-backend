@@ -965,10 +965,10 @@ public sealed class Quotation
     /// acepta el cliente al aprobar. Vacío si no hay precio. Es el único que decide con qué IVA se reparten los hitos: la consola
     /// del líder y la vista del cliente lo leen de aquí.
     /// </summary>
-    public ProjectMilestoneAmounts ProjectMilestoneAmounts() =>
+    public ProjectMilestoneAmounts AllocateProjectMilestones() =>
         ProjectPricing is { } pricing
             ? ProjectMilestoneAllocation.Allocate(RequireProjectPlan(), pricing, new HashSet<Guid>(), ItemizesVat)
-            : new Domain.ProjectMilestoneAmounts([], null);
+            : new ProjectMilestoneAmounts([], null);
 
     /// <summary>La guarda de las acciones del precio: cotización con plan, borrador y etapa <see cref="ProjectQuotationStage.Pricing"/>
     /// o <see cref="ProjectQuotationStage.Ready"/>; si no, <c>stage_invalid</c>. No cambia nada: la llama la aplicación antes de

@@ -14,7 +14,7 @@ public static class ProjectClientView
         Quotation quotation, string tenantName, string? customerName)
     {
         ArgumentNullException.ThrowIfNull(quotation);
-        var amounts = quotation.ProjectMilestoneAmounts();
+        var amounts = quotation.AllocateProjectMilestones();
         var plan = quotation.ProjectPlan
             ?? throw new InvalidOperationException("Only a quotation with a project plan has a client view.");
         var pricing = quotation.ProjectPricing;

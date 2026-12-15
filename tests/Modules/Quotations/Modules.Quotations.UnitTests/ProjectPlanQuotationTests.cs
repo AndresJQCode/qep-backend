@@ -638,10 +638,10 @@ public sealed class ProjectPlanQuotationTests
         var exempt = InPricing();
         Price(exempt, _prices.Edit(FortyThirtyThirty()), Account(chargesVat: false), new DateOnly(2027, 1, 15));
 
-        Assert.Empty(unpriced.ProjectMilestoneAmounts().Milestones);
-        Assert.Null(unpriced.ProjectMilestoneAmounts().Support);
-        Assert.Equal([532_000m, 399_000m, 399_000m], charged.ProjectMilestoneAmounts().Milestones.Select(milestone => milestone.TaxAmount));
-        Assert.Equal([0m, 0m, 0m], exempt.ProjectMilestoneAmounts().Milestones.Select(milestone => milestone.TaxAmount));
+        Assert.Empty(unpriced.AllocateProjectMilestones().Milestones);
+        Assert.Null(unpriced.AllocateProjectMilestones().Support);
+        Assert.Equal([532_000m, 399_000m, 399_000m], charged.AllocateProjectMilestones().Milestones.Select(milestone => milestone.TaxAmount));
+        Assert.Equal([0m, 0m, 0m], exempt.AllocateProjectMilestones().Milestones.Select(milestone => milestone.TaxAmount));
     }
 
     // El alcance sin una fase, con las estimaciones y los valores que ya tenía (se conservan por id).

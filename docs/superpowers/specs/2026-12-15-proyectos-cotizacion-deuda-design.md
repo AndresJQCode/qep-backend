@@ -112,7 +112,7 @@ cuando los hitos casi no tienen base gravada (el soporte se redondea solo y el d
 
 - `ProjectPlanLines.DocumentTax(IEnumerable<ProjectPlanLine> lines, bool itemizesVat)` (público, estático, función pura): `Σ TaxOf(base,
   itemizesVat ? tasa : 0)`. Lo llaman `ProjectPricingTotals.Of` y `ProjectMilestoneAllocation.Allocate`; nadie más suma `TaxOf` a mano.
-- `Quotation.ProjectMilestoneAmounts()` (público, en el agregado, junto a `ProjectPricingGaps()`): `ProjectMilestoneAllocation.Allocate(plan,
+- `Quotation.AllocateProjectMilestones()` (público, en el agregado, junto a `ProjectPricingGaps()`): `ProjectMilestoneAllocation.Allocate(plan,
   pricing, ∅, ItemizesVat)` con el `ItemizesVat` privado que ya usan las líneas (`ChargesVat && ItemizesTax`), o `ProjectMilestoneAmounts([],
   null)` sin precio. Es el único que decide con qué IVA se reparten los hitos del documento.
 - `ProjectQuotationComposer.PricingOf` y `ProjectClientView.Build` la llaman. `ProjectClientView.Build` **pierde** el parámetro `amounts`
@@ -184,10 +184,10 @@ Producción (`src/Modules/Quotations/`):
 - `Modules.Quotations.Domain/ProjectPlanLines.cs` — `DocumentTax`.
 - `Modules.Quotations.Domain/ProjectMilestoneAllocation.cs` — reparto de §2.2, `DocumentTax`, comentario de la clase.
 - `Modules.Quotations.Domain/ProjectPricingGap.cs` — `MilestonesInvalid` al final, con su `<summary>`.
-- `Modules.Quotations.Domain/Quotation.cs` — `ProjectPricingGaps()` (hueco nuevo y su `<summary>`), `ProjectMilestoneAmounts()`, comentario de
+- `Modules.Quotations.Domain/Quotation.cs` — `ProjectPricingGaps()` (hueco nuevo y su `<summary>`), `AllocateProjectMilestones()`, comentario de
   `MarkProjectReady`.
 - `Modules.Quotations.Application/ProjectPricingTotals.cs` — usa `DocumentTax`.
-- `Modules.Quotations.Application/ProjectQuotationComposer.cs` — `quotation.ProjectMilestoneAmounts()`, `SuggestedTotalOf`.
+- `Modules.Quotations.Application/ProjectQuotationComposer.cs` — `quotation.AllocateProjectMilestones()`, `SuggestedTotalOf`.
 - `Modules.Quotations.Application/ProjectClientView.cs` — `Build` sin `amounts`.
 - `Modules.Quotations.Application/ProjectClientViews.cs` — se borra `AmountsOf`.
 - `Modules.Quotations.Application/QuotationPdfProvider.cs` — sin `GetDisplayNameAsync` para la vista.
@@ -260,15 +260,15 @@ comportamiento no tiene RED: su red son las pruebas existentes que nombra, en ve
      mismo hueco (RED: no compila, el valor no existe).
    - `ReadyKeepsAPercentPlanAfterAPhaseIsRemoved` — lo mismo con `FortyThirtyThirty()` sin tocar «Construcción» (se borra otra fase que ningún
      hito nombra): «Lista» pasa a `Ready` (amarra que no hay falso positivo).
-   - `TheMilestoneAmountsFollowTheVatOfTheDocument` — `quotation.ProjectMilestoneAmounts()` sin precio está vacío; con 40/30/30 y `Account()` da
+   - `TheMilestoneAmountsFollowTheVatOfTheDocument` — `quotation.AllocateProjectMilestones()` sin precio está vacío; con 40/30/30 y `Account()` da
      IVA `[532_000, 399_000, 399_000]`; con `Account(chargesVat: false)`, `[0, 0, 0]` (RED: no compila).
-   Cambio: `MilestonesInvalid` al final de `ProjectPricingGapCode`; `ProjectPricingGaps()` lo agrega (§2.1); `Quotation.ProjectMilestoneAmounts()`.
+   Cambio: `MilestonesInvalid` al final de `ProjectPricingGapCode`; `ProjectPricingGaps()` lo agrega (§2.1); `Quotation.AllocateProjectMilestones()`.
    Siguen en verde `ReadyNamesWhatIsMissing`, `ReadyOnlyFromPricing`, `SavingWithGapsInReadyGoesBackToPricing`.
 
 ### Bloque B — aplicación y dobles (pasos 6 a 8)
 
 6. **Un solo cálculo de hitos.** Refactor: `ProjectQuotationComposer.PricingOf` y `ProjectClientView.Build` usan
-   `quotation.ProjectMilestoneAmounts()`; `Build` pierde `amounts`; se borra `ProjectClientViews.AmountsOf`; `ProjectPricingFixtures.ClientViewOf`
+   `quotation.AllocateProjectMilestones()`; `Build` pierde `amounts`; se borra `ProjectClientViews.AmountsOf`; `ProjectPricingFixtures.ClientViewOf`
    y `QuotationPdfProvider` se ajustan. Red en verde: `ProjectClientViewTests` (las tres), `ProjectQuotationHandlerTests.WithoutManageThePricingIsNull`
    y `TheDetailCarriesTheNamesTheScreenDraws`, `ProjectMilestoneAllocationTests`. Criterio (d).
 7. **Lecturas de más.** Refactor: el PDF arma la vista con `string.Empty` y sin `GetDisplayNameAsync` (comentario de §2.4); `SuggestedTotalOf`

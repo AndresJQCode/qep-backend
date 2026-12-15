@@ -401,7 +401,8 @@ public sealed class ProjectMilestoneAllocationTests
         decimal ValueOf() => random.Next(2) == 0 ? random.Next(1, 500) / 100m : random.Next(100_000, 900_000_000) / 100m;
 
         var phases = new List<ProjectPlanPhase>();
-        for (var phaseIndex = 0; phaseIndex < random.Next(1, 5); phaseIndex++)
+        var phaseCount = random.Next(1, 5);
+        for (var phaseIndex = 0; phaseIndex < phaseCount; phaseIndex++)
         {
             var items = Enumerable.Range(0, random.Next(1, 4))
                 .Select(_ => new ProjectPlanItem(Guid.CreateVersion7(), "Ítem", null, [], types[random.Next(types.Count)].Id, ValueOf()))

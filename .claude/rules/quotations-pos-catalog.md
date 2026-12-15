@@ -234,7 +234,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `Math.Max(0, …)` (rompe esa suma) ni calcularlo con la mezcla del documento entero (1.855.294 en vez de 760.000 + 570.000). Una opcional
   aceptada se lleva `DocumentTax(con aceptadas) − IVA₀` y no mueve los demás. Lo amarran `TheVatOfTheLastMilestoneIsNeverNegative`,
   `EveryMilestoneVatIsNonNegativeAndAddsUpToTheDocument` y `AnAcceptedTaxableOptionalPhaseMovesNoOtherMilestone`. El IVA del documento se
-  suma sólo en `ProjectPlanLines.DocumentTax` y los hitos salen sólo de `Quotation.ProjectMilestoneAmounts()`. «Lista» revalida el plan de
+  suma sólo en `ProjectPlanLines.DocumentTax` y los hitos salen sólo de `Quotation.AllocateProjectMilestones()`. «Lista» revalida el plan de
   pagos con `ProjectMilestoneAllocation.Validate` y lo dice como el hueco `MilestonesInvalid` de `missing[]` (mismo `422
   pricing_incomplete`, no un código nuevo): `ReadyRejectsAPaymentPlanThatNoLongerFitsTheScope`. La vista del
   cliente y el PDF nunca traen tarifas, sugerido, comentarios ni lo que pidió el cliente (`NeverCarriesRatesSuggestionsCommentsNorTheRequest`,
