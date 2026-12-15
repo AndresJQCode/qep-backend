@@ -98,7 +98,20 @@ public sealed class CreateProjectQuotationTaskHandler(
         var quotation = await ProjectQuotationLoader.LoadAsync(
             repository, command.TenantId, command.QuotationId, cancellationToken);
         quotation.EnsureAcceptsTasks();
+        var isEstimation = request.IsEstimation!.Value;
+        if (isEstimation)
+        {
+            quotation.EnsureAcceptsEstimationTask();
+        }
+
         await ProjectQuotationTaskGuard.EnsureAvailableAsync(tenantModules, command.TenantId, cancellationToken);
+        if (isEstimation && quotation.ProjectPlan!.EstimationTaskId is not null)
+        {
+            // D-5: una sola. Se revisa antes de radicar para no dejar una tarea huérfana en Soporte.
+            throw new ValidationException(
+                [new ValidationFailure(
+                    nameof(CreateProjectTaskRequest.IsEstimation), "Esta cotización ya tiene una tarea de estimación.")]);
+        }
 
         var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
         if (request.DueOn is { } dueOn && dueOn < calendar.Today)
@@ -142,7 +155,22 @@ public sealed class CreateProjectQuotationTaskHandler(
                 [new ValidationFailure(nameof(CreateProjectTaskRequest.ClientRequestId), "Esa solicitud ya se usó en otra cotización.")]);
         }
 
-        if (creation.Outcome == ProjectTaskCreationOutcome.Created)
+        if (isEstimation && quotation.ProjectPlan!.EstimationTaskId != creation.Task.Id)
+        {
+            // Creada o encontrada por la clave (la vez anterior la tarea quedó sin enlazar, D-2): su responsable pasa a ser el
+            // estimador y la cotización sube de versión. Es lo único que una tarea le cambia a la cotización (D-4).
+            var now = calendar.UtcNow;
+            quotation.AssignEstimationTask(creation.Task.Id, new MemberId(assigneeId), actor, now);
+            auditPublisher.Publish(
+                command.TenantId,
+                executionContext.SubjectId,
+                "quotation.project.estimation_task_assigned",
+                quotation.Id.ToString(),
+                "success",
+                now);
+            await unitOfWork.SaveChangesAsync(cancellationToken);
+        }
+        else if (creation.Outcome == ProjectTaskCreationOutcome.Created)
         {
             auditPublisher.Publish(
                 command.TenantId,

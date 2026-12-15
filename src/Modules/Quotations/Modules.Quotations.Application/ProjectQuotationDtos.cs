@@ -73,6 +73,9 @@ public sealed record ReturnToEstimationRequest(string? Note);
 /// falta para pasar a precio ni de qué botón ofrecer. Un total que no cierra se explica con un campo y no con una omisión.</item>
 /// <item><c>Stage</c> y <c>Status</c> viajan por nombre (<c>Estimating</c>, <c>Draft</c>): el diccionario lo tiene el frontend.</item>
 /// <item><c>TasksAvailable</c> dice si el módulo de soporte está prendido: sin él, la pantalla no ofrece las tareas.</item>
+/// <item><c>EstimationTaskId</c> es la tarea de estimación, o <c>null</c> si no hay: con ella el estimador es el responsable de la tarea y
+/// el formulario de cabecera lo muestra sin editar, para que el cambio se haga reasignando la tarea en «Tareas». Viaja aquí y no se
+/// deduce de la lista de tareas porque la cabecera se pinta antes de pedirla.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -97,7 +100,8 @@ public sealed record ProjectQuotationDto(
     bool TasksAvailable,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    long Version);
+    long Version,
+    Guid? EstimationTaskId = null);
 
 /// <summary>Fases, ítems sueltos, supuestos y exclusiones. Las listas viajan siempre, vacías si no hay nada: una lista que
 /// desaparece obliga a la pantalla a distinguir «sin dato» de «cero».</summary>

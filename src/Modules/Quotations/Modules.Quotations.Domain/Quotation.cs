@@ -695,6 +695,10 @@ public sealed class Quotation
         }
     }
 
+    /// <summary>La tarea de estimación sólo se pide en borrador y en <see cref="ProjectQuotationStage.Estimating"/> (D-5): fuera de
+    /// eso es <c>stage_invalid</c>. No cambia nada; la llama la aplicación antes de crear la tarea en Soporte.</summary>
+    public void EnsureAcceptsEstimationTask() => EnsurePlanStage(ProjectQuotationStage.Estimating);
+
     /// <summary>
     /// Enlaza la tarea de estimación (spec 2026-12-15, D-5): una sola por cotización, en borrador y en
     /// <see cref="ProjectQuotationStage.Estimating"/>. Su responsable pasa a ser el estimador y sube la versión. Que ya haya

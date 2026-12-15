@@ -54,7 +54,8 @@ public sealed class ProjectQuotationComposer(
             tasksAvailable,
             quotation.CreatedAt,
             quotation.UpdatedAt,
-            quotation.Version);
+            quotation.Version,
+            plan.EstimationTaskId);
     }
 
     /// <summary>Las filas de una página, con una llamada a cada puerto para toda la página (no una por fila).</summary>

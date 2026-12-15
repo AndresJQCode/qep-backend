@@ -335,4 +335,121 @@ public sealed class ProjectQuotationTasksApiTests(SharedQuotationsHost sharedHos
         using var listedByReader = await SendAsync(reader, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{open.Id}/tasks");
         await JsonOfAsync(listedByReader, HttpStatusCode.OK);
     }
+
+    [Fact]
+    public async Task AnEstimationTaskMakesItsAssigneeTheEstimator()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+
+        using var response = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{url}/tasks",
+            TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true),
+            "projects_quotation_estimation_task_created.json");
+
+        var task = await JsonOfAsync(response, HttpStatusCode.Created);
+        var taskId = task.GetProperty("id").GetGuid();
+        Assert.True(task.GetProperty("isEstimation").GetBoolean());
+        Assert.Equal("Estimar alcance y horas", task.GetProperty("title").GetString());
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var detail = await JsonOfAsync(fetched, HttpStatusCode.OK);
+        Assert.Equal(setup.TomasId, detail.GetProperty("estimatorMemberId").GetGuid());
+        Assert.Equal("Tomás Rueda", detail.GetProperty("estimatorName").GetString());
+        Assert.Equal(taskId, detail.GetProperty("estimationTaskId").GetGuid());
+        Assert.Equal(created.Version + 1, detail.GetProperty("version").GetInt64());
+        Assert.Contains("quotation.project.estimation_task_assigned", await AuditActionsOfAsync(setup.Factory, created.Id));
+
+        // La tarea sale marcada en la lista.
+        using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks");
+        var row = Assert.Single((await JsonOfAsync(listed, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
+        Assert.True(row.GetProperty("isEstimation").GetBoolean());
+
+        // Tomás, con sólo projects.read, ya edita el alcance: es el estimador.
+        using var estimator = CreateClient(
+            setup.Factory, setup.TomasUserId.ToString(), setup.TenantId.ToString(), ProjectReaderPermissions);
+        using var saved = await SendAsync(
+            estimator, HttpMethod.Put, $"{url}/scope", CompleteScope(setup.Development), ifMatch: "2");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+
+        // Una segunda tarea de estimación no entra, y nada se crea en Soporte.
+        using var second = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{url}/tasks",
+            TaskBody(Guid.CreateVersion7(), setup.CamilaId, isEstimation: true));
+        var problem = await ProblemAsync(second, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.True(problem.GetProperty("errors").TryGetProperty("isEstimation", out _));
+        using var afterwards = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks");
+        Assert.Single((await JsonOfAsync(afterwards, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task AnEstimationTaskInPricingIsStageInvalid()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var saved = await SendAsync(
+            setup.Manager, HttpMethod.Put, $"{url}/scope", CompleteScope(setup.Development), ifMatch: "1");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+        using var submitted = await SendAsync(setup.Manager, HttpMethod.Post, $"{url}/submit-scope", ifMatch: "2");
+        await JsonOfAsync(submitted, HttpStatusCode.OK);
+
+        using var estimation = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{url}/tasks",
+            TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true));
+        await ProblemAsync(estimation, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+
+        // Una tarea común sí: la cotización sigue en borrador.
+        using var common = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/tasks", TaskBody(Guid.CreateVersion7(), setup.TomasId));
+        await JsonOfAsync(common, HttpStatusCode.Created);
+        using var listed = await SendAsync(setup.Manager, HttpMethod.Get, $"{url}/tasks");
+        Assert.Single((await JsonOfAsync(listed, HttpStatusCode.OK)).GetProperty("tasks").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task WithAnEstimationTaskTheHeaderKeepsTheEstimator()
+    {
+        var setup = await SetUpAsync();
+        using var managerClient = setup.Manager;
+        using var supportClient = setup.SupportReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var task = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{url}/tasks", TaskBody(Guid.CreateVersion7(), setup.TomasId, isEstimation: true));
+        await JsonOfAsync(task, HttpStatusCode.Created);
+
+        object Header(Guid estimatorId) => new
+        {
+            name = "Portal de pacientes",
+            clientRequest = "Un portal para que los pacientes agenden y consulten sus citas.",
+            leadMemberId = setup.LeadId,
+            estimatorMemberId = estimatorId,
+            promisedOn = "2027-02-01",
+        };
+
+        using var changed = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            url,
+            Header(setup.CamilaId),
+            "projects_quotation_header_estimator_locked.json",
+            ifMatch: "2");
+        var problem = await ProblemAsync(changed, HttpStatusCode.UnprocessableEntity, "validation.failed");
+        Assert.True(problem.GetProperty("errors").TryGetProperty("estimatorMemberId", out _));
+
+        using var same = await SendAsync(setup.Manager, HttpMethod.Put, url, Header(setup.TomasId), ifMatch: "2");
+        var detail = await JsonOfAsync(same, HttpStatusCode.OK);
+        Assert.Equal(setup.TomasId, detail.GetProperty("estimatorMemberId").GetGuid());
+    }
 }
