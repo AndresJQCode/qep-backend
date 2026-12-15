@@ -120,6 +120,18 @@ internal static class ProjectPricingSupport
             .Where(message => message.PayloadJson.Contains(quotationId.ToString(), StringComparison.OrdinalIgnoreCase))
             .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.Clone())];
 
+    public static async Task<IReadOnlyList<string?>> HistoryDetailsOfAsync(QepApiFactory factory, Guid quotationId)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
+        return await dbContext.QuotationHistoryEntries
+            .AsNoTracking()
+            .Where(entry => entry.QuotationId == new QuotationId(quotationId))
+            .OrderBy(entry => entry.EventAt)
+            .Select(entry => entry.Details)
+            .ToListAsync(Ct);
+    }
+
     public static async Task<IReadOnlyList<string>> HistoryOfAsync(QepApiFactory factory, Guid quotationId)
     {
         await using var scope = factory.Services.CreateAsyncScope();

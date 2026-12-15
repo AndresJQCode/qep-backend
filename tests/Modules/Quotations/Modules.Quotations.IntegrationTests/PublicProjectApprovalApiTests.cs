@@ -184,7 +184,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal([532_000m, 399_000m, 399_000m], console.Pricing!.Milestones.Select(milestone => milestone.TaxAmount));
         Assert.Equal(
             ["Created", "ScopeSubmitted", "MarkedReady", "Sent", "Approved"], await HistoryOfAsync(setup.Factory, first.Quotation.Id));
-        var details = await HistoryDetailsOfAsync(setup, first.Quotation.Id);
+        var details = await HistoryDetailsOfAsync(setup.Factory, first.Quotation.Id);
         Assert.Equal("Aprobada por el cliente (enlace).", details[^1]);
         var audit = Assert.Single(await AuditEntriesOfAsync(setup.Factory, first.Quotation.Id, "quotation.project.approved"));
         Assert.Equal("System", audit.GetProperty("actorType").GetString());
@@ -591,17 +591,5 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal("no-store", cookie.Headers.CacheControl?.ToString());
         Assert.Equal(HttpStatusCode.Forbidden, noClientHeader.StatusCode);
         Assert.Contains("X-Qep-Client", await noClientHeader.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
-    }
-
-    private static async Task<IReadOnlyList<string?>> HistoryDetailsOfAsync(Setup setup, Guid quotationId)
-    {
-        await using var scope = setup.Factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
-        return await dbContext.QuotationHistoryEntries
-            .AsNoTracking()
-            .Where(entry => entry.QuotationId == new QuotationId(quotationId))
-            .OrderBy(entry => entry.EventAt)
-            .Select(entry => entry.Details)
-            .ToListAsync(Ct);
     }
 }

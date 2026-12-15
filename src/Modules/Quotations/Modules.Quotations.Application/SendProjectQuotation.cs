@@ -138,6 +138,8 @@ public sealed partial class SendProjectQuotationHandler(
                     language),
                 CancellationToken.None);
 
+            // Un timeout del proveedor también llega como rechazo, aunque el correo pudo salir: se prefiere cerrar el enlace y que el
+            // líder reenvíe a dejar abierto uno que quizá nadie recibió.
             if (result == ProjectQuotationEmailResult.Failed)
             {
                 await UndoAsync(quotation, link, undo, sentBy);
@@ -153,6 +155,10 @@ public sealed partial class SendProjectQuotationHandler(
             }
             catch (Exception exception)
             {
+                // Lo escrito en este guardado se descarta; la línea de tiempo lo anota por fuera, como `SendQuotationHandler`.
+                await sendFailureLog.RecordAsync(
+                    SendFailedEntry(quotation, sentBy, QuotationChangeSummary.SendFailed(QuotationSendStage.Persistence), clock.UtcNow),
+                    CancellationToken.None);
                 throw new QuotationsDomainException(
                     "quotation.send.unrecorded",
                     "The quotation email was sent, but the send could not be recorded.",
@@ -187,18 +193,12 @@ public sealed partial class SendProjectQuotationHandler(
     private async Task UndoAsync(Quotation quotation, ProjectApprovalLink link, ProjectSendUndo undo, MemberId sentBy)
     {
         var now = clock.UtcNow;
-        var entry = QuotationHistoryEntry.Create(
-            QuotationHistoryEntryId.New(),
-            quotation.Id,
-            QuotationHistoryEventType.SendFailed,
-            sentBy,
-            QuotationChangeSummary.SendFailed(QuotationSendStage.Email),
-            now);
         try
         {
             quotation.RevertProjectSend(undo, now);
             link.Revoke(now);
-            repository.AddHistoryEntry(entry);
+            repository.AddHistoryEntry(
+                SendFailedEntry(quotation, sentBy, QuotationChangeSummary.SendFailed(QuotationSendStage.Email), now));
             auditPublisher.Publish(
                 quotation.TenantId,
                 executionContext.SubjectId,
@@ -212,9 +212,18 @@ public sealed partial class SendProjectQuotationHandler(
         // el llamador lanza igual el 502 del correo.
         catch (Exception exception)
         {
+            // Si el cambio que ganó fue la aprobación del cliente por este enlace (le llegó antes de que volviera el proveedor), la
+            // revocación marca un enlace ya aprobado: la aprobación se mantiene y la página la sigue mostrando (`Approved` no mira la
+            // revocación).
             await links.RevokeAsync(quotation.TenantId, link.Id, now, CancellationToken.None);
-            await sendFailureLog.RecordAsync(entry, CancellationToken.None);
+            await sendFailureLog.RecordAsync(
+                SendFailedEntry(quotation, sentBy, QuotationChangeSummary.ProjectSendNotRestored(), now), CancellationToken.None);
             LogUndoFailed(logger, quotation.Id.Value, exception.GetType().Name);
         }
     }
+
+    private static QuotationHistoryEntry SendFailedEntry(
+        Quotation quotation, MemberId sentBy, string details, DateTimeOffset occurredAt) =>
+        QuotationHistoryEntry.Create(
+            QuotationHistoryEntryId.New(), quotation.Id, QuotationHistoryEventType.SendFailed, sentBy, details, occurredAt);
 }

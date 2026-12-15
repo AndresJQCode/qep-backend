@@ -212,6 +212,11 @@ public static class QuotationChangeSummary
     /// <summary>Un reenvío: el enlace anterior queda cerrado y el cliente recibe uno nuevo. Mismo criterio que <see cref="ProjectSent"/>.</summary>
     public static string ProjectResent() => "Reenviada al correo del cliente con un enlace de aprobación nuevo.";
 
+    /// <summary>El correo se rechazó y además el deshacer no se pudo guardar (otro cambió la cotización entretanto, o falló la base):
+    /// no se puede decir que quedó como estaba.</summary>
+    public static string ProjectSendNotRestored() =>
+        "No se pudo enviar la cotización: el proveedor de correo rechazó el mensaje y no pudimos restaurarla. Revisa su estado antes de reintentar.";
+
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 
     public static string ConvertedToOrder(string orderNumber) =>

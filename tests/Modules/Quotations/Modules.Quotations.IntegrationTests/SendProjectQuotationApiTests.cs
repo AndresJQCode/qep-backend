@@ -269,6 +269,61 @@ public sealed class SendProjectQuotationApiTests(SharedQuotationsHost sharedHost
         Assert.Single(await EventsOfAsync(setup.Factory, SentEvent, ready.Id));
     }
 
+    // CA-3: otro cambia la cotización mientras el correo rechazado está en camino: el deshacer cae por concurrencia, su cambio se
+    // conserva, el enlace se revoca igual y la línea de tiempo no dice que la cotización quedó como estaba.
+    [Fact]
+    public async Task ARejectedEmailWhoseUndoLosesToAnotherChangeStillClosesTheLink()
+    {
+        await using var lease = await RentAsync();
+        var setup = await ProjectPricingSupport.SetUpAsync(lease.Factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var address = (await SetClientEmailAsync(setup))!;
+        var ready = await ReadyAsync(setup);
+        setup.Factory.Email.FailFor(address);
+        var reached = setup.Factory.Email.Hold(address);
+        Task<HttpResponseMessage>? sending = null;
+
+        try
+        {
+            sending = PostSendAsync(setup, ready);
+            await reached.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+            using var edit = await SendAsync(
+                setup.Manager,
+                HttpMethod.Put,
+                $"{QuotationsOf(setup.TenantId)}/{ready.Id}",
+                new
+                {
+                    name = "Otro nombre",
+                    clientRequest = "Otro pedido",
+                    leadMemberId = setup.LeadId,
+                    estimatorMemberId = setup.EstimatorId,
+                    promisedOn = "2027-03-01",
+                },
+                ifMatch: (ready.Version + 1).ToString(CultureInfo.InvariantCulture));
+            Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        }
+        finally
+        {
+            setup.Factory.Email.Release(address);
+        }
+
+        using var response = await sending;
+
+        await ProblemAsync(response, HttpStatusCode.BadGateway, "quotation.project.email_failed");
+        var stored = await StoredAsync(setup.Factory, ready.Id);
+        Assert.Equal((QuotationStatus.Sent, ready.Version + 2), (stored.Status, stored.Version));
+        Assert.Equal("Otro nombre", stored.ProjectPlan!.Name);
+        var link = Assert.Single(await LinksOfAsync(setup.Factory, ready.Id));
+        Assert.NotNull(link.RevokedAt);
+        var history = await HistoryOfAsync(setup.Factory, ready.Id);
+        Assert.Equal("SendFailed", history[^1]);
+        Assert.Equal(
+            "No se pudo enviar la cotización: el proveedor de correo rechazó el mensaje y no pudimos restaurarla. Revisa su estado antes de reintentar.",
+            (await HistoryDetailsOfAsync(setup.Factory, ready.Id))[^1]);
+        Assert.Empty(await EventsOfAsync(setup.Factory, SentEvent, ready.Id));
+    }
+
     // El correo salió y el evento no se pudo guardar: «sin registrar», y el enlace sigue abierto porque el cliente ya lo tiene.
     [Fact]
     public async Task AnAcceptedEmailWhoseEventIsNotSavedIsUnrecorded()
@@ -298,6 +353,11 @@ public sealed class SendProjectQuotationApiTests(SharedQuotationsHost sharedHost
         var link = Assert.Single(await LinksOfAsync(setup.Factory, ready.Id));
         Assert.Null(link.RevokedAt);
         Assert.Empty(await EventsOfAsync(setup.Factory, SentEvent, ready.Id));
+        // La línea de tiempo dice que el correo salió y no quedó registrado, para que nadie reenvíe sin revisar.
+        Assert.Equal(["Created", "ScopeSubmitted", "MarkedReady", "Sent", "SendFailed"], await HistoryOfAsync(setup.Factory, ready.Id));
+        Assert.Equal(
+            "No se pudo enviar la cotización: el mensaje salió pero no pudimos registrar el envío. Revisa con el cliente antes de reintentar.",
+            (await HistoryDetailsOfAsync(setup.Factory, ready.Id))[^1]);
     }
 
     // Un doble clic no manda dos correos: el segundo envío es 409 mientras el primero sigue en el canal.
