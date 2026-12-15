@@ -1133,6 +1133,10 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("pdf_file_id");
 
+                    b.Property<Guid?>("ProjectEstimationTaskId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("project_estimation_task_id");
+
                     b.Property<Guid?>("ProjectEstimatorId")
                         .HasColumnType("uuid")
                         .HasColumnName("project_estimator_id");
@@ -1260,6 +1264,11 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("IX_quotations_tenant_external_key")
                         .HasFilter("external_key IS NOT NULL");
+
+                    b.HasIndex("TenantId", "ProjectEstimationTaskId")
+                        .IsUnique()
+                        .HasDatabaseName("IX_quotations_tenant_estimation_task")
+                        .HasFilter("project_estimation_task_id IS NOT NULL");
 
                     b.HasIndex("TenantId", "QuotationNumber")
                         .IsUnique()

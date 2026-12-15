@@ -487,6 +487,10 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotation);
 
+    public Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(quotation.ProjectEstimationTaskId == taskId ? quotation : null);
+
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.HasProjectPlan));
@@ -786,6 +790,10 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
     public Task<Quotation?> FindUntrackedAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotations.FirstOrDefault());
+
+    public Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken) =>
+        Task.FromResult(quotations.FirstOrDefault(value => value.ProjectEstimationTaskId == taskId));
 
     public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>

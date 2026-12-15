@@ -30,6 +30,11 @@ public interface IQuotationRepository
     Task<Quotation?> FindAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken);
 
+    /// <summary>La cotización con plan cuya tarea de estimación es esa (spec 2026-12-15 §2), rastreada y sin líneas ni partes
+    /// (el plan no las usa), o <c>null</c>. Sólo ve el tenant pedido.</summary>
+    Task<Quotation?> FindByEstimationTaskAsync(
+        Guid tenantId, Guid taskId, CancellationToken cancellationToken);
+
     /// <summary>
     /// Igual que <see cref="FindAsync"/> —con líneas y partes— pero sin rastreo (spec 2026-09-17,
     /// decisión 4): el cálculo previo de «Editar pedido» muta el agregado en memoria, y así nada de
