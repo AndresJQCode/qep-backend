@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto genera tareas de Soporte (`origin` en el ticket) y una tarea de estimación que fija al estimador; los eventos de Soporte mueven la etapa; dos migraciones aditivas.**
+  Rama `feature/projects-quotation-tasks`, tarjeta Trello `QZDBkVfU`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **los 7 mensajes de nómina e importación que decían «compañía» dicen «empresa»; el glosario define Empresa (`Company`) y Espacio de trabajo (`Tenant`); sin cambio de contrato.**
   Rama `fix/company-wording`, tarjeta Trello `bdrPR1iM`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la tienda puede dejar el documento del checkout opcional (`checkoutFields.documentRequired`, por defecto obligatorio); «Mi cuenta» lo admite vacío; marcar pagado y facturar lo exige también en los pedidos de la tienda; migración aditiva.**
