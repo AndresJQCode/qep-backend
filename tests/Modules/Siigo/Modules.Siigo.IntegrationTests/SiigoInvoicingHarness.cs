@@ -218,7 +218,7 @@ internal static class SiigoInvoicingHarness
         if (assignCompany)
         {
             await scope.ServiceProvider.GetRequiredService<InvoicingAssignments>().MoveConnectionAsync(
-                tenant.TenantId, tenant.OwnerUserId, IntegrationProviders.Siigo.Key, connectionId, company.Id, TestContext.Current.CancellationToken);
+                tenant.TenantId, tenant.OwnerUserId, IntegrationProviders.Siigo.Key, connectionId, company.Id, null, TestContext.Current.CancellationToken);
         }
 
         var repository = scope.ServiceProvider.GetRequiredService<ISiigoSettingsRepository>();

@@ -357,6 +357,8 @@ public sealed class SiigoSavedInvoiceQueueReadTests
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) => Task.CompletedTask;
+
         private sealed class Transaction(UnitOfWork owner) : ISiigoTransaction
         {
             public Task CommitAsync(CancellationToken cancellationToken)

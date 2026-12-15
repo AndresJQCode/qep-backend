@@ -27,16 +27,27 @@ public sealed class SiigoCompanyMirror(
         Guid actorId,
         Guid? releasedConnectionId,
         Guid? assignedConnectionId,
+        long? expectedConnectionVersion,
         CancellationToken cancellationToken)
     {
         var now = clock.UtcNow;
         var released = false;
         if (releasedConnectionId is { } releasedId
-            && await settingsRepository.FindAsync(tenantId, releasedId, withVariantLinks: false, cancellationToken) is { } previous
-            && previous.CompanyId == companyId)
+            && await settingsRepository.FindAsync(tenantId, releasedId, withVariantLinks: false, cancellationToken) is { } previous)
         {
-            await ReleaseAsync(previous, actorId, now, cancellationToken);
-            released = true;
+            // La versión esperada es de la conexión que quien llama nombró: la asignada y, si el cambio sólo suelta, la soltada. La
+            // primera escritura de esta operación sobre la conexión (aquí, al soltarla de su empresa anterior) sube su versión, así que
+            // es la que la compara; la que la asigna después ya no la recibe.
+            if (assignedConnectionId is null && expectedConnectionVersion is { } expectedRelease)
+            {
+                SiigoSettingsSupport.EnsureVersion(previous, expectedRelease);
+            }
+
+            if (previous.CompanyId == companyId)
+            {
+                await ReleaseAsync(previous, actorId, now, cancellationToken);
+                released = true;
+            }
         }
 
         if (assignedConnectionId is not { } assignedId)
@@ -67,6 +78,14 @@ public sealed class SiigoCompanyMirror(
 
         var settings = await settingsRepository.FindOrCreateAsync(tenantId, assignedId, withVariantLinks: false, cancellationToken)
             ?? throw new InvalidOperationException("The Siigo connection settings belong to another tenant.");
+        // Tarjeta 516: el If-Match de la ruta vieja llega hasta aquí. Se compara contra lo que se acaba de releer, dentro de la
+        // transacción, antes de modificar: si la configuración cambió desde que el handler la leyó, 412 y se deshace todo (la
+        // asignación, su auditoría y lo ya soltado). El token de concurrencia de «version» cubre lo que cambie hasta el guardado.
+        if (expectedConnectionVersion is { } expected)
+        {
+            SiigoSettingsSupport.EnsureVersion(settings, expected);
+        }
+
         if (settings.CompanyId != companyId)
         {
             settings.AssignCompany(companyId);

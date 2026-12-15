@@ -176,7 +176,8 @@ public sealed class ServiceTypeHandlerTests
         var typeUnlinked = Saved("Sin vínculo", unlinked);
         _siigo.Codes[linked.VariantId] = "S-100";
         TenantModuleKey[] withSiigo = [.. TenantModuleKeys.All];
-        TenantModuleKey[] withoutSiigo = [.. TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Siigo)];
+        TenantModuleKey[] withoutSiigo =
+            [.. TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Siigo && key != TenantModuleKeys.Invoicing)];
 
         var off = await Composer(withoutSiigo).ComposeAsync(Tenant, [typeLinked, typeUnlinked], CancellationToken.None);
         Assert.All(off, dto => Assert.Null(dto.SiigoCode));
@@ -185,6 +186,22 @@ public sealed class ServiceTypeHandlerTests
         var on = await Composer(withSiigo).ComposeAsync(Tenant, [typeLinked, typeUnlinked], CancellationToken.None);
         Assert.Equal("S-100", on.Single(dto => dto.Id == typeLinked.Id).SiigoCode);
         Assert.Null(on.Single(dto => dto.Id == typeUnlinked.Id).SiigoCode);
+    }
+
+    // Tarjeta 516: con sólo «invoicing» prendido las rutas de Siigo siguen respondiendo, así que el código de Siigo también se muestra.
+    [Fact]
+    public async Task SiigoCodeShowsWithOnlyTheInvoicingModuleOn()
+    {
+        var linked = _catalog.Add("Con vínculo", "SRV-L");
+        var typeLinked = Saved("Con vínculo", linked);
+        _siigo.Codes[linked.VariantId] = "S-100";
+        TenantModuleKey[] onlyInvoicing =
+            [.. TenantModuleKeys.All.Where(key => key != TenantModuleKeys.Siigo)];
+        Assert.Contains(TenantModuleKeys.Invoicing, onlyInvoicing);
+
+        var result = await Composer(onlyInvoicing).ComposeAsync(Tenant, [typeLinked], CancellationToken.None);
+
+        Assert.Equal("S-100", result.Single().SiigoCode);
     }
 
     [Fact]

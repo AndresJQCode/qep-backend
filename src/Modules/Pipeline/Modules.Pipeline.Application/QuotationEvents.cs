@@ -49,7 +49,7 @@ public sealed class QuotationEventApplier(
     /// <summary>
     /// Spec 2026-12-15 de aprobación (CA-3): el cliente aprobó una cotización de proyecto. Sigue el camino de <c>converted</c> (foto,
     /// enlace o negocio nuevo, principal y monto) y gana el negocio, pero la foto queda <see cref="DealQuotationStatus.Approved"/> y
-    /// sin pedido. Sin <c>sent</c> previo (aprobada desde «lista») crea la foto y el negocio y lo gana; repetido, no cambia nada.
+    /// sin pedido. Sin <c>sent</c> previo (aprobada desde «lista») crea la foto y el negocio y lo gana; repetido refresca la foto y el monto pero no vuelve a ganar un negocio reabierto a mano.
     /// </summary>
     /// <returns>Ver <see cref="ApplySentAsync"/>.</returns>
     public Task<bool> ApplyApprovedAsync(QuotationFact fact, DateTimeOffset now, CancellationToken cancellationToken) =>
@@ -236,9 +236,13 @@ public sealed class QuotationEventApplier(
             quotations.Add(snapshot);
         }
 
+        // Con converted gana si su pedido no llegó anulado; con approved, sólo en la primera aprobación (un approved repetido es el mismo
+        // hecho reentregado y no pisa un negocio que alguien reabrió a mano). Sent no gana.
+        // Para converted la condición se evalúa DESPUÉS de Refresh (un converted con pedido nuevo borra la anulación anterior).
+        bool? firstApproval = null;
         if (effect == QuotationEffect.Approved)
         {
-            snapshot.MarkApproved(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, now);
+            firstApproval = snapshot.MarkApproved(fact.QuotationNumber, fact.ClientId, fact.Total, fact.Currency, now);
         }
         else
         {
@@ -302,7 +306,7 @@ public sealed class QuotationEventApplier(
 
         // Paso 5: sent avanza sólo hacia adelante (D17); converted de la principal de un abierto gana (D25), salvo que su pedido
         // ya llegó anulado (un converted repetido o desordenado no vuelve a ganar el negocio que el order.cancelled reabrió); approved
-        // gana igual, sin pedido que anular.
+        // gana sólo si la foto entró a Approved ahora (sin pedido que anular, pero un approved repetido no vuelve a ganar).
         if (effect == QuotationEffect.Sent)
         {
             if (deal.AdvanceToQuotationStage(pipeline, DealActor.ForSystem, now))
@@ -310,7 +314,7 @@ public sealed class QuotationEventApplier(
                 Record(fact.TenantId, PipelineAuditActions.DealMoved, deal.Id, now);
             }
         }
-        else if (deal.PrimaryQuotationId == fact.QuotationId && !deal.IsClosed && snapshot.OrderCancelledAt is null)
+        else if (deal.PrimaryQuotationId == fact.QuotationId && !deal.IsClosed && (firstApproval ?? snapshot.OrderCancelledAt is null))
         {
             deal.Win(pipeline, DealActor.ForSystem, now);
             Record(fact.TenantId, PipelineAuditActions.DealWon, deal.Id, now);

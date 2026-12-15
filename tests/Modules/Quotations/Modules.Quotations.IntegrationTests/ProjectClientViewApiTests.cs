@@ -217,10 +217,21 @@ public sealed class ProjectClientViewApiTests(SharedQuotationsHost sharedHost) :
 
         using var pdf = await SendAsync(manager, HttpMethod.Post, $"{QuotationUrl(setup, withPhase)}/pdf");
         await JsonOfAsync(pdf, HttpStatusCode.OK);
-        var plan = handler.Last.Json().GetProperty("data").GetProperty("projectPlan");
+        var pdfData = handler.Last.Json().GetProperty("data");
+        var plan = pdfData.GetProperty("projectPlan");
+        var pdfMilestones = plan.GetProperty("milestones").EnumerateArray().ToList();
         Assert.Equal(
             ["Al aprobar", "Al entregar Construcción", "Al cierre", "Al entregar App móvil"],
-            plan.GetProperty("milestones").EnumerateArray().Select(milestone => milestone.GetProperty("when").GetString()));
+            pdfMilestones.Select(milestone => milestone.GetProperty("when").GetString()));
+        // Los cuatro hitos congelados con su base, IVA y total, y el total del documento: literales del ejemplo resuelto a mano de
+        // ProjectPlanQuotationTests.AcceptingTheOptionalPhaseAddsItsOwnMilestone y de la vista del cliente de arriba. El render real
+        // contra qcode-pdf queda como prueba manual del owner.
+        Assert.Equal([27_200_000m, 20_400_000m, 20_400_000m, 9_500_000m], pdfMilestones.Select(milestone => milestone.GetProperty("base").GetDecimal()));
+        Assert.Equal([532_000m, 399_000m, 399_000m, 0m], pdfMilestones.Select(milestone => milestone.GetProperty("taxAmount").GetDecimal()));
+        Assert.Equal(
+            [27_732_000m, 20_799_000m, 20_799_000m, 9_500_000m],
+            pdfMilestones.Select(milestone => milestone.GetProperty("total").GetDecimal()));
+        Assert.Equal(78_830_000m, pdfData.GetProperty("total").GetDecimal());
 
         // Sin fase aceptada la vista no cambia: tres hitos, la opcional sigue opcional y el total es el de siempre.
         var without = await ApprovedAsync();

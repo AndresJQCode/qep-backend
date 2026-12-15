@@ -24,6 +24,12 @@ internal static class SiigoInvoiceSupport
     /// El pedido (con las mismas precondiciones de la marca manual: anulado, ya facturado, sin pagar, datos del cliente) y la configuración
     /// de la conexión que lo factura. Moneda distinta de COP: <c>siigo.invoice.currency_unsupported</c>; cuenta de cobro sin empresa:
     /// <c>no_company</c>; empresa sin conexión configurada: <c>no_connection</c> (spec §6.1). Todos 422 y todos antes de cualquier llamada.
+    /// <para>
+    /// <paramref name="holdCompanyAssignment"/> (sólo la emisión, que crea filas) corre entre leer el pedido y leer la asignación: toma el
+    /// candado compartido de la asignación de esa empresa (tarjeta 516). Tiene que quedar antes de la lectura de la asignación, o la
+    /// reasignación de la empresa puede confirmarse entre las dos y la factura sale por la conexión que la empresa ya soltó. La vista
+    /// previa y la disponibilidad no escriben facturas y no lo pasan.
+    /// </para>
     /// </summary>
     public static async Task<SiigoInvoicingContext> LoadAsync(
         ISiigoOrderSource orders,
@@ -31,7 +37,8 @@ internal static class SiigoInvoiceSupport
         ISiigoCompanyAssignments assignments,
         Guid tenantId,
         Guid orderId,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<Guid, CancellationToken, Task>? holdCompanyAssignment = null)
     {
         var input = await orders.GetAsync(tenantId, orderId, cancellationToken)
             ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{orderId}' was not found.");
@@ -43,6 +50,11 @@ internal static class SiigoInvoiceSupport
         if (input.CompanyId is not { } companyId)
         {
             throw new SiigoDomainException(SiigoErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
+        }
+
+        if (holdCompanyAssignment is not null)
+        {
+            await holdCompanyAssignment(companyId, cancellationToken);
         }
 
         // Spec 2026-12-15: con qué conexión factura la empresa lo dice Facturación electrónica (la asignación vigente), no

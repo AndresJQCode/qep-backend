@@ -118,7 +118,9 @@ public sealed class ListInvoicingCompaniesHandler(
 public sealed record GetInvoicingOptionsQuery(Guid TenantId, Guid CompanyId) : IQuery<InvoicingOptionsDto>;
 
 /// <summary>Los proveedores con las conexiones que esa empresa puede elegir: las que no facturan para otra empresa, más la suya. Un
-/// proveedor sin ninguna se omite: no hay nada que elegir con él. La empresa de otro tenant es 403, nunca 404.</summary>
+/// proveedor sin ninguna se omite a propósito: no hay nada que elegir con él, y la lista de proveedores no es un enum que el frontend
+/// tenga que conocer para dibujar el que falta (el motivo completo está en <see cref="InvoicingOptionsDto"/>). La empresa de otro tenant
+/// es 403, nunca 404.</summary>
 public sealed class GetInvoicingOptionsHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,

@@ -812,6 +812,22 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(69_330_000m, quotation.Total);
     }
 
+    // La aprobación por enlace no tiene persona detrás: conserva al último editor humano (el líder que la dejó lista) y sube la versión.
+    [Fact]
+    public void ApprovingWithoutAPersonKeepsTheLastEditor()
+    {
+        var quotation = ReadyQuotation();
+        var versionBefore = quotation.Version;
+        var approvedAt = Now.AddHours(1);
+
+        quotation.ApproveProject(ApprovedOn, ProjectApprovalChannel.Link, NoPhases, null, approvedAt);
+
+        Assert.Equal(QuotationStatus.Approved, quotation.Status);
+        Assert.Equal((Lead, approvedAt, versionBefore + 1), (quotation.UpdatedBy, quotation.UpdatedAt, quotation.Version));
+        Assert.Null(quotation.ProjectApproval!.RecordedBy);
+        Assert.Equal(69_330_000m, quotation.Total);
+    }
+
     [Fact]
     public void AcceptingTheOptionalPhaseAddsItsOwnMilestone()
     {
