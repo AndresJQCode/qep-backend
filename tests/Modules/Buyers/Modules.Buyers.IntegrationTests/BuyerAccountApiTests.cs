@@ -1,5 +1,8 @@
 using System.Net;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Buyers.Application;
 using static Modules.Buyers.IntegrationTests.BuyersApiHarness;
 
 namespace Modules.Buyers.IntegrationTests;
@@ -80,6 +83,82 @@ public sealed class BuyerAccountApiTests
         Assert.Equal(1, await api.ScalarAsync<long>("SELECT count(*) FROM buyers.profiles"));
         read = await JsonAsync(await api.SendAsync(HttpMethod.Get, "/session", token));
         Assert.Equal("Ana Otra", (string?)read["profile"]!["billing"]!["name"]);
+    }
+
+    private static object ProfileWithout(string? documentType, string? documentNumber, string email = "facturas@empresa.com") => new
+    {
+        billing = new
+        {
+            name = "Ana Pérez",
+            identificationType = documentType,
+            identificationNumber = documentNumber,
+            phone = "3001234567",
+            email,
+            address = "Cra 1 # 2-3",
+            country = "CO",
+            departmentId = Guid.NewGuid(),
+            cityId = Guid.NewGuid(),
+            cityName = (string?)null,
+        },
+        shipping = (object?)null,
+        shippingSameAsBilling = true,
+    };
+
+    private static async Task<(BuyersApi Api, string Token)> OpenWithOptionalDocumentAsync()
+    {
+        var api = await OpenAsync(configure: services =>
+        {
+            services.RemoveAll<IBuyerStorefronts>();
+            services.AddSingleton<IBuyerStorefronts>(new FakeBuyerStorefronts { DocumentRequired = false });
+        });
+        await api.RegisterVerifiedAsync();
+        return (api, await LoginTokenAsync(api));
+    }
+
+    private static async Task<JsonNode> ValidationErrorsAsync(HttpResponseMessage response)
+    {
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var json = await JsonAsync(response);
+        Assert.Equal("validation.failed", (string?)json["code"]);
+        return json["errors"]!;
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutDocumentIsSavedWhenTheStoreMakesItOptional()
+    {
+        var (api, token) = await OpenWithOptionalDocumentAsync();
+        await using var _ = api;
+
+        var response = await api.PutAsync("/profile", ProfileWithout(null, null), token);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var billing = (await JsonAsync(await api.SendAsync(HttpMethod.Get, "/session", token)))["profile"]!["billing"]!;
+        Assert.Equal("Ana Pérez", (string?)billing["name"]);
+        Assert.Null(billing["identificationType"]);
+        Assert.Null(billing["identificationNumber"]);
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutDocumentIs422WhenTheStoreRequiresIt()
+    {
+        var (api, token) = await OpenWithSessionAsync();
+        await using var _ = api;
+
+        var errors = await ValidationErrorsAsync(await api.PutAsync("/profile", ProfileWithout(null, null), token));
+
+        Assert.NotNull(errors["billing.identificationType"]);
+        Assert.NotNull(errors["billing.identificationNumber"]);
+    }
+
+    [Fact]
+    public async Task UpdateProfileWithoutEmailIsStill422WhenTheDocumentIsOptional()
+    {
+        var (api, token) = await OpenWithOptionalDocumentAsync();
+        await using var _ = api;
+
+        var errors = await ValidationErrorsAsync(await api.PutAsync("/profile", ProfileWithout(null, null, email: ""), token));
+
+        Assert.NotNull(errors["billing.email"]);
     }
 
     // M1: los códigos se normalizan en BuyerProfileWriter, el único punto por el que pasa todo perfil guardado.

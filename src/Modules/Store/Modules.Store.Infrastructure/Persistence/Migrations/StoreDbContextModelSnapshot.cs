@@ -314,6 +314,11 @@ namespace Modules.Store.Infrastructure.Persistence.Migrations
                             b1.Property<Guid>("OnlineStoreTenantId")
                                 .HasColumnType("uuid");
 
+                            b1.Property<bool>("DocumentRequired")
+                                .HasColumnType("boolean")
+                                .HasDefaultValue(true)
+                                .HasColumnName("checkout_document_required");
+
                             b1.Property<bool>("EmailRequired")
                                 .HasColumnType("boolean")
                                 .HasDefaultValue(true)

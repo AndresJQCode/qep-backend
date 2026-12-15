@@ -83,7 +83,7 @@ public sealed class UpdateVacationBalanceHandler(
             .ToList();
         if (starts.Count == 0)
         {
-            throw Invalid("companyId", "El empleado no tiene contrato con esa compañía.");
+            throw Invalid("companyId", "El empleado no tiene contrato con esa empresa.");
         }
 
         if (asOfDate > today)

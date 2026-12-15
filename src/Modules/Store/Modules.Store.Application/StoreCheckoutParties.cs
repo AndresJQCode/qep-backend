@@ -11,6 +11,10 @@ internal static class StoreCheckoutParties
     public static StoreNewCustomer BillingData(StoreRequestBilling billing, Guid? classificationId)
     {
         ArgumentNullException.ThrowIfNull(billing);
+        if (!billing.HasDocument)
+        {
+            throw new InvalidOperationException("A billing block without document has no customer to create or complete.");
+        }
 
         var place = billing.Place;
         return new StoreNewCustomer(

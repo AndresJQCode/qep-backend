@@ -135,10 +135,10 @@ public sealed class LeaveRequestRules(
         {
             return candidates.Count == 1
                 ? candidates[0]
-                : throw InvalidCompany("Tienes contrato con más de una compañía: elige una.");
+                : throw InvalidCompany("Tienes contrato con más de una empresa: elige una.");
         }
 
-        return candidates.Contains(chosen) ? chosen : throw InvalidCompany("No tienes contrato con esa compañía.");
+        return candidates.Contains(chosen) ? chosen : throw InvalidCompany("No tienes contrato con esa empresa.");
     }
 
     /// <summary>

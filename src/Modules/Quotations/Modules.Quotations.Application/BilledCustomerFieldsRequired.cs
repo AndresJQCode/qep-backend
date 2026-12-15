@@ -7,15 +7,17 @@ namespace Modules.Quotations.Application;
 
 /// <summary>
 /// Marcar pagado y facturar exigen (spec 2026-11-10 §3.2 y §3.4; antes, aprobar), según la política de campos del cliente del tenant, el documento del cliente facturado y la
-/// ciudad a la que se le envía. Es un 422 de dominio con <c>missingOn = "Customer"</c>: lo que falta está en la
-/// ficha del cliente, no en el pedido.
+/// ciudad a la que se le envía. Es un 422 de dominio con <c>missingOn</c>: <c>"Customer"</c> (por defecto) si lo que falta está en la
+/// ficha del cliente; <c>"BillingParty"</c> si está en la parte de facturación del pedido (el de la tienda sin documento, spec
+/// 2026-12-14).
 /// </summary>
-public sealed class BilledCustomerFieldRequiredException(string code, string message)
+public sealed class BilledCustomerFieldRequiredException(
+    string code, string message, string missingOn = BilledPersonTypeRequired.MissingOnCustomer)
     : DomainException(code, message),
       IHasProblemExtensions
 {
     public IReadOnlyDictionary<string, object?> ProblemExtensions { get; } =
-        new Dictionary<string, object?> { ["missingOn"] = "Customer" };
+        new Dictionary<string, object?> { ["missingOn"] = missingOn };
 }
 
 internal static class BilledCustomerFieldsRequired
@@ -25,9 +27,10 @@ internal static class BilledCustomerFieldsRequired
     public const string ShippingCityCode = "order.order.shipping_city_required";
 
     /// <summary>
-    /// Sólo aplica cuando se factura a la ficha del cliente: el consumidor final y la fila de facturación propia
-    /// no dependen de ella. Lo barato primero: ni el tenant se lee en esos casos, ni el cliente si la política no
-    /// exige nada al facturar. Un cliente que ya no resuelve cuenta como sin documento y sin ciudad.
+    /// Aplica cuando se factura a la ficha del cliente y, sólo el documento, a la fila de facturación de un pedido de la tienda que
+    /// no lo trae (spec 2026-12-14). El consumidor final y las demás filas propias no dependen de la política. Lo barato primero: ni
+    /// el tenant se lee en esos casos, ni el cliente si la política no exige nada al facturar. Un cliente que ya no resuelve cuenta
+    /// como sin documento y sin ciudad.
     /// </summary>
     public static async Task EnsureSatisfiedAsync(
         ITenantDirectory tenantDirectory,
@@ -37,13 +40,18 @@ internal static class BilledCustomerFieldsRequired
         CancellationToken cancellationToken)
     {
         var source = OrderBilledParty.SourceFor(order.BillsToFinalConsumer, order.Billing);
+        if (source == BilledPartySource.BillingParty)
+        {
+            await EnsureStorePartyDocumentAsync(tenantDirectory, tenantId, order, cancellationToken);
+            return;
+        }
+
         if (source != BilledPartySource.Customer)
         {
             return;
         }
 
-        var settings = await tenantDirectory.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken);
-        var policy = settings?.EffectiveCustomerFieldPolicy ?? CustomerFieldPolicy.Default;
+        var policy = await PolicyAsync(tenantDirectory, tenantId, cancellationToken);
         if (!policy.Document.OnBilling && !policy.City.OnBilling)
         {
             return;
@@ -72,6 +80,35 @@ internal static class BilledCustomerFieldsRequired
                 ShippingCityCode,
                 "The tenant requires the city of the invoiced customer before marking paid or invoicing an order that ships to them.");
         }
+    }
+
+    // La fila propia del pedido de la tienda nace sin documento si la tienda lo tiene opcional: se completa en la facturación
+    // del pedido. Las de los demás orígenes ya lo exigieron al crearse.
+    private static async Task EnsureStorePartyDocumentAsync(
+        ITenantDirectory tenantDirectory, Guid tenantId, Order order, CancellationToken cancellationToken)
+    {
+        var billing = order.Billing!;
+        if (order.Source != OrderSource.Store
+            || (!string.IsNullOrWhiteSpace(billing.IdentificationNumber) && billing.IdentificationType is not null))
+        {
+            return;
+        }
+
+        var policy = await PolicyAsync(tenantDirectory, tenantId, cancellationToken);
+        if (policy.Document.OnBilling)
+        {
+            throw new BilledCustomerFieldRequiredException(
+                DocumentCode,
+                "The tenant requires the document of the billed party before marking the order paid or invoicing it.",
+                BilledPersonTypeRequired.MissingOnBillingParty);
+        }
+    }
+
+    private static async Task<CustomerFieldPolicy> PolicyAsync(
+        ITenantDirectory tenantDirectory, Guid tenantId, CancellationToken cancellationToken)
+    {
+        var settings = await tenantDirectory.GetRegionalSettingsAsync(new TenantId(tenantId), cancellationToken);
+        return settings?.EffectiveCustomerFieldPolicy ?? CustomerFieldPolicy.Default;
     }
 
     // Un cliente sin país se trata como colombiano (la ficha vieja): ahí la ciudad es el id; fuera de Colombia, el texto.
