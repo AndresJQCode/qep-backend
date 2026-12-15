@@ -215,6 +215,89 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         }
     }
 
+    /// <summary>El mundo de facturación de Siigo (pedido pagado, conexión configurada) con <c>invoicing</c> prendido.</summary>
+    private static async Task<SiigoInvoicingHarness.InvoicingWorld> ArrangeInvoicingAsync(TestDatabase database)
+    {
+        var world = await SiigoInvoicingHarness.ArrangeAsync(database);
+        await ExecuteAsync(
+            world.ConnectionString,
+            """
+            INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
+            VALUES (@tenantId, 'invoicing', now(), 'manual')
+            ON CONFLICT (tenant_id, module_key) DO UPDATE SET status = 'active', status_changed_at = now()
+            """,
+            ("tenantId", world.TenantId));
+        return world;
+    }
+
+    /// <summary>Un cliente que sólo configura Facturación electrónica.</summary>
+    private static HttpClient InvoicingManager(SiigoInvoicingHarness.InvoicingWorld world) =>
+        CreateClient(world.Factory, world.Tenant.OwnerUserId, world.TenantId, InvoicingPermissions.SettingsManage);
+
+    /// <summary>La versión que <c>GET /invoicing/companies</c> da para la empresa: la que va en <c>If-Match</c>.</summary>
+    private static async Task<long> VersionOfAsync(HttpClient client, Guid tenantId, Guid companyId)
+    {
+        var response = await client.GetAsync(InvoicingRoute(tenantId), Ct);
+        await EnsureSuccessAsync(response);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        return body.GetProperty("companies").EnumerateArray()
+            .Single(row => row.GetProperty("companyId").GetGuid() == companyId).GetProperty("version").GetInt64();
+    }
+
+    // Spec 2026-12-15 (CA-5): quien emite lee la asignación vigente de Invoicing; con otra conexión asignada, la factura sale por ella.
+    [Fact]
+    public async Task InvoicingFollowsTheCurrentAssignment()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        var north = await LinkSiigoConnectionAsync(world.Factory, world.TenantId, "Siigo norte");
+        await SiigoInvoicingHarness.ConfigureConnectionAsync(world, north);
+        using var manager = InvoicingManager(world);
+
+        var version = await VersionOfAsync(manager, world.TenantId, world.Company.Id);
+        var (request, response) = await PutAsync(
+            manager, $"{InvoicingRoute(world.TenantId)}/{world.Company.Id}/provider", new { connectionId = north }, $"\"{version}\"");
+        using (request)
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        var preview = await SiigoInvoicingHarness.ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/preview", Ct));
+        Assert.Empty(preview.GetProperty("missing").EnumerateArray());
+        await SiigoInvoicingHarness.IssueRowsThroughBatchAsync(world);
+
+        Assert.Equal(
+            north,
+            await ScalarAsync<Guid>(world.ConnectionString, "SELECT connection_id FROM siigo.invoices WHERE order_id = @id", ("id", world.OrderId)));
+    }
+
+    // Spec 2026-12-15 §2 («Espejo»): la fuente de verdad para emitir es Invoicing; siigo.settings.company_id sólo la refleja. Sin
+    // asignación vigente la empresa del pedido no tiene con qué conexión facturar, aunque el espejo todavía nombre una.
+    [Fact]
+    public async Task TheEmissionReadsTheAssignmentOfInvoicingNotTheMirror()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        // El proveedor se quita sin pasar por la ruta (que también limpiaría el espejo): queda sólo el espejo diciendo que factura.
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE invoicing.company_providers SET provider_key = NULL, connection_id = NULL, version = version + 1 WHERE tenant_id = @tenant",
+            ("tenant", world.TenantId));
+        Assert.Equal(
+            world.Company.Id,
+            await ScalarAsync<Guid>(world.ConnectionString, "SELECT company_id FROM siigo.settings WHERE connection_id = @id", ("id", world.ConnectionId)));
+
+        var preview = await world.Client.GetAsync(world.BaseRoute + "/preview", Ct);
+        var availability = await SiigoInvoicingHarness.ReadAsync(await world.Client.GetAsync(world.BaseRoute + "/availability", Ct));
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, preview.StatusCode);
+        Assert.Equal("siigo.invoice.no_connection", await CodeAsync(preview));
+        Assert.False(availability.GetProperty("available").GetBoolean());
+        Assert.Equal("siigo.invoice.no_connection", availability.GetProperty("reason").GetString());
+        Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoices"));
+    }
+
     [Fact]
     public async Task TheOldRouteWritesTheSameAssignment()
     {

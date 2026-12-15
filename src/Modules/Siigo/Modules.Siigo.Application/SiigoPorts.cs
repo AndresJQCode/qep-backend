@@ -100,6 +100,14 @@ public interface ISiigoSettingsRepository
     Task<SiigoSettings?> FindByCompanyAsync(
         Guid tenantId, Guid companyId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// Como <see cref="FindByCompanyAsync"/> pero por la conexión, con las mismas inclusiones y sólo lectura. Es lo que la factura carga
+    /// una vez que Facturación electrónica dijo con qué conexión factura la empresa (spec 2026-12-15 §2): la fuente de esa elección ya
+    /// no es <c>siigo.settings.company_id</c>. <c>null</c> si la conexión no tiene configuración (o es de otro tenant).
+    /// </summary>
+    Task<SiigoSettings?> FindByConnectionForInvoiceAsync(
+        Guid tenantId, Guid connectionId, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken);
+
     /// <summary>Marks the row for deletion on the next save; its links go with it (cascade). Only for settings whose connection no longer
     /// exists: <c>siigo.settings</c> has no FK to Integrations, so deleting a connection leaves its row behind.</summary>
     void Remove(SiigoSettings settings);

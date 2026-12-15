@@ -26,6 +26,7 @@ public sealed class SiigoInvoiceAvailabilityHandler(
     ITenantModules tenantModules,
     ISiigoOrderSource orders,
     ISiigoSettingsRepository settingsRepository,
+    ISiigoCompanyAssignments assignments,
     ISiigoConnectionDirectory connections,
     ISiigoInvoiceBatchRepository batches) : IQueryHandler<SiigoInvoiceAvailabilityQuery, SiigoInvoiceAvailabilityDto>
 {
@@ -38,7 +39,7 @@ public sealed class SiigoInvoiceAvailabilityHandler(
         SiigoInvoicingContext context;
         try
         {
-            context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, query.TenantId, query.OrderId, cancellationToken);
+            context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, assignments, query.TenantId, query.OrderId, cancellationToken);
         }
         catch (SiigoDomainException exception) when (exception.Code is
             SiigoErrorCodes.InvoiceCurrencyUnsupported or SiigoErrorCodes.InvoiceNoCompany or SiigoErrorCodes.InvoiceNoConnection)

@@ -692,7 +692,8 @@ public sealed class IssueSiigoInvoiceHandlerTests
                 new AllModules(),
                 new FixedMembership(),
                 Orders,
-                // El camino de reanudación no lee la configuración.
+                // El camino de reanudación no lee la configuración ni la asignación.
+                null!,
                 null!,
                 new ActiveConnections(),
                 Api.Instance,
