@@ -178,7 +178,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, y
   `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos (`/projects/quotations`) hacen lo
   inverso: una cotización sin plan es 404. **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
-  también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta a propósito).
+  también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta sólo para quien tiene
+  `projects.manage`, tarjeta 518: el handler lo decide con `ReportingAuthorization.CanSeeProjectPlans` y
+  `QuotationsReportSource.FilterQuotations` filtra `project_stage IS NULL`; lo amarran `ProjectPlanScopeHandlerTests` y
+  `QuotationsReportProjectPlansApiTests`).
 - **El estado `Approved` existe antes de que alguien lo escriba** (spec 2026-12-15, D-16). `status` se guarda como texto sin `CHECK`, así
   que agregar un valor no necesita migración, pero un pod que no lo conozca falla al leer la fila: esta versión tiene que estar en
   producción antes de la rebanada que lo escribe. Un valor nuevo de `QuotationStatus` se agrega también a `ExportStatusLabels`
