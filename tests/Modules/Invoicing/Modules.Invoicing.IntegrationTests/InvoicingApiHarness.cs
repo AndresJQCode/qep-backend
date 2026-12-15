@@ -484,6 +484,27 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         InvoicingApiHarness.ScalarAsync<Guid?>(
             ConnectionString, "SELECT company_id FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
 
+    /// <summary>Una factura de Siigo sembrada a mano (<c>Pending</c> o <c>Unknown</c>) de un pedido inventado, sin llamar a Siigo.</summary>
+    public async Task<Guid> SeedInvoiceAsync(Guid connectionId, string status)
+    {
+        var orderId = Guid.CreateVersion7();
+        await InvoicingApiHarness.ExecuteAsync(
+            ConnectionString,
+            """
+            INSERT INTO siigo.invoices (id, tenant_id, connection_id, order_id, kind, status, idempotency_key, request_json, error_code,
+                attempts, order_version, order_changed, sending_since, created_by, created_at, updated_at)
+            VALUES (gen_random_uuid(), @tenant, @connection, @order, 'Order', @status, @key, '{}', NULL,
+                1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
+                now() - interval '10 minutes', now() - interval '5 minutes')
+            """,
+            ("tenant", TenantId),
+            ("connection", connectionId),
+            ("order", orderId),
+            ("status", status),
+            ("key", $"seed-{orderId:N}"[..24]));
+        return orderId;
+    }
+
     public async ValueTask DisposeAsync()
     {
         Client.Dispose();
