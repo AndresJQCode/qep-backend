@@ -220,37 +220,26 @@ public sealed class ProjectQuotationComposer(
             : pricing is null
                 ? new ProjectMilestoneAmounts([], null)
                 : ProjectMilestoneAllocation.Allocate(plan, pricing, new HashSet<Guid>(), itemizesVat);
-        var milestones = approval is not null
-            ? approval.Milestones
-                .Select((milestone, index) => new ProjectMilestonePricingDto(
-                    milestone.Id,
-                    milestone.Name,
-                    milestone.Trigger.ToString(),
-                    milestone.PhaseId,
-                    milestone.Date,
-                    milestone.Unit.ToString(),
-                    milestone.Amount,
-                    amounts.Milestones[index].Base,
-                    amounts.Milestones[index].TaxableBase,
-                    amounts.Milestones[index].ExemptBase,
-                    amounts.Milestones[index].TaxAmount))
-                .ToList()
-            : pricing is null
-                ? []
-                : pricing.Milestones
-                    .Select((milestone, index) => new ProjectMilestonePricingDto(
-                        milestone.Id,
-                        milestone.Name,
-                        milestone.Trigger.ToString(),
-                        milestone.PhaseId,
-                        milestone.Date,
-                        milestone.Unit.ToString(),
-                        milestone.Amount,
-                        amounts.Milestones[index].Base,
-                        amounts.Milestones[index].TaxableBase,
-                        amounts.Milestones[index].ExemptBase,
-                        amounts.Milestones[index].TaxAmount))
-                    .ToList();
+        // Una sola proyección para las dos fuentes de la definición del hito: la foto congelada o el plan de pagos guardado.
+        var definitions = approval is not null
+            ? approval.Milestones.Select(milestone => (
+                milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date, milestone.Unit, milestone.Amount))
+            : (pricing?.Milestones ?? []).Select(milestone => (
+                milestone.Id, milestone.Name, milestone.Trigger, milestone.PhaseId, milestone.Date, milestone.Unit, milestone.Amount));
+        var milestones = definitions
+            .Select((milestone, index) => new ProjectMilestonePricingDto(
+                milestone.Id,
+                milestone.Name,
+                milestone.Trigger.ToString(),
+                milestone.PhaseId,
+                milestone.Date,
+                milestone.Unit.ToString(),
+                milestone.Amount,
+                amounts.Milestones[index].Base,
+                amounts.Milestones[index].TaxableBase,
+                amounts.Milestones[index].ExemptBase,
+                amounts.Milestones[index].TaxAmount))
+            .ToList();
         var support = pricing?.Support ?? new ProjectSupport(0, null, null);
         var billing = quotation.BillingAccount is { } account
             ? QuotationResponseComposer.ToBillingResponse(
@@ -297,13 +286,7 @@ public sealed class ProjectQuotationComposer(
         var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
         if (approval is not null)
         {
-            var parts = amounts.Milestones.Concat(amounts.Support is { } support ? [support] : []).ToList();
-            totals = totals with
-            {
-                Base = parts.Sum(part => part.Base),
-                TaxableBase = parts.Sum(part => part.TaxableBase),
-                Tax = parts.Sum(part => part.TaxAmount)
-            };
+            totals = ProjectClientViews.FrozenTotals(totals, amounts);
         }
 
         return new ProjectPricingTotalsDto(
