@@ -684,6 +684,17 @@ public sealed class Quotation
         return started;
     }
 
+    /// <summary>Cualquier tarea que se genera desde la cotización exige que siga en borrador (D-5): anulada o en otro estado es
+    /// <c>stage_invalid</c>. No cambia nada.</summary>
+    public void EnsureAcceptsTasks()
+    {
+        RequireProjectPlan();
+        if (Status != QuotationStatus.Draft)
+        {
+            throw StageInvalid();
+        }
+    }
+
     /// <summary>
     /// Enlaza la tarea de estimación (spec 2026-12-15, D-5): una sola por cotización, en borrador y en
     /// <see cref="ProjectQuotationStage.Estimating"/>. Su responsable pasa a ser el estimador y sube la versión. Que ya haya

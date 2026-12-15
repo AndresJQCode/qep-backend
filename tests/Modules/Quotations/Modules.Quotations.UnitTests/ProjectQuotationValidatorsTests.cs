@@ -69,6 +69,54 @@ public sealed class ProjectQuotationValidatorsTests
         Assert.Equal("ClientRequest", Assert.Single(result.Errors).PropertyName);
     }
 
+    private static CreateProjectTaskRequest ValidTask() =>
+        new(Someone, "Estimar alcance y horas", "Dos jornadas con el equipo", Someone, new DateOnly(2027, 1, 20), false);
+
+    public static TheoryData<string, string> TaskOutOfShape => new()
+    {
+        { "noKey", "ClientRequestId" },
+        { "emptyKey", "ClientRequestId" },
+        { "emptyTitle", "Title" },
+        { "longTitle", "Title" },
+        { "longDetail", "Detail" },
+        { "noAssignee", "AssigneeMemberId" },
+        { "noIsEstimation", "IsEstimation" },
+    };
+
+    [Theory]
+    [MemberData(nameof(TaskOutOfShape))]
+    public async Task ATaskOutOfShapeIsAValidationErrorOnItsField(string shape, string field)
+    {
+        var request = shape switch
+        {
+            "noKey" => ValidTask() with { ClientRequestId = null },
+            "emptyKey" => ValidTask() with { ClientRequestId = Guid.Empty },
+            "emptyTitle" => ValidTask() with { Title = "  " },
+            "longTitle" => ValidTask() with { Title = new string('a', 201) },
+            "longDetail" => ValidTask() with { Detail = new string('d', 5001) },
+            "noAssignee" => ValidTask() with { AssigneeMemberId = null },
+            "noIsEstimation" => ValidTask() with { IsEstimation = null },
+            _ => throw new ArgumentOutOfRangeException(nameof(shape)),
+        };
+
+        var result = await new CreateProjectTaskValidator().ValidateAsync(request, TestContext.Current.CancellationToken);
+
+        Assert.Equal(field, Assert.Single(result.Errors).PropertyName);
+    }
+
+    [Fact]
+    public async Task ATaskAtTheLimitsPasses()
+    {
+        var result = await new CreateProjectTaskValidator().ValidateAsync(
+            ValidTask() with { Title = new string('a', 200), Detail = new string('d', 5000) },
+            TestContext.Current.CancellationToken);
+        var withoutDetail = await new CreateProjectTaskValidator().ValidateAsync(
+            ValidTask() with { Detail = null, DueOn = null }, TestContext.Current.CancellationToken);
+
+        Assert.True(result.IsValid, Describe(result));
+        Assert.True(withoutDetail.IsValid, Describe(withoutDetail));
+    }
+
     // El alcance de un ítem completo: una fase con un ítem estimado y uno suelto, lo que cada caso de la teoría rompe en un punto.
     private static SaveProjectScopeRequest ValidScope() =>
         new(

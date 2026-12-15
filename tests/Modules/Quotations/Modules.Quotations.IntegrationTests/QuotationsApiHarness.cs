@@ -152,18 +152,33 @@ internal static class QuotationsApiHarness
     /// <c>Active</c> sirve para la que no puede ser líder ni estimador.
     /// </summary>
     public static async Task<(Guid MembershipId, Guid UserId)> SeedMemberAsync(
-        QepApiFactory factory, Guid tenantId, string? displayName, string state = "Active")
+        QepApiFactory factory, Guid tenantId, string? displayName, string state = "Active", string[]? roles = null)
     {
         var membershipId = Guid.CreateVersion7();
         var userId = Guid.CreateVersion7();
         var name = displayName is null ? "NULL" : $"'{displayName.Replace("'", "''", StringComparison.Ordinal)}'";
+        var roleList = string.Join(", ", (roles ?? ["advisor"]).Select(role => $"'{role.Replace("'", "''", StringComparison.Ordinal)}'"));
         await ExecuteSqlAsync(
             factory,
             $"""
             INSERT INTO tenancy.memberships (id, user_id, tenant_id, state, roles, origin, invited_at, accepted_at, expires_at, version, created_at, updated_at, display_name)
-            VALUES ('{membershipId}', '{userId}', '{tenantId}', '{state}', ARRAY['advisor']::text[], 'invitation', now(), now(), now() + interval '3 days', 1, now(), now(), {name})
+            VALUES ('{membershipId}', '{userId}', '{tenantId}', '{state}', ARRAY[{roleList}]::text[], 'invitation', now(), now(), now() + interval '3 days', 1, now(), now(), {name})
             """);
         return (membershipId, userId);
+    }
+
+    /// <summary>Un rol propio del tenant con esos permisos, guardado directo (spec 2026-12-15 §4): quién puede recibir tareas y tiene
+    /// <c>projects.read</c> se calcula con los roles de la base, no con los permisos del stub, así que cada prueba siembra los suyos y
+    /// se los da a un miembro con <see cref="SeedMemberAsync"/>.</summary>
+    public static async Task SeedCustomRoleAsync(
+        QepApiFactory factory, Guid tenantId, string key, string displayName, params string[] permissions)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IRoleRepository>().Add(
+            Modules.Authorization.Domain.Role.Create(
+                Modules.Authorization.Domain.RoleId.New(), tenantId, key, displayName, string.Empty, permissions, DateTimeOffset.UtcNow));
+        await scope.ServiceProvider.GetRequiredService<Modules.Authorization.Application.IAuthorizationUnitOfWork>()
+            .SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     // Las opciones del DbContext (QuotationsDbContext.ProjectPlanJson): Web y enums por nombre.

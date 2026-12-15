@@ -1794,6 +1794,10 @@ internal sealed class FixedTenantModules(TenantModuleSet? set) : ITenantModules
 {
     public static FixedTenantModules Simulated => new(null);
 
+    /// <summary>Un tenant con Proyectos prendido y el módulo de tareas (<c>support</c>) apagado.</summary>
+    public static FixedTenantModules WithoutSupport => new(
+        TenantModuleSet.FromStored(TenantModuleKeys.All.Except([TenantModuleKeys.Support])));
+
     public static FixedTenantModules WithoutOrders => new(
         TenantModuleSet.FromStored(TenantModuleKeys.All.Except([TenantModuleKeys.Orders])));
 
@@ -2303,4 +2307,48 @@ internal sealed class StubProjectCommentAttachmentStorage : IProjectCommentAttac
         Task.FromResult(_available.TryGetValue(fileId, out var seeded) && seeded.QuotationId == quotationId
             ? new Uri($"https://r2.test/{fileId}")
             : null);
+}
+
+/// <summary>El puerto hacia las tareas de Soporte (spec 2026-12-15 §2) con los responsables que ofrece y la respuesta que se le pida.
+/// Anota cada alta y cada vez que se le pregunta algo, para afirmar que el handler no lo consulta cuando <c>support</c> está apagado.</summary>
+internal sealed class StubProjectQuotationTasks(params ProjectTaskAssignee[] assignees) : IProjectQuotationTasks
+{
+    public ProjectTaskCreationOutcome Outcome { get; set; } = ProjectTaskCreationOutcome.Created;
+
+    /// <summary>El id con el que contesta el alta; fijo para poder compararlo con el de la tarea de estimación.</summary>
+    public Guid TaskId { get; set; } = Guid.CreateVersion7();
+
+    public List<ProjectTaskDraft> Created { get; } = [];
+
+    public List<ProjectTaskView> Listed { get; } = [];
+
+    public int Calls { get; private set; }
+
+    public Task<IReadOnlyList<ProjectTaskAssignee>> ListAssigneesAsync(Guid tenantId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult<IReadOnlyList<ProjectTaskAssignee>>(assignees);
+    }
+
+    public Task<ProjectTaskCreation> CreateAsync(ProjectTaskDraft draft, CancellationToken cancellationToken)
+    {
+        Calls++;
+        Created.Add(draft);
+        var view = new ProjectTaskView(
+            TaskId, "TAR-0001", draft.Title, draft.AssigneeMemberId, "Tomás Rueda", draft.DueOn, ProjectTaskState.Pending, null);
+        return Task.FromResult(
+            new ProjectTaskCreation(Outcome, Outcome == ProjectTaskCreationOutcome.KeyTaken ? null : view));
+    }
+
+    public Task<IReadOnlyList<ProjectTaskView>> ListAsync(Guid tenantId, Guid quotationId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult<IReadOnlyList<ProjectTaskView>>(Listed);
+    }
+
+    public Task<Guid?> FindAssigneeAsync(Guid tenantId, Guid taskId, CancellationToken cancellationToken)
+    {
+        Calls++;
+        return Task.FromResult<Guid?>(null);
+    }
 }

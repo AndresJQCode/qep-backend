@@ -271,6 +271,94 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(3L, kept.Version);
     }
 
+    private static readonly Guid TaskAssignee = Guid.CreateVersion7();
+
+    private static CreateProjectTaskRequest TaskRequest(Guid? assignee = null) =>
+        new(Guid.CreateVersion7(), "Estimar alcance y horas", null, assignee ?? TaskAssignee, null, false);
+
+    private static CreateProjectQuotationTaskHandler NewCreateTaskHandler(
+        Quotation quotation,
+        StubProjectQuotationTasks tasks,
+        TokenAwareQuotationsUnitOfWork unitOfWork,
+        RecordingQuotationAuditPublisher audit,
+        FixedTenantModules modules) =>
+        new(
+            new StubQuotationRepository(quotation),
+            tasks,
+            unitOfWork,
+            audit,
+            new StubMembershipDirectory(Lead.Value),
+            new StubExecutionContext(SubjectId, TenantId),
+            new FixedTenantClock(Now),
+            modules,
+            new CreateProjectTaskValidator());
+
+    // CA-4: sólo se acepta a quien el puerto ofrece (puede recibir tareas y tiene projects.read), con el campo en el 422.
+    [Fact]
+    public async Task AnAssigneeOutsideTheOfferedListIsMemberInvalid()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest(Guid.CreateVersion7())),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.member_invalid", error.Code);
+        Assert.Equal(["AssigneeMemberId"], error.FieldErrors.Keys);
+        Assert.Empty(tasks.Created);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+    }
+
+    // CA-5: con el módulo de tareas apagado la cotización funciona y las rutas de tareas lo dicen, sin tocar Soporte.
+    [Fact]
+    public async Task WithSupportOffTasksAreUnavailable()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"));
+        var context = new StubExecutionContext(SubjectId, TenantId);
+
+        var created = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            NewCreateTaskHandler(
+                quotation, tasks, new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+                FixedTenantModules.WithoutSupport).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest()),
+                TestContext.Current.CancellationToken));
+        var listed = await Assert.ThrowsAsync<QuotationsDomainException>(() =>
+            new ListProjectQuotationTasksHandler(
+                new StubQuotationRepository(quotation), tasks, context, FixedTenantModules.WithoutSupport).HandleAsync(
+                new ListProjectQuotationTasksQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.tasks_unavailable", created.Code);
+        Assert.Equal("quotation.project.tasks_unavailable", listed.Code);
+        Assert.Equal(0, tasks.Calls);
+    }
+
+    [Fact]
+    public async Task AKeyTakenByAnotherQuotationIsAValidationError()
+    {
+        var quotation = NewPlan();
+        var tasks = new StubProjectQuotationTasks(new ProjectTaskAssignee(TaskAssignee, "Tomás Rueda"))
+        {
+            Outcome = ProjectTaskCreationOutcome.KeyTaken,
+        };
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() =>
+            NewCreateTaskHandler(quotation, tasks, unitOfWork, audit, FixedTenantModules.Simulated).HandleAsync(
+                new CreateProjectQuotationTaskCommand(TenantId, quotation.Id.Value, TaskRequest()),
+                TestContext.Current.CancellationToken));
+
+        Assert.Equal("ClientRequestId", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal(0, unitOfWork.Saves);
+        Assert.Empty(audit.Actions);
+    }
+
     private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>
         await new GetProjectQuotationHandler(
             new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated, NewComposer(context))

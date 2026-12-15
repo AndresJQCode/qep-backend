@@ -263,6 +263,13 @@ internal static class QuotationsRegistration
         services.AddScoped<
             IQueryHandler<ListProjectQuotationHistoryQuery, IReadOnlyList<QuotationHistoryEntryDto>>,
             ListProjectQuotationHistoryHandler>();
+        // Las tareas que se generan desde la cotización (spec 2026-12-15 §2): se leen y se radican por IProjectQuotationTasks.
+        services.AddScoped<
+            IQueryHandler<ListProjectQuotationTasksQuery, ProjectQuotationTasksDto>,
+            ListProjectQuotationTasksHandler>();
+        services.AddScoped<
+            ICommandHandler<CreateProjectQuotationTaskCommand, ProjectQuotationTaskDto>,
+            CreateProjectQuotationTaskHandler>();
         // Los comentarios del hilo y sus archivos (D-14).
         services.AddScoped<
             IQueryHandler<ListProjectCommentsQuery, IReadOnlyList<ProjectQuotationCommentDto>>,
