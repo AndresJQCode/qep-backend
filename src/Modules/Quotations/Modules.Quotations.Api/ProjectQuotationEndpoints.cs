@@ -100,6 +100,17 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Aprobar a mano (spec 2026-12-15 de aprobación): el cliente dijo que sí y el líder lo registra. Con If-Match; no crea pedido.
+        group.MapPost("/{quotationId:guid}/approve", ApproveAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<ApproveProjectQuotationRequest>("application/json")
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Lo que ve el cliente (spec 2026-12-15 de precio): de quien gestiona. Devuelve la vista, con su versión en el ETag.
         group.MapGet("/{quotationId:guid}/client-view", GetClientViewAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)
@@ -337,6 +348,20 @@ public static class ProjectQuotationEndpoints
         var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
         var quotation = await dispatcher.SendAsync(
             new MarkProjectReadyCommand(tenantId, quotationId, expectedVersion), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> ApproveAsync(
+        Guid tenantId,
+        Guid quotationId,
+        ApproveProjectQuotationRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new ApproveProjectQuotationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
         return Ok(httpContext, quotation);
     }
 

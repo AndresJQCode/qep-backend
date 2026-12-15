@@ -20,10 +20,16 @@ internal static class ProjectClientViews
         return ProjectClientView.Build(quotation, tenantName ?? string.Empty, names.GetValueOrDefault(quotation.ClientId), AmountsOf(quotation));
     }
 
-    /// <summary>Lo que cobra cada hito, con el IVA de la empresa del documento (sin opcionales aceptadas: las acepta el cliente al aprobar).</summary>
+    /// <summary>Lo que cobra cada hito, con el IVA de la empresa del documento. Una aprobada devuelve lo que congeló al aprobar (con el
+    /// hito de cada fase opcional aceptada al final) y no recalcula; las demás, el reparto del precio, sin opcionales.</summary>
     public static ProjectMilestoneAmounts AmountsOf(Quotation quotation) =>
-        quotation.ProjectPricing is { } pricing
-            ? ProjectMilestoneAllocation.Allocate(
-                quotation.ProjectPlan!, pricing, new HashSet<Guid>(), quotation.ChargesVat && quotation.ItemizesTax)
-            : new ProjectMilestoneAmounts([], null);
+        quotation.ProjectApproval is { } approval
+            ? new ProjectMilestoneAmounts(
+                [.. approval.Milestones.Select(milestone => new ProjectMilestoneAmount(
+                    milestone.Id, milestone.Base, milestone.TaxableBase, milestone.ExemptBase, milestone.TaxAmount))],
+                approval.Support)
+            : quotation.ProjectPricing is { } pricing
+                ? ProjectMilestoneAllocation.Allocate(
+                    quotation.ProjectPlan!, pricing, new HashSet<Guid>(), quotation.ChargesVat && quotation.ItemizesTax)
+                : new ProjectMilestoneAmounts([], null);
 }

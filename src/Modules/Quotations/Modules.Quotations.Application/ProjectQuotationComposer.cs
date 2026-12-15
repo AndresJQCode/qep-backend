@@ -211,12 +211,17 @@ public sealed class ProjectQuotationComposer(
         var suggestedTotal = rates.Sum(rate => rate.Suggested);
 
         var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
-        var amounts = pricing is null
-            ? new ProjectMilestoneAmounts([], null)
-            : ProjectMilestoneAllocation.Allocate(plan, pricing, new HashSet<Guid>(), itemizesVat);
-        var milestones = pricing is null
-            ? []
-            : pricing.Milestones
+
+        // Una aprobada sale de la foto que congeló al aprobar (spec 2026-12-15 de aprobación): no se recalcula nada, ni con el catálogo
+        // ni con el reparto. Las demás, del reparto del precio que quedaría.
+        var approval = quotation.ProjectApproval;
+        var amounts = approval is not null
+            ? ProjectClientViews.AmountsOf(quotation)
+            : pricing is null
+                ? new ProjectMilestoneAmounts([], null)
+                : ProjectMilestoneAllocation.Allocate(plan, pricing, new HashSet<Guid>(), itemizesVat);
+        var milestones = approval is not null
+            ? approval.Milestones
                 .Select((milestone, index) => new ProjectMilestonePricingDto(
                     milestone.Id,
                     milestone.Name,
@@ -229,7 +234,23 @@ public sealed class ProjectQuotationComposer(
                     amounts.Milestones[index].TaxableBase,
                     amounts.Milestones[index].ExemptBase,
                     amounts.Milestones[index].TaxAmount))
-                .ToList();
+                .ToList()
+            : pricing is null
+                ? []
+                : pricing.Milestones
+                    .Select((milestone, index) => new ProjectMilestonePricingDto(
+                        milestone.Id,
+                        milestone.Name,
+                        milestone.Trigger.ToString(),
+                        milestone.PhaseId,
+                        milestone.Date,
+                        milestone.Unit.ToString(),
+                        milestone.Amount,
+                        amounts.Milestones[index].Base,
+                        amounts.Milestones[index].TaxableBase,
+                        amounts.Milestones[index].ExemptBase,
+                        amounts.Milestones[index].TaxAmount))
+                    .ToList();
         var support = pricing?.Support ?? new ProjectSupport(0, null, null);
         var billing = quotation.BillingAccount is { } account
             ? QuotationResponseComposer.ToBillingResponse(
@@ -260,12 +281,31 @@ public sealed class ProjectQuotationComposer(
             billing,
             quotation.ValidUntil,
             quotation.Currency,
-            TotalsOf(plan, pricing, itemizesVat, suggestedTotal));
+            TotalsOf(plan, pricing, approval, amounts, itemizesVat, suggestedTotal));
     }
 
-    private static ProjectPricingTotalsDto TotalsOf(ProjectPlan plan, ProjectPricing? pricing, bool itemizesVat, decimal suggestedTotal)
+    // Con aprobación, los totales son los del documento aprobado: las fases opcionales aceptadas suman a la base y al IVA (la suma de
+    // lo congelado en cada hito y en el soporte), y «con opcionales» no cambia, porque ya contaba todas.
+    private static ProjectPricingTotalsDto TotalsOf(
+        ProjectPlan plan,
+        ProjectPricing? pricing,
+        ProjectApproval? approval,
+        ProjectMilestoneAmounts amounts,
+        bool itemizesVat,
+        decimal suggestedTotal)
     {
         var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
+        if (approval is not null)
+        {
+            var parts = amounts.Milestones.Concat(amounts.Support is { } support ? [support] : []).ToList();
+            totals = totals with
+            {
+                Base = parts.Sum(part => part.Base),
+                TaxableBase = parts.Sum(part => part.TaxableBase),
+                Tax = parts.Sum(part => part.TaxAmount)
+            };
+        }
+
         return new ProjectPricingTotalsDto(
             totals.Base,
             totals.TaxableBase,
