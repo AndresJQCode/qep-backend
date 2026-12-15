@@ -144,16 +144,23 @@ versión **que acaba de leer**. Un cambio confirmado entre la lectura del handle
   `command.ExpectedVersion`. La comparación en memoria del handler se queda (rechazo barato).
 - `SiigoCompanyAssignments` (Bootstrapper) la pasa a `InvoicingAssignments.MoveConnectionAsync`, que gana `long? expectedConnectionVersion`.
 - `AssignmentStep` gana `long? ExpectedConnectionVersion = null` e `InvoicingAssignmentChange` (`InvoicingPorts.cs:22-23`) gana
-  `long? ExpectedAssignedVersion`. **Invoicing no la interpreta:** es «la versión que quien llama vio de la configuración del proveedor
-  para la conexión que se asigna», opaca, y `ReflectAsync` sólo la reenvía junto con `AssignedConnectionId`. Sólo la llena la ruta vieja;
-  el `PUT /invoicing/companies/{id}/provider` la deja nula (su versión es la de la asignación, que ya se protege con el token de la
-  fila).
-- `SiigoInvoicingProvider.ApplyAssignmentAsync` la pasa a `SiigoCompanyMirror.ApplyAsync`, que gana `long? expectedAssignedVersion`.
-  Con valor, después de `FindOrCreateAsync` de la conexión asignada y **antes** de modificarla, llama a
-  `SiigoSettingsSupport.EnsureVersion(settings, expected)`: si no coincide, 412 `concurrency.conflict` (`RequestConcurrencyException`),
-  que sube por el escritor sin atraparse (`MoveConnectionAsync` sólo atrapa `ResourceConflictException`) y deshace la asignación, su
-  auditoría y el espejo. El token de concurrencia de `version` cubre lo que cambie entre esa relectura y el guardado (lo traduce
-  `SiigoUnitOfWork.Translate` a 412).
+  `long? ExpectedConnectionVersion`. **Invoicing no la interpreta:** es «la versión que quien llama vio de la configuración del proveedor
+  para la conexión que nombró», opaca, y viaja **una sola vez**, en el primer cambio de la operación que toca esa conexión: el que la
+  suelta de su empresa anterior si lo hay y, si no, el que la asigna (ver «Desviaciones»). Sólo la llena la ruta vieja; el
+  `PUT /invoicing/companies/{id}/provider` la deja nula (su versión es la de la asignación, que ya se protege con el token de la fila).
+- `SiigoInvoicingProvider.ApplyAssignmentAsync` la pasa a `SiigoCompanyMirror.ApplyAsync`, que gana `long? expectedConnectionVersion`.
+  Con valor, compara con `SiigoSettingsSupport.EnsureVersion` la configuración de la conexión asignada, después de `FindOrCreateAsync` y
+  **antes** de modificarla; o, si el cambio sólo suelta, la de la conexión soltada, antes de soltarla. Si no coincide, 412
+  `concurrency.conflict` (`RequestConcurrencyException`), que sube por el escritor sin atraparse (`MoveConnectionAsync` sólo atrapa
+  `ResourceConflictException`) y deshace la asignación, su auditoría y el espejo. El token de concurrencia de `version` cubre lo que
+  cambie entre esa relectura y el guardado (lo traduce `SiigoUnitOfWork.Translate` a 412).
+
+**Desviaciones.** El plan original pasaba la versión sólo en el cambio que asigna la conexión (`ExpectedAssignedVersion`). Cuando la
+conexión venía de otra empresa, el cambio que la suelta corre antes y sube la versión de su configuración, así que el que la asigna la
+releía ya subida y respondía 412 aunque nadie más hubiera escrito (`TheOldRouteMovesTheConnectionFromItsPreviousCompany`). Por eso el
+campo es `ExpectedConnectionVersion` y viaja una sola vez, en el primer cambio que toca la conexión. Lo fijan
+`TheExpectedVersionTravelsOnceOnTheFirstChangeThatTouchesTheConnection` y
+`TheOldPutThatMovesAConnectionFromAnotherCompanyWithAStaleIfMatchIs412`.
 
 **Alternativas descartadas.**
 
@@ -261,7 +268,7 @@ emitan es la equivalencia de la rebanada 7 (`SiigoAuthorization.cs:16,22,27`, `S
 Producción:
 
 - `src/BuildingBlocks/BuildingBlocks.Infrastructure/InvoicingAssignmentLock.cs` (nuevo): clave y sentencias del candado compartido/exclusivo de la asignación de una empresa.
-- `src/Modules/Invoicing/Modules.Invoicing.Application/InvoicingPorts.cs`: `IInvoicingUnitOfWork.LockAssignmentsAsync`; `InvoicingAssignmentChange.ExpectedAssignedVersion`.
+- `src/Modules/Invoicing/Modules.Invoicing.Application/InvoicingPorts.cs`: `IInvoicingUnitOfWork.LockAssignmentsAsync`; `InvoicingAssignmentChange.ExpectedConnectionVersion` (una sola vez, en el primer cambio que toca la conexión; sección 2.2, «Desviaciones»).
 - `src/Modules/Invoicing/Modules.Invoicing.Infrastructure/Persistence/InvoicingUnitOfWork.cs`: implementa `LockAssignmentsAsync` (exige transacción, orden por id).
 - `src/Modules/Invoicing/Modules.Invoicing.Application/InvoicingAssignments.cs`: `AssignmentWriter` toma el exclusivo tras abrir la transacción y re-comprueba las abiertas; `AssignmentStep.ExpectedConnectionVersion`; `MoveConnectionAsync(…, expectedConnectionVersion)`; comentarios al día.
 - `src/Modules/Invoicing/Modules.Invoicing.Application/InvoicingDtos.cs`: motivo de omitir proveedores sin conexiones elegibles.
@@ -274,7 +281,7 @@ Producción:
 - `src/Modules/Siigo/Modules.Siigo.Application/Settings/AssignSiigoCompany.cs`: pasa `command.ExpectedVersion`; comentario al día.
 - `src/Modules/Siigo/Modules.Siigo.Application/Settings/SiigoCompanyMirror.cs`: compara la versión esperada contra la relectura antes de modificar.
 - `src/Bootstrapper/SiigoCompanyAssignments.cs`: reenvía la versión esperada.
-- `src/Bootstrapper/SiigoInvoicingProvider.cs`: pasa `ExpectedAssignedVersion` al espejo.
+- `src/Bootstrapper/SiigoInvoicingProvider.cs`: pasa `ExpectedConnectionVersion` al espejo.
 - `src/Bootstrapper/SiigoOpenInvoiceCheck.cs`: `siigo` o `invoicing` prendido; comentario al día.
 - `src/Modules/Projects/Modules.Projects.Application/ServiceTypes.cs`: `siigo` o `invoicing` prendido; `summary` al día.
 - `src/Bootstrapper/Registration/InvoicingRegistration.cs`: descripción de `invoicing.settings.manage` y comentario de lo transitorio.
@@ -325,8 +332,9 @@ Bloque A (Invoicing + Siigo, encadenados sobre los mismos archivos) — un imple
      `PUT …/taxes` también espera ese candado, usa otra escritura real de la configuración que no lo tome; sección 8.) En la segunda
      prueba del paso 1, B tiene que estar lista para facturar (configuración completa), o la emisión fallará por otra razón.
    - RED, unitaria, en `InvoicingAssignmentsTests`: `TheExpectedVersionTravelsOpaqueToTheProviderOfTheAssignedConnection`: un proveedor de
-     prueba recibe en `InvoicingAssignmentChange.ExpectedAssignedVersion` lo que se pasó a `MoveConnectionAsync`, y nulo en el cambio de
-     la empresa que sólo suelta. Hoy no compila (falla de compilación: la evidencia es la salida del build).
+     prueba recibe en `InvoicingAssignmentChange.ExpectedConnectionVersion` lo que se pasó a `MoveConnectionAsync` (si la conexión venía
+     de otra empresa, sólo en el cambio que la suelta; sección 2.2, «Desviaciones»). Hoy no compila (falla de compilación: la evidencia es
+     la salida del build).
    - GREEN: los cambios de 2.2. Corre por nombre las de `SiigoSettingsApiTests` y `SiigoInvoicingCompatibilityApiTests` que ejercitan el
      `PUT …/company` (incluidas `TheOldRouteWritesTheSameAssignment`, `TheOldRouteKeepsCompanyTakenAndCompanyInvalid`).
 
