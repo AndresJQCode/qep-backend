@@ -1816,10 +1816,6 @@ Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | . | payme
 Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | kind
 Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | proofId
 Modules.Siigo.Application.Invoicing.CreateSiigoInvoiceBatchValidator | payments[] ChildRules | siigoPaymentTypeId
-Modules.Siigo.Application.Invoicing.IssueSiigoInvoiceValidator | . | payments[]
-Modules.Siigo.Application.Invoicing.IssueSiigoInvoiceValidator | payments[] ChildRules | kind
-Modules.Siigo.Application.Invoicing.IssueSiigoInvoiceValidator | payments[] ChildRules | proofId
-Modules.Siigo.Application.Invoicing.IssueSiigoInvoiceValidator | payments[] ChildRules | siigoPaymentTypeId
 Modules.Siigo.Application.Invoicing.ListSiigoInvoiceBatchesValidator | . | page
 Modules.Siigo.Application.Invoicing.ListSiigoInvoiceBatchesValidator | . | pageSize
 Modules.Siigo.Application.Invoicing.ResolveSiigoInvoiceValidator | . | kind

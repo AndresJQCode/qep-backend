@@ -48,12 +48,11 @@ internal static class SiigoRegistration
         services.AddScoped<IQueryHandler<ListSiigoCallFailuresQuery, SiigoCallFailurePageDto>, ListSiigoCallFailuresHandler>();
         services.AddScoped<IQueryHandler<GetSiigoCallFailureQuery, SiigoCallFailureDetailDto>, GetSiigoCallFailureHandler>();
         services.AddScoped<IQueryHandler<GetSiigoInvoicePdfQuery, SiigoInvoicePdfDto>, GetSiigoInvoicePdfHandler>();
-        services.AddScoped<ICommandHandler<IssueSiigoInvoiceCommand, IReadOnlyList<SiigoInvoiceDto>>, IssueSiigoInvoiceHandler>();
         services.AddScoped<ICommandHandler<StampSiigoInvoiceCommand, SiigoInvoiceDto>, StampSiigoInvoiceHandler>();
         services.AddScoped<ICommandHandler<ResolveSiigoInvoiceCommand, SiigoInvoiceDto>, ResolveSiigoInvoiceHandler>();
         services.AddScoped<ICommandHandler<ConfirmSiigoAnnulmentCommand, IReadOnlyList<SiigoInvoiceDto>>, ConfirmSiigoAnnulmentHandler>();
         services.AddScoped<ICommandHandler<SendSiigoInvoiceWhatsAppCommand, SiigoInvoiceWhatsAppSent>, SendSiigoInvoiceWhatsAppHandler>();
-        // Spec 2026-11-21: la tanda de facturación. El invocador corre el handler de arriba como quien la pidió.
+        // Spec 2026-11-21: la tanda de facturación. Las rutas responden desde Facturación electrónica (ISiigoInvoicing).
         services.AddScoped<ICommandHandler<CreateSiigoInvoiceBatchCommand, SiigoInvoiceBatchDto>, CreateSiigoInvoiceBatchHandler>();
         services.AddScoped<IQueryHandler<GetSiigoInvoiceBatchQuery, SiigoInvoiceBatchDto>, GetSiigoInvoiceBatchHandler>();
         services.AddScoped<IQueryHandler<ListSiigoInvoiceBatchesQuery, SiigoInvoiceBatchPageDto>, ListSiigoInvoiceBatchesHandler>();
@@ -77,8 +76,8 @@ internal static class SiigoRegistration
         // Spec 2026-11-26: anotar en la bandeja del operador la ciudad del exterior sin vincular. Escribe; sólo la vista previa y la
         // emisión lo reciben (la disponibilidad no).
         services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();
-        // Spec 2026-11-21: enviar el PDF de la factura por WhatsApp. Siigo no ve Quotations: el puerto reenvía a su fachada.
-        services.AddScoped<ISiigoInvoiceWhatsApp, SiigoInvoiceWhatsApp>();
+        // Spec 2026-12-15 (facturas y tandas): las rutas viejas de facturas y tandas leen y escriben en Facturación electrónica.
+        services.AddScoped<ISiigoInvoicing, SiigoInvoicingGateway>();
         // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
         // empresa en siigo.settings.company_id.
         services.AddScoped<SiigoInvoicingFacts>();

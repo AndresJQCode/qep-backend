@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging;
 using Modules.Integrations.Application;
 using Modules.Quotations.Domain;
 using Modules.Siigo.Application;
-using Modules.Siigo.Infrastructure.Batches;
+using Modules.Invoicing.Infrastructure.Batches;
 using static Modules.Siigo.IntegrationTests.InvoiceWhatsAppHarness;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 using static Modules.Siigo.IntegrationTests.SiigoInvoicingHarness;
@@ -68,7 +68,7 @@ public sealed class SiigoNoLeakTests
 
         // La tanda la crea el cliente y la procesa el worker del host que graba los logs: la emisión entera queda a la vista.
         var batches = $"{tenantRoute}/siigo/invoice-batches";
-        var worker = factory.Services.GetServices<IHostedService>().OfType<SiigoInvoiceBatchWorker>().Single();
+        var worker = factory.Services.GetServices<IHostedService>().OfType<InvoiceBatchWorker>().Single();
         async Task IssueAsync(string attempt)
         {
             await CallAsync($"POST batch {attempt}", () => client.PostAsJsonAsync(batches, new { orderIds = new[] { world.OrderId } }, Ct));
@@ -163,7 +163,7 @@ public sealed class SiigoNoLeakTests
         Assert.Equal(
             ["documents_service"],
             detailJson.RootElement.GetProperty("items")[0].GetProperty("siigoErrors").EnumerateArray().Select(code => code.GetString()));
-        var key = await ScalarAsync<string>(world.ConnectionString, "SELECT idempotency_key FROM siigo.invoices");
+        var key = await ScalarAsync<string>(world.ConnectionString, "SELECT idempotency_key FROM invoicing.invoices");
         Assert.False(string.IsNullOrWhiteSpace(key));
         foreach (var body in new[] { createdBody, list, detail, invoices })
         {

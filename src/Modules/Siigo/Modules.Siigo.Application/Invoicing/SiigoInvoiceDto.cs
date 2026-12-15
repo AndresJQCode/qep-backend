@@ -10,7 +10,7 @@ namespace Modules.Siigo.Application.Invoicing;
 /// <c>orderMarkFailed</c> avisa que la factura existe pero el pedido no lleva su marca (se anuló, alguien lo marcó a mano o el envío murió
 /// antes de marcarlo); la siguiente tanda del pedido («Generar») reintenta sólo la marca. Lo pone la emisión, de donde el worker lo copia
 /// al ítem de la tanda, y lo calculan al leer la lista, sellar y resolver: sólo en la fila del pedido que existe en Siigo y tiene número,
-/// y nunca mientras una tanda sin terminar tenga el pedido (<see cref="SiigoOrderMark"/>). La de flete siempre viaja en <c>false</c>.
+/// y nunca mientras una tanda sin terminar tenga el pedido (Facturación electrónica). La de flete siempre viaja en <c>false</c>.
 /// <c>hasPdf</c> dice si la pantalla ofrece «Descargar PDF»: la factura existe en
 /// Siigo con su id (la pantalla no puede deducirlo del estado: una resuelta a mano no tiene id). <c>canSendWhatsApp</c> dice si la pantalla ofrece «Enviar por WhatsApp»: la fila tiene PDF <b>y</b> el pedido se puede entregar hoy
 /// (canal que se resuelve y cliente con teléfono). La pantalla no puede deducirlo: no ve los canales del tenant ni la elección guardada, y
@@ -53,50 +53,7 @@ public sealed record SiigoInvoiceDto(
     DateTimeOffset? MissingAvailableAt = null,
     bool CanResolveMissing = false,
     bool CanConfirmAnnulment = false,
-    bool OrderUnmarkFailed = false)
-{
-    /// <param name="queued">Una tanda sin terminar tiene el pedido.</param>
-    /// <param name="waitsForOrder">Es la de flete y la del pedido sigue abierta.</param>
-    /// <param name="canConfirmAnnulment">Ver <see cref="SiigoOrderMark.CanConfirmAnnulment"/>.</param>
-    /// <param name="orderUnmarkFailed">La fila quedó anulada y el pedido sigue marcado con su número.</param>
-    public static SiigoInvoiceDto From(
-        SiigoInvoice invoice,
-        DateTimeOffset now,
-        bool orderMarkFailed = false,
-        bool canSendWhatsApp = false,
-        bool queued = false,
-        bool waitsForOrder = false,
-        bool canConfirmAnnulment = false,
-        bool orderUnmarkFailed = false)
-    {
-        var awaitingConfirmation = invoice.IsAwaitingConfirmation(now);
-        var canResolve = !waitsForOrder && invoice.OffersResolution(now);
-        return new(
-            invoice.Id,
-            invoice.Kind.ToString(),
-            invoice.Status.ToString(),
-            invoice.Number,
-            invoice.Cufe,
-            invoice.SiigoTotal,
-            invoice.ErrorCode,
-            invoice.ErrorDetail,
-            invoice.ExpectedPaymentsTotal,
-            invoice.OrderChanged,
-            invoice.Attempts,
-            invoice.CreatedAt,
-            invoice.UpdatedAt,
-            orderMarkFailed,
-            invoice.HasPdf,
-            canSendWhatsApp && invoice.HasPdf,
-            awaitingConfirmation,
-            !queued && invoice.CanResend(now),
-            canResolve,
-            canResolve ? invoice.MissingAvailableAt(now) : null,
-            canResolve && !queued,
-            canConfirmAnnulment,
-            orderUnmarkFailed);
-    }
-}
+    bool OrderUnmarkFailed = false);
 
 /// <summary>Un pago de la factura armada. <paramref name="ProofId"/> dice de qué comprobante sale; <c>null</c> es el saldo.</summary>
 public sealed record SiigoDraftPaymentDto(Guid? ProofId, string SiigoPaymentTypeId, decimal Value, DateOnly DueDate);

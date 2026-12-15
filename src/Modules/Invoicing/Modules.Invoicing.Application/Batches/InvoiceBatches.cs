@@ -276,6 +276,8 @@ public sealed class InvoiceBatchOrderInProgressException(IReadOnlyList<Guid> ord
     : ResourceConflictException(InvoicingErrorCodes.InvoiceBatchOrderInProgress, "An order is already in an unfinished invoice batch."),
       IHasProblemExtensions
 {
+    public IReadOnlyList<Guid> OrderIds { get; } = orderIds;
+
     public IReadOnlyDictionary<string, object?> ProblemExtensions { get; } = new Dictionary<string, object?>(StringComparer.Ordinal)
     {
         ["details"] = new { orderIds },

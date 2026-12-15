@@ -5,7 +5,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Options;
 using Modules.Siigo.Application;
-using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Infrastructure.Api;
 using Modules.Siigo.Infrastructure.Persistence;
 
@@ -37,10 +36,8 @@ public static class SiigoInfrastructureExtensions
         services.AddScoped<ISiigoUnitOfWork, SiigoUnitOfWork>();
         services.AddScoped<ISiigoAuditRecorder, SiigoAuditRecorder>();
         services.AddScoped<ISiigoSettingsRepository, SiigoSettingsRepository>();
-        services.AddScoped<ISiigoInvoiceRepository, SiigoInvoiceRepository>();
         services.AddScoped<ISiigoCallFailureLog, SiigoCallFailureLog>();
         services.AddScoped<ISiigoCallFailureRepository, SiigoCallFailureRepository>();
-        services.AddScoped<ISiigoInvoiceBatchRepository, SiigoInvoiceBatchRepository>();
 
         // Spec 2026-11-18 §8: Siigo:BaseUrl y Siigo:PartnerId. Se validan al arrancar (en Production, sin Partner-Id el pod no arranca).
         services.AddOptions<SiigoOptions>().Bind(configuration.GetSection(SiigoOptions.SectionName)).ValidateOnStart();

@@ -20,14 +20,17 @@ public sealed class SiigoUnitOfWorkTranslationTests
         Assert.Equal(SiigoErrorCodes.SettingsCompanyTaken, Assert.IsType<ResourceConflictException>(translated).Code);
     }
 
-    // Spec 2026-11-24 §1: dos tandas a la vez con el mismo pedido; el índice cierra la carrera con el mismo 409.
+    // Antes que DbUpdateException, de la que hereda: al revés saldría como 500 en vez de 412.
     [Fact]
-    public void AnOpenItemOfTheSameOrderIsOrderInProgress()
+    public void AConcurrencyLossIsAConcurrencyConflict()
     {
-        var translated = SiigoUnitOfWork.Translate(UniqueViolation(SiigoDbContext.InvoiceBatchItemsTenantOrderOpenIndex));
+        var translated = SiigoUnitOfWork.Translate(new DbUpdateConcurrencyException("lost"));
 
-        Assert.Equal(SiigoErrorCodes.InvoiceBatchOrderInProgress, Assert.IsType<ResourceConflictException>(translated).Code);
+        Assert.Equal("concurrency.conflict", Assert.IsType<RequestConcurrencyException>(translated).Code);
     }
+
+    [Fact]
+    public void AnythingElseIsNotOurs() => Assert.Null(SiigoUnitOfWork.Translate(new InvalidOperationException("other")));
 
     [Fact]
     public void AnotherUniqueIndexIsNotTheCompanyOne() =>

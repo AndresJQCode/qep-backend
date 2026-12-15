@@ -175,9 +175,9 @@ internal static class QuotationsRegistration
         // consume; ningún consumidor referencia Modules.Quotations.Application.
         services.AddScoped<IExternalOrderWriter, ExternalOrderService>();
         // Spec 2026-11-18 §5.5: el pedido visto por un facturador externo (Siigo) y la pregunta «¿hay una factura externa abierta?» que
-        // la marca manual hace antes de marcar. Quotations declara los dos puertos; el segundo lo implementa Bootstrapper sobre siigo.invoices.
+        // la marca manual hace antes de marcar. Quotations declara los dos puertos; el segundo lo implementa Bootstrapper sobre invoicing.invoices.
         services.AddScoped<IExternalOrderInvoicing, ExternalOrderInvoicingService>();
-        services.AddScoped<IExternalInvoiceStatus, SiigoOpenInvoiceCheck>();
+        services.AddScoped<IExternalInvoiceStatus, InvoicingOpenInvoiceCheck>();
         // Spec 2026-11-21 §5.7: el pedido visto por una transportadora externa (Coordinadora). Sólo lectura: el pedido no cambia por tener guía.
         services.AddScoped<IExternalOrderShipping, ExternalOrderShippingService>();
         // Spec 2026-10-29 §8.3: el borrador de cotización sin sesión que pide un agente IA (create_quotation_draft); Ai lo
