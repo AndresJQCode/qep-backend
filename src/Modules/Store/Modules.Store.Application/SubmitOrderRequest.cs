@@ -9,6 +9,9 @@ namespace Modules.Store.Application;
 /// <param name="IdentificationType">Junto con <c>IdentificationNumber</c>, obligatorio u opcional según los ajustes de la tienda (spec
 /// 2026-12-14): van los dos o ninguno.</param>
 /// <param name="IdentificationNumber">El número del documento; misma regla que <c>IdentificationType</c>.</param>
+/// <param name="IdentificationType">Junto con <c>IdentificationNumber</c>, obligatorio u opcional según los ajustes de la tienda (spec
+/// 2026-12-14): van los dos o ninguno.</param>
+/// <param name="IdentificationNumber">El número del documento; misma regla que <c>IdentificationType</c>.</param>
 /// <param name="CityName">Sólo fuera de Colombia; con <c>CO</c> van los ids de DIVIPOLA.</param>
 /// <param name="Email">Obligatorio u opcional según los ajustes de la tienda (spec 2026-12-14); mal escrito es un error siempre.</param>
 public sealed record PublicBillingInput(
@@ -493,6 +496,13 @@ public sealed partial class SubmitOrderRequestHandler(
     // sin documento y el pedido sigue: el asesor lo fusiona después.
     private async Task<StoreCustomerRef> ResolveCustomerAsync(Guid tenantId, StoreRequestBilling billing, CancellationToken cancellationToken)
     {
+        // Sin documento (spec 2026-12-14) no hay a quién buscar, ni se busca por correo o teléfono: un incompleto que el asesor fusiona.
+        if (!billing.HasDocument)
+        {
+            return await customers.CreateIncompleteAsync(
+                tenantId, billing.Name, billing.Phone, billing.Email, billing.Place.Country, cancellationToken);
+        }
+
         var data = StoreCheckoutParties.BillingData(billing, classificationId: null);
         var found = await customers.FindByDocumentAsync(tenantId, billing.IdentificationType, billing.IdentificationNumber, cancellationToken);
         if (found is not null)
