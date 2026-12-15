@@ -11,7 +11,7 @@ public sealed class VacationBalanceRequestValidator : AbstractValidator<Vacation
 {
     public VacationBalanceRequestValidator()
     {
-        RuleFor(request => request.CompanyId).NotNull().WithMessage("Elige la compañía.");
+        RuleFor(request => request.CompanyId).NotNull().WithMessage("Elige la empresa.");
         RuleFor(request => request.InitialDays)
             .NotNull()
             .WithMessage("Escribe los días del saldo inicial.")
