@@ -25,7 +25,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 - **`Approved` es terminal para `sent`, como `Converted`, pero la foto no tiene pedido.** `DealQuotationStatus.Approved` lo escribe el evento
   `quotations.project-quotation.approved.v1` (misma forma que `sent.v1`; `QuotationEventApplier.ApplyApprovedAsync`, por el camino de
   `converted`): gana la principal del negocio abierto sin pedido, crea la foto y el negocio si no hubo `sent` (aprobada desde «lista») y un `sent`
-  tardío o un `approved` repetido no cambian nada (`AnApprovedProjectWinsItsDealWithoutAnOrder`, `AnApprovalWithoutASnapshotCreatesAndWins`,
+  tardío o un `approved` repetido no cambian el negocio (`AnApprovedProjectWinsItsDealWithoutAnOrder`, `AnApprovalWithoutASnapshotCreatesAndWins`,
   `ALateSentDoesNotUndoAnApproval`, `ARepeatedApprovalChangesNothing`, `AnApprovedProjectQuotationWinsItsDealThroughTheWorker`). **Un `approved`
   repetido tampoco vuelve a ganar un negocio que alguien reabrió a mano** (`ARepeatedApprovalDoesNotWinADealReopenedByHand`): es el mismo hecho
   reentregado (reintento del outbox o del inbox), la cotización aprobada es terminal en Quotations y la reapertura es una decisión posterior que un
