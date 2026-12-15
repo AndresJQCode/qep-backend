@@ -112,6 +112,45 @@ public sealed class CompanyUsageCheckerTests
         Assert.True(await checker.IsUsedAsync(TenantId, inVersion, TestContext.Current.CancellationToken));
     }
 
+    // Facturación electrónica (spec 2026-12-15): la fila de invoicing.company_providers sólo nombra la empresa cuando tiene conexión;
+    // una fila «Sin proveedor» (connection_id nulo) se queda como historial de versión y no impide borrar.
+    [Fact]
+    public async Task ARowWithAConnectionMakesTheCompanyUsedButOneWithoutProviderDoesNot()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateReplicasAsync(database);
+        var withConnection = Guid.CreateVersion7();
+        var withoutProvider = Guid.CreateVersion7();
+        await ExecuteAsync(
+            database,
+            $"""
+            INSERT INTO invoicing.company_providers (tenant_id, company_id, connection_id) VALUES
+                ('{TenantId}', '{withConnection}', '{Guid.CreateVersion7()}'),
+                ('{TenantId}', '{withoutProvider}', NULL);
+            """);
+
+        await using var context = CompaniesFor(database);
+        var checker = new CompanyUsageChecker(context);
+
+        Assert.True(await checker.IsUsedAsync(TenantId, withConnection, TestContext.Current.CancellationToken));
+        Assert.False(await checker.IsUsedAsync(TenantId, withoutProvider, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task AnAssignmentOfAnotherTenantDoesNotMakeTheCompanyUsed()
+    {
+        await using var database = await StartDatabaseAsync();
+        await CreateReplicasAsync(database);
+        var company = Guid.CreateVersion7();
+        await ExecuteAsync(
+            database,
+            $"INSERT INTO invoicing.company_providers (tenant_id, company_id, connection_id) VALUES ('{OtherTenantId}', '{company}', '{Guid.CreateVersion7()}');");
+
+        await using var context = CompaniesFor(database);
+
+        Assert.False(await new CompanyUsageChecker(context).IsUsedAsync(TenantId, company, TestContext.Current.CancellationToken));
+    }
+
     private static readonly AgentModelRef Model = new("anthropic", "claude-test");
 
     private static string BillingConfig(Guid companyId) =>
@@ -133,6 +172,8 @@ public sealed class CompanyUsageCheckerTests
             $"CREATE SCHEMA IF NOT EXISTS {item.Table.Split('.')[0]}; CREATE TABLE {item.Table} (tenant_id uuid NOT NULL, {item.Column} uuid);\n"));
         await ExecuteAsync(database, $"""
             {tables}
+            CREATE SCHEMA invoicing;
+            CREATE TABLE invoicing.company_providers (tenant_id uuid NOT NULL, company_id uuid NOT NULL, connection_id uuid);
             CREATE SCHEMA ai;
             CREATE TABLE ai.agents (tenant_id uuid NOT NULL, draft_config jsonb NOT NULL);
             CREATE TABLE ai.agent_versions (tenant_id uuid NOT NULL, config jsonb NOT NULL);
