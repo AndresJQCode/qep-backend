@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **una solicitud que el binder o Kestrel no pueden leer responde su 4xx con `request.failed` y un texto fijo, no un 500; corrige la prueba de copia de módulos que fallaba en `develop`.**
+  Rama `fix/binder-bad-request-500`, sin tarjeta.
 - 2026-12-15 — Mergeado a `develop`, sin push: **los 7 mensajes de nómina e importación que decían «compañía» dicen «empresa»; el glosario define Empresa (`Company`) y Espacio de trabajo (`Tenant`); sin cambio de contrato.**
   Rama `fix/company-wording`, tarjeta Trello `bdrPR1iM`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la tienda puede dejar el documento del checkout opcional (`checkoutFields.documentRequired`, por defecto obligatorio); «Mi cuenta» lo admite vacío; marcar pagado y facturar lo exige también en los pedidos de la tienda; migración aditiva.**
