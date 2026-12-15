@@ -335,17 +335,21 @@ internal static class QuotationsApiHarness
             };
         }
 
-        /// <summary>El alcance que arma el estimador: sólo texto y horas (las de «Desarrollo» suman 300).</summary>
-        public object ScopeBody() => new
+        /// <summary>El alcance que arma el estimador: sólo texto y horas (las de «Desarrollo» suman 300). Con
+        /// <paramref name="withoutDiscovery"/> sin la fase «Descubrimiento»: el alcance que queda tras quitarla al devolver a
+        /// estimación.</summary>
+        public object ScopeBody(bool withoutDiscovery = false) => new
         {
-            phases = new object[]
+            phases = new[]
             {
-                Phase(Discovery, "Descubrimiento", false, Item(Workshops, "Talleres", 20m), Item(Survey, "Levantamiento", 40m)),
+                withoutDiscovery
+                    ? null
+                    : Phase(Discovery, "Descubrimiento", false, Item(Workshops, "Talleres", 20m), Item(Survey, "Levantamiento", 40m)),
                 Phase(Build, "Construcción", false, Item(Modules, "Módulos", 100m)),
                 Phase(Testing, "Pruebas", false, Item(TestPlan, "Plan de pruebas", 60m)),
                 Phase(GoLive, "Salida a producción", false, Item(Training, "Capacitación", 10m), Item(InitialSupport, "Soporte inicial", 20m)),
                 Phase(Mobile, "App móvil", true, Item(App, "App", 50m)),
-            },
+            }.OfType<object>().ToArray(),
             items = Array.Empty<object>(),
             assumptions = "El cliente entrega los textos.",
             exclusions = "Sin hosting.",
@@ -394,6 +398,43 @@ internal static class QuotationsApiHarness
                 validUntil,
                 pricesCurrency = currency,
             };
+
+        /// <summary>El precio global del prototipo: 77.500.000 por todo el alcance, con la «App móvil» como una fase más (ninguna es
+        /// opcional ni trae precio) y los valores de todos los ítems escritos, con la suma del precio.</summary>
+        public object GlobalPricingBody(object[]? milestones = null) => new
+        {
+            pricingMode = "Global",
+            globalPrice = (decimal?)77_500_000m,
+            defaultServiceTypeId = DevelopmentType,
+            billingMode = ProjectBillingModeBody.Fixed.ToString(),
+            rates = new object[]
+            {
+                new { roleId = Development, hourlyRate = 120_000m },
+            },
+            phases = new object[]
+            {
+                new { id = Discovery, optional = false, price = (decimal?)null },
+                new { id = Build, optional = false, price = (decimal?)null },
+                new { id = Testing, optional = false, price = (decimal?)null },
+                new { id = GoLive, optional = false, price = (decimal?)null },
+                new { id = Mobile, optional = false, price = (decimal?)null },
+            },
+            items = new object[]
+            {
+                new { id = Workshops, serviceTypeId = (Guid?)ImplantationType, value = (decimal?)4_000_000m },
+                new { id = Survey, serviceTypeId = (Guid?)null, value = (decimal?)8_000_000m },
+                new { id = Modules, serviceTypeId = (Guid?)null, value = (decimal?)31_000_000m },
+                new { id = TestPlan, serviceTypeId = (Guid?)null, value = (decimal?)16_000_000m },
+                new { id = Training, serviceTypeId = (Guid?)ImplantationType, value = (decimal?)3_000_000m },
+                new { id = InitialSupport, serviceTypeId = (Guid?)null, value = (decimal?)6_000_000m },
+                new { id = App, serviceTypeId = (Guid?)null, value = (decimal?)9_500_000m },
+            },
+            support = new { days = 0, price = (decimal?)null, serviceTypeId = (Guid?)null },
+            milestones = milestones ?? [],
+            billingAccount = (object?)null,
+            validUntil = (string?)null,
+            pricesCurrency = "COP",
+        };
 
         /// <summary>Los tres hitos de la tarjeta: 40 % al aprobar, 30 % al entregar «Construcción» y 30 % al cierre.</summary>
         public object[] FortyThirtyThirty() =>

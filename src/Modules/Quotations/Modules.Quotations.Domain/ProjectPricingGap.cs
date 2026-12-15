@@ -21,7 +21,12 @@ public enum ProjectPricingGapCode
     ItemValuesUnbalanced,
 
     /// <summary>Cobro fijo sin ningún hito.</summary>
-    MilestonesMissing
+    MilestonesMissing,
+
+    /// <summary>El plan de pagos ya no cuadra con el alcance (pasa tras devolver a estimación y cambiarlo): no suma el total sin
+    /// opcionales ni soporte, un hito de entrega apunta a una fase que no existe o es opcional, o en cobro por lo ejecutado no es un
+    /// solo anticipo. Un solo hueco, sin fase: el detalle por campo ya lo da el guardado del precio.</summary>
+    MilestonesInvalid
 }
 
 /// <param name="PhaseId">La fase del hueco; <c>null</c> en los de todo el documento y en los ítems sueltos.</param>

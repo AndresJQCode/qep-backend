@@ -2246,25 +2246,15 @@ internal sealed class StubQuotationActiveMembers(params Guid[] active) : IQuotat
 /// <summary>Los roles y tarifas de la configuración de Proyectos, en el orden dado (su posición).</summary>
 internal sealed class StubProjectRoleDirectory(params ProjectRoleFacts[] roles) : IProjectRoleDirectory
 {
-    public int ListCalls { get; private set; }
-
-    public Task<IReadOnlyList<ProjectRoleFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken)
-    {
-        ListCalls++;
-        return Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
-    }
+    public Task<IReadOnlyList<ProjectRoleFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectRoleFacts>>(roles);
 }
 
 /// <summary>Los tipos de servicio de la configuración de Proyectos (spec 2026-12-15 de precio), archivados incluidos.</summary>
 internal sealed class StubProjectServiceTypeDirectory(params ProjectServiceTypeFacts[] types) : IProjectServiceTypeDirectory
 {
-    public int ListCalls { get; private set; }
-
-    public Task<IReadOnlyList<ProjectServiceTypeFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken)
-    {
-        ListCalls++;
-        return Task.FromResult<IReadOnlyList<ProjectServiceTypeFacts>>(types);
-    }
+    public Task<IReadOnlyList<ProjectServiceTypeFacts>> ListAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<ProjectServiceTypeFacts>>(types);
 }
 
 /// <summary>Los comentarios en memoria (spec 2026-12-15 §2): guarda lo que el caso de uso agrega, sin base. <see cref="FileIds"/> son
