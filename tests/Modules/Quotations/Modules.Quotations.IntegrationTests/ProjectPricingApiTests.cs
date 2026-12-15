@@ -10,6 +10,7 @@ using Modules.Quotations.Infrastructure.Persistence;
 using Modules.Tenancy.Domain;
 using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
+using static Modules.Quotations.IntegrationTests.ProjectPricingSupport;
 using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
 
 namespace Modules.Quotations.IntegrationTests;
@@ -21,137 +22,7 @@ namespace Modules.Quotations.IntegrationTests;
 /// </summary>
 public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
 {
-    private const string AuditEvent = "platform.audit.recorded.v1";
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    private sealed record Setup(
-        QepApiFactory Factory,
-        HttpClient Manager,
-        HttpClient Estimator,
-        Guid TenantId,
-        Guid LeadId,
-        Guid ClientId,
-        Guid EstimatorId,
-        ProjectPrototype Prototype);
-
-    // Un tenant con el módulo prendido, un cliente activo, los roles y los tipos de servicio del prototipo, el dueño como líder
-    // (gestor) y un estimador que sólo lee.
-    private async Task<Setup> SetUpAsync()
-    {
-        var factory = await sharedHost.StartTestAsync();
-        var (tenantId, ownerUserId, manager) = await RegisterTenantAsync(factory, ProjectManagerPermissions);
-        await EnableModuleAsync(factory, tenantId, TenantModuleKeys.Projects);
-        var clientId = await CreateActiveCustomerAsync(manager, tenantId);
-        var leadId = await ExternalOrderServiceTests.OwnerMembershipIdAsync(factory, tenantId, ownerUserId);
-        var (estimatorId, estimatorUserId) = await SeedMemberAsync(factory, tenantId, "Estela Estimadora");
-        var prototype = await ProjectPrototype.SaveAsync(manager, tenantId);
-        var estimator = CreateClient(factory, estimatorUserId.ToString(), tenantId.ToString(), ProjectReaderPermissions);
-        return new Setup(factory, manager, estimator, tenantId, leadId, clientId, estimatorId, prototype);
-    }
-
-    private static string QuotationsOf(Guid tenantId) => $"{ProjectsUrl(tenantId)}/quotations";
-
-    private static async Task<ProjectQuotationDto> ReadAsync(HttpResponseMessage response, HttpStatusCode expected)
-    {
-        var text = await response.Content.ReadAsStringAsync(Ct);
-        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
-        return JsonSerializer.Deserialize<ProjectQuotationDto>(text, JsonSerializerOptions.Web)!;
-    }
-
-    private static async Task<JsonElement> JsonOfAsync(HttpResponseMessage response, HttpStatusCode expected)
-    {
-        var text = await response.Content.ReadAsStringAsync(Ct);
-        Assert.True(response.StatusCode == expected, $"{(int)response.StatusCode}: {text}");
-        return JsonDocument.Parse(text).RootElement.Clone();
-    }
-
-    // Una cotización recién creada, con el alcance del prototipo guardado y pasada a precio (versión 3, etapa «Pricing»).
-    private static async Task<ProjectQuotationDto> InPricingAsync(Setup setup, bool submit = true)
-    {
-        var created = await CreateAsync(
-            setup.Manager,
-            setup.TenantId,
-            new
-            {
-                clientId = setup.ClientId,
-                name = "Portal de pacientes",
-                clientRequest = "Un portal para que los pacientes agenden y consulten sus citas.",
-                leadMemberId = setup.LeadId,
-                estimatorMemberId = setup.EstimatorId,
-                promisedOn = "2027-02-01",
-            });
-        if (!submit)
-        {
-            return created;
-        }
-
-        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
-        using var scope = await SendAsync(setup.Manager, HttpMethod.Put, $"{url}/scope", setup.Prototype.ScopeBody(), ifMatch: "1");
-        var saved = await ReadAsync(scope, HttpStatusCode.OK);
-        using var submitted = await SendAsync(
-            setup.Manager, HttpMethod.Post, $"{url}/submit-scope", ifMatch: saved.Version.ToString(CultureInfo.InvariantCulture));
-        return await ReadAsync(submitted, HttpStatusCode.OK);
-    }
-
-    private static Task<HttpResponseMessage> PutPricingAsync(
-        Setup setup, ProjectQuotationDto quotation, object body, string? evidence = null, HttpClient? client = null) =>
-        SendAsync(
-            client ?? setup.Manager,
-            HttpMethod.Put,
-            $"{QuotationsOf(setup.TenantId)}/{quotation.Id}/pricing",
-            body,
-            evidence,
-            ifMatch: quotation.Version.ToString(CultureInfo.InvariantCulture));
-
-    private static async Task<ProjectQuotationDto> SavePricingAsync(Setup setup, ProjectQuotationDto quotation, object body)
-    {
-        using var response = await PutPricingAsync(setup, quotation, body);
-        return await ReadAsync(response, HttpStatusCode.OK);
-    }
-
-    private static async Task<IReadOnlyList<string>> AuditActionsOfAsync(QepApiFactory factory, Guid quotationId) =>
-        [.. (await OutboxMessagesAsync(factory, AuditEvent))
-            .Where(message => message.PayloadJson.Contains(quotationId.ToString(), StringComparison.OrdinalIgnoreCase))
-            .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.GetProperty("action").GetString()!)];
-
-    private static async Task<IReadOnlyList<string>> HistoryOfAsync(QepApiFactory factory, Guid quotationId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
-        return await dbContext.QuotationHistoryEntries
-            .AsNoTracking()
-            .Where(entry => entry.QuotationId == new QuotationId(quotationId))
-            .OrderBy(entry => entry.EventAt)
-            .Select(entry => entry.EventType.ToString())
-            .ToListAsync(Ct);
-    }
-
-    // El documento guardado, leído por donde lo leería quien lo usa: las líneas y los totales de la fila.
-    private static async Task<Quotation> StoredAsync(QepApiFactory factory, Guid quotationId)
-    {
-        await using var scope = factory.Services.CreateAsyncScope();
-        var dbContext = scope.ServiceProvider.GetRequiredService<QuotationsDbContext>();
-        return await dbContext.Quotations
-            .AsNoTracking()
-            .Include(value => value.Items)
-            .SingleAsync(value => value.Id == new QuotationId(quotationId), Ct);
-    }
-
-    private static string InDays(int days) => TodayInBogota().AddDays(days).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    private static object AccountOf((Guid CompanyId, string BankName, string AccountNumber, string Currency) company) =>
-        new { companyId = company.CompanyId, bankName = company.BankName, accountNumber = company.AccountNumber, currency = company.Currency };
-
-    private static IEnumerable<string> PropertyNamesDeep(JsonElement element) => element.ValueKind switch
-    {
-        JsonValueKind.Object => element.EnumerateObject()
-            .SelectMany(property => PropertyNamesDeep(property.Value).Prepend(property.Name)),
-        JsonValueKind.Array => element.EnumerateArray().SelectMany(PropertyNamesDeep),
-        _ => [],
-    };
-
-    private static readonly string[] PricingWords = ["rate", "price", "suggested", "total", "value", "milestone", "tax"];
+    private async Task<Setup> SetUpAsync() => await ProjectPricingSupport.SetUpAsync(await sharedHost.StartTestAsync());
 
     // CA-1: el caso del prototipo. Total 68.000.000, con opcional 77.500.000, gravado 7.000.000, exento 61.000.000, IVA 1.330.000 y
     // con IVA 69.330.000; las fases traen precio y sugerido, y los ítems sin valor lo reciben repartido.
@@ -456,6 +327,12 @@ public sealed class ProjectPricingApiTests(SharedQuotationsHost sharedHost) : IC
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, preview.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, ready.StatusCode);
+        using var viewRead = await SendAsync(setup.Estimator, HttpMethod.Get, $"{url}/client-view");
+        using var viewWrite = await SendAsync(
+            setup.Estimator, HttpMethod.Put, $"{url}/client-view", new { showPhasePrices = true, showHours = true },
+            ifMatch: quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.Forbidden, viewRead.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, viewWrite.StatusCode);
         await ProblemAsync(elsewhere, HttpStatusCode.Forbidden, "authorization.denied");
         Assert.NotEqual(setup.TenantId, otherTenantId);
         Assert.NotEqual(Guid.Empty, otherUserId);

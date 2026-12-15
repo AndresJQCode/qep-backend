@@ -275,6 +275,13 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<MarkProjectReadyCommand, ProjectQuotationDto>,
             MarkProjectReadyHandler>();
+        // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
+        services.AddScoped<
+            IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,
+            GetProjectClientViewHandler>();
+        services.AddScoped<
+            ICommandHandler<SaveProjectClientViewCommand, ProjectClientViewDto>,
+            SaveProjectClientViewHandler>();
         // Las tareas que se generan desde la cotización (spec 2026-12-15 §2): se leen y se radican por IProjectQuotationTasks.
         services.AddScoped<
             IQueryHandler<ListProjectQuotationTasksQuery, ProjectQuotationTasksDto>,

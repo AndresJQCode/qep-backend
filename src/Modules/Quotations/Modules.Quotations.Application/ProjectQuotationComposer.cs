@@ -255,22 +255,17 @@ public sealed class ProjectQuotationComposer(
             TotalsOf(plan, pricing, itemizesVat, suggestedTotal));
     }
 
-    // El IVA del documento es el de sus líneas, el mismo que Quotation.TaxAmount, pero sacado del plan y no de las líneas guardadas:
-    // tras devolver a estimación el alcance puede haber cambiado y las líneas esperan a «lista».
     private static ProjectPricingTotalsDto TotalsOf(ProjectPlan plan, ProjectPricing? pricing, bool itemizesVat, decimal suggestedTotal)
     {
-        if (pricing is null)
-        {
-            return new ProjectPricingTotalsDto(0m, 0m, 0m, 0m, 0m, 0m, suggestedTotal);
-        }
-
-        var lines = ProjectPlanLines.Build(plan, pricing, new HashSet<Guid>());
-        var baseTotal = lines.Sum(line => line.Base);
-        var taxable = lines.Where(line => itemizesVat && line.TaxPercentage > 0).Sum(line => line.Base);
-        var tax = lines.Sum(line => ProjectPlanLines.TaxOf(line.Base, itemizesVat ? line.TaxPercentage : 0));
-        var optional = plan.Scope.Phases.Where(phase => phase.Optional).SelectMany(phase => phase.Items).Sum(item => item.Value ?? 0m);
+        var totals = ProjectPricingTotals.Of(plan, pricing, itemizesVat);
         return new ProjectPricingTotalsDto(
-            baseTotal, taxable, baseTotal - taxable, tax, baseTotal + tax, baseTotal + optional, suggestedTotal);
+            totals.Base,
+            totals.TaxableBase,
+            totals.Base - totals.TaxableBase,
+            totals.Tax,
+            totals.Base + totals.Tax,
+            totals.TotalWithOptional,
+            suggestedTotal);
     }
 
     // El sugerido de un rol es horas por tarifa, a dos decimales y con el medio hacia arriba (D-19): el total es la suma de lo

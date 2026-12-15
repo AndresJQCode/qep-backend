@@ -100,6 +100,23 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Lo que ve el cliente (spec 2026-12-15 de precio): de quien gestiona. Devuelve la vista, con su versión en el ETag.
+        group.MapGet("/{quotationId:guid}/client-view", GetClientViewAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<ProjectClientViewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        group.MapPut("/{quotationId:guid}/client-view", SaveClientViewAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<SaveProjectClientViewRequest>("application/json")
+            .Produces<ProjectClientViewDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{quotationId:guid}/history", HistoryAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectRead)
             .Produces<IReadOnlyList<QuotationHistoryEntryDto>>()
@@ -313,6 +330,33 @@ public static class ProjectQuotationEndpoints
         var quotation = await dispatcher.SendAsync(
             new MarkProjectReadyCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> GetClientViewAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var view = await dispatcher.QueryAsync(new GetProjectClientViewQuery(tenantId, quotationId), cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{view.Version}\"";
+        return Results.Ok(view);
+    }
+
+    private static async Task<IResult> SaveClientViewAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectClientViewRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var view = await dispatcher.SendAsync(
+            new SaveProjectClientViewCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        httpContext.Response.Headers.ETag = $"\"{view.Version}\"";
+        return Results.Ok(view);
     }
 
     private static async Task<IResult> HistoryAsync(
