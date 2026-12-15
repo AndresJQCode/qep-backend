@@ -46,6 +46,16 @@ public sealed class ProjectQuotationActionsTests
     public void ApproveIsOfferedInReadyAndSentToWhoManages(string state, bool canManage, bool offered) =>
         Assert.Equal(offered, ProjectQuotationActions.For(InState(state), canManage, isEstimator: false).Contains("Approve"));
 
+    // El dominio exige la etapa «lista» (stage_invalid): una enviada que volvió a otra etapa no ofrece aprobar.
+    [Fact]
+    public void ApproveIsNotOfferedForASentQuotationOutsideReady()
+    {
+        var quotation = InState("sent");
+        typeof(Quotation).GetProperty(nameof(Quotation.ProjectStage))!.SetValue(quotation, ProjectQuotationStage.Pricing);
+
+        Assert.DoesNotContain("Approve", ProjectQuotationActions.For(quotation, canManage: true, isEstimator: false));
+    }
+
     private static Quotation InState(string state)
     {
         var quotation = Quotation.CreateProjectPlan(

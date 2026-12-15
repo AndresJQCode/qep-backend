@@ -77,8 +77,8 @@ internal static class ProjectQuotationActions
             actions.Add(ProjectQuotationAction.ExportPdf);
         }
 
-        // Aprobar a mano (spec 2026-12-15 de aprobación): quien gestiona, en «lista» sin enviar y en enviada. Al final del vocabulario.
-        if (canManage && (draft && stage == ProjectQuotationStage.Ready || quotation.Status == QuotationStatus.Sent))
+        // Aprobar a mano (spec 2026-12-15 de aprobación): quien gestiona, en «lista», sin enviar o enviada (el dominio exige la etapa). Al final del vocabulario.
+        if (canManage && stage == ProjectQuotationStage.Ready && (draft || quotation.Status == QuotationStatus.Sent))
         {
             actions.Add(ProjectQuotationAction.Approve);
         }
