@@ -186,6 +186,10 @@ public sealed class SiigoBatchRecoveryTests
             Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(
+            Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public void Add(SiigoInvoice invoice) => throw new NotSupportedException();
     }
 }

@@ -80,6 +80,10 @@ internal static class SiigoRegistration
         // Spec 2026-11-21: enviar el PDF de la factura por WhatsApp. Siigo no ve Quotations: el puerto reenvía a su fachada.
         services.AddScoped<ISiigoInvoiceWhatsApp, SiigoInvoiceWhatsApp>();
         services.AddScoped<ISiigoBatchItemInvoker, SiigoBatchItemInvoker>();
+        // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
+        // empresa en siigo.settings.company_id.
+        services.AddScoped<SiigoInvoicingFacts>();
+        services.AddScoped<SiigoCompanyMirror>();
         return services;
     }
 

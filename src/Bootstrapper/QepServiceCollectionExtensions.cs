@@ -33,6 +33,7 @@ using Modules.Reporting.Infrastructure;
 using Modules.Scheduling.Infrastructure;
 using Modules.ServiceContracts.Infrastructure;
 using Modules.Shopify.Infrastructure;
+using Modules.Invoicing.Infrastructure;
 using Modules.Siigo.Infrastructure;
 using Modules.Storage.Infrastructure;
 using Modules.Store.Infrastructure;
@@ -164,6 +165,13 @@ public static class QepServiceCollectionExtensions
         services.AddSiigoInfrastructure(configuration);
         services.AddSiigoModule();
         services.AddSiigoModuleAdapters();
+
+        // Facturación electrónica (spec 2026-12-15): con qué proveedor y con qué conexión factura cada empresa. Sólo ve Tenancy y Audit;
+        // las empresas (Companies) y cada proveedor (Siigo) entran por los puertos de InvoicingPorts.cs. Va después de Siigo: su adaptador
+        // enrola el SiigoDbContext en la transacción de Invoicing.
+        services.AddInvoicingInfrastructure(configuration);
+        services.AddInvoicingModule();
+        services.AddInvoicingModuleAdapters();
 
         // Coordinadora (spec 2026-11-21): la guía de un pedido. Sólo ve Tenancy (y Audit para su auditoría propia); la conexión
         // (Integrations), el pedido (Quotations) y la ciudad (Geography) entran por los puertos de CoordinadoraPorts.cs, cuyos adaptadores

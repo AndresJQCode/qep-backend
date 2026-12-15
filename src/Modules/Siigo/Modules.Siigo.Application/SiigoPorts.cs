@@ -120,6 +120,10 @@ public interface ISiigoInvoiceRepository
     Task<IReadOnlyList<SiigoInvoice>> ListFreightAsync(
         Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken);
 
+    /// <summary>Las facturas de la conexión que siguen abiertas (<c>Pending</c> o <c>Unknown</c>, <see cref="SiigoInvoice.IsOpen"/>), de la
+    /// más vieja a la más nueva. Es lo que frena cambiar de proveedor a la empresa que factura con esa conexión (spec 2026-12-15 §2).</summary>
+    Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
+
     void Add(SiigoInvoice invoice);
 }
 
