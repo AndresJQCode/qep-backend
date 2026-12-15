@@ -206,8 +206,9 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   vuelven. **Reenviar el POST con el `clientRequestId` original la vuelve a enlazar** (ruta `Repeated`, D-2; tarjeta 513): desde la
   cotización «sin enlazar por un fallo» y «sin enlazar por 512» son el mismo estado, y distinguirlos pide una columna nueva y cambia
   el contrato de la rebanada 3. El estimador pasa a ser el responsable que la tarea tiene en ese momento (no el del cuerpo ni el de la
-  cabecera), con las guardas de `Repeated` (de estimación, no terminada, responsable elegible); lo fija
-  `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee`. Cuando la tarea enlazada se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
+  cabecera), con las guardas de `Repeated` (de estimación, no terminada, responsable elegible). La integración
+  `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee` fija el reenlace y que la cabecera cede; que el
+  cuerpo no manda lo fija la unitaria `ProjectQuotationHandlerTests.RepeatingAnUnlinkedEstimationTaskLinksItsCurrentAssignee`. Cuando la tarea enlazada se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
   `ProjectEstimationTaskReassignedApplier`, que **no usa el payload de `assignee-released`** para el nuevo estimador sino
   `IProjectQuotationTasks.FindAssigneeAsync`: así dos reasignaciones fuera de orden terminan en el responsable vigente. Si el cambio
   de estimador pasara a leerse del payload, o la cabecera volviera a escribirlo, hay dos escritores del mismo dato. El nuevo
