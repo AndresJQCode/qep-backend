@@ -9,9 +9,6 @@ namespace Modules.Store.Application;
 /// <param name="IdentificationType">Junto con <c>IdentificationNumber</c>, obligatorio u opcional según los ajustes de la tienda (spec
 /// 2026-12-14): van los dos o ninguno.</param>
 /// <param name="IdentificationNumber">El número del documento; misma regla que <c>IdentificationType</c>.</param>
-/// <param name="IdentificationType">Junto con <c>IdentificationNumber</c>, obligatorio u opcional según los ajustes de la tienda (spec
-/// 2026-12-14): van los dos o ninguno.</param>
-/// <param name="IdentificationNumber">El número del documento; misma regla que <c>IdentificationType</c>.</param>
 /// <param name="CityName">Sólo fuera de Colombia; con <c>CO</c> van los ids de DIVIPOLA.</param>
 /// <param name="Email">Obligatorio u opcional según los ajustes de la tienda (spec 2026-12-14); mal escrito es un error siempre.</param>
 public sealed record PublicBillingInput(
