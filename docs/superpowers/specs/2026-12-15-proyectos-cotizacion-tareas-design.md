@@ -56,7 +56,7 @@ Término nuevo de la tarjeta (manda; `docs/glosario.md` todavía no lo tiene y l
 
 Términos del glosario y de la rebanada 2 que se usan: **Cotización de proyecto** (`Quotation` con `ProjectPlan`), **Alcance**
 (`ProjectPlanScope` en el código), **Líder** (`Lead`, `Quotation.AdvisorId`), **Estimador** (`Estimator`,
-`ProjectPlan.EstimatorMemberId`), **Empresa** (`Tenant`), **Eliminación de empresa** (`TenantDeletion`). «Tarea» es la tarea interna de
+`ProjectPlan.EstimatorMemberId`), **Espacio de trabajo** (`Tenant`), **Eliminación de empresa** (`TenantDeletion`). «Tarea» es la tarea interna de
 Soporte de la spec 2026-11-22 (`SupportTicket` con `IsInternal`), no un tipo nuevo.
 
 | Término | Nombre en código | Capa / módulo | Patrón |
@@ -109,9 +109,10 @@ Soporte de la spec 2026-11-22 (`SupportTicket` con `IsInternal`), no un tipo nue
 - **Quotations ya consume del outbox.** `QuotationsWmsEventsProcessor` (consumidor `quotations.wms-events`) delega en
   `WmsOrderPackedApplier` (Application), pregunta `ITenantDeletionState` antes de escribir y marca procesado sin efecto a la empresa en
   eliminación (prueba `WmsOrderPackedConsumerTests.APackedEventOfATenantBeingDeletedIsProcessedWithoutEffect`).
-- **«Empresa» es el tenant.** El glosario dice **Empresa** (`Tenant`) y **Eliminación de empresa** (`TenantDeletion`); la persona jurídica
-  que factura es la **Compañía** (`Company`). La guarda que pide CA-6 es la de `tenancy-y-servicios.md` (`ITenantDeletionState`, sin
-  caché), no `CompanyReferenceLock` de `companies.md`, que protege el borrado de una compañía.
+- **«Espacio de trabajo» es el tenant.** El glosario dice **Espacio de trabajo** (`Tenant`) y **Eliminación de empresa** (`TenantDeletion`,
+  el borrado de un espacio de trabajo); la persona jurídica que factura es la **Empresa** (`Company`) y se evita «compañía». Lo que el
+  usuario lee del tenant dice «espacio de trabajo» (por ejemplo, el 422 `tasks_unavailable`). La guarda que pide CA-6 es la de `tenancy-y-servicios.md`
+  (`ITenantDeletionState`, sin caché), no `CompanyReferenceLock` de `companies.md`, que protege el borrado de una empresa (`Company`).
 - **La rebanada 2 dejó listo el gancho.** `ProjectQuotationComposer.TasksAvailableAsync` ya calcula `tasksAvailable` = módulo
   `TenantModuleKeys.Support` prendido (o el tenant del stub sin conjunto de módulos). `ProjectQuotationAccess.EnsureScopeEditorAsync`
   deja editar el alcance a quien gestiona o a quien es `quotation.ProjectEstimatorId`. `SubmitProjectScopeHandler` publica
@@ -420,7 +421,7 @@ Ninguna de producto.
 - **Camino corto: usar `task-assigned` como disparador de la reasignación.** No sale cuando alguien se la asigna a sí mismo; `assignee-released`
   sí sale en toda reasignación.
 - **Camino corto: guardar las tareas de la cotización en una tabla de Quotations.** Duplicaría el motor; la necesidad decidió uno solo.
-- **Camino corto: `CompanyReferenceLock` como guarda de CA-6.** Protege el borrado de una compañía, no de una empresa (tenant).
+- **Camino corto: `CompanyReferenceLock` como guarda de CA-6.** Protege el borrado de una empresa (`Company`), no de un espacio de trabajo (tenant).
 - **Tarea con origen genérica (`originKind` libre).** Un `CHECK` con la lista cerrada y un enum por nombre, como el resto del esquema;
   la entrega 2 sumará su valor al final.
 - **Que la cabecera reasigne la tarea de estimación** (D-11): dos escritores del mismo dato y una escritura cruzada en un `PUT` versionado.
@@ -504,7 +505,7 @@ Ninguna de producto.
   `CompositionRootTests.EveryDbContextThatMapsADoorbellTableHasTheInterceptor`).
 - `.claude/rules/sql-entre-modulos.md`: no aplica entrada nueva: ningún adaptador lee tablas de otro módulo por nombre (Bootstrapper usa
   `ISupportOriginTasks`, `ISupportMemberDirectory` e `IRolePermissionChecker`).
-- `.claude/rules/companies.md`: no aplica: ninguna referencia a una compañía (ver «Lo verificado»: CA-6 es la empresa/tenant).
+- `.claude/rules/companies.md`: no aplica: ninguna referencia a una empresa (`Company`) (ver «Lo verificado»: CA-6 es el espacio de trabajo/tenant).
 - `.claude/rules/pruebas-y-entorno-local.md`: lógica nueva en `*.UnitTests`; host compartido por clase sólo si la prueba no toca nada
   global (las del consumidor siembran mensajes en `platform.outbox_messages` y drenan su consumidor: usan su host o `RentAsync`, como las
   de `WmsOrderPackedConsumerTests`); el stub concede sólo los permisos de `X-Permissions` (`projects.*`, `support.*`), pero los

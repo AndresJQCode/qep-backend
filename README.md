@@ -6922,7 +6922,7 @@ procesado sin efecto; los dos entran en `MultiReplicaInventory` como `Claimed` (
 
 **Con `support` apagado (CA-5)** la cotización funciona igual (`tasksAvailable: false` en el detalle) y `GET`/`POST /tasks` responden
 `422 quotation.project.tasks_unavailable`. Otros 422: `quotation.project.stage_invalid` (una tarea exige `Draft`; la de estimación, etapa
-`Estimating`), `validation.failed` en `isEstimation` (ya hay una), `dueOn` (anterior a hoy en la zona de la empresa) y `clientRequestId`.
+`Estimating`), `validation.failed` en `isEstimation` (ya hay una), `dueOn` (anterior a hoy en la zona del espacio de trabajo) y `clientRequestId`.
 404 `quotation.quotation.not_found` con un id inexistente o sin plan.
 
 **Migraciones, las dos aditivas:** Support `AddTaskOrigin` (tres columnas nulas en `support.tickets`, un `CHECK`, un índice y la tabla

@@ -335,6 +335,9 @@ public sealed class ProjectQuotationHandlerTests
                 new ListProjectQuotationTasksQuery(TenantId, quotation.Id.Value), TestContext.Current.CancellationToken));
 
         Assert.Equal("quotation.project.tasks_unavailable", created.Code);
+        // Glosario: lo que el usuario lee del tenant dice «espacio de trabajo», no «empresa».
+        Assert.Contains("espacio de trabajo", created.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("empresa", created.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Equal("quotation.project.tasks_unavailable", listed.Code);
         Assert.Equal(0, tasks.Calls);
     }

@@ -258,7 +258,7 @@ internal static class ProjectQuotationTaskGuard
         {
             throw new QuotationsDomainException(
                 ProjectErrors.TasksUnavailable,
-                "Las tareas no están disponibles: la empresa no tiene prendido el módulo de tareas.");
+                "Las tareas no están disponibles: el espacio de trabajo no tiene prendido el módulo de tareas.");
         }
     }
 }
