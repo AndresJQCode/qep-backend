@@ -62,7 +62,7 @@ public sealed class UpdateProjectQuotationHandler(
 
         var header = new ProjectPlanHeader(
             request.Name!.Trim(), request.ClientRequest!.Trim(), estimatorId, request.PromisedOn);
-        quotation.UpdateProjectPlanHeader(header, new MemberId(leadId), updatedBy, now);
+        quotation.UpdateProjectPlanHeader(header, new MemberId(leadId), updatedBy, now, tasksAvailable: true);
 
         // Guardar sin cambiar nada de la cabecera no deja fila: una lista de «editó» vacíos esconde las ediciones que sí importan.
         var summary = QuotationChangeSummary.ProjectHeaderChanged(

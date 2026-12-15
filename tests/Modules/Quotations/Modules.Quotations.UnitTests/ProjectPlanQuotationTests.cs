@@ -76,7 +76,7 @@ public sealed class ProjectPlanQuotationTests
         var otherEstimator = Guid.CreateVersion7();
 
         quotation.UpdateProjectPlanHeader(
-            new ProjectPlanHeader("Portal nuevo", "Otro pedido", otherEstimator, null), OtherLead, OtherLead, Now.AddMinutes(1));
+            new ProjectPlanHeader("Portal nuevo", "Otro pedido", otherEstimator, null), OtherLead, OtherLead, Now.AddMinutes(1), tasksAvailable: true);
 
         Assert.Equal(OtherLead, quotation.AdvisorId);
         Assert.Equal("Portal nuevo", quotation.ProjectName);
@@ -95,7 +95,7 @@ public sealed class ProjectPlanQuotationTests
         var quotation = NewPlan();
         quotation.Void(Lead, Now);
 
-        var error = Rejected(() => quotation.UpdateProjectPlanHeader(Header(), Lead, Lead, Now));
+        var error = Rejected(() => quotation.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: true));
 
         Assert.Equal("quotation.quotation.not_editable", error.Code);
     }
@@ -249,7 +249,7 @@ public sealed class ProjectPlanQuotationTests
         Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.SubmitProjectScope(Lead, Now)).Code);
         Assert.Equal(ProjectErrors.PlanRequired, Rejected(() => november.ReturnProjectToEstimation(Lead, Now)).Code);
         Assert.Equal(
-            ProjectErrors.PlanRequired, Rejected(() => november.UpdateProjectPlanHeader(Header(), Lead, Lead, Now)).Code);
+            ProjectErrors.PlanRequired, Rejected(() => november.UpdateProjectPlanHeader(Header(), Lead, Lead, Now, tasksAvailable: true)).Code);
     }
 
     [Fact]
@@ -347,11 +347,46 @@ public sealed class ProjectPlanQuotationTests
         quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
 
         Assert.Throws<InvalidOperationException>(
-            () => quotation.UpdateProjectPlanHeader(Header(Guid.CreateVersion7()), Lead, Lead, Now));
+            () => quotation.UpdateProjectPlanHeader(Header(Guid.CreateVersion7()), Lead, Lead, Now, tasksAvailable: true));
 
-        quotation.UpdateProjectPlanHeader(Header(), OtherLead, OtherLead, Now.AddMinutes(1));
+        quotation.UpdateProjectPlanHeader(Header(), OtherLead, OtherLead, Now.AddMinutes(1), tasksAvailable: true);
         Assert.Equal(OtherLead, quotation.AdvisorId);
         Assert.Equal(Estimator, quotation.ProjectEstimatorId);
+    }
+
+    [Fact]
+    public void WithTasksOffAnotherEstimatorUnlinksTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        quotation.AssignEstimationTask(Guid.CreateVersion7(), Estimator, Lead, Now);
+        quotation.ReplaceProjectPlanScope(CompleteScope(), Estimator, Now.AddMinutes(1));
+        Assert.NotNull(quotation.ProjectPlan!.EstimationStartedAt);
+        var versionBefore = quotation.Version;
+        var other = Guid.CreateVersion7();
+
+        quotation.UpdateProjectPlanHeader(Header(other), Lead, Lead, Now.AddMinutes(2), tasksAvailable: false);
+
+        Assert.Null(quotation.ProjectPlan.EstimationTaskId);
+        Assert.Null(quotation.ProjectEstimationTaskId);
+        Assert.Null(quotation.ProjectPlan.EstimationStartedAt);
+        Assert.Equal(new MemberId(other), quotation.ProjectEstimatorId);
+        Assert.Equal(versionBefore + 1, quotation.Version);
+    }
+
+    [Fact]
+    public void WithTasksOffTheSameEstimatorKeepsTheEstimationTask()
+    {
+        var quotation = NewPlan();
+        var taskId = Guid.CreateVersion7();
+        quotation.AssignEstimationTask(taskId, Estimator, Lead, Now);
+
+        quotation.UpdateProjectPlanHeader(
+            new ProjectPlanHeader("Otro nombre", "Un portal para agendar citas", Estimator.Value, null),
+            Lead, Lead, Now.AddMinutes(1), tasksAvailable: false);
+
+        Assert.Equal(taskId, quotation.ProjectPlan!.EstimationTaskId);
+        Assert.Equal(taskId, quotation.ProjectEstimationTaskId);
+        Assert.Equal("Otro nombre", quotation.ProjectName);
     }
 
     [Fact]

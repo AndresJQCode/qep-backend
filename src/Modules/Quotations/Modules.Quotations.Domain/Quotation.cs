@@ -170,7 +170,8 @@ public sealed class Quotation
     public bool HasProjectPlan => ProjectPlan is not null;
 
     /// <summary>Espejo de <see cref="Domain.ProjectPlan.EstimationTaskId"/>: la tarea de estimación, que el consumidor de
-    /// Soporte busca por ella. Sólo lo escribe <see cref="AssignProjectPlan"/>.</summary>
+    /// Soporte busca por ella. Sólo lo escribe <see cref="AssignProjectPlan"/>; <see cref="UpdateProjectPlanHeader"/> lo deja
+    /// <c>null</c> al desenlazar la tarea con Soporte apagado.</summary>
     public Guid? ProjectEstimationTaskId { get; private set; }
 
     /// <summary>
@@ -635,14 +636,20 @@ public sealed class Quotation
     /// Cambia la cabecera de la cotización con plan: el líder (el asesor), el nombre, lo que pidió el cliente, el estimador
     /// y la fecha prometida. Editar exige <see cref="QuotationStatus.Draft"/> o <see cref="QuotationStatus.Sent"/> y sube la
     /// versión. Que el líder y el estimador sean membresías activas lo comprueba la aplicación.
+    /// <para><paramref name="tasksAvailable"/> es el hecho que el dominio no puede saber: si el módulo de Soporte está
+    /// prendido. Con tarea de estimación y otro estimador: prendido, es la red del dominio (el estimador sigue al
+    /// responsable de la tarea); apagado, nadie puede reasignar la tarea, así que el cambio desenlaza la tarea de la
+    /// cotización (<see cref="Domain.ProjectPlan.EstimationTaskId"/>, su espejo y <see cref="Domain.ProjectPlan.EstimationStartedAt"/>)
+    /// en este mismo guardado, con una sola subida de versión.</para>
     /// </summary>
     public void UpdateProjectPlanHeader(
-        ProjectPlanHeader header, MemberId leadId, MemberId updatedBy, DateTimeOffset occurredAt)
+        ProjectPlanHeader header, MemberId leadId, MemberId updatedBy, DateTimeOffset occurredAt, bool tasksAvailable)
     {
         ArgumentNullException.ThrowIfNull(header);
         var plan = RequireProjectPlan();
         EnsureEditable();
-        if (plan.EstimationTaskId is not null && plan.EstimatorMemberId != header.EstimatorMemberId)
+        var estimatorChanges = plan.EstimationTaskId is not null && plan.EstimatorMemberId != header.EstimatorMemberId;
+        if (estimatorChanges && tasksAvailable)
         {
             // Con tarea de estimación el estimador es el responsable de la tarea: se cambia reasignándola en Soporte. La
             // aplicación lo revisa antes y responde 422; esto es la red del dominio.
@@ -651,13 +658,15 @@ public sealed class Quotation
         }
 
         AdvisorId = leadId;
-        AssignProjectPlan(plan with
+        var updated = plan with
         {
             Name = header.Name,
             ClientRequest = header.ClientRequest,
             EstimatorMemberId = header.EstimatorMemberId,
             PromisedOn = header.PromisedOn
-        });
+        };
+        // «Una vez por tarea» (D-12): el inicio describe a la tarea que se desenlaza, la próxima lo marca de nuevo.
+        AssignProjectPlan(estimatorChanges ? updated with { EstimationTaskId = null, EstimationStartedAt = null } : updated);
         Touch(updatedBy, occurredAt);
     }
 
