@@ -203,7 +203,11 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   512, spec 2026-12-15 estimador-soporte-apagado); el detalle trae `estimationTaskId` `null` mientras `support` esté apagado
   (`ProjectQuotationComposer`), sin tocar la tarea vieja ni avisar a Soporte. Si se prende de nuevo tras el cambio, la tarea vieja
   queda suelta (reasignarla no mueve al estimador y se puede generar otra de estimación); si no hubo cambio, el enlace y el candado
-  vuelven. Cuando la tarea enlazada se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
+  vuelven. **Reenviar el POST con el `clientRequestId` original la vuelve a enlazar** (ruta `Repeated`, D-2; tarjeta 513): desde la
+  cotización «sin enlazar por un fallo» y «sin enlazar por 512» son el mismo estado, y distinguirlos pide una columna nueva y cambia
+  el contrato de la rebanada 3. El estimador pasa a ser el responsable que la tarea tiene en ese momento (no el del cuerpo ni el de la
+  cabecera), con las guardas de `Repeated` (de estimación, no terminada, responsable elegible); lo fija
+  `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee`. Cuando la tarea enlazada se reasigna en Soporte, `QuotationsSupportEventsProcessor` aplica
   `ProjectEstimationTaskReassignedApplier`, que **no usa el payload de `assignee-released`** para el nuevo estimador sino
   `IProjectQuotationTasks.FindAssigneeAsync`: así dos reasignaciones fuera de orden terminan en el responsable vigente. Si el cambio
   de estimador pasara a leerse del payload, o la cabecera volviera a escribirlo, hay dos escritores del mismo dato. El nuevo
@@ -212,6 +216,7 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   `ProjectQuotationAccess.EnsureScopeEditorAsync`. Lo amarran `QuotationsSupportEventsConsumerTests` (CA-3, relectura fuera de orden,
   mensajes ajenos, empresa en eliminación), `WithAnEstimationTaskTheHeaderKeepsTheEstimator`, `WithSupportOffTheLeadChangesTheEstimatorOfAQuotationWithAnEstimationTask`,
   `TurningSupportBackOnWithoutChangingTheEstimatorRestoresTheLock`,
-  `AfterChangingTheEstimatorWithSupportOffTheOldTaskNoLongerMovesIt` y
+  `AfterChangingTheEstimatorWithSupportOffTheOldTaskNoLongerMovesIt`,
+  `ResendingTheEstimationRequestAfterTheUnlinkRelinksTheTaskWithItsCurrentAssignee` y
   `ProjectQuotationTaskEventsParityTests.QuotationsConsumesTheReleaseSupportPublishes`. Las tareas se leen y se crean sólo por el puerto
   `IProjectQuotationTasks` (nunca `support.tickets` por SQL), y sólo la de estimación sube la versión de la cotización.
