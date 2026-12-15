@@ -21,7 +21,7 @@ public sealed class SupportTaskOriginMigrationTests(SupportTaskOriginMigrationTe
     private static readonly Guid OldTask = Guid.Parse("0193a000-0000-7000-8000-00000000f004");
     private static readonly Guid Quotation = Guid.Parse("0193a000-0000-7000-8000-00000000f005");
 
-    private static readonly string[] OriginColumns = ["origin_id|YES", "origin_kind|YES", "origin_label|YES"];
+    private static readonly string[] OriginColumns = ["origin_event_version|YES", "origin_id|YES", "origin_kind|YES", "origin_label|YES"];
 
     private static readonly string[] InboxColumns = ["attempts", "claimed_until", "consumer", "message_id", "processed_at"];
 
@@ -33,12 +33,12 @@ public sealed class SupportTaskOriginMigrationTests(SupportTaskOriginMigrationTe
         Assert.Equal(
             new[]
             {
-                $"{OldTicket}|Manual|Asunto del ticket|New|false|-|-|-",
-                $"{OldTask}|Internal|Asunto de la tarea|Open|true|-|-|-",
+                $"{OldTicket}|Manual|Asunto del ticket|New|false|-|-|-|-",
+                $"{OldTask}|Internal|Asunto de la tarea|Open|true|-|-|-|-",
             }.Order(StringComparer.Ordinal),
             await database.ListAsync(
                 "SELECT id::text || '|' || intake || '|' || subject || '|' || status || '|' || is_internal::text || '|' "
-                + "|| coalesce(origin_kind, '-') || '|' || coalesce(origin_id::text, '-') || '|' || coalesce(origin_label, '-') "
+                + "|| coalesce(origin_kind, '-') || '|' || coalesce(origin_id::text, '-') || '|' || coalesce(origin_label, '-') || '|' || coalesce(origin_event_version::text, '-') "
                 + "FROM support.tickets ORDER BY id"));
         Assert.Equal(
             OriginColumns,

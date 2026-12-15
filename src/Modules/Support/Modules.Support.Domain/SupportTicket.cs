@@ -159,6 +159,12 @@ public sealed class SupportTicket
     /// después: <see cref="CreateInternal"/> es la única fábrica que la recibe.</summary>
     public SupportTaskOrigin? Origin { get; private set; }
 
+    /// <summary>Spec 2026-12-15, D-17: la última <c>version</c> de un evento de su origen que ya se anotó para esta tarea (movió su estado o no);
+    /// null mientras ninguno la ha tocado. Los eventos de la cotización llegan por el outbox con reintentos y pueden cruzarse: un mensaje de
+    /// versión menor o igual a ésta es viejo y no se aplica (<see cref="TryRecordOriginEventVersion"/>). No es una edición: no sube
+    /// <see cref="Version"/>, no deja traza ni se audita.</summary>
+    public long? OriginEventVersion { get; private set; }
+
     public int LastEventOrdinal { get; private set; }
 
     /// <summary>Los eventos de esta instancia: al crear, el <see cref="SupportTicketEventKind.Created"/>; cargado de la base, sólo
@@ -837,6 +843,19 @@ public sealed class SupportTicket
         term is { } days
             ? SupportBusinessDays.Add(clock.Calendar, ReceivedOn, days + ExtensionBusinessDays + PausedBusinessDays)
             : null;
+
+    /// <summary>D-17: anota la versión de un evento de su origen. <c>false</c> si ya se aplicó uno de versión mayor o igual: el mensaje es
+    /// viejo o repetido y quien llama no lo aplica. Anotarla no es una edición del ticket.</summary>
+    public bool TryRecordOriginEventVersion(long version)
+    {
+        if (OriginEventVersion is { } applied && version <= applied)
+        {
+            return false;
+        }
+
+        OriginEventVersion = version;
+        return true;
+    }
 
     private void AddEvent(SupportTicketEventKind kind, Guid? actorMemberId, DateTimeOffset now, object details)
     {

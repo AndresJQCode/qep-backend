@@ -4,7 +4,7 @@ Tarjeta: Trello 491 (<https://trello.com/c/QZDBkVfU>), «[backend] Cotización d
 necesidad <https://trello.com/c/UvP1xZpE>. Rama: `feature/projects-quotation-tasks` (desde `develop` `a179bee85`, con la rebanada 2 ya
 mergeada). Habilita la tarjeta [frontend] 492 (<https://trello.com/c/xLXjcvb5>). El spec y el plan previos de la necesidad (rama
 `feature/proyectos-cotizacion`) no existen en este equipo: este spec sale de la tarjeta, del prototipo y del código de `develop`.
-Migraciones: **dos, aditivas**, una por módulo dueño de su esquema: `AddTaskOrigin` en Support (tres columnas nulas en
+Migraciones: **dos, aditivas**, una por módulo dueño de su esquema: `AddTaskOrigin` en Support (cuatro columnas nulas en
 `support.tickets`, un `CHECK`, un índice y la tabla `support.inbox_messages`) y `AddProjectEstimationTask` en Quotations (una columna nula
 en `quotations.quotations` y un índice único parcial). Sin corte.
 
@@ -367,10 +367,17 @@ El contrato no fija esto; se implementa así y se nombra en el comentario de cie
 14. **D-14. Con `support` apagado** `GET /tasks` y `POST /tasks` responden `422 quotation.project.tasks_unavailable`; el resto de la
     cotización funciona igual. Los eventos siguen saliendo si la cotización ya tenía tarea; el consumidor de Soporte los aplica igual.
 15. **D-15. Sin paginación** en `GET /tasks`: las tareas de preparar una cotización son pocas; orden por número.
-16. **D-16. Orden fuera de secuencia en el consumidor de Soporte.** Los tres eventos llevan `version`, pero Soporte no guarda la versión de
-    la cotización: si un mensaje falla y uno posterior pasa antes, el reintento del primero se aplica después (por ejemplo, un
-    `returned` reintentado tras un segundo `submitted` reabriría una tarea resuelta). Requiere una falla y dos transiciones dentro de la
-    curva (5 s, 30 s, 5 min); se acepta y se nombra en el cierre.
+16. **D-16. Orden fuera de secuencia en el consumidor de Soporte (reemplazada por D-17).** Se había aceptado que un reintento tardío se
+    aplicara después de un evento posterior; la revisión mostró que deja la tarea `Resolved` con la cotización devuelta a estimación.
+17. **D-17. Soporte guarda por tarea la última `version` aplicada del evento de la cotización.** Los tres eventos (`estimation-started`,
+    `scope-submitted`, `returned-to-estimation`) llevan la `version` de la cotización, que sube en cada escritura. `support.tickets`
+    gana `origin_event_version bigint null` (columna aditiva, en la migración `AddTaskOrigin`, que no se ha aplicado en ningún ambiente;
+    `SupportTicket.OriginEventVersion` y `TryRecordOriginEventVersion`). `SupportOriginTaskApplier` anota la versión del mensaje y, si no
+    supera la guardada, lo descarta: el mensaje se marca procesado sin efecto y con un log (ids y versiones), sin falla ni reintento. La
+    versión se anota aunque el evento no mueva la tarea (un `returned` sobre una abierta no hace nada, pero hace viejo al `submitted`
+    retrasado), y anotarla no es una edición: no sube `Version` del ticket, no deja traza ni se audita. Alternativas descartadas: ordenar por
+    `occurredAt` (relojes y el mismo instante) y un inbox con versión (el inbox es por mensaje, no por tarea). Prueba:
+    `SupportProjectQuotationEventsConsumerTests.AnOlderVersionArrivingAfterANewerOneIsDiscarded`. El payload sin `version` es malformado.
 
 ### Desviaciones del contrato
 
@@ -446,7 +453,7 @@ Ninguna de producto.
 ## 4. Reglas del repo que aplican
 
 - `CLAUDE.md` § Reglas duras:
-  - **El `Up` de una migración nunca borra datos:** `AddTaskOrigin` (tres columnas nulas, un `CHECK` que las filas viejas cumplen con
+  - **El `Up` de una migración nunca borra datos:** `AddTaskOrigin` (cuatro columnas nulas, un `CHECK` que las filas viejas cumplen con
     todo nulo, un índice, una tabla) y `AddProjectEstimationTask` (una columna nula, un índice) sólo agregan; se revisan y se informa al
     owner antes del merge.
   - **TDD obligatorio** con RED y GREEN literales; **no inventar** (lo no fijado va en «Decidida sin bloquear» y las diferencias en
@@ -504,7 +511,8 @@ Producción, Support:
 
 - `src/Modules/Support/Modules.Support.Domain/SupportTaskOrigin.cs` (nuevo): tipo y valor del origen.
 - `src/Modules/Support/Modules.Support.Domain/SupportOriginTaskTransitions.cs` (nuevo): qué estado toma la tarea ante cada evento.
-- `src/Modules/Support/Modules.Support.Domain/SupportTicket.cs`: `Origin` y los dos parámetros de `CreateInternal`.
+- `src/Modules/Support/Modules.Support.Domain/SupportTicket.cs`: `Origin` y los dos parámetros de `CreateInternal`; `OriginEventVersion` y
+  `TryRecordOriginEventVersion` (D-17).
 - `src/Modules/Support/Modules.Support.Application/Tasks/SupportTaskFiling.cs` (nuevo): el alta de una tarea, compartida.
 - `src/Modules/Support/Modules.Support.Application/Tasks/CreateTask.cs`: usa `SupportTaskFiling`.
 - `src/Modules/Support/Modules.Support.Application/Tasks/SupportOriginTasks.cs` (nuevo): contrato de servicio y su implementación.

@@ -34,6 +34,14 @@ namespace Modules.Support.Infrastructure.Persistence.Migrations
                 maxLength: 200,
                 nullable: true);
 
+            // D-17: la última versión de un evento de su origen anotada para la tarea; nula, aditiva.
+            migrationBuilder.AddColumn<long>(
+                name: "origin_event_version",
+                schema: "support",
+                table: "tickets",
+                type: "bigint",
+                nullable: true);
+
             migrationBuilder.CreateTable(
                 name: "inbox_messages",
                 schema: "support",
@@ -79,6 +87,11 @@ namespace Modules.Support.Infrastructure.Persistence.Migrations
 
             migrationBuilder.DropCheckConstraint(
                 name: "CK_tickets_origin",
+                schema: "support",
+                table: "tickets");
+
+            migrationBuilder.DropColumn(
+                name: "origin_event_version",
                 schema: "support",
                 table: "tickets");
 

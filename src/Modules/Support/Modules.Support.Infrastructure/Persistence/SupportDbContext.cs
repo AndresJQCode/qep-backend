@@ -720,6 +720,8 @@ public sealed class SupportDbContext(DbContextOptions<SupportDbContext> options)
             origin.Property(value => value.Id).HasColumnName("origin_id");
             origin.Property(value => value.Label).HasColumnName("origin_label").HasMaxLength(SupportTaskOrigin.LabelMaxLength);
         });
+        // D-17: la última versión del evento de su origen que ya se aplicó a la tarea (nula en un ticket sin eventos de origen).
+        ticket.Property(value => value.OriginEventVersion).HasColumnName("origin_event_version");
         // Fase 3 (plan F22): el anónimo del formulario público y la versión del formulario con que se radicó (sin FK: las versiones
         // nunca se borran).
         ticket.Property(value => value.IsAnonymous).HasColumnName("is_anonymous").HasDefaultValue(false);

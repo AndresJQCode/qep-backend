@@ -731,6 +731,10 @@ namespace Modules.Support.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("number");
 
+                    b.Property<long?>("OriginEventVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("origin_event_version");
+
                     b.Property<int>("PausedBusinessDays")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("integer")

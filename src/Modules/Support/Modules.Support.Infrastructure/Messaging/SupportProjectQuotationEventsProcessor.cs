@@ -92,7 +92,7 @@ internal sealed partial class SupportProjectQuotationEventsProcessor(
             else
             {
                 changed = await message.Services.GetRequiredService<SupportOriginTaskApplier>()
-                    .ApplyAsync(@event, payload.TenantId, payload.QuotationId, taskId, message.Now, cancellationToken);
+                    .ApplyAsync(@event, payload.TenantId, payload.QuotationId, taskId, payload.Version, message.Now, cancellationToken);
             }
 
             await claims.MarkProcessedAsync(message, cancellationToken);

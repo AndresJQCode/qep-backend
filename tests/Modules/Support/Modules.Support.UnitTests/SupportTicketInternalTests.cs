@@ -283,6 +283,23 @@ public sealed class SupportTicketInternalTests
         Assert.Null(without.ClientRequestId);
     }
 
+    // D-17: sólo una versión mayor que la última anotada pasa; una menor o igual es un mensaje viejo o repetido. Anotarla no edita el ticket.
+    [Fact]
+    public void AnOriginEventVersionIsRecordedOnlyWhenItIsNewer()
+    {
+        var task = NewOriginTask(null, null);
+        var version = task.Version;
+
+        Assert.Null(task.OriginEventVersion);
+        Assert.True(task.TryRecordOriginEventVersion(4));
+        Assert.False(task.TryRecordOriginEventVersion(3));
+        Assert.False(task.TryRecordOriginEventVersion(4));
+        Assert.True(task.TryRecordOriginEventVersion(5));
+
+        Assert.Equal(5L, task.OriginEventVersion);
+        Assert.Equal(version, task.Version);
+    }
+
     [Fact]
     public void AnOriginLabelLongerThanItsLimitIsCut()
     {

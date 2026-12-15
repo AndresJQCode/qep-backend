@@ -45,18 +45,19 @@ public sealed class SupportProjectQuotationEventsConsumerTests(SupportHostWithou
     }
 
     // Los payloads del contrato de la cotización (ProjectQuotationEventNames), escritos a mano.
-    private static string Payload(World world, string eventName, Guid? quotationId = null, Guid? estimationTaskId = null, bool withoutTask = false)
+    private static string Payload(
+        World world, string eventName, Guid? quotationId = null, Guid? estimationTaskId = null, bool withoutTask = false, long? version = null)
     {
         var task = withoutTask ? "null" : $"\"{estimationTaskId ?? world.TaskId}\"";
         var quotation = quotationId ?? QuotationId;
         return eventName == Submitted
             ? $$"""
               {"tenantId":"{{world.TenantId}}","quotationId":"{{quotation}}","quotationNumber":"QUO-0001","name":"Portal de pacientes",
-               "leadMemberId":"{{world.Manager.CallerMemberId}}","submittedByMemberId":"{{world.Assignee}}","version":4,
+               "leadMemberId":"{{world.Manager.CallerMemberId}}","submittedByMemberId":"{{world.Assignee}}","version":{{version ?? 4}},
                "occurredAt":"2026-12-15T10:00:00+00:00","estimationTaskId":{{task}}}
               """
             : $$"""
-              {"tenantId":"{{world.TenantId}}","quotationId":"{{quotation}}","estimationTaskId":{{task}},"version":3,
+              {"tenantId":"{{world.TenantId}}","quotationId":"{{quotation}}","estimationTaskId":{{task}},"version":{{version ?? (eventName == Returned ? 5 : 3)}},
                "occurredAt":"2026-12-15T10:00:00+00:00"}
               """;
     }
@@ -71,10 +72,19 @@ public sealed class SupportProjectQuotationEventsConsumerTests(SupportHostWithou
 
     /// <summary>Publica el evento en el outbox y vacía el consumidor; devuelve el id del mensaje.</summary>
     private static async Task<Guid> DeliverAsync(
-        World world, string eventName, Guid? quotationId = null, Guid? taskId = null, bool withoutTask = false, string? rawPayload = null)
+        World world,
+        string eventName,
+        Guid? quotationId = null,
+        Guid? taskId = null,
+        bool withoutTask = false,
+        string? rawPayload = null,
+        long? version = null)
     {
         var id = await SeedOutboxMessageAsync(
-            world.Factory, eventName, rawPayload ?? Payload(world, eventName, quotationId, taskId, withoutTask), (quotationId ?? QuotationId).ToString("D"));
+            world.Factory,
+            eventName,
+            rawPayload ?? Payload(world, eventName, quotationId, taskId, withoutTask, version),
+            (quotationId ?? QuotationId).ToString("D"));
         await DrainAsync(world.Factory);
         return id;
     }
@@ -166,6 +176,33 @@ public sealed class SupportProjectQuotationEventsConsumerTests(SupportHostWithou
         // Reabrir no suelta a nadie: la única liberación es la de haberla resuelto.
         Assert.Single(await ReleasesAsync(world));
         Assert.True(await IsProcessedAsync(world.Factory, message));
+    }
+
+    // D-17: los eventos llevan la versión de la cotización y Soporte guarda la última aplicada por tarea. Si «devuelta a estimación»
+    // (versión mayor) llega antes que un «pasó a precio» retrasado (versión menor), éste se descarta: la tarea queda como corresponde a la
+    // versión mayor y no se resuelve con la cotización ya devuelta.
+    [Fact]
+    public async Task AnOlderVersionArrivingAfterANewerOneIsDiscarded()
+    {
+        var world = await StartAsync();
+        await DeliverAsync(world, Started, version: 3);
+        var returned = await DeliverAsync(world, Returned, version: 6);
+        Assert.Equal(SupportTicketStatus.Open, (await TaskAsync(world)).Status);
+
+        var late = await DeliverAsync(world, Submitted, version: 5);
+
+        var task = await TaskAsync(world);
+        Assert.Equal(SupportTicketStatus.Open, task.Status);
+        Assert.Empty(await ReleasesAsync(world));
+        Assert.Equal(1, await CountAuditEntriesAsync(world.Factory, SupportAuditActions.TicketStatusChanged, world.TaskId.ToString()));
+        Assert.True(await IsProcessedAsync(world.Factory, returned));
+        Assert.True(await IsProcessedAsync(world.Factory, late));
+
+        // Uno de la misma versión que ya se aplicó tampoco vuelve a moverla; uno de versión mayor sí.
+        await DeliverAsync(world, Submitted, version: 6);
+        Assert.Equal(SupportTicketStatus.Open, (await TaskAsync(world)).Status);
+        await DeliverAsync(world, Submitted, version: 7);
+        Assert.Equal(SupportTicketStatus.Resolved, (await TaskAsync(world)).Status);
     }
 
     // CA-2: una cerrada sigue cerrada.
