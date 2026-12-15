@@ -12,7 +12,8 @@ namespace Bootstrapper;
 /// adaptadores de <c>reporting</c> viven en el composition root.
 ///
 /// A diferencia del de pedidos, este no necesita join: <c>Quotation</c> ya tiene numero, fechas,
-/// asesor, cliente, estado e importes.
+/// asesor, cliente, estado e importes. Quién ve las de proyecto con plan lo decide el handler y llega
+/// resuelto en el criterio; aquí no se leen permisos (tarjeta 518).
 /// </summary>
 internal sealed class QuotationsReportSource(
     QuotationsDbContext quotations,
@@ -407,7 +408,8 @@ internal sealed class QuotationsReportSource(
     /// <summary>
     /// El conjunto filtrado, sin ordenar ni proyectar. Lo comparten el listado y el resumen:
     /// que los dos partan de la misma consulta es lo que hace imposible que el panel sume sobre
-    /// un conjunto y la tabla muestre otro.
+    /// un conjunto y la tabla muestre otro. Por eso listado y resumen heredan también el alcance de
+    /// proyecto (<c>IncludeProjectPlans</c>, tarjeta 518).
     ///
     /// Devuelve la entidad y no <c>QuotationRow</c> porque EF no traduce un agregado sobre
     /// una proyeccion a un record: no ve a traves del constructor. Ver
@@ -445,6 +447,13 @@ internal sealed class QuotationsReportSource(
         {
             var mapped = MapStatus(status);
             query = query.Where(quotation => quotation.Status == mapped);
+        }
+
+        // Tarjeta 518: sin projects.manage no entran las cotizaciones con plan, en ningún número. project_stage es el
+        // discriminador (Quotation.ProjectStage); las normales y las de noviembre lo tienen nulo y no cambian.
+        if (!criteria.IncludeProjectPlans)
+        {
+            query = query.Where(quotation => quotation.ProjectStage == null);
         }
 
         return query;

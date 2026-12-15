@@ -11,7 +11,7 @@ namespace Modules.Reporting.Application;
 /// sino por sensibilidad del dato — pedidos y cotizaciones son el trabajo diario de la asesora,
 /// mientras que el histórico de precios y el padrón completo de clientes son de administración.
 ///
-/// **Cada uno necesita sus TRES registros** en <c>AuthorizationRegistration</c> y <c>ReportingRegistration</c>: el
+/// **Cada <c>reporting.*</c> necesita sus TRES registros** en <c>AuthorizationRegistration</c> y <c>ReportingRegistration</c>: el
 /// <c>PermissionDefinition</c> del catálogo, la lista del <c>RoleDefinition</c> que lo otorga, y
 /// el <c>AddPolicy</c>. Sin la política, <c>RequireAuthorization</c> no resuelve y el síntoma es
 /// **500, no 403**.
@@ -41,4 +41,10 @@ public static class ReportingPermissions
 
     /// <summary>Ventas netas, costo y margen bruto por producto (spec 2026-11-10 §5). Dato comercial sensible: sólo admin de fábrica.</summary>
     public const string MarginRead = "reporting.margin.read";
+
+    /// <summary>Tarjeta 518: ver en el informe de cotizaciones las de proyecto con plan. Es el literal de
+    /// <c>ProjectsPermissions.Manage</c>, repetido porque Reporting no referencia Projects (precedente:
+    /// <c>QuotationsPermissions.ProjectManage</c>). No es un permiso de Reporting: no lleva definición, rol ni política acá;
+    /// los tiene <c>ProjectsRegistration</c>. Lo amarra <c>ProjectsPermissionsParityTests</c>.</summary>
+    public const string ProjectManage = "projects.manage";
 }
