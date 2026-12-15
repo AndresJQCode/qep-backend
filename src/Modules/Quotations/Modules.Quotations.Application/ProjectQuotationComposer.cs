@@ -203,9 +203,7 @@ public sealed class ProjectQuotationComposer(
         var suggestedTotal = rates.Sum(rate => rate.Suggested);
 
         var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
-        var amounts = pricing is null
-            ? new ProjectMilestoneAmounts([], null)
-            : ProjectMilestoneAllocation.Allocate(plan, pricing, new HashSet<Guid>(), itemizesVat);
+        var amounts = quotation.ProjectMilestoneAmounts();
         var milestones = pricing is null
             ? []
             : pricing.Milestones

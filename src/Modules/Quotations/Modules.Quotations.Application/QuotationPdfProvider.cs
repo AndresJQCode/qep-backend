@@ -80,8 +80,7 @@ public sealed class QuotationPdfProvider(
             ? ProjectClientView.Build(
                 quotation,
                 await tenantDirectory.GetDisplayNameAsync(new TenantId(quotation.TenantId), cancellationToken) ?? string.Empty,
-                response.Client?.Name,
-                ProjectClientViews.AmountsOf(quotation))
+                response.Client?.Name)
             : null;
         var mapped = QuotationPdfDocumentMapper.From(response, calendar, pdfLogo, numberFormat, language, projectView);
         var content = await renderer.RenderAsync(
