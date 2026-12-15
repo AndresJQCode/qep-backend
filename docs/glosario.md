@@ -30,7 +30,7 @@ Método de pago en que se paga al recibir; sólo con envío a domicilio. Es un m
 Cuenta de la **Empresa** de la que sale el dinero.
 
 **Eliminación de empresa** (`TenantDeletion`):
-Borrado irreversible de un **Espacio de trabajo**, distinto de inactivarla.
+Borrado irreversible de un **Espacio de trabajo**, distinto de inactivarlo.
 
 **Empleado** (`Employee`):
 Persona con ficha en RRHH.
