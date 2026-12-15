@@ -42,6 +42,25 @@ public sealed class SiigoInvoicingFactsTests
         Assert.Equal(["Credentials", .. everything], missing[gone]);
     }
 
+    [Theory]
+    [InlineData("Active")]
+    [InlineData("Paused")]
+    [InlineData("NeedsAttention")]
+    [InlineData("Disconnected")]
+    [InlineData(null)]
+    public async Task MissingStepsCredentialsFollowTheSameRuleAsTheWizard(string? status)
+    {
+        var connectionId = Guid.CreateVersion7();
+        var connection = status is null ? null : new SiigoConnectionInfo(connectionId, "Siigo", status);
+        var facts = Facts(connections: connection is null ? [] : [connection], settings: []);
+
+        var missing = await facts.MissingStepsAsync(TenantId, [connectionId], CancellationToken.None);
+
+        // La regla vive en un solo lugar (SiigoSettingsSupport.CredentialsStep): el asistente y Facturación electrónica no pueden divergir.
+        var credentialsComplete = SiigoSettingsSupport.CredentialsStep(connection).Complete;
+        Assert.Equal(!credentialsComplete, missing[connectionId].Contains("Credentials"));
+    }
+
     [Fact]
     public async Task ListConnectionsReturnsTheTenantConnectionsByName()
     {

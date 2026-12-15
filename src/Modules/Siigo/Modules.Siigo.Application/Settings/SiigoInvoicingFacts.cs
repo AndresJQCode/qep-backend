@@ -35,7 +35,7 @@ public sealed class SiigoInvoicingFacts(
         foreach (var connectionId in connectionIds.Distinct())
         {
             List<string> missing = [];
-            if (known.GetValueOrDefault(connectionId) is not { Status: "Active" or "Paused" })
+            if (!SiigoSettingsSupport.CredentialsStep(known.GetValueOrDefault(connectionId)).Complete)
             {
                 missing.Add(SiigoSetupStep.Credentials.ToString());
             }
