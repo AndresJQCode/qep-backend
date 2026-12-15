@@ -15,7 +15,8 @@ public enum ProjectQuotationAction
     MarkReady,
     EditClientView,
     ExportPdf,
-    Approve
+    Approve,
+    Send
 }
 
 /// <summary>
@@ -28,9 +29,11 @@ internal static class ProjectQuotationActions
     public static IReadOnlyList<string> For(Quotation quotation, bool canManage, bool isEstimator)
     {
         var draft = quotation.Status == QuotationStatus.Draft;
+        var sent = quotation.Status == QuotationStatus.Sent;
         var stage = quotation.ProjectStage;
         var actions = new List<ProjectQuotationAction>();
-        if (canManage && draft)
+        // Editar y anular una enviada también se ofrecen (spec 2026-12-15 de envío): el dominio las admite y cierran el enlace.
+        if (canManage && (draft || sent))
         {
             actions.Add(ProjectQuotationAction.Update);
         }
@@ -46,7 +49,7 @@ internal static class ProjectQuotationActions
             actions.Add(ProjectQuotationAction.ReturnToEstimation);
         }
 
-        if (canManage && draft)
+        if (canManage && (draft || sent))
         {
             actions.Add(ProjectQuotationAction.Void);
         }
@@ -78,9 +81,11 @@ internal static class ProjectQuotationActions
         }
 
         // Aprobar a mano (spec 2026-12-15 de aprobación): quien gestiona, en «lista», sin enviar o enviada (el dominio exige la etapa). Al final del vocabulario.
-        if (canManage && stage == ProjectQuotationStage.Ready && (draft || quotation.Status == QuotationStatus.Sent))
+        if (canManage && stage == ProjectQuotationStage.Ready && (draft || sent))
         {
             actions.Add(ProjectQuotationAction.Approve);
+            // Enviar por correo, o reenviar (spec 2026-12-15 de envío): las mismas condiciones. Al final del vocabulario.
+            actions.Add(ProjectQuotationAction.Send);
         }
 
         return [.. actions.Select(action => action.ToString())];

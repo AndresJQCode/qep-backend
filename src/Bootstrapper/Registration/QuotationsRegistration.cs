@@ -326,6 +326,12 @@ internal static class QuotationsRegistration
         // El pedido congela el mismo costo con su propio puerto (spec costo de producto §4.3); mismo adaptador.
         services.AddScoped<IOrderVariantCostLookup, CatalogVariantCostLookup>();
 
+        // Spec 2026-12-15 de envío: la cotización de proyecto al cliente por correo, el enlace de aprobación sobre la base de la SPA y
+        // el logo público de la página del cliente, sobre Notifications, Tenancy y Storage, que Quotations no ve.
+        services.AddScoped<IProjectQuotationEmail, ProjectQuotationEmailSender>();
+        services.AddScoped<IProjectApprovalUrls, ProjectApprovalUrls>();
+        services.AddScoped<IProjectQuotationBranding, ProjectQuotationBranding>();
+
         // Y entre `quotations` y `storage`, para el Excel de las exportaciones asíncronas.
         services.AddScoped<IExportFileStorage, ExportFileStorage>();
         services.AddScoped<IQuotationPdfStorage, QuotationPdfStorage>();

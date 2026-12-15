@@ -25,6 +25,10 @@ internal sealed class QuotationAuditPublisher(QuotationsDbContext dbContext) : I
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
         Add(tenantId, Guid.Empty, "Integration", action, resourceId, outcome, occurredAt, []);
 
+    public void PublishBySystem(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt) =>
+        Add(tenantId, Guid.Empty, "System", action, resourceId, outcome, occurredAt, []);
+
     private void Add(
         Guid tenantId, Guid actorId, string actorType, string action, string resourceId,
         string outcome, DateTimeOffset occurredAt, IReadOnlyCollection<object> changedFields)

@@ -20,4 +20,9 @@ public interface IQuotationAuditPublisher
     /// lo hubiera hecho un humano con id vacío.</summary>
     void PublishByIntegration(
         Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt);
+
+    /// <summary>Lo que ocurre sin persona ni integración detrás: el cliente que aprueba por el enlace de su cotización de proyecto
+    /// (spec 2026-12-15 de envío, D-5). Actor <c>System</c>, sin id de actor, para que la auditoría no lo atribuya a un humano.</summary>
+    void PublishBySystem(
+        Guid tenantId, string action, string resourceId, string outcome, DateTimeOffset occurredAt);
 }
