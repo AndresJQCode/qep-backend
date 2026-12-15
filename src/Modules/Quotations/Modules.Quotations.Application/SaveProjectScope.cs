@@ -34,11 +34,12 @@ public sealed class SaveProjectScopeHandler(
     {
         await ProjectQuotationAccess.EnsureReaderAsync(
             executionContext, tenantModules, command.TenantId, cancellationToken);
-        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         var quotation = await ProjectQuotationLoader.LoadAsync(
             repository, command.TenantId, command.QuotationId, cancellationToken);
         var savedBy = await ProjectQuotationAccess.EnsureScopeEditorAsync(
             executionContext, membershipDirectory, quotation, cancellationToken);
+        // Quien no edita el alcance no se entera de qué campos fallan: primero la autorización, luego el cuerpo.
+        await validator.ValidateAndThrowAsync(command.Request, cancellationToken);
         if (quotation.Version != command.ExpectedVersion)
         {
             throw new RequestConcurrencyException(

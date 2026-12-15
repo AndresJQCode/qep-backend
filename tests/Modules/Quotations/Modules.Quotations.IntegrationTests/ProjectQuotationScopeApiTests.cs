@@ -226,6 +226,27 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
     }
 
     [Fact]
+    public async Task AnotherReaderWithAnInvalidBodyGets403NotTheValidationError()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+
+        // Quien no puede editar el alcance no se entera de qué campos fallan: la autorización va antes que el cuerpo.
+        using var response = await SendAsync(
+            setup.OtherReader,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{created.Id}/scope",
+            new { },
+            "projects_quotation_scope_other_reader_invalid_body_forbidden.json",
+            ifMatch: "1");
+
+        await ProblemAsync(response, HttpStatusCode.Forbidden, "authorization.denied");
+    }
+
+    [Fact]
     public async Task SavingTheScopeKeepsPricingByIdAndIgnoresTheBody()
     {
         var setup = await SetUpAsync();
