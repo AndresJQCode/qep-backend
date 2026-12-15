@@ -483,6 +483,26 @@ public sealed class ProjectPlanQuotationTests
     }
 
     [Fact]
+    public void TheDocumentVatOfThePlanIsTheTaxOfTheQuotation()
+    {
+        var charged = InPricing();
+        Price(charged, _prices.Edit(FortyThirtyThirty()), Account(), new DateOnly(2027, 1, 15));
+        var exempt = InPricing();
+        Price(exempt, _prices.Edit(FortyThirtyThirty()), Account(chargesVat: false), new DateOnly(2027, 1, 15));
+        var none = new HashSet<Guid>();
+
+        var withVat = ProjectPlanLines.DocumentTax(
+            ProjectPlanLines.Build(charged.ProjectPlan!, charged.ProjectPricing!, none), itemizesVat: true);
+        var withoutVat = ProjectPlanLines.DocumentTax(
+            ProjectPlanLines.Build(exempt.ProjectPlan!, exempt.ProjectPricing!, none), itemizesVat: false);
+
+        Assert.Equal(1_330_000m, withVat);
+        Assert.Equal(charged.TaxAmount, withVat);
+        Assert.Equal(0m, withoutVat);
+        Assert.Equal(exempt.TaxAmount, withoutVat);
+    }
+
+    [Fact]
     public void ChangingTheCurrencyRebuildsTheLinesFromThePlan()
     {
         var quotation = InPricing();

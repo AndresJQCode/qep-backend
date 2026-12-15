@@ -52,8 +52,7 @@ public static class ProjectMilestoneAllocation
         var total = remaining.Sum;
 
         // El IVA del documento, el de las líneas que arma el plan: lo que el último hito tiene que cerrar.
-        var documentTax = ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds)
-            .Sum(line => ProjectPlanLines.TaxOf(line.Base, itemizesVat ? line.TaxPercentage : 0));
+        var documentTax = ProjectPlanLines.DocumentTax(ProjectPlanLines.Build(plan, pricing, acceptedOptionalPhaseIds), itemizesVat);
 
         var support = SupportOf(plan, pricing, itemizesVat);
         var optional = OptionalOf(plan, pricing, acceptedOptionalPhaseIds, RateOf);

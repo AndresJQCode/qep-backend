@@ -66,6 +66,14 @@ public static class ProjectPlanLines
             2,
             MidpointRounding.AwayFromZero);
 
+    /// <summary>El IVA del documento de esas líneas: la suma del IVA contenido de cada una con su tasa efectiva (0 si el documento no
+    /// discrimina IVA). Es el único lugar que lo suma: los totales del precio y el reparto de los hitos lo llaman.</summary>
+    public static decimal DocumentTax(IEnumerable<ProjectPlanLine> lines, bool itemizesVat)
+    {
+        ArgumentNullException.ThrowIfNull(lines);
+        return lines.Sum(line => TaxOf(line.Base, itemizesVat ? line.TaxPercentage : 0));
+    }
+
     /// <summary>Cada valor del plan con su tipo, en el orden del alcance (fases y después sueltos) y el soporte al final. Las fases
     /// opcionales entran sólo si están aceptadas (<paramref name="acceptedOptionalPhaseIds"/>).</summary>
     internal static IEnumerable<ProjectValuedEntry> Entries(
