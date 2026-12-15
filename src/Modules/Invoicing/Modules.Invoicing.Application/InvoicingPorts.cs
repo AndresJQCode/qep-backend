@@ -2,9 +2,9 @@ using Modules.Invoicing.Domain;
 
 namespace Modules.Invoicing.Application;
 
-// Spec 2026-12-15 §2: los puertos de Invoicing. Invoicing no ve a ningún proveedor de facturación (Siigo hoy, otro mañana) ni a
-// Companies: proveedores, conexiones, pasos, facturas abiertas y empresas entran por estos puertos, y sus adaptadores viven en
-// src/Bootstrapper (InvoicingLayerTests). Invoicing nunca pregunta por «siigo».
+// Spec 2026-12-15 §2: los puertos de Invoicing. Invoicing no ve a ningún proveedor de facturación ni a Companies: proveedores,
+// conexiones, pasos, facturas abiertas y empresas entran por estos puertos, y sus adaptadores viven en src/Bootstrapper
+// (InvoicingLayerTests). Invoicing nunca pregunta por un proveedor concreto.
 
 /// <summary>Una conexión de un proveedor de facturación del tenant: el nombre que le puso quien la creó.</summary>
 public sealed record InvoicingConnectionRef(Guid Id, string Name);
@@ -23,7 +23,7 @@ public sealed record InvoicingAssignmentChange(
     Guid TenantId, Guid CompanyId, Guid? ReleasedConnectionId, Guid? AssignedConnectionId, Guid ActorId);
 
 /// <summary>
-/// Un proveedor de facturación electrónica (Siigo hoy). Se registran varios (<c>IEnumerable&lt;IInvoicingProvider&gt;</c>); ninguno sabe
+/// Un proveedor de facturación electrónica. Se registran varios (<c>IEnumerable&lt;IInvoicingProvider&gt;</c>); ninguno sabe
 /// de los demás. Su adaptador vive en Bootstrapper.
 /// </summary>
 public interface IInvoicingProvider

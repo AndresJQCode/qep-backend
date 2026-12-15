@@ -32,7 +32,7 @@ public interface ISiigoUnitOfWork
 /// <see cref="BuildingBlocks.Application.AdvisoryLockNamespaces"/>).</summary>
 public static class SiigoInvoiceLock
 {
-    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.SiigoInvoice;
+    public const int Namespace = BuildingBlocks.Application.AdvisoryLockNamespaces.OrderInvoice;
 
     /// <summary>El texto que entra en <c>hashtext</c>: el uuid como lo formatea Postgres.</summary>
     public static string Key(Guid orderId) => orderId.ToString("D");

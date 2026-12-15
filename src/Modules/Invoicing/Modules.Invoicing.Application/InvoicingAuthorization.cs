@@ -4,7 +4,7 @@ using Modules.Tenancy.Domain;
 
 namespace Modules.Invoicing.Application;
 
-/// <summary>Calco de <c>SiigoAuthorization</c>: tenant de la ruta distinto del activo, o permiso faltante → 403
+/// <summary>Calco de la autorización de los módulos de negocio: tenant de la ruta distinto del activo, o permiso faltante → 403
 /// <c>authorization.denied</c>, nunca 404. Después, el módulo apagado → 403 <c>tenancy.module_not_enabled</c>. Es la segunda capa: la
 /// política de la ruta ya exige el permiso, y el handler lo revalida antes de tocar el repositorio.</summary>
 internal static class InvoicingAuthorization
