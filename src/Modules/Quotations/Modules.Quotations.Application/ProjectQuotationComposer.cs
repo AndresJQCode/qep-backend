@@ -111,7 +111,7 @@ public sealed class ProjectQuotationComposer(
                     plan.PromisedOn,
                     quotation.CreatedAt,
                     ProgressOf(plan.Scope, catalog),
-                    canManage ? new ProjectQuotationListPricingDto(PricingOf(quotation, catalog, null).SuggestedTotal) : null,
+                    canManage ? new ProjectQuotationListPricingDto(SuggestedTotalOf(plan.Scope, quotation.ProjectPricing, catalog)) : null,
                     quotation.Version);
             })
         ];
@@ -165,8 +165,7 @@ public sealed class ProjectQuotationComposer(
 
         // Un rol con horas que no está en la foto (posible tras devolver a estimación) toma la tarifa de la configuración hasta el
         // próximo guardado.
-        decimal RateOf(Guid roleId) =>
-            frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog);
+        decimal RateOf(Guid roleId) => RateFor(roleId, frozen, catalog);
         string NameOf(Guid roleId) =>
             frozen.TryGetValue(roleId, out var photo) ? photo.Name : CatalogNameOf(roleId, catalog);
 
@@ -200,7 +199,7 @@ public sealed class ProjectQuotationComposer(
                 item.Estimates.Sum(estimate => estimate.Hours),
                 ProjectPricingMath.SuggestedOf(item, rateMap)))
             .ToList();
-        var suggestedTotal = rates.Sum(rate => rate.Suggested);
+        var suggestedTotal = SuggestedTotalOf(scope, pricing, catalog);
 
         var itemizesVat = quotation.ChargesVat && quotation.ItemizesTax;
         var amounts = quotation.ProjectMilestoneAmounts();
@@ -268,6 +267,19 @@ public sealed class ProjectQuotationComposer(
 
     // El sugerido de un rol es horas por tarifa, a dos decimales y con el medio hacia arriba (D-19): el total es la suma de lo
     // que se ve, no de otro cálculo.
+    // El sugerido de todo el alcance: horas por rol por su tarifa (la congelada, o la de la configuración mientras no haya precio
+    // guardado). La fila de la lista sólo necesita esto, sin armar el reparto de hitos ni los totales del precio.
+    private static decimal SuggestedTotalOf(
+        ProjectPlanScope scope, ProjectPricing? pricing, IReadOnlyList<ProjectRoleFacts> catalog)
+    {
+        var frozen = pricing?.Rates.ToDictionary(rate => rate.RoleId) ?? [];
+        return scope.Progress().HoursByRole.Sum(role => Suggested(role.Hours, RateFor(role.RoleId, frozen, catalog)));
+    }
+
+    private static decimal RateFor(
+        Guid roleId, Dictionary<Guid, ProjectRoleRate> frozen, IReadOnlyList<ProjectRoleFacts> catalog) =>
+        frozen.TryGetValue(roleId, out var photo) ? photo.HourlyRate : CatalogRateOf(roleId, catalog);
+
     private static decimal Suggested(decimal hours, decimal hourlyRate) => ProjectPricingMath.SuggestedOf(hours, hourlyRate);
 
     private static IEnumerable<ProjectPlanRoleHours> InRoleOrder(
