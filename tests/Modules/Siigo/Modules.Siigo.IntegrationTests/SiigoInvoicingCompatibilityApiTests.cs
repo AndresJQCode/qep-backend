@@ -543,4 +543,135 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal(world.MainConnection, (await world.AssignmentRowAsync(world.CafeCompany)).ConnectionId);
         Assert.Equal(world.CafeCompany, await world.MirrorOfAsync(world.MainConnection));
     }
+
+    // Tarjeta 516, pendiente 1: la emisión y la reasignación de la misma empresa se serializan con un candado de la asignación.
+    private static readonly TimeSpan LockWindow = TimeSpan.FromSeconds(10);
+
+    private static Task<long> UngrantedAdvisoryLocksAsync(string connectionString) =>
+        ScalarAsync<long>(connectionString, "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted");
+
+    /// <summary>Espera, sin dormir a ciegas, a que la condición se cumpla; falso si pasa el plazo.</summary>
+    private static async Task<bool> WaitUntilAsync(Func<Task<bool>> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (DateTime.UtcNow < deadline)
+        {
+            if (await condition())
+            {
+                return true;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        return await condition();
+    }
+
+    /// <summary>Las facturas abiertas (<c>Pending</c> o <c>Unknown</c>) cuya conexión no es la que la empresa tiene hoy asignada.</summary>
+    private static Task<long> OpenInvoicesOutsideTheAssignmentAsync(string connectionString, Guid tenantId, Guid companyId) =>
+        ScalarAsync<long>(
+            connectionString,
+            """
+            SELECT count(*) FROM siigo.invoices i
+            WHERE i.tenant_id = @tenant AND i.status IN ('Pending', 'Unknown')
+              AND i.connection_id IS DISTINCT FROM (
+                  SELECT p.connection_id FROM invoicing.company_providers p WHERE p.tenant_id = @tenant AND p.company_id = @company)
+            """,
+            ("tenant", tenantId),
+            ("company", companyId));
+
+    // Criterio 1 de la tarjeta 516: una reasignación que corre mientras una emisión ya leyó «la empresa factura con A» no puede dejar la
+    // factura abierta en A con la empresa en B. La emisión sostiene el compartido; la reasignación espera, ve la factura y responde 409.
+    [Fact]
+    public async Task AReassignmentDuringAnIssueNeverLeavesAnOpenInvoiceOnTheReleasedConnection()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        var north = await LinkSiigoConnectionAsync(world.Factory, world.TenantId, "Siigo norte");
+        await SiigoInvoicingHarness.ConfigureConnectionAsync(world, north);
+        using var manager = InvoicingManager(world);
+        using var entered = new ManualResetEventSlim(false);
+        using var gate = new ManualResetEventSlim(false);
+        world.Siigo.OnRequest("/v1/customers", call =>
+        {
+            if (call.Method == HttpMethod.Get)
+            {
+                return FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""");
+            }
+
+            entered.Set();
+            gate.Wait(TimeSpan.FromSeconds(30));
+            return FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900123456","active":true}""");
+        });
+        // Siigo no contesta la factura: queda abierta (por confirmar), que es la que la guarda tiene que ver.
+        world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
+        var version = await VersionOfAsync(manager, world.TenantId, world.Company.Id);
+
+        var issue = Task.Run(() => SiigoInvoicingHarness.IssueWithoutBatchAsync(world), Ct);
+        Assert.True(await Task.Run(() => entered.Wait(LockWindow, Ct), Ct), "The issue never reached Siigo.");
+        var put = PutAsync(manager, $"{InvoicingRoute(world.TenantId)}/{world.Company.Id}/provider", new { connectionId = north }, $"\"{version}\"");
+        await WaitUntilAsync(async () => put.IsCompleted || await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 0, LockWindow);
+        gate.Set();
+        await issue;
+        var (request, response) = await put;
+        using (request)
+        using (response)
+        {
+            Assert.Equal(
+                0L,
+                await OpenInvoicesOutsideTheAssignmentAsync(world.ConnectionString, world.TenantId, world.Company.Id));
+            Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+            Assert.Equal("invoicing.assignment.open_invoices", await CodeAsync(response));
+        }
+
+        var stored = await ScalarAsync<Guid>(
+            world.ConnectionString,
+            "SELECT connection_id FROM invoicing.company_providers WHERE tenant_id = @tenant AND company_id = @company",
+            ("tenant", world.TenantId),
+            ("company", world.Company.Id));
+        Assert.Equal(world.ConnectionId, stored);
+    }
+
+    // La otra mitad: si la reasignación gana, la emisión que llega después espera el candado y factura con la conexión nueva.
+    [Fact]
+    public async Task AnIssueThatStartsDuringAReassignmentInvoicesWithTheNewConnection()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        var north = await LinkSiigoConnectionAsync(world.Factory, world.TenantId, "Siigo norte");
+        await SiigoInvoicingHarness.ConfigureConnectionAsync(world, north);
+        using var manager = InvoicingManager(world);
+        var version = await VersionOfAsync(manager, world.TenantId, world.Company.Id);
+        // La reasignación queda en fila detrás de un candado de la empresa que la prueba sostiene, ya con el de la asignación tomado.
+        await using var holder = new Npgsql.NpgsqlConnection(world.ConnectionString);
+        await holder.OpenAsync(Ct);
+        await using var holding = await holder.BeginTransactionAsync(Ct);
+        await using (var command = new Npgsql.NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, holding))
+        {
+            command.Parameters.AddWithValue("key", BuildingBlocks.Infrastructure.CompanyReferenceLock.Protocol.KeyFor(world.TenantId, world.Company.Id));
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var put = PutAsync(manager, $"{InvoicingRoute(world.TenantId)}/{world.Company.Id}/provider", new { connectionId = north }, $"\"{version}\"");
+        Assert.True(
+            await WaitUntilAsync(async () => await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 0, LockWindow),
+            "The reassignment never queued behind the company lock.");
+        var issue = Task.Run(() => SiigoInvoicingHarness.IssueWithoutBatchAsync(world), Ct);
+        // Con el candado de la asignación la emisión también queda en fila (dos esperas); sin él termina sola, y es lo que se mira.
+        await WaitUntilAsync(async () => issue.IsCompleted || await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 1, LockWindow);
+        await holding.CommitAsync(Ct);
+
+        var (request, response) = await put;
+        using (request)
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        }
+
+        await issue;
+        Assert.Equal(
+            north,
+            await ScalarAsync<Guid>(world.ConnectionString, "SELECT connection_id FROM siigo.invoices WHERE order_id = @id", ("id", world.OrderId)));
+    }
 }

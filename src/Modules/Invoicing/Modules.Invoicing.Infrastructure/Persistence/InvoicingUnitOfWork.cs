@@ -32,6 +32,21 @@ internal sealed class InvoicingUnitOfWork(InvoicingDbContext dbContext) : IInvoi
     public async Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
         new InvoicingTransaction(await dbContext.Database.BeginTransactionAsync(cancellationToken));
 
+    public async Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken)
+    {
+        // Fuera de una transacción el candado se soltaría al terminar la sentencia y no serializaría nada.
+        if (dbContext.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException("LockAssignmentsAsync requires an open transaction (BeginTransactionAsync).");
+        }
+
+        // Siempre en el mismo orden: dos cambios con empresas cruzadas no se esperan el uno al otro.
+        foreach (var companyId in companyIds.Distinct().Order())
+        {
+            await dbContext.Database.ExecuteSqlAsync(InvoicingAssignmentLock.Exclusive(tenantId, companyId), cancellationToken);
+        }
+    }
+
     // company_providers.company_id es una referencia sin llave foránea. Asignar un proveedor toma el candado compartido de la empresa y
     // comprueba que siga existiendo (ReferenceLock.SaveHoldingAsync): si el borrado ganó la carrera, aquí no se guarda nada. Se arman a
     // mano porque la empresa es la LLAVE de la fila: ReferenceLock.Collect sólo ve una referencia nueva o modificada, y una fila que ya

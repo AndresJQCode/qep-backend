@@ -12,7 +12,9 @@ public sealed record AssignmentStep(
 /// <summary>
 /// El núcleo de toda escritura de una asignación, el mismo para <c>PUT /invoicing/companies/{id}/provider</c> y para la ruta vieja
 /// de Siigo (CA-5: una sola regla para los dos caminos). En orden: las facturas abiertas de lo que se suelta (409 con la lista,
-/// <b>antes</b> de abrir la transacción, así que no cambia nada); la transacción; las filas (primero las que quedan sin proveedor y
+/// <b>antes</b> de abrir la transacción, así que no cambia nada); la transacción; el candado exclusivo de la asignación de cada empresa
+/// (<see cref="IInvoicingUnitOfWork.LockAssignmentsAsync"/>) y las facturas abiertas otra vez, ya con el candado (tarjeta 516: cierra la
+/// carrera con una emisión que confirma su factura entre la primera comprobación y el commit); las filas (primero las que quedan sin proveedor y
 /// después las que reciben uno, para que el índice único de la conexión nunca vea a dos empresas con la misma); el guardado (candado de
 /// la empresa e índice únicos en <c>InvoicingUnitOfWork</c>); el proveedor refleja lo suyo <b>dentro</b> de la transacción; la auditoría;
 /// el commit. Si algo falla, nada queda a medias: ni la fila ni lo que el proveedor escribió.
@@ -32,12 +34,18 @@ public sealed class AssignmentWriter(
     {
         ArgumentNullException.ThrowIfNull(steps);
         var byKey = providers.ToDictionary(provider => provider.Key, StringComparer.Ordinal);
-        foreach (var step in steps)
-        {
-            await EnsureNoOpenInvoicesAsync(tenantId, step, byKey, cancellationToken);
-        }
+        // Primera comprobación, barata y sin candado: rechaza sin abrir la transacción.
+        await EnsureNoOpenInvoicesAsync(tenantId, steps, byKey, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
+
+        // Tarjeta 516: el exclusivo de la asignación de cada empresa (ordenadas por id) va antes de cualquier guardado, que toma el
+        // compartido de la empresa (orden fijo: asignación, luego referencia). Una emisión que ya leyó «factura con A» tiene el
+        // compartido y confirma su factura antes de que este exclusivo se conceda; una que llega después espera y lee la conexión nueva.
+        await unitOfWork.LockAssignmentsAsync(tenantId, [.. steps.Select(step => step.CompanyId).Distinct().Order()], cancellationToken);
+
+        // Segunda comprobación, ya con el candado y en sentencia aparte: ve la factura que una emisión confirmó mientras se esperaba.
+        await EnsureNoOpenInvoicesAsync(tenantId, steps, byKey, cancellationToken);
         var now = clock.UtcNow;
         var rows = new Dictionary<AssignmentStep, CompanyInvoicingProvider>();
         foreach (var phase in new[] { steps.Where(step => step.ConnectionId is null), steps.Where(step => step.ConnectionId is not null) })
@@ -126,6 +134,15 @@ public sealed class AssignmentWriter(
                     new InvoicingAssignmentChange(change.TenantId, change.Step.CompanyId, released, assigned, actorId),
                     cancellationToken);
             }
+        }
+    }
+
+    private static async Task EnsureNoOpenInvoicesAsync(
+        Guid tenantId, IReadOnlyList<AssignmentStep> steps, Dictionary<string, IInvoicingProvider> byKey, CancellationToken cancellationToken)
+    {
+        foreach (var step in steps)
+        {
+            await EnsureNoOpenInvoicesAsync(tenantId, step, byKey, cancellationToken);
         }
     }
 

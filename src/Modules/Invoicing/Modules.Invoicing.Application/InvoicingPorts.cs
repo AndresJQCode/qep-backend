@@ -93,6 +93,14 @@ public interface IInvoicingUnitOfWork
     /// <summary>Abre una transacción explícita sobre la conexión del módulo; los guardados se suman a ella y disponerla sin confirmar
     /// deshace todo. El proveedor se enrola en ella para escribir lo suyo en el mismo commit.</summary>
     Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma, exclusivo y hasta el fin de la transacción, el candado de la asignación de cada empresa de <paramref name="companyIds"/>, en
+    /// orden por id (dos cambios con empresas cruzadas no se abrazan). Quien emite una factura toma el compartido del mismo candado antes
+    /// de leer con qué conexión factura la empresa: con el exclusivo en la mano, ninguna emisión a medias puede confirmar una factura
+    /// abierta en la conexión que se suelta. Exige una transacción abierta (<see cref="BeginTransactionAsync"/>).
+    /// </summary>
+    Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken);
 }
 
 /// <summary>Auditoría atómica del módulo (ADR 0019): la entrada se acumula en el contexto de Invoicing y commitea o se deshace con el

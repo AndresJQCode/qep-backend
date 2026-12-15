@@ -26,6 +26,20 @@ public interface ISiigoUnitOfWork
     /// </para>
     /// </summary>
     Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Tarjeta 516: toma, <b>compartido</b> y hasta el fin de la transacción, el candado de la asignación de facturación de la empresa
+    /// (<c>BuildingBlocks.Infrastructure.InvoicingAssignmentLock</c>). La emisión lo toma después del candado del pedido y <b>antes</b>
+    /// de leer con qué conexión factura la empresa, y lo sostiene hasta el commit de sus filas <c>Pending</c>: la reasignación de esa
+    /// empresa toma el exclusivo, así que o espera a que la factura esté confirmada (y la ve abierta, 409) o la emisión espera y lee la
+    /// conexión nueva. Dos emisiones de la misma empresa no hacen fila entre ellas. Exige una transacción abierta.
+    /// <para>
+    /// Un camino nuevo que cree filas de <c>siigo.invoices</c> leyendo la asignación de la empresa tiene que tomarlo antes de leerla.
+    /// Costo aceptado, como el de <see cref="LockOrderAsync"/>: la reasignación de esa empresa espera a las emisiones en curso (plazo
+    /// de comando de Npgsql) mientras Siigo contesta el cliente.
+    /// </para>
+    /// </summary>
+    Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>La clave de dos partes del candado de factura (los namespaces de dos claves están en
