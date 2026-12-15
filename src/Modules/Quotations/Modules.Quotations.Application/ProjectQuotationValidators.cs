@@ -9,10 +9,10 @@ namespace Modules.Quotations.Application;
 
 /// <summary>La cabecera de una cotización de proyecto, la misma al crear y al editar: nombre y pedido del cliente con texto, y el
 /// líder y el estimador elegidos. Que sean membresías activas lo comprueba <see cref="ProjectPlanMembers"/>.</summary>
-public abstract class ProjectQuotationHeaderValidator<TRequest> : AbstractValidator<TRequest>
+public abstract class ProjectQuotationWriteValidator<TRequest> : AbstractValidator<TRequest>
     where TRequest : IProjectQuotationHeaderRequest
 {
-    protected ProjectQuotationHeaderValidator()
+    protected ProjectQuotationWriteValidator()
     {
         RuleFor(request => request.Name)
             .Cascade(CascadeMode.Stop)
@@ -31,14 +31,14 @@ public abstract class ProjectQuotationHeaderValidator<TRequest> : AbstractValida
     }
 }
 
-public sealed class CreateProjectQuotationValidator : ProjectQuotationHeaderValidator<CreateProjectQuotationRequest>
+public sealed class CreateProjectQuotationValidator : ProjectQuotationWriteValidator<CreateProjectQuotationRequest>
 {
     public CreateProjectQuotationValidator() =>
         RuleFor(request => request.ClientId)
             .Must(id => id is { } value && value != Guid.Empty).WithMessage("Elige el cliente de la cotización.");
 }
 
-public sealed class UpdateProjectQuotationValidator : ProjectQuotationHeaderValidator<UpdateProjectQuotationRequest>;
+public sealed class UpdateProjectQuotationValidator : ProjectQuotationWriteValidator<UpdateProjectQuotationRequest>;
 
 /// <summary>
 /// El alcance que guarda el estimador (spec 2026-12-15 §2). Las claves son la ruta CLR del cuerpo
