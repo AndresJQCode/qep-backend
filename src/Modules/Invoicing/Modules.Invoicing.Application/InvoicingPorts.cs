@@ -18,9 +18,21 @@ public sealed record InvoicingOpenInvoice(Guid OrderId, string? OrderNumber, Inv
 /// empresa. Cada proveedor recibe sólo las suyas (<see cref="AssignmentWriter"/> las reparte por la clave de cada uno).
 /// <paramref name="ActorId"/> es quien lo pidió: el proveedor lo deja en su propia auditoría y no lo lee de la petición, porque corre en
 /// otro ámbito de servicios.
+/// <para>
+/// <paramref name="ExpectedConnectionVersion"/> es opaca para Invoicing: la versión que quien llama vio de la configuración que el
+/// proveedor tiene para la conexión que nombró, la asignada (<paramref name="AssignedConnectionId"/>) o, si el cambio sólo suelta, la
+/// soltada (<paramref name="ReleasedConnectionId"/>). Invoicing sólo la reenvía, en el primer cambio de la operación que toca esa
+/// conexión, y el proveedor la compara contra lo que relee dentro de la transacción. <c>null</c> cuando quien llama no la tiene (el
+/// <c>PUT</c> nuevo) o ya viajó en un cambio anterior.
+/// </para>
 /// </summary>
 public sealed record InvoicingAssignmentChange(
-    Guid TenantId, Guid CompanyId, Guid? ReleasedConnectionId, Guid? AssignedConnectionId, Guid ActorId);
+    Guid TenantId,
+    Guid CompanyId,
+    Guid? ReleasedConnectionId,
+    Guid? AssignedConnectionId,
+    Guid ActorId,
+    long? ExpectedConnectionVersion = null);
 
 /// <summary>
 /// Un proveedor de facturación electrónica (Siigo hoy). Se registran varios (<c>IEnumerable&lt;IInvoicingProvider&gt;</c>); ninguno sabe

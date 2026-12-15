@@ -21,7 +21,8 @@ public sealed class AssignSiigoCompanyValidator : AbstractValidator<AssignSiigoC
 
 /// <summary>
 /// Spec 2026-11-18 §5.3, paso 2, y spec 2026-12-15 (Facturación electrónica). En orden: tenant, permiso y módulo (403); la forma (422); la
-/// conexión del tenant (403); la versión (412 <c>concurrency.conflict</c>); la empresa del tenant y activa (422
+/// conexión del tenant (403); la versión (412 <c>concurrency.conflict</c>, una comparación barata en memoria: la que garantiza el <c>If-Match</c> es la del espejo, que
+/// vuelve a comparar contra lo que relee dentro de la transacción de la asignación); la empresa del tenant y activa (422
 /// <c>siigo.settings.company_invalid</c>). La escritura ya no es de Siigo: la hace <see cref="ISiigoCompanyAssignments"/> sobre la
 /// asignación común de Invoicing, con las mismas reglas que <c>PUT /invoicing/companies/{id}/provider</c>, y Invoicing refleja la empresa
 /// en <c>siigo.settings.company_id</c> dentro de su transacción. Si otra conexión viva ya factura con esa empresa, 409
@@ -57,7 +58,7 @@ public sealed class AssignSiigoCompanyHandler(
         }
 
         var outcome = await assignments.AssignAsync(
-            command.TenantId, executionContext.SubjectId, command.ConnectionId, company.Id, cancellationToken);
+            command.TenantId, executionContext.SubjectId, command.ConnectionId, company.Id, command.ExpectedVersion, cancellationToken);
         if (outcome == SiigoCompanyAssignmentOutcome.CompanyTaken)
         {
             throw new ResourceConflictException(

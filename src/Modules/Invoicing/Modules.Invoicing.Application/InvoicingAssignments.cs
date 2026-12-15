@@ -5,9 +5,17 @@ namespace Modules.Invoicing.Application;
 
 /// <summary>Un cambio de la asignación de una empresa: la fila que tiene hoy (<c>null</c> si no tiene) y a qué proveedor y conexión
 /// pasa (<c>null</c> los dos para dejarla sin proveedor). <paramref name="CheckOpenInvoices"/> dice si soltar la conexión vigente exige que
-/// no tenga facturas abiertas: se apaga sólo para una conexión que ya no existe, cuyas facturas ninguna pantalla puede resolver.</summary>
+/// no tenga facturas abiertas: se apaga sólo para una conexión que ya no existe, cuyas facturas ninguna pantalla puede resolver.
+/// <paramref name="ExpectedConnectionVersion"/> es la versión que quien llama vio de la configuración del proveedor para la conexión que
+/// se asigna (o, en un paso que sólo suelta, la que suelta): opaca, sólo se reenvía a ese proveedor
+/// (<see cref="InvoicingAssignmentChange.ExpectedConnectionVersion"/>).</summary>
 public sealed record AssignmentStep(
-    Guid CompanyId, CompanyInvoicingProvider? Current, string? ProviderKey, Guid? ConnectionId, bool CheckOpenInvoices = true);
+    Guid CompanyId,
+    CompanyInvoicingProvider? Current,
+    string? ProviderKey,
+    Guid? ConnectionId,
+    bool CheckOpenInvoices = true,
+    long? ExpectedConnectionVersion = null);
 
 /// <summary>
 /// El núcleo de toda escritura de una asignación, el mismo para <c>PUT /invoicing/companies/{id}/provider</c> y para la ruta vieja
@@ -131,7 +139,15 @@ public sealed class AssignmentWriter(
             if (byKey.TryGetValue(key, out var provider))
             {
                 await provider.ApplyAssignmentAsync(
-                    new InvoicingAssignmentChange(change.TenantId, change.Step.CompanyId, released, assigned, actorId),
+                    new InvoicingAssignmentChange(
+                        change.TenantId,
+                        change.Step.CompanyId,
+                        released,
+                        assigned,
+                        actorId,
+                        // La versión es de la conexión que quien llama nombró: la que este paso asigna o, si el paso sólo suelta, la que
+                        // suelta. Un paso que asigna no se la da a la llamada de otro proveedor que sólo suelta una conexión vieja.
+                        assigned is not null || change.Step.ConnectionId is null ? change.Step.ExpectedConnectionVersion : null),
                     cancellationToken);
             }
         }
@@ -203,6 +219,9 @@ public sealed class InvoicingAssignments(
     /// <see cref="InvoicingMoveOutcome.CompanyTaken"/>; con una que ya no existe, se suelta. Si la conexión facturaba para otra empresa,
     /// esa queda sin proveedor, en la misma transacción. Las facturas abiertas de la conexión que se mueve frenan igual que en la ruta
     /// nueva (409). Una carrera que el índice único detecta sale como 412: la pantalla vieja relee y reintenta.
+    /// <paramref name="expectedConnectionVersion"/> es la versión de la configuración de la conexión que quien llama vio (el
+    /// <c>If-Match</c> de la ruta vieja): Invoicing no la interpreta, la reenvía al proveedor de la conexión, que la compara contra lo
+    /// que relee dentro de la transacción y responde 412 si cambió. <c>null</c>: nadie la pidió.
     /// </summary>
     public async Task<InvoicingMoveOutcome> MoveConnectionAsync(
         Guid tenantId,
@@ -210,6 +229,7 @@ public sealed class InvoicingAssignments(
         string providerKey,
         Guid connectionId,
         Guid companyId,
+        long? expectedConnectionVersion,
         CancellationToken cancellationToken)
     {
         var target = await repository.FindAsync(tenantId, companyId, cancellationToken);
@@ -226,12 +246,21 @@ public sealed class InvoicingAssignments(
 
         var previous = await repository.FindByConnectionAsync(tenantId, connectionId, cancellationToken);
         List<AssignmentStep> steps = [];
-        if (previous is not null && previous.CompanyId != companyId)
+        var releasesTheConnection = previous is not null && previous.CompanyId != companyId;
+        if (releasesTheConnection)
         {
-            steps.Add(new AssignmentStep(previous.CompanyId, previous, null, null));
+            // La versión esperada es de la conexión que se mueve, y la primera escritura del proveedor sobre ella sube su versión: la
+            // que la suelta de su empresa anterior (corre antes) es la que la compara; la que la asigna ya no puede, vería la suya.
+            steps.Add(new AssignmentStep(previous!.CompanyId, previous, null, null, ExpectedConnectionVersion: expectedConnectionVersion));
         }
 
-        steps.Add(new AssignmentStep(companyId, target, providerKey, connectionId, CheckOpenInvoices: false));
+        steps.Add(new AssignmentStep(
+            companyId,
+            target,
+            providerKey,
+            connectionId,
+            CheckOpenInvoices: false,
+            ExpectedConnectionVersion: releasesTheConnection ? null : expectedConnectionVersion));
         try
         {
             await writer.ApplyAsync(tenantId, actorId, steps, cancellationToken);

@@ -632,6 +632,56 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal(world.ConnectionId, stored);
     }
 
+    // Criterio 2 de la tarjeta 516: el If-Match del PUT viejo viaja hasta el espejo. La configuración cambia después de que el handler
+    // comparó en memoria y antes de que el espejo la relea: sin la versión esperada en el espejo, la escritura pasaba con la versión nueva.
+    [Fact]
+    public async Task TheOldPutWithAStaleIfMatchIs412EvenIfTheSettingsChangeBeforeTheMirror()
+    {
+        await using var lease = await RentAsync();
+        using var world = await World.ArrangeAsync(lease.Database);
+        // Calentamiento: la primera lectura crea la configuración vacía (versión 0).
+        (await world.Client.GetAsync(SiigoRoute(world.TenantId, world.MainConnection), Ct)).EnsureSuccessStatusCode();
+        await using var holder = new Npgsql.NpgsqlConnection(world.ConnectionString);
+        await holder.OpenAsync(Ct);
+        await using var holding = await holder.BeginTransactionAsync(Ct);
+        await using (var command = new Npgsql.NpgsqlCommand(
+            "SELECT pg_advisory_xact_lock(hashtextextended(@key, 0))", holder, holding))
+        {
+            command.Parameters.AddWithValue("key", BuildingBlocks.Infrastructure.CompanyReferenceLock.Protocol.KeyFor(world.TenantId, world.CafeCompany));
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        // El PUT viejo ya pasó la comparación en memoria del handler y espera en el guardado de la asignación.
+        var put = world.PutOldRouteAsync(world.MainConnection, world.CafeCompany, "\"0\"");
+        Assert.True(
+            await WaitUntilAsync(async () => await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 0, LockWindow),
+            "The old PUT never queued behind the company lock.");
+        var (taxesRequest, taxes) = await PutAsync(
+            world.Client, SiigoRoute(world.TenantId, world.MainConnection, "taxes"), new { vat = Array.Empty<object>(), withholdings = Array.Empty<object>() }, "\"0\"");
+        using (taxesRequest)
+        using (taxes)
+        {
+            Assert.Equal(HttpStatusCode.OK, taxes.StatusCode);
+        }
+
+        var versionAfterTaxes = await world.SettingsVersionAsync(world.MainConnection);
+        Assert.True(versionAfterTaxes > 0, "The taxes PUT did not change the settings.");
+        await holding.CommitAsync(Ct);
+
+        var (request, response) = await put;
+        using (request)
+        using (response)
+        {
+            Assert.Equal(HttpStatusCode.PreconditionFailed, response.StatusCode);
+            Assert.Equal("concurrency.conflict", await CodeAsync(response));
+        }
+
+        // Nada de la asignación quedó: ni la fila de Invoicing ni el espejo.
+        Assert.Equal("NotInvoicing", (await world.InvoicingRowAsync(world.CafeCompany)).GetProperty("status").GetString());
+        Assert.Null(await world.MirrorOfAsync(world.MainConnection));
+        Assert.Equal(versionAfterTaxes, await world.SettingsVersionAsync(world.MainConnection));
+    }
+
     // La otra mitad: si la reasignación gana, la emisión que llega después espera el candado y factura con la conexión nueva.
     [Fact]
     public async Task AnIssueThatStartsDuringAReassignmentInvoicesWithTheNewConnection()
