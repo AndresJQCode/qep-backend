@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **«lista» revalida el plan de pagos (`MilestonesInvalid` en `missing[]`), el IVA de los hitos se reparte por mayor residuo sin negativos y hitos/IVA del documento se calculan en un solo lugar.**
+  Rama `feature/projects-quotation-debt`, tarjeta Trello `UcgviCx7`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto tiene precio, plan de pagos con IVA por hito, vista del cliente y PDF; migración aditiva `AddProjectPlanPricing`.**
   Rama `feature/projects-quotation-pricing`, tarjeta Trello `WqTDchNn`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **reenviar el POST de la tarea de estimación con el `clientRequestId` original tras el desenlace la vuelve a enlazar (D-2); decisión fijada con una prueba de integración y la regla del módulo, sin cambio de código.**
