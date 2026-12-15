@@ -34,6 +34,10 @@ public static class ProjectErrors
     /// <summary>Una ruta de cotizaciones de noviembre ante una cotización con plan (o al revés): el plan manda.</summary>
     public const string PlanRequired = "quotation.project.plan_required";
 
+    /// <summary>El mensaje de <see cref="PlanRequired"/>: lo lanzan el agregado y la guarda de las rutas de noviembre.</summary>
+    public const string PlanRequiredMessage =
+        "Esta cotización es de proyecto con alcance en horas: úsala desde Proyectos.";
+
     /// <summary>Descargar un archivo que ningún comentario de esta cotización nombra (404).</summary>
     public const string CommentFileNotFound = "quotation.project.comment_file_not_found";
 

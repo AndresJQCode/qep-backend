@@ -487,9 +487,9 @@ internal sealed class StubQuotationRepository(Quotation quotation) : IQuotationR
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotation);
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationKind?>(quotation.Kind);
+        Task.FromResult<QuotationHeader?>(new QuotationHeader(quotation.Kind, quotation.HasProjectPlan));
 
     public Task<IReadOnlySet<Guid>> FindIdsWithItemsAsync(
         Guid tenantId,
@@ -784,9 +784,10 @@ internal sealed class StubQuotationListRepository(params Quotation[] quotations)
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         Task.FromResult<Quotation?>(quotations.FirstOrDefault());
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
-        Task.FromResult<QuotationKind?>(quotations.FirstOrDefault()?.Kind);
+        Task.FromResult(
+            quotations.FirstOrDefault() is { } first ? new QuotationHeader(first.Kind, first.HasProjectPlan) : null);
 
     public Task<(IReadOnlyList<Quotation> Items, int Total)> SearchAsync(
         Guid tenantId,

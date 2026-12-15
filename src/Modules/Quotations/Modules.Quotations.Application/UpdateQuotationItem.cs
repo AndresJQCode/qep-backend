@@ -47,6 +47,7 @@ public sealed class UpdateQuotationItemHandler(
             ?? throw QuotationNotFound.For(command.QuotationId);
         await ProjectModuleGuard.EnsureAsync(
             tenantModules, command.TenantId, quotation.Kind, cancellationToken);
+        ProjectPlanGuard.EnsureNone(quotation);
         ProjectScopeApplication.EnsureManualLines(quotation);
 
         // Mismo código que Quotation.UpdateItemQuantity usaría si se le pasara un id

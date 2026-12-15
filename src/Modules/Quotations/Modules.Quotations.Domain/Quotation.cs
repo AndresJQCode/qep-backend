@@ -700,9 +700,7 @@ public sealed class Quotation
     {
         if (HasProjectPlan)
         {
-            throw new QuotationsDomainException(
-                ProjectErrors.PlanRequired,
-                "Esta cotización es de proyecto con alcance en horas: úsala desde Proyectos.");
+            throw new QuotationsDomainException(ProjectErrors.PlanRequired, ProjectErrors.PlanRequiredMessage);
         }
     }
 

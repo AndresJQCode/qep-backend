@@ -42,12 +42,12 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
                 quotation => quotation.TenantId == tenantId && quotation.Id == quotationId,
                 cancellationToken);
 
-    public Task<QuotationKind?> FindKindAsync(
+    public Task<QuotationHeader?> FindHeaderAsync(
         Guid tenantId, QuotationId quotationId, CancellationToken cancellationToken) =>
         dbContext.Quotations
             .AsNoTracking()
             .Where(quotation => quotation.TenantId == tenantId && quotation.Id == quotationId)
-            .Select(quotation => (QuotationKind?)quotation.Kind)
+            .Select(quotation => new QuotationHeader(quotation.Kind, quotation.ProjectStage != null))
             .SingleOrDefaultAsync(cancellationToken);
 
     private const string LikeEscapeCharacter = "\\";
@@ -219,9 +219,11 @@ internal sealed class QuotationRepository(QuotationsDbContext dbContext) : IQuot
         string? quotationNumber,
         QuotationKindFilter kind)
     {
+        // Spec 2026-12-15 §2: una cotización con plan no está en la lista, ni en el histórico del cliente, ni en el Excel: los tres
+        // salen de este filtro. Las ve la lista de Proyectos.
         var query = dbContext.Quotations
             .AsNoTracking()
-            .Where(quotation => quotation.TenantId == tenantId);
+            .Where(quotation => quotation.TenantId == tenantId && quotation.ProjectStage == null);
 
         if (kind != QuotationKindFilter.All)
         {
