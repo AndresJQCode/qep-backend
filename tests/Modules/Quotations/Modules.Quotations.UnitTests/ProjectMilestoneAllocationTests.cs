@@ -147,6 +147,31 @@ public sealed class ProjectMilestoneAllocationTests
         Assert.Equal(0.02m, amounts.Milestones.Sum(milestone => milestone.TaxAmount));
     }
 
+    // Propiedad, con semilla fija: sea cual sea el plan (valores desde un centavo hasta millones, tasas de 0, 5 y 19 %, de 1 a 8 hitos
+    // de monto, atados o no a una fase, el último a veces por porcentaje, con soporte o sin él), el IVA de ningún hito ni del soporte
+    // es negativo y lo que suman es exactamente el IVA del documento, sacado aparte por tasa.
+    [Fact]
+    public void EveryMilestoneVatIsNonNegativeAndAddsUpToTheDocument()
+    {
+        var random = new Random(5140);
+        for (var round = 0; round < 1_500; round++)
+        {
+            var (plan, pricing) = RandomAmountsPlan(random);
+            Assert.Empty(ProjectMilestoneAllocation.Validate(plan, pricing));
+
+            var amounts = ProjectMilestoneAllocation.Allocate(plan, pricing, _noOptional, itemizesVat: true);
+
+            var everyPart = amounts.Milestones.Concat(amounts.Support is null ? [] : [amounts.Support]).ToList();
+            Assert.All(everyPart, part =>
+            {
+                Assert.True(part.TaxAmount >= 0m, $"Round {round}: a part has VAT {part.TaxAmount}.");
+                Assert.True(part.Base >= 0m, $"Round {round}: a part has base {part.Base}.");
+                Assert.Equal(part.Base, part.TaxableBase + part.ExemptBase);
+            });
+            Assert.Equal(ExpectedDocumentTax(plan, pricing), everyPart.Sum(part => part.TaxAmount));
+        }
+    }
+
     [Fact]
     public void PercentsThatDoNotAddUpMarkMilestones()
     {
@@ -324,6 +349,69 @@ public sealed class ProjectMilestoneAllocationTests
             var withVat = Math.Round(pair.Value * (100 + pair.Key) / 100m, 2, MidpointRounding.AwayFromZero);
             return Math.Round(withVat * pair.Key / (100m + pair.Key), 2, MidpointRounding.AwayFromZero);
         });
+    }
+
+    // Planes al azar para la propiedad del IVA: valores que van de un centavo a millones, y un plan de pagos de montos que suman el
+    // total exacto en centavos (cada hito toma al menos uno), atados a una fase o al cierre, con el último a veces por porcentaje.
+    private static (ProjectPlan Plan, ProjectPricing Pricing) RandomAmountsPlan(Random random)
+    {
+        var fixtures = new ProjectPricingFixtures();
+        var five = Guid.CreateVersion7();
+        var types = new List<ProjectServiceTypeSnapshot>
+        {
+            fixtures.Development,
+            fixtures.Implantation,
+            fixtures.Development with { Id = five, VariantId = Guid.CreateVersion7(), ProductId = Guid.CreateVersion7(), TaxPercentage = 5 }
+        };
+        decimal ValueOf() => random.Next(2) == 0 ? random.Next(1, 500) / 100m : random.Next(100_000, 900_000_000) / 100m;
+
+        var phases = new List<ProjectPlanPhase>();
+        for (var phaseIndex = 0; phaseIndex < random.Next(1, 5); phaseIndex++)
+        {
+            var items = Enumerable.Range(0, random.Next(1, 4))
+                .Select(_ => new ProjectPlanItem(Guid.CreateVersion7(), "Ítem", null, [], types[random.Next(types.Count)].Id, ValueOf()))
+                .ToList();
+            phases.Add(new ProjectPlanPhase(Guid.CreateVersion7(), "Fase", false, items, items.Sum(item => item.Value)));
+        }
+
+        var plan = fixtures.Plan(ProjectPlanScope.Create(phases, [], string.Empty, string.Empty));
+        var total = phases.Sum(phase => phase.Price ?? 0m);
+        var cents = (long)(total * 100m);
+        var count = (int)Math.Min(random.Next(1, 9), cents);
+        var cuts = new SortedSet<long>();
+        while (cuts.Count < count - 1)
+        {
+            cuts.Add(random.NextInt64(1, cents));
+        }
+
+        long[] edges = [0, .. cuts, cents];
+        var milestones = new List<ProjectMilestone>();
+        for (var index = 0; index < count; index++)
+        {
+            var amount = (edges[index + 1] - edges[index]) / 100m;
+            if (index == count - 1 && random.Next(2) == 0)
+            {
+                milestones.Add(new ProjectMilestone(
+                    Guid.CreateVersion7(), "Resto", ProjectMilestoneTrigger.Closing, null, null,
+                    ProjectMilestoneUnit.Percent, Math.Round(amount * 100m / total, 2)));
+            }
+            else if (random.Next(2) == 0)
+            {
+                milestones.Add(new ProjectMilestone(
+                    Guid.CreateVersion7(), "Entrega", ProjectMilestoneTrigger.PhaseDelivery, phases[random.Next(phases.Count)].Id, null,
+                    ProjectMilestoneUnit.Amount, amount));
+            }
+            else
+            {
+                milestones.Add(new ProjectMilestone(
+                    Guid.CreateVersion7(), "Hito", ProjectMilestoneTrigger.Closing, null, null, ProjectMilestoneUnit.Amount, amount));
+            }
+        }
+
+        var support = random.Next(2) == 0
+            ? new ProjectSupport(30, random.Next(1, 90_000_000) / 100m, types[random.Next(types.Count)].Id)
+            : new ProjectSupport(0, null, null);
+        return (plan, fixtures.Pricing(milestones, support) with { ServiceTypes = types });
     }
 
     // Planes al azar con semilla fija: fases con ítems de valores en centavos, tipos al 0, 5 y 19 %, y un plan de pagos que
