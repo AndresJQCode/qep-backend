@@ -28,6 +28,9 @@ public static class ProjectErrors
     /// <summary>El líder o el estimador no es una membresía activa de la empresa.</summary>
     public const string MemberInvalid = "quotation.project.member_invalid";
 
+    /// <summary>Generar o listar las tareas de la cotización con el módulo de tareas (<c>support</c>) apagado (spec 2026-12-15).</summary>
+    public const string TasksUnavailable = "quotation.project.tasks_unavailable";
+
     /// <summary>Un archivo del comentario no es de esta cotización, no está disponible o ya está en otro comentario.</summary>
     public const string CommentFileInvalid = "quotation.project.comment_file_invalid";
 

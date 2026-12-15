@@ -377,6 +377,9 @@ public sealed record ProjectPlanHeader(string Name, string ClientRequest, Guid E
 /// El plan de una cotización de proyecto (spec 2026-12-15 §2): cabecera, etapa y alcance, como una foto <c>jsonb</c> con
 /// espejos en columnas (<c>project_stage</c>, <c>project_name</c>, <c>project_estimator_id</c>) que sólo escribe el
 /// agregado. La igualdad es por valor: el <see cref="Scope"/> ya compara sus listas.
+/// <paramref name="EstimationTaskId"/> es la tarea de estimación (tarea interna de Soporte cuyo responsable es el estimador)
+/// y <paramref name="EstimationStartedAt"/> cuándo el primer guardado con horas la puso en curso; los dos nulos en un plan
+/// de antes (el <c>jsonb</c> viejo los lee así) y en uno sin tarea. Espejo del primero: <c>project_estimation_task_id</c>.
 /// </summary>
 public sealed record ProjectPlan(
     string Name,
@@ -384,7 +387,18 @@ public sealed record ProjectPlan(
     Guid EstimatorMemberId,
     DateOnly? PromisedOn,
     ProjectQuotationStage Stage,
-    ProjectPlanScope Scope);
+    ProjectPlanScope Scope,
+    Guid? EstimationTaskId = null,
+    DateTimeOffset? EstimationStartedAt = null);
+
+/// <summary>Los topes del título y del detalle de una tarea que se genera desde la cotización (spec 2026-12-15 §2). Repiten
+/// <c>SupportTicket.SubjectMaxLength</c> y <c>DescriptionMaxLength</c>, porque la tarea la guarda Soporte; los amarra una
+/// prueba de paridad.</summary>
+public static class ProjectTaskLimits
+{
+    public const int TitleMaxLength = 200;
+    public const int DetailMaxLength = 5000;
+}
 
 /// <summary>Un hueco tal como viaja en el 422 (<c>missing</c>): el nombre del enum, que el diccionario lo tiene el
 /// frontend.</summary>
