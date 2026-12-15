@@ -1928,6 +1928,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt) =>
         ProjectEstimationTaskEvents.Add(("returned-to-estimation", quotation.Id.Value, quotation.ProjectEstimationTaskId));
 
+    /// <summary>Las aprobaciones a mano publicadas: la cotización y el total del documento aprobado.</summary>
+    public List<(Guid QuotationId, decimal Total, string Currency)> ProjectApprovals { get; } = [];
+
+    public void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt) =>
+        ProjectApprovals.Add((quotation.Id.Value, quotation.Total, quotation.Currency));
+
     public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
     {
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));

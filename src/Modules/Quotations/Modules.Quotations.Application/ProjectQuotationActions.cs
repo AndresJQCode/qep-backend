@@ -14,7 +14,8 @@ public enum ProjectQuotationAction
     SavePricing,
     MarkReady,
     EditClientView,
-    ExportPdf
+    ExportPdf,
+    Approve
 }
 
 /// <summary>
@@ -75,6 +76,13 @@ internal static class ProjectQuotationActions
         {
             actions.Add(ProjectQuotationAction.ExportPdf);
         }
+
+        // Aprobar a mano (spec 2026-12-15 de aprobación): quien gestiona, en «lista» sin enviar y en enviada. Al final del vocabulario.
+        if (canManage && (draft && stage == ProjectQuotationStage.Ready || quotation.Status == QuotationStatus.Sent))
+        {
+            actions.Add(ProjectQuotationAction.Approve);
+        }
+
         return [.. actions.Select(action => action.ToString())];
     }
 }

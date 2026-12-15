@@ -326,6 +326,41 @@ public sealed class ReturnToEstimationValidator : AbstractValidator<ReturnToEsti
             .WithMessage($"La nota admite hasta {ProjectPlanLimits.ReturnNoteMaxLength} caracteres.");
 }
 
+/// <summary>
+/// Aprobar a mano (spec 2026-12-15 de aprobación): la fecha es obligatoria (que no sea futura en la zona de la empresa lo comprueba
+/// el caso de uso, que conoce el calendario del espacio de trabajo), el medio es uno de los de una persona (<c>Link</c> es de la
+/// aprobación por enlace) y las fases aceptadas viajan completas, sin vacías ni repetidas y a lo sumo
+/// <see cref="ProjectPlanLimits.Phases"/>. Que sean fases opcionales de esta cotización también lo comprueba el caso de uso.
+/// </summary>
+public sealed class ApproveProjectQuotationValidator : AbstractValidator<ApproveProjectQuotationRequest>
+{
+    public ApproveProjectQuotationValidator()
+    {
+        RuleFor(request => request.ApprovedOn)
+            .NotNull().WithMessage("Escribe qué día dijo que sí el cliente.");
+        RuleFor(request => request.Channel)
+            .Must(IsMeansOfAPerson)
+            .WithMessage("Elige cómo te dijo que sí el cliente: Phone, Meeting, WhatsApp, Email u Other.");
+        RuleFor(request => request.AcceptedOptionalPhaseIds)
+            .Cascade(CascadeMode.Stop)
+            .NotNull().WithMessage("Falta la lista de fases opcionales que aceptó el cliente (vacía si no aceptó ninguna).")
+            .Must(ids => ids!.All(id => id != Guid.Empty)).WithMessage("Una fase aceptada viene sin identificador.")
+            .Must(ids => ids!.Distinct().Count() == ids!.Count).WithMessage("No repitas la misma fase aceptada.")
+            .Must(ids => ids!.Count <= ProjectPlanLimits.Phases)
+            .WithMessage($"Una cotización admite hasta {ProjectPlanLimits.Phases} fases.");
+    }
+
+    /// <summary>El medio con que el cliente dijo que sí, por nombre, o <c>null</c> si no es uno de una persona.</summary>
+    internal static ProjectApprovalChannel? ParseMeansOfAPerson(string? channel) =>
+        Enum.TryParse<ProjectApprovalChannel>(channel, ignoreCase: true, out var parsed)
+        && !int.TryParse(channel, out _)
+        && parsed != ProjectApprovalChannel.Link
+            ? parsed
+            : null;
+
+    private static bool IsMeansOfAPerson(string? channel) => ParseMeansOfAPerson(channel) is not null;
+}
+
 /// <summary>El comentario: texto de 1 a <see cref="ProjectPlanLimits.CommentTextMaxLength"/> tras recortar y a lo sumo
 /// <see cref="ProjectPlanLimits.CommentMaxFiles"/> archivos distintos. Que cada archivo sea de esta cotización y esté disponible lo
 /// comprueba el caso de uso: su código depende de Storage.</summary>

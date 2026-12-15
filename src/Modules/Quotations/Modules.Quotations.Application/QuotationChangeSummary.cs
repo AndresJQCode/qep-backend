@@ -188,6 +188,21 @@ public static class QuotationChangeSummary
             ? "Se devolvió a estimación."
             : Trim($"Se devolvió a estimación: {note.Trim()}");
 
+    /// <summary>El líder registró que el cliente aprobó la cotización de proyecto, y por qué medio. Sin montos: el historial los omite.</summary>
+    public static string ProjectApproved(ProjectApprovalChannel channel)
+    {
+        var means = channel switch
+        {
+            ProjectApprovalChannel.Phone => "teléfono",
+            ProjectApprovalChannel.Meeting => "reunión",
+            ProjectApprovalChannel.WhatsApp => "WhatsApp",
+            ProjectApprovalChannel.Email => "correo",
+            ProjectApprovalChannel.Link => "enlace",
+            _ => "otro medio",
+        };
+        return $"Aprobada por el cliente ({means}).";
+    }
+
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 
     public static string ConvertedToOrder(string orderNumber) =>

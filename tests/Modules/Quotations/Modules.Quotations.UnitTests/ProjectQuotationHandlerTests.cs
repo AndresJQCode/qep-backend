@@ -864,6 +864,149 @@ public sealed class ProjectQuotationHandlerTests
         Assert.Equal(68_000_000m, quotation.Subtotal);
     }
 
+    // --- Aprobar a mano (spec 2026-12-15 de aprobación) ---
+
+    // El prototipo en «lista»: precio 40/30/30, empresa que cobra IVA en pesos y vigencia.
+    private Quotation ReadyQuotation()
+    {
+        var quotation = InPricing();
+        quotation.ApplyProjectPricing(
+            _prices.Edit(
+                [
+                    ProjectPricingFixtures.Percent("Al aprobar", 40m),
+                    ProjectPricingFixtures.Percent("Al entregar construcción", 30m, ProjectMilestoneTrigger.PhaseDelivery, _prices.Build),
+                    ProjectPricingFixtures.Percent("Al cierre", 30m, ProjectMilestoneTrigger.Closing)
+                ]),
+            new QuotationBillingAccount
+            {
+                CompanyId = Guid.CreateVersion7(), BankName = null, AccountNumber = null, Currency = "COP", Country = "CO", ChargesVat = true
+            },
+            new DateOnly(2027, 1, 15),
+            MunicipalContext.None,
+            _prices.ServiceTypes,
+            Lead,
+            Now);
+        quotation.MarkProjectReady(Lead, Now);
+        return quotation;
+    }
+
+    private static ApproveProjectQuotationRequest ApprovalOn(string day, params Guid[] phases) =>
+        new(DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), "Phone", phases);
+
+    private static ApproveProjectQuotationHandler NewApproveHandler(
+        StubQuotationRepository repository,
+        TokenAwareQuotationsUnitOfWork unitOfWork,
+        RecordingQuotationAuditPublisher audit,
+        RecordingQuotationLifecycleEventPublisher events,
+        DateTimeOffset utcNow)
+    {
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        return new ApproveProjectQuotationHandler(
+            repository,
+            unitOfWork,
+            audit,
+            events,
+            new StubMembershipDirectory(Lead.Value),
+            context,
+            new FixedTenantClock(utcNow),
+            FixedTenantModules.Simulated,
+            new ApproveProjectQuotationValidator(),
+            NewComposer(context));
+    }
+
+    // CA-5: «hoy» es el de la empresa. A las 03:00 UTC del 16 todavía es 15 en Bogotá: el 16 es futuro y el 15 vale.
+    [Fact]
+    public async Task AFutureDateInTheCompanyZoneMarksApprovedOn()
+    {
+        var quotation = ReadyQuotation();
+        var repository = new StubQuotationRepository(quotation);
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+        var events = new RecordingQuotationLifecycleEventPublisher();
+        var handler = NewApproveHandler(repository, unitOfWork, audit, events, new DateTimeOffset(2026, 12, 16, 3, 0, 0, TimeSpan.Zero));
+        var versionBefore = quotation.Version;
+
+        var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
+            new ApproveProjectQuotationCommand(TenantId, quotation.Id.Value, versionBefore, ApprovalOn("2026-12-16")),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("ApprovedOn", Assert.Single(error.Errors).PropertyName);
+        Assert.Equal((0, versionBefore, QuotationStatus.Draft), (unitOfWork.Saves, quotation.Version, quotation.Status));
+        Assert.Empty(audit.Actions);
+        Assert.Empty(repository.HistoryEntries);
+        Assert.Empty(events.ProjectApprovals);
+
+        var approved = await handler.HandleAsync(
+            new ApproveProjectQuotationCommand(TenantId, quotation.Id.Value, versionBefore, ApprovalOn("2026-12-15")),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal("Approved", approved.Status);
+        Assert.Equal(versionBefore + 1, approved.Version);
+        Assert.Equal(1, unitOfWork.Saves);
+        Assert.Equal(["quotation.project.approved"], audit.Actions);
+        Assert.Equal(QuotationHistoryEventType.Approved, Assert.Single(repository.HistoryEntries).EventType);
+        var published = Assert.Single(events.ProjectApprovals);
+        Assert.Equal((quotation.Id.Value, 69_330_000m, "COP"), published);
+        var approval = Assert.IsType<ProjectQuotationApprovalDto>(approved.Approval);
+        Assert.Equal((new DateOnly(2026, 12, 15), "Phone", (Guid?)Lead.Value), (approval.ApprovedOn, approval.Channel, approval.RecordedBy));
+    }
+
+    [Fact]
+    public async Task AnOptionalPhaseOfAnotherQuotationOrARequiredOneMarksThePhases()
+    {
+        foreach (var phase in new[] { Guid.CreateVersion7(), _prices.Build })
+        {
+            var quotation = ReadyQuotation();
+            var repository = new StubQuotationRepository(quotation);
+            var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+            var audit = new RecordingQuotationAuditPublisher();
+            var handler = NewApproveHandler(repository, unitOfWork, audit, new RecordingQuotationLifecycleEventPublisher(), Now);
+
+            var error = await Assert.ThrowsAsync<ValidationException>(() => handler.HandleAsync(
+                new ApproveProjectQuotationCommand(TenantId, quotation.Id.Value, quotation.Version, ApprovalOn("2026-12-15", phase)),
+                TestContext.Current.CancellationToken));
+
+            Assert.Equal("AcceptedOptionalPhaseIds", Assert.Single(error.Errors).PropertyName);
+            Assert.Equal((0, QuotationStatus.Draft), (unitOfWork.Saves, quotation.Status));
+            Assert.Empty(audit.Actions);
+            Assert.Empty(repository.HistoryEntries);
+        }
+    }
+
+    // El estado se rechaza antes que los campos: no tiene sentido marcar la fecha de una cotización que no se puede aprobar.
+    [Fact]
+    public async Task AQuotationThatCannotBeApprovedIsRejectedBeforeItsFields()
+    {
+        var quotation = InPricing();
+        var handler = NewApproveHandler(
+            new StubQuotationRepository(quotation), new TokenAwareQuotationsUnitOfWork(), new RecordingQuotationAuditPublisher(),
+            new RecordingQuotationLifecycleEventPublisher(), Now);
+
+        var error = await Assert.ThrowsAsync<QuotationsDomainException>(() => handler.HandleAsync(
+            new ApproveProjectQuotationCommand(TenantId, quotation.Id.Value, quotation.Version, ApprovalOn("2027-01-01")),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("quotation.project.stage_invalid", error.Code);
+    }
+
+    [Fact]
+    public async Task AStaleVersionIsAConcurrencyConflictAndSavesNothing()
+    {
+        var quotation = ReadyQuotation();
+        var unitOfWork = new TokenAwareQuotationsUnitOfWork();
+        var audit = new RecordingQuotationAuditPublisher();
+        var handler = NewApproveHandler(
+            new StubQuotationRepository(quotation), unitOfWork, audit, new RecordingQuotationLifecycleEventPublisher(), Now);
+
+        var error = await Assert.ThrowsAsync<RequestConcurrencyException>(() => handler.HandleAsync(
+            new ApproveProjectQuotationCommand(TenantId, quotation.Id.Value, quotation.Version - 1, ApprovalOn("2026-12-15")),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal("concurrency.conflict", error.Code);
+        Assert.Equal((0, QuotationStatus.Draft), (unitOfWork.Saves, quotation.Status));
+        Assert.Empty(audit.Actions);
+    }
+
     private static async Task<ProjectQuotationDto> GetAsync(Quotation quotation, IExecutionContext context) =>
         await new GetProjectQuotationHandler(
             new StubQuotationRepository(quotation), context, FixedTenantModules.Simulated, NewComposer(context))

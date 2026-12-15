@@ -59,8 +59,16 @@ public sealed class ProjectQuotationComposer(
             quotation.CreatedAt,
             quotation.UpdatedAt,
             quotation.Version,
-            tasksAvailable ? plan.EstimationTaskId : null);
+            tasksAvailable ? plan.EstimationTaskId : null,
+            ApprovalOf(quotation));
     }
+
+    // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
+    private static ProjectQuotationApprovalDto? ApprovalOf(Quotation quotation) =>
+        quotation.ProjectApproval is { } approval
+            ? new ProjectQuotationApprovalDto(
+                approval.ApprovedOn, approval.Channel.ToString(), approval.RecordedBy, approval.AcceptedOptionalPhaseIds)
+            : null;
 
     /// <summary>
     /// El precio que quedaría (o el guardado) de una cotización, sin armar el resto del detalle: lo que devuelve la vista previa

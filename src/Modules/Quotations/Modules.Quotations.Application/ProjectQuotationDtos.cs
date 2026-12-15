@@ -63,6 +63,15 @@ public sealed record ProjectPlanEstimateRequest(Guid? RoleId, decimal? Hours);
 public sealed record ReturnToEstimationRequest(string? Note);
 
 /// <summary>
+/// El cliente dijo que sí y el líder lo registra (spec 2026-12-15 de aprobación, mesa 5): qué día, por dónde y qué fases opcionales
+/// aceptó. Los campos son nulos para que un cuerpo incompleto sea un 422 de campo y no un error de lectura del JSON.
+/// <c>Channel</c> viaja por nombre (<c>Phone</c>, <c>Meeting</c>, <c>WhatsApp</c>, <c>Email</c>, <c>Other</c>): <c>Link</c> es de la
+/// aprobación del cliente por enlace y aquí no vale. <c>AcceptedOptionalPhaseIds</c> viaja siempre, vacía si no aceptó ninguna: una
+/// lista que falta no se confunde con «ninguna».
+/// </summary>
+public sealed record ApproveProjectQuotationRequest(DateOnly? ApprovedOn, string? Channel, IReadOnlyList<Guid>? AcceptedOptionalPhaseIds);
+
+/// <summary>
 /// La cotización de proyecto con plan, completa, tal como la pinta la pantalla (mesas 1 y 3 del prototipo). Notas BFF:
 /// <list type="bullet">
 /// <item><c>Pricing</c> es <c>null</c> sin <c>projects.manage</c>, nunca omitido ni en cero: el estimador y los demás lectores no ven
@@ -78,6 +87,11 @@ public sealed record ReturnToEstimationRequest(string? Note);
 /// deduce de la lista de tareas porque la cabecera se pinta antes de pedirla. Viaja <c>null</c> también con el módulo de soporte
 /// apagado, aunque la tarea siga guardada: nadie puede reasignarla, así que la cabecera deja cambiar el estimador y guardarlo desenlaza
 /// la tarea; la pantalla no necesita conocer la regla del módulo para dejar de bloquear el campo.</item>
+/// <item><c>Approval</c> es la aprobación a mano (spec 2026-12-15 de aprobación), o <c>null</c> si no está aprobada; nunca omitido.
+/// Viaja a todo lector (<c>projects.read</c>) y no trae montos: lo que se cobra va en <c>Pricing.Milestones</c>, sólo para quien gestiona.
+/// <c>RecordedBy</c> es el miembro que la registró y es <c>null</c> sólo en la aprobación por enlace. En una aprobada,
+/// <c>Pricing.Milestones</c> y <c>Pricing.Support.Milestone</c> son los montos <b>congelados</b> al aprobar (el hito de cada fase
+/// opcional aceptada va al final) y <c>Pricing.Totals</c> es el del documento aprobado: la pantalla no recalcula nada.</item>
 /// </list>
 /// </summary>
 public sealed record ProjectQuotationDto(
@@ -103,7 +117,13 @@ public sealed record ProjectQuotationDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
     long Version,
-    Guid? EstimationTaskId = null);
+    Guid? EstimationTaskId = null,
+    ProjectQuotationApprovalDto? Approval = null);
+
+/// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró y las fases
+/// opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>
+public sealed record ProjectQuotationApprovalDto(
+    DateOnly ApprovedOn, string Channel, Guid? RecordedBy, IReadOnlyList<Guid> AcceptedOptionalPhaseIds);
 
 /// <summary>Fases, ítems sueltos, supuestos y exclusiones. Las listas viajan siempre, vacías si no hay nada: una lista que
 /// desaparece obliga a la pantalla a distinguir «sin dato» de «cero».</summary>

@@ -76,6 +76,13 @@ public interface IQuotationLifecycleEventPublisher
     /// la cotización tenga <c>EstimationTaskId</c>; la versión es la que dejó la devolución.
     /// </summary>
     void PublishProjectReturnedToEstimation(Quotation quotation, DateTimeOffset occurredAt);
+
+    /// <summary>
+    /// <see cref="ProjectQuotationEventNames.Approved"/> (spec 2026-12-15 de aprobación): el líder registró que el cliente aprobó. Mismo
+    /// payload que <see cref="PublishSent"/>, con el total del documento aprobado (las fases opcionales aceptadas ya suman). No es un
+    /// pedido: no hay <c>converted</c> ni <c>order.created</c>.
+    /// </summary>
+    void PublishProjectApproved(Quotation quotation, DateTimeOffset occurredAt);
 }
 
 /// <summary>Quién originó el <c>prepared</c>: la consola (<c>Manual</c>) o el empaque con la app del WMS (<c>WmsPacking</c>, T7).</summary>
