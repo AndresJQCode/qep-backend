@@ -301,6 +301,41 @@ public sealed class ProjectMilestoneAllocationTests
         Assert.Equal(9_500_000m, optional.ExemptBase);
     }
 
+    // La opcional «App móvil» (9.500.000) facturada al 19 %: aceptarla suma 1.805.000 de IVA al documento (16.500.000 × 19 % menos
+    // los 7.000.000 gravados de antes), y todo ese IVA es de su hito: los otros tres siguen en 532.000, 399.000 y 399.000.
+    [Fact]
+    public void AnAcceptedTaxableOptionalPhaseMovesNoOtherMilestone()
+    {
+        var taxedMobile = _fixtures.Plan(ProjectPlanScope.Create(
+            [.. _fixtures.PricedScope().Phases.Select(phase => phase.Id != _fixtures.Mobile
+                ? phase
+                : phase with { Items = [.. phase.Items.Select(item => item with { ServiceTypeId = _fixtures.ImplantationType })] })],
+            [],
+            string.Empty,
+            string.Empty));
+        var pricing = _fixtures.Pricing(
+        [
+            ProjectPricingFixtures.Percent("Al aprobar", 40m),
+            ProjectPricingFixtures.Percent("Al entregar construcción", 30m, ProjectMilestoneTrigger.PhaseDelivery, _fixtures.Build),
+            ProjectPricingFixtures.Percent("Al cierre", 30m, ProjectMilestoneTrigger.Closing)
+        ]);
+
+        var without = ProjectMilestoneAllocation.Allocate(taxedMobile, pricing, _noOptional, itemizesVat: true);
+        var with = ProjectMilestoneAllocation.Allocate(
+            taxedMobile, pricing, new HashSet<Guid> { _fixtures.Mobile }, itemizesVat: true);
+
+        Assert.Equal([532_000m, 399_000m, 399_000m], without.Milestones.Select(milestone => milestone.TaxAmount));
+        Assert.Equal(
+            [(27_200_000m, 532_000m), (20_400_000m, 399_000m), (20_400_000m, 399_000m)],
+            with.Milestones.Take(3).Select(milestone => (milestone.Base, milestone.TaxAmount)));
+        var optional = with.Milestones[3];
+        Assert.Equal(_fixtures.Mobile, optional.Id);
+        Assert.Equal(9_500_000m, optional.Base);
+        Assert.Equal(9_500_000m, optional.TaxableBase);
+        Assert.Equal(0m, optional.ExemptBase);
+        Assert.Equal(1_805_000m, optional.TaxAmount);
+    }
+
     [Fact]
     public void WithoutItemizedVatEverythingIsExempt()
     {
