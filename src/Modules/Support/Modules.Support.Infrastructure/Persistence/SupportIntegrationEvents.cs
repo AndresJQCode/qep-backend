@@ -15,7 +15,7 @@ internal sealed class SupportIntegrationEvents(SupportDbContext dbContext) : ISu
     internal const string UnassignedAlertEvent = "support.ticket.unassigned-alert.v1";
     internal const string TaskAssignedEvent = "support.ticket.task-assigned.v1";
     internal const string TicketAssignedEvent = "support.ticket.assigned.v1";
-    internal const string AssigneeReleasedEvent = "support.ticket.assignee-released.v1";
+    internal const string AssigneeReleasedEvent = SupportIntegrationEventNames.AssigneeReleased;
 
     public void PublishCustomerReplied(SupportTicket ticket, DateTimeOffset occurredAt)
     {
