@@ -1894,6 +1894,12 @@ internal sealed class RecordingQuotationLifecycleEventPublisher : IQuotationLife
     public void PublishOrderUnarchived(Order order, DateTimeOffset occurredAt) =>
         StockEvents.Add(StockEventRecord.Of("unarchived", order, null));
 
+    /// <summary>Los «Pasar a precio» publicados: la cotización y quién la pasó.</summary>
+    public List<(Guid QuotationId, Guid SubmittedBy)> ProjectScopeSubmissions { get; } = [];
+
+    public void PublishProjectScopeSubmitted(Quotation quotation, MemberId submittedBy, DateTimeOffset occurredAt) =>
+        ProjectScopeSubmissions.Add((quotation.Id.Value, submittedBy.Value));
+
     public void PublishOrderCancelled(Order order, bool fromPlatform, DateTimeOffset occurredAt)
     {
         Published.Add(("cancelled", order.Id.Value, 0m, string.Empty));

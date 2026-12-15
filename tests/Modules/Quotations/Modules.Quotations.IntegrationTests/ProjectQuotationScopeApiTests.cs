@@ -92,7 +92,7 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
             .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.GetProperty("action").GetString()!)];
 
     // El alcance de la mesa 3: una fase con dos ítems (uno sin estimar), una fase opcional y un ítem suelto.
-    private static object ScopeBody(Setup setup, Guid? roleId = null) => new
+    private static object ScopeBody(Setup setup, Guid? roleId = null, bool complete = false) => new
     {
         phases = new object[]
         {
@@ -114,7 +114,15 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
                             new { roleId = setup.Design, hours = 4m },
                         },
                     },
-                    new { id = Guid.CreateVersion7(), text = "Entrevistas", detail = (string?)null, estimates = Array.Empty<object>() },
+                    new
+                    {
+                        id = Guid.CreateVersion7(),
+                        text = "Entrevistas",
+                        detail = (string?)null,
+                        estimates = complete
+                            ? new object[] { new { roleId = setup.Design, hours = 3m } }
+                            : Array.Empty<object>(),
+                    },
                 },
             },
             new
@@ -330,5 +338,83 @@ public sealed class ProjectQuotationScopeApiTests(SharedQuotationsHost sharedHos
             problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
         using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, url);
         Assert.Equal(1, (await JsonOfAsync(fetched, HttpStatusCode.OK)).GetProperty("version").GetInt64());
+    }
+
+    private const string ScopeSubmittedEvent = "quotations.project-quotation.scope-submitted.v1";
+
+    private static async Task<IReadOnlyList<JsonElement>> SubmittedEventsOfAsync(QepApiFactory factory, Guid quotationId) =>
+        [.. (await OutboxMessagesAsync(factory, ScopeSubmittedEvent))
+            .Select(message => JsonDocument.Parse(message.PayloadJson).RootElement.Clone())
+            .Where(payload => payload.GetProperty("quotationId").GetGuid() == quotationId)];
+
+    [Fact]
+    public async Task SubmittingAnIncompleteScopeSaysWhatIsMissing()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var saved = await SendAsync(setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup), ifMatch: "1");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+
+        using var response = await SendAsync(
+            setup.Estimator, HttpMethod.Post, $"{url}/submit-scope", evidence: "projects_quotation_submit_incomplete.json", ifMatch: "2");
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "quotation.project.scope_incomplete");
+        using var fetched = await SendAsync(setup.Manager, HttpMethod.Get, url);
+        var detail = await JsonOfAsync(fetched, HttpStatusCode.OK);
+        // Lo que el 422 dice que falta es lo mismo que el detalle trae en missing[], y la cotización no se movió.
+        var missing = problem.GetProperty("missing").EnumerateArray().Single();
+        Assert.Equal(
+            ("ItemWithoutEstimate", detail.GetProperty("scope").GetProperty("phases")[0].GetProperty("id").GetGuid(), 1),
+            (missing.GetProperty("code").GetString(), missing.GetProperty("phaseId").GetGuid(), missing.GetProperty("count").GetInt32()));
+        Assert.Equal(
+            detail.GetProperty("missing").EnumerateArray().Single().GetRawText(), missing.GetRawText());
+        Assert.Equal(("Estimating", 2), (detail.GetProperty("stage").GetString(), detail.GetProperty("version").GetInt32()));
+        Assert.Empty(await SubmittedEventsOfAsync(setup.Factory, created.Id));
+        Assert.Equal(["Created"], await HistoryOfAsync(setup.Factory, created.Id));
+    }
+
+    [Fact]
+    public async Task SubmittingACompleteScopeMovesToPricingAndPublishesOneEvent()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var ___ = setup.OtherReader;
+        var created = await NewQuotationAsync(setup);
+        var url = $"{QuotationsOf(setup.TenantId)}/{created.Id}";
+        using var saved = await SendAsync(
+            setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup, complete: true), ifMatch: "1");
+        await JsonOfAsync(saved, HttpStatusCode.OK);
+
+        using var response = await SendAsync(
+            setup.Estimator, HttpMethod.Post, $"{url}/submit-scope", evidence: "projects_quotation_submitted.json", ifMatch: "2");
+
+        var submitted = await JsonOfAsync(response, HttpStatusCode.OK);
+        Assert.Equal("\"3\"", response.Headers.ETag?.Tag);
+        Assert.Equal(("Pricing", 3), (submitted.GetProperty("stage").GetString(), submitted.GetProperty("version").GetInt32()));
+        Assert.Equal(["Comment"], submitted.GetProperty("allowedActions").EnumerateArray().Select(action => action.GetString()));
+        Assert.Equal(JsonValueKind.Null, submitted.GetProperty("pricing").ValueKind);
+        Assert.Equal(["Created", "ScopeSubmitted"], await HistoryOfAsync(setup.Factory, created.Id));
+        Assert.Contains("quotation.project.scope_submitted", await AuditActionsOfAsync(setup.Factory, created.Id));
+        var published = Assert.Single(await SubmittedEventsOfAsync(setup.Factory, created.Id));
+        Assert.Equal(
+            (setup.TenantId, setup.LeadId, setup.EstimatorId, 3),
+            (published.GetProperty("tenantId").GetGuid(), published.GetProperty("leadMemberId").GetGuid(),
+                published.GetProperty("submittedByMemberId").GetGuid(), published.GetProperty("version").GetInt32()));
+        Assert.Equal(
+            (created.QuotationNumber, "Portal de pacientes"),
+            (published.GetProperty("quotationNumber").GetString(), published.GetProperty("name").GetString()));
+
+        // Fuera de la etapa de estimación ni se guarda el alcance ni se repite el aviso.
+        using var saveAgain = await SendAsync(
+            setup.Estimator, HttpMethod.Put, $"{url}/scope", ScopeBody(setup, complete: true), ifMatch: "3");
+        using var submitAgain = await SendAsync(setup.Estimator, HttpMethod.Post, $"{url}/submit-scope", ifMatch: "3");
+        await ProblemAsync(saveAgain, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        await ProblemAsync(submitAgain, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        Assert.Single(await SubmittedEventsOfAsync(setup.Factory, created.Id));
     }
 }

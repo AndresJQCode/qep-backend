@@ -61,6 +61,16 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Lo mismo que el alcance: política de lectura y regla fina en el handler (gestor o estimador de esa cotización).
+        group.MapPost("/{quotationId:guid}/submit-scope", SubmitScopeAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectRead)
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         return endpoints;
     }
 
@@ -127,6 +137,19 @@ public static class ProjectQuotationEndpoints
         var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
         var quotation = await dispatcher.SendAsync(
             new SaveProjectScopeCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> SubmitScopeAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new SubmitProjectScopeCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
 

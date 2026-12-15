@@ -176,6 +176,15 @@ public static class QuotationChangeSummary
         return parts.Count == 0 ? null : Trim($"Cambió {string.Join(", ", parts)}.");
     }
 
+    /// <summary>«Pasar a precio» (spec 2026-12-15 §2): el estimador entregó el alcance al líder.</summary>
+    public static string ProjectScopeSubmitted() => "El alcance pasó a precio.";
+
+    /// <summary>El líder devolvió la cotización al estimador, con la nota que le dejó (si la dejó).</summary>
+    public static string ProjectReturnedToEstimation(string? note) =>
+        string.IsNullOrWhiteSpace(note)
+            ? "Se devolvió a estimación."
+            : Trim($"Se devolvió a estimación: {note.Trim()}");
+
     public static string Expired() => "Vencida automáticamente al pasar su vigencia.";
 
     public static string ConvertedToOrder(string orderNumber) =>
