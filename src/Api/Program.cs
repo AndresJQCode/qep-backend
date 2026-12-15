@@ -55,6 +55,8 @@ using Modules.Platform.Api;
 using Modules.Platform.Infrastructure;
 using Modules.Pos.Api;
 using Modules.Pos.Infrastructure;
+using Modules.Projects.Api;
+using Modules.Projects.Infrastructure;
 using Modules.Purchases.Api;
 using Modules.Purchases.Infrastructure;
 using Modules.Quotations.Api;
@@ -443,6 +445,7 @@ app.MapWholesaleInvitationEndpoints();
 app.MapApiKeyEndpoints();
 app.MapServiceContractsEndpoints();
 app.MapLoansEndpoints();
+app.MapProjectsEndpoints();
 // Spec 2026-11-20: recursos humanos (empleados, contratos y su configuración).
 app.MapHrEndpoints();
 app.MapPayrollEndpoints();
@@ -570,6 +573,11 @@ await app.Services.RunUnderStartupLockAsync(async (services, cancellationToken) 
     // Loans (spec 2026-10-31): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas; clientes y membresías son
     // referencias blandas.
     await services.InitializeLoansDatabaseAsync(
+        cancellationToken);
+
+    // Projects (spec 2026-12-15): después de Audit (escribe en audit.entries). Sin FKs a otros esquemas; el catálogo y Siigo son
+    // referencias blandas.
+    await services.InitializeProjectsDatabaseAsync(
         cancellationToken);
 
     // Hr (spec 2026-11-20): after Audit (writes audit.entries) and after Companies (hr.sites and hr.employment_contracts have FKs to

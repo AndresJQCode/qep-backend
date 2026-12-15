@@ -1,5 +1,9 @@
+using BuildingBlocks.Application;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Modules.Projects.Application;
+using Modules.Projects.Infrastructure.Persistence;
 
 namespace Modules.Projects.Infrastructure;
 
@@ -7,6 +11,26 @@ public static class ProjectsInfrastructureExtensions
 {
     public static IServiceCollection AddProjectsInfrastructure(
         this IServiceCollection services,
-        IConfiguration configuration) =>
-        services;
+        IConfiguration configuration)
+    {
+        var connectionString = configuration.GetConnectionString("QepDatabase")
+            ?? throw new InvalidOperationException(
+                "Connection string 'QepDatabase' is required.");
+
+        services.AddDbContext<ProjectsDbContext>(options =>
+            options.UseNpgsql(
+                connectionString,
+                npgsql => npgsql.MigrationsHistoryTable(
+                    "__ef_migrations_history",
+                    "projects")));
+
+        services.AddScoped<IProjectRoleRepository, ProjectRoleRepository>();
+        services.AddScoped<IProjectsUnitOfWork, ProjectsUnitOfWork>();
+        services.AddScoped<IProjectsAuditPublisher, ProjectsAuditPublisher>();
+
+        // Lo de la empresa que se elimina (tenancy-y-servicios.md, «Eliminar una empresa»).
+        services.AddScoped<ITenantDataPurger, ProjectsTenantDataPurger>();
+
+        return services;
+    }
 }

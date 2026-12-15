@@ -183,6 +183,7 @@
   </Folder>
   <Folder Name="/tests/Modules/Projects/">
     <Project Path="tests/Modules/Projects/Modules.Projects.UnitTests/Modules.Projects.UnitTests.csproj" />
+    <Project Path="tests/Modules/Projects/Modules.Projects.IntegrationTests/Modules.Projects.IntegrationTests.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Hr/">
     <Project Path="src/Modules/Hr/Modules.Hr.Api/Modules.Hr.Api.csproj" />

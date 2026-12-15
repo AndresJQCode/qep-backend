@@ -1,0 +1,188 @@
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Modules.Authorization.Application;
+using Modules.Projects.Application;
+using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
+using Modules.Tenancy.Infrastructure.Persistence;
+using Npgsql;
+using Qep.Testing;
+using Testcontainers.PostgreSql;
+
+namespace Modules.Projects.IntegrationTests;
+
+/// <summary>
+/// El arranque compartido de las pruebas de integración del módulo (calco de <c>LoansApiHarness</c>): base ya migrada, un tenant con
+/// fila (sin ella no hay máscara de módulos) y un host por prueba. El stub de desarrollo concede sólo los permisos de tenancy: cada
+/// cliente pide <c>projects.*</c> por <c>X-Permissions</c>, así cada 403 queda atribuible al permiso o al tenant.
+/// </summary>
+internal static class ProjectsApiHarness
+{
+    public const string TenantId = "01900000-0000-7000-8000-000000000001";
+    public const string SubjectId = "01900000-0000-7000-8000-000000000002";
+    public const string OtherTenantId = "01900000-0000-7000-8000-0000000000ff";
+    public const string OtherSubjectId = "01900000-0000-7000-8000-0000000000fe";
+
+    public static string ProjectsUrl(string tenantId = TenantId) =>
+        $"/api/v1/tenants/{tenantId}/projects";
+
+    // Desde la imagen ya migrada (spec 2026-11-29): el host de la prueba no vuelve a migrar. La factoría sólo se usa la vez que hay
+    // que construir la imagen.
+    public static Task<PostgreSqlContainer> StartDatabaseAsync() =>
+        MigratedPostgres.StartAsync(
+            async connectionString =>
+            {
+                await using var factory = new QepApiFactory(connectionString);
+                _ = factory.Services;
+            },
+            TestContext.Current.CancellationToken);
+
+    /// <summary>
+    /// Siembra la fila del tenant, sus roles de fábrica y sus módulos. Inserta únicamente las claves que faltan, por lo que se puede
+    /// llamar dos veces sobre el mismo tenant.
+    /// </summary>
+    public static async Task SeedTenantAsync(
+        QepApiFactory factory,
+        string tenantId = TenantId,
+        IEnumerable<TenantModuleKey>? modules = null)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var tenancy = scope.ServiceProvider.GetRequiredService<TenancyDbContext>();
+        var id = new Modules.Tenancy.Domain.TenantId(Guid.Parse(tenantId));
+        var now = DateTimeOffset.UtcNow;
+        var existing = await tenancy.Tenants.FindAsync([id], TestContext.Current.CancellationToken);
+        if (existing is null)
+        {
+            tenancy.Tenants.Add(Tenant.Create(
+                id,
+                // El slug es único en la base: un segundo tenant necesita el suyo.
+                tenantId == TenantId ? "projects-api-tests" : $"projects-api-{tenantId[^2..]}",
+                "Projects API Tests",
+                "es-CO",
+                "America/Bogota",
+                "yyyy-MM-dd",
+                MembershipId.New(),
+                now));
+            await tenancy.SaveChangesAsync(TestContext.Current.CancellationToken);
+        }
+
+        // El tenant se inserta directo y después del arranque, así que nace sin los roles que el alta le sembraría.
+        await using var seeding = factory.Services.CreateAsyncScope();
+        await seeding.ServiceProvider.GetRequiredService<ITenantRoleSeeder>()
+            .SeedAsync(id.Value, TestContext.Current.CancellationToken);
+
+        foreach (var key in modules ?? TenantModuleKeys.All)
+        {
+            await tenancy.Database.ExecuteSqlInterpolatedAsync(
+                $"""
+                INSERT INTO tenancy.tenant_modules (tenant_id, module_key, enabled_at, source)
+                VALUES ({id.Value}, {key.Value}, {now}, {TenantModuleSources.Seed})
+                ON CONFLICT (tenant_id, module_key) DO NOTHING
+                """,
+                TestContext.Current.CancellationToken);
+        }
+    }
+
+    /// <summary>La cantidad de filas de <c>audit.entries</c> de una acción sobre un recurso: la auditoría atómica no tiene API de lectura acá.</summary>
+    public static async Task<int> CountAuditEntriesAsync(QepApiFactory factory, string action, string resourceId)
+    {
+        var connectionString = factory.Services
+            .GetRequiredService<IConfiguration>()
+            .GetConnectionString("QepDatabase")!;
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+        await using var count = new NpgsqlCommand(
+            "SELECT count(*) FROM audit.entries WHERE action = @action AND resource_id = @resourceId",
+            connection);
+        count.Parameters.AddWithValue("action", action);
+        count.Parameters.AddWithValue("resourceId", resourceId);
+        return (int)(long)(await count.ExecuteScalarAsync(TestContext.Current.CancellationToken))!;
+    }
+
+    public static HttpClient CreateClient(
+        QepApiFactory factory,
+        string subjectId,
+        string tenantId,
+        params string[] permissions)
+    {
+        var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Subject-Id", subjectId);
+        client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
+        if (permissions.Length > 0)
+        {
+            client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
+        }
+
+        return client;
+    }
+
+    public static HttpClient CreateManager(QepApiFactory factory) =>
+        CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read, ProjectsPermissions.Manage);
+
+    public static HttpClient CreateReader(QepApiFactory factory) =>
+        CreateClient(factory, SubjectId, TenantId, ProjectsPermissions.Read);
+
+    /// <summary>Abre base, fábrica y tenant sembrado: el arranque que repiten todas las pruebas.</summary>
+    public static async Task<(PostgreSqlContainer Database, QepApiFactory Factory)> OpenAsync(
+        IEnumerable<TenantModuleKey>? modules = null)
+    {
+        var database = await StartDatabaseAsync();
+        var factory = new QepApiFactory(database.GetConnectionString());
+        await SeedTenantAsync(factory, modules: modules);
+        return (database, factory);
+    }
+
+    public static async Task<string> BodyAsync(HttpResponseMessage response) =>
+        await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken);
+
+    /// <summary>Manda la petición y deja el intercambio como evidencia de la tarjeta si se le da <paramref name="evidenceFile"/>.</summary>
+    public static async Task<HttpResponseMessage> SendAsync(
+        HttpClient client, HttpMethod method, string url, object? body = null, string? evidenceFile = null)
+    {
+        using var request = new HttpRequestMessage(method, url);
+        if (body is not null)
+        {
+            request.Content = JsonContent.Create(body);
+        }
+
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        if (evidenceFile is not null)
+        {
+            await ApiEvidence.WriteAsync(evidenceFile, request, body, response);
+        }
+
+        return response;
+    }
+
+    public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
+        : WebApplicationFactory<Program>
+    {
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Development");
+            builder.UseSetting("ConnectionStrings:QepDatabase", connectionString);
+            builder.UseSetting("OpenTelemetry:Endpoint", string.Empty);
+            builder.UseSetting("Storage:R2:AccountId", "test-account");
+            builder.UseSetting("Storage:R2:AccessKeyId", "test-access-key");
+            builder.UseSetting("Storage:R2:SecretAccessKey", "test-secret");
+            builder.UseSetting("Storage:R2:Bucket", "test-bucket");
+            // Fijado, nunca heredado de appsettings.json: con "infobip" y las claves ausentes el validador de Notifications falla al arrancar.
+            builder.UseSetting("Notifications:EmailProvider", "log");
+            builder.UseSetting("Storage:PaymentProofOrphanCleanup:DryRun", "true");
+            builder.UseSetting("Storage:PaymentProofOrphanCleanup:MinimumAgeHours", "24");
+            builder.UseSetting("Storage:PaymentProofOrphanCleanup:IntervalHours", "24");
+            builder.UseSetting("Quotations:PaymentProofs:PublicLinks", "false");
+            // Fijado: los user-secrets del developer pueden traer Seed:Enabled=true y sembrar datos en el tenant de pruebas.
+            builder.UseSetting("Seed:Enabled", "false");
+
+            if (configureServices is not null)
+            {
+                builder.ConfigureServices(configureServices);
+            }
+        }
+    }
+}
