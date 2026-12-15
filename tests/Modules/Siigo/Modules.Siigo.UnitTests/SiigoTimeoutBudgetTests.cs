@@ -1,6 +1,6 @@
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Infrastructure.Api;
-using Modules.Siigo.Infrastructure.Batches;
+using Modules.Invoicing.Infrastructure.Batches;
 
 namespace Modules.Siigo.UnitTests;
 
@@ -23,11 +23,11 @@ public sealed class SiigoTimeoutBudgetTests
             worstBetweenClaims < SiigoInvoicingTimings.Value.SendLease,
             $"{worstBetweenClaims} does not fit in the send lease ({SiigoInvoicingTimings.Value.SendLease}).");
         Assert.True(
-            SiigoInvoicingTimings.Value.SendLease < SiigoInvoiceBatchWorker.Lease,
-            $"The send lease ({SiigoInvoicingTimings.Value.SendLease}) does not fit in the worker lease ({SiigoInvoiceBatchWorker.Lease}).");
+            SiigoInvoicingTimings.Value.SendLease < InvoiceBatchWorker.Lease,
+            $"The send lease ({SiigoInvoicingTimings.Value.SendLease}) does not fit in the worker lease ({InvoiceBatchWorker.Lease}).");
         Assert.True(
-            worstOrder < SiigoInvoiceBatchWorker.Lease,
-            $"{worstOrder} does not fit in the worker lease ({SiigoInvoiceBatchWorker.Lease}).");
+            worstOrder < InvoiceBatchWorker.Lease,
+            $"{worstOrder} does not fit in the worker lease ({InvoiceBatchWorker.Lease}).");
     }
 
     // Siigo recomienda 120 s o más para crear documentos; todo lo demás sigue en 30 s (spec 2026-11-24 §4).

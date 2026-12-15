@@ -1111,7 +1111,7 @@ public sealed class SiigoInvoiceApiTests
         var held = await ScalarAsync<long>(
             world.ConnectionString,
             "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND classid = 20261119 AND objid::int8 = (hashtext(@key)::int8 & 4294967295) AND objsubid = 2 AND granted",
-            ("key", Modules.Invoicing.Infrastructure.Persistence.InvoiceLock.Key(world.OrderId)));
+            ("key", world.OrderId.ToString("D")));
         Assert.Equal(1, held);
     }
 }

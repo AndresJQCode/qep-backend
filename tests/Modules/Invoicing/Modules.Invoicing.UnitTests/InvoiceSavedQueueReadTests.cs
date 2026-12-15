@@ -1,19 +1,16 @@
-using System.Reflection;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Logging;
-using Modules.Audit.Domain;
-using Modules.Siigo.Application;
-using Modules.Siigo.Application.Invoicing;
-using Modules.Siigo.Domain;
+using Modules.Invoicing.Application;
+using Modules.Invoicing.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
-namespace Modules.Siigo.UnitTests;
+namespace Modules.Invoicing.UnitTests;
 
 /// <summary>Lo que sellar y resolver hacen <b>después</b> del commit (preguntar por la tanda abierta y, al resolver «existe», marcar el
 /// pedido) no puede tumbar la respuesta: la operación ya está guardada (hasta un sellado ante la DIAN) y repetirla respondería 422. Sin
 /// la lectura de la tanda el pedido se trata como en cola; sin la marca, la respuesta lo avisa.</summary>
-public sealed class SiigoSavedInvoiceQueueReadTests
+public sealed class InvoiceSavedQueueReadTests
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OrderId = Guid.CreateVersion7();
@@ -108,7 +105,7 @@ public sealed class SiigoSavedInvoiceQueueReadTests
     public static TheoryData<Exception> MarkFailures =>
     [
         // El pedido se anuló o alguien lo marcó a mano; otra escritura ganó dos veces; la base no contestó a tiempo.
-        new SiigoDomainException("order.order.cancelled", "The order was cancelled."),
+        new InvoicingDomainException("order.order.cancelled", "The order was cancelled."),
         new RequestConcurrencyException("concurrency.conflict", "The order changed."),
         new InvalidOperationException("The database is not reachable."),
         new OperationCanceledException(),
@@ -156,71 +153,79 @@ public sealed class SiigoSavedInvoiceQueueReadTests
         Assert.Equal(1, harness.UnitOfWork.Commits);
     }
 
-    private static SiigoInvoice Pending() =>
-        SiigoInvoice.PendingFor(
-            Guid.CreateVersion7(), TenantId, ConnectionId, OrderId, SiigoInvoiceKind.Order, """{"a":1}""", 7, Guid.CreateVersion7(),
-            Now.AddHours(-1));
+    private static Invoice Pending() =>
+        Invoice.PendingFor(
+            Guid.CreateVersion7(), TenantId, InvoiceFixtures.Provider, ConnectionId, OrderId, InvoiceKind.Order, """{"a":1}""", 7, Guid.CreateVersion7(),
+            Now.AddHours(-1), InvoiceFixtures.Timings);
 
-    private static SiigoInvoice Created()
+    private static Invoice Created()
     {
         var row = Pending();
         row.MarkCreated("siigo-1", "FV-1-123", 100m, null, Now.AddMinutes(-30));
         return row;
     }
 
-    private static SiigoInvoice Unanswered()
+    private static Invoice Unanswered()
     {
         var row = Pending();
         row.BeginSend(Now.AddMinutes(-30));
-        row.MarkUnanswered(SiigoErrorCodes.InvoiceTimeout, null, Now.AddMinutes(-30));
+        row.MarkUnanswered(InvoicingErrorCodes.InvoiceTimeout, null, Now.AddMinutes(-30));
         return row;
     }
 
-    private sealed class Harness(SiigoInvoice row, FailingBatches batches)
+    private sealed class Harness(Invoice row, FailingBatches batches)
     {
         public Orders Orders { get; } = new();
 
         public UnitOfWork UnitOfWork { get; } = new();
 
-        public RecordingLogger<StampSiigoInvoiceHandler> StampLog { get; } = new();
+        public RecordingLogger<StampInvoiceHandler> StampLog { get; } = new();
 
-        public RecordingLogger<ResolveSiigoInvoiceHandler> ResolveLog { get; } = new();
+        public RecordingLogger<ResolveInvoiceHandler> ResolveLog { get; } = new();
 
-        public Task<SiigoInvoiceDto> Stamp(CancellationToken cancellationToken) =>
-            new StampSiigoInvoiceHandler(
-                new ExecutionContext(),
-                new AllModules(),
-                new ActiveConnections(),
-                StampingApi.Create(),
-                new Invoices(row),
+        private static FakeInvoiceRepository Repository(Invoice row)
+        {
+            var repository = new FakeInvoiceRepository();
+            repository.Add(row);
+            return repository;
+        }
+
+        public Task<InvoiceDto> Stamp(CancellationToken cancellationToken) =>
+            new StampInvoiceHandler(
+                new IssuerContext(TenantId),
+                new NoModuleRegistry(),
+                InvoicingDoubles.Access(),
+                [new ScriptedProvider { Stamp = _ => new InvoiceStampResult.Stamped("cufe") }],
+                Repository(row),
                 UnitOfWork,
                 new FixedClock(),
-                new StampSiigoInvoiceValidator(),
+                new StampInvoiceValidator(),
                 batches,
                 Orders,
-                StampLog).HandleAsync(new StampSiigoInvoiceCommand(TenantId, OrderId, null), cancellationToken);
+                StampLog).HandleAsync(new StampInvoiceCommand(TenantId, OrderId, null), cancellationToken);
 
-        public Task<SiigoInvoiceDto> Resolve(string outcome, string? number, CancellationToken cancellationToken) =>
-            new ResolveSiigoInvoiceHandler(
-                new ExecutionContext(),
-                new AllModules(),
+        public Task<InvoiceDto> Resolve(string outcome, string? number, CancellationToken cancellationToken) =>
+            new ResolveInvoiceHandler(
+                new IssuerContext(TenantId),
+                new NoModuleRegistry(),
+                InvoicingDoubles.Access(),
                 new FixedMembership(),
                 Orders,
-                new Invoices(row),
+                Repository(row),
                 UnitOfWork,
-                new SilentAudit(),
+                new FakeAuditPublisher(new EventLog()),
                 new FixedClock(),
-                new ResolveSiigoInvoiceValidator(),
+                new ResolveInvoiceValidator(),
                 batches,
                 ResolveLog).HandleAsync(
-                    new ResolveSiigoInvoiceCommand(TenantId, OrderId, null, outcome, number), cancellationToken);
+                    new ResolveInvoiceCommand(TenantId, OrderId, null, outcome, number), cancellationToken);
     }
 
     /// <param name="failure">Lo que lanza la lectura de la tanda abierta; <c>null</c> contesta <paramref name="heldBy"/>.</param>
     /// <param name="answeredReads">Cuántas lecturas contesta bien antes de empezar a fallar.</param>
     /// <param name="heldBy">La tanda que tiene el pedido; <c>null</c> es ninguna.</param>
     private sealed class FailingBatches(Exception? failure, int answeredReads = 0, Action? onRead = null, Guid? heldBy = null)
-        : ISiigoInvoiceBatchRepository
+        : IInvoiceBatchRepository
     {
         private int _reads;
 
@@ -232,26 +237,27 @@ public sealed class SiigoSavedInvoiceQueueReadTests
                 : Task.FromException<Guid?>(failure);
         }
 
-        public void Add(SiigoInvoiceBatch batch) => throw new NotSupportedException();
+        public void Add(InvoiceBatch batch) => throw new NotSupportedException();
 
-        public Task<SiigoInvoiceBatch?> FindAsync(Guid tenantId, Guid batchId, CancellationToken cancellationToken) =>
+        public Task<InvoiceBatch?> FindAsync(Guid tenantId, Guid batchId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<IReadOnlyList<Guid>> ListOpenOrderIdsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<(IReadOnlyList<SiigoInvoiceBatch> Items, int Total)> SearchAsync(
+        public Task<(IReadOnlyList<InvoiceBatch> Items, int Total)> SearchAsync(
             Guid tenantId, int page, int pageSize, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 
     /// <summary>El pedido nunca confirma la marca.</summary>
-    private sealed class Orders : ISiigoOrderSource
+    private sealed class Orders : IInvoicingOrders
     {
         public int MarkReads { get; private set; }
 
-        public Task<bool> IsMarkedInvoicedAsync(Guid tenantId, Guid orderId, string number, CancellationToken cancellationToken)
+        public Task<bool> IsMarkedInvoicedAsync(
+            Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken)
         {
             MarkReads++;
             return Task.FromResult(false);
@@ -263,40 +269,25 @@ public sealed class SiigoSavedInvoiceQueueReadTests
         public Action? OnMark { get; set; }
 
         public Task MarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, string siigoInvoiceId, Guid memberId, CancellationToken cancellationToken)
+            Guid tenantId, Guid orderId, string provider, string number, string providerInvoiceId, Guid memberId, CancellationToken cancellationToken)
         {
             OnMark?.Invoke();
             return MarkFailure is null ? Task.CompletedTask : Task.FromException(MarkFailure);
         }
 
         public Task<bool> UnmarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, Guid memberId, CancellationToken cancellationToken) =>
+            Guid tenantId, Guid orderId, string provider, string number, Guid memberId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<SiigoInvoiceInput?> GetAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
+        public Task<IReadOnlyDictionary<Guid, InvoicingOrderLabel>> ListLabelsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
-    }
-
-    private sealed class ExecutionContext : IExecutionContext
-    {
-        public Guid SubjectId { get; } = Guid.CreateVersion7();
-
-        public TenantId TenantId { get; } = new(SiigoSavedInvoiceQueueReadTests.TenantId);
-
-        public bool HasPermission(string permission) => permission == SiigoPermissions.InvoiceIssue;
-    }
-
-    private sealed class AllModules : ITenantModules
-    {
-        public Task<TenantModuleSet?> FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
-            Task.FromResult<TenantModuleSet?>(null);
     }
 
     private sealed class FixedMembership : IMembershipDirectory
@@ -311,53 +302,18 @@ public sealed class SiigoSavedInvoiceQueueReadTests
             throw new NotSupportedException();
     }
 
-    private sealed class ActiveConnections : ISiigoConnectionDirectory
-    {
-        public Task<SiigoConnectionResolution> ResolveAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-            Task.FromResult(new SiigoConnectionResolution(new SiigoCredentials(connectionId, "user", "key"), null));
-
-        public Task<SiigoConnectionInfo?> FindAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<SiigoConnectionResolution> ResolveForSetupAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SiigoConnectionInfo>> ListByTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-    }
-
-    private sealed class Invoices(SiigoInvoice row) : ISiigoInvoiceRepository
-    {
-        public Task<IReadOnlyList<SiigoInvoice>> ListByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SiigoInvoice>>([row]);
-
-        public Task<IReadOnlyList<SiigoInvoice>> ListFreightAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SiigoInvoice>> ListByIdsAsync(
-            Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public Task<IReadOnlyList<SiigoInvoice>> ListOpenByConnectionAsync(
-            Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
-
-        public void Add(SiigoInvoice invoice) => throw new NotSupportedException();
-    }
-
-    private sealed class UnitOfWork : ISiigoUnitOfWork
+    private sealed class UnitOfWork : IInvoicingUnitOfWork
     {
         public int Commits { get; private set; }
 
-        public Task<int> SaveChangesAsync(CancellationToken cancellationToken) => Task.FromResult(1);
+        public Task SaveChangesAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
-        public Task<ISiigoTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
-            Task.FromResult<ISiigoTransaction>(new Transaction(this));
+        public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) =>
+            Task.FromResult<IInvoicingTransaction>(new Transaction(this));
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 
-        private sealed class Transaction(UnitOfWork owner) : ISiigoTransaction
+        private sealed class Transaction(UnitOfWork owner) : IInvoicingTransaction
         {
             public Task CommitAsync(CancellationToken cancellationToken)
             {
@@ -366,15 +322,6 @@ public sealed class SiigoSavedInvoiceQueueReadTests
             }
 
             public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-        }
-    }
-
-    private sealed class SilentAudit : ISiigoAuditRecorder
-    {
-        public void Record(
-            Guid tenantId, Guid actorId, AuditActorType actorType, string action, string resourceType, string resourceId,
-            string changedFieldsJson, DateTimeOffset occurredAt)
-        {
         }
     }
 
@@ -395,16 +342,5 @@ public sealed class SiigoSavedInvoiceQueueReadTests
         public void Log<TState>(
             LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
             Levels.Add(logLevel);
-    }
-
-    /// <summary>Un <see cref="ISiigoApi"/> que sólo sabe sellar, y la DIAN acepta.</summary>
-    public class StampingApi : DispatchProxy
-    {
-        public static ISiigoApi Create() => DispatchProxy.Create<ISiigoApi, StampingApi>();
-
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args) =>
-            targetMethod?.Name == nameof(ISiigoApi.StampInvoiceAsync)
-                ? Task.FromResult<SiigoStampOutcome>(new SiigoStampOutcome.Stamped("cufe"))
-                : throw new NotSupportedException(targetMethod?.Name);
     }
 }

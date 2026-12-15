@@ -23,7 +23,7 @@ namespace Modules.Invoicing.Infrastructure.Batches;
 /// <c>Pending</c>, fallido. Lo que pasa con un pedido es un resultado (<see cref="InvoiceBatchItemOutcome"/>), nunca una excepción que
 /// frene la tanda.
 /// </summary>
-internal sealed partial class InvoiceBatchWorker(
+public sealed partial class InvoiceBatchWorker(
     IQueueDoorbell doorbell,
     IServiceScopeFactory scopeFactory,
     IOptions<InvoiceBatchOptions> options,
@@ -32,7 +32,7 @@ internal sealed partial class InvoiceBatchWorker(
 {
     /// <summary>Mayor que el <c>SendLease</c> de <b>todo</b> proveedor registrado (<c>CompositionRootTests</c>): un pedido no se recupera mientras su factura todavía se considera en
     /// envío. Y mayor que el peor pedido, con cada factura reenviada por redondeo, porque este lease no se renueva.</summary>
-    internal static readonly TimeSpan Lease = TimeSpan.FromMinutes(12);
+    public static readonly TimeSpan Lease = TimeSpan.FromMinutes(12);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
@@ -78,10 +78,10 @@ internal sealed partial class InvoiceBatchWorker(
             stoppingToken);
     }
 
-    /// <summary>Una pasada (internal para las pruebas): procesa pedidos mientras haya uno listo, hasta gastar un intervalo. Devuelve el
+    /// <summary>Una pasada (pública para las pruebas de integración): procesa pedidos mientras haya uno listo, hasta gastar un intervalo. Devuelve el
     /// próximo vencimiento conocido: <c>null</c> si no queda nada pendiente, cero si se cortó por tiempo, o lo que falta para el próximo
     /// pedido disponible.</summary>
-    internal async Task<TimeSpan?> DrainAsync(CancellationToken cancellationToken)
+    public async Task<TimeSpan?> DrainAsync(CancellationToken cancellationToken)
     {
         var started = time.GetTimestamp();
         var span = TimeSpan.FromSeconds(Math.Max(1, options.Value.PollSeconds));

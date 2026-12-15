@@ -1,3 +1,4 @@
+using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 
 namespace Modules.Invoicing.UnitTests;
@@ -49,4 +50,19 @@ public sealed class InvoicePendingReasonTests
 
         Assert.Null(invoice.ErrorCode);
     }
+
+    // El texto con que un proveedor nombra la falla lo traduce su adaptador (SiigoInvoicingOperationsTests); acá, el código de la fila.
+    [Theory]
+    [InlineData(InvoiceNoAnswerReason.Timeout, "invoicing.invoice.timeout")]
+    [InlineData(InvoiceNoAnswerReason.Network, "invoicing.invoice.network")]
+    [InlineData(InvoiceNoAnswerReason.RateLimited, "invoicing.invoice.rate_limited")]
+    [InlineData(InvoiceNoAnswerReason.Unavailable, "invoicing.invoice.unavailable")]
+    [InlineData(InvoiceNoAnswerReason.InProgress, "invoicing.invoice.unavailable")]
+    public void ATransientReasonBecomesItsInvoiceCode(InvoiceNoAnswerReason reason, string expected) =>
+        Assert.Equal(expected, InvoiceSupport.TransientCodeOf(reason));
+
+    // Que un error de servicio del proveedor sea una caída suya lo decide el adaptador; la fila guarda su código.
+    [Fact]
+    public void AServiceOutageGetsTheProviderServiceCode() =>
+        Assert.Equal("invoicing.invoice.provider_service", InvoiceSupport.RejectionCodeOf(InvoiceRejection.ProviderOutage));
 }

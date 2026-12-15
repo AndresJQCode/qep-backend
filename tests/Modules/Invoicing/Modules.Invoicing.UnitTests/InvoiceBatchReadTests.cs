@@ -1,19 +1,18 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
 using Microsoft.Extensions.Logging.Abstractions;
-using Modules.Siigo.Application;
-using Modules.Siigo.Application.Invoicing;
-using Modules.Siigo.Domain;
+using Modules.Invoicing.Application;
+using Modules.Invoicing.Domain;
 using Modules.Tenancy.Application;
 using Modules.Tenancy.Domain;
 
-namespace Modules.Siigo.UnitTests;
+namespace Modules.Invoicing.UnitTests;
 
 /// <summary>
 /// Lo que las lecturas de tandas calculan de un pedido que quedó por confirmar y cuya factura ya existe (decidido el 2026-11-25): con la
 /// de flete todavía <c>Pending</c> no se lee facturado, y el detalle avisa si el pedido no lleva la marca.
 /// </summary>
-public sealed class SiigoInvoiceBatchReadTests
+public sealed class InvoiceBatchReadTests
 {
     private static readonly Guid TenantId = Guid.CreateVersion7();
     private static readonly Guid OrderId = Guid.CreateVersion7();
@@ -25,7 +24,7 @@ public sealed class SiigoInvoiceBatchReadTests
         var detail = await new Harness(Resolved(), Freight()).DetailAsync();
 
         var item = Assert.Single(detail.Items);
-        Assert.Equal(("Failed", "siigo.invoice.freight_pending"), (item.Status, item.ErrorCode));
+        Assert.Equal(("Failed", "invoicing.invoice.freight_pending"), (item.Status, item.ErrorCode));
         Assert.Equal((0, 1), (detail.Invoiced, detail.Failed));
     }
 
@@ -90,7 +89,7 @@ public sealed class SiigoInvoiceBatchReadTests
         var item = Assert.Single((await harness.DetailAsync()).Items);
         var counts = Assert.Single((await harness.ListAsync()).Items).StatusCounts;
 
-        Assert.Equal(("Failed", "siigo.invoice.freight_not_created"), (item.Status, item.ErrorCode));
+        Assert.Equal(("Failed", "invoicing.invoice.freight_not_created"), (item.Status, item.ErrorCode));
         Assert.Equal(1, counts.Single(count => count.Status == "Failed").Count);
         Assert.Equal(0, counts.Single(count => count.Status == "Invoiced").Count);
     }
@@ -99,7 +98,7 @@ public sealed class SiigoInvoiceBatchReadTests
     [Fact]
     public async Task AFreightOlderThanTheOrderInvoiceIsIgnored()
     {
-        var older = Rejected(Row(SiigoInvoiceKind.Freight, Now.AddDays(-1)));
+        var older = Rejected(Row(InvoiceKind.Freight, Now.AddDays(-1)));
 
         var item = Assert.Single((await new Harness(Resolved(), older).DetailAsync()).Items);
 
@@ -110,7 +109,7 @@ public sealed class SiigoInvoiceBatchReadTests
     public async Task TheNewestFreightOfTheOrderInvoiceDecides()
     {
         var first = Rejected(Freight());
-        var newest = Row(SiigoInvoiceKind.Freight, Now.AddMinutes(-20));
+        var newest = Row(InvoiceKind.Freight, Now.AddMinutes(-20));
         newest.BeginSend(Now.AddMinutes(-20));
         newest.MarkCreated("id-2", "FV-1-10", 10m, null, Now.AddMinutes(-20));
 
@@ -129,7 +128,7 @@ public sealed class SiigoInvoiceBatchReadTests
         var counts = Assert.Single((await harness.ListAsync()).Items).StatusCounts;
 
         var item = Assert.Single(detail.Items);
-        Assert.Equal(("Failed", "siigo.invoice.annulled_in_siigo"), (item.Status, item.ErrorCode));
+        Assert.Equal(("Failed", "invoicing.invoice.annulled_by_provider"), (item.Status, item.ErrorCode));
         Assert.Null(item.InvoiceNumber);
         Assert.False(item.OrderMarkFailed);
         Assert.Equal((false, false), (item.CanResend, item.CanResolve));
@@ -145,19 +144,19 @@ public sealed class SiigoInvoiceBatchReadTests
     [InlineData(true)]
     public async Task AnItemOfAnAnnulledInvoiceStaysAnnulledAfterTheOrderIsInvoicedAgain(bool storedInvoiced)
     {
-        var again = Row(SiigoInvoiceKind.Order, Now.AddMinutes(-2));
+        var again = Row(InvoiceKind.Order, Now.AddMinutes(-2));
         again.BeginSend(Now.AddMinutes(-2));
         again.MarkCreated("id-3", "FV-1-11", 100m, null, Now.AddMinutes(-2));
-        var freight = Row(SiigoInvoiceKind.Freight, Now.AddMinutes(-2));
+        var freight = Row(InvoiceKind.Freight, Now.AddMinutes(-2));
         var harness = new Harness(Annulled(), again, freight) { StoredInvoiced = storedInvoiced };
 
         var item = Assert.Single((await harness.DetailAsync()).Items);
 
-        Assert.Equal(("Failed", "siigo.invoice.annulled_in_siigo"), (item.Status, item.ErrorCode));
+        Assert.Equal(("Failed", "invoicing.invoice.annulled_by_provider"), (item.Status, item.ErrorCode));
         Assert.Null(item.InvoiceNumber);
     }
 
-    private static SiigoInvoice Annulled()
+    private static Invoice Annulled()
     {
         var row = Unanswered();
         row.MarkCreated("id-1", "FV-1-9", 100m, null, Now.AddMinutes(-5));
@@ -165,52 +164,52 @@ public sealed class SiigoInvoiceBatchReadTests
         return row;
     }
 
-    private static SiigoInvoice Rejected(SiigoInvoice freight)
+    private static Invoice Rejected(Invoice freight)
     {
-        freight.MarkRejected("siigo.invoice.rejected", "invalid_reference", null, Now.AddMinutes(-20));
+        freight.MarkRejected("invoicing.invoice.rejected", "invalid_reference", null, Now.AddMinutes(-20));
         return freight;
     }
 
-    private static SiigoInvoice Row(SiigoInvoiceKind kind, DateTimeOffset? createdAt = null) =>
-        SiigoInvoice.PendingFor(
-            Guid.CreateVersion7(), TenantId, Guid.CreateVersion7(), OrderId, kind, """{"a":1}""", 7, Guid.CreateVersion7(),
-            createdAt ?? Now.AddHours(-1));
+    private static Invoice Row(InvoiceKind kind, DateTimeOffset? createdAt = null) =>
+        Invoice.PendingFor(
+            Guid.CreateVersion7(), TenantId, InvoiceFixtures.Provider, Guid.CreateVersion7(), OrderId, kind, """{"a":1}""", 7, Guid.CreateVersion7(),
+            createdAt ?? Now.AddHours(-1), InvoiceFixtures.Timings);
 
-    private static SiigoInvoice Unanswered()
+    private static Invoice Unanswered()
     {
-        var row = Row(SiigoInvoiceKind.Order);
+        var row = Row(InvoiceKind.Order);
         row.BeginSend(Now.AddMinutes(-30));
-        row.MarkUnanswered(SiigoErrorCodes.InvoiceTimeout, null, Now.AddMinutes(-30));
+        row.MarkUnanswered(InvoicingErrorCodes.InvoiceTimeout, null, Now.AddMinutes(-30));
         return row;
     }
 
-    private static SiigoInvoice Resolved()
+    private static Invoice Resolved()
     {
         var row = Unanswered();
         row.ResolveExists("FV-1-9", Now.AddMinutes(-5));
         return row;
     }
 
-    private static SiigoInvoice Freight() => Row(SiigoInvoiceKind.Freight);
+    private static Invoice Freight() => Row(InvoiceKind.Freight);
 
     // Una tanda de un pedido que quedó por confirmar, enlazada a la primera fila.
-    private sealed class Harness : ISiigoInvoiceBatchRepository, ISiigoInvoiceRepository, ISiigoOrderSource, IExecutionContext,
+    private sealed class Harness : IInvoiceBatchRepository, IInvoiceRepository, IInvoicingOrders, IExecutionContext,
         ITenantModules, IClock
     {
-        private readonly SiigoInvoice[] _rows;
-        private readonly SiigoInvoiceBatch _batch;
+        private readonly Invoice[] _rows;
+        private readonly InvoiceBatch _batch;
 
-        public Harness(params SiigoInvoice[] rows)
+        public Harness(params Invoice[] rows)
         {
             _rows = rows;
-            _batch = SiigoInvoiceBatch.Create(Guid.CreateVersion7(), TenantId, SubjectId, [OrderId], Now.AddMinutes(-40));
+            _batch = InvoiceBatch.Create(Guid.CreateVersion7(), TenantId, SubjectId, [OrderId], Now.AddMinutes(-40));
         }
 
         /// <summary>El ítem se guardó facturado; si no, por confirmar.</summary>
         public bool StoredInvoiced { get; init; }
 
         // Se cierra en la primera lectura, cuando ya se sabe cómo.
-        private SiigoInvoiceBatch Settled()
+        private InvoiceBatch Settled()
         {
             if (StoredInvoiced)
             {
@@ -218,7 +217,7 @@ public sealed class SiigoInvoiceBatchReadTests
             }
             else
             {
-                _batch.Items[0].MarkToConfirm(_rows[0].Id, SiigoErrorCodes.InvoiceTimeout, Now.AddMinutes(-30));
+                _batch.Items[0].MarkToConfirm(_rows[0].Id, InvoicingErrorCodes.InvoiceTimeout, Now.AddMinutes(-30));
             }
 
             return _batch;
@@ -234,27 +233,27 @@ public sealed class SiigoInvoiceBatchReadTests
 
         public DateTimeOffset UtcNow => Now;
 
-        TenantId IExecutionContext.TenantId => new(SiigoInvoiceBatchReadTests.TenantId);
+        TenantId IExecutionContext.TenantId => new(InvoiceBatchReadTests.TenantId);
 
-        public bool HasPermission(string permission) => permission == SiigoPermissions.InvoiceIssue;
+        public bool HasPermission(string permission) => permission == InvoicingPermissions.InvoiceIssue;
 
-        public Task<SiigoInvoiceBatchDto> DetailAsync() =>
-            new GetSiigoInvoiceBatchHandler(this, this, this, this, this, this, NullLogger<GetSiigoInvoiceBatchHandler>.Instance)
-                .HandleAsync(new GetSiigoInvoiceBatchQuery(TenantId, _batch.Id), TestContext.Current.CancellationToken);
+        public Task<InvoiceBatchDto> DetailAsync() =>
+            new GetInvoiceBatchHandler(this, this, InvoicingDoubles.Access(), this, this, this, this, NullLogger<GetInvoiceBatchHandler>.Instance)
+                .HandleAsync(new GetInvoiceBatchQuery(TenantId, _batch.Id), TestContext.Current.CancellationToken);
 
-        public Task<SiigoInvoiceBatchPageDto> ListAsync() =>
-            new ListSiigoInvoiceBatchesHandler(this, this, this, this, this, new ListSiigoInvoiceBatchesValidator())
-                .HandleAsync(new ListSiigoInvoiceBatchesQuery(TenantId, null, null), TestContext.Current.CancellationToken);
+        public Task<InvoiceBatchPageDto> ListAsync() =>
+            new ListInvoiceBatchesHandler(this, this, InvoicingDoubles.Access(), this, this, this, new ListInvoiceBatchesValidator())
+                .HandleAsync(new ListInvoiceBatchesQuery(TenantId, null, null), TestContext.Current.CancellationToken);
 
         Task<TenantModuleSet?> ITenantModules.FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
             Task.FromResult<TenantModuleSet?>(null);
 
-        Task<SiigoInvoiceBatch?> ISiigoInvoiceBatchRepository.FindAsync(
-            Guid tenantId, Guid batchId, CancellationToken cancellationToken) => Task.FromResult<SiigoInvoiceBatch?>(Settled());
+        Task<InvoiceBatch?> IInvoiceBatchRepository.FindAsync(
+            Guid tenantId, Guid batchId, CancellationToken cancellationToken) => Task.FromResult<InvoiceBatch?>(Settled());
 
-        public Task<(IReadOnlyList<SiigoInvoiceBatch> Items, int Total)> SearchAsync(
+        public Task<(IReadOnlyList<InvoiceBatch> Items, int Total)> SearchAsync(
             Guid tenantId, int page, int pageSize, CancellationToken cancellationToken) =>
-            Task.FromResult<(IReadOnlyList<SiigoInvoiceBatch>, int)>(([Settled()], 1));
+            Task.FromResult<(IReadOnlyList<InvoiceBatch>, int)>(([Settled()], 1));
 
         public Task<IReadOnlyList<Guid>> ListOpenOrderIdsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
@@ -263,52 +262,53 @@ public sealed class SiigoInvoiceBatchReadTests
         public Task<Guid?> FindOpenBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        void ISiigoInvoiceBatchRepository.Add(SiigoInvoiceBatch batch) => throw new NotSupportedException();
+        void IInvoiceBatchRepository.Add(InvoiceBatch batch) => throw new NotSupportedException();
 
-        public Task<IReadOnlyList<SiigoInvoice>> ListByIdsAsync(
+        public Task<IReadOnlyList<Invoice>> ListByIdsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SiigoInvoice>>(
+            Task.FromResult<IReadOnlyList<Invoice>>(
                 [.. _rows.Where(row => row.TenantId == tenantId && invoiceIds.Contains(row.Id))]);
 
-        public Task<IReadOnlyList<SiigoInvoice>> ListFreightAsync(
+        public Task<IReadOnlyList<Invoice>> ListFreightAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyList<SiigoInvoice>>(
+            Task.FromResult<IReadOnlyList<Invoice>>(
                 [
                     .. _rows.Where(row => row.TenantId == tenantId && orderIds.Contains(row.OrderId)
-                        && row.Kind == SiigoInvoiceKind.Freight),
+                        && row.Kind == InvoiceKind.Freight),
                 ]);
 
-        public Task<IReadOnlyList<SiigoInvoice>> ListByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        public Task<IReadOnlyList<Invoice>> ListByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        Task<IReadOnlyList<SiigoInvoice>> ISiigoInvoiceRepository.ListOpenByConnectionAsync(
+        Task<IReadOnlyList<Invoice>> IInvoiceRepository.ListOpenByConnectionAsync(
             Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
-        void ISiigoInvoiceRepository.Add(SiigoInvoice invoice) => throw new NotSupportedException();
+        void IInvoiceRepository.Add(Invoice invoice) => throw new NotSupportedException();
 
-        public Task<IReadOnlyDictionary<Guid, SiigoOrderLabel>> ListLabelsAsync(
+        public Task<IReadOnlyDictionary<Guid, InvoicingOrderLabel>> ListLabelsAsync(
             Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
-            Task.FromResult<IReadOnlyDictionary<Guid, SiigoOrderLabel>>(new Dictionary<Guid, SiigoOrderLabel>());
+            Task.FromResult<IReadOnlyDictionary<Guid, InvoicingOrderLabel>>(new Dictionary<Guid, InvoicingOrderLabel>());
 
-        public Task<bool> IsMarkedInvoicedAsync(Guid tenantId, Guid orderId, string number, CancellationToken cancellationToken)
+        public Task<bool> IsMarkedInvoicedAsync(
+            Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken)
         {
             MarkReads++;
             return Task.FromResult(Marked);
         }
 
-        public Task<SiigoInvoiceInput?> GetAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task MarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, string siigoInvoiceId, Guid memberId, CancellationToken cancellationToken) =>
+            Guid tenantId, Guid orderId, string provider, string number, string providerInvoiceId, Guid memberId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
         public Task<bool> UnmarkInvoicedAsync(
-            Guid tenantId, Guid orderId, string number, Guid memberId, CancellationToken cancellationToken) =>
+            Guid tenantId, Guid orderId, string provider, string number, Guid memberId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
     }
 }

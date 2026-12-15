@@ -21,8 +21,5 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Modules.Invoicing.UnitTests" />
     <InternalsVisibleTo Include="Modules.Invoicing.IntegrationTests" />
-    <!-- Las clases de integración de Siigo corren el worker de las tandas a mano, y su presupuesto de plazos se mide contra el lease. -->
-    <InternalsVisibleTo Include="Modules.Siigo.IntegrationTests" />
-    <InternalsVisibleTo Include="Modules.Siigo.UnitTests" />
   </ItemGroup>
 </Project>

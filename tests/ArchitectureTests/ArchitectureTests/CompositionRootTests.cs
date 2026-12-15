@@ -2460,7 +2460,7 @@ public sealed class CompositionRootTests
         using var scope = provider.CreateScope();
         var worker = typeof(Modules.Invoicing.Infrastructure.InvoicingInfrastructureExtensions).Assembly
             .GetType("Modules.Invoicing.Infrastructure.Batches.InvoiceBatchWorker", throwOnError: true)!;
-        var lease = (TimeSpan)worker.GetField("Lease", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null)!;
+        var lease = (TimeSpan)worker.GetField("Lease", BindingFlags.Static | BindingFlags.Public)!.GetValue(null)!;
 
         var providers = scope.ServiceProvider.GetServices<Modules.Invoicing.Application.IInvoicingProvider>().ToList();
 
