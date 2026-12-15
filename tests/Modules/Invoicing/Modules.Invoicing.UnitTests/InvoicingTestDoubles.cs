@@ -114,9 +114,13 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
         return Task.FromResult<IInvoicingTransaction>(new Transaction(log));
     }
 
+    /// <summary>Lo que pasó mientras el módulo esperaba el candado de la asignación: una emisión que confirmó su factura, por ejemplo.</summary>
+    public Action? WhileWaitingForTheAssignmentLock { get; set; }
+
     public Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken)
     {
         log.Events.Add("lock");
+        WhileWaitingForTheAssignmentLock?.Invoke();
         return Task.CompletedTask;
     }
 
@@ -181,14 +185,9 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
         Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(
             connectionIds.ToDictionary(id => id, id => MissingSteps.GetValueOrDefault(id) ?? []));
 
-    /// <summary>Respuestas que se entregan, en orden, a las primeras consultas de facturas abiertas (una factura que aparece entre una
-    /// consulta y la siguiente); agotadas, vale <see cref="OpenInvoices"/>.</summary>
-    public Queue<IReadOnlyList<InvoicingOpenInvoice>> OpenInvoicesByCall { get; } = new();
-
     public Task<IReadOnlyList<InvoicingOpenInvoice>> ListOpenInvoicesAsync(
         Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-        Task.FromResult(
-            OpenInvoicesByCall.TryDequeue(out var next) ? next : OpenInvoices.GetValueOrDefault(connectionId) ?? []);
+        Task.FromResult(OpenInvoices.GetValueOrDefault(connectionId) ?? []);
 
     public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken)
     {

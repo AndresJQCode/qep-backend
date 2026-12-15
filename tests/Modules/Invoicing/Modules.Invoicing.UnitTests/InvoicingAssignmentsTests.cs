@@ -137,14 +137,14 @@ public sealed class InvoicingAssignmentsTests
         Assert.Empty(_provider.Applied);
     }
 
-    // Tarjeta 516: la comprobación barata de antes de la transacción no basta; una factura que una emisión confirmó mientras tanto la
-    // tiene que ver la comprobación que corre ya con el candado de la asignación.
+    // Tarjeta 516: la comprobación barata de antes de la transacción no basta; una factura que una emisión confirmó mientras el cambio
+    // esperaba el candado de la asignación lo detiene igual.
     [Fact]
     public async Task AnInvoiceOpenedAfterTheFirstCheckStillStopsTheChange()
     {
         var previous = RowWith(_companyX, _connectionA);
-        _provider.OpenInvoicesByCall.Enqueue([]);
-        _provider.OpenInvoicesByCall.Enqueue([new InvoicingOpenInvoice(Guid.CreateVersion7(), "PED-1002", InvoicingOpenInvoiceStatus.Sending)]);
+        _unitOfWork.WhileWaitingForTheAssignmentLock = () => _provider.OpenInvoices[_connectionA] =
+            [new InvoicingOpenInvoice(Guid.CreateVersion7(), "PED-1002", InvoicingOpenInvoiceStatus.Sending)];
 
         var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
 
