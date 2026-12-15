@@ -3,8 +3,9 @@ namespace Modules.Pipeline.Domain;
 /// <summary>
 /// Spec 2026-10-13 §4.4: la foto que Pipeline guarda de cada cotización que le llegó por evento. Una cotización pertenece a lo
 /// sumo a un negocio (PK <c>(tenant_id, quotation_id)</c>). Con ella el tablero muestra el número de la principal sin leer
-/// Quotations. <see cref="DealQuotationStatus.Converted"/> no vuelve a <see cref="DealQuotationStatus.Sent"/>: un sent que llega
-/// tarde (reintento) no deshace la conversión.
+/// Quotations. <see cref="DealQuotationStatus.Converted"/> y <see cref="DealQuotationStatus.Approved"/> (una cotización de proyecto
+/// aprobada, sin pedido) no vuelven a <see cref="DealQuotationStatus.Sent"/>: un sent que llega tarde (reintento) no deshace ni la
+/// conversión ni la aprobación.
 /// </summary>
 public sealed class DealQuotation
 {
@@ -70,6 +71,23 @@ public sealed class DealQuotation
                 OrderId = newOrderId;
                 OrderCancelledAt = null;
             }
+        }
+
+        UpdatedAt = now;
+    }
+
+    /// <summary>Spec 2026-12-15 de aprobación: el cliente aprobó la cotización de proyecto. Deja la foto en
+    /// <see cref="DealQuotationStatus.Approved"/> y sin pedido (<see cref="OrderId"/> no se toca: una aprobación no es una conversión).
+    /// Una foto ya <see cref="DealQuotationStatus.Converted"/> sigue siéndolo.</summary>
+    public void MarkApproved(string quotationNumber, Guid customerId, decimal total, string currency, DateTimeOffset now)
+    {
+        QuotationNumber = quotationNumber;
+        CustomerId = customerId;
+        Total = total;
+        Currency = currency;
+        if (Status != DealQuotationStatus.Converted)
+        {
+            Status = DealQuotationStatus.Approved;
         }
 
         UpdatedAt = now;

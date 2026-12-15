@@ -181,6 +181,86 @@ public sealed class QuotationEventApplierTests
         Assert.DoesNotContain(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.QuotationUnlinked);
     }
 
+    // Spec 2026-12-15 de aprobación (CA-3): el cliente aprobó una cotización de proyecto. Gana el negocio igual que converted, pero no
+    // hay pedido: la foto queda Approved y sin OrderId.
+    [Fact]
+    public async Task AnApprovedProjectWinsItsDealWithoutAnOrder()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(clientId, quotationId, 1_000m), Later, Ct);
+
+        Assert.True(await bed.Applier.ApplyApprovedAsync(bed.Fact(clientId, quotationId, 1_100m), Later.AddDays(1), Ct));
+
+        var deal = Assert.Single(bed.Deals.Items);
+        Assert.Equal((bed.Pipeline.WonStage.Id, (decimal?)1_100m, true), (deal.StageId, deal.Amount, deal.IsClosed));
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Equal((DealQuotationStatus.Approved, (Guid?)null, (Guid?)deal.Id), (snapshot.Status, snapshot.OrderId, snapshot.DealId));
+        Assert.Contains(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.DealWon && entry.BySystem);
+    }
+
+    // Aprobada desde «lista» sin enviar: no hubo sent. Crea la foto y el negocio (de origen cotización) y lo gana.
+    [Fact]
+    public async Task AnApprovalWithoutASnapshotCreatesAndWins()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+
+        await bed.Applier.ApplyApprovedAsync(bed.Fact(clientId, quotationId, 1_000m), Later, Ct);
+
+        var deal = Assert.Single(bed.Deals.Items);
+        Assert.Equal(
+            (DealSource.Quotation, bed.Pipeline.WonStage.Id, (Guid?)quotationId, true),
+            (deal.Source, deal.StageId, deal.PrimaryQuotationId, deal.IsClosed));
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Equal((DealQuotationStatus.Approved, (Guid?)null, (Guid?)deal.Id), (snapshot.Status, snapshot.OrderId, snapshot.DealId));
+        Assert.Equal(
+            [PipelineAuditActions.DealCreated, PipelineAuditActions.QuotationLinked, PipelineAuditActions.PrimaryQuotationSet, PipelineAuditActions.DealWon],
+            bed.Audit.Entries.Select(entry => entry.Action));
+    }
+
+    // Approved es terminal para sent, como Converted: un sent tardío no pisa el monto, la etapa ni la foto.
+    [Fact]
+    public async Task ALateSentDoesNotUndoAnApproval()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        await bed.Applier.ApplyApprovedAsync(bed.Fact(clientId, quotationId, 1_000m), Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        var version = deal.Version;
+
+        Assert.True(await bed.Applier.ApplySentAsync(bed.Fact(clientId, quotationId, 7_777m), Later.AddMinutes(1), Ct));
+
+        Assert.Single(bed.Deals.Items);
+        Assert.Equal((bed.Pipeline.WonStage.Id, (decimal?)1_000m, version), (deal.StageId, deal.Amount, deal.Version));
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Equal((DealQuotationStatus.Approved, 1_000m), (snapshot.Status, snapshot.Total));
+    }
+
+    [Fact]
+    public async Task ARepeatedApprovalChangesNothing()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        var fact = bed.Fact(clientId, quotationId, 1_000m);
+        await bed.Applier.ApplyApprovedAsync(fact, Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        var version = deal.Version;
+        bed.Deals.Flush();
+
+        await bed.Applier.ApplyApprovedAsync(fact, Later.AddMinutes(1), Ct);
+        bed.Deals.Flush();
+
+        Assert.Single(bed.Deals.Items);
+        Assert.Equal(version, deal.Version);
+        Assert.Equal(2, bed.Deals.History.Count);
+        Assert.Single(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.DealWon);
+    }
+
     [Fact]
     public async Task AConvertedNonPrimaryDoesNotWin()
     {
