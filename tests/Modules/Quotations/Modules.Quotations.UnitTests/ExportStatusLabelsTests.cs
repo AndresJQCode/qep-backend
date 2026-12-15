@@ -21,6 +21,7 @@ public sealed class ExportStatusLabelsTests
                 [QuotationStatus.Voided] = "Anulada",
                 [QuotationStatus.Expired] = "Vencida",
                 [QuotationStatus.Converted] = "Convertida",
+                [QuotationStatus.Approved] = "Aprobada",
             },
             ExportStatusLabels.For);
 

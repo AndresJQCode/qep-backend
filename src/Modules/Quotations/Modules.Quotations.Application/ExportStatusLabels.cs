@@ -22,6 +22,7 @@ public static class ExportStatusLabels
         QuotationStatus.Voided => "Anulada",
         QuotationStatus.Expired => "Vencida",
         QuotationStatus.Converted => "Convertida",
+        QuotationStatus.Approved => "Aprobada",
         _ => throw new ArgumentOutOfRangeException(nameof(status), status, "The quotation status has no export label."),
     };
 

@@ -148,6 +148,28 @@ public sealed class Quotation
     public ProjectPricingMode? ProjectPricingMode { get; private set; }
 
     /// <summary>
+    /// El plan de una cotización de proyecto con alcance en horas (spec 2026-12-15): cabecera, etapa y alcance, como foto
+    /// <c>jsonb</c>. <c>null</c> en una cotización <see cref="QuotationKind.Standard"/> y en una de proyecto de noviembre,
+    /// que sigue con su <see cref="ProjectScope"/>; por eso <see cref="HasProjectPlan"/> es lo que las separa. Lo cambian
+    /// <see cref="ReplaceProjectPlanScope"/>, <see cref="SubmitProjectScope"/>, <see cref="ReturnProjectToEstimation"/> y
+    /// <see cref="UpdateProjectPlanHeader"/>.
+    /// </summary>
+    public ProjectPlan? ProjectPlan { get; private set; }
+
+    /// <summary>Espejo de <see cref="ProjectPlan"/>: la etapa. Es el discriminador de las cotizaciones con plan
+    /// (<c>project_stage IS NOT NULL</c>) y lo que filtra la lista. Sólo lo escribe <see cref="AssignProjectPlan"/>.</summary>
+    public ProjectQuotationStage? ProjectStage { get; private set; }
+
+    /// <summary>Espejo del nombre del proyecto: la búsqueda y la fila de la lista lo leen sin abrir el <c>jsonb</c>.</summary>
+    public string? ProjectName { get; private set; }
+
+    /// <summary>Espejo del estimador: la sonda de usuarios y las listas de «mis estimaciones» no abren el
+    /// <c>jsonb</c>. Referencia blanda a una membresía.</summary>
+    public MemberId? ProjectEstimatorId { get; private set; }
+
+    public bool HasProjectPlan => ProjectPlan is not null;
+
+    /// <summary>
     /// El piso de escala que el asesor eligió para toda la cotización, o <c>null</c> si no
     /// eligió ninguno. No es un porcentaje: es el <c>FromUnit</c> de un tramo, y cada línea
     /// resuelve contra el tramo de **su** producto que arranca ahí.
@@ -553,6 +575,136 @@ public sealed class Quotation
             createdBy,
             occurredAt,
             kind);
+
+    /// <summary>
+    /// Una cotización de proyecto con plan (spec 2026-12-15): nace en borrador y en estimación, sin vigencia, sin partes,
+    /// sin cuenta y sin líneas. Es una <see cref="QuotationKind.Project"/> sin el alcance con precio de noviembre
+    /// (<see cref="ProjectScope"/> y <see cref="ProjectPricingMode"/> quedan en <c>null</c>): hereda la guarda del módulo
+    /// y que no se despache, y <see cref="HasProjectPlan"/> la separa de las de noviembre. El líder es el asesor.
+    /// </summary>
+    public static Quotation CreateProjectPlan(
+        QuotationId id,
+        Guid tenantId,
+        string quotationNumber,
+        Guid clientId,
+        MemberId leadId,
+        ProjectPlanHeader header,
+        string defaultCurrency,
+        bool customerVatSurplus,
+        IReadOnlyList<WithholdingRate> customerWithholdings,
+        MemberId createdBy,
+        DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        var quotation = Create(
+            id,
+            tenantId,
+            quotationNumber,
+            clientId,
+            leadId,
+            validUntil: null,
+            paymentMethod: null,
+            notes: null,
+            QuotationParties.Empty,
+            billingAccount: null,
+            defaultCurrency,
+            customerVatSurplus,
+            customerWithholdings,
+            MunicipalContext.None,
+            createdBy,
+            occurredAt,
+            QuotationKind.Project);
+        // El constructor de un proyecto de noviembre lo deja con su alcance vacío: el plan no lo usa.
+        quotation.ProjectScope = null;
+        quotation.ProjectPricingMode = null;
+        quotation.AssignProjectPlan(new ProjectPlan(
+            header.Name,
+            header.ClientRequest,
+            header.EstimatorMemberId,
+            header.PromisedOn,
+            ProjectQuotationStage.Estimating,
+            ProjectPlanScope.Empty));
+        return quotation;
+    }
+
+    /// <summary>
+    /// Cambia la cabecera de la cotización con plan: el líder (el asesor), el nombre, lo que pidió el cliente, el estimador
+    /// y la fecha prometida. Editar exige <see cref="QuotationStatus.Draft"/> o <see cref="QuotationStatus.Sent"/> y sube la
+    /// versión. Que el líder y el estimador sean membresías activas lo comprueba la aplicación.
+    /// </summary>
+    public void UpdateProjectPlanHeader(
+        ProjectPlanHeader header, MemberId leadId, MemberId updatedBy, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(header);
+        var plan = RequireProjectPlan();
+        EnsureEditable();
+        AdvisorId = leadId;
+        AssignProjectPlan(plan with
+        {
+            Name = header.Name,
+            ClientRequest = header.ClientRequest,
+            EstimatorMemberId = header.EstimatorMemberId,
+            PromisedOn = header.PromisedOn
+        });
+        Touch(updatedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// Reemplaza el alcance entero mientras se estima (<see cref="ProjectQuotationStage.Estimating"/>). Los precios, los
+    /// valores y los tipos de servicio no vienen de quien guarda: se conservan por id de lo ya guardado
+    /// (<see cref="ProjectPlanScope.WithPricingOf"/>, CA-3). Cada guardado sube la versión.
+    /// </summary>
+    public void ReplaceProjectPlanScope(ProjectPlanScope scope, MemberId updatedBy, DateTimeOffset occurredAt)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var plan = EnsurePlanStage(ProjectQuotationStage.Estimating);
+        AssignProjectPlan(plan with { Scope = scope.WithPricingOf(plan.Scope) });
+        Touch(updatedBy, occurredAt);
+    }
+
+    /// <summary>
+    /// «Pasar a precio»: el estimador entrega el alcance al líder. Con huecos lanza
+    /// <see cref="ProjectPlanScopeIncompleteException"/> con la misma lista que el detalle trae en <c>missing[]</c>, y no
+    /// cambia etapa ni versión.
+    /// </summary>
+    public void SubmitProjectScope(MemberId submittedBy, DateTimeOffset occurredAt)
+    {
+        var plan = EnsurePlanStage(ProjectQuotationStage.Estimating);
+        var gaps = plan.Scope.Gaps();
+        if (gaps.Count > 0)
+        {
+            throw new ProjectPlanScopeIncompleteException(gaps);
+        }
+
+        AssignProjectPlan(plan with { Stage = ProjectQuotationStage.Pricing });
+        Touch(submittedBy, occurredAt);
+    }
+
+    /// <summary>El líder devuelve la cotización al estimador: sólo en borrador y desde <see cref="ProjectQuotationStage.Pricing"/>
+    /// o <see cref="ProjectQuotationStage.Ready"/>.</summary>
+    public void ReturnProjectToEstimation(MemberId returnedBy, DateTimeOffset occurredAt)
+    {
+        var plan = RequireProjectPlan();
+        if (Status != QuotationStatus.Draft || plan.Stage is not (ProjectQuotationStage.Pricing or ProjectQuotationStage.Ready))
+        {
+            throw StageInvalid();
+        }
+
+        AssignProjectPlan(plan with { Stage = ProjectQuotationStage.Estimating });
+        Touch(returnedBy, occurredAt);
+    }
+
+    /// <summary>La guarda de las rutas de noviembre: una cotización con plan no se atiende por ellas, sus precios y su
+    /// estructura son otros. Una de proyecto de noviembre o una estándar pasan.</summary>
+    public void EnsureNoProjectPlan()
+    {
+        if (HasProjectPlan)
+        {
+            throw new QuotationsDomainException(
+                ProjectErrors.PlanRequired,
+                "Esta cotización es de proyecto con alcance en horas: úsala desde Proyectos.");
+        }
+    }
 
     /// <summary>
     /// El municipio de la operación de una cotización que se crea (owner 2026-11-14, plan P13): no hay municipio guardado
@@ -1598,6 +1750,34 @@ public sealed class Quotation
         ProjectScope = scope;
         ProjectPricingMode = scope.PricingMode;
     }
+
+    private void AssignProjectPlan(ProjectPlan plan)
+    {
+        ProjectPlan = plan;
+        ProjectStage = plan.Stage;
+        ProjectName = plan.Name;
+        ProjectEstimatorId = new MemberId(plan.EstimatorMemberId);
+    }
+
+    private ProjectPlan RequireProjectPlan() =>
+        ProjectPlan ?? throw new QuotationsDomainException(
+            ProjectErrors.PlanRequired,
+            "Esta cotización no es de proyecto con alcance en horas.");
+
+    // Las transiciones de etapa exigen el plan, el borrador y la etapa que la acción espera.
+    private ProjectPlan EnsurePlanStage(ProjectQuotationStage stage)
+    {
+        var plan = RequireProjectPlan();
+        if (Status != QuotationStatus.Draft || plan.Stage != stage)
+        {
+            throw StageInvalid();
+        }
+
+        return plan;
+    }
+
+    private static QuotationsDomainException StageInvalid() =>
+        new(ProjectErrors.StageInvalid, "Esa acción no corresponde a la etapa o al estado de la cotización.");
 
     // US-10: "se puede editar en Draft y Sent... se bloquea una vez convertida a pedido". Bloquea
     // todo lo que no sea Draft o Sent: Converted (US-16), Voided (US-11: "quedan de sólo

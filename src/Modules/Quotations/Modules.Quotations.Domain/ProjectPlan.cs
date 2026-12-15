@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using BuildingBlocks.Domain;
 
 namespace Modules.Quotations.Domain;
 
@@ -384,3 +385,25 @@ public sealed record ProjectPlan(
     DateOnly? PromisedOn,
     ProjectQuotationStage Stage,
     ProjectPlanScope Scope);
+
+/// <summary>Un hueco tal como viaja en el 422 (<c>missing</c>): el nombre del enum, que el diccionario lo tiene el
+/// frontend.</summary>
+public sealed record ProjectPlanGapView(string Code, Guid? PhaseId, int Count);
+
+/// <summary>
+/// «Pasar a precio» con huecos (CA-4): un 422 de dominio con el código de siempre más <c>missing</c>, la misma lista
+/// que el detalle trae en <c>missing[]</c>, para que la pantalla marque qué falta sin otra consulta.
+/// </summary>
+public sealed class ProjectPlanScopeIncompleteException : DomainException, IHasProblemExtensions
+{
+    public ProjectPlanScopeIncompleteException(IReadOnlyList<ProjectPlanGap> gaps)
+        : base(
+            ProjectErrors.ScopeIncomplete,
+            "Completa lo que falta del alcance antes de pasar la cotización a precio.") =>
+        ProblemExtensions = new Dictionary<string, object?>
+        {
+            ["missing"] = gaps.Select(gap => new ProjectPlanGapView(gap.Code.ToString(), gap.PhaseId, gap.Count)).ToList()
+        };
+
+    public IReadOnlyDictionary<string, object?> ProblemExtensions { get; }
+}

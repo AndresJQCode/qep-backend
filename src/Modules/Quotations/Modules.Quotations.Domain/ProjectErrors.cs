@@ -16,6 +16,27 @@ public static class ProjectErrors
     /// <summary>Cambiar las líneas o los regalos de un pedido de proyecto.</summary>
     public const string ItemsLocked = "order.project.items_locked";
 
+    /// <summary>Pasar a precio con huecos en el alcance; el 422 trae <c>missing</c> (spec 2026-12-15 §2).</summary>
+    public const string ScopeIncomplete = "quotation.project.scope_incomplete";
+
+    /// <summary>La acción no corresponde a la etapa o al estado de la cotización con plan.</summary>
+    public const string StageInvalid = "quotation.project.stage_invalid";
+
+    /// <summary>Una estimación nombra un rol que no existe, es de otra empresa o está archivado.</summary>
+    public const string RoleInvalid = "quotation.project.role_invalid";
+
+    /// <summary>El líder o el estimador no es una membresía activa de la empresa.</summary>
+    public const string MemberInvalid = "quotation.project.member_invalid";
+
+    /// <summary>Un archivo del comentario no es de esta cotización, no está disponible o ya está en otro comentario.</summary>
+    public const string CommentFileInvalid = "quotation.project.comment_file_invalid";
+
+    /// <summary>Una ruta de cotizaciones de noviembre ante una cotización con plan (o al revés): el plan manda.</summary>
+    public const string PlanRequired = "quotation.project.plan_required";
+
+    /// <summary>Descargar un archivo que ningún comentario de esta cotización nombra (404).</summary>
+    public const string CommentFileNotFound = "quotation.project.comment_file_not_found";
+
     /// <summary>El mensaje de <see cref="ItemsLocked"/>: lo lanzan el agregado y la edición del pedido.</summary>
     public const string ItemsLockedMessage =
         "En un pedido de proyecto no puedes cambiar productos ni regalos. Para cambiar lo vendido, anula y cotiza de nuevo.";
