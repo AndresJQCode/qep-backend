@@ -154,12 +154,18 @@ public static class ProjectMilestoneAllocation
         return problems;
     }
 
+    // Sólo un hito de entrega de una fase, por monto, se ata a ella: un phaseId en otro disparador no cuenta.
+    private static bool IsPhaseBound(ProjectMilestone milestone) =>
+        milestone.Unit == ProjectMilestoneUnit.Amount
+        && milestone.Trigger == ProjectMilestoneTrigger.PhaseDelivery
+        && milestone.PhaseId is not null;
+
     // Los atados a una fase primero, después el resto de los de monto y al final los de porcentaje, cada grupo en el orden en que
     // se escribieron.
     private static List<int> ProcessingOrder(IReadOnlyList<ProjectMilestone> milestones)
     {
         static int Group(ProjectMilestone milestone) =>
-            milestone.Unit == ProjectMilestoneUnit.Percent ? 2 : milestone.PhaseId is not null ? 0 : 1;
+            milestone.Unit == ProjectMilestoneUnit.Percent ? 2 : IsPhaseBound(milestone) ? 0 : 1;
 
         return [.. Enumerable.Range(0, milestones.Count).OrderBy(index => Group(milestones[index])).ThenBy(index => index)];
     }
@@ -169,7 +175,7 @@ public static class ProjectMilestoneAllocation
         decimal requested, ProjectMilestone milestone, Bag remaining, Dictionary<Guid, Bag> byPhase)
     {
         var parts = new Dictionary<int, decimal>();
-        if (milestone.Unit == ProjectMilestoneUnit.Amount
+        if (IsPhaseBound(milestone)
             && milestone.PhaseId is { } phaseId
             && byPhase.TryGetValue(phaseId, out var phaseBag))
         {

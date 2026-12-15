@@ -150,7 +150,7 @@ public sealed record ProjectPlanGapDto(string Code, Guid? PhaseId, int Count);
 /// <item><c>PricesCurrency</c> es la moneda del documento: la pantalla la manda de vuelta al guardar, y si no coincide con la que queda
 /// el guardado es <c>validation.failed</c> en ese campo (los precios nunca se convierten). <c>BillingAccount</c> y <c>ValidUntil</c> son
 /// de la cotización y viajan aquí porque el formulario de precio los edita.</item>
-/// <item><c>PricingMode</c> y <c>BillingMode</c> son <c>null</c> mientras no haya precio guardado; <c>Items[].Hours</c> y
+/// <item><c>PricingMode</c> y <c>BillingMode</c> son <c>null</c> mientras la cotización no tenga <c>ProjectPricing</c>; pero ese objeto nace también al guardar sólo la vista del cliente (<c>PUT /client-view</c>) antes de cualquier precio, con <c>PerPhase</c> y <c>Fixed</c> por defecto: la vista del cliente vive en él y no se pierde. Entonces salen esos dos valores sin que el líder haya elegido nada; lo que dice si hay precio es <c>missing[]</c> (<c>PriceMissing</c>) y los totales en cero. <c>Items[].Hours</c> y
 /// <c>Items[].Suggested</c> le ahorran a la pantalla cruzar el alcance con las tarifas.</item>
 /// </list>
 /// </summary>

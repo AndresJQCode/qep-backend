@@ -71,6 +71,29 @@ public sealed class ProjectMilestoneAllocationTests
         Assert.Equal(780_357.14m, amounts.Milestones[0].TaxAmount);
     }
 
+    // Sólo un hito de entrega se ata a una fase: un phaseId suelto en otro disparador no cambia el reparto del IVA.
+    [Fact]
+    public void APhaseIdOnAnotherTriggerIsIgnored()
+    {
+        var withStray = _fixtures.Pricing(
+        [
+            ProjectPricingFixtures.Amount("Anticipo", 12_000_000m, ProjectMilestoneTrigger.Closing, _fixtures.Discovery),
+            ProjectPricingFixtures.Percent("Resto", 82.35m, ProjectMilestoneTrigger.Closing),
+        ]);
+        var without = _fixtures.Pricing(
+        [
+            ProjectPricingFixtures.Amount("Anticipo", 12_000_000m, ProjectMilestoneTrigger.Closing),
+            ProjectPricingFixtures.Percent("Resto", 82.35m, ProjectMilestoneTrigger.Closing),
+        ]);
+
+        var amounts = Allocate(withStray);
+
+        Assert.Equal(
+            Allocate(without).Milestones.Select(m => (m.Base, m.TaxableBase, m.TaxAmount)),
+            amounts.Milestones.Select(m => (m.Base, m.TaxableBase, m.TaxAmount)));
+        Assert.NotEqual(760_000m, amounts.Milestones[0].TaxAmount);
+    }
+
     [Fact]
     public void ThePartsAlwaysAddUpToTheDocument()
     {

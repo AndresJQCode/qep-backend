@@ -114,7 +114,10 @@ internal static class ProjectPricingApplication
                 milestone!.Id!.Value,
                 milestone.Name!.Trim(),
                 Enum.Parse<ProjectMilestoneTrigger>(milestone.Trigger!, ignoreCase: true),
-                milestone.PhaseId,
+                // Sólo la entrega de una fase lleva fase: en otro disparador se descarta, para que no cambie el reparto del IVA.
+                string.Equals(milestone.Trigger, nameof(ProjectMilestoneTrigger.PhaseDelivery), StringComparison.OrdinalIgnoreCase)
+                    ? milestone.PhaseId
+                    : null,
                 milestone.Date,
                 Enum.Parse<ProjectMilestoneUnit>(milestone.Unit!, ignoreCase: true),
                 milestone.Amount!.Value))]);
