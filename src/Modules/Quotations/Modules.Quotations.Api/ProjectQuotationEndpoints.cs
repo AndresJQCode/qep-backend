@@ -71,6 +71,35 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // El precio del líder (spec 2026-12-15 de precio): todo de quien gestiona. La vista previa calcula sin escribir, así que no lleva
+        // If-Match; las demás escrituras sí.
+        group.MapPut("/{quotationId:guid}/pricing", SavePricingAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<SaveProjectPricingRequest>("application/json")
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/pricing/preview", PreviewPricingAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<SaveProjectPricingRequest>("application/json")
+            .Produces<ProjectPlanPricingDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
+        group.MapPost("/{quotationId:guid}/ready", MarkReadyAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         group.MapGet("/{quotationId:guid}/history", HistoryAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectRead)
             .Produces<IReadOnlyList<QuotationHistoryEntryDto>>()
@@ -247,6 +276,42 @@ public static class ProjectQuotationEndpoints
         var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
         var quotation = await dispatcher.SendAsync(
             new SubmitProjectScopeCommand(tenantId, quotationId, expectedVersion), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> SavePricingAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectPricingRequest request,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new SaveProjectPricingCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> PreviewPricingAsync(
+        Guid tenantId,
+        Guid quotationId,
+        SaveProjectPricingRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new PreviewProjectPricingQuery(tenantId, quotationId, request), cancellationToken));
+
+    private static async Task<IResult> MarkReadyAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new MarkProjectReadyCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
 
