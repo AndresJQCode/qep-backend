@@ -510,7 +510,7 @@ public sealed class SubmitOrderRequestHandlerTests
     private static PublicOrderRequestBody BodyWithDocument(string? type, string? number, string? email = "ana@test.co") =>
         CheckoutRig.Body() with
         {
-            Billing = CheckoutRig.Billing() with { IdentificationType = type!, IdentificationNumber = number!, Email = email },
+            Billing = CheckoutRig.Billing() with { IdentificationType = type, IdentificationNumber = number, Email = email },
         };
 
     [Fact]

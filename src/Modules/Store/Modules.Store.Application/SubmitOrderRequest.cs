@@ -16,8 +16,8 @@ namespace Modules.Store.Application;
 /// <param name="Email">Obligatorio u opcional según los ajustes de la tienda (spec 2026-12-14); mal escrito es un error siempre.</param>
 public sealed record PublicBillingInput(
     string Name,
-    string IdentificationType,
-    string IdentificationNumber,
+    string? IdentificationType,
+    string? IdentificationNumber,
     string Phone,
     string? Email,
     string Address,
