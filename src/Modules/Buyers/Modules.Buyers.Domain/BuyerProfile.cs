@@ -4,8 +4,8 @@ namespace Modules.Buyers.Domain;
 
 public sealed record BuyerBillingData(
     string Name,
-    string IdentificationType,
-    string IdentificationNumber,
+    string? IdentificationType,
+    string? IdentificationNumber,
     string Phone,
     string Email,
     string Address,
@@ -45,8 +45,12 @@ public sealed class BuyerProfile
     public static bool AcceptsDocument(BuyerBillingData billing)
     {
         ArgumentNullException.ThrowIfNull(billing);
-        return DocumentTypesByCountry.IsAllowed(billing.IdentificationType, billing.Country);
+        return !HasDocument(billing) || DocumentTypesByCountry.IsAllowed(billing.IdentificationType, billing.Country);
     }
+
+    // Sin ninguna de las dos mitades no hay documento que juzgar. Si es obligatorio lo decide el validador, que conoce la tienda.
+    private static bool HasDocument(BuyerBillingData billing) =>
+        !string.IsNullOrWhiteSpace(billing.IdentificationType) || !string.IsNullOrWhiteSpace(billing.IdentificationNumber);
 
     public static BuyerProfile Create(Guid accountId, BuyerProfileData data, DateTimeOffset now)
     {
@@ -71,7 +75,8 @@ public sealed class BuyerProfile
 
         // NIT, CC y CE solo llevan dígitos (con punto, guion y espacio). Se bloquea siempre y solo aquí, en el alta y el
         // reemplazo; el record BuyerBillingData no lo comprueba, para que un jsonb viejo con letras siga leyéndose.
-        if (!DocumentNumberFormat.IsValidFor(data.Billing.IdentificationType, data.Billing.IdentificationNumber))
+        if (HasDocument(data.Billing)
+            && !DocumentNumberFormat.IsValidFor(data.Billing.IdentificationType, data.Billing.IdentificationNumber))
         {
             throw new BuyerDomainException(BuyerErrorCodes.IdentificationNumberNotNumeric, DocumentNumberFormat.NumericTypesMessage);
         }

@@ -135,5 +135,5 @@ public sealed partial class BuyerSignup(
 
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "The signup profile was dropped: document type {IdentificationType} is not allowed for country {Country}.")]
-    private static partial void LogProfileDropped(ILogger logger, string identificationType, string country);
+    private static partial void LogProfileDropped(ILogger logger, string? identificationType, string country);
 }

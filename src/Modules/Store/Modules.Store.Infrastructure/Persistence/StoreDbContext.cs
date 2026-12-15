@@ -148,11 +148,16 @@ public sealed class StoreDbContext(DbContextOptions<StoreDbContext> options)
         });
         store.Navigation(value => value.DeliveryMethods).IsRequired();
 
-        // Los mismos motivos: las tiendas existentes siguen exigiendo el correo y el false nuevo tiene que guardarse.
+        // Los mismos motivos: las tiendas existentes siguen exigiendo el correo y el documento, y el false nuevo tiene que
+        // guardarse.
         store.OwnsOne(value => value.CheckoutFields, fields =>
         {
             fields.Property(value => value.EmailRequired)
                 .HasColumnName("checkout_email_required")
+                .HasDefaultValue(true)
+                .ValueGeneratedNever();
+            fields.Property(value => value.DocumentRequired)
+                .HasColumnName("checkout_document_required")
                 .HasDefaultValue(true)
                 .ValueGeneratedNever();
         });

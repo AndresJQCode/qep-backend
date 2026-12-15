@@ -174,6 +174,37 @@ public sealed class OrderStoreFactoryTests
         Assert.All(order.Parties, party => Assert.Null(party.Email));
     }
 
+    // Spec 2026-12-14 (documento opcional, D1): el pedido de la tienda nace sin documento, pero nunca con medio par.
+    private static QuotationPartyDetails BillingWithoutDocument() =>
+        Billing() with { IdentificationNumber = null, IdentificationType = null };
+
+    [Fact]
+    public void AStoreOrderWithoutABillingDocumentIsCreated()
+    {
+        var order = NewStoreOrder(Parties() with { Billing = BillingWithoutDocument() });
+
+        Assert.Null(order.Billing!.IdentificationNumber);
+        Assert.Null(order.Billing.IdentificationType);
+    }
+
+    [Fact]
+    public void AStoreOrderWithoutEmailNorDocumentIsCreated()
+    {
+        var order = NewStoreOrder(new QuotationParties(
+            BillingWithoutDocument() with { Email = null }, Shipping() with { Email = null }, BillingVatSurplus: false));
+
+        Assert.Equal(2, order.Parties.Count);
+    }
+
+    [Fact]
+    public void AStoreOrderWithHalfABillingDocumentIsRejected()
+    {
+        var error = Assert.Throws<QuotationsDomainException>(() =>
+            NewStoreOrder(Parties() with { Billing = Billing() with { IdentificationNumber = null } }));
+
+        Assert.Equal("order.billing.identification_required", error.Code);
+    }
+
     [Fact]
     public void AStoreOrderStillRequiresTheBillingTaxProfile()
     {

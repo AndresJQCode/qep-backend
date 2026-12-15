@@ -44,7 +44,7 @@ public sealed class GetPublicStoreHandler(
             store.PaymentMethods.Enabled().Select(method => method.ToString()).ToList(),
             HomeDeliveryOf(store),
             StorePickupOf(store),
-            new StoreCheckoutFieldsDto(store.CheckoutFields.EmailRequired));
+            new StoreCheckoutFieldsDto(store.CheckoutFields.EmailRequired, store.CheckoutFields.DocumentRequired));
     }
 
     private static PublicHomeDeliveryDto? HomeDeliveryOf(Domain.OnlineStore store) =>

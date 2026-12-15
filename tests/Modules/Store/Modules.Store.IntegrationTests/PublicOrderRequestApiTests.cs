@@ -1264,4 +1264,208 @@ public sealed class PublicOrderRequestApiTests
         var invoiced = await advisor.PostAsync($"{url}/invoice", content: null, ct);
         Assert.True(invoiced.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(invoiced));
     }
+
+    // Spec 2026-12-14 (documento opcional en el checkout): el tenant lo apaga en los ajustes de la tienda.
+    private static Task<Rig> OpenRigWithOptionalDocumentAsync() =>
+        OpenRigAsync((_, body) => body["checkoutFields"] = new { documentRequired = false });
+
+    private static Dictionary<string, object?> BodyWithDocument(Rig rig, string? type, string? number) =>
+        Body(rig, body => body["billing"] = Billing(rig, billing =>
+        {
+            billing["identificationType"] = type;
+            billing["identificationNumber"] = number;
+        }));
+
+    private static async Task<object?> CustomerColumnAsync(Rig rig, string column, Guid customerId) =>
+        await rig.Fixture.ScalarAsync($"SELECT {column} FROM customers.customers WHERE id = @id", customerId);
+
+    [Fact]
+    public async Task AnOrderWithoutDocumentEntersAsAnIncompleteCustomer()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+        var seeded = await StoreApiHarness.SeedCustomerAsync(
+            rig.Fixture.Settings.Factory, Tenant, "Ana Pérez", phoneE164: "+573001234567", email: "ana@test.co");
+        var customersBefore = await rig.Fixture.CustomerRowsAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_without_document_when_optional.json", BodyWithDocument(rig, null, null));
+
+        var receipt = await CreatedAsync(response);
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Null(order.Billing!.IdentificationNumber);
+        Assert.NotEqual(seeded, order.ClientId);
+        Assert.Equal(customersBefore + 1, await rig.Fixture.CustomerRowsAsync());
+        Assert.Equal("Incomplete", await CustomerColumnAsync(rig, "completeness", order.ClientId));
+        Assert.Null(await CustomerColumnAsync(rig, "identification_number", order.ClientId));
+    }
+
+    [Fact]
+    public async Task AnOrderWithoutEmailNorDocumentEntersAsAnIncompleteCustomerWithoutEmail()
+    {
+        await using var rig = await OpenRigAsync(
+            (_, body) => body["checkoutFields"] = new { emailRequired = false, documentRequired = false });
+        var body = Body(rig, body => body["billing"] = Billing(rig, billing =>
+        {
+            billing["email"] = null;
+            billing["identificationType"] = null;
+            billing["identificationNumber"] = null;
+        }));
+
+        var receipt = await CreatedAsync(await SubmitAsync(rig, body));
+
+        var order = await LoadOrderAsync(rig, (Guid)receipt["id"]!);
+        Assert.Null(await CustomerColumnAsync(rig, "email", order.ClientId));
+        Assert.Null(await CustomerColumnAsync(rig, "identification_number", order.ClientId));
+    }
+
+    [Fact]
+    public async Task ADocumentTypeWithoutNumberIs422OnTheNumber()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_document_type_without_number.json", BodyWithDocument(rig, "CC", null));
+
+        await AssertProblemAsync(response, "validation.failed", "billing.identificationNumber");
+        Assert.Equal(0, rig.Captcha.Calls);
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    [Fact]
+    public async Task ADocumentNumberWithoutTypeIs422OnTheType()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+
+        var response = await SubmitWithEvidenceAsync(
+            rig, "order_request_document_number_without_type.json", BodyWithDocument(rig, null, "123456"));
+
+        await AssertProblemAsync(response, "validation.failed", "billing.identificationType");
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    [Fact]
+    public async Task AnOrderWithoutDocumentIs422WhenTheStoreRequiresIt()
+    {
+        await using var rig = await OpenRigAsync();
+
+        var response = await SubmitAsync(rig, BodyWithDocument(rig, null, null));
+
+        var problem = await PublicStoreFixture.JsonAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(
+            ["billing.identificationNumber", "billing.identificationType"],
+            problem["errors"]!.AsObject().Select(pair => pair.Key).Order(StringComparer.Ordinal));
+        Assert.Equal(0, await OrdersAsync(rig));
+    }
+
+    private static Task RequireDocumentOnBillingAsync(Rig rig, bool required) =>
+        rig.Fixture.ExecuteAsync(
+            $"UPDATE tenancy.tenants SET customer_document_required_on_billing = {(required ? "true" : "false")} WHERE id = @id",
+            Tenant);
+
+    private static async Task<(HttpClient Advisor, string Url)> SubmitWithoutDocumentAsync(Rig rig)
+    {
+        var receipt = await CreatedAsync(await SubmitAsync(rig, BodyWithDocument(rig, null, null)));
+        var orderId = (Guid)receipt["id"]!;
+        await StoreApiHarness.SeedCallerMembershipAsync(rig.Fixture.Settings.Factory, "Quien atiende");
+        var advisor = rig.Fixture.Settings.ClientFor(
+            StoreApiHarness.TenantId,
+            OrdersPermissions.OrderRead,
+            OrdersPermissions.OrderManage,
+            OrdersPermissions.OrderApprove,
+            OrdersPermissions.OrderInvoice);
+        return (advisor, $"/api/v1/tenants/{Tenant}/orders/{orderId}");
+    }
+
+    private static async Task<HttpResponseMessage> PostWithEvidenceAsync(HttpClient client, string url, string evidence)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, url);
+        var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+        await ApiEvidence.WriteAsync(evidence, request, null, response);
+        return response;
+    }
+
+    private static async Task AssertBilledDocumentRequiredAsync(HttpResponseMessage response)
+    {
+        var problem = await PublicStoreFixture.JsonAsync(response);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal("order.order.billed_document_required", (string)problem["code"]!);
+        Assert.Equal("BillingParty", (string)problem["missingOn"]!);
+    }
+
+    // CA-3: el documento se completa en la facturación del pedido.
+    [Fact]
+    public async Task AStoreOrderWithoutDocumentIsNotMarkedPaidUntilTheDocumentIsCompleted()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+        await RequireDocumentOnBillingAsync(rig, true);
+        var (client, url) = await SubmitWithoutDocumentAsync(rig);
+        using var advisor = client;
+        var ct = TestContext.Current.CancellationToken;
+
+        await AssertBilledDocumentRequiredAsync(
+            await PostWithEvidenceAsync(advisor, $"{url}/mark-paid", "order_mark_paid_store_order_without_document.json"));
+
+        var detail = await PublicStoreFixture.JsonAsync(await advisor.GetAsync(url, ct));
+        using var edit = new HttpRequestMessage(HttpMethod.Put, url)
+        {
+            Content = JsonContent.Create(new
+            {
+                items = new[] { new { variantId = rig.Variant, quantity = 2 } },
+                notes = (string?)detail["order"]!["notes"],
+                billing = new
+                {
+                    party = new
+                    {
+                        name = "Ana Pérez",
+                        identificationType = "CC",
+                        identificationNumber = "1020304050",
+                        phone = "+573001234567",
+                        email = "ana@test.co",
+                        address = "Calle 1 # 2-3",
+                        country = "CO",
+                        departmentId = rig.Department,
+                        cityId = rig.City,
+                    },
+                    billingVatSurplus = false,
+                },
+            }),
+        };
+        edit.Headers.TryAddWithoutValidation("If-Match", $"\"{(long)detail["order"]!["version"]!}\"");
+        var edited = await advisor.SendAsync(edit, ct);
+        Assert.True(edited.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(edited));
+
+        var paid = await advisor.PostAsync($"{url}/mark-paid", content: null, ct);
+        Assert.True(paid.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(paid));
+        var invoiced = await advisor.PostAsync($"{url}/invoice", content: null, ct);
+        Assert.True(invoiced.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(invoiced));
+    }
+
+    [Fact]
+    public async Task AStoreOrderPaidWithoutDocumentIsNotInvoicedWhileTheTenantRequiresIt()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+        await RequireDocumentOnBillingAsync(rig, false);
+        var (client, url) = await SubmitWithoutDocumentAsync(rig);
+        using var advisor = client;
+        var paid = await advisor.PostAsync($"{url}/mark-paid", content: null, TestContext.Current.CancellationToken);
+        Assert.True(paid.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(paid));
+        await RequireDocumentOnBillingAsync(rig, true);
+
+        await AssertBilledDocumentRequiredAsync(
+            await PostWithEvidenceAsync(advisor, $"{url}/invoice", "order_invoice_store_order_without_document.json"));
+    }
+
+    [Fact]
+    public async Task AStoreOrderWithoutDocumentIsMarkedPaidWhenTheTenantDoesNotRequireIt()
+    {
+        await using var rig = await OpenRigWithOptionalDocumentAsync();
+        await RequireDocumentOnBillingAsync(rig, false);
+        var (client, url) = await SubmitWithoutDocumentAsync(rig);
+        using var advisor = client;
+
+        var paid = await advisor.PostAsync($"{url}/mark-paid", content: null, TestContext.Current.CancellationToken);
+
+        Assert.True(paid.StatusCode == HttpStatusCode.OK, await StoreApiHarness.BodyAsync(paid));
+    }
 }
