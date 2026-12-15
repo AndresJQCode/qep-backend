@@ -1,6 +1,8 @@
 using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
+using Modules.Invoicing.Domain;
 using Modules.Siigo.Application;
+using Modules.Siigo.Domain;
 
 namespace Bootstrapper;
 
@@ -18,11 +20,21 @@ internal sealed class SiigoCompanyAssignments(InvoicingAssignments assignments) 
         assignments.FindConnectionAsync(tenantId, companyId, ProviderKey, cancellationToken);
 
     public async Task<SiigoCompanyAssignmentOutcome> AssignAsync(
-        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, CancellationToken cancellationToken) =>
-        await assignments.MoveConnectionAsync(tenantId, actorId, ProviderKey, connectionId, companyId, cancellationToken) switch
+        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, CancellationToken cancellationToken)
+    {
+        try
         {
-            InvoicingMoveOutcome.Assigned => SiigoCompanyAssignmentOutcome.Assigned,
-            InvoicingMoveOutcome.CompanyTaken => SiigoCompanyAssignmentOutcome.CompanyTaken,
-            _ => throw new InvalidOperationException("Unknown move outcome."),
-        };
+            return await assignments.MoveConnectionAsync(tenantId, actorId, ProviderKey, connectionId, companyId, cancellationToken) switch
+            {
+                InvoicingMoveOutcome.Assigned => SiigoCompanyAssignmentOutcome.Assigned,
+                InvoicingMoveOutcome.CompanyTaken => SiigoCompanyAssignmentOutcome.CompanyTaken,
+                _ => throw new InvalidOperationException("Unknown move outcome."),
+            };
+        }
+        catch (InvoicingDomainException exception) when (exception.Code == InvoicingErrorCodes.AssignmentCompanyInvalid)
+        {
+            // La empresa se borró entre la consulta del handler y el guardado (candado de referencias): la ruta vieja conserva su código.
+            throw new SiigoDomainException(SiigoErrorCodes.SettingsCompanyInvalid, "The company does not exist in this tenant or is not active.");
+        }
+    }
 }
