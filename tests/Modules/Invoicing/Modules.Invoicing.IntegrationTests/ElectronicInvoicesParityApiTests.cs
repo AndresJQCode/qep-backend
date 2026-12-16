@@ -113,6 +113,24 @@ public sealed class ElectronicInvoicesParityApiTests
         Assert.Equal("Invoiced", neutral.Body.GetProperty("items")[0].GetProperty("status").GetString());
     }
 
+    // La lista nueva suma `providers`; la vieja no cambia.
+    [Fact]
+    public async Task TheBatchListIsTheSame()
+    {
+        await using var setup = await Setup.CreateAsync();
+        await setup.IssueAsync();
+
+        var legacy = await setup.SendAsync(HttpMethod.Get, setup.LegacyBatches());
+        var neutral = await setup.SendAsync(HttpMethod.Get, setup.NewBatches());
+
+        Assert.Equal(HttpStatusCode.OK, legacy.Status);
+        Assert.Equal(HttpStatusCode.OK, neutral.Status);
+        AssertSameAsLegacy(legacy.Body, neutral.Body);
+        var provider = Assert.Single(neutral.Body.GetProperty("items")[0].GetProperty("providers").EnumerateArray());
+        Assert.Equal(("siigo", "Siigo"), (provider.GetProperty("key").GetString(), provider.GetProperty("name").GetString()));
+        Assert.False(legacy.Body.GetProperty("items")[0].TryGetProperty("providers", out _));
+    }
+
     [Theory]
     [InlineData("order-in-progress", HttpStatusCode.Conflict, "invoicing.batch.order_in_progress")]
     [InlineData("unknown-batch", HttpStatusCode.NotFound, "invoicing.batch.not_found")]
@@ -204,7 +222,7 @@ public sealed class ElectronicInvoicesParityApiTests
         return JsonSerializer.SerializeToElement(node);
     }
 
-    /// <summary>Lo nuevo, llevado a los nombres y códigos de hoy, es idéntico a lo viejo: se quitan <c>provider</c> y <c>companyName</c>, se
+    /// <summary>Lo nuevo, llevado a los nombres y códigos de hoy, es idéntico a lo viejo: se quitan <c>provider</c>, <c>providers</c> y <c>companyName</c>, se
     /// renombran los campos con el nombre del proveedor y se traduce cada código con su gemelo.</summary>
     private static void AssertSameAsLegacy(JsonElement legacy, JsonElement neutral)
     {
@@ -217,7 +235,7 @@ public sealed class ElectronicInvoicesParityApiTests
     private static JsonNode? ToLegacy(JsonNode? node) => node switch
     {
         JsonObject value => new JsonObject(value
-            .Where(property => property.Key is not ("provider" or "companyName"))
+            .Where(property => property.Key is not ("provider" or "providers" or "companyName"))
             .Select(property => KeyValuePair.Create(LegacyName(property.Key), ToLegacy(property.Value)))),
         JsonArray array => new JsonArray([.. array.Select(ToLegacy)]),
         JsonValue value when value.TryGetValue<string>(out var text) && LegacyTwins.TryGetValue(text, out var twin) =>
