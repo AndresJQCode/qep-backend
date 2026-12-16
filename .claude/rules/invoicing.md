@@ -44,13 +44,14 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **`InvoicePreparationMode.Preview` es de la vista previa y no escribe en el Proveedor de facturación**
   (`APreviewPreparationThroughTheProviderPortNeverWritesInSiigo`). Puede dejar en QEP los avisos que el pedido necesita para quedar listo.
   Lo usa la vista previa neutra; la vieja usa su gemelo de Siigo.
-- **Sólo se registra el alias de acceso que un caso de uso consulta:** el de `invoice.issue` y el del módulo
-  (`InvoicingAccessRegistrationTests`). El de `calls.read` lo decide la tarjeta 509 con su caso de uso y su prueba; la asignación usa a
-  propósito la autorización sin alias.
-- **Las rutas viejas autorizan y validan dos veces hasta que se retiren (511), y se van juntas:** las diez fachadas que reciben
+- **Sólo se registra el alias de acceso que un caso de uso consulta:** el de `invoice.issue`, el de `calls.read` (lo consulta la ruta
+  vieja de fallas por el gateway; la política de `…/invoicing/call-failures` sólo acepta `invoicing.calls.read`) y el del módulo
+  (`InvoicingAccessRegistrationTests`). La asignación usa a propósito la autorización sin alias.
+- **Las rutas viejas autorizan y validan dos veces hasta que se retiren (511), y se van juntas:** las doce fachadas que reciben
   `ISiigoInvoicing` (`SiigoInvoiceAvailabilityHandler`, `GetSiigoInvoicesHandler`, `StampSiigoInvoiceHandler`,
   `ResolveSiigoInvoiceHandler`, `ConfirmSiigoAnnulmentHandler`, `GetSiigoInvoicePdfHandler`, `SendSiigoInvoiceWhatsAppHandler`,
-  `CreateSiigoInvoiceBatchHandler`, `GetSiigoInvoiceBatchHandler`, `ListSiigoInvoiceBatchesHandler`), `ISiigoInvoicing`,
+  `CreateSiigoInvoiceBatchHandler`, `GetSiigoInvoiceBatchHandler`, `ListSiigoInvoiceBatchesHandler`, `ListSiigoCallFailuresHandler`,
+  `GetSiigoCallFailureHandler`), `ISiigoInvoicing`,
   `SiigoInvoicingGateway`, `SiigoLegacyCodes`, `SiigoPaymentChoiceRules` y los validadores viejos, y los alias de `InvoicingAccess`.
   **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
 - **El `Down` de `MoveInvoicesFromSiigo` se frena** si hay facturas de otro Proveedor de facturación o ítems de tanda abiertos, antes de tocar nada.
@@ -60,6 +61,17 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   (`AStoredCodeRoundTripsToItself`), así que las rutas viejas vuelven al código de siempre (`ElectronicInvoicesParityApiTests`).
 - **Todo código `siigo.*` que lance Siigo se traduce en `SiigoInvoicingProvider.Translate`** (mismo tipo de excepción, así que mismo
   status): uno nuevo sin su caso sale tal cual por las rutas neutras.
+
+## Llamadas fallidas
+
+- **Cada Proveedor de facturación escribe sus fallas por `IInvoicingCallFailureLog`** (`invoicing.call_failures`, spec 2026-12-16); sólo se
+  guarda lo que falla. El escritor usa su propio `DbContext`, toma el tenant del `IExecutionContext` (sin tenant no escribe), no propaga
+  sus errores y en cada escritura borra hasta 200 filas de más de 7 días, de todos los tenants y de todos los proveedores (sin worker).
+- **El enmascarado es del adaptador y lo que enmascara se declara:** `IInvoicingProvider.CallFailures` (operaciones y máscaras) es
+  obligatorio y no admite listas vacías. Invoicing no lee ni arma un `curl`. `MultiProviderCallFailuresApiTests` recorre los proveedores
+  registrados y exige cada marcador en lo guardado.
+- **`provider` y `operation` se validan contra lo declarado** desde el handler (422 con campo, nunca cero filas en silencio), y una fila de
+  un proveedor que ya no está registrado se nombra con su clave.
 
 ## Registro legal y candados
 

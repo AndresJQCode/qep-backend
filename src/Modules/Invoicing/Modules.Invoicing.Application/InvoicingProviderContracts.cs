@@ -8,6 +8,59 @@ namespace Modules.Invoicing.Application;
 //
 // Lo que lleva datos del cliente (el cuerpo de la factura) no sale a ningún log: los records que lo guardan escriben un ToString sin él.
 
+/// <summary>Una credencial que el adaptador de un Proveedor de facturación enmascara en lo que guarda de una llamada fallida:
+/// <paramref name="Credential"/> es dónde viaja (un header, un campo del cuerpo) y <paramref name="Placeholder"/> lo que queda escrito en su
+/// lugar.</summary>
+public sealed record InvoicingCredentialMask
+{
+    public InvoicingCredentialMask(string credential, string placeholder)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(credential);
+        ArgumentException.ThrowIfNullOrWhiteSpace(placeholder);
+        Credential = credential;
+        Placeholder = placeholder;
+    }
+
+    public string Credential { get; }
+
+    public string Placeholder { get; }
+}
+
+/// <summary>Lo que un Proveedor de facturación declara de sus llamadas fallidas: las operaciones que guarda (el filtro <c>operation</c> se
+/// valida contra ellas) y lo que enmascara. Todo proveedor habla con credenciales: uno que no declara qué enmascara no se puede construir.
+/// </summary>
+public sealed record InvoicingCallFailureProfile
+{
+    public InvoicingCallFailureProfile(IReadOnlyList<string> operations, IReadOnlyList<InvoicingCredentialMask> masks)
+    {
+        ArgumentNullException.ThrowIfNull(operations);
+        ArgumentNullException.ThrowIfNull(masks);
+        if (operations.Count == 0)
+        {
+            throw new ArgumentException("At least one operation is required.", nameof(operations));
+        }
+
+        if (masks.Count == 0)
+        {
+            throw new ArgumentException("At least one credential mask is required.", nameof(masks));
+        }
+
+        if (operations.Any(operation =>
+                string.IsNullOrWhiteSpace(operation) || operation.Length > InvoicingCallFailure.OperationMaxLength))
+        {
+            throw new ArgumentException(
+                $"An operation is not blank and has at most {InvoicingCallFailure.OperationMaxLength} characters.", nameof(operations));
+        }
+
+        Operations = operations;
+        Masks = masks;
+    }
+
+    public IReadOnlyList<string> Operations { get; }
+
+    public IReadOnlyList<InvoicingCredentialMask> Masks { get; }
+}
+
 /// <summary>La forma de pago que quien factura eligió para un comprobante, en la factura de ese tipo.</summary>
 public sealed record InvoicePaymentChoice(InvoiceKind Kind, Guid ProofId, string ProviderPaymentTypeId);
 

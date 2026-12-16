@@ -9,7 +9,8 @@ namespace Modules.Siigo.IntegrationTests;
 
 /// <summary>
 /// Spec 2026-11-21: las fallas de las llamadas a Siigo, de punta a punta con el host entero contra Postgres. Las filas se siembran por
-/// SQL: la escritura la prueban <c>SiigoApiClientTests</c> y <c>SiigoCallFailureLogTests</c>.
+/// SQL: la escritura la prueban <c>SiigoApiClientTests</c> y <c>InvoicingCallFailureLogTests</c>. La ruta vieja responde desde
+/// Facturación electrónica, así que las filas viven en <c>invoicing.call_failures</c>.
 /// </summary>
 public sealed class SiigoCallFailuresApiTests
 {
@@ -33,18 +34,22 @@ public sealed class SiigoCallFailuresApiTests
     }
 
     private static async Task<Guid> SeedAsync(
-        string connectionString, Guid tenantId, string operation = "InvoiceCreate", int status = 400, int minutesAgo = 5, string? idempotencyKey = "abc123")
+        string connectionString, Guid tenantId, string operation = "InvoiceCreate", int status = 400, int minutesAgo = 5, string? idempotencyKey = "abc123",
+        string providerKey = "siigo")
     {
         var id = Guid.CreateVersion7();
         await ExecuteAsync(
             connectionString,
             """
-            INSERT INTO siigo.call_failures
-                (id, tenant_id, connection_id, operation, method, path, status, reason, idempotency_key, request_curl, response_body, trace_id, occurred_at)
-            VALUES (@id, @tenant, @tenant, @operation, 'POST', 'v1/invoices', @status, @reason, @key, @curl, @body, 'trace-1', now() - make_interval(mins => @minutes))
+            INSERT INTO invoicing.call_failures
+                (id, tenant_id, provider_key, connection_id, operation, method, path, status, reason, idempotency_key, provider_invoice_id,
+                 request_curl, response_body, trace_id, occurred_at)
+            VALUES (@id, @tenant, @provider, @tenant, @operation, 'POST', 'v1/invoices', @status, @reason, @key, 'sid-1', @curl, @body, 'trace-1',
+                now() - make_interval(mins => @minutes))
             """,
             ("id", id),
             ("tenant", tenantId),
+            ("provider", providerKey),
             ("operation", operation),
             ("status", status),
             ("reason", $"http_{status}"),
@@ -202,6 +207,43 @@ public sealed class SiigoCallFailuresApiTests
 
         Assert.Equal(0, (await client.GetFromJsonAsync<JsonObject>(Route(tenant.TenantId) + $"?from={tomorrow}", Ct))!["total"]!.GetValue<int>());
         Assert.Equal(1, (await client.GetFromJsonAsync<JsonObject>(Route(tenant.TenantId) + $"?from={yesterday}", Ct))!["total"]!.GetValue<int>());
+    }
+
+    [Fact]
+    public async Task TheOldRouteShowsOnlySiigoFailures()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var (factory, tenant, connectionString) = await ArrangeAsync(database);
+        using var _ = factory;
+        var siigo = await SeedAsync(connectionString, tenant.TenantId);
+        var other = await SeedAsync(connectionString, tenant.TenantId, providerKey: "fake");
+        using var client = Reader(factory, tenant);
+
+        var page = (await client.GetFromJsonAsync<JsonObject>(Route(tenant.TenantId), Ct))!;
+        var detail = await client.GetAsync(Route(tenant.TenantId, $"/{other}"), Ct);
+
+        Assert.Equal([siigo], page["items"]!.AsArray().Select(item => item!["id"]!.GetValue<Guid>()));
+        Assert.Equal(1, page["total"]!.GetValue<int>());
+        Assert.Equal(HttpStatusCode.NotFound, detail.StatusCode);
+        Assert.Equal("siigo.call_failure.not_found", (await detail.Content.ReadFromJsonAsync<JsonObject>(Ct))!["code"]!.GetValue<string>());
+    }
+
+    [Fact]
+    public async Task TheOldRouteStillAnswersTheOldFieldNames()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        var (factory, tenant, connectionString) = await ArrangeAsync(database);
+        using var _ = factory;
+        var id = await SeedAsync(connectionString, tenant.TenantId);
+        using var client = Reader(factory, tenant);
+
+        var detail = (await client.GetFromJsonAsync<JsonObject>(Route(tenant.TenantId, $"/{id}"), Ct))!;
+
+        Assert.Equal("sid-1", detail["siigoInvoiceId"]!.GetValue<string>());
+        Assert.False(detail.ContainsKey("provider"));
+        Assert.False(detail.ContainsKey("providerInvoiceId"));
     }
 
     [Fact]

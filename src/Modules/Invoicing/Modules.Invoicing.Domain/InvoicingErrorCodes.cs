@@ -130,6 +130,11 @@ public static class InvoicingErrorCodes
     /// <summary>La factura de flete se descartó porque la del pedido fue rechazada: nunca se mandó.</summary>
     public const string InvoiceOrderRejected = "invoicing.invoice.order_rejected";
 
+    // Llamadas fallidas.
+
+    /// <summary>404: la llamada fallida no existe en el tenant (o ya venció a los 7 días).</summary>
+    public const string CallFailureNotFound = "invoicing.call_failure.not_found";
+
     // Tandas.
 
     /// <summary>422: una tanda de facturación lleva entre 1 y 50 pedidos.</summary>

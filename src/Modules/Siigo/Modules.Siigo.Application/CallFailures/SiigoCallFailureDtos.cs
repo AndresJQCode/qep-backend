@@ -1,5 +1,3 @@
-using Modules.Siigo.Domain;
-
 namespace Modules.Siigo.Application.CallFailures;
 
 /// <summary>
@@ -18,24 +16,7 @@ public sealed record SiigoCallFailureSummaryDto(
     string Reason,
     string? IdempotencyKey,
     string? SiigoInvoiceId,
-    string? TraceId)
-{
-    public static SiigoCallFailureSummaryDto From(SiigoCallFailure failure)
-    {
-        ArgumentNullException.ThrowIfNull(failure);
-        return new SiigoCallFailureSummaryDto(
-            failure.Id,
-            failure.OccurredAt,
-            failure.Operation.ToString(),
-            failure.Method,
-            failure.Path,
-            failure.Status,
-            failure.Reason,
-            failure.IdempotencyKey,
-            failure.SiigoInvoiceId,
-            failure.TraceId);
-    }
-}
+    string? TraceId);
 
 public sealed record SiigoCallFailurePageDto(IReadOnlyList<SiigoCallFailureSummaryDto> Items, int Total, int Page, int PageSize);
 
@@ -57,23 +38,5 @@ public sealed record SiigoCallFailureDetailDto(
     string RequestCurl,
     string? ResponseBody)
 {
-    public static SiigoCallFailureDetailDto From(SiigoCallFailure failure)
-    {
-        ArgumentNullException.ThrowIfNull(failure);
-        return new SiigoCallFailureDetailDto(
-            failure.Id,
-            failure.OccurredAt,
-            failure.Operation.ToString(),
-            failure.Method,
-            failure.Path,
-            failure.Status,
-            failure.Reason,
-            failure.IdempotencyKey,
-            failure.SiigoInvoiceId,
-            failure.TraceId,
-            failure.RequestCurl,
-            failure.ResponseBody);
-    }
-
     public override string ToString() => "SiigoCallFailureDetailDto { }";
 }

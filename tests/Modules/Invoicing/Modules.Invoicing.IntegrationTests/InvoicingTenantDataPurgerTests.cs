@@ -21,6 +21,8 @@ public sealed class InvoicingTenantDataPurgerTests
         await world.SeedInvoiceAsync(world.MainConnection, "Pending");
         await SeedBatchAsync(world, world.TenantId);
         var witnessId = Guid.CreateVersion7();
+        await SeedCallFailureAsync(world, world.TenantId);
+        await SeedCallFailureAsync(world, witnessId);
         await InvoicingApiHarness.ExecuteAsync(
             world.ConnectionString,
             """
@@ -34,11 +36,12 @@ public sealed class InvoicingTenantDataPurgerTests
         var before = await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId);
         Assert.All(purger.Tables, table => Assert.True(before[table.Table] > 0, $"{table.Table} was not seeded"));
         Assert.Equal(1, witnessBefore["company_providers"]);
+        Assert.Equal(1, witnessBefore["call_failures"]);
 
         var purged = await purger.PurgeAsync(world.TenantId, Ct);
 
-        // Dos asignaciones, una factura y una tanda; el ítem sale en cascada y no cuenta.
-        Assert.Equal(4, purged);
+        // Dos asignaciones, una factura, una tanda y una llamada fallida; el ítem sale en cascada y no cuenta.
+        Assert.Equal(5, purged);
         Assert.All(await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, witnessId));
         Assert.Equal(0, await purger.PurgeAsync(world.TenantId, Ct));
@@ -71,6 +74,16 @@ public sealed class InvoicingTenantDataPurgerTests
     private static Task<long> ConnectionsAsync(InvoicingWorld world, Guid tenantId) =>
         InvoicingApiHarness.ScalarAsync<long>(
             world.ConnectionString, "SELECT count(*) FROM integrations.connections WHERE tenant_id = @tenant", ("tenant", tenantId));
+
+    private static Task SeedCallFailureAsync(InvoicingWorld world, Guid tenantId) =>
+        InvoicingApiHarness.ExecuteAsync(
+            world.ConnectionString,
+            """
+            INSERT INTO invoicing.call_failures (id, tenant_id, provider_key, connection_id, operation, method, path, reason, request_curl,
+                occurred_at)
+            VALUES (gen_random_uuid(), @tenant, 'siigo', gen_random_uuid(), 'ListRead', 'GET', 'v1/x', 'http_500', 'curl', now())
+            """,
+            ("tenant", tenantId));
 
     private static async Task SeedBatchAsync(InvoicingWorld world, Guid tenantId) =>
         await InvoicingApiHarness.ExecuteAsync(

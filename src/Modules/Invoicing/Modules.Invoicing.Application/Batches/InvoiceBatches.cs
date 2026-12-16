@@ -1,4 +1,3 @@
-using System.Globalization;
 using System.Text.Json;
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
@@ -440,11 +439,11 @@ public sealed class ListInvoiceBatchesValidator : AbstractValidator<ListInvoiceB
     public ListInvoiceBatchesValidator()
     {
         RuleFor(query => query.Page)
-            .Must(value => InvoiceBatchPaging.TryInt(value, out _))
+            .Must(value => InvoicingPaging.TryInt(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.Page))
             .WithMessage("The page must be a whole number.");
         RuleFor(query => query.PageSize)
-            .Must(value => InvoiceBatchPaging.TryInt(value, out _))
+            .Must(value => InvoicingPaging.TryInt(value, out _))
             .When(query => !string.IsNullOrWhiteSpace(query.PageSize))
             .WithMessage("The page size must be a whole number.");
     }
@@ -471,8 +470,8 @@ public sealed class ListInvoiceBatchesHandler(
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
-        var page = InvoiceBatchPaging.NormalizePage(Int(query.Page) ?? 1);
-        var pageSize = InvoiceBatchPaging.NormalizePageSize(Int(query.PageSize) ?? 0);
+        var page = InvoicingPaging.NormalizePage(Int(query.Page) ?? 1);
+        var pageSize = InvoicingPaging.NormalizePageSize(Int(query.PageSize) ?? 0);
         var (items, total) = await batches.SearchAsync(query.TenantId, page, pageSize, cancellationToken);
         // La fila de un pedido fallido no mueve los contadores, pero sí dice con qué proveedor se intentó.
         InvoiceBatchItem[] listed = [.. items.SelectMany(batch => batch.Items)];
@@ -483,33 +482,7 @@ public sealed class ListInvoiceBatchesHandler(
             [.. items.Select(batch => InvoiceBatchSummaryDto.From(batch, linked, now, reader, freights))], total, page, pageSize);
     }
 
-    private static int? Int(string? value) => InvoiceBatchPaging.TryInt(value, out var parsed) ? parsed : null;
-}
-
-/// <summary>El paginado de la lista de tandas. Los dos valores llegan como texto. La lista de llamadas fallidas tiene todavía su propia
-/// copia en el módulo de su Proveedor de facturación: el repo tiene una clase de paginado por módulo y los módulos no se ven. Juntarlas pediría una pieza
-/// nueva compartida para una copia que se va cuando las llamadas fallidas lleguen aquí y se retire la ruta vieja.</summary>
-internal static class InvoiceBatchPaging
-{
-    public const int DefaultPageSize = 25;
-
-    public const int MaxPageSize = 100;
-
-    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
-    /// se recorta a ésta: sin el tope el producto se desborda y la consulta sale con un desplazamiento negativo (500).</summary>
-    public const int MaxPage = int.MaxValue / MaxPageSize;
-
-    public static int NormalizePage(int page) => Math.Clamp(page, 1, MaxPage);
-
-    public static int NormalizePageSize(int pageSize) => pageSize switch
-    {
-        < 1 => DefaultPageSize,
-        > MaxPageSize => MaxPageSize,
-        _ => pageSize,
-    };
-
-    public static bool TryInt(string? value, out int result) =>
-        int.TryParse(value?.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out result);
+    private static int? Int(string? value) => InvoicingPaging.TryInt(value, out var parsed) ? parsed : null;
 }
 
 /// <summary>Las formas de pago elegidas, tal como el ítem de la tanda las guarda (<c>payments_json</c>) hasta que el worker factura el
