@@ -31,7 +31,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
     private static readonly string[] ForbiddenKeys =
     [
         "rates", "rate", "hourlyRate", "suggested", "suggestedTotal", "comments", "clientRequest", "estimatorMemberId", "estimatorName",
-        "recordedBy", "channel", "serviceTypeId", "serviceTypes", "allowedActions", "missing", "pricing"
+        "recordedBy", "recordedByName", "channel", "serviceTypeId", "serviceTypes", "allowedActions", "missing", "pricing"
     ];
 
     private async Task<Setup> SetUpAsync() => await ProjectPricingSupport.SetUpAsync(await sharedHost.StartTestAsync());
@@ -180,6 +180,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.DoesNotContain("recordedBy", names);
         var console = await ConsoleAsync(setup, first.Quotation.Id);
         Assert.Equal(("Approved", "Link", (Guid?)null), (console.Status, console.Approval!.Channel, console.Approval.RecordedBy));
+        Assert.Null(console.Approval.RecordedByName);
         Assert.Equal(first.Quotation.Version + 1, console.Version);
         Assert.Equal([532_000m, 399_000m, 399_000m], console.Pricing!.Milestones.Select(milestone => milestone.TaxAmount));
         Assert.Equal(

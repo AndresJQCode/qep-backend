@@ -25,8 +25,11 @@ public sealed class ProjectQuotationComposer(
         var plan = quotation.ProjectPlan
             ?? throw new InvalidOperationException("Only a quotation with a project plan can be composed.");
         var clientNames = await customers.FindNamesAsync(tenantId, [quotation.ClientId], cancellationToken);
+        Guid[] recordedBy = quotation.ProjectApproval?.RecordedBy is { } recorder ? [recorder] : [];
         var people = await advisors.FindAsync(
-            tenantId, [.. new[] { quotation.AdvisorId.Value, plan.EstimatorMemberId }.Distinct()], cancellationToken);
+            tenantId,
+            [.. new[] { quotation.AdvisorId.Value, plan.EstimatorMemberId }.Concat(recordedBy).Distinct()],
+            cancellationToken);
         var catalog = await roles.ListAsync(tenantId, cancellationToken);
         var tasksAvailable = await ProjectTaskAvailability.IsAvailableAsync(tenantModules, tenantId, cancellationToken);
         var canManage = ProjectQuotationAccess.CanSeePricing(executionContext);
@@ -60,15 +63,20 @@ public sealed class ProjectQuotationComposer(
             quotation.UpdatedAt,
             quotation.Version,
             tasksAvailable ? plan.EstimationTaskId : null,
-            ApprovalOf(quotation),
+            ApprovalOf(quotation, people),
             quotation.SentAt);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
-    private static ProjectQuotationApprovalDto? ApprovalOf(Quotation quotation) =>
+    private static ProjectQuotationApprovalDto? ApprovalOf(
+        Quotation quotation, IReadOnlyDictionary<Guid, QuotationAdvisor> people) =>
         quotation.ProjectApproval is { } approval
             ? new ProjectQuotationApprovalDto(
-                approval.ApprovedOn, approval.Channel.ToString(), approval.RecordedBy, approval.AcceptedOptionalPhaseIds)
+                approval.ApprovedOn,
+                approval.Channel.ToString(),
+                approval.RecordedBy,
+                approval.RecordedBy is { } recorder ? people.GetValueOrDefault(recorder)?.Label : null,
+                approval.AcceptedOptionalPhaseIds)
             : null;
 
     /// <summary>

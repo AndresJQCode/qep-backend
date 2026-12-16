@@ -95,7 +95,9 @@ public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? Accepted
 /// la tarea; la pantalla no necesita conocer la regla del módulo para dejar de bloquear el campo.</item>
 /// <item><c>Approval</c> es la aprobación a mano (spec 2026-12-15 de aprobación), o <c>null</c> si no está aprobada; nunca omitido.
 /// Viaja a todo lector (<c>projects.read</c>) y no trae montos: lo que se cobra va en <c>Pricing.Milestones</c>, sólo para quien gestiona.
-/// <c>RecordedBy</c> es el miembro que la registró y es <c>null</c> sólo en la aprobación por enlace. En una aprobada,
+/// <c>RecordedBy</c> es el miembro que la registró y es <c>null</c> sólo en la aprobación por enlace. <c>RecordedByName</c> viaja ya
+/// resuelto como <c>LeadName</c> (nombre, o correo si la membresía no tiene nombre) para que la pantalla no cruce ids; es <c>null</c> en
+/// la aprobación por enlace y si la membresía ya no está en la empresa. En una aprobada,
 /// <c>Pricing.Milestones</c> y <c>Pricing.Support.Milestone</c> son los montos <b>congelados</b> al aprobar (el hito de cada fase
 /// opcional aceptada va al final) y <c>Pricing.Totals</c> es el del documento aprobado: la pantalla no recalcula nada.</item>
 /// </list>
@@ -127,10 +129,10 @@ public sealed record ProjectQuotationDto(
     ProjectQuotationApprovalDto? Approval = null,
     DateTimeOffset? SentAt = null);
 
-/// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró y las fases
-/// opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>
+/// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró (id y nombre)
+/// y las fases opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>
 public sealed record ProjectQuotationApprovalDto(
-    DateOnly ApprovedOn, string Channel, Guid? RecordedBy, IReadOnlyList<Guid> AcceptedOptionalPhaseIds);
+    DateOnly ApprovedOn, string Channel, Guid? RecordedBy, string? RecordedByName, IReadOnlyList<Guid> AcceptedOptionalPhaseIds);
 
 /// <summary>Fases, ítems sueltos, supuestos y exclusiones. Las listas viajan siempre, vacías si no hay nada: una lista que
 /// desaparece obliga a la pantalla a distinguir «sin dato» de «cero».</summary>
