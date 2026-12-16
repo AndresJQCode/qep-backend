@@ -16,8 +16,10 @@ public sealed record ListSiigoCallFailuresQuery(
     Guid TenantId, string? Operation, string? Status, string? From, string? To, string? Page, string? PageSize)
     : IQuery<SiigoCallFailurePageDto>;
 
-/// <summary>La paginación de las listas de Siigo: las fallas y las tandas. Un valor fuera de rango se recorta, y la respuesta devuelve el
-/// que se usó.</summary>
+/// <summary>La paginación de la lista de fallas de Siigo. Un valor fuera de rango se recorta, y la respuesta devuelve el que se usó. La
+/// lista de tandas la pagina Facturación electrónica con su propia copia (<c>InvoiceBatchPaging</c>): el repo tiene una clase de paginado
+/// por módulo y los dos no se ven; ésta desaparece cuando las llamadas fallidas pasen a Facturación electrónica y se retire la ruta
+/// vieja.</summary>
 public static class SiigoCallFailurePaging
 {
     public const int DefaultPageSize = 25;

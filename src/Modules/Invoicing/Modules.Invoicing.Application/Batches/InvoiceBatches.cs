@@ -481,7 +481,9 @@ public sealed class ListInvoiceBatchesHandler(
     private static int? Int(string? value) => InvoiceBatchPaging.TryInt(value, out var parsed) ? parsed : null;
 }
 
-/// <summary>El paginado de la lista de tandas. Los dos valores llegan como texto.</summary>
+/// <summary>El paginado de la lista de tandas. Los dos valores llegan como texto. La lista de llamadas fallidas tiene todavía su propia
+/// copia en el módulo de su Proveedor de facturación: el repo tiene una clase de paginado por módulo y los módulos no se ven. Juntarlas pediría una pieza
+/// nueva compartida para una copia que se va cuando las llamadas fallidas lleguen aquí y se retire la ruta vieja.</summary>
 internal static class InvoiceBatchPaging
 {
     public const int DefaultPageSize = 25;

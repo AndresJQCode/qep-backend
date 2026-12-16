@@ -39,7 +39,8 @@ internal sealed class WmsCatalogReader(IProductRepository products, IOptionDefin
                 pair.Variant.PackagingUnits,
                 CatalogVariantReads.IsSellable(pair.Product, pair.Variant),
                 pair.Product.Kind,
-                pair.Product.SalesUnit))
+                pair.Product.SalesUnit,
+                TracksInventory: pair.Product.TracksInventory))
             .ToArray();
     }
 

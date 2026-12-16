@@ -33,7 +33,10 @@ public sealed class ProductExportApiTests
     ];
 
     private static readonly string[] ExpectedHeaders =
-        ["Código", "Código de barras", "Producto", "Variante", "Descripción", "Estado", "Tasa de impuesto", "Precio base COP"];
+        [
+        "Código", "Código de barras", "Producto", "Variante", "Descripción", "Estado", "Tasa de impuesto", "Maneja inventario",
+        "Precio base COP",
+    ];
 
     private static readonly string[] SizeValues = ["S", "M", "L"];
 
@@ -81,19 +84,19 @@ public sealed class ProductExportApiTests
         using var workbook = new XLWorkbook(new MemoryStream(storage.Content));
         var sheet = workbook.Worksheets.First();
 
-        // Seven fixed columns (code, barcode, product, variant, description, status, tax rate), then
-        // one base price per currency, so the COP price is column 8. Header per scale (discount,
+        // Eight fixed columns (code, barcode, product, variant, description, status, tax rate, tracks inventory), then
+        // one base price per currency, so the COP price is column 9. Header per scale (discount,
         // then the final in each currency in use), ordered by from unit: 1-9 appears once even
         // though two products share it. The products are COP-only.
-        Assert.Equal("Precio base COP", sheet.Cell(1, 8).GetString());
+        Assert.Equal("Precio base COP", sheet.Cell(1, 9).GetString());
         Assert.Equal(
             [
                 "Descuento 1-9 (%)", "Final 1-9 COP",
                 "Descuento 10-19 (%)", "Final 10-19 COP",
                 "Descuento 20-99 (%)", "Final 20-99 COP",
             ],
-            Enumerable.Range(9, 6).Select(column => sheet.Cell(1, column).GetString()).ToArray());
-        Assert.Empty(sheet.Cell(1, 15).GetString());
+            Enumerable.Range(10, 6).Select(column => sheet.Cell(1, column).GetString()).ToArray());
+        Assert.Empty(sheet.Cell(1, 16).GetString());
 
         // Rows are ordered by code: AAA-1, BBB-2, CCC-3.
         Assert.Equal("AAA-1", sheet.Cell(2, 1).GetString());
@@ -101,23 +104,23 @@ public sealed class ProductExportApiTests
         Assert.Equal("CCC-3", sheet.Cell(4, 1).GetString());
 
         // A has 1-9 and 10-19, and leaves 20-99 empty.
-        Assert.Equal(10m, sheet.Cell(2, 9).GetValue<decimal>());
-        Assert.Equal(45_000m, sheet.Cell(2, 10).GetValue<decimal>());
-        Assert.Equal(15m, sheet.Cell(2, 11).GetValue<decimal>());
-        Assert.Equal(42_500m, sheet.Cell(2, 12).GetValue<decimal>());
-        Assert.True(sheet.Cell(2, 13).IsEmpty());
+        Assert.Equal(10m, sheet.Cell(2, 10).GetValue<decimal>());
+        Assert.Equal(45_000m, sheet.Cell(2, 11).GetValue<decimal>());
+        Assert.Equal(15m, sheet.Cell(2, 12).GetValue<decimal>());
+        Assert.Equal(42_500m, sheet.Cell(2, 13).GetValue<decimal>());
         Assert.True(sheet.Cell(2, 14).IsEmpty());
+        Assert.True(sheet.Cell(2, 15).IsEmpty());
 
         // B shares 1-9 with A, leaves 10-19 empty and has 20-99.
-        Assert.Equal(40m, sheet.Cell(3, 9).GetValue<decimal>());
-        Assert.Equal(30_000m, sheet.Cell(3, 10).GetValue<decimal>());
-        Assert.True(sheet.Cell(3, 11).IsEmpty());
+        Assert.Equal(40m, sheet.Cell(3, 10).GetValue<decimal>());
+        Assert.Equal(30_000m, sheet.Cell(3, 11).GetValue<decimal>());
         Assert.True(sheet.Cell(3, 12).IsEmpty());
-        Assert.Equal(50m, sheet.Cell(3, 13).GetValue<decimal>());
-        Assert.Equal(25_000m, sheet.Cell(3, 14).GetValue<decimal>());
+        Assert.True(sheet.Cell(3, 13).IsEmpty());
+        Assert.Equal(50m, sheet.Cell(3, 14).GetValue<decimal>());
+        Assert.Equal(25_000m, sheet.Cell(3, 15).GetValue<decimal>());
 
         // C has no scale: every scale cell empty, not zeros.
-        for (var column = 9; column <= 14; column++)
+        for (var column = 10; column <= 15; column++)
         {
             Assert.True(sheet.Cell(4, column).IsEmpty());
         }
@@ -195,7 +198,7 @@ public sealed class ProductExportApiTests
 
         Assert.Equal(
             ExpectedHeaders,
-            Enumerable.Range(1, 8).Select(column => sheet.Cell(1, column).GetString()).ToArray());
+            Enumerable.Range(1, 9).Select(column => sheet.Cell(1, column).GetString()).ToArray());
         Assert.Equal(5, sheet.LastRowUsed()!.RowNumber());
 
         string[] RowOf(int row) =>
@@ -217,10 +220,50 @@ public sealed class ProductExportApiTests
         Assert.Equal(["VS-001", "", "Vela de soja", "", "", "Activo"], RowOf(5));
 
         // El precio es de la variante, no del producto.
-        Assert.Equal(40_000m, sheet.Cell(2, 8).GetValue<decimal>());
-        Assert.Equal(45_000m, sheet.Cell(3, 8).GetValue<decimal>());
-        Assert.Equal(50_000m, sheet.Cell(4, 8).GetValue<decimal>());
-        Assert.Equal(BaseCop, sheet.Cell(5, 8).GetValue<decimal>());
+        Assert.Equal(40_000m, sheet.Cell(2, 9).GetValue<decimal>());
+        Assert.Equal(45_000m, sheet.Cell(3, 9).GetValue<decimal>());
+        Assert.Equal(50_000m, sheet.Cell(4, 9).GetValue<decimal>());
+        Assert.Equal(BaseCop, sheet.Cell(5, 9).GetValue<decimal>());
+    }
+
+    [Fact]
+    public async Task ExportWritesWhetherTheProductTracksInventory()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = new QepApiFactory(database.GetConnectionString(), storage);
+        using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
+        await SeedTenantAsync(factory);
+
+        foreach (var (code, tracksInventory) in new[] { ("VS-001", true), ("VS-002", false) })
+        {
+            var created = await client.PostAsJsonAsync(
+                $"/api/v1/tenants/{TenantId}/catalog/products",
+                new
+                {
+                    name = "Vela " + code,
+                    tracksInventory,
+                    variants = new[]
+                    {
+                        ProductBodies.Variant(
+                            null, code, new { prices = new Dictionary<string, decimal> { ["COP"] = BaseCop } })
+                    },
+                },
+                TestContext.Current.CancellationToken);
+            created.EnsureSuccessStatusCode();
+        }
+
+        var response = await client.PostAsync(
+            ExportUrl(), content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.NotNull(storage.Content);
+        using var workbook = new XLWorkbook(new MemoryStream(storage.Content));
+        var sheet = workbook.Worksheets.First();
+
+        Assert.Equal("Maneja inventario", sheet.Cell(1, 8).GetString());
+        Assert.Equal(("VS-001", "Sí"), (sheet.Cell(2, 1).GetString(), sheet.Cell(2, 8).GetString()));
+        Assert.Equal(("VS-002", "No"), (sheet.Cell(3, 1).GetString(), sheet.Cell(3, 8).GetString()));
     }
 
     // Spec 2026-09-17, punto 8a: el nombre del archivo lleva la hora del tenant. Con el reloj en el 31

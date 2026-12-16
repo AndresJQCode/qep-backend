@@ -64,10 +64,9 @@ internal static class InvoicingRegistration
         services.AddScoped<IInvoiceBatchItemInvoker, InvoicingBatchItemInvoker>();
 
         // Hasta que se retire lo viejo, un rol con sólo el permiso de Siigo y un tenant con sólo el módulo siigo prendido no pierden el acceso
-        // a las facturas ni a las tandas, que ahora son de Facturación electrónica.
+        // a las facturas ni a las tandas, que ahora son de Facturación electrónica. El de emitir lo consultan InvoiceSupport.AuthorizeAsync
+        // y el worker de tandas (InvoicingBatchItemInvoker); el del módulo, la misma autorización. No se registra un alias sin consumidor.
         services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssue));
-        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.SettingsManage, SiigoPermissions.SettingsManage));
-        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.CallsRead, SiigoPermissions.CallsRead));
         services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
         // Las filas guardadas con un código de Siigo se leen con el neutro.
         foreach (var alias in SiigoLegacyCodes.StoredAliases())

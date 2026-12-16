@@ -70,9 +70,9 @@ public sealed class ElectronicInvoicesParityApiTests
             scenario == "without-provider" ? JsonValueKind.Null : JsonValueKind.Object, neutral.GetProperty("provider").ValueKind);
     }
 
-    // Desviación 3: sin proveedor no hay quién diga qué monedas factura, así que la ruta nueva dice que falta el proveedor.
+    // La moneda la dice el proveedor, así que sin proveedor las dos rutas dicen que falta (tarjeta 520: el orden de la emisión).
     [Fact]
-    public async Task TheOnlyDifferentAvailabilityIsAForeignCurrencyWithoutProvider()
+    public async Task AForeignCurrencyWithoutProviderIsNoConnectionOnBothRoutes()
     {
         await using var setup = await Setup.CreateAsync();
         await setup.ExecuteAsync("UPDATE invoicing.company_providers SET provider_key = NULL, connection_id = NULL, version = version + 1");
@@ -80,7 +80,7 @@ public sealed class ElectronicInvoicesParityApiTests
 
         var (legacy, neutral) = await setup.BothAsync(HttpMethod.Get, "/availability", HttpStatusCode.OK);
 
-        Assert.Equal("siigo.invoice.currency_unsupported", legacy.GetProperty("reason").GetString());
+        AssertSameAsLegacy(legacy, neutral);
         Assert.Equal("invoicing.invoice.no_connection", neutral.GetProperty("reason").GetString());
     }
 

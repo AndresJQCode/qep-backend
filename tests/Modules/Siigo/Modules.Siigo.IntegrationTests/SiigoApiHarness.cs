@@ -217,10 +217,14 @@ internal static class SiigoApiHarness
 
     internal sealed record CompanyRef(Guid Id, string BankName, string AccountNumber);
 
-    /// <summary>La empresa con su cuenta de cobro en COP (la que el pedido congela en <c>BillingAccount</c>) y, si se pide, tasas de
-    /// retención asignadas.</summary>
+    /// <summary>La empresa con su cuenta de cobro en <paramref name="currency"/> (la que el pedido congela en <c>BillingAccount</c>) y, si
+    /// se pide, tasas de retención asignadas.</summary>
     public static async Task<CompanyRef> CreateCompanyAsync(
-        HttpClient client, Guid tenantId, string name = "Origen Botánico SAS", IReadOnlyList<Guid>? withholdingTaxRateIds = null)
+        HttpClient client,
+        Guid tenantId,
+        string name = "Origen Botánico SAS",
+        IReadOnlyList<Guid>? withholdingTaxRateIds = null,
+        string currency = "COP")
     {
         var accountNumber = $"{Random.Shared.Next(100000000, 999999999)}";
         var response = await client.PostAsJsonAsync(
@@ -228,7 +232,7 @@ internal static class SiigoApiHarness
             new
             {
                 name,
-                bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber, currency = "COP" } },
+                bankAccounts = new[] { new { bankName = "Bancolombia", accountNumber, currency } },
                 taxId = $"901.{Random.Shared.Next(100, 999)}.{Random.Shared.Next(100, 999)}-2",
                 country = "CO",
                 documentType = "NIT",
@@ -255,10 +259,16 @@ internal static class SiigoApiHarness
         return await ReadIdAsync(response);
     }
 
-    /// <summary>Un producto con una sola variante (el código va en la variante) y precio COP de lista.</summary>
+    /// <summary>Un producto con una sola variante (el código va en la variante), precio COP de lista y, si se pide, precio en USD.</summary>
     public static async Task<Guid> CreateProductAsync(
-        HttpClient client, Guid tenantId, string code, string name, decimal priceCop, Guid? taxRateId)
+        HttpClient client, Guid tenantId, string code, string name, decimal priceCop, Guid? taxRateId, decimal? priceUsd = null)
     {
+        var prices = new Dictionary<string, decimal> { ["COP"] = priceCop };
+        if (priceUsd is { } usd)
+        {
+            prices["USD"] = usd;
+        }
+
         var response = await client.PostAsJsonAsync(
             $"/api/v1/tenants/{tenantId}/catalog/products",
             new
@@ -272,7 +282,7 @@ internal static class SiigoApiHarness
                         code,
                         pricing = new
                         {
-                            prices = new Dictionary<string, decimal> { ["COP"] = priceCop },
+                            prices,
                             scales = new object[]
                             {
                                 new { fromUnit = 1, toUnit = 999_999, discount = 0m, restriction = "multiple", multiple = 1 },

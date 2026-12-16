@@ -16,6 +16,10 @@ public enum SkipReason
     /// <summary>Una línea de servicio no produce nada.</summary>
     Service,
 
+    /// <summary>El producto no maneja inventario (<c>Product.TracksInventory</c>): se lee del catálogo al aplicar el evento, no
+    /// viaja congelado.</summary>
+    UntrackedProduct,
+
     /// <summary>El inventario básico no conoce lotes ni series.</summary>
     LotOrSerial,
 
@@ -75,6 +79,11 @@ public static class InventoryLineFilter
         if (kind == ProductKind.Service)
         {
             return SkipReason.Service;
+        }
+
+        if (snapshot is { TracksInventory: false })
+        {
+            return SkipReason.UntrackedProduct;
         }
 
         if (snapshot is null && profile is null)

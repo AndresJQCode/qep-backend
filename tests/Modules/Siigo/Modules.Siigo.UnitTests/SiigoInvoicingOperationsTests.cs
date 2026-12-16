@@ -134,13 +134,16 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal(SiigoPreparationRefusal.NotConfigured, Assert.IsType<SiigoPreparation.Refused>(result).Reason);
     }
 
+    // Tarjeta 520 (CA-1): la disponibilidad pregunta lo mismo que la preparación, sin armar ni escribir. La moneda va antes que la
+    // configuración, como al preparar.
     [Theory]
     [InlineData("USD", true, SiigoPreparationRefusal.CurrencyUnsupported)]
+    [InlineData("USD", false, SiigoPreparationRefusal.CurrencyUnsupported)]
     [InlineData("COP", false, SiigoPreparationRefusal.NotConfigured)]
     [InlineData("COP", true, null)]
-    public async Task RefusalForReadsCurrencyAndConfiguration(string currency, bool configured, object? expected)
+    public async Task RefusalForChecksTheCurrencyBeforeTheSettings(string currency, bool configured, SiigoPreparationRefusal? expected)
     {
-        var harness = new Harness();
+        var harness = new Harness { Input = Order() with { Currency = currency } };
         if (!configured)
         {
             harness.Settings = null;
@@ -148,9 +151,22 @@ public sealed class SiigoInvoicingOperationsTests
 
         var refusal = await harness.Operations.RefusalForAsync(TenantId, ConnectionId, currency, CancellationToken.None);
 
-        Assert.Equal((SiigoPreparationRefusal?)expected, refusal);
+        Assert.Equal(expected, refusal);
         // Sólo lee: a Siigo no se le pregunta nada (cualquier otra llamada al borde haría fallar el doble).
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
+    }
+
+    [Fact]
+    public async Task PrepareWithTheOrderAtHandGivesTheSameDraftAsByItsId()
+    {
+        var harness = new Harness();
+
+        var byId = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Preview));
+        var withTheOrder = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareAsync(
+            TenantId, ConnectionId, harness.Input, [], SiigoPreparationMode.Preview, CancellationToken.None));
+
+        var (first, second) = (Assert.Single(byId.Drafts), Assert.Single(withTheOrder.Drafts));
+        Assert.Equal((first.Request.Json, first.Total, byId.OrderVersion), (second.Request.Json, second.Total, withTheOrder.OrderVersion));
     }
 
     [Fact]

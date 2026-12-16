@@ -255,6 +255,11 @@ rebanada 2); la auditoría (las rutas nuevas despachan los mismos comandos, que 
 
 ### Desviaciones (se nombran en el cierre; no frenan)
 
+**Actualización al traer `develop` (tarjeta 520):** las rutas viejas ya usan el orden de la emisión, así que la desviación 3 quedó sin
+efecto: un pedido en otra moneda y sin proveedor responde `no_connection` en las dos
+(`AForeignCurrencyWithoutProviderIsNoConnectionOnBothRoutes`), y `RefusalForAsync` es la única comprobación de moneda y configuración de
+las dos disponibilidades.
+
 1. **`payments[].siigoPaymentTypeId` → `payments[].providerPaymentTypeId`** en el cuerpo de `POST /invoicing/batches` y en
    `drafts[].payments[]` de `GET …/preview`. El contrato dice «mismo cuerpo», pero ese campo nombra a Siigo en la respuesta de la vista
    previa y en la llave del 422 (`errors["payments[0].…"]`), lo que rompe CA-4. Es el nombre que el comando de Invoicing ya usa (H14).

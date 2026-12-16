@@ -50,6 +50,7 @@ public sealed class Product
         TenantId = tenantId;
         Name = name;
         Apply(details);
+        SetTracksInventory(true);
         IsActive = true;
         Version = 1;
         CreatedAt = occurredAt;
@@ -107,6 +108,13 @@ public sealed class Product
 
     /// <summary>La unidad en la que se vende (spec 2026-11-18 §3.2). No depende de <see cref="Kind"/>.</summary>
     public SalesUnit SalesUnit { get; private set; }
+
+    /// <summary>
+    /// Maneja inventario: si las compras, los pedidos y el POS mueven el stock del producto
+    /// (inventario básico). Un servicio nunca. Fuera de <see cref="ProductDetails"/> porque un PUT
+    /// que no lo manda lo conserva.
+    /// </summary>
+    public bool TracksInventory { get; private set; }
 
     /// <summary>
     /// Las opciones de la biblioteca del tenant (<see cref="OptionDefinition"/>) que arman las
@@ -200,7 +208,8 @@ public sealed class Product
         IReadOnlyList<Guid> galleryFileIds,
         DateTimeOffset occurredAt,
         bool visibleInStore = false,
-        string? externalSource = null)
+        string? externalSource = null,
+        bool tracksInventory = true)
     {
         ArgumentNullException.ThrowIfNull(optionIds);
         ArgumentNullException.ThrowIfNull(variants);
@@ -217,6 +226,7 @@ public sealed class Product
             VisibleInStore = visibleInStore,
             ExternalSource = normalizedSource
         };
+        product.SetTracksInventory(tracksInventory);
         product.ReplaceOptions(optionIds);
         product.ReplaceGallery(galleryFileIds);
         product.ReplaceVariants(
@@ -250,7 +260,8 @@ public sealed class Product
         IReadOnlyList<Guid> galleryFileIds,
         DateTimeOffset occurredAt,
         IReadOnlyCollection<Guid>? deletedVariantIds = null,
-        bool? visibleInStore = null)
+        bool? visibleInStore = null,
+        bool? tracksInventory = null)
     {
         ArgumentNullException.ThrowIfNull(optionIds);
         ArgumentNullException.ThrowIfNull(variants);
@@ -265,8 +276,12 @@ public sealed class Product
         EnsureVariantCount(variants);
         EnsureSavedVariantsArePresent(variants, deleted);
 
+        var previousKind = Kind;
         Name = normalizedName;
         Apply(details);
+        // Al volver a producto sin mandar el valor toma el de uno nuevo: su false lo forzó el tipo,
+        // no lo eligió nadie.
+        SetTracksInventory(tracksInventory ?? (previousKind == ProductKind.Service || TracksInventory));
         ReplaceOptions(optionIds);
         ReplaceGallery(galleryFileIds);
         // Antes de ReplaceVariants: una variante borrada libera su código y su combinación para las
@@ -296,6 +311,10 @@ public sealed class Product
         Kind = normalized.Kind;
         SalesUnit = normalized.SalesUnit;
     }
+
+    // Un servicio nunca maneja inventario. Se llama después de Apply, que fija Kind.
+    private void SetTracksInventory(bool requested) =>
+        TracksInventory = Kind != ProductKind.Service && requested;
 
     // Después de aplicar las variantes, porque los empaques son de cada una. El empaque es de
     // mercancía (spec 2026-11-18 §3.1): un servicio no lo lleva, y pasar a servicio un producto con

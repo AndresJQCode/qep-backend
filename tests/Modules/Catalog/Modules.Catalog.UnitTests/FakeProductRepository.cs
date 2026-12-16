@@ -109,7 +109,10 @@ internal sealed class FakeProductRepository : IProductRepository
 
     public void Remove(Product product) => Removed.Add(product);
 
-    public void AddPriceChanges(IReadOnlyList<ProductPriceChange> changes) => throw new NotSupportedException();
+    // El escritor externo anota el historial en toda actualización; ninguna prueba lo afirma acá.
+    public void AddPriceChanges(IReadOnlyList<ProductPriceChange> changes)
+    {
+    }
 
     public Task<bool> AnyWithTaxRateAsync(Guid tenantId, TaxRateId taxRateId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

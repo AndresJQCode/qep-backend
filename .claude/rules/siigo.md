@@ -18,6 +18,9 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
 (spec 2026-12-15): sus reglas están en [`invoicing.md`](invoicing.md). Aquí queda lo que es propio de Siigo: su configuración, el
 cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden desde `Invoicing` por `SiigoInvoicingGateway`.
 
+- **La vista previa y la disponibilidad resuelven con `SiigoInvoiceSupport.ResolveTargetAsync`** (empresa y conexión asignada) y
+  comparten con la emisión la moneda y la configuración, que sólo viven en `SiigoInvoicingOperations` (orden en [`invoicing.md`](invoicing.md)).
+
 - **`siigo.settings.price_mode` decide cómo viaja el precio del ítem:** `BaseWithDiscount` (de fábrica) manda el precio de lista y `discount`; `DiscountedPrice`
   manda el precio ya descontado (`Subtotal / cantidad`) y `discount: 0`. El total no cambia entre modos, y un `priceMode` ausente en el `PUT …/document` conserva el guardado.
 - **«Enviar a la DIAN» (`send_to_dian`) nace apagado y prenderlo lo decide quien configura.** No hay empresa de pruebas de Siigo:
@@ -126,7 +129,7 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   `SiigoOrderSource` resuelve con `ISiigoGeographyLookup.FindForeignCodesAsync` (sólo lee) y deja el país de Siigo (`Us`), el
   departamento y la ciudad, o un `SiigoUnlinkedCity` con el faltante `customer_city_unlinked` (sin `reference` ni `label`: el texto es
   del cliente y no se imprime). Anotar en la bandeja del operador es `ISiigoForeignCityInbox`, en otra clase, y lo llaman **sólo**
-  `PreviewSiigoInvoiceHandler` y `SiigoInvoicingOperations` al preparar para emitir (a través de `SiigoForeignCityAnnotation`). Por eso
+  `SiigoInvoicingOperations` al preparar, para emitir o para la vista previa (a través de `SiigoForeignCityAnnotation`). Por eso
   la vista previa **ya no es de sólo lectura**: escribe en Geography. `SiigoInvoiceAvailabilityHandler` no recibe el puerto: si se lo
   das, mirar la pantalla del pedido llena la bandeja con cada pedido visto. Un fallo al anotar deja un warning con **el tipo** de la
   excepción (nunca el texto de la ciudad) y la facturación sigue; la anotación usa el `DbContext` de Geography, así que no entra en la
