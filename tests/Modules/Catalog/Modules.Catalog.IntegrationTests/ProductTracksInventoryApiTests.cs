@@ -120,6 +120,23 @@ public sealed class ProductTracksInventoryApiTests(SharedCatalogHost sharedHost)
     }
 
     [Fact]
+    public async Task AServiceSavedByAnOldPodAnswersFalseInTheList()
+    {
+        using var client = await ClientAsync();
+        var service = await CreateAsync(client, ServiceBody("Instalación", "SRV-1"));
+        await SaveAsAnOldPodWouldAsync(service.Id);
+
+        var response = await client.GetAsync(ProductsUrl, Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        using var document = JsonDocument.Parse(await response.Content.ReadAsStringAsync(Ct));
+        var row = Assert.Single(
+            document.RootElement.GetProperty("items").EnumerateArray(),
+            item => item.GetProperty("id").GetGuid() == service.Id);
+        Assert.False(row.GetProperty("tracksInventory").GetBoolean());
+    }
+
+    [Fact]
     public async Task ListCarriesTracksInventory()
     {
         using var client = await ClientAsync();
