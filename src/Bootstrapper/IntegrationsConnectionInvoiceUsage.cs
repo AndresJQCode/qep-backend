@@ -24,8 +24,11 @@ namespace Bootstrapper;
 /// **Acoplamiento por nombre** con <c>invoicing.company_providers</c> (<c>tenant_id</c>, <c>connection_id</c>, <c>company_id</c>) e
 /// <c>invoicing.invoices</c> (<c>tenant_id</c>, <c>connection_id</c>, <c>status</c>): renombrar una de esas columnas compila y deja el
 /// <c>DELETE</c> de toda conexión en 500 (<c>42703</c>). Lo amarra <c>DeleteConnectionWithInvoicesApiTests</c>, contra el esquema migrado.
+/// <see cref="ListLatestIssuedIdsAsync"/> (la guarda del cambio de credenciales de Siigo) usa además <c>provider_key</c>,
+/// <c>provider_invoice_id</c> y <c>created_at</c> de <c>invoicing.invoices</c>; lo amarra <c>SiigoAccountChangeApiTests</c>.
 /// </summary>
-internal sealed class IntegrationsConnectionInvoiceUsage(IntegrationsDbContext integrations) : IConnectionInvoiceUsage
+internal sealed class IntegrationsConnectionInvoiceUsage(IntegrationsDbContext integrations)
+    : IConnectionInvoiceUsage, IConnectionIssuedInvoices
 {
     public Task<bool> HasInvoicesAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
         integrations.Database
@@ -37,6 +40,20 @@ internal sealed class IntegrationsConnectionInvoiceUsage(IntegrationsDbContext i
                  LIMIT 1
                  """)
             .AnyAsync(cancellationToken);
+
+    public async Task<IReadOnlyList<string>> ListLatestIssuedIdsAsync(
+        Guid tenantId, Guid connectionId, string providerKey, int limit, CancellationToken cancellationToken) =>
+        await integrations.Database
+            .SqlQuery<string>(
+                $"""
+                 SELECT provider_invoice_id AS "Value"
+                 FROM invoicing.invoices
+                 WHERE tenant_id = {tenantId} AND connection_id = {connectionId} AND provider_key = {providerKey}
+                   AND status IN ('Created', 'Stamped', 'StampRejected') AND provider_invoice_id IS NOT NULL
+                 ORDER BY created_at DESC
+                 LIMIT {limit}
+                 """)
+            .ToListAsync(cancellationToken);
 
     public async Task<bool> HasInvoicesHoldingAssignmentAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken)
     {

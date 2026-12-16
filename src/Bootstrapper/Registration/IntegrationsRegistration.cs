@@ -83,7 +83,9 @@ internal static class IntegrationsRegistration
         // Plan 2026-11-12 (correcciones de la revisión): no se borra una conexión que atiende un bot. Integrations no ve Mensajería.
         services.AddScoped<IConnectionBotOccupancy, IntegrationsConnectionBotOccupancy>();
         // Spec 2026-12-15: ni una con facturas, que se consultan con ella. Integrations tampoco ve Facturación electrónica.
-        services.AddScoped<IConnectionInvoiceUsage, IntegrationsConnectionInvoiceUsage>();
+        services.AddScoped<IntegrationsConnectionInvoiceUsage>();
+        services.AddScoped<IConnectionInvoiceUsage>(provider => provider.GetRequiredService<IntegrationsConnectionInvoiceUsage>());
+        services.AddScoped<IConnectionIssuedInvoices>(provider => provider.GetRequiredService<IntegrationsConnectionInvoiceUsage>());
         services.AddScoped<IConnectionCredentialChangeGuard, SiigoCredentialChangeGuard>();
 
         // Integrations (P23): el nombre de quien creó la conexión sale de Tenancy e Identity.
