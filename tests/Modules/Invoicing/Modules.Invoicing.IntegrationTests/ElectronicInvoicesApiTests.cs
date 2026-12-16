@@ -264,7 +264,7 @@ public sealed class ElectronicInvoicesApiTests
         await AssertForbiddenAsync(setup.Client, Guid.CreateVersion7(), setup.Order.OrderId);
     }
 
-    // Las diez rutas, con cuerpos que sólo fallarían por autorización: 403, nunca 404.
+    // Las once rutas, con cuerpos que sólo fallarían por autorización: 403, nunca 404.
     private static async Task AssertForbiddenAsync(HttpClient client, Guid tenantId, Guid orderId)
     {
         var invoices = $"/api/v1/tenants/{tenantId}/orders/{orderId}/electronic-invoices";
@@ -281,6 +281,7 @@ public sealed class ElectronicInvoicesApiTests
             (HttpMethod.Post, invoices + "/resolve", new { outcome = "missing" }),
             (HttpMethod.Post, invoices + "/annulment", null),
             (HttpMethod.Post, batches, new { orderIds = new[] { orderId } }),
+            (HttpMethod.Get, batches, null),
             (HttpMethod.Get, $"{batches}/{Guid.CreateVersion7()}", null),
         ];
 
