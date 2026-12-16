@@ -19,6 +19,7 @@ namespace Modules.Siigo.IntegrationTests;
 /// </summary>
 public sealed class SiigoAccountChangeApiTests
 {
+    private const string SeedInvoicePath = "/v1/invoices/seed-invoice";
     private const string OtherAccountDocumentTypes = """[{"id":99999,"code":"1","name":"Factura de otra cuenta","type":"FV","active":true}]""";
     private const string OtherAccountPaymentTypes = """[{"id":7777,"name":"Otra forma de pago","type":"Cash","active":true}]""";
 
@@ -80,8 +81,8 @@ public sealed class SiigoAccountChangeApiTests
             ScalarAsync<long>(ConnectionString, "SELECT version FROM siigo.settings WHERE connection_id = @id", ("id", ConnectionId));
     }
 
-    /// <summary>Una conexión con la configuración guardada: comprobante 24446 y la forma de pago 5101 de la cuenta de las pruebas.</summary>
-    private static async Task<World> ArrangeConfiguredAsync(TestDatabase database)
+    /// <summary>Una conexión con la fila de configuración creada pero sin comprobante ni formas de pago guardados.</summary>
+    private static async Task<World> ArrangeConnectionWithoutSavedIdsAsync(TestDatabase database)
     {
         var siigo = new FakeSiigoApi();
         var connectionString = database.GetConnectionString();
@@ -91,6 +92,14 @@ public sealed class SiigoAccountChangeApiTests
         var connectionId = await LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo principal");
         var client = Manager(factory, tenant);
         (await client.GetAsync(SettingsRoute(tenant.TenantId, connectionId), Ct)).EnsureSuccessStatusCode();
+        return new World(factory, client, tenant, connectionId, siigo, connectionString);
+    }
+
+    /// <summary>Una conexión con la configuración guardada: comprobante 24446 y la forma de pago 5101 de la cuenta de las pruebas.</summary>
+    private static async Task<World> ArrangeConfiguredAsync(TestDatabase database)
+    {
+        var world = await ArrangeConnectionWithoutSavedIdsAsync(database);
+        var (client, tenant, connectionId) = (world.Client, world.Tenant, world.ConnectionId);
         (await PutAsync(
             client,
             SettingsRoute(tenant.TenantId, connectionId, "document"),
@@ -101,7 +110,7 @@ public sealed class SiigoAccountChangeApiTests
             SettingsRoute(tenant.TenantId, connectionId, "payments"),
             new { accounts = Array.Empty<object>(), creditPaymentTypeId = "5101", creditDays = 30, cashOnDeliveryPaymentTypeId = "5101", defaultPaymentTypeId = "5101" },
             "\"1\"")).EnsureSuccessStatusCode();
-        return new World(factory, client, tenant, connectionId, siigo, connectionString);
+        return world;
     }
 
     private static void SwitchToAnotherAccount(FakeSiigoApi siigo)
@@ -214,6 +223,7 @@ public sealed class SiigoAccountChangeApiTests
         using var factory = world.Factory;
         using var client = world.Client;
         SwitchToAnotherAccount(world.Siigo);
+        world.Siigo.On(SeedInvoicePath, HttpStatusCode.NotFound, "{}");
         await ExecuteAsync(world.ConnectionString, InsertCreatedInvoiceSql, InvoiceParameters(world));
         var connectionVersion = await world.ConnectionVersionAsync();
         var settingsVersion = await world.SettingsVersionAsync();
@@ -224,6 +234,90 @@ public sealed class SiigoAccountChangeApiTests
         Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
         var problem = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
         Assert.Equal("integrations.connection.has_invoices", problem["code"]!.GetValue<string>());
+        await AssertNothingChangedAsync(world, connectionVersion, settingsVersion);
+    }
+
+    [Fact]
+    public async Task RotatingTheKeyOfTheSameAccountWithADeactivatedPaymentTypeSavesIt()
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConfiguredAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        // La 5101 se desactivó en Siigo: la lista sólo trae las activas.
+        world.Siigo.On("/v1/payment-types", HttpStatusCode.OK, "[]");
+        world.Siigo.On(SeedInvoicePath, HttpStatusCode.OK, """{"id":"seed-invoice","annulled":false}""");
+        await ExecuteAsync(world.ConnectionString, InsertCreatedInvoiceSql, InvoiceParameters(world));
+        var connectionVersion = await world.ConnectionVersionAsync();
+        var settingsVersion = await world.SettingsVersionAsync();
+
+        var response = await world.EditCredentialsAsync(
+            "clave-rotada-SENTINEL", evidence: "siigo_same_account_key_rotation_with_invoices.json");
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(connectionVersion + 1, await world.ConnectionVersionAsync());
+        await AssertConfigurationKeptAsync(world, settingsVersion);
+    }
+
+    [Fact]
+    public async Task AnAccountChangeWithInvoicesAndNoSavedIdsIsRefused()
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConnectionWithoutSavedIdsAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        SwitchToAnotherAccount(world.Siigo);
+        world.Siigo.On(SeedInvoicePath, HttpStatusCode.NotFound, "{}");
+        await ExecuteAsync(world.ConnectionString, InsertCreatedInvoiceSql, InvoiceParameters(world));
+        var connectionVersion = await world.ConnectionVersionAsync();
+
+        var response = await world.EditCredentialsAsync(
+            "clave-otra-cuenta-SENTINEL", confirm: true, evidence: "siigo_account_change_with_invoices_and_no_saved_ids.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
+        Assert.Equal("integrations.connection.has_invoices", problem["code"]!.GetValue<string>());
+        Assert.Equal(connectionVersion, await world.ConnectionVersionAsync());
+        var connection = (await world.Client.GetFromJsonAsync<JsonObject>(ConnectionRoute(world.TenantId, world.ConnectionId), Ct))!;
+        Assert.Contains("api@siigo-test.example.co", connection.ToJsonString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ACredentialsChangeWithOnlyInvoicesInFlightIsRefused()
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConfiguredAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        await ExecuteAsync(world.ConnectionString, InsertUnknownInvoiceSql, InvoiceParameters(world));
+        var connectionVersion = await world.ConnectionVersionAsync();
+        var settingsVersion = await world.SettingsVersionAsync();
+
+        var response = await world.EditCredentialsAsync(
+            "clave-rotada-SENTINEL", evidence: "siigo_credentials_change_with_invoices_in_flight.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
+        Assert.Equal("integrations.connection.has_invoices", problem["code"]!.GetValue<string>());
+        await AssertNothingChangedAsync(world, connectionVersion, settingsVersion);
+        Assert.DoesNotContain(world.Siigo.Calls, call => call.Path.StartsWith("/v1/invoices", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task ASiigoOutageLookingUpTheInvoiceSavesNothing()
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConfiguredAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        world.Siigo.On(SeedInvoicePath, HttpStatusCode.ServiceUnavailable, "{}");
+        await ExecuteAsync(world.ConnectionString, InsertCreatedInvoiceSql, InvoiceParameters(world));
+        var connectionVersion = await world.ConnectionVersionAsync();
+        var settingsVersion = await world.SettingsVersionAsync();
+
+        var response = await world.EditCredentialsAsync("clave-rotada-SENTINEL");
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
         await AssertNothingChangedAsync(world, connectionVersion, settingsVersion);
     }
 
@@ -307,6 +401,17 @@ public sealed class SiigoAccountChangeApiTests
             now() - interval '10 minutes', now() - interval '5 minutes', 'seed-invoice', 'FV-1-123')
         """;
 
+    // Una factura por confirmar: saliendo sin respuesta, así que no tiene id ni número de Siigo.
+    private const string InsertUnknownInvoiceSql =
+        """
+        INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+            order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
+            created_by, created_at, updated_at, provider_invoice_id, number)
+        VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+            gen_random_uuid(), 'Order', 'Unknown', 'seed-account-change', '{}', NULL, 1, 1, false, NULL, gen_random_uuid(),
+            now() - interval '10 minutes', now() - interval '5 minutes', NULL, NULL)
+        """;
+
     private static (string Name, object Value)[] InvoiceParameters(World world) =>
         [("tenant", world.TenantId), ("connection", world.ConnectionId)];
 
@@ -315,6 +420,11 @@ public sealed class SiigoAccountChangeApiTests
         Assert.Equal(connectionVersion, await world.ConnectionVersionAsync());
         var connection = (await world.Client.GetFromJsonAsync<JsonObject>(ConnectionRoute(world.TenantId, world.ConnectionId), Ct))!;
         Assert.Contains("api@siigo-test.example.co", connection.ToJsonString(), StringComparison.Ordinal);
+        await AssertConfigurationKeptAsync(world, settingsVersion);
+    }
+
+    private static async Task AssertConfigurationKeptAsync(World world, long settingsVersion)
+    {
         Assert.Equal(settingsVersion, await world.SettingsVersionAsync());
         Assert.Equal("24446", await world.SavedDocumentTypeAsync());
         Assert.Equal(
