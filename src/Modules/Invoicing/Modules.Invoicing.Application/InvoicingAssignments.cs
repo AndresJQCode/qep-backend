@@ -43,7 +43,6 @@ public sealed class AssignmentWriter(
         Guid tenantId, Guid actorId, IReadOnlyList<AssignmentStep> steps, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(steps);
-        var byKey = providers.ToDictionary(provider => provider.Key, StringComparer.Ordinal);
         // Primera comprobación, barata y sin candado: rechaza sin abrir la transacción.
         await EnsureNoOpenInvoicesAsync(tenantId, steps, cancellationToken);
 
@@ -75,7 +74,7 @@ public sealed class AssignmentWriter(
             await unitOfWork.SaveChangesAsync(cancellationToken);
             foreach (var change in changes)
             {
-                await ReflectAsync(change, actorId, byKey, cancellationToken);
+                await ReflectAsync(change, actorId, cancellationToken);
             }
         }
 
@@ -118,10 +117,9 @@ public sealed class AssignmentWriter(
 
     // Cada proveedor recibe sólo lo suyo: la conexión que soltó la empresa si era de él, y la que recibe si es de él. Si es el mismo
     // proveedor, una sola llamada con las dos.
-    private static async Task ReflectAsync(
+    private async Task ReflectAsync(
         InvoicingAssignmentChangeToApply change,
         Guid actorId,
-        Dictionary<string, IInvoicingProvider> byKey,
         CancellationToken cancellationToken)
     {
         var calls = new Dictionary<string, (Guid? Released, Guid? Assigned)>(StringComparer.Ordinal);
@@ -138,7 +136,7 @@ public sealed class AssignmentWriter(
         foreach (var (key, (released, assigned)) in calls)
         {
             // Un proveedor que ya no está registrado no tiene nada que reflejar.
-            if (byKey.TryGetValue(key, out var provider))
+            if (InvoiceSupport.FindProvider(providers, key) is { } provider)
             {
                 await provider.ApplyAssignmentAsync(
                     new InvoicingAssignmentChange(
@@ -291,7 +289,7 @@ public sealed class InvoicingAssignments(
     // Un proveedor que no está registrado no puede decir que la conexión ya no existe: se la trata como viva.
     private async Task<bool> ConnectionExistsAsync(Guid tenantId, string providerKey, Guid connectionId, CancellationToken cancellationToken)
     {
-        var provider = providers.FirstOrDefault(candidate => string.Equals(candidate.Key, providerKey, StringComparison.Ordinal));
+        var provider = InvoiceSupport.FindProvider(providers, providerKey);
         if (provider is null)
         {
             return true;

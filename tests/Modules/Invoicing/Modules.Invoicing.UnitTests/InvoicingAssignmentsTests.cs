@@ -23,6 +23,7 @@ public sealed class InvoicingAssignmentsTests
     private readonly FakeInvoiceRepository _invoices = new();
     private readonly FakeInvoicingOrders _orders = new();
     private readonly InvoicingAssignments _assignments;
+    private readonly AssignmentWriter _writer;
 
     public InvoicingAssignmentsTests()
     {
@@ -32,14 +33,14 @@ public sealed class InvoicingAssignmentsTests
             .WithConnection(_connectionA, "Siigo principal")
             .WithConnection(_connectionB, "Siigo norte");
         FakeProvider[] providers = [_provider];
-        var writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders);
-        _assignments = new InvoicingAssignments(providers, _repository, writer);
+        _writer = new AssignmentWriter(providers, _repository, _unitOfWork, _audit, new FakeClock(Now), _invoices, _orders);
+        _assignments = new InvoicingAssignments(providers, _repository, _writer);
     }
 
-    private CompanyInvoicingProvider RowWith(Guid companyId, Guid connectionId)
+    private CompanyInvoicingProvider RowWith(Guid companyId, Guid connectionId, string providerKey = "siigo")
     {
         var row = CompanyInvoicingProvider.Create(_tenant, companyId, Now);
-        row.Assign("siigo", connectionId, Now);
+        row.Assign(providerKey, connectionId, Now);
         _repository.Rows.Add(row);
         return row;
     }
@@ -94,6 +95,46 @@ public sealed class InvoicingAssignmentsTests
         Assert.Equal(_connectionB, holder.ConnectionId);
         Assert.Empty(_log.Events);
         Assert.Empty(_provider.Applied);
+    }
+
+    // Un proveedor que ya no está registrado no puede decir que la conexión ya no existe: la empresa sigue ocupada.
+    [Fact]
+    public async Task ACompanyHeldByAnUnregisteredProviderIsCompanyTaken()
+    {
+        var retiredConnection = Guid.CreateVersion7();
+        var holder = RowWith(_companyY, retiredConnection, "retirado");
+
+        var outcome = await MoveAsync(_connectionA, _companyY);
+
+        Assert.Equal(InvoicingMoveOutcome.CompanyTaken, outcome);
+        Assert.Equal("retirado", holder.ProviderKey);
+        Assert.Equal(retiredConnection, holder.ConnectionId);
+        Assert.Empty(_log.Events);
+        Assert.Empty(_provider.Applied);
+    }
+
+    [Fact]
+    public async Task ReleasingAConnectionOfAnUnregisteredProviderOnlyReachesTheRegisteredOne()
+    {
+        var previous = RowWith(_companyX, _connectionA);
+        var target = RowWith(_companyY, Guid.CreateVersion7(), "retirado");
+
+        await _writer.ApplyAsync(
+            _tenant,
+            _actor,
+            [
+                new AssignmentStep(_companyX, previous, null, null),
+                new AssignmentStep(_companyY, target, "siigo", _connectionA),
+            ],
+            CancellationToken.None);
+
+        Assert.Null(previous.ConnectionId);
+        Assert.Equal("siigo", target.ProviderKey);
+        Assert.Equal(_connectionA, target.ConnectionId);
+        Assert.Contains("commit", _log.Events);
+        Assert.Equal(
+            [(_companyX, (Guid?)_connectionA, (Guid?)null), (_companyY, null, _connectionA)],
+            _provider.Applied.Select(change => (change.CompanyId, change.ReleasedConnectionId, change.AssignedConnectionId)));
     }
 
     [Fact]
