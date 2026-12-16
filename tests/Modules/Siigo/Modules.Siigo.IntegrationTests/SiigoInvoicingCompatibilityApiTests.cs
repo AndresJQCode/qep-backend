@@ -218,9 +218,9 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     }
 
     /// <summary>El mundo de facturación de Siigo (pedido pagado, conexión configurada) con <c>invoicing</c> prendido.</summary>
-    private static async Task<SiigoInvoicingHarness.InvoicingWorld> ArrangeInvoicingAsync(TestDatabase database)
+    private static async Task<SiigoInvoicingHarness.InvoicingWorld> ArrangeInvoicingAsync(TestDatabase database, string currency = "COP")
     {
-        var world = await SiigoInvoicingHarness.ArrangeAsync(database);
+        var world = await SiigoInvoicingHarness.ArrangeAsync(database, currency: currency);
         await ExecuteAsync(
             world.ConnectionString,
             """
@@ -297,6 +297,46 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal("siigo.invoice.no_connection", await CodeAsync(preview));
         Assert.False(availability.GetProperty("available").GetBoolean());
         Assert.Equal("siigo.invoice.no_connection", availability.GetProperty("reason").GetString());
+        Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
+    }
+
+    // Tarjeta 520 (CA-1): las tres miran las precondiciones en el orden de la emisión (pedido, empresa, conexión y después lo que decide el
+    // proveedor), así que un mismo pedido da un mismo código. Sin la conexión, el pedido en USD dice que falta la conexión; con ella, la moneda.
+    [Theory]
+    [InlineData("NoConnection", "siigo.invoice.no_connection")]
+    [InlineData("Currency", "siigo.invoice.currency_unsupported")]
+    public async Task AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder(string shape, string expected)
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database, currency: "USD");
+        if (shape == "NoConnection")
+        {
+            await ExecuteAsync(
+                world.ConnectionString,
+                "UPDATE invoicing.company_providers SET provider_key = NULL, connection_id = NULL, version = version + 1 WHERE tenant_id = @tenant",
+                ("tenant", world.TenantId));
+        }
+
+        using var availabilityRequest = new HttpRequestMessage(HttpMethod.Get, world.BaseRoute + "/availability");
+        using var availability = await world.Client.SendAsync(availabilityRequest, Ct);
+        using var previewRequest = new HttpRequestMessage(HttpMethod.Get, world.BaseRoute + "/preview");
+        using var preview = await world.Client.SendAsync(previewRequest, Ct);
+        if (shape == "NoConnection")
+        {
+            await ApiEvidence.WriteAsync("siigo_invoice_availability_usd_no_connection.json", availabilityRequest, null, availability);
+            await ApiEvidence.WriteAsync("siigo_invoice_preview_usd_no_connection.json", previewRequest, null, preview);
+        }
+
+        var item = await SiigoInvoicingHarness.RunBatchOfOneAsync(world);
+
+        Assert.Equal(HttpStatusCode.OK, availability.StatusCode);
+        var body = await availability.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        Assert.False(body.GetProperty("available").GetBoolean());
+        Assert.Equal(expected, body.GetProperty("reason").GetString());
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, preview.StatusCode);
+        Assert.Equal(expected, await CodeAsync(preview));
+        Assert.Equal("Skipped", item.GetProperty("status").GetString());
+        Assert.Equal(expected, item.GetProperty("errorCode").GetString());
         Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
     }
 

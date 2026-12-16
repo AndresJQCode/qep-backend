@@ -146,16 +146,24 @@ public sealed class SiigoInvoicingOperations(
         ArgumentNullException.ThrowIfNull(payments);
         var input = await orders.GetAsync(tenantId, orderId, cancellationToken)
             ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{orderId}' was not found.");
-        if (!string.Equals(input.Currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
-        {
-            return new SiigoPreparation.Refused(SiigoPreparationRefusal.CurrencyUnsupported);
-        }
+        return await PrepareAsync(tenantId, connectionId, input, payments, mode, cancellationToken);
+    }
 
-        var settings = await settingsRepository.FindByConnectionForInvoiceAsync(
-            tenantId, connectionId, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
+    /// <summary>La misma preparación con el pedido ya leído, para quien lo tiene en la mano (la vista previa).</summary>
+    public async Task<SiigoPreparation> PrepareAsync(
+        Guid tenantId,
+        Guid connectionId,
+        SiigoInvoiceInput input,
+        IReadOnlyList<SiigoPaymentOverride> payments,
+        SiigoPreparationMode mode,
+        CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        ArgumentNullException.ThrowIfNull(payments);
+        var (settings, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
         if (settings is null)
         {
-            return new SiigoPreparation.Refused(SiigoPreparationRefusal.NotConfigured);
+            return new SiigoPreparation.Refused(refusal);
         }
 
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
@@ -182,6 +190,33 @@ public sealed class SiigoInvoicingOperations(
             default:
                 throw new InvalidOperationException("Unknown build result.");
         }
+    }
+
+    /// <summary>
+    /// Sólo lo que hace que Siigo rechace el pedido con esa conexión (moneda y configuración), sin armar ni escribir; <c>null</c> si nada
+    /// lo rechaza. La usa la disponibilidad.
+    /// </summary>
+    public async Task<SiigoPreparationRefusal?> RefusalOfAsync(
+        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(input);
+        var (settings, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
+        return settings is null ? refusal : null;
+    }
+
+    // La única copia de la moneda que Siigo factura y de la carga de la configuración por conexión: primero la moneda. El motivo sólo vale
+    // cuando no hay configuración.
+    private async Task<(SiigoSettings? Settings, SiigoPreparationRefusal Refusal)> LoadSettingsAsync(
+        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken)
+    {
+        if (!string.Equals(input.Currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
+        {
+            return (null, SiigoPreparationRefusal.CurrencyUnsupported);
+        }
+
+        var settings = await settingsRepository.FindByConnectionForInvoiceAsync(
+            tenantId, connectionId, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
+        return (settings, SiigoPreparationRefusal.NotConfigured);
     }
 
     // Spec §6.2: el cliente se resuelve antes de la factura, en una llamada aparte, y sólo después de la validación completa y de armar la
