@@ -199,7 +199,9 @@ public sealed class ExternalProductWriter(
             product.Gallery.Select(image => image.FileId).ToArray(),
             draft.OccurredAt,
             deletedIds,
-            visibleInStore: null);
+            visibleInStore: null,
+            // No lo manda la tienda: se conserva.
+            tracksInventory: null);
         if (!draft.IsActive)
         {
             product.Deactivate(draft.OccurredAt);
