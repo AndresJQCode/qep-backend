@@ -1,3 +1,4 @@
+using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 using Modules.Siigo.Domain;
 
@@ -61,4 +62,9 @@ internal static class SiigoLegacyCodes
     }
 
     public static string? ToSiigoOrNull(string? code) => code is null ? null : ToSiigo(code);
+
+    /// <summary>La tabla al revés: las filas guardadas con un código de Siigo se leen con el de Facturación electrónica. La tabla es una
+    /// biyección (<c>AStoredCodeRoundTripsToItself</c>), así que las rutas viejas vuelven al código guardado.</summary>
+    public static IEnumerable<InvoicingStoredCodeAlias> StoredAliases() =>
+        Twins.Select(twin => new InvoicingStoredCodeAlias(twin.Value, twin.Key));
 }

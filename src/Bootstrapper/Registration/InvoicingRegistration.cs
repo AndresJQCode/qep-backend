@@ -26,6 +26,7 @@ internal static class InvoicingRegistration
         services.AddScoped<IQueryHandler<GetInvoicingOptionsQuery, InvoicingOptionsDto>, GetInvoicingOptionsHandler>();
         services.AddScoped<ICommandHandler<AssignInvoicingProviderCommand, InvoicingCompanyDto>, AssignInvoicingProviderHandler>();
         services.AddValidatorsFromAssemblyContaining<AssignInvoicingProviderValidator>();
+        services.AddScoped<InvoicingStoredCodes>();
         services.AddScoped<AssignmentWriter>();
         services.AddScoped<InvoicingAssignments>();
 
@@ -63,6 +64,12 @@ internal static class InvoicingRegistration
         services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.SettingsManage, SiigoPermissions.SettingsManage));
         services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.CallsRead, SiigoPermissions.CallsRead));
         services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
+        // Las filas guardadas con un código de Siigo se leen con el neutro.
+        foreach (var alias in SiigoLegacyCodes.StoredAliases())
+        {
+            services.AddSingleton(alias);
+        }
+
         return services;
     }
 
