@@ -28,14 +28,14 @@ public sealed class SiigoInvoiceAvailabilityHandler(
     ISiigoSettingsRepository settingsRepository,
     ISiigoCompanyAssignments assignments,
     ISiigoConnectionDirectory connections,
-    ISiigoInvoiceBatchRepository batches) : IQueryHandler<SiigoInvoiceAvailabilityQuery, SiigoInvoiceAvailabilityDto>
+    ISiigoInvoicing invoicing) : IQueryHandler<SiigoInvoiceAvailabilityQuery, SiigoInvoiceAvailabilityDto>
 {
     public async Task<SiigoInvoiceAvailabilityDto> HandleAsync(SiigoInvoiceAvailabilityQuery query, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(query);
         await SiigoInvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
 
-        var queuedBatchId = await batches.FindOpenBatchIdAsync(query.TenantId, query.OrderId, cancellationToken);
+        var queuedBatchId = await invoicing.FindQueuedBatchIdAsync(query.TenantId, query.OrderId, cancellationToken);
         SiigoInvoicingContext context;
         try
         {

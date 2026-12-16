@@ -20,7 +20,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
     private static Task AnnulBySqlAsync(InvoicingWorld world) =>
         ExecuteAsync(
             world.ConnectionString,
-            "UPDATE siigo.invoices SET status = 'Annulled', error_code = 'siigo.invoice.annulled_in_siigo' "
+            "UPDATE invoicing.invoices SET status = 'Annulled', error_code = 'siigo.invoice.annulled_in_siigo' "
             + "WHERE status IN ('Created','Stamped','StampRejected')");
 
     private static Task RemoveTheOrderMarkAsync(InvoicingWorld world) =>
@@ -33,7 +33,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
             """,
             ("id", world.OrderId));
 
-    // El índice parcial y SiigoOpenInvoiceCheck filtran por el texto del estado: los dos tienen que dejar por fuera a la anulada.
+    // El índice parcial y InvoicingOpenInvoiceCheck filtran por el texto del estado: los dos tienen que dejar por fuera a la anulada.
     [Fact]
     public async Task AnAnnulledRowNoLongerBlocksTheManualMarkNorANewInvoice()
     {
@@ -59,11 +59,11 @@ public sealed class SiigoInvoiceAnnulmentApiTests
 
         var row = rows[0];
         Assert.Equal(("Created", "FV-1-124"), (row.GetProperty("status").GetString(), row.GetProperty("number").GetString()));
-        Assert.Equal(2, await ScalarAsync<long>(other.ConnectionString, "SELECT count(*) FROM siigo.invoices WHERE kind = 'Order'"));
+        Assert.Equal(2, await ScalarAsync<long>(other.ConnectionString, "SELECT count(*) FROM invoicing.invoices WHERE kind = 'Order'"));
         Assert.Equal(
             1,
             await ScalarAsync<long>(
-                other.ConnectionString, "SELECT count(*) FROM siigo.invoices WHERE kind = 'Order' AND status = 'Annulled'"));
+                other.ConnectionString, "SELECT count(*) FROM invoicing.invoices WHERE kind = 'Order' AND status = 'Annulled'"));
     }
 
     // --- POST …/siigo-invoice/annulment (spec §3) ---
@@ -92,7 +92,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
                 world.ConnectionString,
                 """
                 SELECT concat(changed_fields ->> 'outcome', '|', changed_fields ->> 'fromStatus')
-                FROM audit.entries WHERE action = 'siigo.invoice.annulled'
+                FROM audit.entries WHERE action = 'invoicing.invoice.annulled'
                 """));
         await WaitForTheRevertedAuditAsync(world);
 
@@ -102,7 +102,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.Equal(("Created", "FV-1-124"), (Text(again, "status"), Text(again, "number")));
         Assert.Equal(
             2,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(DISTINCT idempotency_key) FROM siigo.invoices"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(DISTINCT idempotency_key) FROM invoicing.invoices"));
     }
 
     // Review Focus 2: todo o nada. Con la de flete viva en Siigo, tampoco se suelta la del pedido.
@@ -136,7 +136,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.False((await GetOrderAsync(world)).GetProperty("invoiced").GetBoolean());
         Assert.Equal(
             2,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.invoice.annulled'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'invoicing.invoice.annulled'"));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.Equal(0, InvoiceReads(world));
 
         // Resuelta a mano como existente: queda Created y con número, pero sin el id de Siigo con que se consulta.
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoices SET created_at = created_at - interval '2 days'");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET created_at = created_at - interval '2 days'");
         await ReadAsync(await world.Client.PostAsJsonAsync(world.BaseRoute + "/resolve", new { outcome = "exists", number = "FV-1-777" }, Ct));
 
         var byHand = await PostAnnulmentAsync(world);
@@ -228,7 +228,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         AnnulledInSiigo(world, OrderInvoiceId);
         await ExecuteAsync(
             world.ConnectionString,
-            "UPDATE siigo.invoice_batch_items SET status = 'Pending', available_at = now() + interval '1 hour'");
+            "UPDATE invoicing.invoice_batch_items SET status = 'Pending', available_at = now() + interval '1 hour'");
 
         var response = await PostAnnulmentAsync(world);
 
@@ -319,7 +319,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.Equal(1, world.Siigo.CallsTo($"/v1/invoices/{OrderInvoiceId}"));
         Assert.Equal(
             1,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.invoice.annulled'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'invoicing.invoice.annulled'"));
         Assert.Equal(1, await RevertedEventsAsync(world));
     }
 
@@ -402,11 +402,11 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.Equal(["Order:True:False", "Freight:False:False"], await FlagsAsync(world));
 
         // Con una tanda sin terminar tampoco se ofrece: la acción respondería 409.
-        var itemStatus = await ScalarAsync<string>(world.ConnectionString, "SELECT status FROM siigo.invoice_batch_items");
-        await ExecuteAsync(world.ConnectionString, "UPDATE siigo.invoice_batch_items SET status = 'Pending'");
+        var itemStatus = await ScalarAsync<string>(world.ConnectionString, "SELECT status FROM invoicing.invoice_batch_items");
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoice_batch_items SET status = 'Pending'");
         Assert.Equal(["Order:False:False", "Freight:False:False"], await FlagsAsync(world));
         await ExecuteAsync(
-            world.ConnectionString, "UPDATE siigo.invoice_batch_items SET status = @status", ("status", itemStatus));
+            world.ConnectionString, "UPDATE invoicing.invoice_batch_items SET status = @status", ("status", itemStatus));
 
         AnnulledInSiigo(world, OrderInvoiceId);
         AnnulledInSiigo(world, "id-f");
@@ -540,7 +540,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
     private static Task<string> StatusesAsync(InvoicingWorld world) =>
         ScalarAsync<string>(
             world.ConnectionString,
-            "SELECT string_agg(concat(kind, ':', status), ',' ORDER BY kind DESC, created_at) FROM siigo.invoices");
+            "SELECT string_agg(concat(kind, ':', status), ',' ORDER BY kind DESC, created_at) FROM invoicing.invoices");
 
     // El evento sale por el Outbox en la misma transacción que el cambio del pedido: contarlo ahí no depende del proyector.
     private static Task<long> RevertedEventsAsync(InvoicingWorld world) =>
@@ -580,7 +580,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         await AssertStillMarkedAsync(world);
         Assert.Equal(
             0,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.invoice.annulled'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'invoicing.invoice.annulled'"));
         Assert.Equal(0, await RevertedEventsAsync(world));
     }
 

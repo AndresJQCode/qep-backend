@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **facturas, tandas y worker pasan de Siigo a `Invoicing` detrás de `IInvoicingProvider`; migración sin borrar datos, despliegue con corte.**
+  Rama `feature/invoicing-port-and-batches`, tarjeta Trello `AvQZhxwp`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **el enlace de aprobación de proyecto lleva el token en el fragmento (`#token=`), así no queda en logs del servidor de la SPA; páginas públicas y límites del slug con una sola fuente; sin migración.**
   Rama `feature/project-approval-link-debt`, tarjeta Trello `JbrkTSqR`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **el informe de cotizaciones (y el copiloto) deja fuera las cotizaciones de proyecto a quien no tenga `projects.manage`: ya no ve sus precios.**

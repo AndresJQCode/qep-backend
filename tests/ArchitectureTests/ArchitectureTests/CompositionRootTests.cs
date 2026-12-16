@@ -2448,7 +2448,7 @@ public sealed class CompositionRootTests
     /// con los permisos de alguien que no las pidió. Se lee del IL: un <c>new</c> o un <c>Enter</c> en otro tipo pone esto en rojo.
     /// </summary>
     [Fact]
-    public void OnlyTheCopilotExecutorAndTheSiigoBatchInvokerCreateADelegatedContext()
+    public void OnlyTheCopilotExecutorAndTheInvoicingBatchInvokerCreateADelegatedContext()
     {
         var bootstrapper = typeof(QepServiceCollectionExtensions).Assembly;
         var delegated = bootstrapper.GetType("Bootstrapper.Copilot.DelegatedExecutionContext", throwOnError: true)!;
@@ -2456,7 +2456,7 @@ public sealed class CompositionRootTests
         var executor = bootstrapper.GetType("Bootstrapper.Copilot.CopilotToolExecutor", throwOnError: true)!;
         // Spec 2026-11-21: el único otro que corre un handler como un miembro fuera de un request. Factura cada pedido de una tanda con
         // los permisos que quien la pidió tiene al procesarlo.
-        var siigoBatchInvoker = bootstrapper.GetType("Bootstrapper.SiigoBatchItemInvoker", throwOnError: true)!;
+        var batchInvoker = bootstrapper.GetType("Bootstrapper.InvoicingBatchItemInvoker", throwOnError: true)!;
 
         var creators = IlScanner.CallersOf(bootstrapper, method => method is ConstructorInfo && method.DeclaringType == delegated);
         var enterers = IlScanner.CallersOf(bootstrapper, method => method.DeclaringType == scope && method.Name == "Enter");
@@ -2464,8 +2464,32 @@ public sealed class CompositionRootTests
         Assert.NotEmpty(creators);
         Assert.NotEmpty(enterers);
         Assert.All(creators.Concat(enterers), caller => Assert.True(
-            IlScanner.IsWithin(caller, executor) || IlScanner.IsWithin(caller, siigoBatchInvoker),
+            IlScanner.IsWithin(caller, executor) || IlScanner.IsWithin(caller, batchInvoker),
             $"{caller.DeclaringType?.FullName}.{caller.Name} creates or installs a delegated context."));
+    }
+
+    /// <summary>
+    /// Spec 2026-12-15 (facturas y tandas): el lease del worker de las tandas tiene que durar más que el reclamo de envío de <b>todo</b>
+    /// proveedor de facturación registrado; si no, el pedido se recupera mientras su factura todavía se considera en envío.
+    /// </summary>
+    [Fact]
+    public void TheBatchLeaseOutlastsEveryProviderSendLease()
+    {
+        var services = BuildPlatformServices();
+        services.AddLogging();
+        services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+        using var provider = services.BuildServiceProvider();
+        using var scope = provider.CreateScope();
+        var worker = typeof(Modules.Invoicing.Infrastructure.InvoicingInfrastructureExtensions).Assembly
+            .GetType("Modules.Invoicing.Infrastructure.Batches.InvoiceBatchWorker", throwOnError: true)!;
+        var lease = (TimeSpan)worker.GetField("Lease", BindingFlags.Static | BindingFlags.Public)!.GetValue(null)!;
+
+        var providers = scope.ServiceProvider.GetServices<Modules.Invoicing.Application.IInvoicingProvider>().ToList();
+
+        Assert.NotEmpty(providers);
+        Assert.All(providers, registered => Assert.True(
+            lease > registered.Timings.SendLease,
+            $"El lease de la tanda ({lease}) no supera el reclamo de envío de {registered.Key} ({registered.Timings.SendLease})."));
     }
 
     /// <summary>Plan fase 2, C2.4: fuera de un scope del ejecutor del copiloto, <c>IExecutionContext</c> sigue siendo el de los claims del

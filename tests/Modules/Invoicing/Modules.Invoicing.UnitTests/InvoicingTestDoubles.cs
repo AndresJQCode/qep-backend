@@ -107,6 +107,15 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
         return Task.CompletedTask;
     }
 
+    public List<Guid> LockedOrders { get; } = [];
+
+    public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken)
+    {
+        LockedOrders.Add(orderId);
+        log.Events.Add("lock");
+        return Task.CompletedTask;
+    }
+
     public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken)
     {
         Transactions++;
@@ -123,6 +132,8 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
         WhileWaitingForTheAssignmentLock?.Invoke();
         return Task.CompletedTask;
     }
+
+    public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) => Task.CompletedTask;
 
     private sealed class Transaction(EventLog log) : IInvoicingTransaction
     {
@@ -153,9 +164,80 @@ internal sealed class FakeAuditPublisher(EventLog log) : IInvoicingAuditPublishe
         log.Events.Add("audit");
         Published.Add((tenantId, actorId, action, resourceType, resourceId));
     }
+
+    public List<(Guid TenantId, Guid ActorId, string Action, string ResourceType, string ResourceId, string Details)> Details { get; } = [];
+
+    public void PublishDetails(
+        Guid tenantId,
+        Guid actorId,
+        string action,
+        string resourceType,
+        string resourceId,
+        string detailsJson,
+        DateTimeOffset occurredAt)
+    {
+        log.Events.Add("audit");
+        Details.Add((tenantId, actorId, action, resourceType, resourceId, detailsJson));
+    }
 }
 
-/// <summary>Un proveedor de facturación de mentira: sus conexiones, las facturas abiertas de cada una y los pasos que le faltan.</summary>
+/// <summary>Las facturas del módulo, en memoria: es el repositorio real el que filtra por tenant en la base; aquí el borde son las filas.</summary>
+internal sealed class FakeInvoiceRepository : IInvoiceRepository
+{
+    public List<Invoice> Rows { get; } = [];
+
+    public Task<IReadOnlyList<Invoice>> ListByOrderAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.OrderId == orderId).OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)]);
+
+    public Task<IReadOnlyList<Invoice>> ListByIdsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> invoiceIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invoice>>([.. Rows.Where(row => row.TenantId == tenantId && invoiceIds.Contains(row.Id))]);
+
+    public Task<IReadOnlyList<Invoice>> ListFreightAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && orderIds.Contains(row.OrderId) && row.Kind == InvoiceKind.Freight)]);
+
+    public Task<IReadOnlyList<Invoice>> ListOpenByConnectionAsync(
+        Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Invoice>>(
+            [.. Rows.Where(row => row.TenantId == tenantId && row.ConnectionId == connectionId && row.IsOpen)
+                .OrderBy(row => row.CreatedAt).ThenBy(row => row.Id)]);
+
+    public void Add(Invoice invoice) => Rows.Add(invoice);
+}
+
+/// <summary>Los pedidos de Quotations vistos desde Facturación electrónica: el número que muestra <c>/orders</c> de cada uno.</summary>
+internal sealed class FakeInvoicingOrders : IInvoicingOrders
+{
+    public Dictionary<Guid, InvoicingOrderLabel> Labels { get; } = [];
+
+    public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task MarkInvoicedAsync(
+        Guid tenantId, Guid orderId, string provider, string number, string providerInvoiceId, Guid memberId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<bool> IsMarkedInvoicedAsync(
+        Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<bool> UnmarkInvoicedAsync(
+        Guid tenantId, Guid orderId, string provider, string number, Guid memberId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<IReadOnlyDictionary<Guid, InvoicingOrderLabel>> ListLabelsAsync(
+        Guid tenantId, IReadOnlyCollection<Guid> orderIds, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyDictionary<Guid, InvoicingOrderLabel>>(
+            orderIds.Where(Labels.ContainsKey).ToDictionary(id => id, id => Labels[id]));
+}
+
+/// <summary>Un proveedor de facturación de mentira: sus conexiones y los pasos que le faltan.</summary>
 internal sealed class FakeProvider(string key, string name, EventLog log) : IInvoicingProvider
 {
     public string Key { get; } = key;
@@ -163,8 +245,6 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
     public string Name { get; } = name;
 
     public List<InvoicingConnectionRef> Connections { get; } = [];
-
-    public Dictionary<Guid, IReadOnlyList<InvoicingOpenInvoice>> OpenInvoices { get; } = [];
 
     public Dictionary<Guid, IReadOnlyList<string>> MissingSteps { get; } = [];
 
@@ -185,14 +265,31 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
         Task.FromResult<IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(
             connectionIds.ToDictionary(id => id, id => MissingSteps.GetValueOrDefault(id) ?? []));
 
-    public Task<IReadOnlyList<InvoicingOpenInvoice>> ListOpenInvoicesAsync(
-        Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-        Task.FromResult(OpenInvoices.GetValueOrDefault(connectionId) ?? []);
-
     public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken)
     {
         Applied.Add(change);
         log.Events.Add("apply");
         return Task.CompletedTask;
     }
+
+    // Las pruebas de asignación no emiten facturas: lo de emitir lo programa el proveedor de las pruebas de emisión.
+    public InvoiceTimings Timings => InvoiceFixtures.Timings;
+
+    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
+    public Task<InvoicePdf> GetPdfAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
 }

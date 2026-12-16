@@ -10,7 +10,7 @@ using Modules.Catalog.Application;
 using Modules.Companies.Application;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
-using Modules.Siigo.Infrastructure.Batches;
+using Modules.Invoicing.Infrastructure.Batches;
 using Modules.Tenancy.Application;
 using Npgsql;
 using Qep.Testing;
@@ -71,9 +71,9 @@ internal static class SiigoApiHarness
 
     /// <summary>El worker de las tandas para correrlo a mano (<c>DrainAsync</c>): el registrado en un host propio; en uno del pool, que
     /// no registra workers, uno creado con los servicios del host (no guarda estado entre pasadas).</summary>
-    internal static SiigoInvoiceBatchWorker BatchWorkerOf(WebApplicationFactory<Program> factory) =>
-        factory.Services.GetServices<IHostedService>().OfType<SiigoInvoiceBatchWorker>().SingleOrDefault()
-            ?? ActivatorUtilities.CreateInstance<SiigoInvoiceBatchWorker>(factory.Services);
+    internal static InvoiceBatchWorker BatchWorkerOf(WebApplicationFactory<Program> factory) =>
+        factory.Services.GetServices<IHostedService>().OfType<InvoiceBatchWorker>().SingleOrDefault()
+            ?? ActivatorUtilities.CreateInstance<InvoiceBatchWorker>(factory.Services);
 
     /// <summary>Una base limpia y migrada para esta prueba. Se borra en <c>DisposeAsync</c>.</summary>
     public static async Task<TestDatabase> StartDatabaseAsync()
@@ -530,7 +530,7 @@ internal static class SiigoApiHarness
             builder.UseSetting("Integrations:SecretProtection:Keys:k1", string.Empty);
             builder.UseSetting("Siigo:PartnerId", PartnerId);
             // El worker de las tandas no corre solo durante una prueba: cada prueba lo corre a mano con DrainAsync.
-            builder.UseSetting("Siigo:Batches:PollSeconds", "3600");
+            builder.UseSetting("Invoicing:Batches:PollSeconds", "3600");
         }
 
         // Cada petición va al doble vigente de la fábrica (Siigo), no al que había cuando IHttpClientFactory armó la cadena.

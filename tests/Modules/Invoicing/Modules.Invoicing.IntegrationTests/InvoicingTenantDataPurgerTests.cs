@@ -18,6 +18,8 @@ public sealed class InvoicingTenantDataPurgerTests
         await using var world = await InvoicingWorld.CreateAsync();
         await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
         await world.AssignAsync(world.NorthCompany, world.NorthConnection, expectedVersion: 0);
+        await world.SeedInvoiceAsync(world.MainConnection, "Pending");
+        await SeedBatchAsync(world, world.TenantId);
         var witnessId = Guid.CreateVersion7();
         await InvoicingApiHarness.ExecuteAsync(
             world.ConnectionString,
@@ -35,7 +37,49 @@ public sealed class InvoicingTenantDataPurgerTests
 
         var purged = await purger.PurgeAsync(world.TenantId, Ct);
 
-        Assert.Equal(2, purged);
+        // Dos asignaciones, una factura y una tanda; el ítem sale en cascada y no cuenta.
+        Assert.Equal(4, purged);
+        Assert.All(await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId), row => Assert.Equal(0, row.Value));
+        Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, witnessId));
+        Assert.Equal(0, await purger.PurgeAsync(world.TenantId, Ct));
+    }
+
+    private static async Task SeedBatchAsync(InvoicingWorld world, Guid tenantId) =>
+        await InvoicingApiHarness.ExecuteAsync(
+            world.ConnectionString,
+            """
+            WITH batch AS (
+                INSERT INTO invoicing.invoice_batches (id, tenant_id, requested_by, created_at)
+                VALUES (gen_random_uuid(), @tenant, gen_random_uuid(), now()) RETURNING id)
+            INSERT INTO invoicing.invoice_batch_items (id, batch_id, tenant_id, order_id, position, status, missing_codes, attempts,
+                available_at, updated_at)
+            SELECT gen_random_uuid(), batch.id, @tenant, gen_random_uuid(), 0, 'Failed', '', 1, now(), now() FROM batch
+            """,
+            ("tenant", tenantId));
+
+    [Fact]
+    public async Task ThePurgeTakesInvoicesBatchesAndItemsAndCountsInvoices()
+    {
+        await using var world = await InvoicingWorld.CreateAsync();
+        await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
+        await world.SeedInvoiceAsync(world.MainConnection, "Pending");
+        await world.SeedInvoiceAsync(world.MainConnection, "Unknown");
+        await SeedBatchAsync(world, world.TenantId);
+        var witnessId = Guid.CreateVersion7();
+        await SeedBatchAsync(world, witnessId);
+        using var scope = world.Factory.Services.CreateScope();
+        var purger = scope.ServiceProvider.GetServices<ITenantDataPurger>().Single(purger => purger.Source == "invoicing");
+        var witnessBefore = await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, witnessId);
+        var before = await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId);
+        foreach (var seeded in new[] { "company_providers", "invoices", "invoice_batches", "invoice_batch_items" })
+        {
+            Assert.True(before[seeded] > 0, $"{seeded} was not seeded");
+        }
+
+        var counts = await purger.CountAsync(world.TenantId, Ct);
+        await purger.PurgeAsync(world.TenantId, Ct);
+
+        Assert.Equal(TenantDataCounts.Zero with { Invoices = 2 }, counts);
         Assert.All(await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, witnessId));
         Assert.Equal(0, await purger.PurgeAsync(world.TenantId, Ct));

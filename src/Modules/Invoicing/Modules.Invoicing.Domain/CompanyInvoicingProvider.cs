@@ -3,8 +3,8 @@ namespace Modules.Invoicing.Domain;
 /// <summary>
 /// Spec 2026-12-15 §2: con qué proveedor de facturación y con qué conexión factura una empresa. Una fila por empresa (PK compuesta
 /// <c>(tenant_id, company_id)</c>); la empresa es una referencia blanda (otro módulo, sin FK). <b>Toda escritura sube
-/// <see cref="Version"/></b>, que es el <c>If-Match</c> del <c>PUT</c> y el token de concurrencia de la fila (como
-/// <c>SiigoSettings.Touch</c>). Quitar el proveedor no borra la fila: deja los dos campos en <c>null</c> para que la versión siga
+/// <see cref="Version"/></b>, que es el <c>If-Match</c> del <c>PUT</c> y el token de concurrencia de la fila (como la
+/// versión de las demás configuraciones por empresa). Quitar el proveedor no borra la fila: deja los dos campos en <c>null</c> para que la versión siga
 /// protegiendo el siguiente <c>If-Match</c>; una versión que volviera a 0 dejaría pasar uno viejo.
 /// </summary>
 public sealed class CompanyInvoicingProvider

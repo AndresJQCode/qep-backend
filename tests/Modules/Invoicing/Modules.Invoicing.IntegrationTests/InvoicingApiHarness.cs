@@ -3,6 +3,7 @@ using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Companies.Application;
 using Modules.Integrations.Application;
@@ -319,11 +320,18 @@ internal static class InvoicingApiHarness
     public static string HostConnectionString(string connectionString) =>
         new NpgsqlConnectionStringBuilder(connectionString) { MaxPoolSize = HostMaxPoolSize }.ConnectionString;
 
-    public sealed class QepApiFactory(string connectionString) : WebApplicationFactory<Program>
+    /// <param name="configureServices">Lo que una prueba añade o reemplaza en el host: un proveedor de pruebas, el reloj.</param>
+    public sealed class QepApiFactory(string connectionString, Action<IServiceCollection>? configureServices = null)
+        : WebApplicationFactory<Program>
     {
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
             builder.UseEnvironment("Development");
+            if (configureServices is not null)
+            {
+                builder.ConfigureTestServices(configureServices);
+            }
+
             builder.UseSetting("ConnectionStrings:QepDatabase", HostConnectionString(connectionString));
             // Fijados, nunca heredados: los user-secrets de quien corre las pruebas pueden prender la semilla o apuntar a otro lado.
             builder.UseSetting("Platform:OperatorTenantId", string.Empty);
@@ -351,7 +359,8 @@ internal static class InvoicingApiHarness
             builder.UseSetting("Integrations:SecretProtection:Keys:test", TestSecretProtectionKey);
             builder.UseSetting("Integrations:SecretProtection:Keys:k1", string.Empty);
             builder.UseSetting("Siigo:PartnerId", "qepTest");
-            builder.UseSetting("Siigo:Batches:PollSeconds", "3600");
+            // El worker de las tandas no corre solo durante una prueba: cada prueba lo corre a mano con DrainAsync.
+            builder.UseSetting("Invoicing:Batches:PollSeconds", "3600");
         }
     }
 
@@ -419,10 +428,11 @@ internal sealed class InvoicingWorld : IAsyncDisposable
 
     /// <param name="withConnections">Sin las dos conexiones de Siigo (los ids de conexión quedan en <see cref="Guid.Empty"/>): la mesa
     /// «sin conexiones» de la pantalla.</param>
-    public static async Task<InvoicingWorld> CreateAsync(bool withConnections = true)
+    public static async Task<InvoicingWorld> CreateAsync(
+        bool withConnections = true, Action<IServiceCollection>? configureServices = null)
     {
         var database = await InvoicingApiHarness.StartDatabaseAsync();
-        var factory = new InvoicingApiHarness.QepApiFactory(database.GetConnectionString());
+        var factory = new InvoicingApiHarness.QepApiFactory(database.GetConnectionString(), configureServices);
         try
         {
             var tenant = await InvoicingApiHarness.RegisterTenantAsync(factory);
@@ -484,16 +494,18 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         InvoicingApiHarness.ScalarAsync<Guid?>(
             ConnectionString, "SELECT company_id FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
 
-    /// <summary>Una factura de Siigo sembrada a mano (<c>Pending</c> o <c>Unknown</c>) de un pedido inventado, sin llamar a Siigo.</summary>
+    /// <summary>Una factura sembrada a mano (<c>Pending</c> o <c>Unknown</c>) de un pedido inventado, sin llamar al proveedor.</summary>
     public async Task<Guid> SeedInvoiceAsync(Guid connectionId, string status)
     {
         var orderId = Guid.CreateVersion7();
         await InvoicingApiHarness.ExecuteAsync(
             ConnectionString,
             """
-            INSERT INTO siigo.invoices (id, tenant_id, connection_id, order_id, kind, status, idempotency_key, request_json, error_code,
-                attempts, order_version, order_changed, sending_since, created_by, created_at, updated_at)
-            VALUES (gen_random_uuid(), @tenant, @connection, @order, 'Order', @status, @key, '{}', NULL,
+            INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+                order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
+                created_by, created_at, updated_at)
+            VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+                @order, 'Order', @status, @key, '{}', NULL,
                 1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
                 now() - interval '10 minutes', now() - interval '5 minutes')
             """,

@@ -212,9 +212,6 @@ public sealed class SiigoAccountChangeTests
         public Task<ISiigoTransaction> BeginTransactionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
-
-        public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
     }
 
     private sealed record AuditEntry(Guid TenantId, string Action, string ResourceId, string ChangedFieldsJson, DateTimeOffset OccurredAt);

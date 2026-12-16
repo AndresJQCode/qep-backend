@@ -1,0 +1,174 @@
+using Modules.Invoicing.Domain;
+
+namespace Modules.Invoicing.Application;
+
+// Spec 2026-12-15 §2, «El puerto IInvoicingProvider»: lo que Invoicing le pide a un proveedor de facturación electrónica y lo que el
+// proveedor contesta. Ningún nombre, código ni comentario nombra a un proveedor concreto. Las uniones son cerradas (constructor privado):
+// quien las lee cubre todos los casos, y un caso nuevo rompe la compilación de quien no lo cubrió.
+//
+// Lo que lleva datos del cliente (el cuerpo de la factura) no sale a ningún log: los records que lo guardan escriben un ToString sin él.
+
+/// <summary>La forma de pago que quien factura eligió para un comprobante, en la factura de ese tipo.</summary>
+public sealed record InvoicePaymentChoice(InvoiceKind Kind, Guid ProofId, string ProviderPaymentTypeId);
+
+/// <summary>Para qué se prepara la factura.</summary>
+public enum InvoicePreparationMode
+{
+    /// <summary>Se va a emitir. Corre <b>dentro</b> del candado del pedido y puede escribir en el proveedor lo que la factura necesita antes
+    /// de salir (por ejemplo, el cliente); nunca crea la factura.</summary>
+    Issue,
+
+    /// <summary>Sólo se quiere saber si está lista (la vista previa): no escribe nada en el proveedor.</summary>
+    Check,
+}
+
+/// <summary>Prepara la factura de un pedido con la conexión de la que se va a emitir. <paramref name="Payments"/> vacío usa la propuesta de
+/// la cuenta de cobro del pedido.</summary>
+public sealed record InvoicePreparationRequest(
+    Guid TenantId,
+    Guid ConnectionId,
+    Guid OrderId,
+    IReadOnlyList<InvoicePaymentChoice> Payments,
+    InvoicePreparationMode Mode);
+
+/// <summary>Un dato que falta para facturar. <paramref name="Code"/> es contrato con la pantalla, que lo traduce; nunca lleva datos del
+/// cliente. <paramref name="Reference"/> y <paramref name="Label"/> dicen a qué se refiere (el paso, la variante, el asesor…).</summary>
+public sealed record InvoiceMissing(string Code, string? Reference, string? Label);
+
+/// <summary>Una factura armada: su tipo, el cuerpo exacto que el proveedor mandará y lo que suman sus pagos (el neto). El cuerpo es opaco
+/// para Invoicing y lleva datos del cliente: se guarda en <c>request_json</c> y nunca sale de la capa de aplicación.</summary>
+public sealed record PreparedInvoice(InvoiceKind Kind, string Payload, decimal Total)
+{
+    public override string ToString() => $"PreparedInvoice {{ Kind = {Kind}, Total = {Total} }}";
+}
+
+/// <summary>Por qué el proveedor no puede preparar el pedido con esa conexión.</summary>
+public enum InvoicePreparationRefusal
+{
+    /// <summary>Sólo se factura en pesos colombianos.</summary>
+    CurrencyUnsupported,
+
+    /// <summary>La conexión no tiene configuración del proveedor.</summary>
+    NotConfigured,
+}
+
+/// <summary>El resultado de preparar: lista para enviar, con faltantes, con ítems que no cuadran con el total del pedido, o rechazada.</summary>
+public abstract record InvoicePreparation
+{
+    private InvoicePreparation()
+    {
+    }
+
+    /// <summary>Las facturas armadas, la del pedido primero, y la versión del pedido con la que se armaron: es la que guarda la fila.</summary>
+    public sealed record Ready(IReadOnlyList<PreparedInvoice> Drafts, long OrderVersion) : InvoicePreparation;
+
+    /// <summary>Todo lo que falta, junto: la pantalla lo muestra de una vez.</summary>
+    public sealed record NotReady(IReadOnlyList<InvoiceMissing> Missing) : InvoicePreparation;
+
+    /// <summary>Los ítems no cuadran con el total del pedido por más de la tolerancia.</summary>
+    public sealed record TotalsMismatch(decimal QepTotal, decimal ComputedTotal) : InvoicePreparation;
+
+    public sealed record Refused(InvoicePreparationRefusal Reason) : InvoicePreparation;
+}
+
+/// <summary>Manda la factura. <paramref name="Payload"/> son <b>los mismos bytes</b> que se guardaron al armarla y
+/// <paramref name="IdempotencyKey"/> la clave de la fila: un reintento no rearma nada.</summary>
+public sealed record InvoiceSendRequest(Guid TenantId, Guid ConnectionId, string Payload, string IdempotencyKey)
+{
+    public override string ToString() => $"InvoiceSendRequest {{ ConnectionId = {ConnectionId} }}";
+}
+
+/// <summary>Por qué el proveedor rechazó la factura.</summary>
+public enum InvoiceRejection
+{
+    /// <summary>Un dato de la factura no es válido: no se creó y el pedido queda libre (en un primer intento).</summary>
+    Data,
+
+    /// <summary>Los pagos no suman lo que el proveedor calculó.</summary>
+    PaymentsTotal,
+
+    /// <summary>Un error de servicio del proveedor: no dice si la factura quedó creada.</summary>
+    ProviderOutage,
+
+    /// <summary>El proveedor rechazó las credenciales de la conexión.</summary>
+    CredentialsRejected,
+}
+
+/// <summary>Por qué no hubo respuesta.</summary>
+public enum InvoiceNoAnswerReason
+{
+    Timeout,
+    Network,
+    RateLimited,
+    Unavailable,
+
+    /// <summary>La misma clave sigue en curso en el proveedor: otra petición con ella no crea una segunda factura.</summary>
+    InProgress,
+}
+
+/// <summary>El resultado de mandar la factura.</summary>
+public abstract record InvoiceSendResult
+{
+    private InvoiceSendResult()
+    {
+    }
+
+    /// <summary>El proveedor la creó (también cuando contesta que ya existía con esa clave). <paramref name="TaxAuthorityId"/> no nulo
+    /// quiere decir que ya salió a la DIAN (<c>Stamped</c>).</summary>
+    public sealed record Created(string ProviderInvoiceId, string Number, decimal Total, string? TaxAuthorityId) : InvoiceSendResult;
+
+    /// <summary>El proveedor contestó un error. <paramref name="ErrorDetail"/> son sólo códigos del proveedor, nunca su mensaje (el
+    /// mensaje repite valores del cliente), salvo el total esperado. <paramref name="AdjustedPayload"/> es la petición con los pagos
+    /// corregidos cuando la diferencia es de redondeo: el proveedor la propone y <b>Invoicing decide</b> si la usa.</summary>
+    public sealed record Rejected(
+        InvoiceRejection Kind, string ErrorDetail, decimal? ExpectedPaymentsTotal, string? AdjustedPayload) : InvoiceSendResult
+    {
+        public override string ToString() =>
+            $"Rejected {{ Kind = {Kind}, ErrorDetail = {ErrorDetail}, ExpectedPaymentsTotal = {ExpectedPaymentsTotal} }}";
+    }
+
+    /// <summary>No hay respuesta. <paramref name="MayHaveLeft"/> es <c>false</c> sólo cuando la petición seguro no salió.</summary>
+    public sealed record NoAnswer(InvoiceNoAnswerReason Reason, bool MayHaveLeft) : InvoiceSendResult;
+}
+
+/// <summary>Una factura que ya existe en el proveedor. Sale <b>siempre</b> de la fila (<c>Invoice.ConnectionId</c>,
+/// <c>Invoice.ProviderInvoiceId</c>) y el proveedor se elige por <c>Invoice.ProviderKey</c>, nunca por la asignación vigente de la
+/// empresa.</summary>
+public sealed record InvoiceProviderRef(Guid TenantId, Guid ConnectionId, string ProviderInvoiceId);
+
+/// <summary>El resultado de enviar a la DIAN una factura ya creada.</summary>
+public abstract record InvoiceStampResult
+{
+    private InvoiceStampResult()
+    {
+    }
+
+    public sealed record Stamped(string? TaxAuthorityId) : InvoiceStampResult;
+
+    /// <summary>La DIAN la rechazó (o el proveedor la dejó en borrador).</summary>
+    public sealed record Rejected(string ErrorCode, string ErrorDetail) : InvoiceStampResult;
+
+    public sealed record NoAnswer(InvoiceNoAnswerReason Reason) : InvoiceStampResult;
+}
+
+/// <summary>El resultado de consultar una factura. Falla cerrado: lo que no se entiende es <see cref="Unrecognized"/> y no libera nada.</summary>
+public abstract record InvoiceLookupResult
+{
+    private InvoiceLookupResult()
+    {
+    }
+
+    public sealed record Found(bool Annulled, bool AcceptedByTaxAuthority, IReadOnlyList<string> ErrorCodes) : InvoiceLookupResult;
+
+    /// <summary>El proveedor dijo sin ambigüedad que ya no existe.</summary>
+    public sealed record Deleted : InvoiceLookupResult;
+
+    public sealed record Unrecognized(int? Status) : InvoiceLookupResult;
+}
+
+/// <summary>El PDF de una factura, en bytes. QEP nunca lo guarda; el proveedor que da una URL la descarga dentro de su adaptador y la URL
+/// no sale de ahí.</summary>
+public sealed record InvoicePdf(ReadOnlyMemory<byte> Content)
+{
+    public override string ToString() => $"InvoicePdf {{ Length = {Content.Length} }}";
+}

@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Authorization.Application;
 using Modules.Invoicing.Application;
+using Modules.Siigo.Application;
 using ModuleKeys = Modules.Tenancy.Domain.TenantModuleKeys;
 using static Bootstrapper.Registration.AuthorizationRegistration;
 
@@ -27,6 +28,22 @@ internal static class InvoicingRegistration
         services.AddValidatorsFromAssemblyContaining<AssignInvoicingProviderValidator>();
         services.AddScoped<AssignmentWriter>();
         services.AddScoped<InvoicingAssignments>();
+
+        // Las facturas: emitir (lo corre el worker), leer, sellar, resolver, confirmar la anulación, PDF y WhatsApp.
+        services.AddScoped<ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>, IssueInvoiceHandler>();
+        services.AddScoped<IQueryHandler<GetInvoicesQuery, IReadOnlyList<InvoiceDto>>, GetInvoicesHandler>();
+        services.AddScoped<ICommandHandler<StampInvoiceCommand, InvoiceDto>, StampInvoiceHandler>();
+        services.AddScoped<ICommandHandler<ResolveInvoiceCommand, InvoiceDto>, ResolveInvoiceHandler>();
+        services.AddScoped<ICommandHandler<ConfirmInvoiceAnnulmentCommand, IReadOnlyList<InvoiceDto>>, ConfirmInvoiceAnnulmentHandler>();
+        services.AddScoped<IQueryHandler<GetInvoicePdfQuery, InvoicePdfDto>, GetInvoicePdfHandler>();
+        services.AddScoped<ICommandHandler<SendInvoiceWhatsAppCommand, InvoiceWhatsAppSent>, SendInvoiceWhatsAppHandler>();
+
+        // Las tandas.
+        services.AddScoped<ICommandHandler<CreateInvoiceBatchCommand, InvoiceBatchDto>, CreateInvoiceBatchHandler>();
+        services.AddScoped<IQueryHandler<GetInvoiceBatchQuery, InvoiceBatchDto>, GetInvoiceBatchHandler>();
+        services.AddScoped<IQueryHandler<ListInvoiceBatchesQuery, InvoiceBatchPageDto>, ListInvoiceBatchesHandler>();
+
+        services.AddScoped<InvoicingAccess>();
         return services;
     }
 
@@ -36,6 +53,16 @@ internal static class InvoicingRegistration
     {
         services.AddScoped<IInvoicingCompanyDirectory, InvoicingCompanyDirectory>();
         services.AddScoped<IInvoicingProvider, SiigoInvoicingProvider>();
+        services.AddScoped<IInvoicingOrders, InvoicingOrders>();
+        services.AddScoped<IInvoiceWhatsApp, InvoicingInvoiceWhatsApp>();
+        services.AddScoped<IInvoiceBatchItemInvoker, InvoicingBatchItemInvoker>();
+
+        // Hasta que se retire lo viejo, un rol con sólo el permiso de Siigo y un tenant con sólo el módulo siigo prendido no pierden el acceso
+        // a las facturas ni a las tandas, que ahora son de Facturación electrónica.
+        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssue));
+        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.SettingsManage, SiigoPermissions.SettingsManage));
+        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.CallsRead, SiigoPermissions.CallsRead));
+        services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
         return services;
     }
 

@@ -10,7 +10,7 @@ using Modules.Quotations.Application;
 using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Domain;
-using Modules.Siigo.Infrastructure.Batches;
+using Modules.Invoicing.Infrastructure.Batches;
 using Modules.Tenancy.Application;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 
@@ -300,10 +300,10 @@ internal static class SiigoInvoicingHarness
     /// La emisión que el worker corre por cada pedido, sin crear una tanda. Para dejar una factura antes de preparar un ítem cortado, y
     /// para competir dos emisiones del mismo pedido (dos tandas abiertas de un pedido no pueden existir).
     /// </summary>
-    public static async Task<SiigoBatchItemOutcome> IssueWithoutBatchAsync(InvoicingWorld world)
+    public static async Task<InvoiceBatchItemOutcome> IssueWithoutBatchAsync(InvoicingWorld world)
     {
         await using var scope = world.Factory.Services.CreateAsyncScope();
-        return await scope.ServiceProvider.GetRequiredService<ISiigoBatchItemInvoker>()
+        return await scope.ServiceProvider.GetRequiredService<IInvoiceBatchItemInvoker>()
             .InvokeAsync(world.TenantId, world.Tenant.OwnerUserId, world.OrderId, null, TestContext.Current.CancellationToken);
     }
 

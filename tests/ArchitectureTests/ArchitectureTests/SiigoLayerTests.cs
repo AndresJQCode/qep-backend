@@ -23,6 +23,22 @@ public sealed class SiigoLayerTests
         typeof(SiigoEndpoints).Assembly,
     ];
 
+    // Spec 2026-12-15: las facturas y las tandas son de Facturación electrónica. Ningún tipo de Siigo vuelve a ser su dueño (contra copiar en
+    // vez de mover).
+    [Fact]
+    public void SiigoNoLongerOwnsInvoices()
+    {
+        string[] moved =
+        [
+            "SiigoInvoice", "SiigoInvoiceBatch", "SiigoInvoiceBatchItem", "SiigoInvoiceBatchWorker", "ISiigoInvoiceRepository",
+            "ISiigoInvoiceBatchRepository",
+        ];
+
+        var owned = ModuleAssemblies.SelectMany(assembly => assembly.GetTypes()).Where(type => moved.Contains(type.Name)).Select(type => type.FullName);
+
+        Assert.Empty(owned);
+    }
+
     [Fact]
     public void DomainDoesNotReferenceOuterLayers()
     {

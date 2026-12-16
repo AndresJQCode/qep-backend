@@ -3,26 +3,13 @@ using Modules.Siigo.Domain;
 
 namespace Modules.Siigo.Application.Invoicing;
 
-/// <summary>Una factura de Siigo que todavía no terminó de salir, tal como la pide Facturación electrónica: el pedido, su número y si está
-/// <c>"Sending"</c> (saliendo) o <c>"ToConfirm"</c> (sin resolver: una persona tiene que mirar en Siigo).</summary>
-public sealed record SiigoOpenInvoice(Guid OrderId, string? OrderNumber, SiigoOpenInvoiceStatus Status);
-
-/// <summary>Saliendo (<c>Sending</c>) o sin resolver (<c>ToConfirm</c>).</summary>
-public enum SiigoOpenInvoiceStatus
-{
-    Sending,
-    ToConfirm,
-}
-
 /// <summary>
 /// Spec 2026-12-15 §2: lo que Siigo le cuenta a Facturación electrónica (el adaptador <c>SiigoInvoicingProvider</c>, en Bootstrapper, lo
 /// traduce a <c>IInvoicingProvider</c>; Invoicing no referencia Siigo). Sólo lee.
 /// </summary>
 public sealed class SiigoInvoicingFacts(
     ISiigoConnectionDirectory connections,
-    ISiigoSettingsRepository settingsRepository,
-    ISiigoInvoiceRepository invoices,
-    ISiigoOrderSource orders)
+    ISiigoSettingsRepository settingsRepository)
 {
     /// <summary>Las conexiones de Siigo del tenant, por nombre.</summary>
     public Task<IReadOnlyList<SiigoConnectionInfo>> ListConnectionsAsync(Guid tenantId, CancellationToken cancellationToken) =>
@@ -58,27 +45,5 @@ public sealed class SiigoInvoicingFacts(
         }
 
         return result;
-    }
-
-    /// <summary>Las facturas de la conexión que siguen abiertas, una por pedido: <c>ToConfirm</c> si alguna fila del pedido es
-    /// <c>Unknown</c> y <c>Sending</c> si todas están <c>Pending</c>. El número es el que muestra <c>/orders</c>.</summary>
-    public async Task<IReadOnlyList<SiigoOpenInvoice>> ListOpenInvoicesAsync(
-        Guid tenantId, Guid connectionId, CancellationToken cancellationToken)
-    {
-        var open = await invoices.ListOpenByConnectionAsync(tenantId, connectionId, cancellationToken);
-        if (open.Count == 0)
-        {
-            return [];
-        }
-
-        var byOrder = open.GroupBy(invoice => invoice.OrderId).ToList();
-        var labels = await orders.ListLabelsAsync(tenantId, [.. byOrder.Select(group => group.Key)], cancellationToken);
-        return
-        [
-            .. byOrder.Select(group => new SiigoOpenInvoice(
-                group.Key,
-                labels.TryGetValue(group.Key, out var label) ? label.OrderNumber : null,
-                group.Any(invoice => invoice.Status == SiigoInvoiceStatus.Unknown) ? SiigoOpenInvoiceStatus.ToConfirm : SiigoOpenInvoiceStatus.Sending)),
-        ];
     }
 }

@@ -40,8 +40,10 @@ public static class AdvisoryLockNamespaces
     /// <c>hashtext(connectionId:shopifyProductId)</c>.</summary>
     public const int ShopifyProduct = 20261118;
 
-    /// <summary>Factura de un pedido en Siigo (Siigo, <c>SiigoInvoiceLock</c>): segunda clave <c>hashtext(orderId)</c>.</summary>
-    public const int SiigoInvoice = 20261119;
+    /// <summary>Factura electrónica de un pedido (el candado del pedido al emitir, sellar o anular): segunda clave
+    /// <c>hashtext(orderId)</c>. Conserva el valor de cuando la facturación vivía en Siigo: dos versiones del backend no pueden tomar
+    /// candados distintos para el mismo pedido.</summary>
+    public const int OrderInvoice = 20261119;
 
     /// <summary>Guía de un pedido en Coordinadora (Coordinadora, <c>CoordinadoraShipmentLock</c>): segunda clave <c>hashtext(orderId)</c>.</summary>
     public const int CoordinadoraShipment = 20261121;

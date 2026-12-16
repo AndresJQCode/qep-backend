@@ -54,7 +54,7 @@ public sealed class SiigoInvoiceWhatsAppApiTests
             1,
             await ScalarAsync<long>(
                 world.ConnectionString,
-                "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'siigo.invoice.whatsapp_sent' AND resource_id = @r",
+                "SELECT count(*) FROM audit.entries WHERE tenant_id = @t AND action = 'invoicing.invoice.whatsapp_sent' AND resource_id = @r",
                 ("t", world.TenantId),
                 ("r", invoiceId.ToString())));
     }

@@ -60,7 +60,7 @@ public static class SiigoErrorCodes
     /// <summary>422: la empresa del pedido no tiene una conexión de Siigo configurada.</summary>
     public const string InvoiceNoConnection = "siigo.invoice.no_connection";
 
-    /// <summary>409: el índice único parcial de <c>siigo.invoices</c> (una factura vigente por pedido y tipo).</summary>
+    /// <summary>409: el índice único parcial de <c>invoicing.invoices</c> (una factura vigente por pedido y tipo).</summary>
     public const string InvoiceAlreadyExists = "siigo.invoice.already_exists";
 
     /// <summary>422: la factura no está en el estado que la acción exige (resolver sólo desde <c>Unknown</c> o una <c>Pending</c> que no se

@@ -33,7 +33,7 @@ public sealed partial class QueueDoorbellInterceptor(IQueueDoorbell doorbell) : 
         ["quotations.export_jobs"] = DoorbellQueues.Export,
         ["support.ticket_surveys"] = DoorbellQueues.SupportSurvey,
         ["shopify.product_imports"] = DoorbellQueues.ShopifyProducts,
-        ["siigo.invoice_batch_items"] = DoorbellQueues.SiigoInvoice,
+        ["invoicing.invoice_batch_items"] = DoorbellQueues.Invoicing,
         // Spec WMS 2026-11-30 §5.4 (R4): el despertador del motor de asignación, un upsert por bodega desde WmsUnitOfWork.
         ["wms.assignment_wakeups"] = DoorbellQueues.WmsAssignment,
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);

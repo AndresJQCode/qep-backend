@@ -182,9 +182,11 @@ public sealed class SiigoInvoicingCompatibilityApiTests
             await ExecuteAsync(
                 ConnectionString,
                 """
-                INSERT INTO siigo.invoices (id, tenant_id, connection_id, order_id, kind, status, idempotency_key, request_json, error_code,
-                    attempts, order_version, order_changed, sending_since, created_by, created_at, updated_at)
-                VALUES (gen_random_uuid(), @tenant, @connection, @order, 'Order', @status, @key, '{}', NULL,
+                INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+                    order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
+                    created_by, created_at, updated_at)
+                VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+                    @order, 'Order', @status, @key, '{}', NULL,
                     1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
                     now() - interval '10 minutes', now() - interval '5 minutes')
                 """,
@@ -269,7 +271,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
 
         Assert.Equal(
             north,
-            await ScalarAsync<Guid>(world.ConnectionString, "SELECT connection_id FROM siigo.invoices WHERE order_id = @id", ("id", world.OrderId)));
+            await ScalarAsync<Guid>(world.ConnectionString, "SELECT connection_id FROM invoicing.invoices WHERE order_id = @id", ("id", world.OrderId)));
     }
 
     // Spec 2026-12-15 §2 («Espejo»): la fuente de verdad para emitir es Invoicing; siigo.settings.company_id sólo la refleja. Sin
@@ -295,7 +297,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal("siigo.invoice.no_connection", await CodeAsync(preview));
         Assert.False(availability.GetProperty("available").GetBoolean());
         Assert.Equal("siigo.invoice.no_connection", availability.GetProperty("reason").GetString());
-        Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.invoices"));
+        Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
     }
 
     private static readonly string[] NewPermissions =
@@ -603,7 +605,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         ScalarAsync<long>(
             connectionString,
             """
-            SELECT count(*) FROM siigo.invoices i
+            SELECT count(*) FROM invoicing.invoices i
             WHERE i.tenant_id = @tenant AND i.status IN ('Pending', 'Unknown')
               AND i.connection_id IS DISTINCT FROM (
                   SELECT p.connection_id FROM invoicing.company_providers p WHERE p.tenant_id = @tenant AND p.company_id = @company)
@@ -812,6 +814,6 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         await issue;
         Assert.Equal(
             north,
-            await ScalarAsync<Guid>(world.ConnectionString, "SELECT connection_id FROM siigo.invoices WHERE order_id = @id", ("id", world.OrderId)));
+            await ScalarAsync<Guid>(world.ConnectionString, "SELECT connection_id FROM invoicing.invoices WHERE order_id = @id", ("id", world.OrderId)));
     }
 }

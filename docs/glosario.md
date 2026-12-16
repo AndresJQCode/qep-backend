@@ -118,6 +118,9 @@ Petición de un **Empleado** de vacaciones, licencia o reporte de incapacidad, q
 **Soporte de la incapacidad** (`attachment`):
 Archivo que respalda una **Solicitud**.
 
+**Tanda de facturación** (`InvoiceBatch`):
+Grupo de pedidos que se mandan a facturar juntos.
+
 **Tarea de estimación** (`EstimationTaskId`):
 Tarea interna cuyo responsable es el estimador de la cotización.
 

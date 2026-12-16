@@ -14,6 +14,12 @@ public sealed class SiigoCallFailure
     public const int PathMaxLength = 500;
     public const int ReasonMaxLength = 60;
     public const int TraceIdMaxLength = 120;
+    /// <summary>El tope de la clave de idempotencia que viaja en la petición (el mismo de la factura).</summary>
+    public const int IdempotencyKeyMaxLength = 30;
+
+    /// <summary>El tope del id que Siigo le da a una factura.</summary>
+    public const int SiigoInvoiceIdMaxLength = 100;
+
     public const int OperationMaxLength = 40;
     public const int RequestCurlMaxLength = 30_000;
     public const int ResponseBodyMaxLength = 8_000;
@@ -45,7 +51,7 @@ public sealed class SiigoCallFailure
     /// <summary><c>http_400</c>, <c>timeout</c>, <c>network</c>, <c>credentials_rejected</c>…</summary>
     public string Reason { get; private set; }
 
-    /// <summary>La de la factura que se intentó crear: la une con <c>siigo.invoices</c> y con su pedido.</summary>
+    /// <summary>La de la factura que se intentó crear: la une con <c>invoicing.invoices</c> y con su pedido.</summary>
     public string? IdempotencyKey { get; private set; }
 
     /// <summary>El id de Siigo de la factura, en el sellado y sus errores.</summary>
@@ -87,8 +93,8 @@ public sealed class SiigoCallFailure
             Path = Fit(path, PathMaxLength) ?? "/",
             Status = status,
             Reason = Fit(reason, ReasonMaxLength) ?? "unknown",
-            IdempotencyKey = Fit(idempotencyKey, SiigoInvoice.KeyMaxLength),
-            SiigoInvoiceId = Fit(siigoInvoiceId, SiigoInvoice.SiigoIdMaxLength),
+            IdempotencyKey = Fit(idempotencyKey, IdempotencyKeyMaxLength),
+            SiigoInvoiceId = Fit(siigoInvoiceId, SiigoInvoiceIdMaxLength),
             RequestCurl = Fit(requestCurl, RequestCurlMaxLength) ?? string.Empty,
             ResponseBody = Fit(responseBody, ResponseBodyMaxLength),
             SubjectId = subjectId,

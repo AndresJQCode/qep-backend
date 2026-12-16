@@ -17,6 +17,10 @@
     <Compile Include="..\..\..\Shared\TestHostPool\SharedServerStart.cs" Link="Shared\SharedServerStart.cs" />
     <Compile Include="..\..\..\Shared\TestHostPool\DockerTransientRetry.cs" Link="Shared\DockerTransientRetry.cs" />
   </ItemGroup>
+  <!-- El doble de la red de Siigo, el mismo de sus pruebas: la fijación de la conexión de una factura se prueba con dos proveedores. -->
+  <ItemGroup>
+    <Compile Include="..\..\Siigo\Modules.Siigo.IntegrationTests\FakeSiigoApi.cs" Link="Siigo\FakeSiigoApi.cs" />
+  </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\..\..\src\Api\Api.csproj" />
   </ItemGroup>

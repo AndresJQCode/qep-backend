@@ -190,3 +190,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   gana el vínculo más reciente. Renombrar una de esas columnas compila y deja `GET /projects/service-types` en 500 (`42703`) en todo
   tenant con el módulo `siigo` prendido; lo amarra `ServiceTypesApiTests.TheSiigoCodeComesFromTheMostRecentVariantLinkWithTheSiigoModuleOn`,
   que inserta dos conexiones y dos vínculos contra el esquema migrado.
+- **`InvoicingOpenInvoiceCheck` lee `invoicing.invoices (tenant_id, order_id, status)` por nombre** (spec 2026-12-15 facturas y
+  tandas). Es SQL crudo en Bootstrapper sobre la conexión del `InvoicingDbContext`; renombrar una de esas columnas compila y deja en
+  500 la marca manual y la anulación del pedido. Lo amarra `SiigoInvoiceApiTests.TheRealStatusAdapterSeesOpenInvoices`. La lista de
+  estados va también en el filtro de `IX_invoices_tenant_order_kind` y en `Invoice.IsLive`.
+- **La migración `MoveInvoicesFromSiigo` mueve `siigo.invoices`, `siigo.invoice_batches` y `siigo.invoice_batch_items` a `invoicing`
+  por nombre** (mismo spec), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarran
+  `InvoiceMoveMigrationTests`. El reclamo del `InvoiceBatchWorker` y `QueueDoorbellInterceptor` nombran
+  `invoicing.invoice_batch_items`.

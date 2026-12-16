@@ -19,7 +19,7 @@ public sealed record AssignmentStep(
 
 /// <summary>
 /// El núcleo de toda escritura de una asignación, el mismo para <c>PUT /invoicing/companies/{id}/provider</c> y para la ruta vieja
-/// de Siigo (CA-5: una sola regla para los dos caminos). En orden: las facturas abiertas de lo que se suelta (409 con la lista,
+/// de configuración del proveedor (CA-5: una sola regla para los dos caminos). En orden: las facturas abiertas de lo que se suelta (409 con la lista,
 /// <b>antes</b> de abrir la transacción, así que no cambia nada); la transacción; el candado exclusivo de la asignación de cada empresa
 /// (<see cref="IInvoicingUnitOfWork.LockAssignmentsAsync"/>) y las facturas abiertas otra vez, ya con el candado (tarjeta 516: cierra la
 /// carrera con una emisión que confirma su factura entre la primera comprobación y el commit); las filas (primero las que quedan sin proveedor y
@@ -32,7 +32,9 @@ public sealed class AssignmentWriter(
     ICompanyInvoicingProviderRepository repository,
     IInvoicingUnitOfWork unitOfWork,
     IInvoicingAuditPublisher auditPublisher,
-    IClock clock)
+    IClock clock,
+    IInvoiceRepository invoices,
+    IInvoicingOrders orders)
 {
     private static readonly string[] ChangedFields = ["provider", "connection"];
 
@@ -43,7 +45,7 @@ public sealed class AssignmentWriter(
         ArgumentNullException.ThrowIfNull(steps);
         var byKey = providers.ToDictionary(provider => provider.Key, StringComparer.Ordinal);
         // Primera comprobación, barata y sin candado: rechaza sin abrir la transacción.
-        await EnsureNoOpenInvoicesAsync(tenantId, steps, byKey, cancellationToken);
+        await EnsureNoOpenInvoicesAsync(tenantId, steps, cancellationToken);
 
         await using var transaction = await unitOfWork.BeginTransactionAsync(cancellationToken);
 
@@ -53,7 +55,7 @@ public sealed class AssignmentWriter(
         await unitOfWork.LockAssignmentsAsync(tenantId, [.. steps.Select(step => step.CompanyId)], cancellationToken);
 
         // Segunda comprobación, ya con el candado y en sentencia aparte: ve la factura que una emisión confirmó mientras se esperaba.
-        await EnsureNoOpenInvoicesAsync(tenantId, steps, byKey, cancellationToken);
+        await EnsureNoOpenInvoicesAsync(tenantId, steps, cancellationToken);
         var now = clock.UtcNow;
         var rows = new Dictionary<AssignmentStep, CompanyInvoicingProvider>();
         foreach (var phase in new[] { steps.Where(step => step.ConnectionId is null), steps.Where(step => step.ConnectionId is not null) })
@@ -153,31 +155,43 @@ public sealed class AssignmentWriter(
         }
     }
 
-    private static async Task EnsureNoOpenInvoicesAsync(
-        Guid tenantId, IReadOnlyList<AssignmentStep> steps, Dictionary<string, IInvoicingProvider> byKey, CancellationToken cancellationToken)
+    private async Task EnsureNoOpenInvoicesAsync(
+        Guid tenantId, IReadOnlyList<AssignmentStep> steps, CancellationToken cancellationToken)
     {
         foreach (var step in steps)
         {
-            await EnsureNoOpenInvoicesAsync(tenantId, step, byKey, cancellationToken);
+            await EnsureNoOpenInvoicesAsync(tenantId, step, cancellationToken);
         }
     }
 
-    private static async Task EnsureNoOpenInvoicesAsync(
-        Guid tenantId, AssignmentStep step, Dictionary<string, IInvoicingProvider> byKey, CancellationToken cancellationToken)
+    // Las facturas abiertas de la conexión que se suelta son de este módulo: se leen de su propio repositorio, sin preguntarle al proveedor.
+    private async Task EnsureNoOpenInvoicesAsync(Guid tenantId, AssignmentStep step, CancellationToken cancellationToken)
     {
         if (!step.CheckOpenInvoices
-            || step.Current is not { ProviderKey: { } key, ConnectionId: { } released }
-            || released == step.ConnectionId
-            || !byKey.TryGetValue(key, out var provider))
+            || step.Current is not { ConnectionId: { } released }
+            || released == step.ConnectionId)
         {
             return;
         }
 
-        var open = await provider.ListOpenInvoicesAsync(tenantId, released, cancellationToken);
-        if (open.Count > 0)
+        var open = await invoices.ListOpenByConnectionAsync(tenantId, released, cancellationToken);
+        if (open.Count == 0)
         {
-            throw new InvoicingOpenInvoicesException(open);
+            return;
         }
+
+        // Una por pedido: «por confirmar» si alguna fila del pedido es Unknown y «saliendo» si todas están Pending.
+        var byOrder = open.GroupBy(invoice => invoice.OrderId).ToList();
+        var labels = await orders.ListLabelsAsync(tenantId, [.. byOrder.Select(group => group.Key)], cancellationToken);
+        throw new InvoicingOpenInvoicesException(
+        [
+            .. byOrder.Select(group => new InvoicingOpenInvoice(
+                group.Key,
+                labels.TryGetValue(group.Key, out var label) ? label.OrderNumber : null,
+                group.Any(invoice => invoice.Status == InvoiceStatus.Unknown)
+                    ? InvoicingOpenInvoiceStatus.ToConfirm
+                    : InvoicingOpenInvoiceStatus.Sending)),
+        ]);
     }
 
     private sealed record Released(string? ProviderKey, Guid? ConnectionId);
@@ -190,12 +204,12 @@ public enum InvoicingMoveOutcome
 {
     Assigned,
 
-    /// <summary>La empresa ya factura con otra conexión que existe: la ruta vieja responde 409 <c>siigo.settings.company_taken</c>.</summary>
+    /// <summary>La empresa ya factura con otra conexión que existe: la ruta vieja del proveedor responde su 409 de «empresa ocupada».</summary>
     CompanyTaken,
 }
 
 /// <summary>
-/// El servicio de aplicación que usa quien todavía habla en términos de «la conexión A factura para la empresa Y»: la ruta vieja de Siigo
+/// El servicio de aplicación que usa quien todavía habla en términos de «la conexión A factura para la empresa Y»: la ruta vieja del proveedor
 /// y la emisión de sus facturas (spec 2026-12-15 §2). Escribe por el mismo <see cref="AssignmentWriter"/> que el <c>PUT</c> nuevo.
 /// </summary>
 public sealed class InvoicingAssignments(

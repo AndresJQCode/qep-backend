@@ -90,6 +90,51 @@ public sealed class InvoicingLayerTests
         }
     }
 
+    /// <summary>
+    /// CA-5 (spec 2026-12-15, rebanada 2): el texto del proveedor no aparece en el módulo común, ni en código, ni en cadenas, ni en
+    /// comentarios. Las migraciones quedan fuera: <c>InitialInvoicing</c> lee <c>siigo.settings</c> por nombre y no se reescribe.
+    /// Lo que Siigo necesita de Invoicing (alias de permiso y de módulo) vive en Bootstrapper.
+    /// </summary>
+    [Fact]
+    public void InvoicingSourceNeverNamesSiigo()
+    {
+        var invoicingRoot = Path.Combine(RepositoryRoot(), "src", "Modules", "Invoicing");
+        var migrations = $"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}";
+
+        var offending = Directory
+            .EnumerateFiles(invoicingRoot, "*", SearchOption.AllDirectories)
+            .Where(path => path.EndsWith(".cs", StringComparison.OrdinalIgnoreCase) || path.EndsWith(".csproj", StringComparison.OrdinalIgnoreCase))
+            .Where(path => !IsBuildOutput(path) && !path.Contains(migrations, StringComparison.Ordinal))
+            .SelectMany(path => File
+                .ReadAllLines(path)
+                .Select((line, index) => (Path: path, Line: index + 1, Text: line))
+                .Where(entry => entry.Text.Contains("siigo", StringComparison.OrdinalIgnoreCase))
+                .Select(entry => $"{Path.GetRelativePath(invoicingRoot, entry.Path).Replace('\\', '/')}:{entry.Line}"))
+            .OrderBy(entry => entry, StringComparer.Ordinal)
+            .ToArray();
+
+        Assert.True(
+            offending.Length == 0,
+            "Invoicing nombra a Siigo (todo pasa por IInvoicingProvider; los alias viven en Bootstrapper): " + string.Join(", ", offending));
+    }
+
+    private static bool IsBuildOutput(string path) =>
+        path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal)
+        || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal);
+
+    private static string RepositoryRoot()
+    {
+        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (Directory.Exists(Path.Combine(directory.FullName, "src", "Modules", "Invoicing")))
+            {
+                return directory.FullName;
+            }
+        }
+
+        throw new DirectoryNotFoundException($"No se encontró la raíz del repositorio subiendo desde {AppContext.BaseDirectory}.");
+    }
+
     private static string?[] ReferenceNamesOf(Assembly assembly) => assembly
         .GetReferencedAssemblies()
         .Select(name => name.Name)

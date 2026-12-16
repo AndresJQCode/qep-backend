@@ -1,3 +1,7 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Migrations;
+using Modules.Invoicing.Infrastructure.Persistence;
 using Modules.Siigo.Infrastructure.Persistence.Migrations;
 using Npgsql;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
@@ -14,6 +18,7 @@ public sealed class SiigoBackgroundInvoicingMigrationTests
     {
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
+        await ReturnInvoicesToSiigoAsync(connectionString);
         var timedOut = await InsertInvoiceAsync(connectionString, "Pending", "siigo.invoice.timeout", sending: false);
         var inFlight = await InsertInvoiceAsync(connectionString, "Pending", null, sending: true);
         var neverSent = await InsertInvoiceAsync(connectionString, "Pending", null, sending: false);
@@ -33,6 +38,7 @@ public sealed class SiigoBackgroundInvoicingMigrationTests
     {
         await using var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
+        await ReturnInvoicesToSiigoAsync(connectionString);
         await ExecuteAsync(connectionString, "DROP INDEX siigo.\"IX_invoice_batch_items_tenant_order_open\"");
         var tenantId = Guid.NewGuid();
         var orderId = Guid.NewGuid();
@@ -47,6 +53,16 @@ public sealed class SiigoBackgroundInvoicingMigrationTests
         await ExecuteAsync(
             connectionString, "UPDATE siigo.invoice_batch_items SET status = 'Failed' WHERE id = @id", ("id", second));
         await ExecuteAsync(connectionString, AddSiigoBackgroundInvoicing.OpenOrderGuardSql);
+    }
+
+    // La base migrada ya movió las facturas a invoicing (spec 2026-12-15): se baja esa migración (su Down devuelve las tablas a siigo) para
+    // correr el SQL sobre el esquema para el que se escribió.
+    private static async Task ReturnInvoicesToSiigoAsync(string connectionString)
+    {
+        await using var context = new InvoicingDbContext(new DbContextOptionsBuilder<InvoicingDbContext>()
+            .UseNpgsql(connectionString, npgsql => npgsql.MigrationsHistoryTable("__ef_migrations_history", InvoicingDbContext.Schema))
+            .Options);
+        await context.GetService<IMigrator>().MigrateAsync("20261215182831_InitialInvoicing", TestContext.Current.CancellationToken);
     }
 
     private static async Task<Guid> InsertInvoiceAsync(string connectionString, string status, string? errorCode, bool sending)
