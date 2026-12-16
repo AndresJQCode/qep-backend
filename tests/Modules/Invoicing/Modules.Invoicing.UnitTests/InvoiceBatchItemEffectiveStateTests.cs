@@ -1,3 +1,4 @@
+using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 
 namespace Modules.Invoicing.UnitTests;
@@ -41,6 +42,26 @@ public sealed class InvoiceBatchItemEffectiveStateTests
         var item = NewItem();
         item.MarkToConfirm(invoice.Id, errorCode, settledAt);
         return item;
+    }
+
+    // Los ítems guardados antes de la mudanza conservan su prefijo: se leen igual que los nuevos, sin el detalle de la fila, que es de
+    // otro intento.
+    [Theory]
+    [InlineData("siigo.invoice.freight_pending")]
+    [InlineData("invoicing.invoice.freight_pending")]
+    public void AnItemStoredWithAnOldFreightCodeReadsLikeANewOne(string storedCode)
+    {
+        var invoice = NewInvoice();
+        invoice.BeginSend(Now);
+        invoice.MarkCreated("id-1", "FV-1-9", 100m, null, Now);
+        invoice.MarkStampRejected("dian_error", "dian_error", Now);
+        var item = NewItem();
+        item.MarkFailed(storedCode, Now, invoice.Id);
+
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, Now), invoice, null, false);
+
+        Assert.Equal(storedCode, dto.ErrorCode);
+        Assert.Empty(dto.ProviderErrors);
     }
 
     // Un reenvío que no se pudo hacer (conexión, permiso) no toca la fila: su código es el de un envío anterior y no dice por qué no salió

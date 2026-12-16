@@ -141,6 +141,44 @@ public sealed class InvoicingAssignmentsTests
         Assert.Empty(_provider.Applied);
     }
 
+    [Fact]
+    public async Task OpenInvoicesMapPendingToSendingAndUnknownToToConfirm()
+    {
+        RowWith(_companyX, _connectionA);
+        var sendingOrder = Guid.CreateVersion7();
+        var unknownOrder = Guid.CreateVersion7();
+        var both = Guid.CreateVersion7();
+        _invoices.Add(Open(sendingOrder, Now.AddMinutes(-1)));
+        _invoices.Add(Unknown(unknownOrder));
+        _invoices.Add(Unknown(both));
+        _invoices.Add(Open(both, Now));
+        _orders.Labels[sendingOrder] = new("PED-1001", "Café La Montaña");
+        _orders.Labels[unknownOrder] = new("PED-1002", null);
+
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
+
+        Assert.Equal(
+            [
+                new InvoicingOpenInvoice(sendingOrder, "PED-1001", InvoicingOpenInvoiceStatus.Sending),
+                new InvoicingOpenInvoice(unknownOrder, "PED-1002", InvoicingOpenInvoiceStatus.ToConfirm),
+                // Un pedido con una fila por confirmar y otra saliendo cuenta una vez, por confirmar; sin etiqueta, el número es nulo.
+                new InvoicingOpenInvoice(both, null, InvoicingOpenInvoiceStatus.ToConfirm),
+            ],
+            error.OpenInvoices.OrderBy(invoice => invoice.OrderNumber is null).ThenBy(invoice => invoice.OrderNumber));
+    }
+
+    private Invoice Open(Guid orderId, DateTimeOffset createdAt) =>
+        Invoice.PendingFor(
+            Guid.CreateVersion7(), _tenant, "siigo", _connectionA, orderId, InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), createdAt,
+            InvoiceFixtures.Timings);
+
+    private Invoice Unknown(Guid orderId)
+    {
+        var invoice = Open(orderId, Now.AddHours(-25));
+        Assert.True(invoice.ExpireIfStale(Now));
+        return invoice;
+    }
+
     // Tarjeta 516: la comprobación barata de antes de la transacción no basta; una factura que una emisión confirmó mientras el cambio
     // esperaba el candado de la asignación lo detiene igual.
     [Fact]
