@@ -143,15 +143,7 @@ public sealed class DeleteConnectionWithInvoicesApiTests
         var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
         while (DateTime.UtcNow < deadline && !request.IsCompleted)
         {
-            var waiting = await InvoicingApiHarness.ScalarAsync<long>(
-                world.ConnectionString,
-                """
-                SELECT count(*) FROM pg_locks l
-                WHERE l.locktype = 'advisory' AND NOT l.granted
-                  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)
-                """,
-                ("key", key));
+            var waiting = await world.UngrantedAdvisoryLocksAsync(key);
             if (waiting > 0)
             {
                 return true;

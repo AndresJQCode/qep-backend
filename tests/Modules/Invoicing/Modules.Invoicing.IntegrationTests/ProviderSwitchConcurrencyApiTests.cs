@@ -27,14 +27,13 @@ public sealed class ProviderSwitchConcurrencyApiTests
         var world = setup.World;
         setup.Siigo.OnRequest("/v1/customers", call =>
         {
-            if (call.Method == HttpMethod.Get)
+            if (call.Method != HttpMethod.Get)
             {
-                return FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""");
+                entered.Set();
+                gate.Wait(TimeSpan.FromSeconds(30));
             }
 
-            entered.Set();
-            gate.Wait(TimeSpan.FromSeconds(30));
-            return FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900555444","active":true}""");
+            return InvoicingWorld.AnswerSiigoCustomers(call);
         });
         // Siigo no contesta la factura: queda por confirmar, que es la que el cambio de proveedor tiene que ver.
         setup.Siigo.On("/v1/invoices", HttpStatusCode.ServiceUnavailable, "{}");
@@ -45,7 +44,7 @@ public sealed class ProviderSwitchConcurrencyApiTests
         var put = world.PutProviderAsync(world.CafeCompany, setup.Fake.ConnectionId, "\"1\"");
         var key = InvoicingAssignmentLock.KeyFor(world.TenantId, world.CafeCompany);
         Assert.True(
-            await WaitUntilAsync(async () => await UngrantedAdvisoryLocksAsync(world.ConnectionString, key) > 0),
+            await WaitUntilAsync(async () => await world.UngrantedAdvisoryLocksAsync(key) > 0),
             "The move never queued behind the issue.");
         Assert.False(put.IsCompleted, "The move did not wait for the issue.");
         gate.Set();
@@ -90,11 +89,11 @@ public sealed class ProviderSwitchConcurrencyApiTests
 
         var put = world.PutProviderAsync(world.CafeCompany, setup.Fake.ConnectionId, "\"1\"");
         Assert.True(
-            await WaitUntilAsync(async () => await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 0),
+            await WaitUntilAsync(async () => await world.UngrantedAdvisoryLocksAsync() > 0),
             "The move never queued behind the company lock.");
         var issue = Task.Run(setup.DrainAsync, Ct);
         // Con el candado de la asignación la emisión también queda en fila (dos esperas); sin él termina sola, y es lo que se mira.
-        await WaitUntilAsync(async () => issue.IsCompleted || await UngrantedAdvisoryLocksAsync(world.ConnectionString) > 1);
+        await WaitUntilAsync(async () => issue.IsCompleted || await world.UngrantedAdvisoryLocksAsync() > 1);
         await holding.CommitAsync(Ct);
 
         var (request, response) = await put;
@@ -112,26 +111,6 @@ public sealed class ProviderSwitchConcurrencyApiTests
         Assert.Single(setup.Fake.Sent);
         Assert.Equal(0, setup.Siigo.CallsTo("/v1/invoices"));
     }
-
-    // Los candados advisory sin conceder de la base de ESTA prueba (pg_locks es de todo el servidor). Con «key», sólo los de esa clave.
-    private static Task<long> UngrantedAdvisoryLocksAsync(string connectionString, string? key = null) =>
-        key is null
-            ? InvoicingApiHarness.ScalarAsync<long>(
-                connectionString,
-                """
-                SELECT count(*) FROM pg_locks l
-                WHERE l.locktype = 'advisory' AND NOT l.granted
-                  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                """)
-            : InvoicingApiHarness.ScalarAsync<long>(
-                connectionString,
-                """
-                SELECT count(*) FROM pg_locks l
-                WHERE l.locktype = 'advisory' AND NOT l.granted
-                  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
-                  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)
-                """,
-                ("key", key));
 
     /// <summary>Toma el candado exclusivo de la clave en una transacción aparte y lo sostiene hasta que la prueba la confirme.</summary>
     private static async Task<(NpgsqlConnection Connection, NpgsqlTransaction Transaction)> HoldExclusiveAsync(
@@ -174,16 +153,9 @@ public sealed class ProviderSwitchConcurrencyApiTests
             var world = await InvoicingWorld.CreateAsync(configureServices: services =>
             {
                 services.AddSingleton<IInvoicingProvider>(fake);
-                // El mismo nombre que SiigoApiClient.HttpClientName, que es interno: el cliente real queda, la red es de mentira.
-                services.AddHttpClient("siigo").ConfigurePrimaryHttpMessageHandler(siigo.CreateHandler);
+                InvoicingWorld.UseSimulatedSiigo(services, siigo);
             });
-            await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
-            var order = await world.SeedPaidOrderAsync();
-            siigo.AddProduct("p-100", InvoicingOrderSeed.ProductCode, "Aceite esencial Siigo");
-            await world.ConfigureSiigoAsync(world.MainConnection, order);
-            siigo.OnRequest("/v1/customers", call => call.Method == HttpMethod.Get
-                ? FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""")
-                : FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900555444","active":true}"""));
+            var order = await world.PrepareSiigoIssueAsync(siigo);
             return new Setup(world, siigo, fake, order, world.ClientWith(InvoicingPermissions.InvoiceIssue));
         }
 

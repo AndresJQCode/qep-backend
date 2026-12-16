@@ -13,8 +13,6 @@ namespace Modules.Invoicing.IntegrationTests;
 /// </summary>
 public sealed class ProviderSwitchApiTests
 {
-    private const string SiigoInvoiceId = "d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f";
-
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
@@ -42,8 +40,8 @@ public sealed class ProviderSwitchApiTests
             ("Annulled", "invoicing.invoice.annulled_by_provider"),
             (annulledRow.GetProperty("status").GetString(), annulledRow.GetProperty("errorCode").GetString()));
 
-        Assert.Equal(1, setup.Siigo.CallsTo($"/v1/invoices/{SiigoInvoiceId}/pdf"));
-        Assert.Equal(1, setup.Siigo.CallsTo($"/v1/invoices/{SiigoInvoiceId}"));
+        Assert.Equal(1, setup.Siigo.CallsTo($"/v1/invoices/{InvoicingWorld.SiigoInvoiceId}/pdf"));
+        Assert.Equal(1, setup.Siigo.CallsTo($"/v1/invoices/{InvoicingWorld.SiigoInvoiceId}"));
         Assert.Empty(setup.Fake.Consulted);
     }
 
@@ -84,21 +82,10 @@ public sealed class ProviderSwitchApiTests
             var world = await InvoicingWorld.CreateAsync(configureServices: services =>
             {
                 services.AddSingleton<IInvoicingProvider>(fake);
-                // El mismo nombre que SiigoApiClient.HttpClientName, que es interno: el cliente real queda, la red es de mentira.
-                services.AddHttpClient("siigo").ConfigurePrimaryHttpMessageHandler(siigo.CreateHandler);
+                InvoicingWorld.UseSimulatedSiigo(services, siigo);
             });
-            await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
-            var order = await world.SeedPaidOrderAsync();
-            siigo.AddProduct("p-100", InvoicingOrderSeed.ProductCode, "Aceite esencial Siigo");
-            await world.ConfigureSiigoAsync(world.MainConnection, order);
-            siigo.OnRequest("/v1/customers", call => call.Method == HttpMethod.Get
-                ? FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""")
-                : FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900555444","active":true}"""));
-            siigo.On("/v1/invoices", HttpStatusCode.Created, $$$"""{"id":"{{{SiigoInvoiceId}}}","name":"FV-1-123","total":35700}""");
-            siigo.On($"/v1/invoices/{SiigoInvoiceId}/pdf", HttpStatusCode.OK, """{"base64":"JVBERi0xLjQ="}""");
-            siigo.On(
-                $"/v1/invoices/{SiigoInvoiceId}", HttpStatusCode.OK,
-                $$$"""{"id":"{{{SiigoInvoiceId}}}","annulled":true,"stamp":{"status":"Draft"}}""");
+            var order = await world.PrepareSiigoIssueAsync(siigo);
+            InvoicingWorld.AnswerSiigoIssuedInvoice(siigo);
             var client = world.ClientWith(InvoicingPermissions.InvoiceIssue, InvoicingPermissions.SettingsManage);
             var setup = new Setup(world, siigo, fake, order, client);
 

@@ -10,6 +10,7 @@ using Modules.Companies.Application;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
+using Modules.Siigo.IntegrationTests;
 using Modules.Tenancy.Application;
 using Npgsql;
 using Qep.Testing;
@@ -572,6 +573,58 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         }
 
         return orderId;
+    }
+
+    /// <summary>El id con el que el Siigo simulado crea la factura de <see cref="AnswerSiigoIssuedInvoice"/>.</summary>
+    public const string SiigoInvoiceId = "d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f";
+
+    /// <summary>El cliente real de Siigo queda; la red es <paramref name="siigo"/>.</summary>
+    public static void UseSimulatedSiigo(IServiceCollection services, FakeSiigoApi siigo) =>
+        // El mismo nombre que SiigoApiClient.HttpClientName, que es interno.
+        services.AddHttpClient("siigo").ConfigurePrimaryHttpMessageHandler(siigo.CreateHandler);
+
+    /// <summary>El café facturando con «Siigo principal» ya configurada contra el Siigo simulado, y un pedido pagado.</summary>
+    public async Task<PaidOrder> PrepareSiigoIssueAsync(FakeSiigoApi siigo)
+    {
+        await AssignAsync(CafeCompany, MainConnection, expectedVersion: 0);
+        var order = await this.SeedPaidOrderAsync();
+        siigo.AddProduct("p-100", InvoicingOrderSeed.ProductCode, "Aceite esencial Siigo");
+        await this.ConfigureSiigoAsync(MainConnection, order);
+        siigo.OnRequest("/v1/customers", AnswerSiigoCustomers);
+        return order;
+    }
+
+    /// <summary>El cliente no existe en Siigo y se crea.</summary>
+    public static HttpResponseMessage AnswerSiigoCustomers(FakeSiigoCall call) => call.Method == HttpMethod.Get
+        ? FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""")
+        : FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900555444","active":true}""");
+
+    /// <summary>Siigo contesta la factura <c>FV-1-123</c>, su PDF y la consulta como anulada.</summary>
+    public static void AnswerSiigoIssuedInvoice(FakeSiigoApi siigo)
+    {
+        siigo.On("/v1/invoices", HttpStatusCode.Created, $$$"""{"id":"{{{SiigoInvoiceId}}}","name":"FV-1-123","total":35700}""");
+        siigo.On($"/v1/invoices/{SiigoInvoiceId}/pdf", HttpStatusCode.OK, """{"base64":"JVBERi0xLjQ="}""");
+        siigo.On(
+            $"/v1/invoices/{SiigoInvoiceId}", HttpStatusCode.OK,
+            $$$"""{"id":"{{{SiigoInvoiceId}}}","annulled":true,"stamp":{"status":"Draft"}}""");
+    }
+
+    /// <summary>Los candados advisory sin conceder de la base de ESTA prueba (<c>pg_locks</c> es de todo el servidor). Con
+    /// <paramref name="key"/>, sólo los de esa clave.</summary>
+    public Task<long> UngrantedAdvisoryLocksAsync(string? key = null)
+    {
+        const string Sql =
+            """
+            SELECT count(*) FROM pg_locks l
+            WHERE l.locktype = 'advisory' AND NOT l.granted
+              AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            """;
+        return key is null
+            ? InvoicingApiHarness.ScalarAsync<long>(ConnectionString, Sql)
+            : InvoicingApiHarness.ScalarAsync<long>(
+                ConnectionString,
+                Sql + " AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)",
+                ("key", key));
     }
 
     public async ValueTask DisposeAsync()
