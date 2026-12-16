@@ -11,12 +11,12 @@ namespace Modules.Invoicing.Application;
 /// pasos que le faltan, sin que Invoicing sepa qué proveedor hay detrás.</summary>
 internal sealed class InvoicingCompanyComposer
 {
-    private readonly Dictionary<string, IInvoicingProvider> _providers;
+    private readonly IReadOnlyList<IInvoicingProvider> _providers;
     private readonly Dictionary<string, IReadOnlyList<InvoicingConnectionRef>> _connections;
     private readonly Dictionary<string, IReadOnlyDictionary<Guid, IReadOnlyList<string>>> _missingSteps;
 
     private InvoicingCompanyComposer(
-        Dictionary<string, IInvoicingProvider> providers,
+        IReadOnlyList<IInvoicingProvider> providers,
         Dictionary<string, IReadOnlyList<InvoicingConnectionRef>> connections,
         Dictionary<string, IReadOnlyDictionary<Guid, IReadOnlyList<string>>> missingSteps)
     {
@@ -35,12 +35,11 @@ internal sealed class InvoicingCompanyComposer
         IReadOnlyCollection<CompanyInvoicingProvider> rows,
         CancellationToken cancellationToken)
     {
-        var byKey = new Dictionary<string, IInvoicingProvider>(StringComparer.Ordinal);
+        IInvoicingProvider[] registered = [.. providers];
         var connections = new Dictionary<string, IReadOnlyList<InvoicingConnectionRef>>(StringComparer.Ordinal);
         var missing = new Dictionary<string, IReadOnlyDictionary<Guid, IReadOnlyList<string>>>(StringComparer.Ordinal);
-        foreach (var provider in providers)
+        foreach (var provider in registered)
         {
-            byKey[provider.Key] = provider;
             connections[provider.Key] = await provider.ListConnectionsAsync(tenantId, cancellationToken);
             Guid[] used =
             [
@@ -53,7 +52,7 @@ internal sealed class InvoicingCompanyComposer
                 : await provider.MissingStepsAsync(tenantId, used, cancellationToken);
         }
 
-        return new InvoicingCompanyComposer(byKey, connections, missing);
+        return new InvoicingCompanyComposer(registered, connections, missing);
     }
 
     public InvoicingCompanyDto Compose(InvoicingCompanyRef company, CompanyInvoicingProvider? row)
@@ -63,7 +62,7 @@ internal sealed class InvoicingCompanyComposer
         IReadOnlyList<string> missingSteps = [];
         if (row is { ProviderKey: { } key, ConnectionId: { } connectionId })
         {
-            providerRef = new InvoicingProviderRefDto(key, _providers.TryGetValue(key, out var provider) ? provider.Name : key);
+            providerRef = InvoiceSupport.ProviderRefOf(_providers, key);
             var name = _connections.GetValueOrDefault(key)?.FirstOrDefault(candidate => candidate.Id == connectionId)?.Name;
             connection = new InvoicingConnectionDto(connectionId, name ?? string.Empty);
             missingSteps = _missingSteps.GetValueOrDefault(key)?.GetValueOrDefault(connectionId) ?? [];
