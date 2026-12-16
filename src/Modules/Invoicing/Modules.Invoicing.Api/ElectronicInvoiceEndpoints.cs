@@ -31,6 +31,7 @@ public static class ElectronicInvoiceEndpoints
             .Produces<InvoicePreviewDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
         invoice.MapGet("/", ListAsync)
