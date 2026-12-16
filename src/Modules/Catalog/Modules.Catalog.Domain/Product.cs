@@ -34,6 +34,8 @@ public sealed class Product
     private readonly List<ProductVariant> _variants = [];
     private readonly List<ProductGalleryImage> _gallery = [];
     private readonly List<ProductOption> _options = [];
+    // Lo guardado en tracks_inventory; lo que responde el producto es TracksInventory.
+    private bool _tracksInventory;
 
     // EF Core materializa por acá. El código nunca construye el agregado así:
     // Create es el único punto de entrada, y es el que hace cumplir los invariantes.
@@ -114,7 +116,12 @@ public sealed class Product
     /// (inventario básico). Un servicio nunca. Fuera de <see cref="ProductDetails"/> porque un PUT
     /// que no lo manda lo conserva.
     /// </summary>
-    public bool TracksInventory { get; private set; }
+    /// <remarks>
+    /// Ojo en una consulta LINQ que va a SQL: ahí <c>product.TracksInventory</c> es la columna guardada, no este
+    /// getter. Un <c>Where</c> o una proyección deben aplicar la regla: <see cref="TracksInventoryFor"/> al armar
+    /// el resultado, o filtrar también por <see cref="Kind"/>.
+    /// </remarks>
+    public bool TracksInventory => TracksInventoryFor(Kind, _tracksInventory);
 
     /// <summary>
     /// Las opciones de la biblioteca del tenant (<see cref="OptionDefinition"/>) que arman las
@@ -312,9 +319,15 @@ public sealed class Product
         SalesUnit = normalized.SalesUnit;
     }
 
-    // Un servicio nunca maneja inventario. Se llama después de Apply, que fija Kind.
+    /// <summary>
+    /// La regla de <see cref="TracksInventory"/>: un servicio nunca. Se aplica también al leer, porque mientras
+    /// conviven pods viejos y nuevos un servicio puede quedar guardado con el <c>true</c> por defecto de la base.
+    /// </summary>
+    public static bool TracksInventoryFor(ProductKind kind, bool chosen) => kind != ProductKind.Service && chosen;
+
+    // Se llama después de Apply, que fija Kind.
     private void SetTracksInventory(bool requested) =>
-        TracksInventory = Kind != ProductKind.Service && requested;
+        _tracksInventory = TracksInventoryFor(Kind, requested);
 
     // Después de aplicar las variantes, porque los empaques son de cada una. El empaque es de
     // mercancía (spec 2026-11-18 §3.1): un servicio no lo lleva, y pasar a servicio un producto con

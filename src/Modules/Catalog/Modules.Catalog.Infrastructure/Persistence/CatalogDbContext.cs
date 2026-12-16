@@ -172,6 +172,8 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
         // antes y lo que toma el INSERT de un pod viejo. Sin ValueGeneratedNever, EF omite el false
         // (el default CLR) y la base guarda true.
         product.Property(value => value.TracksInventory)
+            .HasField("_tracksInventory")
+            .UsePropertyAccessMode(PropertyAccessMode.Field)
             .HasColumnName("tracks_inventory")
             .HasDefaultValue(true)
             .ValueGeneratedNever();
