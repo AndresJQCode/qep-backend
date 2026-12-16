@@ -116,8 +116,9 @@ public abstract record SiigoLookupResult
 /// pedido y la configuración de la conexión, armar con <see cref="SiigoInvoiceBuilder"/>, el cliente, <c>POST /v1/invoices</c> con su
 /// clasificación de errores, el envío a la DIAN, la lectura de la factura y su PDF. No sabe nada de filas, candados ni tandas: devuelve
 /// records de Siigo y el adaptador de Bootstrapper (<c>SiigoInvoicingProvider</c>) los traduce al puerto de Facturación electrónica.
-/// <para>Una conexión que no se puede usar (pausada, clave rechazada, ilegible) es 409 <c>siigo.connection_unavailable</c> y se
-/// resuelve <b>antes</b> de llamar a Siigo.</para>
+/// <para><b>Emitir</b> (preparar para emitir, mandar, reenviar) exige una conexión <c>Active</c>; <b>consultar lo ya emitido</b> (envío a la
+/// DIAN, lectura, PDF) admite también una <c>Paused</c>. La que no se puede usar (clave rechazada, ilegible, o pausada para emitir) es 409
+/// <c>siigo.connection_unavailable</c> y se resuelve <b>antes</b> de llamar a Siigo.</para>
 /// </summary>
 public sealed class SiigoInvoicingOperations(
     ISiigoOrderSource orders,
