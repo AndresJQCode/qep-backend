@@ -19,7 +19,11 @@ namespace Bootstrapper;
 /// el módulo apagado y prendido después, tiene que seguir consultándose.
 ///
 /// Antes de leer, <see cref="HasInvoicesHoldingAssignmentAsync"/> toma exclusivo <see cref="InvoicingAssignmentLock"/> de la empresa que
-/// factura con la conexión, el que la emisión toma compartido hasta guardar su factura.
+/// factura con la conexión, el que la emisión toma compartido hasta guardar su factura. Sin empresa toma exclusivo
+/// <see cref="IntegrationConnectionReferenceLock"/> (el compartido lo toma quien asigna la conexión) y vuelve a leer la empresa: si una
+/// asignación confirmó mientras esperaba es 412 <c>concurrency.conflict</c>, sin tomar entonces el candado de la asignación. **Orden
+/// sin ciclo:** quien asigna toma asignación → referencia de la empresa → referencia de la conexión; el borrado toma las ranuras de
+/// bots y después **uno** de los dos, el de la asignación (con empresa) o el de la referencia (sin empresa).
 ///
 /// **Acoplamiento por nombre** con <c>invoicing.company_providers</c> (<c>tenant_id</c>, <c>connection_id</c>, <c>company_id</c>) e
 /// <c>invoicing.invoices</c> (<c>tenant_id</c>, <c>connection_id</c>, <c>status</c>): renombrar una de esas columnas compila y deja el
@@ -70,13 +74,25 @@ internal sealed class IntegrationsConnectionInvoiceUsage(IntegrationsDbContext i
             // La conexión pasó a otra empresa mientras se esperaba: no se persigue su candado (podría abrazarse con esa reasignación).
             if (await FindCompanyAsync(tenantId, connectionId, cancellationToken) != companyId)
             {
-                throw new RequestConcurrencyException(
-                    "concurrency.conflict", "La conexión cambió mientras se guardaba. Recarga e intenta de nuevo.");
+                throw ConnectionChanged();
+            }
+        }
+        else
+        {
+            await integrations.Database.ExecuteSqlAsync(
+                IntegrationConnectionReferenceLock.Protocol.Exclusive(tenantId, connectionId), cancellationToken);
+            // Una asignación confirmó mientras se esperaba. En sentencia aparte, después del candado.
+            if (await FindCompanyAsync(tenantId, connectionId, cancellationToken) is not null)
+            {
+                throw ConnectionChanged();
             }
         }
 
         return await HasInvoicesAsync(tenantId, connectionId, cancellationToken);
     }
+
+    private static RequestConcurrencyException ConnectionChanged() =>
+        new("concurrency.conflict", "La conexión cambió mientras se guardaba. Recarga e intenta de nuevo.");
 
     // A lo sumo una, por IX_company_providers_tenant_connection.
     private async Task<Guid?> FindCompanyAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken)
