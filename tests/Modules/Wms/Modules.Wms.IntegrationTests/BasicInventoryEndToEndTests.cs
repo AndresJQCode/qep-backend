@@ -554,6 +554,93 @@ public sealed class BasicInventoryEndToEndTests
     }
 
     [Fact]
+    public async Task AnUntrackedProductMovesNothingInPurchasesOrdersOrPos()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await CreateVariantAsync(world.Factory, "NOINV1", null, [12], name: "Producto NOINV1", tracksInventory: false);
+            var purchase = Guid.CreateVersion7();
+            await PurchaseReceivedAsync(world, purchase, [Line(variant, 5)]);
+            var order = Guid.CreateVersion7();
+            var lines = new[] { Line(variant, 2) };
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await OrderEventAsync(world, "prepared", order, 2, lines, origin: "Manual");
+            var sale = Guid.CreateVersion7();
+            await PosCreatedAsync(world, sale, [Line(variant, 1)]);
+
+            await DrainAsync(world);
+
+            Assert.Equal(0m, await OnHandAsync(world, variant));
+            Assert.Equal(0L, await ScalarAsync<long>(world.Database, "SELECT count(*) FROM wms.stock_movements"));
+            Assert.Equal(string.Empty, await ReservationsAsync(world, order));
+            Assert.Equal("Received", await StateAsync(world, "PurchaseOrder", purchase));
+            Assert.Equal("TakenOutByPrepare", await StateAsync(world, "Order", order));
+            Assert.Equal("Shipped", await StateAsync(world, "PosSale", sale));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task TurningTrackingOffKeepsTheBalanceAndAVoidStillReturns()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "NOINV2");
+            await PurchaseReceivedAsync(world, Guid.CreateVersion7(), [Line(variant, 10)]);
+            var sale = Guid.CreateVersion7();
+            await PosCreatedAsync(world, sale, [Line(variant, 4)]);
+            await DrainAsync(world);
+            Assert.Equal(6m, await OnHandAsync(world, variant));
+
+            await SetTracksInventoryAsync(world.Factory, variant, false);
+            Assert.Equal(6m, await OnHandAsync(world, variant));
+
+            await PurchaseReceivedAsync(world, Guid.CreateVersion7(), [Line(variant, 5)]);
+            await DrainAsync(world);
+            Assert.Equal(6m, await OnHandAsync(world, variant));
+
+            await PosVoidedAsync(world, sale);
+            await DrainAsync(world);
+            Assert.Equal(10m, await OnHandAsync(world, variant));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
+    public async Task AReservationMadeBeforeTurningTrackingOffIsStillTakenOut()
+    {
+        var world = await OpenWorldAsync();
+        try
+        {
+            var variant = await VariantAsync(world, "NOINV3");
+            var order = Guid.CreateVersion7();
+            var lines = new[] { Line(variant, 2) };
+            await OrderEventAsync(world, "created", order, 1, lines);
+            await DrainAsync(world);
+            Assert.Equal("Open:2", await ReservationsAsync(world, order));
+
+            await SetTracksInventoryAsync(world.Factory, variant, false);
+            await OrderEventAsync(world, "prepared", order, 2, lines, origin: "Manual");
+            await DrainAsync(world);
+
+            Assert.Equal(-2m, await OnHandAsync(world, variant));
+            Assert.Equal("Consumed:2", await ReservationsAsync(world, order));
+        }
+        finally
+        {
+            await DisposeAsync(world);
+        }
+    }
+
+    [Fact]
     public async Task ALotTrackedVariantIsSkippedAndTheRestPosts()
     {
         var world = await OpenWorldAsync();
