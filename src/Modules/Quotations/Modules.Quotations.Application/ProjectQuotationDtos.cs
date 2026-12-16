@@ -118,7 +118,8 @@ public sealed record ProjectQuotationDto(
     DateTimeOffset UpdatedAt,
     long Version,
     Guid? EstimationTaskId = null,
-    ProjectQuotationApprovalDto? Approval = null);
+    ProjectQuotationApprovalDto? Approval = null,
+    DateTimeOffset? SentAt = null);
 
 /// <summary>La aprobación a mano: qué día dijo que sí el cliente, por dónde (<c>Channel</c> por nombre), quién la registró y las fases
 /// opcionales que aceptó, en el orden del alcance. Sin montos: los lectores sin <c>projects.manage</c> no los ven.</summary>

@@ -7052,6 +7052,36 @@ negocio sin pedido: la foto de la cotización queda `Approved` (valor nuevo de `
 rebanada 2 en producción antes; y **con corte** (o sin aprobar mientras convivan pods viejos): un pod sin esta versión no lee una fila
 `deal_quotations` con `Approved`.
 
+### Cotización de proyecto (envío y aprobación del cliente)
+
+Rebanada 6 de 6 de «Proyectos» (spec `docs/superpowers/specs/2026-12-15-proyectos-cotizacion-enviar-design.md`, tarjeta 497 del tablero). El
+líder envía la cotización al correo del cliente con un **enlace de aprobación**; el cliente la lee en una página sin sesión y la aprueba ahí.
+
+**Ruta de la consola**, bajo `/api/v1/tenants/{tenantId}/projects/quotations/{id}`, `projects.manage`:
+
+| Método y ruta | `If-Match` | Qué hace |
+| --- | --- | --- |
+| `POST /send` (sin cuerpo) | sí (428 sin él, 412 con una versión vieja) | Desde «lista», sin enviar o ya enviada (reenviar). 200 con el `ProjectQuotationDto` y su `ETag`. `422 quotation.project.stage_invalid`, `quotation.quotation.not_editable`, `quotation.project.pricing_incomplete` (con `missing[]`), `quotation.project.customer_email_required` y `quotation.send.unrecorded` (el correo salió y no se pudo guardar el evento); `409 quotation.send.in_progress`; `502 quotation.project.email_failed` (la cotización vuelve a como estaba y se puede reintentar) |
+
+`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt`.
+El historial deja `Sent`, `Resent` o `SendFailed`; se publica `quotations.quotation.sent.v1` sólo con el envío aceptado. El correo lleva
+`{Notifications:AppBaseUrl}/cotizacion/{tenantSlug}#token=…`: el token va en el fragmento, que el navegador nunca manda al servidor, así que
+no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, lo quita de la barra y lo manda en el cuerpo de las rutas públicas.
+
+**Rutas públicas de proyectos**, anónimas (sin sesión, con `X-Qep-Client: web`), `Cache-Control: no-store` en toda respuesta y limitador por IP:
+
+| Método y ruta | Límite | Qué hace |
+| --- | --- | --- |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null }` |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
+
+`quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
+(token mal formado o inexistente, de otra empresa, o de una empresa inactiva o sin `projects`: todos iguales), `409 quotation.approval.closed`
+(editada, reenviada, anulada, vencida o aprobada por otra vía), `422 validation.failed` en `acceptedOptionalPhaseIds` y `429`.
+
+**Persistencia.** `quotations.project_approval_links` (sólo el SHA-256 del token; sin IP ni navegador). La migración `AddProjectApprovalLinks`
+sólo crea la tabla y sus índices. La rebanada 5 tiene que estar en producción antes.
+
 ### Soporte
 
 Módulo `Modules.Support.{Domain,Application,Infrastructure,Api}`, esquema `support`, clave de módulo `support` (sin dependencias,

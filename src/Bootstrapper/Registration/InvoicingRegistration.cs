@@ -71,10 +71,16 @@ internal static class InvoicingRegistration
     {
         // Con [invoicing], ModuleEntitlementMask quita el permiso al apagar el módulo y el editor de roles no lo ofrece; la API responde
         // un 403 pelado, sin tenancy.module_not_enabled. Son los equivalentes de los tres de Siigo y comparten su riesgo.
+        // La descripción de invoicing.settings.manage nombra la configuración de Siigo a propósito (tarjeta 516): mientras la política
+        // siigo.settings.manage acepte este permiso como equivalente (SiigoRegistration, SiigoAuthorization: transitorio hasta la rebanada
+        // 7), quien lo tiene configura TODO el grupo de Siigo, no sólo elige proveedor y conexión. Cuando la rebanada 7 retire la
+        // equivalencia, la descripción vuelve a decir sólo lo de la asignación (la prueba
+        // TheInvoicingSettingsPermissionNamesTheSiigoSettingsWhileThePoliciesAreEquivalent deja de exigirlo).
         services.AddSingleton(new PermissionDefinition(
             InvoicingPermissions.SettingsManage,
             "Configurar la facturación electrónica",
-            "Permite elegir con qué proveedor de facturación y con qué conexión factura cada empresa.",
+            "Permite elegir con qué proveedor de facturación y con qué conexión factura cada empresa y, mientras Siigo se configure por su "
+            + "lado, toda la configuración de Siigo: empresa, documento, impuestos, formas de pago, vendedores y vínculos de productos.",
             "Facturación electrónica",
             "high",
             RequiredModules: [ModuleKeys.Invoicing])

@@ -27,6 +27,8 @@ namespace Modules.Reporting.Application;
 /// son sólo de los productos. El envío viaja en <c>FreightSubtotals</c> y <c>FreightTaxAmounts</c> (una
 /// cifra por moneda) para que el panel cierre <c>subtotal + IVA + envío + IVA del envío = total</c> sin
 /// restar nada: un total que no cierra se explica con un campo, no con una omisión (spec 2026-10-17 §7).</para>
+/// <para>Sin <c>projects.manage</c> las cotizaciones de proyecto con plan no entran en ningún número del resumen (tarjeta 518), y
+/// por eso los conteos y montos cuadran entre sí y con el listado.</para>
 /// </summary>
 public sealed record QuotationsReportSummaryDto(
     int QuotationCount,
@@ -165,7 +167,8 @@ public sealed class GetQuotationsReportSummaryHandler(
 
         // El rango y la ventana anterior se cortan con el mismo calendario (spec 2026-09-17, punto 4).
         var calendar = await tenantClock.GetAsync(filter.TenantId, cancellationToken);
-        var criteria = filter.ToCriteria(calendar);
+        // Sin projects.manage no entran las de proyecto con plan (tarjeta 518); la ventana anterior lo hereda del criterio.
+        var criteria = filter.ToCriteria(calendar, ReportingAuthorization.CanSeeProjectPlans(executionContext));
         // "Hoy" es el día del tenant, el mismo en el que se corta el rango (spec 2026-09-17, punto 6):
         // "vencidas", "por vencer" y DaysLeft no pueden adelantarse un día desde las 19:00 en Bogotá.
         var options = new QuotationsSummaryOptions(
@@ -194,7 +197,7 @@ public sealed class GetQuotationsReportSummaryHandler(
     /// <summary>
     /// El período anterior, con los mismos filtros y otra ventana. Ver
     /// <c>GetOrdersReportSummaryHandler.SummarizePrecedingAsync</c>: se copia el criterio entero
-    /// cambiando sólo las fechas, para que asesor, cliente y estado viajen igual.
+    /// cambiando sólo las fechas, para que asesor, cliente, estado y alcance de proyecto viajen igual.
     ///
     /// De la ventana anterior sólo se usan el conteo y el monto, pero se pide el resumen completo:
     /// una segunda firma en el puerto sólo para esto sería un método más que mantener sincronizado

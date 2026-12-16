@@ -20,11 +20,17 @@ internal sealed class SiigoCompanyAssignments(InvoicingAssignments assignments) 
         assignments.FindConnectionAsync(tenantId, companyId, ProviderKey, cancellationToken);
 
     public async Task<SiigoCompanyAssignmentOutcome> AssignAsync(
-        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, CancellationToken cancellationToken)
+        Guid tenantId,
+        Guid actorId,
+        Guid connectionId,
+        Guid companyId,
+        long expectedSettingsVersion,
+        CancellationToken cancellationToken)
     {
         try
         {
-            return await assignments.MoveConnectionAsync(tenantId, actorId, ProviderKey, connectionId, companyId, cancellationToken) switch
+            return await assignments.MoveConnectionAsync(
+                tenantId, actorId, ProviderKey, connectionId, companyId, expectedSettingsVersion, cancellationToken) switch
             {
                 InvoicingMoveOutcome.Assigned => SiigoCompanyAssignmentOutcome.Assigned,
                 InvoicingMoveOutcome.CompanyTaken => SiigoCompanyAssignmentOutcome.CompanyTaken,

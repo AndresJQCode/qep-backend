@@ -61,15 +61,7 @@ public sealed class ApproveProjectQuotationHandler(
                     nameof(ApproveProjectQuotationRequest.ApprovedOn), "La fecha de aprobación no puede ser posterior a hoy.")]);
         }
 
-        var accepted = request.AcceptedOptionalPhaseIds!.ToHashSet();
-        var optionalPhases = quotation.ProjectPlan!.Scope.Phases.Where(phase => phase.Optional).Select(phase => phase.Id).ToHashSet();
-        if (!accepted.IsSubsetOf(optionalPhases))
-        {
-            throw new ValidationException(
-                [new ValidationFailure(
-                    nameof(ApproveProjectQuotationRequest.AcceptedOptionalPhaseIds),
-                    "Sólo puedes aceptar fases opcionales de esta cotización.")]);
-        }
+        var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, request.AcceptedOptionalPhaseIds!);
 
         var recordedBy = await QuotationAdvisorResolver.ResolveAsync(
             membershipDirectory, executionContext, command.TenantId, cancellationToken);
@@ -95,5 +87,28 @@ public sealed class ApproveProjectQuotationHandler(
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, quotation, cancellationToken);
+    }
+}
+
+/// <summary>
+/// Las fases opcionales que el cliente acepta al aprobar: tienen que ser fases opcionales de esta cotización. La comparten aprobar a
+/// mano y aprobar por el enlace; el 422 cae en el campo <c>acceptedOptionalPhaseIds</c>, como el resto de la regla
+/// (<see cref="AcceptedOptionalPhaseRules"/>).
+/// </summary>
+internal static class ProjectAcceptedPhases
+{
+    public static HashSet<Guid> EnsureOptionalOf(Quotation quotation, IEnumerable<Guid> acceptedOptionalPhaseIds)
+    {
+        var accepted = acceptedOptionalPhaseIds.ToHashSet();
+        var optionalPhases = quotation.ProjectPlan!.Scope.Phases.Where(phase => phase.Optional).Select(phase => phase.Id).ToHashSet();
+        if (!accepted.IsSubsetOf(optionalPhases))
+        {
+            throw new ValidationException(
+                [new ValidationFailure(
+                    nameof(ApproveProjectQuotationRequest.AcceptedOptionalPhaseIds),
+                    "Sólo puedes aceptar fases opcionales de esta cotización.")]);
+        }
+
+        return accepted;
     }
 }

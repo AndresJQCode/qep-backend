@@ -49,6 +49,9 @@ _Evitar:_ compañía.
 **Envío a domicilio** (`HomeDelivery`):
 Método de envío en que el pedido va a la dirección del comprador y cobra el **Precio fijo del envío**.
 
+**Enlace de aprobación** (`ProjectApprovalLink`):
+Dirección secreta con que el cliente lee y aprueba la versión que se le envió.
+
 **Espacio de trabajo** (`Tenant`):
 Cuenta de QEP con sus propios datos y usuarios.
 

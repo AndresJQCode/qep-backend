@@ -75,12 +75,15 @@ public sealed record QuotationsReportFilter(
     string? Status);
 
 /// <summary>Ver <see cref="OrdersReportCriteria"/>.</summary>
+/// <param name="IncludeProjectPlans">Falso deja fuera las cotizaciones con plan (<c>project_stage</c> no nulo) del listado y de
+/// todo agregado; lo decide el handler con <c>ReportingAuthorization.CanSeeProjectPlans</c>, nunca la URL (tarjeta 518).</param>
 public sealed record QuotationsReportCriteria(
     Guid TenantId,
     ReportPeriod Period,
     Guid? AdvisorId,
     Guid? ClientId,
-    QuotationStatusFilter? Status);
+    QuotationStatusFilter? Status,
+    bool IncludeProjectPlans);
 
 /// <summary>
 /// Ver <see cref="OrdersReportFilter"/>.
@@ -166,13 +169,15 @@ public static class ReportFilterMapping
             ReportFilterParser.ParsePaymentStatus(filter.PaymentStatus),
             ReportFilterParser.ParseSource(filter.Source));
 
-    public static QuotationsReportCriteria ToCriteria(this QuotationsReportFilter filter, TenantCalendar calendar) =>
+    public static QuotationsReportCriteria ToCriteria(
+        this QuotationsReportFilter filter, TenantCalendar calendar, bool includeProjectPlans) =>
         new(
             filter.TenantId,
             ReportPeriod.Of(calendar, filter.From, filter.To),
             filter.AdvisorId,
             filter.ClientId,
-            ReportFilterParser.ParseQuotationStatus(filter.Status));
+            ReportFilterParser.ParseQuotationStatus(filter.Status),
+            includeProjectPlans);
 
     public static PriceChangeReportCriteria ToCriteria(this PriceChangeReportFilter filter, TenantCalendar calendar) =>
         new(

@@ -18,9 +18,21 @@ public sealed record InvoicingOpenInvoice(Guid OrderId, string? OrderNumber, Inv
 /// empresa. Cada proveedor recibe sólo las suyas (<see cref="AssignmentWriter"/> las reparte por la clave de cada uno).
 /// <paramref name="ActorId"/> es quien lo pidió: el proveedor lo deja en su propia auditoría y no lo lee de la petición, porque corre en
 /// otro ámbito de servicios.
+/// <para>
+/// <paramref name="ExpectedConnectionVersion"/> es opaca para Invoicing: la versión que quien llama vio de la configuración que el
+/// proveedor tiene para la conexión que nombró, la asignada (<paramref name="AssignedConnectionId"/>) o, si el cambio sólo suelta, la
+/// soltada (<paramref name="ReleasedConnectionId"/>). Invoicing sólo la reenvía, en el primer cambio de la operación que toca esa
+/// conexión, y el proveedor la compara contra lo que relee dentro de la transacción. <c>null</c> cuando quien llama no la tiene (el
+/// <c>PUT</c> nuevo) o ya viajó en un cambio anterior.
+/// </para>
 /// </summary>
 public sealed record InvoicingAssignmentChange(
-    Guid TenantId, Guid CompanyId, Guid? ReleasedConnectionId, Guid? AssignedConnectionId, Guid ActorId);
+    Guid TenantId,
+    Guid CompanyId,
+    Guid? ReleasedConnectionId,
+    Guid? AssignedConnectionId,
+    Guid ActorId,
+    long? ExpectedConnectionVersion = null);
 
 /// <summary>
 /// Un proveedor de facturación electrónica. Se registran varios (<c>IEnumerable&lt;IInvoicingProvider&gt;</c>); ninguno sabe
@@ -128,6 +140,27 @@ public interface IInvoicingUnitOfWork
     /// </para>
     /// </summary>
     Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma, exclusivo y hasta el fin de la transacción, el candado de la asignación de cada empresa de <paramref name="companyIds"/>, en
+    /// orden por id (dos cambios con empresas cruzadas no se abrazan). Quien emite una factura toma el compartido del mismo candado antes
+    /// de leer con qué conexión factura la empresa: con el exclusivo en la mano, ninguna emisión a medias puede confirmar una factura
+    /// abierta en la conexión que se suelta. Exige una transacción abierta (<see cref="BeginTransactionAsync"/>).
+    /// </summary>
+    Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Toma, <b>compartido</b> y hasta el fin de la transacción, el candado de la asignación de la empresa
+    /// (<c>BuildingBlocks.Infrastructure.InvoicingAssignmentLock</c>). La emisión lo toma después del candado del pedido y <b>antes</b> de
+    /// leer con qué conexión factura la empresa, y lo sostiene hasta el commit de sus filas <c>Pending</c>: la reasignación de esa empresa
+    /// toma el exclusivo, así que o espera a que la factura esté confirmada (y la ve abierta, 409) o la emisión espera y lee la conexión
+    /// nueva. Dos emisiones de la misma empresa no hacen fila entre ellas. Exige una transacción abierta.
+    /// <para>
+    /// Un camino nuevo que cree facturas leyendo la asignación de la empresa tiene que tomarlo antes de leerla. Costo aceptado, como el de
+    /// <see cref="LockOrderAsync"/>: la reasignación de esa empresa espera a las emisiones en curso mientras el proveedor prepara.
+    /// </para>
+    /// </summary>
+    Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken);
 }
 
 /// <summary>Las facturas del módulo (<c>invoicing.invoices</c>). Con tracking: el llamador modifica y guarda con

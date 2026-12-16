@@ -407,6 +407,29 @@ public sealed class TenantTests
         Assert.False(tenant.IsOwner(MembershipId.New()));
     }
 
+    [Fact]
+    public void TheSlugLimitsAreThreeAndSixtyThree()
+    {
+        Assert.Equal(3, Tenant.SlugMinLength);
+        Assert.Equal(63, Tenant.SlugMaxLength);
+        Assert.Equal(3, Modules.Tenancy.Application.TenantSlugs.MinLength);
+        Assert.Equal(63, Modules.Tenancy.Application.TenantSlugs.MaxLength);
+    }
+
+    [Theory]
+    [InlineData(2, "tenancy.slug.invalid")]
+    [InlineData(3, null)]
+    [InlineData(63, null)]
+    [InlineData(64, "tenancy.slug.invalid")]
+    public void TheSlugIsValidatedAtItsLimits(int length, string? code)
+    {
+        var exception = Record.Exception(() => Tenant.EnsureValidRegistration(
+            new string('a', length), "Acme", "es-CO", "America/Bogota", "dd/MM/yyyy"));
+
+        Assert.Equal(code, (exception as TenantDomainException)?.Code);
+        Assert.Equal(code is null, exception is null);
+    }
+
     [Theory]
     [InlineData("a", "Acme", "tenancy.slug.invalid")]
     [InlineData("acme", "x", "tenancy.settings.display_name.invalid")]

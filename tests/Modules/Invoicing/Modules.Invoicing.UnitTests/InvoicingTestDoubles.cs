@@ -123,6 +123,18 @@ internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
         return Task.FromResult<IInvoicingTransaction>(new Transaction(log));
     }
 
+    /// <summary>Lo que pasó mientras el módulo esperaba el candado de la asignación: una emisión que confirmó su factura, por ejemplo.</summary>
+    public Action? WhileWaitingForTheAssignmentLock { get; set; }
+
+    public Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken)
+    {
+        log.Events.Add("lock");
+        WhileWaitingForTheAssignmentLock?.Invoke();
+        return Task.CompletedTask;
+    }
+
+    public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     private sealed class Transaction(EventLog log) : IInvoicingTransaction
     {
         public Task CommitAsync(CancellationToken cancellationToken)

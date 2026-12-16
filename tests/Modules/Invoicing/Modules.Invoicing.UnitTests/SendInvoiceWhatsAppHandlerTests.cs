@@ -293,5 +293,11 @@ public sealed class SendInvoiceWhatsAppHandlerTests
         public Task<IInvoicingTransaction> BeginTransactionAsync(CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
+
+        public Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
     }
 }

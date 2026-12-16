@@ -3,6 +3,18 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **el enlace de aprobación de proyecto lleva el token en el fragmento (`#token=`), así no queda en logs del servidor de la SPA; páginas públicas y límites del slug con una sola fuente; sin migración.**
+  Rama `feature/project-approval-link-debt`, tarjeta Trello `JbrkTSqR`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **el informe de cotizaciones (y el copiloto) deja fuera las cotizaciones de proyecto a quien no tenga `projects.manage`: ya no ve sus precios.**
+  Rama `feature/report-hides-project-prices`, tarjeta Trello `TicIpCjq`.
+- 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se envía por correo con un enlace secreto y el cliente la aprueba sin sesión; migración aditiva `AddProjectApprovalLinks`.**
+  Rama `feature/projects-quotation-send`, tarjeta Trello `5IKp5tWO`.
+
+- 2026-12-15 — Mergeado a `develop`, sin push: **la emisión y la reasignación de proveedor se serializan con un candado por empresa (no queda factura abierta en la conexión soltada), el `PUT` viejo vuelve a dar 412 y `siigo` o `invoicing` activan la guarda; sin migración.**
+  Rama `feature/invoicing-assignment-debt`, tarjeta Trello `jdmQk0yy`.
+
+- 2026-12-15 — Mergeado a `develop`, sin push: **un `approved.v1` repetido ya no gana un negocio reabierto a mano, un solo helper `Jsonb<T>` mapea las columnas jsonb de proyecto y `ApproveProject` pasa por `Touch`; sin migración.**
+  Rama `feature/projects-approve-debt`, tarjeta Trello `kjnA49EB`. Pendiente de prueba manual del owner: PDF real de una aprobada con fase aceptada contra qcode-pdf.
 - 2026-12-15 — Mergeado a `develop`, sin push: **la cotización de proyecto se aprueba a mano: congela montos e IVA por hito, no crea pedido y gana el negocio del embudo; migraciones aditivas `AddProjectQuotationApproval` y `AllowApprovedDealQuotations`.**
   Rama `feature/projects-quotation-approve`, tarjeta Trello `u3desxde`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **módulo `Invoicing` con proveedor de facturación por empresa, rutas `/invoicing/companies`, permisos `invoicing.*` aceptados en Siigo y tres migraciones aditivas; despliegue con corte.**

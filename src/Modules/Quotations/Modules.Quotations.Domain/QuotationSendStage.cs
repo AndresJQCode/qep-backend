@@ -30,5 +30,8 @@ public enum QuotationSendStage
 
     /// <summary>Guardar la cotización ya enviada. El mensaje salió: ver
     /// <c>QuotationSendFailure.Stage</c> para por qué este caso es el más incómodo.</summary>
-    Persistence
+    Persistence,
+
+    /// <summary>Entregarle el correo de la cotización de proyecto al proveedor de correo.</summary>
+    Email
 }

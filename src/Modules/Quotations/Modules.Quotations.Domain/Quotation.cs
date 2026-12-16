@@ -902,6 +902,41 @@ public sealed class Quotation
     }
 
     /// <summary>
+    /// La guarda de enviar por correo (spec 2026-12-15 de envío): las mismas condiciones que aprobar —con plan (<c>plan_required</c>),
+    /// en borrador o enviada (<c>not_editable</c>), etapa <see cref="ProjectQuotationStage.Ready"/> (<c>stage_invalid</c>) y sin huecos
+    /// de precio (<see cref="ProjectPricingIncompleteException"/>)—, porque el cliente recibe lo que va a aprobar. No cambia nada.
+    /// </summary>
+    public void EnsureProjectSendable() => EnsureProjectApprovable();
+
+    /// <summary>
+    /// Enviar (o reenviar) la cotización de proyecto: queda <see cref="QuotationStatus.Sent"/> con <see cref="SentAt"/> nuevo y la
+    /// versión sube una vez; el enlace de aprobación se emite para <b>esa</b> versión. No reutiliza <see cref="Send"/>, que exige las
+    /// partes de facturación y rechaza las cotizaciones con plan. Devuelve cómo estaba para deshacerlo si el correo se rechaza.
+    /// </summary>
+    public ProjectSendUndo SendProject(MemberId sentBy, DateTimeOffset occurredAt)
+    {
+        EnsureProjectSendable();
+        var undo = new ProjectSendUndo(Status, SentAt);
+        Status = QuotationStatus.Sent;
+        SentAt = occurredAt;
+        Touch(sentBy, occurredAt);
+        return undo;
+    }
+
+    /// <summary>
+    /// Deshace <see cref="SendProject"/> porque el proveedor rechazó el correo: <see cref="Status"/> y <see cref="SentAt"/> vuelven a
+    /// como estaban y la versión sube otra vez (el enlace emitido y cualquier pantalla abierta quedan cerrados). <see cref="UpdatedBy"/>
+    /// conserva a quien envió, como <see cref="Expire"/>: no hay una persona nueva detrás.
+    /// </summary>
+    public void RevertProjectSend(ProjectSendUndo undo, DateTimeOffset occurredAt)
+    {
+        Status = undo.Status;
+        SentAt = undo.SentAt;
+        UpdatedAt = occurredAt;
+        Version++;
+    }
+
+    /// <summary>
     /// El cliente dijo que sí y el líder lo registra (spec 2026-12-15 de aprobación). Congela el plan de pagos: reparte el documento
     /// con las tarifas y las tasas que ya están en la foto del precio (no se relee el catálogo) y guarda cada hito con sus bases e
     /// IVA; cada fase opcional aceptada suma su propio hito al final y sus ítems entran a las líneas del documento. La cotización
@@ -956,17 +991,8 @@ public sealed class Quotation
             milestones,
             amounts.Support);
         Status = QuotationStatus.Approved;
-        if (recordedBy is { } recorder)
-        {
-            Touch(recorder, occurredAt);
-        }
-        else
-        {
-            // Sin persona detrás (la aprobación por enlace): UpdatedBy conserva al último editor humano, como en Expire.
-            RecalculateTotals();
-            UpdatedAt = occurredAt;
-            Version++;
-        }
+        // Sin persona detrás (la aprobación por enlace) UpdatedBy conserva al último editor humano, como en Expire.
+        Touch(recordedBy, occurredAt);
     }
 
     /// <summary>Lo que el cliente ve de la vista: el precio de cada fase y las horas. Sólo en borrador y en
@@ -2342,10 +2368,11 @@ public sealed class Quotation
                 "quotation.item.not_found",
                 "The quotation item was not found.");
 
-    private void Touch(MemberId updatedBy, DateTimeOffset occurredAt)
+    // Con updatedBy nulo (un hecho sin persona, como la aprobación por enlace) UpdatedBy conserva al último editor humano.
+    private void Touch(MemberId? updatedBy, DateTimeOffset occurredAt)
     {
         RecalculateTotals();
-        UpdatedBy = updatedBy;
+        UpdatedBy = updatedBy ?? UpdatedBy;
         UpdatedAt = occurredAt;
         Version++;
     }

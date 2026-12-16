@@ -178,7 +178,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   (`EveryNovemberRouteByIdAnswersPlanRequired`, sobre las quince rutas por id, y
   `TheNovemberListCustomerHistoryAndExcelLeaveOutPlanQuotations`). Las rutas de Proyectos (`/projects/quotations`) hacen lo
   inverso: una cotización sin plan es 404. **Un lector de `quotations.quotations` por SQL crudo** (informes, Pipeline, exportes) cuenta
-  también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta a propósito).
+  también las de plan: decide si eso es lo que quiere (el informe de cotizaciones las cuenta sólo para quien tiene
+  `projects.manage`, tarjeta 518: el handler lo decide con `ReportingAuthorization.CanSeeProjectPlans` y
+  `QuotationsReportSource.FilterQuotations` filtra `project_stage IS NULL`; lo amarran `ProjectPlanScopeHandlerTests` y
+  `QuotationsReportProjectPlansApiTests`).
 - **El estado `Approved` existe antes de que alguien lo escriba** (spec 2026-12-15, D-16). `status` se guarda como texto sin `CHECK`, así
   que agregar un valor no necesita migración, pero un pod que no lo conozca falla al leer la fila: esta versión tiene que estar en
   producción antes de la rebanada que lo escribe. Un valor nuevo de `QuotationStatus` se agrega también a `ExportStatusLabels`
@@ -250,7 +253,10 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   «en cualquier estado» y un pod anterior perdería la aprobación si viviera dentro del plan; la migración `AddProjectQuotationApproval` sólo agrega
   la columna nula (`TheApprovalMigrationOnlyAddsANullableColumn`). `ProjectApprovalChannel.Link` ya se lee aunque esta rebanada no lo escribe (la 6):
   un valor de enum desconocido dentro del `jsonb` rompe la lectura de toda la cotización (`AnApprovalByLinkIsReadFromItsOwnColumn`); la API lo
-  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Aprobar **no crea pedido** ni publica `converted.v1` u `order.created.v1`
+  rechaza como medio de una persona (`LinkIsNotAChannelForAPerson`). Las cuatro columnas `jsonb` del proyecto (`project_scope`, `project_plan`,
+  `project_plan_pricing`, `project_approval`) se mapean con un solo helper, `QuotationsDbContext.Jsonb<T>`, y un solo serializador: una columna
+  `jsonb` nueva lo usa, no copia el conversor (`TheProjectJsonbColumnsKeepTheirTypeAndCompareByContent`). `ApproveProject` sin persona
+  (`recordedBy` nulo, la aprobación por enlace) pasa por `Touch(null, …)`, que conserva `UpdatedBy` (`ApprovingWithoutAPersonKeepsTheLastEditor`). Aprobar **no crea pedido** ni publica `converted.v1` u `order.created.v1`
   (`ApprovingCreatesNoOrder`), y una aprobada no se edita, anula, vence ni convierte con el código de siempre: `EnsureEditable`,
   `EnsurePlanStage`, el barrido sólo toma `Sent` y `ProjectPlanGuard` corta la conversión (`AnApprovedQuotationRejectsEveryChange`,
   `AnApprovedQuotationCannotBeEditedVoidedExpiredNorConverted`). «Hoy» para la fecha es el del calendario de la empresa (`ITenantClock`), no
@@ -258,3 +264,21 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   Dos aprobaciones a la vez dejan una por el token de concurrencia `Version`: la segunda cae con 412 y se lleva su historial, su auditoría y su
   evento, que van en la misma transacción (`TwoApprovalsAtOnceLeaveOne`). El evento `quotations.project-quotation.approved.v1` lleva el payload de
   `sent.v1` (contrato con Pipeline) con el total del documento aprobado, fases aceptadas incluidas.
+- **El enlace de aprobación (`ProjectApprovalLink`, spec 2026-12-15 de envío, tarjeta 497) se cierra por la versión, no revocando en cada
+  handler.** `IsOpenFor` exige `Sent`, sin revocar ni aprobar y `quotation.Version == QuotationVersion`: editar la cabecera, anular, vencer,
+  aprobar a mano, reasignar el estimador o cualquier otro cambio que suba la versión lo cierra sin tocar su fila
+  (`ALinkOpensOnlyTheSentVersionItWasIssuedFor`, `EditingVoidingOrExpiringClosesTheOpenPage`). La vigencia se mira aparte: una `Sent`
+  con `ValidUntil` anterior a «hoy» de la empresa es `closed` aunque el barrido no la haya marcado `Expired`
+  (`AnExpiredValidityClosesThePageBeforeTheSweep`); la aprobación a mano no lo mira. Sólo reenviar y el correo rechazado revocan. La base
+  guarda **sólo el SHA-256** del token (`ProjectApprovalTokens`): el token viaja en el correo y en el cuerpo de las rutas públicas, nunca en
+  una ruta, la respuesta de `send`, un evento, la auditoría, el historial o un log (`TheTokenIsNowhereButInTheEmail`,
+  `AChannelFailureIsFailedAndLogsOnlyTheExceptionType`). En el enlace del correo el token viaja en el fragmento `#token=`, nunca en la query: el
+  fragmento no llega al servidor de la SPA ni a su log de acceso (`TheLinkOfTheApprovalIsBuiltEscapedFromTheAppBaseUrl`). **El orden del envío** (`SendProjectQuotationHandler`): guardado A (enviada y enlace),
+  correo, y guardado B (`sent.v1`, sólo con el envío aceptado) o guardado C (deshace estado y `SentAt` con `RevertProjectSend`, revoca; si cae
+  por concurrencia, revoca el enlace aparte). Lo que sigue a que el proveedor aceptó guarda con `CancellationToken.None` y es
+  `quotation.send.unrecorded` si falla (`ARejectedEmailGoesBackRevokesTheLinkAndCanBeRetried`, `AnAcceptedEmailWhoseEventIsNotSavedIsUnrecorded`).
+  **Las rutas públicas** (`/api/v1/public/projects/{slug}/quotation/…`): el tenant sale del slug (`ProjectPublicResolver`, falla cerrado sin fila de
+  módulos), toda causa de «no existe» es el mismo `404 quotation.approval.not_found` por un solo método (`EveryUnknownTokenIsTheSame404`), un
+  enlace cerrado es `409 quotation.approval.closed` sin decir por qué, con `no-store` y CSRF puesto (la página es de la SPA; no hay excepción:
+  `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). El enlace y la cotización se leen en dos consultas: antes de decir «cerrado» se
+  relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).

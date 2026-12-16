@@ -295,6 +295,32 @@ builder.Services.AddRateLimiter(options =>
                 QueueLimit = 0,
             }));
 
+    // Página pública de las cotizaciones de proyecto (spec 2026-12-15 de envío): como la de Soporte, el navegador llama directo y la
+    // cubeta es RemoteIpAddress, que UseForwardedHeaders ya corrigió con X-Real-IP detrás del ingress. Aprobar es más estricto que
+    // consultar: es la acción que cierra el negocio.
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPublicLookup,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPublicLookup,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 30,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+    options.AddPolicy(
+        RateLimiterPolicies.ProjectPublicApprove,
+        httpContext => Shared(httpContext).FixedWindow(
+            RateLimiterPolicies.ProjectPublicApprove,
+            httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 10,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+            }));
+
     static string? StorefrontSecret(HttpContext httpContext) =>
         httpContext.RequestServices.GetRequiredService<IOptions<StoreOptions>>().Value.Storefront.SharedSecret;
 });
@@ -471,6 +497,9 @@ app.MapPublicSupportEndpoints(
     RateLimiterPolicies.SupportPublicSubmit,
     RateLimiterPolicies.SupportPublicLookup,
     RateLimiterPolicies.SupportPublicUpload);
+// Página pública del cliente de una cotización de proyecto (spec 2026-12-15 de envío): anónima, con la defensa CSRF puesta y
+// limitadores por IP.
+app.MapPublicProjectQuotationEndpoints(RateLimiterPolicies.ProjectPublicLookup, RateLimiterPolicies.ProjectPublicApprove);
 // Spec WMS 2026-10-31: bodegas, ubicaciones, dueños, unidades y perfiles de variante.
 app.MapWmsEndpoints();
 

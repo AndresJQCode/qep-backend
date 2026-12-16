@@ -141,9 +141,12 @@ public interface ISiigoCompanyAssignments
     /// <see cref="SiigoCompanyAssignmentOutcome.CompanyTaken"/>; si la conexión facturaba para otra empresa, esa queda sin proveedor. Con
     /// facturas abiertas en la conexión, 409 <c>invoicing.assignment.open_invoices</c>. Escribe la asignación y el espejo de Siigo en una
     /// sola transacción. <paramref name="actorId"/> es quien firma el cambio, para las auditorías.
+    /// <paramref name="expectedSettingsVersion"/> es la versión de la configuración de la conexión que quien llama comparó (el
+    /// <c>If-Match</c>): el espejo la compara otra vez contra lo que relee dentro de la transacción, y si la configuración cambió en
+    /// medio responde 412 <c>concurrency.conflict</c> y no queda nada escrito.
     /// </summary>
     Task<SiigoCompanyAssignmentOutcome> AssignAsync(
-        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, CancellationToken cancellationToken);
+        Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, long expectedSettingsVersion, CancellationToken cancellationToken);
 }
 
 /// <summary>Las llamadas a Siigo que fallaron (<c>siigo.call_failures</c>), sólo lectura y sin tracking: la escritura es de

@@ -64,6 +64,7 @@ internal sealed class SiigoInvoicingProvider(
             change.ActorId,
             change.ReleasedConnectionId,
             change.AssignedConnectionId,
+            change.ExpectedConnectionVersion,
             cancellationToken);
     }
 

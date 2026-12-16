@@ -24,6 +24,8 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     internal DbSet<ProjectQuotationComment> ProjectQuotationComments => Set<ProjectQuotationComment>();
 
+    internal DbSet<ProjectApprovalLink> ProjectApprovalLinks => Set<ProjectApprovalLink>();
+
     internal DbSet<QuotationNumberCounter> QuotationNumberCounters => Set<QuotationNumberCounter>();
 
     internal DbSet<DocumentNumberingFormat> DocumentNumberingFormats => Set<DocumentNumberingFormat>();
@@ -71,6 +73,7 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         ConfigureQuotationParty(modelBuilder);
         ConfigureQuotationHistoryEntry(modelBuilder);
         ConfigureProjectQuotationComment(modelBuilder);
+        ConfigureProjectApprovalLink(modelBuilder);
         ConfigureQuotationPdf(modelBuilder);
         ConfigureQuotationNumberCounter(modelBuilder);
         ConfigureDocumentNumberingFormat(modelBuilder);
@@ -398,9 +401,29 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
 
     private const string DocumentKindCheck = "kind IN ('Standard','Project')";
 
-    // El alcance viaja entero y con los modos por nombre. Los derivados (total, completitud) no se guardan.
-    private static readonly JsonSerializerOptions ProjectScopeJson =
+    // El alcance, el plan, el precio y la aprobación viajan enteros y con las enums por nombre. Los derivados (total,
+    // completitud) no se guardan. Un solo serializador para las cuatro columnas jsonb del proyecto.
+    private static readonly JsonSerializerOptions ProjectJson =
         new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    // Mapeo común de una columna jsonb del proyecto: el valor viaja como JSON (nulo es nulo) y el comparador también va por el
+    // JSON, porque son records con listas y la igualdad por referencia no vería un cambio dentro de ellas. Es el patrón de
+    // RelocationProposalModel.Jsonb de Wms, para propiedades nulas.
+    private static PropertyBuilder<T?> Jsonb<T>(PropertyBuilder<T?> property)
+        where T : class =>
+        property
+            .HasColumnType("jsonb")
+            .HasConversion(
+                new ValueConverter<T?, string?>(
+                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectJson),
+                    json => json == null ? null : JsonSerializer.Deserialize<T>(json, ProjectJson)),
+                new ValueComparer<T?>(
+                    (left, right) => JsonSerializer.Serialize(left, ProjectJson)
+                        == JsonSerializer.Serialize(right, ProjectJson),
+                    value => JsonSerializer.Serialize(value, ProjectJson).GetHashCode(StringComparison.Ordinal),
+                    value => value == null
+                        ? null
+                        : JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, ProjectJson), ProjectJson)));
 
     // Spec 2026-11-26 §5: tipo del documento y alcance, igual en quotations y orders. El default de la base es el valor de
     // todo documento de antes y de lo que inserte un pod viejo o un INSERT crudo (expand/contract), y coincide con el
@@ -410,82 +433,24 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
         PropertyBuilder<QuotationKind> kind, PropertyBuilder<ProjectScope?> scope)
     {
         kind.HasColumnName("kind").HasConversion<string>().HasDefaultValue(QuotationKind.Standard);
-        scope.HasColumnName("project_scope")
-            .HasColumnType("jsonb")
-            .HasConversion(
-                new ValueConverter<ProjectScope?, string?>(
-                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectScopeJson),
-                    json => json == null ? null : JsonSerializer.Deserialize<ProjectScope>(json, ProjectScopeJson)),
-                new ValueComparer<ProjectScope?>(
-                    (left, right) => JsonSerializer.Serialize(left, ProjectScopeJson)
-                        == JsonSerializer.Serialize(right, ProjectScopeJson),
-                    value => JsonSerializer.Serialize(value, ProjectScopeJson).GetHashCode(StringComparison.Ordinal),
-                    value => value == null
-                        ? null
-                        : JsonSerializer.Deserialize<ProjectScope>(
-                            JsonSerializer.Serialize(value, ProjectScopeJson), ProjectScopeJson)));
+        Jsonb(scope.HasColumnName("project_scope"));
     }
 
     // Spec 2026-12-15 §2: el plan de una cotización de proyecto con alcance en horas. Foto jsonb (cabecera, etapa y alcance,
     // enums por nombre) con tres espejos que sólo escribe el agregado: project_stage (discriminador y filtro, con CHECK),
     // project_name (búsqueda y fila) y project_estimator_id (sonda de usuarios). Todas nulas y sin default: una cotización
     // de antes, y lo que escriba un pod viejo, no tiene plan. El comparador va por el JSON, como el del alcance.
-    private static readonly JsonSerializerOptions ProjectPlanJson =
-        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
-
     private static void ConfigureProjectPlan(EntityTypeBuilder<Quotation> quotation)
     {
-        quotation.Property(value => value.ProjectPlan)
-            .HasColumnName("project_plan")
-            .HasColumnType("jsonb")
-            .HasConversion(
-                new ValueConverter<ProjectPlan?, string?>(
-                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectPlanJson),
-                    json => json == null ? null : JsonSerializer.Deserialize<ProjectPlan>(json, ProjectPlanJson)),
-                new ValueComparer<ProjectPlan?>(
-                    (left, right) => JsonSerializer.Serialize(left, ProjectPlanJson)
-                        == JsonSerializer.Serialize(right, ProjectPlanJson),
-                    value => JsonSerializer.Serialize(value, ProjectPlanJson).GetHashCode(StringComparison.Ordinal),
-                    value => value == null
-                        ? null
-                        : JsonSerializer.Deserialize<ProjectPlan>(
-                            JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
+        Jsonb(quotation.Property(value => value.ProjectPlan).HasColumnName("project_plan"));
         // Spec 2026-12-15 de precio, D-1: el precio del líder va en su propia columna jsonb, nula y sin default, y no dentro de
         // project_plan: un pod de la rebanada anterior que reescriba el plan no puede perderlo. Mismo conversor y comparador por JSON.
-        quotation.Property(value => value.ProjectPricing)
-            .HasColumnName("project_plan_pricing")
-            .HasColumnType("jsonb")
-            .HasConversion(
-                new ValueConverter<ProjectPricing?, string?>(
-                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectPlanJson),
-                    json => json == null ? null : JsonSerializer.Deserialize<ProjectPricing>(json, ProjectPlanJson)),
-                new ValueComparer<ProjectPricing?>(
-                    (left, right) => JsonSerializer.Serialize(left, ProjectPlanJson)
-                        == JsonSerializer.Serialize(right, ProjectPlanJson),
-                    value => JsonSerializer.Serialize(value, ProjectPlanJson).GetHashCode(StringComparison.Ordinal),
-                    value => value == null
-                        ? null
-                        : JsonSerializer.Deserialize<ProjectPricing>(
-                            JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
+        Jsonb(quotation.Property(value => value.ProjectPricing).HasColumnName("project_plan_pricing"));
         // Spec 2026-12-15 de aprobación: la aprobación a mano (fecha, medio, fases aceptadas y los hitos congelados) va en su propia
         // columna jsonb, nula y sin default, por el mismo motivo que el precio: ReassignEstimator reescribe project_plan «en cualquier
         // estado», y un pod anterior que lo haga sobre una aprobada perdería la aprobación si viviera dentro del plan. Una columna que
         // el pod viejo no mapea, EF no la toca al guardar. Mismo conversor y comparador por JSON.
-        quotation.Property(value => value.ProjectApproval)
-            .HasColumnName("project_approval")
-            .HasColumnType("jsonb")
-            .HasConversion(
-                new ValueConverter<ProjectApproval?, string?>(
-                    value => value == null ? null : JsonSerializer.Serialize(value, ProjectPlanJson),
-                    json => json == null ? null : JsonSerializer.Deserialize<ProjectApproval>(json, ProjectPlanJson)),
-                new ValueComparer<ProjectApproval?>(
-                    (left, right) => JsonSerializer.Serialize(left, ProjectPlanJson)
-                        == JsonSerializer.Serialize(right, ProjectPlanJson),
-                    value => JsonSerializer.Serialize(value, ProjectPlanJson).GetHashCode(StringComparison.Ordinal),
-                    value => value == null
-                        ? null
-                        : JsonSerializer.Deserialize<ProjectApproval>(
-                            JsonSerializer.Serialize(value, ProjectPlanJson), ProjectPlanJson)));
+        Jsonb(quotation.Property(value => value.ProjectApproval).HasColumnName("project_approval"));
         quotation.Property(value => value.ProjectStage)
             .HasColumnName("project_stage")
             .HasConversion<string>();
@@ -740,6 +705,31 @@ public sealed class QuotationsDbContext(DbContextOptions<QuotationsDbContext> op
             .HasMaxLength(ProjectCommentAttachmentRules.MimeTypeMaxLength);
         file.Property(value => value.SizeBytes).HasColumnName("size_bytes");
         file.HasIndex(value => value.FileId).IsUnique().HasDatabaseName(CommentFileIndex);
+    }
+
+    // Spec 2026-12-15 de envío, D-9: el enlace de aprobación guarda sólo el hash del token; sin columna de IP ni de navegador.
+    private static void ConfigureProjectApprovalLink(ModelBuilder modelBuilder)
+    {
+        var link = modelBuilder.Entity<ProjectApprovalLink>();
+        link.ToTable("project_approval_links", "quotations");
+        link.HasKey(value => value.Id).HasName("PK_project_approval_links");
+        link.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        link.Property(value => value.TenantId).HasColumnName("tenant_id");
+        link.Property(value => value.QuotationId)
+            .HasColumnName("quotation_id")
+            .HasConversion(id => id.Value, value => new QuotationId(value));
+        link.Property(value => value.TokenHash).HasColumnName("token_hash");
+        link.Property(value => value.QuotationVersion).HasColumnName("quotation_version");
+        link.Property(value => value.CreatedAt).HasColumnName("created_at");
+        link.Property(value => value.RevokedAt).HasColumnName("revoked_at");
+        link.Property(value => value.ApprovedAt).HasColumnName("approved_at");
+        link.HasOne<Quotation>()
+            .WithMany()
+            .HasForeignKey(value => value.QuotationId)
+            .OnDelete(DeleteBehavior.Cascade);
+        link.HasIndex(value => value.TokenHash).IsUnique().HasDatabaseName("IX_project_approval_links_token_hash");
+        link.HasIndex(value => new { value.TenantId, value.QuotationId })
+            .HasDatabaseName("IX_project_approval_links_tenant_quotation");
     }
 
     /// <summary>

@@ -21,9 +21,9 @@ public sealed class ProjectQuotationActionsTests
         { "estimating", false, false, ["Comment"] },
         { "pricing", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "MarkReady", "EditClientView"] },
         { "pricing", false, true, ["Comment"] },
-        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf", "Approve"] },
+        { "ready", true, false, ["Update", "ReturnToEstimation", "Void", "Comment", "SavePricing", "EditClientView", "ExportPdf", "Approve", "Send"] },
         { "ready", false, true, ["Comment"] },
-        { "sent", true, false, ["Comment", "ExportPdf", "Approve"] },
+        { "sent", true, false, ["Update", "Void", "Comment", "ExportPdf", "Approve", "Send"] },
         { "approved", true, false, ["Comment", "ExportPdf"] },
         { "voided", true, true, ["Comment"] },
     };
@@ -45,6 +45,32 @@ public sealed class ProjectQuotationActionsTests
     [InlineData("voided", true, false)]
     public void ApproveIsOfferedInReadyAndSentToWhoManages(string state, bool canManage, bool offered) =>
         Assert.Equal(offered, ProjectQuotationActions.For(InState(state), canManage, isEstimator: false).Contains("Approve"));
+
+    // Enviar por correo (spec 2026-12-15 de envío): quien gestiona, en «lista», sin enviar o enviada (reenviar). Editar y anular una
+    // enviada también se ofrecen: el dominio ya los admite y cierran el enlace.
+    [Theory]
+    [InlineData("ready", true, true)]
+    [InlineData("sent", true, true)]
+    [InlineData("ready", false, false)]
+    [InlineData("sent", false, false)]
+    [InlineData("pricing", true, false)]
+    [InlineData("estimating", true, false)]
+    [InlineData("approved", true, false)]
+    [InlineData("voided", true, false)]
+    public void SendIsOfferedInReadyAndSentToWhoManages(string state, bool canManage, bool offered) =>
+        Assert.Equal(offered, ProjectQuotationActions.For(InState(state), canManage, isEstimator: false).Contains("Send"));
+
+    [Fact]
+    public void UpdateAndVoidAreOfferedInSentToWhoManagesAndSendIsTheLastAction()
+    {
+        var actions = ProjectQuotationActions.For(InState("sent"), canManage: true, isEstimator: false);
+
+        Assert.Contains("Update", actions);
+        Assert.Contains("Void", actions);
+        Assert.Equal("Send", actions[^1]);
+        Assert.DoesNotContain("Update", ProjectQuotationActions.For(InState("sent"), canManage: false, isEstimator: false));
+        Assert.DoesNotContain("Void", ProjectQuotationActions.For(InState("approved"), canManage: true, isEstimator: false));
+    }
 
     // El dominio exige la etapa «lista» (stage_invalid): una enviada que volvió a otra etapa no ofrece aprobar.
     [Fact]

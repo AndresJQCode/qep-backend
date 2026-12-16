@@ -60,7 +60,8 @@ public sealed class ProjectQuotationComposer(
             quotation.UpdatedAt,
             quotation.Version,
             tasksAvailable ? plan.EstimationTaskId : null,
-            ApprovalOf(quotation));
+            ApprovalOf(quotation),
+            quotation.SentAt);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).

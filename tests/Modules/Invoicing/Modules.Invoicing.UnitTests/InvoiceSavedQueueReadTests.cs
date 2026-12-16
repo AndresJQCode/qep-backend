@@ -313,6 +313,11 @@ public sealed class InvoiceSavedQueueReadTests
 
         public Task LockOrderAsync(Guid orderId, CancellationToken cancellationToken) => Task.CompletedTask;
 
+        public Task LockAssignmentsAsync(Guid tenantId, IReadOnlyCollection<Guid> companyIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task HoldCompanyAssignmentAsync(Guid tenantId, Guid companyId, CancellationToken cancellationToken) => Task.CompletedTask;
+
         private sealed class Transaction(UnitOfWork owner) : IInvoicingTransaction
         {
             public Task CommitAsync(CancellationToken cancellationToken)

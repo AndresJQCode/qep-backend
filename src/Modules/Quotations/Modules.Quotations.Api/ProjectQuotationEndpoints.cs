@@ -111,6 +111,19 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Enviar o reenviar por correo (spec 2026-12-15 de envío): sin cuerpo y con If-Match. El enlace de aprobación sólo viaja en el
+        // correo: la respuesta es la cotización, sin el token. Reenviar cierra el enlace anterior.
+        group.MapPost("/{quotationId:guid}/send", SendAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Produces<ProjectQuotationDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status412PreconditionFailed)
+            .ProducesProblem(StatusCodes.Status428PreconditionRequired)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status502BadGateway);
+
         // Lo que ve el cliente (spec 2026-12-15 de precio): de quien gestiona. Devuelve la vista, con su versión en el ETag.
         group.MapGet("/{quotationId:guid}/client-view", GetClientViewAsync)
             .RequireAuthorization(QuotationsPermissions.ProjectManage)
@@ -362,6 +375,19 @@ public static class ProjectQuotationEndpoints
         var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
         var quotation = await dispatcher.SendAsync(
             new ApproveProjectQuotationCommand(tenantId, quotationId, expectedVersion, request), cancellationToken);
+        return Ok(httpContext, quotation);
+    }
+
+    private static async Task<IResult> SendAsync(
+        Guid tenantId,
+        Guid quotationId,
+        IRequestDispatcher dispatcher,
+        HttpContext httpContext,
+        CancellationToken cancellationToken)
+    {
+        var expectedVersion = QuotationsIfMatch.Require(httpContext.Request.Headers.IfMatch, "quotation");
+        var quotation = await dispatcher.SendAsync(
+            new SendProjectQuotationCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
 

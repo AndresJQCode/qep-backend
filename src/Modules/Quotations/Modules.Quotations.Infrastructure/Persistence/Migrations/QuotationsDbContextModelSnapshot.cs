@@ -904,6 +904,56 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                     b.ToTable("orders_export_layouts", "quotations");
                 });
 
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectApprovalLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset?>("ApprovedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("approved_at");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("QuotationId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("quotation_id");
+
+                    b.Property<long>("QuotationVersion")
+                        .HasColumnType("bigint")
+                        .HasColumnName("quotation_version");
+
+                    b.Property<DateTimeOffset?>("RevokedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("revoked_at");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("tenant_id");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("PK_project_approval_links");
+
+                    b.HasIndex("QuotationId");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("IX_project_approval_links_token_hash");
+
+                    b.HasIndex("TenantId", "QuotationId")
+                        .HasDatabaseName("IX_project_approval_links_tenant_quotation");
+
+                    b.ToTable("project_approval_links", "quotations");
+                });
+
             modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2259,6 +2309,15 @@ namespace Modules.Quotations.Infrastructure.Persistence.Migrations
                         });
 
                     b.Navigation("Columns");
+                });
+
+            modelBuilder.Entity("Modules.Quotations.Domain.ProjectApprovalLink", b =>
+                {
+                    b.HasOne("Modules.Quotations.Domain.Quotation", null)
+                        .WithMany()
+                        .HasForeignKey("QuotationId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Modules.Quotations.Domain.ProjectQuotationComment", b =>

@@ -29,6 +29,15 @@ public static class AccountLinks
         return string.IsNullOrEmpty(emailProof) ? link : $"{link}?ev={Uri.EscapeDataString(emailProof)}";
     }
 
+    /// <summary>
+    /// La página sin sesión de la SPA donde el cliente lee y aprueba una cotización de proyecto (spec 2026-12-15 de envío):
+    /// <c>{App}/cotizacion/{slug}#token=…</c>. El slug y el token van escapados. El token es secreto: este enlace sólo va en el correo y
+    /// lo lleva en el fragmento, que el navegador nunca manda al servidor (ni en la petición ni en <c>Referer</c>), así que no queda en el
+    /// log de acceso de la SPA, de la CDN ni de un proxy. La SPA lo lee de <c>location.hash</c>.
+    /// </summary>
+    public static string ProjectQuotationApproval(string appBaseUrl, string tenantSlug, string token) =>
+        $"{Trim(appBaseUrl)}/cotizacion/{Uri.EscapeDataString(tenantSlug)}#token={Uri.EscapeDataString(token)}";
+
     /// <summary>The detail of a support ticket or task in the SPA, for the email of an escalated assignment.</summary>
     public static string SupportTask(string appBaseUrl, Guid ticketId) => $"{Trim(appBaseUrl)}/support/{ticketId:D}";
 

@@ -261,6 +261,27 @@ public sealed class QuotationEventApplierTests
         Assert.Single(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.DealWon);
     }
 
+    // Un approved reentregado es el mismo hecho, no una aprobación nueva: no pisa la decisión de quien reabrió el negocio a mano.
+    [Fact]
+    public async Task ARepeatedApprovalDoesNotWinADealReopenedByHand()
+    {
+        var bed = new ApplierBed();
+        var fact = bed.Fact(Guid.CreateVersion7(), Guid.CreateVersion7(), 1_000m);
+        await bed.Applier.ApplyApprovedAsync(fact, Later, Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        bed.Deals.Flush();
+        deal.Reopen(bed.Pipeline, null, DealActor.ForUser(Guid.CreateVersion7()), Later.AddMinutes(1));
+        var stageId = deal.StageId;
+        var version = deal.Version;
+        bed.Deals.Flush();
+
+        var applied = await bed.Applier.ApplyApprovedAsync(fact, Later.AddMinutes(2), Ct);
+
+        Assert.True(applied);
+        Assert.Equal((false, stageId, version), (deal.IsClosed, deal.StageId, deal.Version));
+        Assert.Single(bed.Audit.Entries, entry => entry.Action == PipelineAuditActions.DealWon);
+    }
+
     [Fact]
     public async Task AConvertedNonPrimaryDoesNotWin()
     {
@@ -340,6 +361,29 @@ public sealed class QuotationEventApplierTests
         Assert.Equal(cancelledAt, snapshot.OrderCancelledAt);
         Assert.Equal((orderId, DealQuotationStatus.Converted), ((Guid)snapshot.OrderId!, snapshot.Status));
         Assert.Equal((false, version), (deal.IsClosed, deal.Version));
+    }
+
+    // Un converted con un pedido NUEVO borra la anulación del anterior (Refresh): la cotización se volvió a convertir y el negocio gana otra vez.
+    [Fact]
+    public async Task AConvertedWithANewOrderAfterTheCancellationWinsAgain()
+    {
+        var bed = new ApplierBed();
+        var clientId = Guid.CreateVersion7();
+        var quotationId = Guid.CreateVersion7();
+        var orderX = Guid.CreateVersion7();
+        var orderY = Guid.CreateVersion7();
+        await bed.Applier.ApplySentAsync(bed.Fact(clientId, quotationId), Later, Ct);
+        await bed.Applier.ApplyConvertedAsync(bed.Fact(clientId, quotationId, orderId: orderX), Later.AddDays(1), Ct);
+        bed.Deals.Flush();
+        await bed.Applier.ApplyOrderCancelledAsync(new OrderCancelledFact(bed.TenantId, orderX, quotationId, "Quotation"), Later.AddDays(2), Ct);
+        var deal = Assert.Single(bed.Deals.Items);
+        Assert.False(deal.IsClosed);
+
+        await bed.Applier.ApplyConvertedAsync(bed.Fact(clientId, quotationId, orderId: orderY), Later.AddDays(3), Ct);
+
+        var snapshot = Assert.Single(bed.Quotations.Items);
+        Assert.Null(snapshot.OrderCancelledAt);
+        Assert.True(deal.IsClosed);
     }
 
     // Orden (a): el order.cancelled del pedido X llega ANTES que su converted. La anulación adopta X; el converted de X es "el mismo

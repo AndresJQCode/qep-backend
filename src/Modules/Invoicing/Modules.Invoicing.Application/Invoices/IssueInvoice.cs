@@ -194,6 +194,10 @@ public sealed class IssueInvoiceHandler(
             throw new InvoicingDomainException(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
         }
 
+        // El compartido de la asignación de la empresa se toma antes de leer con qué conexión factura y se sostiene hasta el commit de las
+        // filas Pending: una reasignación de esa empresa espera, con el plazo de comando de Npgsql; las demás empresas no.
+        await unitOfWork.HoldCompanyAssignmentAsync(command.TenantId, companyId, cancellationToken);
+
         // La asignación vigente de la empresa se lee sólo aquí, al armar una factura nueva: decide el proveedor y la conexión que la fila
         // guarda para siempre.
         var assignment = await assignments.FindAsync(command.TenantId, companyId, cancellationToken);

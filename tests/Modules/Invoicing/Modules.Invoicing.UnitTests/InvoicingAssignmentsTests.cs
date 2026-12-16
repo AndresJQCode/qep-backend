@@ -45,7 +45,7 @@ public sealed class InvoicingAssignmentsTests
     }
 
     private Task<InvoicingMoveOutcome> MoveAsync(Guid connectionId, Guid companyId) =>
-        _assignments.MoveConnectionAsync(_tenant, _actor, "siigo", connectionId, companyId, CancellationToken.None);
+        _assignments.MoveConnectionAsync(_tenant, _actor, "siigo", connectionId, companyId, null, CancellationToken.None);
 
     [Fact]
     public async Task MovingAConnectionClearsItsPreviousCompany()
@@ -139,6 +139,51 @@ public sealed class InvoicingAssignmentsTests
         Assert.Equal(0, _unitOfWork.Saves);
         Assert.Empty(_repository.Added);
         Assert.Empty(_provider.Applied);
+    }
+
+    // Tarjeta 516: la comprobación barata de antes de la transacción no basta; una factura que una emisión confirmó mientras el cambio
+    // esperaba el candado de la asignación lo detiene igual.
+    [Fact]
+    public async Task AnInvoiceOpenedAfterTheFirstCheckStillStopsTheChange()
+    {
+        var previous = RowWith(_companyX, _connectionA);
+        _unitOfWork.WhileWaitingForTheAssignmentLock = () => _invoices.Add(Invoice.PendingFor(
+            Guid.CreateVersion7(), _tenant, "siigo", _connectionA, Guid.CreateVersion7(), InvoiceKind.Order, "{}", 1, Guid.CreateVersion7(), Now,
+            InvoiceFixtures.Timings));
+
+        var error = await Assert.ThrowsAsync<InvoicingOpenInvoicesException>(() => MoveAsync(_connectionA, _companyY));
+
+        Assert.Equal("invoicing.assignment.open_invoices", error.Code);
+        Assert.Equal(_connectionA, previous.ConnectionId);
+        Assert.DoesNotContain("commit", _log.Events);
+        Assert.Empty(_provider.Applied);
+    }
+
+    // Tarjeta 516: la versión que quien llama vio de la configuración de la conexión que mueve viaja sin interpretar hasta el proveedor de
+    // esa conexión, en el cambio que la asigna.
+    [Fact]
+    public async Task TheExpectedVersionTravelsOpaqueToTheProviderOfTheAssignedConnection()
+    {
+        await _assignments.MoveConnectionAsync(_tenant, _actor, "siigo", _connectionA, _companyY, 7L, CancellationToken.None);
+
+        var change = Assert.Single(_provider.Applied);
+        Assert.Equal(_connectionA, change.AssignedConnectionId);
+        Assert.Equal(7L, change.ExpectedConnectionVersion);
+    }
+
+    // Si la conexión venía de otra empresa, el cambio que la suelta corre primero y es el primero que la toca: la versión viaja ahí, una
+    // sola vez, y el cambio que la asigna después no la repite (el proveedor ya la habría subido al soltarla).
+    [Fact]
+    public async Task TheExpectedVersionTravelsOnceOnTheFirstChangeThatTouchesTheConnection()
+    {
+        RowWith(_companyX, _connectionA);
+
+        await _assignments.MoveConnectionAsync(_tenant, _actor, "siigo", _connectionA, _companyY, 7L, CancellationToken.None);
+
+        var release = Assert.Single(_provider.Applied, change => change.AssignedConnectionId is null);
+        var assign = Assert.Single(_provider.Applied, change => change.AssignedConnectionId is not null);
+        Assert.Equal(7L, release.ExpectedConnectionVersion);
+        Assert.Null(assign.ExpectedConnectionVersion);
     }
 
     [Fact]
