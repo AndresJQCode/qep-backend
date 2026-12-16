@@ -322,6 +322,22 @@ public sealed class InvoiceTests
         Assert.Equal(before, invoice.Status);
     }
 
+    // Un motivo que sólo deja un envío que salió, guardado sin unanswered_at, cuenta como intento sin respuesta, lo haya escrito el
+    // prefijo anterior o el actual.
+    [Theory]
+    [InlineData("siigo.invoice.timeout")]
+    [InlineData("siigo.invoice.network")]
+    [InlineData("siigo.invoice.rate_limited")]
+    [InlineData("invoicing.invoice.provider_service")]
+    public void AStoredReasonOfASentRequestAwaitsConfirmationWhateverItsPrefix(string storedCode)
+    {
+        var invoice = NewPending();
+        invoice.BeginSend(Now);
+        invoice.MarkTransient(storedCode, Now);
+
+        Assert.True(invoice.IsAwaitingConfirmation(Now));
+    }
+
     [Fact]
     public void ToStringNeverPrintsTheBody() =>
         Assert.DoesNotContain("\"a\"", NewPending().ToString(), StringComparison.Ordinal);

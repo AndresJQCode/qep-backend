@@ -465,16 +465,24 @@ public sealed class Invoice
     // el ToString por defecto sólo escribe el tipo: se deja explícito para que nadie lo «mejore».
     public override string ToString() => $"Invoice {{ Id = {Id}, Kind = {Kind}, Status = {Status} }}";
 
-    // Durante el despliegue la versión anterior sigue escribiendo, después del relleno de la migración, filas Pending con el motivo y sin
-    // unanswered_at. Estos motivos sólo los deja un envío que salió; `unavailable` no entra porque también lo deja uno que nunca salió
-    // (D-2), y esas se cubren corriendo otra vez el relleno. UpdatedAt es el momento de ese envío mientras nadie la vuelva a tocar.
+    // Una Pending con el motivo de un envío que salió y sin unanswered_at cuenta como intento sin respuesta; `unavailable` no entra porque
+    // también lo deja uno que nunca salió. Los códigos guardados se comparan por razón, sea cual sea su prefijo. La razón anterior de
+    // `provider_service` no se compara: la migración que mudó las facturas se detiene si hay una fila así sin unanswered_at. UpdatedAt es
+    // el momento de ese envío mientras nadie la vuelva a tocar.
     private DateTimeOffset? UnrecordedAttemptAt =>
         Status == InvoiceStatus.Pending
         && UnansweredAt is null
-        && ErrorCode is InvoicingErrorCodes.InvoiceTimeout or InvoicingErrorCodes.InvoiceNetwork
-            or InvoicingErrorCodes.InvoiceRateLimited or InvoicingErrorCodes.InvoiceProviderService
+        && SentRequestReasons.Any(code => InvoicingErrorCodes.SameReason(ErrorCode, code))
             ? UpdatedAt
             : null;
+
+    private static readonly string[] SentRequestReasons =
+    [
+        InvoicingErrorCodes.InvoiceTimeout,
+        InvoicingErrorCodes.InvoiceNetwork,
+        InvoicingErrorCodes.InvoiceRateLimited,
+        InvoicingErrorCodes.InvoiceProviderService,
+    ];
 
     // Lo que ya no se reenvía solo: una Pending de más de StaleAfter que nadie está mandando.
     private bool IsStale(DateTimeOffset now) =>
