@@ -37,10 +37,11 @@ public sealed class ProjectQuotationHandlerTests
     private static StubQuotationCustomerLookup Customer() =>
         new(new QuotationCustomerRef(ClientId, TenantId, "CUC-1", true, "Ferretería El Tornillo", null, null, false, false));
 
-    private static ProjectQuotationComposer NewComposer(IExecutionContext context, ITenantModules? modules = null) =>
+    private static ProjectQuotationComposer NewComposer(
+        IExecutionContext context, ITenantModules? modules = null, IQuotationAdvisorLookup? advisors = null) =>
         new(
             Customer(),
-            new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
+            advisors ?? new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"),
             new StubProjectRoleDirectory(Roles),
             modules ?? FixedTenantModules.Simulated,
             new StubMembershipDirectory(Lead.Value),
@@ -898,7 +899,8 @@ public sealed class ProjectQuotationHandlerTests
         TokenAwareQuotationsUnitOfWork unitOfWork,
         RecordingQuotationAuditPublisher audit,
         RecordingQuotationLifecycleEventPublisher events,
-        DateTimeOffset utcNow)
+        DateTimeOffset utcNow,
+        IQuotationAdvisorLookup? advisors = null)
     {
         var context = new StubExecutionContext(SubjectId, TenantId);
         return new ApproveProjectQuotationHandler(
@@ -911,7 +913,39 @@ public sealed class ProjectQuotationHandlerTests
             new FixedTenantClock(utcNow),
             FixedTenantModules.Simulated,
             new ApproveProjectQuotationValidator(),
-            NewComposer(context));
+            NewComposer(context, advisors: advisors));
+    }
+
+    // Tarjeta 526, CA-5: el detalle dice quién registró la aprobación con la regla del líder (nombre o correo), o null si la membresía
+    // ya no está en la empresa.
+    [Fact]
+    public async Task TheApprovalNamesWhoRecordedItOrNullWhenTheMemberIsGone()
+    {
+        (StubQuotationAdvisorLookup Advisors, string? Expected)[] cases =
+        [
+            (new StubQuotationAdvisorLookup("lider@example.com", "Líder Uno"), "Líder Uno"),
+            (new StubQuotationAdvisorLookup("lider@example.com", null), "lider@example.com"),
+            (new StubQuotationAdvisorLookup(resolves: false), null),
+        ];
+
+        foreach (var (advisors, expected) in cases)
+        {
+            var quotation = ReadyQuotation();
+            var handler = NewApproveHandler(
+                new StubQuotationRepository(quotation),
+                new TokenAwareQuotationsUnitOfWork(),
+                new RecordingQuotationAuditPublisher(),
+                new RecordingQuotationLifecycleEventPublisher(),
+                Now,
+                advisors);
+
+            var approved = await handler.HandleAsync(
+                new ApproveProjectQuotationCommand(TenantId, quotation.Id.Value, quotation.Version, ApprovalOn("2026-12-15")),
+                TestContext.Current.CancellationToken);
+
+            var approval = Assert.IsType<ProjectQuotationApprovalDto>(approved.Approval);
+            Assert.Equal(((Guid?)Lead.Value, expected), (approval.RecordedBy, approval.RecordedByName));
+        }
     }
 
     // CA-5: «hoy» es el de la empresa. A las 03:00 UTC del 16 todavía es 15 en Bogotá: el 16 es futuro y el 15 vale.
