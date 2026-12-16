@@ -144,6 +144,10 @@ public sealed class SiigoCredentialChangeGuardTests
             return Task.FromResult(Result);
         }
 
+        public Task<bool> HoldsAnyInvoiceAsync(
+            SiigoCredentials credentials, IReadOnlyList<string> siigoInvoiceIds, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
         public Task ResetAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken)
         {
             Resets++;

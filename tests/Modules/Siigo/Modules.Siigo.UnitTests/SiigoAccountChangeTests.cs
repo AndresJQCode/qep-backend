@@ -179,6 +179,54 @@ public sealed class SiigoAccountChangeTests
         Assert.Equal(Now, entry.OccurredAt);
     }
 
+    [Fact]
+    public async Task TheAccountThatHoldsAnInvoiceIsTheSame()
+    {
+        _api.Invoices["inv-1"] = new SiigoInvoiceLookup.Found(Annulled: false, "Draft");
+
+        Assert.True(await Service().HoldsAnyInvoiceAsync(NewAccount, ["inv-1"], Ct));
+    }
+
+    [Fact]
+    public async Task AnAnnulledInvoiceStillProvesTheAccount()
+    {
+        _api.Invoices["inv-1"] = new SiigoInvoiceLookup.Found(Annulled: true, null);
+
+        Assert.True(await Service().HoldsAnyInvoiceAsync(NewAccount, ["inv-1"], Ct));
+    }
+
+    [Fact]
+    public async Task TheFirstHeldInvoiceAnswersAndTheRestAreNotAsked()
+    {
+        _api.Invoices["inv-3"] = new SiigoInvoiceLookup.Unrecognized(404);
+        _api.Invoices["inv-2"] = new SiigoInvoiceLookup.Found(Annulled: false, "Accepted");
+        _api.Invoices["inv-1"] = new SiigoInvoiceLookup.Found(Annulled: false, "Accepted");
+
+        Assert.True(await Service().HoldsAnyInvoiceAsync(NewAccount, ["inv-3", "inv-2", "inv-1"], Ct));
+        Assert.Equal([(NewAccount, "inv-3"), (NewAccount, "inv-2")], _api.Lookups);
+    }
+
+    [Fact]
+    public async Task InvoicesTheAccountDoesNotRecognizeProveNothing()
+    {
+        _api.Invoices["inv-2"] = new SiigoInvoiceLookup.NotFound();
+        _api.Invoices["inv-1"] = new SiigoInvoiceLookup.Unrecognized(404);
+
+        Assert.False(await Service().HoldsAnyInvoiceAsync(NewAccount, ["inv-2", "inv-1"], Ct));
+    }
+
+    [Fact]
+    public async Task ATransientFailureLookingUpAnInvoiceReachesTheCallerUntouched()
+    {
+        var failure = new ServiceUnavailableException("siigo.unavailable", "Siigo is down.");
+        _api.Failure = failure;
+
+        var thrown = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => Service().HoldsAnyInvoiceAsync(NewAccount, ["inv-1"], Ct));
+
+        Assert.Same(failure, thrown);
+    }
+
     private sealed class FakeSettings : ISiigoSettingsRepository
     {
         public SiigoSettings? Stored { get; set; }
@@ -240,7 +288,8 @@ public sealed class SiigoAccountChangeTests
         public DateTimeOffset UtcNow => Now;
     }
 
-    /// <summary>Un <see cref="ISiigoApi"/> que sólo sabe listar comprobantes y formas de pago, y cuenta las llamadas.</summary>
+    /// <summary>Un <see cref="ISiigoApi"/> que sólo sabe listar comprobantes y formas de pago y consultar facturas, y cuenta las
+    /// llamadas.</summary>
     public class ListsApi : DispatchProxy
     {
         public IReadOnlyList<SiigoOption> DocumentTypes { get; set; } = [];
@@ -248,6 +297,10 @@ public sealed class SiigoAccountChangeTests
         public IReadOnlyList<SiigoOption> PaymentTypes { get; set; } = [];
 
         public Exception? Failure { get; set; }
+
+        public Dictionary<string, SiigoInvoiceLookup> Invoices { get; } = new(StringComparer.Ordinal);
+
+        public List<(SiigoCredentials Credentials, string InvoiceId)> Lookups { get; } = [];
 
         public List<string> Methods { get; } = [];
 
@@ -269,8 +322,15 @@ public sealed class SiigoAccountChangeTests
             {
                 nameof(ISiigoApi.ListDocumentTypesAsync) => Task.FromResult(DocumentTypes),
                 nameof(ISiigoApi.ListPaymentTypesAsync) => Task.FromResult(PaymentTypes),
+                nameof(ISiigoApi.GetInvoiceAsync) => LookUp((SiigoCredentials)args![0]!, (string)args[1]!),
                 _ => throw new NotSupportedException(targetMethod.Name),
             };
+        }
+
+        private Task<SiigoInvoiceLookup> LookUp(SiigoCredentials credentials, string invoiceId)
+        {
+            Lookups.Add((credentials, invoiceId));
+            return Task.FromResult(Invoices[invoiceId]);
         }
     }
 }
