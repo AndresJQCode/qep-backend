@@ -50,7 +50,7 @@ public sealed class Product
         TenantId = tenantId;
         Name = name;
         Apply(details);
-        TracksInventory = Kind != ProductKind.Service;
+        SetTracksInventory(true);
         IsActive = true;
         Version = 1;
         CreatedAt = occurredAt;
@@ -226,7 +226,7 @@ public sealed class Product
             VisibleInStore = visibleInStore,
             ExternalSource = normalizedSource
         };
-        product.TracksInventory = product.Kind != ProductKind.Service && tracksInventory;
+        product.SetTracksInventory(tracksInventory);
         product.ReplaceOptions(optionIds);
         product.ReplaceGallery(galleryFileIds);
         product.ReplaceVariants(
@@ -279,10 +279,9 @@ public sealed class Product
         var previousKind = Kind;
         Name = normalizedName;
         Apply(details);
-        // Un servicio nunca. Al volver a producto sin mandar el valor toma el de uno nuevo: su false
-        // lo forzó el tipo, no lo eligió nadie.
-        TracksInventory = Kind != ProductKind.Service
-            && (tracksInventory ?? (previousKind == ProductKind.Service || TracksInventory));
+        // Al volver a producto sin mandar el valor toma el de uno nuevo: su false lo forzó el tipo,
+        // no lo eligió nadie.
+        SetTracksInventory(tracksInventory ?? (previousKind == ProductKind.Service || TracksInventory));
         ReplaceOptions(optionIds);
         ReplaceGallery(galleryFileIds);
         // Antes de ReplaceVariants: una variante borrada libera su código y su combinación para las
@@ -312,6 +311,10 @@ public sealed class Product
         Kind = normalized.Kind;
         SalesUnit = normalized.SalesUnit;
     }
+
+    // Un servicio nunca maneja inventario. Se llama después de Apply, que fija Kind.
+    private void SetTracksInventory(bool requested) =>
+        TracksInventory = Kind != ProductKind.Service && requested;
 
     // Después de aplicar las variantes, porque los empaques son de cada una. El empaque es de
     // mercancía (spec 2026-11-18 §3.1): un servicio no lo lleva, y pasar a servicio un producto con
