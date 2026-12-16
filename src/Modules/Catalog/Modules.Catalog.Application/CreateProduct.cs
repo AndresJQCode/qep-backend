@@ -17,7 +17,8 @@ public sealed record CreateProductCommand(
     IReadOnlyList<Guid>? Gallery,
     bool? VisibleInStore = null,
     ProductKind? Kind = null,
-    SalesUnit? SalesUnit = null) : ICommand<ProductDto>, IProductWriteCommand;
+    SalesUnit? SalesUnit = null,
+    bool? TracksInventory = null) : ICommand<ProductDto>, IProductWriteCommand;
 
 // Las reglas viven en ProductWriteRules y se incluyen, no se copian: duplicarlas entre este
 // validador y el del PUT fue el hallazgo `D` de la revisión de 4 lentes. En el POST el precio de
@@ -113,7 +114,9 @@ public sealed class CreateProductHandler(
             gallery,
             now,
             // null en el POST es oculto: publicar es una decisión explícita.
-            visibleInStore: command.VisibleInStore ?? false);
+            visibleInStore: command.VisibleInStore ?? false,
+            // null en el POST es que sí maneja inventario; en un servicio el agregado lo apaga.
+            tracksInventory: command.TracksInventory ?? true);
 
         repository.Add(product);
         auditPublisher.Publish(

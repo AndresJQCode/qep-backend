@@ -253,6 +253,7 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
                 product.CategoryId,
                 product.Kind,
                 product.SalesUnit,
+                product.TracksInventory,
                 ImageFileId = product.Gallery
                     .OrderBy(image => image.Position)
                     .Select(image => (Guid?)image.FileId)
@@ -326,6 +327,7 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
                 row.CategoryId,
                 row.Kind,
                 row.SalesUnit,
+                row.TracksInventory,
                 row.ImageFileId,
                 variantStats.GetValueOrDefault(row.Id)?.Count ?? 0,
                 variantStats.GetValueOrDefault(row.Id) is { } stats

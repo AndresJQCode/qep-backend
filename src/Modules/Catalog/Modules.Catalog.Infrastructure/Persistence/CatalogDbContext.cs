@@ -168,6 +168,13 @@ public sealed class CatalogDbContext(DbContextOptions<CatalogDbContext> options)
         product.Property(value => value.VisibleInStore)
             .HasColumnName("visible_in_store")
             .HasDefaultValue(false);
+        // Maneja inventario (spec 2026-12-15). Default de base true: es lo que son los productos de
+        // antes y lo que toma el INSERT de un pod viejo. Sin ValueGeneratedNever, EF omite el false
+        // (el default CLR) y la base guarda true.
+        product.Property(value => value.TracksInventory)
+            .HasColumnName("tracks_inventory")
+            .HasDefaultValue(true)
+            .ValueGeneratedNever();
         // Productos desde Shopify (spec 2026-11-17 §5.4). Nullable: null es un producto propio, que
         // es lo que son todos los de antes de la importación.
         product.Property(value => value.ExternalSource)

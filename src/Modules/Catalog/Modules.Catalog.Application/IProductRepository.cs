@@ -323,6 +323,7 @@ public sealed record ProductSummary(
     ProductCategoryId? CategoryId,
     ProductKind Kind,
     SalesUnit SalesUnit,
+    bool TracksInventory,
     Guid? ImageFileId,
     int VariantCount,
     string? Code,

@@ -74,6 +74,9 @@ La que el cliente puede aceptar o no; no suma al total.
 **Líder** (`Lead`):
 Quien responde por una cotización de proyecto y le pone precio.
 
+**Maneja inventario** (`TracksInventory`):
+Si las compras, los pedidos y el POS mueven el stock de un producto. Un servicio nunca maneja inventario.
+
 **Método de envío**:
 Cómo recibe el comprador un pedido de la tienda: **Envío a domicilio** o **Recoger en tienda**.
 

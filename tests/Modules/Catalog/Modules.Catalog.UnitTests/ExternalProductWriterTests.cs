@@ -139,6 +139,44 @@ public sealed class ExternalProductWriterTests
 
         Assert.Null(Assert.Single(_products.Added).TaxRateId);
     }
+
+    // Spec 2026-12-15: lo que crea una plataforma maneja inventario, y su actualización no toca lo que eligió el asesor.
+    [Fact]
+    public async Task CreateTracksInventory()
+    {
+        await Writer().CreateAsync(Draft(price: null, source: "shopify"), CancellationToken.None);
+
+        Assert.True(Assert.Single(_products.Added).TracksInventory);
+    }
+
+    [Fact]
+    public async Task AnUpdateFromTheStoreKeepsTracksInventory()
+    {
+        var product = Product.Create(
+            ProductId.New(),
+            TenantId,
+            "Vela",
+            ProductDetails.Empty,
+            [],
+            [new ProductVariantInput
+            {
+                Code = "ABC-1",
+                Pricing = new ProductPricing { Prices = new Dictionary<string, decimal> { ["COP"] = 1_000m } },
+            }],
+            [],
+            Now,
+            tracksInventory: false);
+        _products.Seed(product);
+
+        await Writer().UpdateAsync(
+            product.Id.Value,
+            Draft(price: 2_000m, source: "shopify"),
+            new Dictionary<string, Guid> { ["line-1"] = product.Variants.Single().Id.Value },
+            CancellationToken.None);
+
+        Assert.Equal(2_000m, product.Variants.Single().PriceIn("COP"));
+        Assert.False(product.TracksInventory);
+    }
 }
 
 // Dobles a mano, sin librería de mocking, como el resto del repositorio. Lo que el escritor no usa en estas pruebas lanza.

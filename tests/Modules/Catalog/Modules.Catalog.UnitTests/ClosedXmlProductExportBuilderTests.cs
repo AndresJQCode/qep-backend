@@ -24,7 +24,7 @@ public sealed class ClosedXmlProductExportBuilderTests
 
         Assert.Equal(
             [
-                "Código", "Código de barras", "Producto", "Variante", "Descripción", "Estado", "Tasa de impuesto",
+                "Código", "Código de barras", "Producto", "Variante", "Descripción", "Estado", "Tasa de impuesto", "Maneja inventario",
                 "Precio base COP", "Precio base USD",
                 "Descuento 1-9 (%)", "Final 1-9 COP", "Final 1-9 USD",
                 "Descuento 10-19 (%)", "Final 10-19 COP", "Final 10-19 USD",
@@ -32,20 +32,20 @@ public sealed class ClosedXmlProductExportBuilderTests
             sheet.Row(1).CellsUsed().Select(cell => cell.GetString()).ToArray());
 
         // A: both prices, the 1-9 finals derived per currency, nothing in 10-19.
-        Assert.Equal(45_000m, sheet.Cell(2, 8).GetValue<decimal>());
-        Assert.Equal("#,##0", sheet.Cell(2, 8).Style.NumberFormat.Format);
-        Assert.Equal(12.5m, sheet.Cell(2, 9).GetValue<decimal>());
-        Assert.Equal("#,##0.00", sheet.Cell(2, 9).Style.NumberFormat.Format);
-        Assert.Equal(10m, sheet.Cell(2, 10).GetValue<decimal>());
-        Assert.Equal(40_500m, sheet.Cell(2, 11).GetValue<decimal>());
-        Assert.Equal(11.25m, sheet.Cell(2, 12).GetValue<decimal>());
-        Assert.True(sheet.Cell(2, 13).IsEmpty());
+        Assert.Equal(45_000m, sheet.Cell(2, 9).GetValue<decimal>());
+        Assert.Equal("#,##0", sheet.Cell(2, 9).Style.NumberFormat.Format);
+        Assert.Equal(12.5m, sheet.Cell(2, 10).GetValue<decimal>());
+        Assert.Equal("#,##0.00", sheet.Cell(2, 10).Style.NumberFormat.Format);
+        Assert.Equal(10m, sheet.Cell(2, 11).GetValue<decimal>());
+        Assert.Equal(40_500m, sheet.Cell(2, 12).GetValue<decimal>());
+        Assert.Equal(11.25m, sheet.Cell(2, 13).GetValue<decimal>());
+        Assert.True(sheet.Cell(2, 14).IsEmpty());
 
         // B: no USD price, so no USD base and no USD final — empty, never 0.
-        Assert.True(sheet.Cell(3, 9).IsEmpty());
-        Assert.Equal(5m, sheet.Cell(3, 13).GetValue<decimal>());
-        Assert.Equal(95_000m, sheet.Cell(3, 14).GetValue<decimal>());
-        Assert.True(sheet.Cell(3, 15).IsEmpty());
+        Assert.True(sheet.Cell(3, 10).IsEmpty());
+        Assert.Equal(5m, sheet.Cell(3, 14).GetValue<decimal>());
+        Assert.Equal(95_000m, sheet.Cell(3, 15).GetValue<decimal>());
+        Assert.True(sheet.Cell(3, 16).IsEmpty());
     }
 
     // Variantes, Tarea 8: cada fila es una variante. El producto repite sus datos en cada una, la
@@ -77,10 +77,28 @@ public sealed class ClosedXmlProductExportBuilderTests
         Assert.Equal(["CAM-S", "7701234567890", "Camiseta", "Camiseta – S", "Algodón", "Activo", "IVA 19%"], RowOf(2));
         Assert.Equal(["CAM-M", "", "Camiseta", "Camiseta – M", "Algodón", "Inactivo", "IVA 19%"], RowOf(3));
         Assert.Equal(["VS-001", "", "Vela", "", "", "Activo", ""], RowOf(4));
-        Assert.Equal(40_000m, sheet.Cell(2, 8).GetValue<decimal>());
-        Assert.Equal(45_000m, sheet.Cell(3, 8).GetValue<decimal>());
-        Assert.Equal(12_000m, sheet.Cell(4, 8).GetValue<decimal>());
+        Assert.Equal(40_000m, sheet.Cell(2, 9).GetValue<decimal>());
+        Assert.Equal(45_000m, sheet.Cell(3, 9).GetValue<decimal>());
+        Assert.Equal(12_000m, sheet.Cell(4, 9).GetValue<decimal>());
         Assert.Equal(4, sheet.LastRowUsed()!.RowNumber());
+    }
+
+    [Fact]
+    public void WritesWhetherEachRowTracksInventory()
+    {
+        var bytes = new ClosedXmlProductExportBuilder().Build(
+            [
+                Row("A-1", new() { ["COP"] = 1_000m }) with { TracksInventory = true },
+                Row("B-2", new() { ["COP"] = 1_000m }) with { TracksInventory = false },
+            ],
+            [Currencies.Get("COP")]);
+
+        using var workbook = new XLWorkbook(new MemoryStream(bytes));
+        var sheet = workbook.Worksheet("Productos");
+
+        Assert.Equal("Maneja inventario", sheet.Cell(1, 8).GetString());
+        Assert.Equal("Sí", sheet.Cell(2, 8).GetString());
+        Assert.Equal("No", sheet.Cell(3, 8).GetString());
     }
 
     private static ProductExportRow Row(string code, Dictionary<string, decimal> prices, params ProductExportScale[] scales) =>

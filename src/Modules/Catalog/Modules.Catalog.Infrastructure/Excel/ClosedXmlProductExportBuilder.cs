@@ -9,7 +9,7 @@ namespace Modules.Catalog.Infrastructure.Excel;
 /// Arma el Excel del catalogo con ClosedXML.
 ///
 /// Una fila por **variante** (spec 2026-10-20 §7): Codigo y Codigo de barras son de la variante;
-/// Producto, Descripcion y Tasa de impuesto repiten los del producto en cada una de sus filas, y
+/// Producto, Descripcion, Tasa de impuesto y Maneja inventario repiten los del producto en cada una de sus filas, y
 /// Variante lleva el nombre visible (vacio en la variante por defecto, que no se distingue por
 /// opciones). Los precios y las escalas tambien son de la variante.
 ///
@@ -47,6 +47,7 @@ internal sealed class ClosedXmlProductExportBuilder : IProductExportWorkbookBuil
         "Descripción",
         "Estado",
         "Tasa de impuesto",
+        "Maneja inventario",
     ];
 
     public byte[] Build(IReadOnlyList<ProductExportRow> rows, IReadOnlyList<CurrencyInfo> currencies)
@@ -91,6 +92,7 @@ internal sealed class ClosedXmlProductExportBuilder : IProductExportWorkbookBuil
             sheet.Cell(row, 5).Value = variant.Description ?? string.Empty;
             sheet.Cell(row, 6).Value = variant.IsActive ? "Activo" : "Inactivo";
             sheet.Cell(row, 7).Value = variant.TaxRateName ?? string.Empty;
+            sheet.Cell(row, 8).Value = variant.TracksInventory ? "Sí" : "No";
 
             var column = FixedHeaders.Length + 1;
             foreach (var currency in currencies)

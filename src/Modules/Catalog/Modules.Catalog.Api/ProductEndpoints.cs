@@ -227,7 +227,8 @@ public static class ProductEndpoints
                 request.Gallery,
                 request.VisibleInStore,
                 CatalogEnumParsing.ParseOptional<ProductKind>(request.Kind, nameof(request.Kind)),
-                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit))),
+                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit)),
+                request.TracksInventory),
             cancellationToken);
 
         return Results.Created(
@@ -257,7 +258,8 @@ public static class ProductEndpoints
                 request.DeletedVariantIds,
                 request.VisibleInStore,
                 CatalogEnumParsing.ParseOptional<ProductKind>(request.Kind, nameof(request.Kind)),
-                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit))),
+                CatalogEnumParsing.ParseOptional<SalesUnit>(request.SalesUnit, nameof(request.SalesUnit)),
+                request.TracksInventory),
             cancellationToken);
 
         return Results.Ok(ToResponse(product));
@@ -357,6 +359,7 @@ public static class ProductEndpoints
         product.CategoryId,
         product.Kind,
         product.SalesUnit,
+        product.TracksInventory,
         product.Options,
         product.Variants,
         product.Gallery,

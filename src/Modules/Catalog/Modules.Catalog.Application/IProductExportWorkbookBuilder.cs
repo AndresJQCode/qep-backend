@@ -26,6 +26,7 @@ public interface IProductExportWorkbookBuilder
 /// <paramref name="ProductName"/>: repeating it would double every row of a catalogue that has no
 /// options yet.</param>
 /// <param name="IsActive">Whether the row can be sold: the product <b>and</b> the variant are active.</param>
+/// <param name="TracksInventory">The product's «maneja inventario» option, repeated on each of its variants.</param>
 public sealed record ProductExportRow(
     string Code,
     string? Barcode,
@@ -35,7 +36,8 @@ public sealed record ProductExportRow(
     bool IsActive,
     IReadOnlyDictionary<string, decimal> Prices,
     string? TaxRateName,
-    IReadOnlyList<ProductExportScale> Scales);
+    IReadOnlyList<ProductExportScale> Scales,
+    bool TracksInventory = true);
 
 /// <summary>
 /// A variant scale in the shape the export needs: the range that identifies it and its discount.
