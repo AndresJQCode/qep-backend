@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **un servicio creado por un pod viejo durante el despliegue ya no responde `tracksInventory: true`; la regla se aplica al leer, sin migración ni cambio de datos.**
+  Rama `feature/service-tracks-inventory-rollout`, tarjeta Trello `Ngkbpz8m`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **cada producto dice si maneja inventario (`tracksInventory`); el WMS omite las líneas de los que no, así no quedan saldos negativos para siempre; migración aditiva.**
   Rama `feature/product-tracks-inventory`, tarjeta Trello `sh96N4rl`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **disponibilidad, vista previa y emisión de la factura responden el mismo código; el rollback de la migración de facturas no pierde el proveedor; sin cambio en el `Up`.**
