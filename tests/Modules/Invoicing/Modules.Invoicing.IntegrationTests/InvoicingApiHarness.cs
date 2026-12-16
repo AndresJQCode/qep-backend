@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
@@ -503,11 +504,32 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         await InvoicingApiHarness.EnsureSuccessAsync(response);
     }
 
+    public string ConnectionRoute(Guid connectionId) => $"/api/v1/tenants/{TenantId}/integrations/connections/{connectionId}";
+
+    /// <summary>El <c>DELETE</c> de la conexión por su ruta de Integraciones, con el <c>If-Match</c> de la versión que tiene ahora.</summary>
+    public async Task<(HttpStatusCode Status, JsonElement Body)> DeleteConnectionAsync(Guid connectionId, string? evidence = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = ClientWith(IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage);
+        var connection = await client.GetFromJsonAsync<JsonElement>(ConnectionRoute(connectionId), ct);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, ConnectionRoute(connectionId));
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{connection.GetProperty("version").GetInt64()}\"");
+        using var response = await client.SendAsync(request, ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, null, response);
+        }
+
+        var text = await response.Content.ReadAsStringAsync(ct);
+        return (response.StatusCode, text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text));
+    }
+
     public Task<Guid?> SettingsCompanyAsync(Guid connectionId) =>
         InvoicingApiHarness.ScalarAsync<Guid?>(
             ConnectionString, "SELECT company_id FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
 
-    /// <summary>Una factura sembrada a mano (<c>Pending</c> o <c>Unknown</c>) de un pedido inventado, sin llamar al proveedor.</summary>
+    /// <summary>Una factura sembrada a mano, en el estado que se pida, de un pedido inventado y sin llamar al proveedor. En los estados en
+    /// los que el proveedor ya la creó lleva su número y su id.</summary>
     public async Task<Guid> SeedInvoiceAsync(Guid connectionId, string status)
     {
         var orderId = Guid.CreateVersion7();
@@ -516,11 +538,13 @@ internal sealed class InvoicingWorld : IAsyncDisposable
             """
             INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
                 order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
-                created_by, created_at, updated_at)
+                created_by, created_at, updated_at, provider_invoice_id, number)
             VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
                 @order, 'Order', @status, @key, '{}', NULL,
                 1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
-                now() - interval '10 minutes', now() - interval '5 minutes')
+                now() - interval '10 minutes', now() - interval '5 minutes',
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @order::text END,
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'FV-1-123' END)
             """,
             ("tenant", TenantId),
             ("connection", connectionId),

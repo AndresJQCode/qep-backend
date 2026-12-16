@@ -7,7 +7,8 @@ public sealed record DeleteConnectionCommand(Guid TenantId, Guid ConnectionId, l
 
 /// <summary>Spec 2026-10-08, <c>DELETE /connections/{id}</c> con If-Match: borra la fila y, en cascada,
 /// sus secretos (D9). La confirmación escribiendo el nombre es de la pantalla. Una conexión que atiende un chatbot o un agente no se
-/// borra: 409 con el ocupante (plan 2026-11-12, correcciones de la revisión).</summary>
+/// borra: 409 con el ocupante (plan 2026-11-12, correcciones de la revisión). Tampoco una con facturas emitidas o por confirmar, que se
+/// consultan con ella (spec 2026-12-15, cambiar de proveedor).</summary>
 public sealed class DeleteConnectionHandler(
     IIntegrationProviderCatalog catalog,
     IIntegrationConnectionRepository repository,
@@ -15,6 +16,7 @@ public sealed class DeleteConnectionHandler(
     IIntegrationsAuditRecorder auditRecorder,
     IConnectionEventPublisher eventPublisher,
     IConnectionBotOccupancy botOccupancy,
+    IConnectionInvoiceUsage invoiceUsage,
     ITenantModules tenantModules,
     IExecutionContext executionContext,
     IClock clock)
@@ -34,6 +36,13 @@ public sealed class DeleteConnectionHandler(
         if (await botOccupancy.FindAsync(command.TenantId, command.ConnectionId, cancellationToken) is { } occupant)
         {
             throw new ConnectionInUseByBotException(occupant);
+        }
+
+        // Dentro de la misma transacción: el adaptador toma el candado de la asignación y lo sostiene hasta el commit del borrado.
+        if (await invoiceUsage.HasInvoicesHoldingAssignmentAsync(command.TenantId, command.ConnectionId, cancellationToken))
+        {
+            throw new ConnectionHasInvoicesException(
+                "Esta conexión tiene facturas emitidas o por confirmar y se consultan con ella: no se puede borrar.");
         }
 
         var now = clock.UtcNow;
