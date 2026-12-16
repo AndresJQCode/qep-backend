@@ -365,7 +365,7 @@ internal static class CoordinadoraApiHarness
             builder.UseSetting("Messaging:Workers:CampaignPollSeconds", "3600");
             builder.UseSetting("Messaging:Workers:ScheduledPollSeconds", "3600");
             builder.UseSetting("Messaging:Workers:PurgeIntervalHours", "24");
-            builder.UseSetting("Siigo:Batches:PollSeconds", "3600");
+            builder.UseSetting("Invoicing:Batches:PollSeconds", "3600");
             // La conexión guarda las claves cifradas: sin llave, LinkCoordinadoraConnectionAsync no puede crearla.
             builder.UseSetting("Integrations:SecretProtection:ActiveKeyId", "test");
             builder.UseSetting("Integrations:SecretProtection:Keys:test", TestSecretProtectionKey);
