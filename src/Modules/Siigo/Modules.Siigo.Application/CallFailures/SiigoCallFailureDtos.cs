@@ -5,7 +5,7 @@ namespace Modules.Siigo.Application.CallFailures;
 /// <summary>
 /// Una fila de la lista de fallas: lo que la pantalla necesita para elegir cuál abrir. <b>Sin el curl ni la respuesta</b>: llevan datos
 /// del cliente y una página de 25 pasaría de los 900 KB; se piden de a una con <see cref="SiigoCallFailureDetailDto"/>.
-/// <paramref name="IdempotencyKey"/> y <paramref name="SiigoInvoiceId"/> atan la fila a la factura (<c>siigo.invoices</c>); <paramref name="TraceId"/>,
+/// <paramref name="IdempotencyKey"/> y <paramref name="SiigoInvoiceId"/> atan la fila a la factura (<c>invoicing.invoices</c>); <paramref name="TraceId"/>,
 /// al log de la aplicación y a <c>platform/request-log</c>.
 /// </summary>
 public sealed record SiigoCallFailureSummaryDto(

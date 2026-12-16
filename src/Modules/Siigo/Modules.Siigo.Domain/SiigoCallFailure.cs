@@ -51,7 +51,7 @@ public sealed class SiigoCallFailure
     /// <summary><c>http_400</c>, <c>timeout</c>, <c>network</c>, <c>credentials_rejected</c>…</summary>
     public string Reason { get; private set; }
 
-    /// <summary>La de la factura que se intentó crear: la une con <c>siigo.invoices</c> y con su pedido.</summary>
+    /// <summary>La de la factura que se intentó crear: la une con <c>invoicing.invoices</c> y con su pedido.</summary>
     public string? IdempotencyKey { get; private set; }
 
     /// <summary>El id de Siigo de la factura, en el sellado y sus errores.</summary>
