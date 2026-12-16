@@ -6,7 +6,9 @@
 - Rama: `feature/invoicing-connection-guard` (worktree `qep-backend-worktrees/invoicing-connection-guard`, desde `develop` `a6f8c7e16`)
 - Spec anterior: [`2026-12-15-electronic-invoices-provider-switch-design.md`](2026-12-15-electronic-invoices-provider-switch-design.md)
   (rebanada 5: el 409 `integrations.connection.has_invoices`, `IntegrationsConnectionInvoiceUsage` y la guarda de Siigo)
-- Estado: plan cerrado (los specs no piden aprobación, decisión del owner del 2026-12-06)
+- Estado: plan cerrado (los specs no piden aprobación, decisión del owner del 2026-12-06). Corregido el 2026-12-16 tras el «Plan no
+  aplica» de la tarea 2.1 (el proveedor ficticio de las pruebas listaba una conexión que no existe en Integraciones): §2 «Invariante»,
+  §5, §6 y §7.
 
 ## 1. Qué y por qué
 
@@ -55,6 +57,8 @@ Evidencia: API
 | H9. El repo ya tiene el patrón para «borrar una fila contra quien le escribe una referencia sin FK»: `ReferenceLock` (compartido + `Exists` en el escritor, exclusivo + relectura en el borrado), con `CompanyReferenceLock`, `CustomerReferenceLock` y `SupplierReferenceLock`; un guardado con dos protocolos usa `ReferenceLock.SaveHoldingAsync(dbContext, grupos, …)`, ordenado por prefijo de clave. | `src/BuildingBlocks/BuildingBlocks.Infrastructure/ReferenceLock.cs`; `SupplierReferenceLock.cs`; `src/Modules/Quotations/Modules.Quotations.Infrastructure/Persistence/QuotationsUnitOfWork.cs` 131-136; `.claude/rules/companies.md` 22-53 |
 | H10. La emisión toma el compartido de la asignación antes de leerla y emite con la conexión de la asignación; sin asignación de esa conexión no hay factura con ella. | `.claude/rules/invoicing.md` 77-88 |
 | H11. Una conexión sin comprobante guardado no puede emitir (`SiigoInvoicingFacts.MissingStepsAsync`): sin ids guardados no hay emisión en curso que proteger con esa conexión. | `src/Modules/Siigo/Modules.Siigo.Application/Invoicing/SiigoInvoicingFacts.cs` |
+| H12. La única implementación real de `IInvoicingProvider` es `SiigoInvoicingProvider`, y lista sus conexiones de Integraciones (`SiigoInvoicingFacts.ListConnectionsAsync` → `ISiigoConnectionDirectory.ListByTenantAsync` → `IIntegrationConnections`). Todo lo demás que habla de la conexión de una asignación o de una factura ya la trata como fila de `integrations.connections`: la guarda del borrado (`IntegrationsConnectionInvoiceUsage`, en el `DeleteConnectionHandler` de Integrations) lee `invoicing.invoices.connection_id` con el id de la conexión de Integraciones; el purgador de Integrations borra esas filas (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`); la migración `InitialInvoicing` sólo copió asignaciones cuya conexión existe en `integrations.connections`. El puerto (`ListConnectionsAsync`, «lo que decide qué proveedor es dueño de una conexión») **no lo dice**. | `src/Bootstrapper/SiigoInvoicingProvider.cs` 41-45; `src/Modules/Siigo/Modules.Siigo.Application/Invoicing/SiigoInvoicingFacts.cs` 14-16; `src/Modules/Invoicing/Modules.Invoicing.Application/InvoicingPorts.cs` 49-51; spec `2026-12-15-invoicing-proveedor-por-empresa-design.md` (migración de Invoicing); `.claude/rules/invoicing.md` 95-101 |
+| H13. El proveedor de pruebas `FakeInvoicingProvider` (sólo de `Modules.Invoicing.IntegrationTests`) lista una conexión `Guid.CreateVersion7()` que no existe en `integrations.connections`. `integrations.connections.provider_key` tiene un `CHECK` contra el catálogo (`CK_connections_provider_key`, `IntegrationProviders.All`), y el catálogo no tiene un segundo proveedor de facturación. | `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/FakeInvoicingProvider.cs` 26 y 42-43; `src/Modules/Integrations/Modules.Integrations.Infrastructure/Persistence/IntegrationsDbContext.cs` 59-60 y 76 |
 
 ## 2. Diseño
 
@@ -80,6 +84,8 @@ Integraciones con nombre ya de contrato (`integrations.connection.*`), y los otr
 | `IntegrationConnectionReferenceLock` (nuevo) | `BuildingBlocks.Infrastructure` | `ReferenceLock` de una fila protegida (H9), como `SupplierReferenceLock` |
 | `InvoicingUnitOfWork` sostiene también la referencia a la conexión al guardar una asignación | `Modules.Invoicing.Infrastructure/Persistence` | `ReferenceLock.SaveHoldingAsync` con dos grupos, como `QuotationsUnitOfWork` |
 | `IntegrationsConnectionInvoiceUsage.HasInvoicesHoldingAssignmentAsync`, rama sin empresa: exclusivo de la referencia y relectura | `src/Bootstrapper` | Borrado con exclusivo + segunda consulta, como `DeleteSupplierHandler` / `CompaniesUnitOfWork.LockCompanyReferencesAsync` |
+| Resumen de `IInvoicingProvider.ListConnectionsAsync`: el invariante (sólo comentario) | `Modules.Invoicing.Application/InvoicingPorts.cs` | Documentar el contrato del puerto (§ «Invariante») |
+| `FakeInvoicingProvider` con una conexión real de Integraciones | `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests` | Doble del borde que cumple el contrato del puerto; siembra por servicios, como `LinkSiigoConnectionAsync` |
 
 Nada cambia en rutas, cuerpos, permisos ni códigos de error. **Ninguna migración.**
 
@@ -203,6 +209,39 @@ public static class IntegrationConnectionReferenceLock
   412 sin borrar; desde ahí, un borrado nuevo va por la rama con empresa, que ya ve la factura de una emisión en curso
   (`ADeleteWaitsForAnIssueInCourseAndSeesItsInvoice`).
 
+### Invariante: la conexión de un proveedor de facturación es una conexión de Integraciones
+
+El escritor exige que la conexión de la asignación exista en `integrations.connections` (`IntegrationConnectionReferenceLock.Protocol.Exists`).
+Eso no inventa una regla: la hace explícita. Ya la daban por hecha la única implementación real del puerto, la guarda del borrado, el
+purgador y la migración inicial (H12); sin ella, la pendiente 2 no tendría arreglo, porque el borrado que se serializa es el de una conexión
+de Integraciones. El puerto no lo decía (H12) y el proveedor ficticio de las pruebas lo rompía (H13): con el segundo grupo de
+`InvoicingUnitOfWork`, todo `PUT …/provider` hacia su conexión daba 422 `invoicing.assignment.connection_invalid` (24 rojas en seis clases).
+
+Decisión:
+
+- **Producción:** el resumen de `IInvoicingProvider.ListConnectionsAsync` dice el invariante: «cada conexión listada es una conexión de
+  Integraciones del tenant (`integrations.connections`); su borrado, su purga y la referencia de la asignación se apoyan en eso». Sólo
+  comentario: ningún comportamiento ni firma cambia.
+- **Pruebas:** el doble se corrige para que lo cumpla. `FakeInvoicingProvider` deja de inventar su id: su conexión la crea el harness con los
+  servicios de Integraciones (repositorio, cifrado y unidad de trabajo), como `InvoicingApiHarness.LinkSiigoConnectionAsync`, y el doble
+  lista ese id. Como el `CHECK` del catálogo no admite una clave `fake` (H13), la fila usa un proveedor del catálogo que **ningún**
+  `IInvoicingProvider` lista (`IntegrationProviders.ExternalApi`, con dirección `https://facturas.example.test` y una clave centinela); a
+  Invoicing no le importa con qué proveedor del catálogo se creó: el dueño lo decide quien la lista (`OwnerAsync`). Antes de que el harness
+  la enlace, `ListConnectionsAsync` del doble lanza `InvalidOperationException`: olvidar el enlace falla fuerte y no como un 422.
+
+**Por qué no es un atajo** (`atajos.md`: «sembrar datos para esconder un problema de producción»): el problema no es de producción. Ningún
+proveedor real lista una conexión fuera de Integraciones (H12), y el 422 que vieron las pruebas es exactamente el que debe dar una asignación
+a una conexión que no existe en Integraciones (la mitad del escritor de CA-2 lo afirma). El defecto estaba en el doble, que modelaba un
+proveedor que el sistema no admite; un doble que no cumple el contrato del borde no prueba nada. La siembra pasa por los servicios de
+Integraciones (no SQL a mano), no relaja ninguna validación de producción, y el invariante queda escrito en el puerto y en
+`.claude/rules/invoicing.md`, donde lo verá quien agregue un segundo proveedor.
+
+**Descartado: exigir la fila sólo a los proveedores «de Integraciones»** (un `bool` o un método nuevo en `IInvoicingProvider` que diga si sus
+conexiones viven en Integraciones, y el escritor que tome el candado sólo para ellos). Cambia el puerto y la arquitectura para un proveedor que
+no existe; dejaría a la guarda del borrado, al purgador y a `invoicing.invoices.connection_id` sin dueño para ese caso hipotético (¿quién
+protege su borrado?), y la pendiente 2 quedaría cerrada sólo «para Siigo». Si algún día llega un proveedor cuyas conexiones no son de
+Integraciones, ese spec decide su protocolo de borrado; hoy sería código para las pruebas.
+
 ### Interpretaciones (no son desviación; se nombran en el cierre)
 
 1. `PUT /integrations/connections/{id}` de una conexión de Siigo **con facturas vigentes**: la misma cuenta pasa aunque los ids guardados no
@@ -304,6 +343,8 @@ Producción:
   asignación con conexión.
 - `src/Modules/Integrations/Modules.Integrations.Application/ConnectionInvoiceUsage.cs` (cambia, sólo comentario):
   `HasInvoicesHoldingAssignmentAsync` también serializa contra una asignación cuando la conexión no tiene empresa (412).
+- `src/Modules/Invoicing/Modules.Invoicing.Application/InvoicingPorts.cs` (cambia, sólo comentario): el invariante en el resumen de
+  `IInvoicingProvider.ListConnectionsAsync` (§2 «Invariante»).
 
 Documentación y reglas:
 
@@ -311,7 +352,9 @@ Documentación y reglas:
   confirmar; en el `DELETE`, el 412 de la carrera con una asignación.
 - `.claude/rules/siigo.md` (cambia): el criterio por facturas, las tres lecturas, `Unrecognized` no prueba, los dos límites y la salida
   (otra conexión).
-- `.claude/rules/invoicing.md` (cambia): el orden de candados con la referencia de la conexión; la rama sin empresa del borrado.
+- `.claude/rules/invoicing.md` (cambia): el orden de candados con la referencia de la conexión; la rama sin empresa del borrado; el
+  invariante «la conexión de un proveedor de facturación es una conexión de Integraciones» y, para las pruebas, que un proveedor ficticio
+  enlaza su conexión por el harness (con un proveedor del catálogo que ningún `IInvoicingProvider` liste) en vez de inventar el id.
 - `.claude/rules/sql-entre-modulos.md` (cambia): la entrada de `IntegrationsConnectionInvoiceUsage` suma `provider_invoice_id`,
   `provider_key` y `created_at`; entrada nueva para `IntegrationConnectionReferenceLock.Protocol.Exists`.
 - `.claude/rules/companies.md` (cambia, una línea): `InvoicingUnitOfWork` sostiene dos protocolos.
@@ -326,6 +369,15 @@ Pruebas:
   facturas» con el 404 explícito, una de falla de Siigo.
 - `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/DeleteConnectionWithInvoicesApiTests.cs` (cambia): las dos mitades de la
   carrera sin empresa.
+- `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/FakeInvoicingProvider.cs` (cambia): sin `Guid.CreateVersion7()`; la conexión
+  la enlaza el harness y, sin enlazar, `ListConnectionsAsync` lanza; el resumen dice por qué (§2 «Invariante»).
+- `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/InvoicingApiHarness.cs` (cambia): un solo helper que crea la conexión del
+  proveedor ficticio por los servicios de Integraciones (como `LinkSiigoConnectionAsync`) y se la entrega al doble; mejor si
+  `InvoicingWorld` lo hace al crearse cuando recibe el doble, para que ninguna clase lo repita.
+- Las clases que arman el proveedor ficticio, **sólo si su `Setup` necesita cambiar** para usar el helper (si `InvoicingWorld` lo resuelve,
+  no se tocan): `InvoiceProviderPinningTests.cs`, `ProviderSwitchConcurrencyApiTests.cs`, `ElectronicInvoicesApiTests.cs`,
+  `MultiProviderInvoiceBatchesApiTests.cs`, `ProviderSwitchApiTests.cs`, `SecondProviderInvoicingTests.cs`, todas en
+  `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/`. Ninguna afirmación suya cambia.
 
 ## 6. Pasos
 
@@ -416,10 +468,47 @@ wait» (y da 204); se pegan las dos. Cambio: el protocolo, el segundo grupo de `
 Estas dos pruebas amarran por nombre, contra el esquema migrado, `integrations.connections (tenant_id, id)` (la del escritor) y la relectura
 de `invoicing.company_providers` (la del borrado): lo dice la entrada de `sql-entre-modulos.md`.
 
-**Tarea 2.2: cierre y documentación.** Sin pruebas nuevas: corren una vez completas `DeleteConnectionWithInvoicesApiTests`,
-`InvoicingCompaniesApiTests`, `InvoiceProviderPinningTests` y `ProviderSwitchConcurrencyApiTests`, y filtradas
-`SiigoInvoicingCompatibilityApiTests` (las de la ruta vieja que mueve conexiones) y `CompanyReferenceLockApiTests` (si existe para
-Invoicing); más `InvoicingLayerTests` y `IntegrationsLayerTests`. Después, en un commit `docs:` aparte: `README.md` y las cuatro reglas de §5.
+**Avance (2026-12-16).** Hechos y que se conservan, sin descartar ninguno: bloque 1 (`58996057b` 1.1, `04976684b` 1.2, `ab4f2ab49` 1.3, en
+verde), `3f505797b` (prueba de Siigo de las tres facturas más recientes, del cierre del bloque 1) y `b4941698a` (tarea 2.1: protocolo,
+escritor, rama sin empresa y sus dos pruebas). El código de producción de `b4941698a` es el que pide §2 y no se revierte; lo que falta es
+que el doble de las pruebas cumpla el invariante (§2 «Invariante»).
+
+**Tarea 2.1b: el proveedor ficticio enlaza una conexión de Integraciones.** Commit `test(invoicing): …` aparte (más el comentario del
+puerto en `InvoicingPorts.cs`, que puede ir en el mismo commit o en uno `docs(invoicing):`).
+
+- RED: ya existe y es la salida literal de la corrida que reportó el «Plan no aplica»: 24 rojas por 422
+  `invoicing.assignment.connection_invalid` en `InvoiceProviderPinningTests`, `ProviderSwitchConcurrencyApiTests`,
+  `ElectronicInvoicesApiTests`, `MultiProviderInvoiceBatchesApiTests`, `ProviderSwitchApiTests` y `SecondProviderInvoicingTests`. Se pega
+  en el reporte de la tarea con una línea por prueba (si no quedó guardada, se vuelve a correr filtrada una de cada clase antes del cambio).
+- Cambio: `FakeInvoicingProvider` y el helper de `InvoicingApiHarness` (§5), y el resumen del puerto.
+- GREEN: las seis clases, completas, una a la vez. Las 5 `53300 too many clients` se esperan como cascada de las esperas rotas; si
+  alguna sigue después del arreglo, se diagnostica (qué prueba deja conexiones abiertas) y se reporta: **no** se sube `max_connections` ni se
+  bajan los hilos para esconderla sin causa.
+- Siguen en verde, filtradas, las dos de 2.1 (`AnAssignmentThatWaitedForTheDeleteOfItsConnectionIsRefused`,
+  `ADeleteOfAConnectionWithoutCompanyThatWaitedForAnAssignmentIsAConflict`).
+
+**Tarea 2.2: corridas del bloque y documentación.** Sin pruebas nuevas.
+
+El gate (`test-feature.ps1`) **no** corre estas clases (su dry-run sólo avisa «Integrations: cambió producción y no corre ninguna prueba de
+integración» y «Cambio transversal: conviene la corrida completa»), y el segundo grupo de `InvoicingUnitOfWork` corre en **todo** guardado
+de una asignación. Por eso, antes del gate y como parte del bloque, corren completas, **una clase a la vez** (nunca dos corridas de
+integración en paralelo; `-e DOCKER_HOST=npipe://./pipe/kiri`, `-- xUnit.MaxParallelThreads=4`), todas las clases de integración que asignan
+por el `AssignmentWriter` (por `PUT …/provider`, `AssignAsync` o la ruta vieja de Siigo) o usan un proveedor ficticio:
+
+- En `tests/Modules/Invoicing/Modules.Invoicing.IntegrationTests/`: `DeleteConnectionWithInvoicesApiTests`, `InvoicingCompaniesApiTests`,
+  `InvoicingCompanyReferenceLockApiTests`, `InvoicingConcurrencyApiTests`, `InvoicingOpenInvoicesApiTests`, `InvoicingTenantDataPurgerTests`,
+  `ElectronicInvoicesApiTests`, `ElectronicInvoicesParityApiTests`, `InvoiceProviderPinningTests`, `MultiProviderInvoiceBatchesApiTests`,
+  `ProviderSwitchApiTests`, `ProviderSwitchConcurrencyApiTests`, `SecondProviderInvoicingTests`. (Son las que hoy llaman a
+  `PutProviderAsync`/`AssignAsync` o crean `FakeInvoicingProvider`; antes de correr, un `Grep` de esos tres nombres en el proyecto confirma
+  que no apareció otra.)
+- En `tests/Modules/Siigo/Modules.Siigo.IntegrationTests/`: `SiigoInvoicingCompatibilityApiTests` (la ruta vieja escribe por el mismo
+  `AssignmentWriter`) y `SiigoAccountChangeApiTests` (la guarda del bloque 1, que comparte `IntegrationsConnectionInvoiceUsage`).
+- Sin contenedores: `InvoicingLayerTests`, `IntegrationsLayerTests` y `SiigoLayerTests` (`tests/ArchitectureTests/`), y
+  `Modules.Invoicing.UnitTests` y `Bootstrapper.UnitTests` completas.
+
+Cada clase se reporta con su línea de resultado (`Passed!`/`Failed!`, conteos). Una roja que no sea de la rama se demuestra corriéndola
+contra `develop`. Después, en un commit `docs:` aparte: `README.md` y las cuatro reglas de §5 (con el invariante en `invoicing.md`).
+Quien cierra la rama corre después el gate como siempre y nombra en el cierre estas corridas, porque el gate no las cubre.
 
 **Cobertura:** CA-1 → 1.2 (`TheSameAccountWithInvoicesSaves…`, `AnotherAccountWithInvoicesIsRefused…`) y 1.3 (`RotatingTheKey…`, la que ya
 existe de otra cuenta); CA-2 → 2.1 (las dos mitades) más la que ya existe de la rama con empresa; CA-3 → 1.2 (`AnotherAccount…` con la
@@ -447,6 +536,14 @@ comparación en «misma cuenta») y 1.3 (`AnAccountChangeWithInvoicesAndNoSavedI
 - Una FK, una migración o un índice nuevo para cerrar la carrera; borrar o soltar asignaciones o facturas.
 - Un código de error nuevo (el 409, el 422 y el 412 son los que esas rutas ya dan).
 - Tocar `tests/ArchitectureTests/`.
+- Para el proveedor ficticio: un `Guid` inventado; una fila insertada en `integrations.connections` con SQL a mano o saltándose el `CHECK`;
+  agregar una clave `fake` (o cualquier proveedor de pruebas) a `IntegrationProviders` o al `CHECK`; una fila con la clave `siigo` (Siigo
+  también la listaría y el dueño quedaría ambiguo); repetir la siembra en cada clase en vez de un helper del harness.
+- Exigir la fila sólo a algunos proveedores (un flag o un método nuevo en `IInvoicingProvider`), saltarse el segundo grupo cuando la
+  conexión «no es de Integraciones», o atrapar el 422 en las pruebas; borrar, `Skip` o reescribir las afirmaciones de las clases rojas.
+- Subir `max_connections` o bajar el paralelismo para que desaparezca un `53300` sin saber qué lo causa.
+- Revertir `b4941698a` o mover el candado fuera de `InvoicingUnitOfWork` para que las clases rojas pasen.
+- Dar por cubiertas las clases de 2.2 con el gate: no las corre.
 - Pruebas tautológicas (el esperado calculado con la misma regla de la guarda) o con dobles fuera del borde; simular el candado o
   `IConnectionInvoiceUsage` en las pruebas de la carrera; «probar» la espera con `Task.Delay` solo.
 - Saltarse el RED o escribir la prueba después del código; dejar commiteado un `git stash` o un sabotaje.
@@ -458,7 +555,8 @@ comparación en «misma cuenta») y 1.3 (`AnAccountChangeWithInvoicesAndNoSavedI
 Decisiones tomadas en este spec (no se reabren sin motivo escrito): con facturas la decisión es `HoldsAnyInvoiceAsync` con las credenciales
 nuevas sobre las tres emitidas más recientes, sin comparar ids; `Unrecognized` no prueba; sólo `Pending`/`Unknown` es 409; el límite
 histórico queda documentado; `IntegrationConnectionReferenceLock` en el escritor (unidad de trabajo) y el exclusivo + relectura + 412 en la
-rama sin empresa del borrado; sin migraciones; ningún código nuevo.
+rama sin empresa del borrado; sin migraciones; ningún código nuevo; la conexión de un proveedor de facturación es una conexión de
+Integraciones (escrito en el puerto y en `invoicing.md`), y el proveedor ficticio lo cumple en vez de cambiar el puerto.
 
 Al criterio del implementador:
 
@@ -470,6 +568,8 @@ Al criterio del implementador:
   `Unknown` del SQL de la factura.
 - El orden de 1.2 y 1.3 (lo que importa es el rojo literal de las tres de HTTP contra la guarda de `develop`).
 - Si `ValidationErrorKeys.snapshot.txt` o un catálogo de códigos pide cambio (lo dicen las pruebas).
+- La forma del helper del proveedor ficticio (en `InvoicingWorld.CreateAsync` o un método aparte) y, si `ExternalApi` tuviera algún efecto
+  al crearse que estorbe, otro proveedor del catálogo que ningún `IInvoicingProvider` liste (nunca `siigo`), con el motivo en el commit.
 
 **Requiere autorización del owner** (se registra en el cierre, no bloquea, decisión del 2026-12-06): ninguna prueba de
 `tests/ArchitectureTests/` se modifica a propósito; sin referencias nuevas entre módulos (Invoicing ya referencia
