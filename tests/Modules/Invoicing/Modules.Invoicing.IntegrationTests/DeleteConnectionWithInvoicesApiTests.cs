@@ -1,7 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using BuildingBlocks.Infrastructure;
 using Modules.Integrations.Application;
+using Npgsql;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -50,6 +52,115 @@ public sealed class DeleteConnectionWithInvoicesApiTests
 
         Assert.Equal(HttpStatusCode.NoContent, deleted.Status);
         Assert.Equal(HttpStatusCode.NotFound, await ConnectionStatusAsync(world, world.NorthConnection));
+    }
+
+    [Theory]
+    [InlineData("Rejected")]
+    [InlineData("Failed")]
+    [InlineData("Annulled")]
+    public async Task InvoicesThatNeverExistedOrWereAnnulledDoNotBlock(string status)
+    {
+        await using var world = await CreateWorldAsync();
+        await world.SeedInvoiceAsync(world.MainConnection, status);
+
+        var deleted = await world.DeleteConnectionAsync(world.MainConnection);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.Status);
+    }
+
+    [Fact]
+    public async Task AnInvoiceOfAnotherTenantDoesNotBlock()
+    {
+        await using var world = await CreateWorldAsync();
+        await world.SeedInvoiceAsync(world.MainConnection, "Created", tenantId: Guid.CreateVersion7());
+
+        var deleted = await world.DeleteConnectionAsync(world.MainConnection);
+
+        Assert.Equal(HttpStatusCode.NoContent, deleted.Status);
+    }
+
+    /// <summary>La prueba hace de emisión en curso: sostiene el candado compartido de la asignación y guarda su factura antes de
+    /// soltarlo.</summary>
+    [Fact]
+    public async Task ADeleteWaitsForAnIssueInCourseAndSeesItsInvoice()
+    {
+        await using var world = await CreateWorldAsync();
+        var key = InvoicingAssignmentLock.KeyFor(world.TenantId, world.CafeCompany);
+        await using var issue = await HoldAsync(world, "pg_advisory_xact_lock_shared", key);
+
+        var deleting = world.DeleteConnectionAsync(world.MainConnection, "delete_connection_after_issue_in_course.json");
+        Assert.True(await IsWaitingAsync(world, key, deleting), "the DELETE did not wait for the assignment lock");
+        await world.SeedInvoiceAsync(world.MainConnection, "Pending", within: issue);
+        await issue.CommitAsync(Ct);
+        var deleted = await deleting;
+
+        Assert.Equal(HttpStatusCode.Conflict, deleted.Status);
+        Assert.Equal("integrations.connection.has_invoices", deleted.Body.GetProperty("code").GetString());
+    }
+
+    /// <summary>La prueba hace de reasignación en curso: con el candado exclusivo pasa la conexión a otra empresa.</summary>
+    [Fact]
+    public async Task ADeleteThatWaitedWhileTheConnectionMovedToAnotherCompanyIsAConflict()
+    {
+        await using var world = await CreateWorldAsync();
+        var key = InvoicingAssignmentLock.KeyFor(world.TenantId, world.CafeCompany);
+        await using var move = await HoldAsync(world, "pg_advisory_xact_lock", key);
+
+        var deleting = world.DeleteConnectionAsync(world.MainConnection);
+        Assert.True(await IsWaitingAsync(world, key, deleting), "the DELETE did not wait for the assignment lock");
+        await using (var command = new NpgsqlCommand(
+            "UPDATE invoicing.company_providers SET company_id = @company WHERE connection_id = @connection", move.Connection, move))
+        {
+            command.Parameters.AddWithValue("company", world.NorthCompany);
+            command.Parameters.AddWithValue("connection", world.MainConnection);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        }
+
+        await move.CommitAsync(Ct);
+        var deleted = await deleting;
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, deleted.Status);
+        Assert.Equal("concurrency.conflict", deleted.Body.GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, await ConnectionStatusAsync(world, world.MainConnection));
+    }
+
+    // Una transacción propia de la prueba con el candado tomado; su conexión se cierra con ella (sin pool).
+    private static async Task<NpgsqlTransaction> HoldAsync(InvoicingWorld world, string lockFunction, string key)
+    {
+        var connection = new NpgsqlConnection(
+            new NpgsqlConnectionStringBuilder(world.ConnectionString) { Pooling = false }.ConnectionString);
+        await connection.OpenAsync(Ct);
+        var transaction = await connection.BeginTransactionAsync(Ct);
+        await using var command = new NpgsqlCommand($"SELECT {lockFunction}(hashtextextended(@key, 0))", connection, transaction);
+        command.Parameters.AddWithValue("key", key);
+        await command.ExecuteNonQueryAsync(Ct);
+        return transaction;
+    }
+
+    /// <summary>Si alguien queda en fila detrás del candado <paramref name="key"/> antes de que <paramref name="request"/> termine.</summary>
+    private static async Task<bool> IsWaitingAsync(InvoicingWorld world, string key, Task request)
+    {
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (DateTime.UtcNow < deadline && !request.IsCompleted)
+        {
+            var waiting = await InvoicingApiHarness.ScalarAsync<long>(
+                world.ConnectionString,
+                """
+                SELECT count(*) FROM pg_locks l
+                WHERE l.locktype = 'advisory' AND NOT l.granted
+                  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)
+                """,
+                ("key", key));
+            if (waiting > 0)
+            {
+                return true;
+            }
+
+            await Task.Delay(50, Ct);
+        }
+
+        return false;
     }
 
     /// <summary>El café facturando con «Siigo principal»; «Siigo norte» sin empresa.</summary>

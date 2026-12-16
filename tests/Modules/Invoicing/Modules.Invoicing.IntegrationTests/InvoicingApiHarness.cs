@@ -530,11 +530,13 @@ internal sealed class InvoicingWorld : IAsyncDisposable
 
     /// <summary>Una factura sembrada a mano, en el estado que se pida, de un pedido inventado y sin llamar al proveedor. En los estados en
     /// los que el proveedor ya la creó lleva su número y su id.</summary>
-    public async Task<Guid> SeedInvoiceAsync(Guid connectionId, string status)
+    /// <param name="tenantId">Otro tenant que el del mundo.</param>
+    /// <param name="within">La siembra dentro de una transacción de la prueba, que la confirma ella.</param>
+    public async Task<Guid> SeedInvoiceAsync(
+        Guid connectionId, string status, Guid? tenantId = null, NpgsqlTransaction? within = null)
     {
         var orderId = Guid.CreateVersion7();
-        await InvoicingApiHarness.ExecuteAsync(
-            ConnectionString,
+        const string Sql =
             """
             INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
                 order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
@@ -545,12 +547,30 @@ internal sealed class InvoicingWorld : IAsyncDisposable
                 now() - interval '10 minutes', now() - interval '5 minutes',
                 CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @order::text END,
                 CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'FV-1-123' END)
-            """,
-            ("tenant", TenantId),
+            """;
+        (string Name, object Value)[] parameters =
+        [
+            ("tenant", tenantId ?? TenantId),
             ("connection", connectionId),
             ("order", orderId),
             ("status", status),
-            ("key", $"seed-{orderId:N}"[..24]));
+            ("key", $"seed-{orderId:N}"[..24]),
+        ];
+        if (within is null)
+        {
+            await InvoicingApiHarness.ExecuteAsync(ConnectionString, Sql, parameters);
+        }
+        else
+        {
+            await using var command = new NpgsqlCommand(Sql, within.Connection, within);
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         return orderId;
     }
 
