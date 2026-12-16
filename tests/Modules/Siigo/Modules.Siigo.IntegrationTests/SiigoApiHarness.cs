@@ -530,7 +530,7 @@ internal static class SiigoApiHarness
             builder.UseSetting("Integrations:SecretProtection:Keys:k1", string.Empty);
             builder.UseSetting("Siigo:PartnerId", PartnerId);
             // El worker de las tandas no corre solo durante una prueba: cada prueba lo corre a mano con DrainAsync.
-            builder.UseSetting("Siigo:Batches:PollSeconds", "3600");
+            builder.UseSetting("Invoicing:Batches:PollSeconds", "3600");
         }
 
         // Cada petición va al doble vigente de la fábrica (Siigo), no al que había cuando IHttpClientFactory armó la cadena.

@@ -580,7 +580,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         await AssertStillMarkedAsync(world);
         Assert.Equal(
             0,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.invoice.annulled'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'invoicing.invoice.annulled'"));
         Assert.Equal(0, await RevertedEventsAsync(world));
     }
 
