@@ -321,6 +321,38 @@ public sealed class SiigoAccountChangeApiTests
         await AssertNothingChangedAsync(world, connectionVersion, settingsVersion);
     }
 
+    /// <summary>Se preguntan las tres emitidas más recientes, de la más nueva a la más vieja: la tercera todavía prueba la cuenta y la
+    /// cuarta ya no se pregunta.</summary>
+    [Theory]
+    [InlineData("inv-2", HttpStatusCode.OK, new[] { "inv-4", "inv-3", "inv-2" })]
+    [InlineData("inv-1", HttpStatusCode.Conflict, new[] { "inv-4", "inv-3", "inv-2" })]
+    public async Task OnlyTheThreeLatestIssuedInvoicesProveTheAccount(string held, HttpStatusCode expected, string[] asked)
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConfiguredAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        // inv-4 es la más nueva. Se siembran desordenadas para que el orden salga de created_at y no de la inserción.
+        foreach (var (id, minutesAgo) in new[] { ("inv-2", 30), ("inv-4", 10), ("inv-1", 40), ("inv-3", 20) })
+        {
+            world.Siigo.On(
+                $"/v1/invoices/{id}",
+                id == held ? HttpStatusCode.OK : HttpStatusCode.NotFound,
+                id == held ? $$"""{"id":"{{id}}","annulled":false}""" : "{}");
+            await ExecuteAsync(
+                world.ConnectionString,
+                InsertIssuedInvoiceSql,
+                [.. InvoiceParameters(world), ("id", id), ("minutes", minutesAgo)]);
+        }
+
+        var response = await world.EditCredentialsAsync("clave-rotada-SENTINEL");
+
+        Assert.Equal(expected, response.StatusCode);
+        Assert.Equal(
+            asked.Select(id => $"/v1/invoices/{id}"),
+            world.Siigo.Calls.Where(call => call.Path.StartsWith("/v1/invoices/", StringComparison.Ordinal)).Select(call => call.Path));
+    }
+
     /// <summary>La primera factura llega entre la comprobación y el guardado: la prueba hace de emisión en curso, sostiene el candado
     /// compartido de la asignación y guarda su factura antes de soltarlo.</summary>
     [Fact]
@@ -399,6 +431,17 @@ public sealed class SiigoAccountChangeApiTests
         VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
             gen_random_uuid(), 'Order', 'Created', 'seed-account-change', '{}', NULL, 1, 1, false, NULL, gen_random_uuid(),
             now() - interval '10 minutes', now() - interval '5 minutes', 'seed-invoice', 'FV-1-123')
+        """;
+
+    // Una factura emitida con el id de Siigo y la antigüedad que la prueba diga.
+    private const string InsertIssuedInvoiceSql =
+        """
+        INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+            order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
+            created_by, created_at, updated_at, provider_invoice_id, number)
+        VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+            gen_random_uuid(), 'Order', 'Created', 'seed-' || @id, '{}', NULL, 1, 1, false, NULL, gen_random_uuid(),
+            now() - make_interval(mins => @minutes), now(), @id, 'FV-1-123')
         """;
 
     // Una factura por confirmar: saliendo sin respuesta, así que no tiene id ni número de Siigo.
