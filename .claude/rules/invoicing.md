@@ -3,6 +3,7 @@ paths:
   - "src/Modules/Invoicing/**"
   - "tests/Modules/Invoicing/**"
   - "src/Bootstrapper/Invoicing*.cs"
+  - "src/Bootstrapper/IntegrationsConnectionInvoiceUsage.cs"
   - "src/Bootstrapper/SiigoInvoicingGateway.cs"
   - "src/Bootstrapper/SiigoInvoicingProvider.cs"
   - "src/Bootstrapper/SiigoLegacyCodes.cs"
@@ -26,6 +27,10 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   se lee al armar una factura nueva. Un proveedor que ya no está registrado es 409 `invoicing.connection_unavailable`. Lo fijan
   `InvoiceProviderPinningTests` e `IssueInvoiceProviderPinningTests`; `SecondProviderInvoicingTests` recorre lo demás con un proveedor
   de pruebas.
+- **Consultar lo emitido admite la conexión pausada; emitir no** (spec 2026-12-15 cambiar de proveedor). PDF, envío a la DIAN,
+  consulta de anulación y WhatsApp salen con una conexión `Active` o `Paused`; preparar, mandar y reenviar exigen `Active`. En
+  Siigo son `SiigoInvoiceSupport.CredentialsForIssuedAsync` y `CredentialsAsync`: un proveedor nuevo separa las dos igual. Lo fijan
+  `PausedConnectionInvoicesApiTests`.
 - **Los plazos son del proveedor y se copian a la factura** (`stale_after`, `send_lease`, `missing_resolution_delay`): un cambio de
   plazos no mueve las filas que ya salieron. El lease del worker (`InvoiceBatchWorker.Lease`, 12 min) no se renueva y tiene que ser
   mayor que el `SendLease` de **todo** proveedor registrado (`CompositionRootTests.TheBatchLeaseOutlastsEveryProviderSendLease`).
@@ -86,6 +91,14 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   reclamo persistido (el segundo ve la fila `Stamped` y responde 422 `invoicing.invoice.state_invalid`); la anulación decide y guarda con
   él. El envío de la factura corre después de confirmar y sin candado. Lo fijan `TwoConcurrentStampsSendToTheDianOnce` y
   `TwoConcurrentIssuesCreateTheCustomerOnce`. Sacarlo del candado es cambio de arquitectura y pide su spec.
+
+- **Una conexión con facturas vigentes no se borra ni cambia de cuenta** (409 `integrations.connection.has_invoices`;
+  `IntegrationsConnectionInvoiceUsage` en Bootstrapper, spec 2026-12-15 cambiar de proveedor). Antes de decidir toma, **exclusivo**,
+  el candado de la asignación de la empresa que factura con la conexión, así que ve la factura de una emisión en curso; si la conexión
+  cambió de empresa mientras esperaba es 412 `concurrency.conflict`, sin perseguir el otro candado. La lista de vigentes (todo menos
+  `Rejected`, `Failed` y `Annulled`) está ahora en **cuatro** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, el índice y
+  este adaptador. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
+  borra las conexiones directo (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`).
 
 ## Envío, incertidumbre y resolución
 

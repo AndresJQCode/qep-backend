@@ -4448,6 +4448,13 @@ que con el módulo apagado la respuesta sigue siendo `tenancy.module_not_enabled
 siguen funcionando, para que el tenant vea y limpie lo que ya tenía. `IIntegrationConnections.ResolveAsync`
 y `ListActiveAsync` saltan un proveedor deshabilitado, así que ningún consumidor envía por él.
 
+**Una conexión con facturas electrónicas emitidas o por confirmar no se borra** (spec 2026-12-15 cambiar de proveedor): el
+`DELETE` responde `409 integrations.connection.has_invoices` y no borra nada, porque esas facturas se consultan con ella. Cuentan
+las que están en envío, por confirmar o ya emitidas; las rechazadas, fallidas y anuladas no frenan. Si la conexión cambia de
+empresa mientras se borra, responde `412 concurrency.conflict`. Por el mismo motivo, el `PUT` que cambia las credenciales de una
+conexión de Siigo a **otra cuenta** responde `409 integrations.connection.has_invoices`, con o sin `confirmSiigoAccountChange`; la
+misma cuenta con otra clave se guarda como siempre. La eliminación de un espacio de trabajo no pasa por esta guarda.
+
 Desde el spec 2026-10-21 hay además **API externa** (`external-api`, visible con `automations` activo; ver
 [Bloque HTTP y proveedor `external-api`](#bloque-http-y-proveedor-external-api)): la usan los bloques HTTP de los chatbots.
 
@@ -6456,6 +6463,10 @@ terminar es `409 siigo.invoice_batch.order_in_progress`. La factura de un pedido
 `/api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice` (`GET`, `/availability`, `/preview`, `/{invoiceId}/pdf`,
 `/{invoiceId}/send-whatsapp`, `/stamp`, `/resolve` y `/annulment`); esa ruta no genera facturas. `GET …/preview` devuelve la factura
 armada, los faltantes y la propuesta de pagos sin llamar a Siigo. Crear la factura espera a Siigo hasta 120 s; todo lo demás, 30 s.
+**Consultar lo ya emitido no es emitir.** El PDF, el envío a la DIAN (`/stamp`), la resolución, la anulación y el envío por
+WhatsApp de una factura usan el proveedor y la conexión con los que se emitió, aunque la empresa ya facture con otro, y funcionan
+con la conexión pausada. Emitir y reenviar exigen la conexión activa (`invoicing.connection_unavailable`; `siigo.connection_unavailable`
+en las rutas viejas). Una conexión con la clave rechazada, de un proveedor deshabilitado o con el secreto ilegible sigue siendo 409.
 Cada fila que devuelven `GET`, `/stamp` y `/resolve` trae `orderMarkFailed`: va en `true` en la factura del pedido que existe en
 Siigo cuando el pedido no lleva su marca (o no se pudo leer) y ninguna tanda sin terminar lo tiene; otra tanda del pedido la completa
 sin crear otra factura. La de flete siempre va en `false`. Mientras una tanda sin terminar tenga el pedido, `canResend` va en `false`,

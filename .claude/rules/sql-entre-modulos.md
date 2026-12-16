@@ -194,6 +194,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   tandas). Es SQL crudo en Bootstrapper sobre la conexión del `InvoicingDbContext`; renombrar una de esas columnas compila y deja en
   500 la marca manual y la anulación del pedido. Lo amarra `SiigoInvoiceApiTests.TheRealStatusAdapterSeesOpenInvoices`. La lista de
   estados va también en el filtro de `IX_invoices_tenant_order_kind` y en `Invoice.IsLive`.
+- **`IntegrationsConnectionInvoiceUsage` lee `invoicing.company_providers (tenant_id, connection_id, company_id)` e
+  `invoicing.invoices (tenant_id, connection_id, status)` por nombre** (spec 2026-12-15 cambiar de proveedor). Es SQL crudo en
+  Bootstrapper sobre la conexión del `IntegrationsDbContext`; renombrar una de esas columnas compila y deja en 500 (`42703`) el
+  `DELETE` de toda conexión y la edición de credenciales de Siigo. Lo amarran `DeleteConnectionWithInvoicesApiTests` y
+  `SiigoAccountChangeApiTests`, contra el esquema migrado. La lista de estados es la de `Invoice.IsLive`.
 - **La migración `MoveInvoicesFromSiigo` mueve `siigo.invoices`, `siigo.invoice_batches` y `siigo.invoice_batch_items` a `invoicing`
   por nombre** (mismo spec), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarran
   `InvoiceMoveMigrationTests`. El reclamo del `InvoiceBatchWorker` y `QueueDoorbellInterceptor` nombran
