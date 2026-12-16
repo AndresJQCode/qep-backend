@@ -29,7 +29,7 @@ public abstract record SiigoPreparation
     {
     }
 
-    public sealed record Ready(IReadOnlyList<SiigoInvoiceDraft> Drafts) : SiigoPreparation;
+    public sealed record Ready(IReadOnlyList<SiigoInvoiceDraft> Drafts, long OrderVersion) : SiigoPreparation;
 
     public sealed record NotReady(IReadOnlyList<SiigoMissing> Missing) : SiigoPreparation;
 
@@ -174,7 +174,7 @@ public sealed class SiigoInvoicingOperations(
                     await EnsureCustomerAsync(credentials, input, ready.Drafts[0], cancellationToken);
                 }
 
-                return new SiigoPreparation.Ready(ready.Drafts);
+                return new SiigoPreparation.Ready(ready.Drafts, input.OrderVersion);
             case SiigoBuildResult.NotReady notReady:
                 return new SiigoPreparation.NotReady(notReady.Missing);
             case SiigoBuildResult.TotalsMismatch mismatch:
@@ -203,6 +203,10 @@ public sealed class SiigoInvoicingOperations(
             draft.NewCustomer ?? throw new InvalidOperationException("A ready draft always carries its customer."),
             cancellationToken);
     }
+
+    /// <summary>409 <c>siigo.connection_unavailable</c> si la conexión no se puede usar. No llama a Siigo.</summary>
+    public async Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        await SiigoInvoiceSupport.CredentialsAsync(connections, tenantId, connectionId, cancellationToken);
 
     /// <summary>
     /// <c>POST /v1/invoices</c> con los mismos bytes y la misma clave. «No sé si se creó» es un resultado, no una excepción: quien llama lo

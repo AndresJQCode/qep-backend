@@ -73,6 +73,13 @@ internal sealed class SiigoInvoicingProvider(
         SiigoInvoicingTimings.Value.SendLease,
         SiigoInvoicingTimings.Value.MissingResolutionDelay);
 
+    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        Translating(async () =>
+        {
+            await operations.EnsureConnectionUsableAsync(tenantId, connectionId, cancellationToken);
+            return true;
+        });
+
     public async Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -86,7 +93,8 @@ internal sealed class SiigoInvoicingProvider(
         return preparation switch
         {
             SiigoPreparation.Ready ready => new InvoicePreparation.Ready(
-                [.. ready.Drafts.Select(draft => new PreparedInvoice(ToInvoicing(draft.Kind), draft.Request.Json, draft.Total))]),
+                [.. ready.Drafts.Select(draft => new PreparedInvoice(ToInvoicing(draft.Kind), draft.Request.Json, draft.Total))],
+                ready.OrderVersion),
             SiigoPreparation.NotReady notReady => new InvoicePreparation.NotReady(
                 [.. notReady.Missing.Select(missing => new InvoiceMissing(missing.Code, missing.Reference, missing.Label))]),
             SiigoPreparation.TotalsMismatch mismatch => new InvoicePreparation.TotalsMismatch(mismatch.QepTotal, mismatch.ComputedTotal),

@@ -25,7 +25,10 @@ public sealed class SiigoInvoicingOperationsTests
 
         var result = await harness.Prepare(SiigoPreparationMode.Issue);
 
-        var draft = Assert.Single(Assert.IsType<SiigoPreparation.Ready>(result).Drafts);
+        var ready = Assert.IsType<SiigoPreparation.Ready>(result);
+        // La versión del pedido con la que se armó el borrador, para que la fila guarde esa y no otra lectura.
+        Assert.Equal(7, ready.OrderVersion);
+        var draft = Assert.Single(ready.Drafts);
         Assert.Equal((SiigoInvoiceKind.Order, 209000m), (draft.Kind, draft.Total));
         using var json = JsonDocument.Parse(draft.Request.Json);
         Assert.Equal(2, json.RootElement.GetProperty("items").GetArrayLength());
@@ -204,6 +207,7 @@ public sealed class SiigoInvoicingOperationsTests
     [InlineData("timeout", SiigoNoAnswerReason.Timeout, true)]
     [InlineData("network", SiigoNoAnswerReason.Network, true)]
     [InlineData("http_429", SiigoNoAnswerReason.RateLimited, true)]
+    [InlineData("http_502", SiigoNoAnswerReason.Unavailable, true)]
     [InlineData("http_503", SiigoNoAnswerReason.Unavailable, true)]
     [InlineData("something_new", SiigoNoAnswerReason.Unavailable, true)]
     [InlineData("partner_id_missing", SiigoNoAnswerReason.Unavailable, false)]

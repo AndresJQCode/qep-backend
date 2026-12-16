@@ -66,6 +66,9 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

@@ -66,7 +66,8 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 ## Envío, incertidumbre y resolución
 
 - **La emisión guarda la petición y la clave antes de mandar** (`Pending`): un reenvío manda **los mismos bytes con la misma clave**,
-  sin rearmar ni validar. `request_json` lleva datos del cliente y sólo lo leen los handlers: ningún DTO lo devuelve, ni va a logs ni a
+  sin rearmar ni validar. Antes de tocar la fila, el reenvío comprueba la conexión (`EnsureConnectionUsableAsync`): inutilizable es 409
+  y la fila no cambia. `request_json` lleva datos del cliente y sólo lo leen los handlers: ningún DTO lo devuelve, ni va a logs ni a
   auditoría. `error_detail` guarda códigos del proveedor, nunca sus mensajes.
 - **Todo guardado que registra una respuesta del proveedor ya recibida va con `CancellationToken.None`** (emisión, petición ajustada
   por redondeo, sellado). Si el llamador se detiene entre la factura del pedido y la de flete, la de flete no sale, se suelta su reclamo

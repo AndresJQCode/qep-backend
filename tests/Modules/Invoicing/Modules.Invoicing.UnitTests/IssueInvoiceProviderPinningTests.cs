@@ -93,6 +93,36 @@ public sealed class IssueInvoiceProviderPinningTests
         Assert.Equal(0, pending.Attempts);
     }
 
+    [Fact]
+    public async Task ResumingWithAnUnusableConnectionLeavesTheRowUntouched()
+    {
+        var claimedAt = Now.AddMinutes(-30);
+        var pending = Invoice.PendingFor(
+            Guid.CreateVersion7(), TenantId, "first", Guid.CreateVersion7(), OrderId, InvoiceKind.Order, """{"a":1}""", 7, Guid.CreateVersion7(),
+            claimedAt, InvoiceFixtures.Timings);
+        // Un envío cortado: su reclamo venció sin resultado. Recuperarlo también escribe la fila.
+        pending.BeginSend(claimedAt);
+        _invoices.Add(pending);
+        var provider = new Provider("first") { Unusable = true };
+
+        await Assert.ThrowsAsync<InvoicingConnectionUnavailableException>(() => IssueAsync(provider));
+
+        Assert.Equal((1, claimedAt, claimedAt), (pending.Attempts, pending.UpdatedAt, pending.SendingSince));
+        Assert.Null(pending.UnansweredAt);
+        Assert.Empty(provider.Sent);
+    }
+
+    [Fact]
+    public async Task TheRowKeepsTheOrderVersionItsDraftWasBuiltFrom()
+    {
+        Assign("first", Guid.CreateVersion7());
+
+        // El pedido cambió entre la primera lectura (versión 7) y la del proveedor.
+        await IssueAsync(new Provider("first") { PreparedVersion = 8 });
+
+        Assert.Equal(8, Assert.Single(_invoices.Rows).OrderVersion);
+    }
+
     private sealed class Membership : IMembershipDirectory
     {
         public Task<Guid?> FindActiveMembershipIdAsync(Guid userId, Guid tenantId, CancellationToken cancellationToken) =>
@@ -139,11 +169,20 @@ public sealed class IssueInvoiceProviderPinningTests
 
         public List<InvoiceSendRequest> Sent { get; } = [];
 
+        public bool Unusable { get; init; }
+
+        public long PreparedVersion { get; init; } = 7;
+
+        public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            Unusable
+                ? Task.FromException(new InvoicingConnectionUnavailableException("The connection cannot be used (paused)."))
+                : Task.CompletedTask;
+
         public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
         {
             Prepared.Add(request);
             return Task.FromResult<InvoicePreparation>(
-                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m)]));
+                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m)], PreparedVersion));
         }
 
         public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)

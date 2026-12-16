@@ -756,6 +756,8 @@ public sealed class IssueInvoiceHandlerTests
 
         public InvoiceTimings Timings => InvoiceFixtures.Timings;
 
+        public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) => Task.CompletedTask;
+
         public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
         {
             Bodies.Add(request.Payload);

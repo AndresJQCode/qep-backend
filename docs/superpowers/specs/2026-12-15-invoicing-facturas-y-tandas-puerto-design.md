@@ -141,6 +141,8 @@ public interface IInvoicingProvider
     Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken ct);
 
     // Nuevos:
+    // Revisión previa al merge: un reenvío la llama antes de reclamar la fila, para que con la conexión inutilizable (409) quede igual.
+    Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken ct);
     Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken ct);
     Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken ct);
     Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken ct);
@@ -164,7 +166,7 @@ Records (todos `sealed record` en `Modules.Invoicing.Application`):
   `InvoicePreparationMode`: `Issue` (corre **dentro** del candado del pedido y puede escribir en el proveedor lo que la factura necesita antes
   de salir —Siigo: buscar y crear el cliente—; nunca crea la factura) o `Check` (sin escribir nada en el proveedor; la usa la vista previa
   de Siigo por dentro, no Invoicing).
-- `InvoicePreparation` (unión): `Ready(IReadOnlyList<PreparedInvoice> Drafts)`, `NotReady(IReadOnlyList<InvoiceMissing> Missing)`,
+- `InvoicePreparation` (unión): `Ready(IReadOnlyList<PreparedInvoice> Drafts, long OrderVersion)` (la versión del pedido con la que se armaron), `NotReady(IReadOnlyList<InvoiceMissing> Missing)`,
   `TotalsMismatch(decimal QepTotal, decimal ComputedTotal)`, `Refused(InvoicePreparationRefusal Reason)` (`CurrencyUnsupported`,
   `NotConfigured`: la conexión no tiene configuración, hoy `no_connection`).
 - `PreparedInvoice(InvoiceKind Kind, string Payload, decimal Total)`: `Payload` es el cuerpo exacto que el proveedor mandará, opaco para

@@ -46,9 +46,11 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
 
     public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken) => Task.CompletedTask;
 
+    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) => Task.CompletedTask;
+
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult<InvoicePreparation>(new InvoicePreparation.Ready(
-            [new PreparedInvoice(InvoiceKind.Order, $$"""{"order":"{{request.OrderId}}"}""", 35_700m)]));
+            [new PreparedInvoice(InvoiceKind.Order, $$"""{"order":"{{request.OrderId}}"}""", 35_700m)], OrderVersion: 1));
 
     public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
     {

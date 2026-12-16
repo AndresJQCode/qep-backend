@@ -129,7 +129,7 @@ public sealed class IssueInvoiceHandler(
         Prepared prepared;
         if (live.Count > 0)
         {
-            prepared = Resume(command, rows, live, now);
+            prepared = await ResumeAsync(command, rows, live, now, cancellationToken);
         }
         else
         {
@@ -145,7 +145,12 @@ public sealed class IssueInvoiceHandler(
         return prepared;
     }
 
-    private Prepared Resume(IssueInvoiceCommand command, List<Invoice> rows, List<Invoice> live, DateTimeOffset now)
+    private async Task<Prepared> ResumeAsync(
+        IssueInvoiceCommand command,
+        List<Invoice> rows,
+        List<Invoice> live,
+        DateTimeOffset now,
+        CancellationToken cancellationToken)
     {
         // Sólo las Pending se reenvían, y no las que otra petición ya está mandando. Lo demás se devuelve tal cual.
         var pending = live.Where(row => row.Status == InvoiceStatus.Pending).OrderBy(row => row.Kind).ToList();
@@ -154,17 +159,19 @@ public sealed class IssueInvoiceHandler(
             return new Prepared(command.TenantId, command.OrderId, rows, []);
         }
 
-        // Con el proveedor de la fila ya no registrado es 409 y la fila no cambia: se resuelve antes de reclamar nada.
-        foreach (var row in pending)
+        // Con el proveedor de la fila ya no registrado, o su conexión inutilizable, es 409 y la fila no cambia: se resuelve antes de
+        // reclamar nada.
+        foreach (var (providerKey, connectionId) in pending.Select(row => (row.ProviderKey, row.ConnectionId)).Distinct())
         {
-            InvoiceSupport.ProviderOf(providers, row.ProviderKey);
+            await InvoiceSupport.ProviderOf(providers, providerKey)
+                .EnsureConnectionUsableAsync(command.TenantId, connectionId, cancellationToken);
         }
 
         var toSend = pending.Where(row => !row.IsBeingSent(now)).ToList();
         var orderInvoiced = IsInvoiced(rows);
         foreach (var row in toSend)
         {
-            // Un reclamo vencido que sigue puesto, o un motivo de envío sin unanswered_at (versión anterior durante el despliegue), es un
+            // Un reclamo vencido que sigue puesto, o un motivo de envío sin unanswered_at, es un
             // envío sin respuesta que falta registrar: se anota antes de reclamar de nuevo. Salvo en la de flete mientras la del pedido
             // no exista: sólo sale después de ella, así que su reclamo vencido es de un envío que se cortó antes de llegarle.
             var mayHaveLeft = row.Kind != InvoiceKind.Freight || orderInvoiced;
@@ -216,9 +223,9 @@ public sealed class IssueInvoiceHandler(
         var preparation = await provider.PrepareAsync(
             new InvoicePreparationRequest(command.TenantId, connectionId, command.OrderId, payments, InvoicePreparationMode.Issue),
             cancellationToken);
-        var drafts = preparation switch
+        var ready = preparation switch
         {
-            InvoicePreparation.Ready ready => ready.Drafts,
+            InvoicePreparation.Ready built => built,
             InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
             InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
             InvoicePreparation.Refused { Reason: InvoicePreparationRefusal.CurrencyUnsupported } => throw new InvoicingDomainException(
@@ -229,7 +236,7 @@ public sealed class IssueInvoiceHandler(
         };
 
         var toSend = new List<Invoice>();
-        foreach (var draft in drafts)
+        foreach (var draft in ready.Drafts)
         {
             var row = Invoice.PendingFor(
                 Guid.CreateVersion7(),
@@ -239,7 +246,7 @@ public sealed class IssueInvoiceHandler(
                 command.OrderId,
                 draft.Kind,
                 draft.Payload,
-                order.Version,
+                ready.OrderVersion,
                 memberId,
                 now,
                 provider.Timings);
@@ -290,8 +297,9 @@ public sealed class IssueInvoiceHandler(
             }
             catch (InvoicingConnectionUnavailableException)
             {
-                // La conexión no se pudo usar y no salió nada hacia el proveedor: se sueltan los reclamos que se tomaron para esta emisión,
-                // para que la fila siga como estaba (409 sin dejar el pedido «en envío» hasta que venza el reclamo).
+                // La conexión dejó de poderse usar entre la comprobación (o la preparación) y el envío, y no salió nada hacia el proveedor.
+                // Las filas ya están guardadas con su intento contado: se sueltan los reclamos para no dejar el pedido «en envío» hasta
+                // que venzan.
                 var now = clock.UtcNow;
                 foreach (var unsent in ordered.Skip(index))
                 {

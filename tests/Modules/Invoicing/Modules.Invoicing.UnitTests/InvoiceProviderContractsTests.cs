@@ -13,7 +13,7 @@ public sealed class InvoiceProviderContractsTests
     public void ThePayloadOfAPreparedInvoiceNeverReachesAString()
     {
         var prepared = new PreparedInvoice(InvoiceKind.Order, $$"""{"customer":"{{CustomerData}}"}""", 209000m);
-        var ready = new InvoicePreparation.Ready([prepared]);
+        var ready = new InvoicePreparation.Ready([prepared], OrderVersion: 7);
 
         Assert.DoesNotContain("900123456", prepared.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("900123456", ready.ToString(), StringComparison.Ordinal);

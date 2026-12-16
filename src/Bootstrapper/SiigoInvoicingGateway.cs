@@ -35,7 +35,8 @@ internal sealed class SiigoInvoicingGateway(IRequestDispatcher dispatcher, IInvo
     public Task<SiigoInvoicePdfDto> GetPdfAsync(Guid tenantId, Guid orderId, Guid invoiceId, CancellationToken cancellationToken) =>
         Translating(async () =>
         {
-            var pdf = await dispatcher.QueryAsync(new GetInvoicePdfQuery(tenantId, orderId, invoiceId), cancellationToken);
+            var pdf = await dispatcher.QueryAsync(
+                new GetInvoicePdfQuery(tenantId, orderId, invoiceId, FallbackName: "factura-siigo"), cancellationToken);
             return new SiigoInvoicePdfDto(pdf.Content, pdf.FileName);
         });
 

@@ -59,8 +59,8 @@ public abstract record InvoicePreparation
     {
     }
 
-    /// <summary>Las facturas armadas, la del pedido primero.</summary>
-    public sealed record Ready(IReadOnlyList<PreparedInvoice> Drafts) : InvoicePreparation;
+    /// <summary>Las facturas armadas, la del pedido primero, y la versión del pedido con la que se armaron: es la que guarda la fila.</summary>
+    public sealed record Ready(IReadOnlyList<PreparedInvoice> Drafts, long OrderVersion) : InvoicePreparation;
 
     /// <summary>Todo lo que falta, junto: la pantalla lo muestra de una vez.</summary>
     public sealed record NotReady(IReadOnlyList<InvoiceMissing> Missing) : InvoicePreparation;

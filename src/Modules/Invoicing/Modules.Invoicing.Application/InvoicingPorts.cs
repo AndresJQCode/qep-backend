@@ -65,6 +65,10 @@ public interface IInvoicingProvider
     /// cuando se mandó la clave.</summary>
     InvoiceTimings Timings { get; }
 
+    /// <summary>Lanza <see cref="InvoicingConnectionUnavailableException"/> si la conexión no se puede usar; no llama al proveedor. Lo usa
+    /// un reenvío antes de tocar la fila: con la conexión inutilizable queda como estaba.</summary>
+    Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
+
     /// <summary>Arma la factura de un pedido con la conexión indicada: lo que falta, lo que no cuadra o las facturas listas (la del pedido
     /// primero). En <see cref="InvoicePreparationMode.Issue"/> puede escribir en el proveedor lo que la factura necesita antes de salir;
     /// nunca la crea. Lanza <see cref="InvoicingConnectionUnavailableException"/> si la conexión no se puede usar.</summary>

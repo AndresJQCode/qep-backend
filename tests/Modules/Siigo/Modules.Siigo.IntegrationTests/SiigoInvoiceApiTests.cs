@@ -193,17 +193,29 @@ public sealed class SiigoInvoiceApiTests
         world.Siigo.OnRequest("/v1/invoices", _ => FakeSiigoApi.Respond(HttpStatusCode.ServiceUnavailable, "{}"));
         await IssueRowsThroughBatchAsync(world);
         await ExecuteAsync(world.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
+        var before = await RowStateAsync(world);
 
         // El 503 dejó la factura Pending por confirmar: Siigo pudo haberla creado. El reintento no sale, y el ítem termina ToConfirm con
         // esa fila y el motivo del fallo, no Failed: «fallido» invitaría a crearla otra vez (spec 2026-11-24, decidido el 2026-11-25;
-        // SiigoBatchItemInvoker.KeepWhatMayExistAsync).
+        // InvoicingBatchItemInvoker.KeepWhatMayExistAsync).
         var item = await RunBatchOfOneAsync(world);
 
         Assert.Equal(("ToConfirm", "siigo.connection_unavailable"), Outcome(item));
         Assert.Equal(await InvoiceIdAsync(world), item.GetProperty("invoiceId").GetGuid());
         Assert.Equal("Pending", await ScalarAsync<string>(world.ConnectionString, "SELECT status FROM invoicing.invoices"));
+        // La fila queda como estaba: ni un intento más, ni otra marca de tiempo, ni auditoría de factura.
+        Assert.Equal(before, await RowStateAsync(world));
         Assert.Single(InvoiceCalls(world.Siigo));
     }
+
+    private static Task<string> RowStateAsync(InvoicingWorld world) =>
+        ScalarAsync<string>(
+            world.ConnectionString,
+            """
+            SELECT concat_ws('|', attempts, updated_at, unanswered_at, last_unanswered_at, sending_since,
+                (SELECT count(*) FROM audit.entries WHERE action LIKE 'invoicing.invoice.%'))
+            FROM invoicing.invoices
+            """);
 
     // Dos tandas abiertas del mismo pedido no pueden existir (SiigoInvoiceBatchApiTests); la garantía sigue siendo el candado por pedido
     // y el reclamo del envío, así que aquí compiten dos emisiones de las que corre el worker.
@@ -631,6 +643,24 @@ public sealed class SiigoInvoiceApiTests
         Assert.Equal("application/pdf", response.Content.Headers.ContentType?.MediaType);
         Assert.Equal("%PDF-1.4"u8.ToArray(), await response.Content.ReadAsByteArrayAsync(Ct));
         Assert.Equal("FV-1-123.pdf", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName);
+    }
+
+    // Las rutas viejas responden igual: sin número, el archivo se sigue llamando como antes.
+    [Fact]
+    public async Task ThePdfOfAnInvoiceWithoutNumberKeepsTheSiigoFileName()
+    {
+        await using var lease = await RentAsync();
+        var database = lease.Database;
+        using var world = await ArrangeAsync(database);
+        await IssueRowsThroughBatchAsync(world);
+        world.Siigo.On($"/v1/invoices/{SiigoInvoiceGuid}/pdf", HttpStatusCode.OK, """{"base64":"JVBERi0xLjQ="}""");
+        var id = await InvoiceIdAsync(world);
+        await ExecuteAsync(world.ConnectionString, "UPDATE invoicing.invoices SET number = NULL");
+
+        var response = await world.Client.GetAsync($"{world.BaseRoute}/{id}/pdf", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("factura-siigo.pdf", response.Content.Headers.ContentDisposition?.FileNameStar ?? response.Content.Headers.ContentDisposition?.FileName);
     }
 
     [Fact]

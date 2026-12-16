@@ -275,6 +275,9 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
     // Las pruebas de asignación no emiten facturas: lo de emitir lo programa el proveedor de las pruebas de emisión.
     public InvoiceTimings Timings => InvoiceFixtures.Timings;
 
+    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
