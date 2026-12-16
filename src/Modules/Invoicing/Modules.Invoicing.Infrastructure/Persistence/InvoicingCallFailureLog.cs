@@ -12,8 +12,8 @@ namespace Modules.Invoicing.Infrastructure.Persistence;
 /// Spec 2026-12-16: escribe en <c>invoicing.call_failures</c> cada llamada a un Proveedor de facturación que falló. <b>Contexto propio</b>:
 /// el del request puede tener cambios a medias que no deben commitearse (el rechazo de una factura se guarda en su fila aparte), y la fila
 /// de la falla no se va con una transacción que se revierte. <b>No propaga sus errores</b>: quien lo llama está por devolver el resultado
-/// real del proveedor. La expiración no tiene worker: cada escritura borra, de paso, un lote acotado de lo que pasó de
-/// <see cref="RetentionDays"/> días, de todos los tenants y de todos los proveedores (el registro es operativo). Sin tenant en el contexto
+/// real del Proveedor de facturación. La expiración no tiene worker: cada escritura borra, de paso, un lote acotado de lo que pasó
+/// de <see cref="RetentionDays"/> días, de todos los tenants y de todos los Proveedores de facturación (el registro es operativo). Sin tenant en el contexto
 /// (un llamador que no viene de un request) no hay a quién atar la fila y no escribe.
 /// </summary>
 internal sealed partial class InvoicingCallFailureLog(
@@ -69,7 +69,7 @@ internal sealed partial class InvoicingCallFailureLog(
 
             await ExpireAsync(dbContext, now, cancellationToken);
         }
-        // Deliberadamente ancho: se llama con el resultado del proveedor en la mano, y un log caído no lo reemplaza por una excepción.
+        // Deliberadamente ancho: se llama con el resultado del Proveedor de facturación en la mano, y un log caído no lo reemplaza por una excepción.
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
             LogRecordFailed(logger, report.ProviderKey, report.Operation, report.Method, exception);

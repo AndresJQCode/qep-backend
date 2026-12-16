@@ -41,7 +41,7 @@ public sealed record InvoicingCallFailureSummaryDto(
 public sealed record InvoicingCallFailurePageDto(IReadOnlyList<InvoicingCallFailureSummaryDto> Items, int Total, int Page, int PageSize);
 
 /// <summary>
-/// La falla completa: el resumen más el <c>curl</c> de la petición (con las credenciales enmascaradas) y la respuesta del proveedor. Va por
+/// La falla completa: el resumen más el <c>curl</c> de la petición (con las credenciales enmascaradas) y la respuesta del Proveedor de facturación. Va por
 /// aparte de la lista por tamaño y porque lleva datos del cliente: el <c>ToString</c> no los escribe.
 /// </summary>
 public sealed record InvoicingCallFailureDetailDto(

@@ -50,7 +50,7 @@ public sealed class InvoicingCallFailure
 
     public string Method { get; private set; }
 
-    /// <summary>La ruta del proveedor con su query: la identificación de un cliente puede viajar en ella.</summary>
+    /// <summary>La ruta del Proveedor de facturación con su query: la identificación de un cliente puede viajar en ella.</summary>
     public string Path { get; private set; }
 
     /// <summary>Null si no hubo respuesta (timeout o red).</summary>
