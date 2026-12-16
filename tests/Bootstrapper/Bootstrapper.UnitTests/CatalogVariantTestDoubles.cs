@@ -228,7 +228,8 @@ internal sealed record VariantWorld(Product Product, OptionDefinition Size, Guid
         string? largeBarcode = null,
         bool mediumHasOwnImage = true,
         TaxRateId? taxRateId = null,
-        bool largeIsActive = true)
+        bool largeIsActive = true,
+        bool tracksInventory = true)
     {
         var size = OptionDefinition.Create(tenantId, "Talla", ["M", "L"], isActive: true, at);
         var medium = size.Values.Single(value => value.Value == "M").Id;
@@ -266,7 +267,8 @@ internal sealed record VariantWorld(Product Product, OptionDefinition Size, Guid
                 },
             ],
             [mainFileId, mediumFileId],
-            at);
+            at,
+            tracksInventory: tracksInventory);
 
         return new VariantWorld(product, size, mainFileId, mediumFileId);
     }
