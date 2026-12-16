@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **historial de tandas neutro (`GET /invoicing/batches`) con `providers` por tanda; una tanda puede mezclar proveedores de facturación; la ruta vieja de Siigo no cambia; sin migración.**
+  Rama `feature/electronic-invoices-multi-provider-batches`, tarjeta https://trello.com/c/9tPFWRtD.
 - 2026-12-15 — Mergeado a `develop`, sin push: **una sola búsqueda del proveedor de facturación por clave en `Modules.Invoicing.Application` (refactor sin cambio de comportamiento soportado ni de contrato).**
   Rama `feature/invoicing-provider-lookup`, tarjeta https://trello.com/c/6LlXWGHD.
 - 2026-12-15 — Mergeado a `develop`, sin push: **rutas neutras de la factura del pedido (`…/electronic-invoices`, `/invoicing/batches`) con el proveedor en la respuesta y códigos `invoicing.*`; las rutas de Siigo no cambian; sin migración.**

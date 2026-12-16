@@ -178,22 +178,27 @@ public sealed record InvoiceBatchItemDto(
 
 /// <summary>Una tanda en la lista (spec 2026-11-24 §5). BFF: <paramref name="StatusCounts"/> trae los seis estados efectivos, incluso en
 /// cero, así la pantalla pinta el avance de cada fila sin pedir el detalle. <paramref name="Status"/> y <paramref name="FinishedAt"/> salen
-/// igual que en el detalle.</summary>
+/// igual que en el detalle. <paramref name="Providers"/> (BFF): la pantalla del historial dice con qué proveedores salió cada tanda sin
+/// pedir el detalle de cada una; sale de la factura de cada pedido, no de la empresa de hoy, así que no cambia si la empresa cambia de
+/// proveedor. Sin repetir, en el orden de los pedidos, y viaja vacía, nunca nula.</summary>
 public sealed record InvoiceBatchSummaryDto(
     Guid Id,
     string Status,
     int Total,
     IReadOnlyList<InvoiceBatchStatusCountDto> StatusCounts,
     DateTimeOffset CreatedAt,
-    DateTimeOffset? FinishedAt)
+    DateTimeOffset? FinishedAt,
+    IReadOnlyList<InvoicingProviderRefDto> Providers)
 {
     public static InvoiceBatchSummaryDto From(
         InvoiceBatch batch,
         IReadOnlyDictionary<Guid, Invoice> invoices,
         DateTimeOffset now,
+        InvoiceDtoReader reader,
         IReadOnlyDictionary<Guid, Invoice>? freights = null)
     {
         ArgumentNullException.ThrowIfNull(batch);
+        ArgumentNullException.ThrowIfNull(reader);
         var states = batch.Items
             .Select(item => item.Effective(
                 InvoiceBatchViews.Linked(item, invoices), now, InvoiceBatchViews.Linked(item, freights)))
@@ -205,7 +210,15 @@ public sealed record InvoiceBatchSummaryDto(
             batch.Items.Count,
             InvoiceBatchStatusCountDto.From(states),
             batch.CreatedAt,
-            finishedAt);
+            finishedAt,
+            [
+                .. batch.Items
+                    .OrderBy(item => item.Position)
+                    .Select(item => InvoiceBatchViews.Linked(item, invoices)?.ProviderKey)
+                    .OfType<string>()
+                    .Distinct(StringComparer.Ordinal)
+                    .Select(reader.ProviderRefOf),
+            ]);
     }
 }
 
@@ -439,8 +452,8 @@ public sealed class ListInvoiceBatchesValidator : AbstractValidator<ListInvoiceB
 
 /// <summary>
 /// Spec 2026-11-24 §5: todas las tandas del tenant, no sólo las propias, como el <c>GET</c> por id. En orden: tenant, permiso y módulo
-/// (403, nunca 404); la forma (422). Los contadores salen del estado efectivo, así que se leen las filas de los pedidos por confirmar de
-/// la página.
+/// (403, nunca 404); la forma (422). Los contadores salen del estado efectivo y los <c>providers</c> de las facturas enlazadas, así que se
+/// leen en una sola consulta las filas de todos los pedidos de la página que tienen factura.
 /// </summary>
 public sealed class ListInvoiceBatchesHandler(
     IExecutionContext executionContext,
@@ -449,7 +462,8 @@ public sealed class ListInvoiceBatchesHandler(
     IInvoiceBatchRepository batches,
     IInvoiceRepository invoices,
     IClock clock,
-    IValidator<ListInvoiceBatchesQuery> validator) : IQueryHandler<ListInvoiceBatchesQuery, InvoiceBatchPageDto>
+    IValidator<ListInvoiceBatchesQuery> validator,
+    InvoiceDtoReader reader) : IQueryHandler<ListInvoiceBatchesQuery, InvoiceBatchPageDto>
 {
     public async Task<InvoiceBatchPageDto> HandleAsync(ListInvoiceBatchesQuery query, CancellationToken cancellationToken)
     {
@@ -460,17 +474,13 @@ public sealed class ListInvoiceBatchesHandler(
         var page = InvoiceBatchPaging.NormalizePage(Int(query.Page) ?? 1);
         var pageSize = InvoiceBatchPaging.NormalizePageSize(Int(query.PageSize) ?? 0);
         var (items, total) = await batches.SearchAsync(query.TenantId, page, pageSize, cancellationToken);
-        // Sólo un pedido guardado por confirmar o facturado sigue a sus facturas: de los demás no hace falta la fila.
-        InvoiceBatchItem[] following =
-        [
-            .. items.SelectMany(batch => batch.Items)
-                .Where(item => item.Status is InvoiceBatchItemStatus.ToConfirm or InvoiceBatchItemStatus.Invoiced),
-        ];
-        var linked = await InvoiceBatchViews.LinkedInvoicesAsync(invoices, query.TenantId, following, cancellationToken);
-        var freights = await InvoiceBatchViews.FreightsAsync(invoices, query.TenantId, following, linked, cancellationToken);
+        // La fila de un pedido fallido no mueve los contadores, pero sí dice con qué proveedor se intentó.
+        InvoiceBatchItem[] listed = [.. items.SelectMany(batch => batch.Items)];
+        var linked = await InvoiceBatchViews.LinkedInvoicesAsync(invoices, query.TenantId, listed, cancellationToken);
+        var freights = await InvoiceBatchViews.FreightsAsync(invoices, query.TenantId, listed, linked, cancellationToken);
         var now = clock.UtcNow;
         return new InvoiceBatchPageDto(
-            [.. items.Select(batch => InvoiceBatchSummaryDto.From(batch, linked, now, freights))], total, page, pageSize);
+            [.. items.Select(batch => InvoiceBatchSummaryDto.From(batch, linked, now, reader, freights))], total, page, pageSize);
     }
 
     private static int? Int(string? value) => InvoiceBatchPaging.TryInt(value, out var parsed) ? parsed : null;

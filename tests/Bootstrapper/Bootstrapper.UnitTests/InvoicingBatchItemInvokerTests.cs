@@ -72,6 +72,21 @@ public sealed class InvoicingBatchItemInvokerTests
         Assert.Equal(new InvoiceBatchItemOutcome.Failed(InvoicingErrorCodes.ConnectionUnavailable), outcome);
     }
 
+    // Una empresa sin Proveedor de facturación no frena la tanda: su pedido sale saltado con su código (CA-3).
+    [Fact]
+    public async Task AnOrderWhoseCompanyHasNoProviderIsSkippedWithItsCode()
+    {
+        var outcome = await InvokeAsync(
+            permitted: true,
+            new RefusingDispatcher(InvoicingErrorCodes.InvoiceNoConnection),
+            new OrderMarks(true),
+            []);
+
+        var skipped = Assert.IsType<InvoiceBatchItemOutcome.Skipped>(outcome);
+        Assert.Equal("invoicing.invoice.no_connection", skipped.ErrorCode);
+        Assert.Empty(skipped.Missing);
+    }
+
     [Fact]
     public async Task AnOrderWithoutALiveInvoiceStaysFailed()
     {
@@ -394,6 +409,15 @@ public sealed class InvoicingBatchItemInvokerTests
     {
         public Task<TResponse> SendAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default) =>
             Task.FromException<TResponse>(new ResourceConflictException(code, "The connection cannot be used."));
+
+        public Task<TResponse> QueryAsync<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken = default) =>
+            throw new NotSupportedException();
+    }
+
+    private sealed class RefusingDispatcher(string code) : IRequestDispatcher
+    {
+        public Task<TResponse> SendAsync<TResponse>(ICommand<TResponse> command, CancellationToken cancellationToken = default) =>
+            Task.FromException<TResponse>(new InvoicingDomainException(code, "The company has no invoicing provider."));
 
         public Task<TResponse> QueryAsync<TResponse>(IQuery<TResponse> query, CancellationToken cancellationToken = default) =>
             throw new NotSupportedException();

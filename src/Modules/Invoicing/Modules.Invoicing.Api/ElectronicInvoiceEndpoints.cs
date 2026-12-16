@@ -91,6 +91,12 @@ public static class ElectronicInvoiceEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // Todas las tandas del tenant, de la más nueva a la más vieja.
+        batches.MapGet("/", ListBatchesAsync)
+            .Produces<InvoiceBatchPageDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         batches.MapGet("/{batchId:guid}", GetBatchAsync)
             .Produces<InvoiceBatchDto>()
             .ProducesProblem(StatusCodes.Status403Forbidden)
@@ -159,6 +165,11 @@ public static class ElectronicInvoiceEndpoints
             await dispatcher.SendAsync(
                 new CreateInvoiceBatchCommand(tenantId, request?.OrderIds, ToPayments(request?.Payments)), cancellationToken),
             statusCode: StatusCodes.Status202Accepted);
+
+    // La página llega como texto para que un valor ilegible sea 422 con su campo, no un 400 del binding.
+    private static async Task<IResult> ListBatchesAsync(
+        Guid tenantId, string? page, string? pageSize, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(new ListInvoiceBatchesQuery(tenantId, page, pageSize), cancellationToken));
 
     private static async Task<IResult> GetBatchAsync(
         Guid tenantId, Guid batchId, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>

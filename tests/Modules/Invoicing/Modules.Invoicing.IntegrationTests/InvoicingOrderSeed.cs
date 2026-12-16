@@ -17,7 +17,7 @@ namespace Modules.Invoicing.IntegrationTests;
 
 /// <summary>Un pedido pagado de <c>«Café La Montaña SAS»</c> y lo que hace falta para mandarlo a facturar por el despachador. Se siembra por
 /// las APIs de cada módulo, con datos inventados.</summary>
-internal sealed record PaidOrder(Guid OrderId, Guid VariantId, CompanyAccount Company);
+internal sealed record PaidOrder(Guid OrderId, Guid VariantId, CompanyAccount Company, Guid ClientId);
 
 /// <summary>La cuenta de cobro en COP de la empresa, la que el pedido congela.</summary>
 internal sealed record CompanyAccount(Guid Id, string BankName, string AccountNumber);
@@ -51,10 +51,7 @@ internal static class InvoicingOrderSeed
         using var client = world.ClientWith(OrderPermissions);
         var route = $"/api/v1/tenants/{world.TenantId}";
 
-        var company = await ReadAsync(await client.GetAsync($"{route}/companies/{world.CafeCompany}", ct));
-        var bank = company.GetProperty("bankAccounts")[0];
-        var account = new CompanyAccount(
-            world.CafeCompany, bank.GetProperty("bankName").GetString()!, bank.GetProperty("accountNumber").GetString()!);
+        var account = await AccountOfAsync(client, route, world.CafeCompany);
 
         var taxRate = await ReadAsync(await client.PostAsJsonAsync($"{route}/catalog/tax-rates", new { name = "IVA 19%", percentage = 19m }, ct));
         var product = await ReadAsync(await client.PostAsJsonAsync(
@@ -102,11 +99,38 @@ internal static class InvoicingOrderSeed
             },
             ct));
 
+        var clientId = customer.GetProperty("id").GetGuid();
+        var orderId = await PayOrderAsync(client, route, clientId, account, variantId);
+        return new PaidOrder(orderId, variantId, account, clientId);
+    }
+
+    /// <summary>Otro pedido pagado, el de la empresa <paramref name="companyId"/>, con el mismo producto y cliente de
+    /// <paramref name="sameCatalogAs"/>: el código de producto y el NIT del cliente no se pueden repetir.</summary>
+    public static async Task<PaidOrder> SeedPaidOrderAsync(this InvoicingWorld world, Guid companyId, PaidOrder sameCatalogAs)
+    {
+        using var client = world.ClientWith(OrderPermissions);
+        var route = $"/api/v1/tenants/{world.TenantId}";
+        var account = await AccountOfAsync(client, route, companyId);
+        var orderId = await PayOrderAsync(client, route, sameCatalogAs.ClientId, account, sameCatalogAs.VariantId);
+        return new PaidOrder(orderId, sameCatalogAs.VariantId, account, sameCatalogAs.ClientId);
+    }
+
+    private static async Task<CompanyAccount> AccountOfAsync(HttpClient client, string route, Guid companyId)
+    {
+        var company = await ReadAsync(await client.GetAsync($"{route}/companies/{companyId}", TestContext.Current.CancellationToken));
+        var bank = company.GetProperty("bankAccounts")[0];
+        return new CompanyAccount(companyId, bank.GetProperty("bankName").GetString()!, bank.GetProperty("accountNumber").GetString()!);
+    }
+
+    private static async Task<Guid> PayOrderAsync(
+        HttpClient client, string route, Guid clientId, CompanyAccount account, Guid variantId)
+    {
+        var ct = TestContext.Current.CancellationToken;
         var created = await ReadAsync(await client.PostAsJsonAsync(
             $"{route}/orders",
             new
             {
-                clientId = customer.GetProperty("id").GetGuid(),
+                clientId,
                 paymentMethod = "Transferencia",
                 notes = "Pedido de prueba",
                 isRetail = false,
@@ -117,7 +141,7 @@ internal static class InvoicingOrderSeed
             ct));
         var orderId = created.GetProperty("order").GetProperty("id").GetGuid();
         await EnsureSuccessAsync(await client.PostAsync($"{route}/orders/{orderId}/mark-paid", null, ct));
-        return new PaidOrder(orderId, variantId, account);
+        return orderId;
     }
 
     /// <summary>Corre el caso de uso como el titular del tenant con <c>invoicing.invoice.issue</c>, por el despachador: el mismo camino que

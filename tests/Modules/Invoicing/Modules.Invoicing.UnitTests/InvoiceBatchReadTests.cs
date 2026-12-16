@@ -156,6 +156,18 @@ public sealed class InvoiceBatchReadTests
         Assert.Null(item.InvoiceNumber);
     }
 
+    // Una fila rechazada de un pedido fallido dice con qué Proveedor de facturación se intentó, y la lista la lee.
+    [Fact]
+    public async Task TheListNamesTheProviderOfALinkedFailedOrder()
+    {
+        var harness = new Harness(Rejected(Row(InvoiceKind.Order))) { StoredFailed = true };
+
+        var summary = Assert.Single((await harness.ListAsync()).Items);
+
+        Assert.Equal([new InvoicingProviderRefDto("fake", "fake")], summary.Providers);
+        Assert.Equal(1, summary.StatusCounts.Single(count => count.Status == "Failed").Count);
+    }
+
     private static Invoice Annulled()
     {
         var row = Unanswered();
@@ -208,10 +220,17 @@ public sealed class InvoiceBatchReadTests
         /// <summary>El ítem se guardó facturado; si no, por confirmar.</summary>
         public bool StoredInvoiced { get; init; }
 
+        /// <summary>El ítem se guardó fallido, enlazado a la primera fila.</summary>
+        public bool StoredFailed { get; init; }
+
         // Se cierra en la primera lectura, cuando ya se sabe cómo.
         private InvoiceBatch Settled()
         {
-            if (StoredInvoiced)
+            if (StoredFailed)
+            {
+                _batch.Items[0].MarkFailed("invoicing.invoice.rejected", Now.AddMinutes(-30), _rows[0].Id);
+            }
+            else if (StoredInvoiced)
             {
                 _batch.Items[0].MarkInvoiced("FV-1-9", Now.AddMinutes(-30), _rows[0].Id);
             }
@@ -244,7 +263,9 @@ public sealed class InvoiceBatchReadTests
                 .HandleAsync(new GetInvoiceBatchQuery(TenantId, _batch.Id), TestContext.Current.CancellationToken);
 
         public Task<InvoiceBatchPageDto> ListAsync() =>
-            new ListInvoiceBatchesHandler(this, this, InvoicingDoubles.Access(), this, this, this, new ListInvoiceBatchesValidator())
+            new ListInvoiceBatchesHandler(
+                this, this, InvoicingDoubles.Access(), this, this, this, new ListInvoiceBatchesValidator(),
+                new InvoiceDtoReader([], new InvoicingStoredCodes([])))
                 .HandleAsync(new ListInvoiceBatchesQuery(TenantId, null, null), TestContext.Current.CancellationToken);
 
         Task<TenantModuleSet?> ITenantModules.FindAsync(Guid tenantId, CancellationToken cancellationToken) =>
