@@ -6633,16 +6633,16 @@ tandas abiertas: la migración aborta sin cambiar nada si hay ítems `Pending` o
 anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `siigo` con todas sus filas.
 
 **Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
-Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al proveedor, con el permiso
+Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al Proveedor de facturación, con el permiso
 `invoicing.invoice.issue` (la política pide sólo ese; las rutas viejas siguen hasta la rebanada 7 y aceptan cualquiera de los dos). El
 handler revalida tenant, permiso y módulo: 403, nunca 404.
 
 | Método | Ruta (bajo `/api/v1/tenants/{tenantId}`) | Qué hace |
 | ------ | ---------------------------------------- | -------- |
-| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `provider` nulo es «la empresa no tiene proveedor» |
-| `GET`  | `/orders/{orderId}/electronic-invoices/preview` | Borradores con sus pagos (`providerPaymentTypeId`), faltantes y descuadre; no escribe en el proveedor |
+| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `provider` nulo es «la empresa no tiene Proveedor de facturación» |
+| `GET`  | `/orders/{orderId}/electronic-invoices/preview` | Borradores con sus pagos (`providerPaymentTypeId`), faltantes y descuadre; no escribe en el Proveedor de facturación |
 | `GET`  | `/orders/{orderId}/electronic-invoices` | Las filas vigentes, con `provider: { key, name }` (el que la emitió) y `providerTotal` |
-| `GET`  | `/orders/{orderId}/electronic-invoices/{invoiceId}/pdf` | El PDF, pedido al proveedor |
+| `GET`  | `/orders/{orderId}/electronic-invoices/{invoiceId}/pdf` | El PDF, pedido al Proveedor de facturación |
 | `POST` | `/orders/{orderId}/electronic-invoices/{invoiceId}/send-whatsapp` | 204 |
 | `POST` | `/orders/{orderId}/electronic-invoices/stamp?kind=` | Reintenta el envío a la DIAN |
 | `POST` | `/orders/{orderId}/electronic-invoices/resolve` | `{ kind, outcome: "exists" \| "missing", number }` |
@@ -6663,8 +6663,9 @@ reescribirlas):
 | `siigo.invoice.siigo_service` | `invoicing.invoice.provider_service` |
 | `siigo.invoice.annulled_in_siigo`, `deleted_in_siigo` | `invoicing.invoice.annulled_by_provider`, `deleted_by_provider` |
 
-Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, proveedor, moneda): un pedido en otra moneda
-sin proveedor responde `invoicing.invoice.no_connection`, no `currency_unsupported`.
+Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, Proveedor de facturación, moneda), el mismo
+de las rutas viejas: en las dos, un pedido en otra moneda cuya empresa no tiene Proveedor de facturación responde el código
+`no_connection` de cada una, no `currency_unsupported`.
 
 ### Integración con Coordinadora
 

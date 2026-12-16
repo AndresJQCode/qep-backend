@@ -160,8 +160,8 @@ ICompanyInvoicingProviderRepository, IEnumerable<IInvoicingProvider>, IInvoiceBa
 9. `provider.EnsureConnectionUsableAsync`: `InvoicingConnectionUnavailableException` → `invoicing.connection_unavailable` con `provider` lleno.
 10. Si no → `(true, null, queuedBatchId, companyName, provider)`.
 
-No escribe, no arma la factura ni llama al proveedor por HTTP, igual que hoy. **Desviación 3:** el orden es el de la emisión (H13), no el
-de la ruta vieja (H12).
+No escribe, no arma la factura ni llama al proveedor por HTTP, igual que hoy. El orden es el de la emisión (H13), que desde `develop` es
+también el de la ruta vieja (desviación 3).
 
 `RefusalForAsync` es nuevo en el puerto:
 
@@ -268,9 +268,8 @@ las dos disponibilidades.
    `siigo.invoice.siigo_service → invoicing.invoice.provider_service`, `annulled_in_siigo → annulled_by_provider`, `deleted_in_siigo →
    deleted_by_provider` (un cambio literal de prefijo los dejaría nombrando a Siigo).
 3. **Orden de los motivos de `availability` y de los 422 de `preview`:** empresa → proveedor → moneda (el de la emisión desde la rebanada 2,
-   H13). Un pedido en otra moneda **y** sin empresa o sin proveedor responde `no_company`/`no_connection` donde la ruta vieja dice
-   `currency_unsupported`: sin proveedor no hay quién diga qué monedas factura. Es el único caso en que CA-1 no da lo mismo, y
-   `ElectronicInvoicesParityApiTests` lo deja escrito.
+   H13). Sin efecto como desviación: las rutas viejas ya usan el mismo orden, así que CA-1 da lo mismo en las dos
+   (`AForeignCurrencyWithoutProviderIsNoConnectionOnBothRoutes`).
 4. **El campo `provider.name` de una factura cuyo proveedor ya no está registrado es su clave.**
 5. **Puerto interno:** `Check → Preview`, `PreparedInvoice.Payments`, `RefusalForAsync`, `InvoiceStampResult.Rejected.ErrorCode` nulable.
 6. **Los DTO de Invoicing salen con códigos neutros también hacia la fachada vieja**, que los vuelve a `siigo.*`: la respuesta vieja es la
@@ -567,8 +566,8 @@ hoy (literal en la prueba, no con `SiigoLegacyCodes`: la prueba no recalcula lo 
 - `TheAvailabilityIsTheSame` (`[Theory]`): disponible; empresa sin proveedor (vieja `siigo.invoice.no_connection`, nueva
   `invoicing.invoice.no_connection` con `provider: null`); conexión pausada (`siigo.connection_unavailable` /
   `invoicing.connection_unavailable`).
-- `TheOnlyDifferentAvailabilityIsAForeignCurrencyWithoutProvider` (**desviación 3**): pedido en `USD` con empresa sin proveedor: vieja
-  `siigo.invoice.currency_unsupported`, nueva `invoicing.invoice.no_connection`.
+- `AForeignCurrencyWithoutProviderIsNoConnectionOnBothRoutes`: pedido en `USD` con empresa sin proveedor: vieja
+  `siigo.invoice.no_connection`, nueva `invoicing.invoice.no_connection`.
 - `ThePreviewIsTheSame`: mismos borradores, pagos y faltantes.
 - `TheBatchIsTheSame`: `POST /invoicing/batches` y, tras drenar, `GET /siigo/invoice-batches/{id}` y `GET /invoicing/batches/{id}` iguales.
 - `TheErrorsKeepTheirStatusWithANeutralCode` (`[Theory]`): tanda con un pedido ya en otra (409, `siigo.invoice_batch.order_in_progress` /
