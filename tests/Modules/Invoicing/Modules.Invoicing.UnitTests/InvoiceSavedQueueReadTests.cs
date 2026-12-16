@@ -202,6 +202,7 @@ public sealed class InvoiceSavedQueueReadTests
                 new StampInvoiceValidator(),
                 batches,
                 Orders,
+                new InvoiceDtoReader([new ScriptedProvider { Stamp = _ => new InvoiceStampResult.Stamped("cufe") }], new InvoicingStoredCodes([])),
                 StampLog).HandleAsync(new StampInvoiceCommand(TenantId, OrderId, null), cancellationToken);
 
         public Task<InvoiceDto> Resolve(string outcome, string? number, CancellationToken cancellationToken) =>
@@ -217,6 +218,7 @@ public sealed class InvoiceSavedQueueReadTests
                 new FixedClock(),
                 new ResolveInvoiceValidator(),
                 batches,
+                new InvoiceDtoReader([], new InvoicingStoredCodes([])),
                 ResolveLog).HandleAsync(
                     new ResolveInvoiceCommand(TenantId, OrderId, null, outcome, number), cancellationToken);
     }

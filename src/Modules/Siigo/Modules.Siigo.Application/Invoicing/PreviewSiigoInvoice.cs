@@ -1,5 +1,4 @@
 using BuildingBlocks.Application;
-using Microsoft.Extensions.Logging;
 using Modules.Tenancy.Application;
 
 namespace Modules.Siigo.Application.Invoicing;
@@ -13,7 +12,7 @@ public sealed record PreviewSiigoInvoiceQuery(Guid TenantId, Guid OrderId) : IQu
 /// marca manual, y la moneda, la empresa y la conexión configurada son 422 como al generar; lo que falta del pedido sale como lista, no
 /// como error.
 /// <para><b>Escribe una sola cosa</b> (spec 2026-11-26): si la ciudad del exterior del pedido no se pudo vincular, la anota en la bandeja
-/// del operador, en Geography (<see cref="SiigoForeignCityAnnotation"/>). Es idempotente por pedido (verla muchas veces deja una sola
+/// del operador, en Geography (lo hace <see cref="SiigoPreparationMode.Preview"/>, sólo cuando Siigo no rechaza el pedido). Es idempotente por pedido (verla muchas veces deja una sola
 /// ocurrencia) y una falla no tumba la respuesta. La disponibilidad no hace esto.</para>
 /// </summary>
 public sealed class PreviewSiigoInvoiceHandler(
@@ -21,9 +20,7 @@ public sealed class PreviewSiigoInvoiceHandler(
     ITenantModules tenantModules,
     ISiigoOrderSource orders,
     SiigoInvoicingOperations operations,
-    ISiigoCompanyAssignments assignments,
-    ISiigoForeignCityInbox foreignCities,
-    ILogger<PreviewSiigoInvoiceHandler> logger) : IQueryHandler<PreviewSiigoInvoiceQuery, SiigoInvoicePreviewDto>
+    ISiigoCompanyAssignments assignments) : IQueryHandler<PreviewSiigoInvoiceQuery, SiigoInvoicePreviewDto>
 {
     public async Task<SiigoInvoicePreviewDto> HandleAsync(PreviewSiigoInvoiceQuery query, CancellationToken cancellationToken)
     {
@@ -31,14 +28,11 @@ public sealed class PreviewSiigoInvoiceHandler(
         await SiigoInvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
         var target = await SiigoInvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
         var preparation = await operations.PrepareAsync(
-            query.TenantId, target.ConnectionId, target.Input, [], SiigoPreparationMode.Check, cancellationToken);
+            query.TenantId, target.ConnectionId, target.Input, [], SiigoPreparationMode.Preview, cancellationToken);
         if (preparation is SiigoPreparation.Refused refused)
         {
             throw SiigoInvoiceSupport.Refuse(refused.Reason);
         }
-
-        // Check no anota: la ciudad del exterior la anota la vista previa, y sólo cuando Siigo no rechaza el pedido.
-        await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, query.TenantId, target.Input, cancellationToken);
 
         return preparation switch
         {

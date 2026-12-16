@@ -653,6 +653,7 @@ public sealed class IssueInvoiceHandlerTests
                 Clock,
                 new ResolveInvoiceValidator(),
                 new NoBatches(),
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])),
                 NullLogger<ResolveInvoiceHandler>.Instance);
             _handler = new IssueInvoiceHandler(
                 new IssuerContext(TenantId),
@@ -667,7 +668,8 @@ public sealed class IssueInvoiceHandlerTests
                 UnitOfWork,
                 Audit,
                 Clock,
-                new IssueInvoiceValidator());
+                new IssueInvoiceValidator(),
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])));
         }
 
         public SendingProvider Provider { get; }
@@ -774,6 +776,9 @@ public sealed class IssueInvoiceHandlerTests
 
         public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+
+        public Task<InvoicePreparationRefusal?> RefusalForAsync(
+            Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
 
         public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

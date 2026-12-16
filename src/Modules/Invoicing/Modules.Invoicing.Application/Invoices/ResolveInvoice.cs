@@ -37,7 +37,7 @@ public sealed class ResolveInvoiceValidator : AbstractValidator<ResolveInvoiceCo
 /// resolver (<c>Pending</c> o <c>Unknown</c>) se descarta en el mismo guardado, porque nunca salió; al declarar que existe, no se toca. La de
 /// flete no se resuelve, ni <c>exists</c> ni <c>missing</c>, mientras la del pedido siga abierta (<c>Pending</c> o <c>Unknown</c>): nunca
 /// salió (422 <c>invoicing.invoice.state_invalid</c>). Con la del pedido facturada, rechazada o descartada, sí. Mientras una tanda tenga el
-/// pedido (ítem <c>Pending</c> o <c>Sending</c>), <c>missing</c> es 409 <c>invoicing.invoice_batch.order_in_progress</c>; <c>exists</c> sí
+/// pedido (ítem <c>Pending</c> o <c>Sending</c>), <c>missing</c> es 409 <c>invoicing.batch.order_in_progress</c>; <c>exists</c> sí
 /// se acepta, porque no manda nada. Audita quién la resolvió, cómo y desde qué estado.
 /// </summary>
 public sealed partial class ResolveInvoiceHandler(
@@ -52,6 +52,7 @@ public sealed partial class ResolveInvoiceHandler(
     IClock clock,
     IValidator<ResolveInvoiceCommand> validator,
     IInvoiceBatchRepository batches,
+    InvoiceDtoReader reader,
     ILogger<ResolveInvoiceHandler> logger) : ICommandHandler<ResolveInvoiceCommand, InvoiceDto>
 {
     public async Task<InvoiceDto> HandleAsync(ResolveInvoiceCommand command, CancellationToken cancellationToken)
@@ -117,7 +118,7 @@ public sealed partial class ResolveInvoiceHandler(
             await TryMarkAsync(row, memberId, cancellationToken);
         }
 
-        return await InvoiceSavedRead.ToDtoAsync(batches, orders, row, now, logger, cancellationToken);
+        return await InvoiceSavedRead.ToDtoAsync(batches, orders, reader, row, now, logger, cancellationToken);
     }
 
     // La resolución ya está guardada y repetirla respondería 422 (la fila ya es Created): que el pedido no se pueda marcar (anulado,

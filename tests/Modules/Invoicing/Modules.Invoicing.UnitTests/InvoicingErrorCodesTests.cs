@@ -16,6 +16,17 @@ public sealed class InvoicingErrorCodesTests
         Assert.False(InvoicingErrorCodes.SameReason("freight_pending", InvoicingErrorCodes.InvoiceFreightPending));
     }
 
+    [Theory]
+    [InlineData(InvoicingErrorCodes.InvoiceBatchSize, "invoicing.batch.size")]
+    [InlineData(InvoicingErrorCodes.InvoiceBatchOrders, "invoicing.batch.orders")]
+    [InlineData(InvoicingErrorCodes.InvoiceBatchNotFound, "invoicing.batch.not_found")]
+    [InlineData(InvoicingErrorCodes.InvoiceBatchForbidden, "invoicing.batch.forbidden")]
+    [InlineData(InvoicingErrorCodes.InvoiceBatchOrderInProgress, "invoicing.batch.order_in_progress")]
+    [InlineData(InvoicingErrorCodes.ProviderUnavailable, "invoicing.provider_unavailable")]
+    [InlineData(InvoicingErrorCodes.InvoiceStampRejected, "invoicing.invoice.stamp_rejected")]
+    [InlineData(InvoicingErrorCodes.UnexpectedResponse, "invoicing.unexpected_response")]
+    public void TheBatchAndProviderCodesAreTheContractOnes(string code, string expected) => Assert.Equal(expected, code);
+
     [Fact]
     public void EveryInvoiceAndBatchCodeIsInTheInvoicingNamespace()
     {

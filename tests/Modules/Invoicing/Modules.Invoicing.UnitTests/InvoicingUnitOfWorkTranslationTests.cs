@@ -31,7 +31,7 @@ public sealed class InvoicingUnitOfWorkTranslationTests
         var translated = InvoicingUnitOfWork.Translate(UniqueViolation(InvoicingDbContext.InvoiceBatchItemsTenantOrderOpenIndex));
 
         var conflict = Assert.IsType<ResourceConflictException>(translated);
-        Assert.Equal("invoicing.invoice_batch.order_in_progress", conflict.Code);
+        Assert.Equal("invoicing.batch.order_in_progress", conflict.Code);
     }
 
     [Fact]

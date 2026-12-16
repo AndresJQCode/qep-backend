@@ -48,7 +48,7 @@ public sealed class SiigoInvoiceAvailabilityHandler(
             return new SiigoInvoiceAvailabilityDto(false, exception.Code, queuedBatchId);
         }
 
-        if (await operations.RefusalOfAsync(query.TenantId, target.ConnectionId, target.Input, cancellationToken) is { } refusal)
+        if (await operations.RefusalForAsync(query.TenantId, target.ConnectionId, target.Input.Currency, cancellationToken) is { } refusal)
         {
             return new SiigoInvoiceAvailabilityDto(false, SiigoInvoiceSupport.Refuse(refusal).Code, queuedBatchId);
         }

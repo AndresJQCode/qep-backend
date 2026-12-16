@@ -51,6 +51,7 @@ public sealed record InvoiceBatchDto(
         IReadOnlyDictionary<Guid, InvoicingOrderLabel> labels,
         IReadOnlyCollection<Guid> queuedOrderIds,
         DateTimeOffset now,
+        InvoiceDtoReader reader,
         IReadOnlyDictionary<Guid, Invoice>? freights = null,
         IReadOnlyCollection<Guid>? unmarkedOrderIds = null)
     {
@@ -83,6 +84,7 @@ public sealed record InvoiceBatchDto(
                     row.Invoice,
                     labels.GetValueOrDefault(row.Item.OrderId),
                     queued.Contains(row.Item.OrderId),
+                    reader,
                     unmarkedOrderIds?.Contains(row.Item.OrderId) ?? false)),
             ],
             InvoiceBatchStatusCountDto.From(states));
@@ -92,7 +94,10 @@ public sealed record InvoiceBatchDto(
 /// <summary>
 /// Un pedido de una tanda como la pantalla lo dibuja (spec 2026-11-24 §5). <paramref name="Status"/> y <paramref name="ErrorCode"/> son
 /// los efectivos. <paramref name="OrderNumber"/> y <paramref name="CustomerName"/> son los de <c>/orders</c>, leídos al momento (<c>null</c>
-/// si el pedido no es del tenant): la pantalla de tandas no tiene las filas del listado. <paramref name="ProviderErrors"/> son los códigos que
+/// si el pedido no es del tenant): la pantalla de tandas no tiene las filas del listado. <paramref name="Provider"/> es el de la factura
+/// enlazada (<c>null</c> si el ítem no tiene fila): la pantalla dice con qué proveedor salió cada pedido y no lo puede deducir de la empresa de
+/// hoy. <paramref name="ErrorCode"/> viaja con el código vigente, también el de un ítem guardado con uno anterior
+/// (<see cref="InvoicingStoredCodes"/>). <paramref name="ProviderErrors"/> son los códigos que
 /// contestó el proveedor, en lista para que la pantalla no parta texto, y nunca sus mensajes; van vacíos en uno por confirmar cuyo
 /// <paramref name="ErrorCode"/> no es el de su fila (el motivo de un reenvío que no salió), para no mezclar dos intentos.
 /// <paramref name="Missing"/> trae, para un pedido
@@ -119,6 +124,7 @@ public sealed record InvoiceBatchItemDto(
     bool CanResend,
     bool CanResolve,
     DateTimeOffset? MissingAvailableAt,
+    InvoicingProviderRefDto? Provider,
     bool CanResolveMissing = false)
 {
     /// <param name="queued">Un ítem sin terminar tiene el pedido.</param>
@@ -129,10 +135,12 @@ public sealed record InvoiceBatchItemDto(
         Invoice? invoice,
         InvoicingOrderLabel? label,
         bool queued,
+        InvoiceDtoReader reader,
         bool unmarked = false)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(state);
+        ArgumentNullException.ThrowIfNull(reader);
         // El detalle de la fila explica el código de la fila: si por confirmar se muestra otro (el del ítem), o uno de la de flete,
         // es de otro intento.
         var explainsAnotherCode = state.ErrorCode != invoice?.ErrorCode
@@ -145,7 +153,7 @@ public sealed record InvoiceBatchItemDto(
             label?.OrderNumber,
             label?.CustomerName,
             state.Status.ToString(),
-            state.ErrorCode,
+            reader.Neutral(state.ErrorCode),
             CodesOf(explainsAnotherCode ? null : invoice?.ErrorDetail),
             item.InvoiceId,
             state.InvoiceNumber,
@@ -155,6 +163,7 @@ public sealed record InvoiceBatchItemDto(
             !queued && state.CanResend,
             state.CanResolve,
             state.MissingAvailableAt,
+            invoice is null ? null : reader.ProviderRefOf(invoice.ProviderKey),
             !queued && state.CanResolve);
     }
 
@@ -270,7 +279,7 @@ internal static class InvoiceBatchViews
 public sealed record CreateInvoiceBatchCommand(
     Guid TenantId, IReadOnlyList<Guid>? OrderIds, IReadOnlyList<InvoicePaymentInput>? Payments = null) : ICommand<InvoiceBatchDto>;
 
-/// <summary>409 <c>invoicing.invoice_batch.order_in_progress</c>: esos pedidos ya están en una tanda sin terminar; <c>details.orderIds</c>
+/// <summary>409 <c>invoicing.batch.order_in_progress</c>: esos pedidos ya están en una tanda sin terminar; <c>details.orderIds</c>
 /// le dice a la pantalla cuáles.</summary>
 public sealed class InvoiceBatchOrderInProgressException(IReadOnlyList<Guid> orderIds)
     : ResourceConflictException(InvoicingErrorCodes.InvoiceBatchOrderInProgress, "An order is already in an unfinished invoice batch."),
@@ -318,7 +327,8 @@ public sealed class CreateInvoiceBatchHandler(
     IInvoicingUnitOfWork unitOfWork,
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
-    IValidator<CreateInvoiceBatchCommand> validator) : ICommandHandler<CreateInvoiceBatchCommand, InvoiceBatchDto>
+    IValidator<CreateInvoiceBatchCommand> validator,
+    InvoiceDtoReader reader) : ICommandHandler<CreateInvoiceBatchCommand, InvoiceBatchDto>
 {
     public async Task<InvoiceBatchDto> HandleAsync(CreateInvoiceBatchCommand command, CancellationToken cancellationToken)
     {
@@ -359,7 +369,7 @@ public sealed class CreateInvoiceBatchHandler(
         }
 
         // Recién creada, ningún pedido tiene factura enlazada y la tanda los tiene a todos.
-        return InvoiceBatchDto.From(batch, new Dictionary<Guid, Invoice>(), labels, command.OrderIds!, now);
+        return InvoiceBatchDto.From(batch, new Dictionary<Guid, Invoice>(), labels, command.OrderIds!, now, reader);
     }
 }
 
@@ -376,6 +386,7 @@ public sealed class GetInvoiceBatchHandler(
     IInvoiceRepository invoices,
     IInvoicingOrders orders,
     IClock clock,
+    InvoiceDtoReader reader,
     ILogger<GetInvoiceBatchHandler> logger)
     : IQueryHandler<GetInvoiceBatchQuery, InvoiceBatchDto>
 {
@@ -403,7 +414,7 @@ public sealed class GetInvoiceBatchHandler(
             }
         }
 
-        return InvoiceBatchDto.From(batch, linked, labels, queued, clock.UtcNow, freights, unmarked);
+        return InvoiceBatchDto.From(batch, linked, labels, queued, clock.UtcNow, reader, freights, unmarked);
     }
 }
 

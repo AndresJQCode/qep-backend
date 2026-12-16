@@ -166,7 +166,7 @@ public sealed class InvoiceBatchTests
         var summary = InvoiceBatchSummaryDto.From(batch, new Dictionary<Guid, Invoice>(), Now.AddMinutes(3));
         Assert.Equal(("Finished", (DateTimeOffset?)Now.AddMinutes(2)), (summary.Status, summary.FinishedAt));
         var detail = InvoiceBatchDto.From(
-            batch, new Dictionary<Guid, Invoice>(), new Dictionary<Guid, InvoicingOrderLabel>(), [], Now.AddMinutes(3));
+            batch, new Dictionary<Guid, Invoice>(), new Dictionary<Guid, InvoicingOrderLabel>(), [], Now.AddMinutes(3), new InvoiceDtoReader([], new InvoicingStoredCodes([])));
         Assert.Equal(("Finished", (DateTimeOffset?)Now.AddMinutes(2)), (detail.Status, detail.FinishedAt));
     }
 }

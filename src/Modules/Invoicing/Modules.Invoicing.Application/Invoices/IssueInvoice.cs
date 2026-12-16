@@ -80,7 +80,8 @@ public sealed class IssueInvoiceHandler(
     IInvoicingUnitOfWork unitOfWork,
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
-    IValidator<IssueInvoiceCommand> validator) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
+    IValidator<IssueInvoiceCommand> validator,
+    InvoiceDtoReader reader) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
 {
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(IssueInvoiceCommand command, CancellationToken cancellationToken)
     {
@@ -103,6 +104,7 @@ public sealed class IssueInvoiceHandler(
         [
             .. current.Select(row => InvoiceDto.From(
                 row,
+                reader,
                 now,
                 prepared.OrderMarkFailed && row.Kind == InvoiceKind.Order,
                 waitsForOrder: InvoiceSupport.IsFreightWaitingForTheOrder(row, current))),
@@ -194,11 +196,10 @@ public sealed class IssueInvoiceHandler(
         CancellationToken cancellationToken)
     {
         // Con las mismas precondiciones de la marca manual (anulado, ya facturado, sin pagar, datos del cliente): 422 antes de nada más.
-        var order = await orders.FindForInvoicingAsync(command.TenantId, command.OrderId, cancellationToken)
-            ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{command.OrderId}' was not found.");
+        var order = await InvoiceSupport.FindOrderAsync(orders, command.TenantId, command.OrderId, cancellationToken);
         if (order.CompanyId is not { } companyId)
         {
-            throw new InvoicingDomainException(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
+            throw InvoiceSupport.NoCompany();
         }
 
         // El compartido de la asignación de la empresa se toma antes de leer con qué conexión factura y se sostiene hasta el commit de las
@@ -207,12 +208,9 @@ public sealed class IssueInvoiceHandler(
 
         // La asignación vigente de la empresa se lee sólo aquí, al armar una factura nueva: decide el proveedor y la conexión que la fila
         // guarda para siempre.
-        var assignment = await assignments.FindAsync(command.TenantId, companyId, cancellationToken);
-        if (assignment is not { ProviderKey: { } providerKey, ConnectionId: { } connectionId })
-        {
-            throw new InvoicingDomainException(
-                InvoicingErrorCodes.InvoiceNoConnection, "No invoicing connection is configured to invoice with the company of the order.");
-        }
+        var (providerKey, connectionId) =
+            await InvoiceSupport.FindAssignedAsync(assignments, command.TenantId, companyId, cancellationToken)
+            ?? throw InvoiceSupport.NoConnection();
 
         var provider = InvoiceSupport.ProviderOf(providers, providerKey);
         var payments = (command.Payments ?? [])
@@ -228,10 +226,7 @@ public sealed class IssueInvoiceHandler(
             InvoicePreparation.Ready built => built,
             InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
             InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
-            InvoicePreparation.Refused { Reason: InvoicePreparationRefusal.CurrencyUnsupported } => throw new InvoicingDomainException(
-                InvoicingErrorCodes.InvoiceCurrencyUnsupported, "Only orders in Colombian pesos can be invoiced."),
-            InvoicePreparation.Refused => throw new InvoicingDomainException(
-                InvoicingErrorCodes.InvoiceNoConnection, "No invoicing connection is configured to invoice with the company of the order."),
+            InvoicePreparation.Refused refused => throw InvoiceSupport.RefusedBy(refused.Reason),
             _ => throw new InvalidOperationException("Unknown preparation."),
         };
 

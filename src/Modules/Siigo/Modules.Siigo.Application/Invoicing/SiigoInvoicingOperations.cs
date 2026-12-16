@@ -11,8 +11,9 @@ public enum SiigoPreparationMode
     /// que no se pudo vincular. Corre dentro del candado del pedido.</summary>
     Issue,
 
-    /// <summary>Sólo se quiere saber si está lista: no escribe nada en Siigo ni en la bandeja del operador.</summary>
-    Check,
+    /// <summary>Se quiere mostrar la factura: no escribe nada en Siigo (ni busca el cliente) y sólo anota en la bandeja del operador la
+    /// ciudad del exterior que no se pudo vincular.</summary>
+    Preview,
 }
 
 /// <summary>Por qué Siigo no puede preparar el pedido con esa conexión.</summary>
@@ -89,7 +90,8 @@ public abstract record SiigoStampResult
 
     public sealed record Stamped(string? Cufe) : SiigoStampResult;
 
-    public sealed record Rejected(string ErrorCode, string ErrorDetail) : SiigoStampResult;
+    /// <summary><paramref name="ErrorCode"/> es <c>null</c> si Siigo no dio ningún error.</summary>
+    public sealed record Rejected(string? ErrorCode, string ErrorDetail) : SiigoStampResult;
 
     public sealed record NoAnswer : SiigoStampResult;
 }
@@ -127,7 +129,6 @@ public sealed class SiigoInvoicingOperations(
 {
     private const string SupportedCurrency = "COP";
     private const string AcceptedStampStatus = "Accepted";
-    private const string StampRejectedFallbackCode = "siigo.invoice.stamp_rejected";
 
     /// <summary>
     /// El pedido (con las mismas precondiciones de la marca manual) y la configuración de <paramref name="connectionId"/>: moneda distinta
@@ -160,7 +161,8 @@ public sealed class SiigoInvoicingOperations(
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(payments);
-        var (settings, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
+        var (settings, refusal) = await LoadSettingsAsync(
+            tenantId, connectionId, input.Currency, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
         if (settings is null)
         {
             return new SiigoPreparation.Refused(
@@ -168,11 +170,8 @@ public sealed class SiigoInvoicingOperations(
         }
 
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
-        // customer_city_unlinked y el pedido queda sin listo). Sólo al emitir.
-        if (mode == SiigoPreparationMode.Issue)
-        {
-            await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
-        }
+        // customer_city_unlinked y el pedido queda sin listo). La anotan los dos modos: es idempotente por pedido y una falla no tumba nada.
+        await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
 
         switch (SiigoInvoiceBuilder.Build(input, settings, payments))
         {
@@ -194,29 +193,28 @@ public sealed class SiigoInvoicingOperations(
     }
 
     /// <summary>
-    /// Sólo lo que hace que Siigo rechace el pedido con esa conexión (moneda y configuración), sin armar ni escribir; <c>null</c> si nada
-    /// lo rechaza. La usa la disponibilidad.
+    /// Sólo lo que hace que Siigo rechace un pedido en esa moneda con esa conexión (moneda y configuración), sin armar, escribir ni llamar
+    /// a Siigo; <c>null</c> si nada lo rechaza. La usan las dos disponibilidades, la vieja y la neutra.
     /// </summary>
-    public async Task<SiigoPreparationRefusal?> RefusalOfAsync(
-        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken)
+    public async Task<SiigoPreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken)
     {
-        ArgumentNullException.ThrowIfNull(input);
-        var (_, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
+        var (_, refusal) = await LoadSettingsAsync(tenantId, connectionId, currency, [], cancellationToken);
         return refusal;
     }
 
     // La única copia de la moneda que Siigo factura y de la carga de la configuración por conexión: primero la moneda. Hay configuración o
     // hay motivo, nunca los dos.
     private async Task<(SiigoSettings? Settings, SiigoPreparationRefusal? Refusal)> LoadSettingsAsync(
-        Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken)
+        Guid tenantId, Guid connectionId, string currency, IReadOnlyCollection<Guid> variantIds, CancellationToken cancellationToken)
     {
-        if (!string.Equals(input.Currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
         {
             return (null, SiigoPreparationRefusal.CurrencyUnsupported);
         }
 
         var settings = await settingsRepository.FindByConnectionForInvoiceAsync(
-            tenantId, connectionId, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
+            tenantId, connectionId, variantIds, cancellationToken);
         return (settings, settings is null ? SiigoPreparationRefusal.NotConfigured : null);
     }
 
@@ -290,7 +288,7 @@ public sealed class SiigoInvoicingOperations(
                     ? rejected.Errors
                     : await api.GetStampErrorsAsync(credentials, siigoInvoiceId, cancellationToken);
                 return new SiigoStampResult.Rejected(
-                    errors.Count > 0 ? errors[0].Code : StampRejectedFallbackCode, SiigoInvoiceSupport.ErrorDetailOf(errors));
+                    errors.Count > 0 ? errors[0].Code : null, SiigoInvoiceSupport.ErrorDetailOf(errors));
             default:
                 return new SiigoStampResult.NoAnswer();
         }

@@ -341,10 +341,10 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
     }
 
-    /// <summary>La promesa de <see cref="InvoicePreparationMode.Check"/>: prepara el borrador sin escribir nada en el Proveedor de facturación. La usa la
-    /// vista previa neutra <c>GET …/electronic-invoices/preview</c> (tarjeta 503); si termina sin usarlo, sale junto con esta prueba.</summary>
+    /// <summary>La promesa de <see cref="InvoicePreparationMode.Preview"/>: prepara el borrador sin escribir nada en el Proveedor de facturación. La usa la
+    /// vista previa neutra <c>GET …/electronic-invoices/preview</c>.</summary>
     [Fact]
-    public async Task ACheckPreparationThroughTheProviderPortNeverWritesInSiigo()
+    public async Task APreviewPreparationThroughTheProviderPortNeverWritesInSiigo()
     {
         await using var lease = await RentAsync();
         using var world = await ArrangeInvoicingAsync(lease.Database);
@@ -357,7 +357,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         var provider = scope.ServiceProvider.GetServices<IInvoicingProvider>().Single(candidate => candidate.Key == providerKey);
 
         var preparation = await provider.PrepareAsync(
-            new InvoicePreparationRequest(world.TenantId, connectionId, world.OrderId, [], InvoicePreparationMode.Check), Ct);
+            new InvoicePreparationRequest(world.TenantId, connectionId, world.OrderId, [], InvoicePreparationMode.Preview), Ct);
 
         var ready = Assert.IsType<InvoicePreparation.Ready>(preparation);
         Assert.NotEmpty(ready.Drafts);

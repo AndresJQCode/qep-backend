@@ -26,8 +26,15 @@ internal static class InvoicingRegistration
         services.AddScoped<IQueryHandler<GetInvoicingOptionsQuery, InvoicingOptionsDto>, GetInvoicingOptionsHandler>();
         services.AddScoped<ICommandHandler<AssignInvoicingProviderCommand, InvoicingCompanyDto>, AssignInvoicingProviderHandler>();
         services.AddValidatorsFromAssemblyContaining<AssignInvoicingProviderValidator>();
+        services.AddScoped<InvoicingStoredCodes>();
+        services.AddScoped<InvoiceDtoReader>();
         services.AddScoped<AssignmentWriter>();
         services.AddScoped<InvoicingAssignments>();
+
+        // Lo que la pantalla del pedido lee antes de facturar.
+        services.AddScoped<IQueryHandler<GetInvoiceAvailabilityQuery, InvoiceAvailabilityDto>, GetInvoiceAvailabilityHandler>();
+
+        services.AddScoped<IQueryHandler<PreviewInvoiceQuery, InvoicePreviewDto>, PreviewInvoiceHandler>();
 
         // Las facturas: emitir (lo corre el worker), leer, sellar, resolver, confirmar la anulación, PDF y WhatsApp.
         services.AddScoped<ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>, IssueInvoiceHandler>();
@@ -62,6 +69,12 @@ internal static class InvoicingRegistration
         // y el worker de tandas (InvoicingBatchItemInvoker); el del módulo, la misma autorización. No se registra un alias sin consumidor.
         services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssue));
         services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
+        // Las filas guardadas con un código de Siigo se leen con el neutro.
+        foreach (var alias in SiigoLegacyCodes.StoredAliases())
+        {
+            services.AddSingleton(alias);
+        }
+
         return services;
     }
 

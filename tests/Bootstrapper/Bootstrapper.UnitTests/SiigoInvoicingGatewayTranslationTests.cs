@@ -81,11 +81,23 @@ public sealed class SiigoInvoicingGatewayTranslationTests
         var conflict = Translated<ResourceConflictException>(
             new InvoicingConnectionUnavailableException("Paused."));
         var unavailable = Translated<ServiceUnavailableException>(
-            new ServiceUnavailableException(InvoicingErrorCodes.Unavailable, "No answer."));
+            new ServiceUnavailableException(InvoicingErrorCodes.ProviderUnavailable, "No answer."));
 
         Assert.Equal(("siigo.invoice.state_invalid", "Not now."), (domain.Code, domain.Message));
         Assert.Equal("siigo.invoice.not_found", notFound.Code);
         Assert.Equal(("siigo.connection_unavailable", "Paused."), (conflict.Code, conflict.Message));
+        Assert.Equal("siigo.unavailable", unavailable.Code);
+    }
+
+    [Fact]
+    public void AnUpstreamInvoicingCodeLeavesWithItsSiigoTwin()
+    {
+        var upstream = Translated<UpstreamServiceException>(
+            new UpstreamServiceException(InvoicingErrorCodes.UnexpectedResponse, "m"));
+        var unavailable = Translated<ServiceUnavailableException>(
+            new ServiceUnavailableException(InvoicingErrorCodes.ProviderUnavailable, "m"));
+
+        Assert.Equal(("siigo.unexpected_response", "m"), (upstream.Code, upstream.Message));
         Assert.Equal("siigo.unavailable", unavailable.Code);
     }
 

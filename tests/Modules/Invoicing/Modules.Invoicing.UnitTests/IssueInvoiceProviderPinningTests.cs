@@ -40,7 +40,8 @@ public sealed class IssueInvoiceProviderPinningTests
             new FakeUnitOfWork(new EventLog()),
             new FakeAuditPublisher(new EventLog()),
             new FakeClock(Now),
-            new IssueInvoiceValidator())
+            new IssueInvoiceValidator(),
+            new InvoiceDtoReader(providers, new InvoicingStoredCodes([])))
             .HandleAsync(new IssueInvoiceCommand(TenantId, OrderId, null), TestContext.Current.CancellationToken);
 
     [Fact]
@@ -178,11 +179,14 @@ public sealed class IssueInvoiceProviderPinningTests
                 ? Task.FromException(new InvoicingConnectionUnavailableException("The connection cannot be used (paused)."))
                 : Task.CompletedTask;
 
+        public Task<InvoicePreparationRefusal?> RefusalForAsync(
+            Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
         {
             Prepared.Add(request);
             return Task.FromResult<InvoicePreparation>(
-                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m)], PreparedVersion));
+                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m, [])], PreparedVersion));
         }
 
         public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)

@@ -36,9 +36,9 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   La moneda es del Proveedor de facturación, así que no se pregunta antes de saber cuál factura. Una ruta nueva (las neutras de la
   tarjeta 503) sigue el mismo orden.
   Lo fija `AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder`.
-- **`InvoicePreparationMode.Check` es de la vista previa y no escribe en el Proveedor de facturación**
-  (`ACheckPreparationThroughTheProviderPortNeverWritesInSiigo`). Hoy lo usa la vista previa vieja por su gemelo de Siigo; el del puerto
-  lo estrena la vista previa neutra (503). Si nadie lo usa al cerrar la 503, sale junto con esa prueba.
+- **`InvoicePreparationMode.Preview` es de la vista previa y no escribe en el Proveedor de facturación**
+  (`APreviewPreparationThroughTheProviderPortNeverWritesInSiigo`). Puede dejar en QEP los avisos que el pedido necesita para quedar listo.
+  Lo usa la vista previa neutra; la vieja usa su gemelo de Siigo.
 - **Sólo se registra el alias de acceso que un caso de uso consulta:** el de `invoice.issue` y el del módulo
   (`InvoicingAccessRegistrationTests`). El de `calls.read` lo decide la tarjeta 509 con su caso de uso y su prueba; la asignación usa a
   propósito la autorización sin alias.
@@ -49,6 +49,12 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `SiigoInvoicingGateway`, `SiigoLegacyCodes`, `SiigoPaymentChoiceRules` y los validadores viejos, y los alias de `InvoicingAccess`.
   **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
 - **El `Down` de `MoveInvoicesFromSiigo` se frena** si hay facturas de otro Proveedor de facturación o ítems de tanda abiertos, antes de tocar nada.
+
+- **Las rutas `…/electronic-invoices` y `/invoicing/batches` y todo DTO de Invoicing devuelven códigos neutros:** un código guardado se
+  lee por `InvoicingStoredCodes`, con los alias de `SiigoLegacyCodes.StoredAliases()` registrados en Bootstrapper. La tabla es biyectiva
+  (`AStoredCodeRoundTripsToItself`), así que las rutas viejas vuelven al código de siempre (`ElectronicInvoicesParityApiTests`).
+- **Todo código `siigo.*` que lance Siigo se traduce en `SiigoInvoicingProvider.Translate`** (mismo tipo de excepción, así que mismo
+  status): uno nuevo sin su caso sale tal cual por las rutas neutras.
 
 ## Registro legal y candados
 

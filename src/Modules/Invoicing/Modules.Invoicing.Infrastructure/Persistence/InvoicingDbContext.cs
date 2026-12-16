@@ -26,7 +26,7 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
 
     /// <summary>Un pedido está a lo sumo en un ítem sin terminar (<c>Pending</c> o <c>Sending</c>). El handler consulta antes para decir
     /// cuáles chocan; este índice cierra la carrera. <c>InvoicingUnitOfWork</c> lo traduce por nombre a
-    /// <c>409 invoicing.invoice_batch.order_in_progress</c>.</summary>
+    /// <c>409 invoicing.batch.order_in_progress</c>.</summary>
     public const string InvoiceBatchItemsTenantOrderOpenIndex = "IX_invoice_batch_items_tenant_order_open";
 
     public DbSet<CompanyInvoicingProvider> CompanyProviders => Set<CompanyInvoicingProvider>();

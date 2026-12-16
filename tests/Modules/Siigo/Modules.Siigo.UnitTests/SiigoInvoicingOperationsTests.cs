@@ -50,30 +50,44 @@ public sealed class SiigoInvoicingOperationsTests
     }
 
     [Fact]
-    public async Task PrepareIssueAnnotatesAnUnlinkedForeignCityButCheckDoesNot()
+    public async Task PrepareIssueAnnotatesAnUnlinkedForeignCity()
     {
-        var withForeignCity = Order() with { BilledParty = Company() with { UnlinkedCity = new SiigoUnlinkedCity("US", "Miamy", Reportable: true) } };
-        var issue = new Harness { Input = withForeignCity };
-        var check = new Harness { Input = withForeignCity };
+        var harness = new Harness { Input = OrderWithAnUnlinkedForeignCity() };
 
-        await issue.Prepare(SiigoPreparationMode.Issue);
-        await check.Prepare(SiigoPreparationMode.Check);
+        await harness.Prepare(SiigoPreparationMode.Issue);
 
-        Assert.Equal(1, issue.Inbox.Reports);
-        Assert.Equal(0, check.Inbox.Reports);
+        Assert.Equal(1, harness.Inbox.Reports);
     }
 
     [Fact]
-    public async Task PrepareCheckNeverWritesInSiigo()
+    public async Task PreparePreviewNotesTheForeignCityAndNeverWritesInSiigo()
     {
-        var harness = new Harness();
+        var harness = new Harness { Input = OrderWithAnUnlinkedForeignCity() };
 
-        var result = await harness.Prepare(SiigoPreparationMode.Check);
+        await harness.Prepare(SiigoPreparationMode.Preview);
 
-        Assert.IsType<SiigoPreparation.Ready>(result);
+        Assert.Equal(1, harness.Inbox.Reports);
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
-        Assert.Equal(0, harness.Inbox.Reports);
     }
+
+    [Fact]
+    public async Task PrepareReturnsThePaymentsOfEachDraft()
+    {
+        var harness = new Harness { Input = Order() with { PaymentProofs = [new SiigoPaymentProofInput(ProofA, 100000m)] } };
+
+        var ready = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Preview));
+
+        // El soporte y el saldo, a la forma de pago de la cuenta de cobro, con vencimiento el día de la factura.
+        Assert.Equal(
+            [
+                new SiigoDraftPayment(ProofA, "9001", 100000m, Today),
+                new SiigoDraftPayment(null, "9001", 109000m, Today),
+            ],
+            Assert.Single(ready.Drafts).Payments);
+    }
+
+    private static SiigoInvoiceInput OrderWithAnUnlinkedForeignCity() =>
+        Order() with { BilledParty = Company() with { UnlinkedCity = new SiigoUnlinkedCity("US", "Miamy", Reportable: true) } };
 
     [Fact]
     public async Task PrepareReportsEverythingThatIsMissingTogether()
@@ -127,7 +141,7 @@ public sealed class SiigoInvoicingOperationsTests
     [InlineData("USD", false, SiigoPreparationRefusal.CurrencyUnsupported)]
     [InlineData("COP", false, SiigoPreparationRefusal.NotConfigured)]
     [InlineData("COP", true, null)]
-    public async Task RefusalOfChecksTheCurrencyBeforeTheSettings(string currency, bool configured, SiigoPreparationRefusal? expected)
+    public async Task RefusalForChecksTheCurrencyBeforeTheSettings(string currency, bool configured, SiigoPreparationRefusal? expected)
     {
         var harness = new Harness { Input = Order() with { Currency = currency } };
         if (!configured)
@@ -135,10 +149,12 @@ public sealed class SiigoInvoicingOperationsTests
             harness.Settings = null;
         }
 
-        var refusal = await harness.Operations.RefusalOfAsync(TenantId, ConnectionId, harness.Input, CancellationToken.None);
+        var refusal = await harness.Operations.RefusalForAsync(TenantId, ConnectionId, currency, CancellationToken.None);
 
         Assert.Equal(expected, refusal);
+        // Sólo lee: a Siigo no se le pregunta nada.
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
+        Assert.Equal(0, harness.Api.Calls);
     }
 
     [Fact]
@@ -146,9 +162,9 @@ public sealed class SiigoInvoicingOperationsTests
     {
         var harness = new Harness();
 
-        var byId = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Check));
+        var byId = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Preview));
         var withTheOrder = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareAsync(
-            TenantId, ConnectionId, harness.Input, [], SiigoPreparationMode.Check, CancellationToken.None));
+            TenantId, ConnectionId, harness.Input, [], SiigoPreparationMode.Preview, CancellationToken.None));
 
         var (first, second) = (Assert.Single(byId.Drafts), Assert.Single(withTheOrder.Drafts));
         Assert.Equal((first.Request.Json, first.Total, byId.OrderVersion), (second.Request.Json, second.Total, withTheOrder.OrderVersion));
@@ -283,6 +299,19 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal(("dian_error_1", "dian_error_1"), (first.ErrorCode, first.ErrorDetail));
         var second = Assert.IsType<SiigoStampResult.Rejected>(fromTheErrorsCall);
         Assert.Equal(("dian_error_2", "dian_error_2; dian_error_3"), (second.ErrorCode, second.ErrorDetail));
+    }
+
+    [Fact]
+    public async Task AStampRejectionWithoutErrorsHasNoCode()
+    {
+        var harness = new Harness();
+        harness.Api.StampOutcome = new SiigoStampOutcome.Rejected([]);
+        harness.Api.StampErrors = [];
+
+        var rejected = Assert.IsType<SiigoStampResult.Rejected>(
+            await harness.Operations.StampAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None));
+
+        Assert.Null(rejected.ErrorCode);
     }
 
     [Fact]
@@ -461,6 +490,9 @@ public sealed class SiigoInvoicingOperationsTests
     {
         public SiigoCustomerRef? ExistingCustomer { get; set; }
 
+        /// <summary>Las llamadas que contestó, de cualquier tipo.</summary>
+        public int Calls { get; private set; }
+
         public int CustomerSearches { get; private set; }
 
         public int CustomersCreated { get; private set; }
@@ -481,12 +513,14 @@ public sealed class SiigoInvoicingOperationsTests
 
         public Task<SiigoCustomerRef?> FindCustomerAsync(SiigoCredentials credentials, string identification, CancellationToken cancellationToken)
         {
+            Calls++;
             CustomerSearches++;
             return Task.FromResult(ExistingCustomer);
         }
 
         public Task<SiigoCustomerRef> CreateCustomerAsync(SiigoCredentials credentials, SiigoCustomerRequest request, CancellationToken cancellationToken)
         {
+            Calls++;
             CustomersCreated++;
             return Task.FromResult(new SiigoCustomerRef("c-new", request.Identification));
         }
@@ -494,21 +528,32 @@ public sealed class SiigoInvoicingOperationsTests
         public Task<SiigoInvoiceOutcome> CreateInvoiceAsync(
             SiigoCredentials credentials, SiigoInvoiceRequest request, string idempotencyKey, CancellationToken cancellationToken)
         {
+            Calls++;
             SentKeys.Add((request.Json, idempotencyKey));
             return Task.FromResult(InvoiceOutcome);
         }
 
-        public Task<SiigoStampOutcome> StampInvoiceAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken) =>
-            Task.FromResult(StampOutcome);
+        public Task<SiigoStampOutcome> StampInvoiceAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(StampOutcome);
+        }
 
-        public Task<IReadOnlyList<SiigoError>> GetStampErrorsAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken) =>
-            Task.FromResult(StampErrors);
+        public Task<IReadOnlyList<SiigoError>> GetStampErrorsAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(StampErrors);
+        }
 
-        public Task<SiigoInvoiceLookup> GetInvoiceAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken) =>
-            Task.FromResult(Lookup);
+        public Task<SiigoInvoiceLookup> GetInvoiceAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken)
+        {
+            Calls++;
+            return Task.FromResult(Lookup);
+        }
 
         public Task<byte[]> GetInvoicePdfAsync(SiigoCredentials credentials, string siigoInvoiceId, CancellationToken cancellationToken)
         {
+            Calls++;
             PdfRequestedFor = siigoInvoiceId;
             return Task.FromResult(Pdf);
         }

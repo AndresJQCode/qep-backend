@@ -31,6 +31,7 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
     IEnumerable<IInvoicingProvider> providers,
     IClock clock,
     IInvoiceBatchRepository batches,
+    InvoiceDtoReader reader,
     ILogger<ConfirmInvoiceAnnulmentHandler> logger)
     : ICommandHandler<ConfirmInvoiceAnnulmentCommand, IReadOnlyList<InvoiceDto>>
 {
@@ -105,6 +106,7 @@ public sealed partial class ConfirmInvoiceAnnulmentHandler(
             var orderUnmarkFailed = await InvoiceOrderMark.IsStillMarkedAfterAnnulmentAsync(orders, row, logger, cancellationToken);
             result.Add(InvoiceDto.From(
                 row,
+                reader,
                 now,
                 queued: queued,
                 canConfirmAnnulment: InvoiceOrderMark.CanConfirmAnnulment(row, current, queued, orderUnmarkFailed),

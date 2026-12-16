@@ -1,4 +1,5 @@
 using System.Reflection;
+using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 using Modules.Siigo.Domain;
 
@@ -40,9 +41,10 @@ public sealed class SiigoLegacyCodesTests
             .Where(code => code.StartsWith("siigo.invoice.", StringComparison.Ordinal)
                 || code.StartsWith("siigo.invoice_batch.", StringComparison.Ordinal)
                 || code is "siigo.connection_unavailable" or "siigo.unavailable")
-            // Los dos que hoy son literales en los casos de uso, sin constante.
+            // Los que hoy son literales en el código, sin constante pública.
             .Append("siigo.invoice.rejected")
             .Append("siigo.invoice.order_rejected")
+            .Append("siigo.unexpected_response")
             .Order(StringComparer.Ordinal);
 
         var twins = InvoicingCodes().Select(SiigoLegacyCodes.ToSiigo).Order(StringComparer.Ordinal);
@@ -70,4 +72,30 @@ public sealed class SiigoLegacyCodesTests
 
     [Fact]
     public void NoCodeStaysNoCode() => Assert.Null(SiigoLegacyCodes.ToSiigoOrNull(null));
+
+    [Theory]
+    [InlineData("siigo.invoice.annulled_in_siigo", "invoicing.invoice.annulled_by_provider")]
+    [InlineData("siigo.invoice.siigo_service", "invoicing.invoice.provider_service")]
+    [InlineData("siigo.invoice_batch.order_in_progress", "invoicing.batch.order_in_progress")]
+    [InlineData("siigo.unavailable", "invoicing.provider_unavailable")]
+    [InlineData("siigo.connection_unavailable", "invoicing.connection_unavailable")]
+    [InlineData("siigo.invoice.timeout", "invoicing.invoice.timeout")]
+    public void EveryStoredSiigoCodeReadsAsItsInvoicingTwin(string stored, string expected) =>
+        Assert.Equal(expected, new InvoicingStoredCodes(SiigoLegacyCodes.StoredAliases()).Neutral(stored));
+
+    // La propiedad que deja iguales las rutas viejas: leer neutro y volver a Siigo da lo mismo que ir directo.
+    [Fact]
+    public void AStoredCodeRoundTripsToItself()
+    {
+        var stored = new InvoicingStoredCodes(SiigoLegacyCodes.StoredAliases());
+        var codesOfToday = InvoicingCodes().Select(SiigoLegacyCodes.ToSiigo);
+
+        Assert.All(
+            codesOfToday.Concat(InvoicingCodes()).Concat(["order.order.not_found", "validation.failed"]),
+            code => Assert.Equal(SiigoLegacyCodes.ToSiigoOrNull(code), SiigoLegacyCodes.ToSiigoOrNull(stored.Neutral(code))));
+        // Una fila que la rebanada 2 guardara con el nombre viejo de la tanda: la ruta vieja muestra lo que habría mostrado la tabla.
+        Assert.Equal(
+            "siigo.invoice_batch.forbidden",
+            SiigoLegacyCodes.ToSiigoOrNull(stored.Neutral("invoicing.invoice_batch.forbidden")));
+    }
 }

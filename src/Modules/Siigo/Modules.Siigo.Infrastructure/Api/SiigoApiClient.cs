@@ -531,7 +531,7 @@ internal sealed class SiigoApiClient(
         var detail = string.Join(", ", errors.Select(error => error.Code).Distinct().Take(5));
         // Un servicio de Siigo caído tiene su código, para que la pantalla diga que es de Siigo.
         return new UpstreamServiceException(
-            SiigoApiErrors.IsServiceUnavailable(errors) ? SiigoErrorCodes.InvoiceSiigoService : "siigo.unexpected_response",
+            SiigoApiErrors.IsServiceUnavailable(errors) ? SiigoErrorCodes.InvoiceSiigoService : SiigoErrorCodes.UnexpectedResponse,
             $"Siigo answered HTTP {(int)reply.Status!.Value}.{(detail.Length > 0 ? $" Error codes: {detail}." : string.Empty)}");
     }
 

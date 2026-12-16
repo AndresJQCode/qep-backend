@@ -453,6 +453,8 @@ app.MapShopifyOrderEditEndpoints();
 app.MapSiigoEndpoints();
 // Spec 2026-12-15: Facturación electrónica (con qué proveedor y conexión factura cada empresa).
 app.MapInvoicingEndpoints();
+// Spec 2026-12-15: la factura del pedido y la tanda de facturación, sin nombrar al proveedor.
+app.MapElectronicInvoiceEndpoints();
 // Spec 2026-11-21: Coordinadora (configuración de la conexión y guía de un pedido).
 app.MapCoordinadoraEndpoints();
 app.MapMessagingEndpoints();

@@ -80,30 +80,38 @@ internal sealed class SiigoInvoicingProvider(
             return true;
         });
 
+    public async Task<InvoicePreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) =>
+        await Translating(() => operations.RefusalForAsync(tenantId, connectionId, currency, cancellationToken)) is { } refusal
+            ? ToInvoicing(refusal)
+            : null;
+
     public async Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
         var payments = request.Payments
             .Select(choice => new SiigoPaymentOverride(ToSiigo(choice.Kind), choice.ProofId, choice.ProviderPaymentTypeId))
             .ToList();
-        var mode = request.Mode == InvoicePreparationMode.Issue ? SiigoPreparationMode.Issue : SiigoPreparationMode.Check;
+        var mode = request.Mode == InvoicePreparationMode.Issue ? SiigoPreparationMode.Issue : SiigoPreparationMode.Preview;
 
         var preparation = await Translating(
             () => operations.PrepareAsync(request.TenantId, request.ConnectionId, request.OrderId, payments, mode, cancellationToken));
         return preparation switch
         {
             SiigoPreparation.Ready ready => new InvoicePreparation.Ready(
-                [.. ready.Drafts.Select(draft => new PreparedInvoice(ToInvoicing(draft.Kind), draft.Request.Json, draft.Total))],
+                [
+                    .. ready.Drafts.Select(draft => new PreparedInvoice(
+                        ToInvoicing(draft.Kind),
+                        draft.Request.Json,
+                        draft.Total,
+                        [.. (draft.Payments ?? []).Select(payment => new PreparedPayment(
+                            payment.ProofId, payment.SiigoPaymentTypeId, payment.Value, payment.DueDate))])),
+                ],
                 ready.OrderVersion),
             SiigoPreparation.NotReady notReady => new InvoicePreparation.NotReady(
                 [.. notReady.Missing.Select(missing => new InvoiceMissing(missing.Code, missing.Reference, missing.Label))]),
             SiigoPreparation.TotalsMismatch mismatch => new InvoicePreparation.TotalsMismatch(mismatch.QepTotal, mismatch.ComputedTotal),
-            SiigoPreparation.Refused refused => new InvoicePreparation.Refused(refused.Reason switch
-            {
-                SiigoPreparationRefusal.CurrencyUnsupported => InvoicePreparationRefusal.CurrencyUnsupported,
-                SiigoPreparationRefusal.NotConfigured => InvoicePreparationRefusal.NotConfigured,
-                _ => throw new ArgumentOutOfRangeException(nameof(request), refused.Reason, null),
-            }),
+            SiigoPreparation.Refused refused => new InvoicePreparation.Refused(ToInvoicing(refused.Reason)),
             _ => throw new InvalidOperationException("Unknown preparation."),
         };
     }
@@ -169,22 +177,37 @@ internal sealed class SiigoInvoicingProvider(
         return new InvoicePdf(content);
     }
 
-    // Una conexión que no se puede usar es 409 de Siigo; para Invoicing es la suya, con el mismo motivo en el mensaje. Y el comprobante
-    // que no es del pedido, que el armador lanza con su código de Siigo, sale con el de Invoicing: Invoicing no conoce los códigos de
-    // Siigo. Es una traducción en el borde: cualquier otra excepción sube tal cual.
+    /// <summary>
+    /// La excepción gemela de Facturación electrónica de una de Siigo, o <c>null</c> si no la conoce (sube tal cual). Invoicing no conoce los
+    /// códigos de Siigo y sus respuestas no pueden nombrarlo. Cambia el código, nunca el tipo ni el mensaje: el status HTTP es el mismo.
+    /// </summary>
+    internal static Exception? Translate(Exception exception) => exception switch
+    {
+        // La conexión que no se puede usar es 409 de Siigo; para Invoicing es la suya, con el mismo motivo en el mensaje.
+        ResourceConflictException conflict when conflict.Code == SiigoErrorCodes.ConnectionUnavailable =>
+            new InvoicingConnectionUnavailableException(conflict.Message, conflict),
+        SiigoDomainException domain when domain.Code == SiigoErrorCodes.InvoicePaymentsMismatch =>
+            new InvoicingDomainException(InvoicingErrorCodes.InvoicePaymentsMismatch, domain.Message),
+        SiigoDomainException domain when domain.Code == SiigoErrorCodes.InvoicePaymentsExceedTotal =>
+            new InvoicingDomainException(InvoicingErrorCodes.InvoicePaymentsExceedTotal, domain.Message),
+        ServiceUnavailableException unavailable when unavailable.Code == SiigoErrorCodes.Unavailable =>
+            new ServiceUnavailableException(InvoicingErrorCodes.ProviderUnavailable, unavailable.Message),
+        UpstreamServiceException upstream when upstream.Code == SiigoErrorCodes.InvoiceSiigoService =>
+            new UpstreamServiceException(InvoicingErrorCodes.InvoiceProviderService, upstream.Message),
+        UpstreamServiceException upstream when upstream.Code == SiigoErrorCodes.UnexpectedResponse =>
+            new UpstreamServiceException(InvoicingErrorCodes.UnexpectedResponse, upstream.Message),
+        _ => null,
+    };
+
     private static async Task<T> Translating<T>(Func<Task<T>> operation)
     {
         try
         {
             return await operation();
         }
-        catch (ResourceConflictException exception) when (exception.Code == SiigoErrorCodes.ConnectionUnavailable)
+        catch (Exception exception) when (Translate(exception) is { } translated)
         {
-            throw new InvoicingConnectionUnavailableException(exception.Message, exception);
-        }
-        catch (SiigoDomainException exception) when (exception.Code == SiigoErrorCodes.InvoicePaymentsMismatch)
-        {
-            throw new InvoicingDomainException(InvoicingErrorCodes.InvoicePaymentsMismatch, exception.Message);
+            throw translated;
         }
     }
 
@@ -193,6 +216,13 @@ internal sealed class SiigoInvoicingProvider(
         InvoiceKind.Order => SiigoInvoiceKind.Order,
         InvoiceKind.Freight => SiigoInvoiceKind.Freight,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
+
+    private static InvoicePreparationRefusal ToInvoicing(SiigoPreparationRefusal refusal) => refusal switch
+    {
+        SiigoPreparationRefusal.CurrencyUnsupported => InvoicePreparationRefusal.CurrencyUnsupported,
+        SiigoPreparationRefusal.NotConfigured => InvoicePreparationRefusal.NotConfigured,
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, null),
     };
 
     private static InvoiceKind ToInvoicing(SiigoInvoiceKind kind) => kind switch
