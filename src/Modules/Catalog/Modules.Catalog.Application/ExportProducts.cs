@@ -226,7 +226,8 @@ public sealed class ExportProductsHandler(
             taxRateName,
             variant.PriceScales
                 .Select(scale => new ProductExportScale(scale.FromUnit, scale.ToUnit, scale.Discount))
-                .ToList()));
+                .ToList(),
+            product.TracksInventory));
     }
 
     /// <summary>`TaxRateId` es un struct nullable, asi que se desenvuelve antes de buscar: el
