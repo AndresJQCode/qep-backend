@@ -5,6 +5,9 @@
 - Rama: `feature/invoicing-port-debt` (worktree `qep-backend-worktrees/invoicing-port-debt`, desde `develop` `cc392ecd6`)
 - Spec anterior: [`2026-12-15-invoicing-facturas-y-tandas-puerto-design.md`](2026-12-15-invoicing-facturas-y-tandas-puerto-design.md) (rebanada 2)
 - Estado: plan cerrado (los specs no piden aprobación, decisión del owner del 2026-12-06)
+- Corrección (2026-12-15, tras el reporte del implementador del bloque 1): el caso «pedido sin empresa» no se puede armar con un pedido
+  guardado (ver §1, ítem 1). Salen su fila de la prueba de CA-1, sus dos evidencias y sus dos filas de «Contratos que cambian»; el pedido
+  en USD se arma por las APIs con una cuenta de cobro en USD y un precio en USD (paso 1.1).
 
 ## 1. Qué y por qué
 
@@ -16,7 +19,13 @@ Pendientes que dejó la rebanada 2 (copia de la tarjeta, con lo verificado en el
    `SiigoInvoiceSupport.cs` 27-55 y `SiigoInvoicingOperations.cs` 138-159 tienen cada uno su `SupportedCurrency = "COP"` y su
    `FindByConnectionForInvoiceAsync`; `IssueInvoiceHandler.BuildNewAsync` (`IssueInvoice.cs` 189-236) va pedido → `no_company` →
    asignación (`no_connection`) → `provider.PrepareAsync` (moneda, configuración). Pasa también con un pedido en USD con empresa y sin
-   conexión: la vista previa dice `currency_unsupported` y la emisión `no_connection`.]
+   conexión: la vista previa dice `currency_unsupported` y la emisión `no_connection`. **El caso «sin empresa» no es alcanzable con un
+   pedido guardado:** `quotations.orders.billing_company_id` es `NOT NULL` (`20261015181704_AddOrderOwnData.cs` 262, nunca se relajó), el
+   snapshot exige la cuenta de cobro del pedido (`Navigation("BillingAccount").IsRequired()`), `Order.BillingAccount` lo dice
+   («Un pedido guardado siempre la tiene»: `FromQuotation`, `CreateManual` y `CreateExternal` la exigen) y
+   `QuotationBillingAccountRequest.CompanyId` es `Guid` no anulable (`QuotationsDtos.cs` 387). El puerto sí lo admite
+   (`IExternalOrderInvoicing.CompanyId` y `SiigoInvoiceInput.CompanyId` son `Guid?`), así que la comprobación se conserva y se prueba en
+   unitaria; el caso que el criterio cubre por HTTP es el de la empresa sin conexión.]
 2. `InvoicePreparationMode.Check` / `SiigoPreparationMode.Check` no los usa nadie. [Verificado: el único que nombra
    `InvoicePreparationMode.Check` es la traducción de `SiigoInvoicingProvider.cs` 89, y `SiigoPreparationMode.Check` sólo lo usan las
    pruebas de `SiigoInvoicingOperationsTests`.]
@@ -46,7 +55,8 @@ Necesidad: https://trello.com/c/5uc6XOmg
 
 Evidencia: API
 
-Motivo: CA-1 cambia el código que devuelven dos rutas que ya existen para dos casos (contrato de `qcode-dev-ai/docs/evidencia.md`, «crea o
+Motivo: CA-1 cambia el código que devuelven dos rutas que ya existen para un caso alcanzable, el pedido en USD cuya empresa no tiene
+conexión asignada (contrato de `qcode-dev-ai/docs/evidencia.md`, «crea o
 cambia un endpoint o su contrato»). Ver «Contratos que cambian» en el §2.
 
 ## 2. Diseño
@@ -93,7 +103,8 @@ El mismo orden lo tendrán que seguir la disponibilidad y la vista previa neutra
   - `internal sealed record SiigoInvoiceTarget(SiigoInvoiceInput Input, Guid ConnectionId)`;
   - `SiigoInvoiceSupport.ResolveTargetAsync(ISiigoOrderSource orders, ISiigoCompanyAssignments assignments, Guid tenantId, Guid orderId, CancellationToken ct)`
     — pedido (`order.order.not_found`) → empresa (`siigo.invoice.no_company`) → `FindConnectionOfCompanyAsync` (`siigo.invoice.no_connection`),
-    los dos como `SiigoDomainException` (422), igual que hoy;
+    los dos como `SiigoDomainException` (422), igual que hoy. La comprobación de la empresa se queda aunque hoy ningún pedido guardado
+    llegue sin ella (§1, ítem 1): el puerto `ISiigoOrderSource` la admite nula y la emisión (`IssueInvoice.cs` 201) la comprueba igual;
   - `SiigoInvoiceSupport.Refuse(SiigoPreparationRefusal reason)` → `SiigoDomainException` con `siigo.invoice.currency_unsupported` o
     `siigo.invoice.no_connection` (`NotConfigured`), la misma traducción que hace `IssueInvoiceHandler` 231-234 con los códigos de
     Invoicing. Con esto, `SiigoInvoiceSupport` ya no conoce la moneda ni el repositorio de configuración.
@@ -120,12 +131,13 @@ asignación de cualquier proveedor. Las rutas `/siigo-invoice` son de Siigo y se
 
 | Ruta (ya existe) | Pedido | Antes | Después |
 | --- | --- | --- | --- |
-| `GET /api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice/availability` | en USD, cuenta de cobro sin empresa | `200`, `reason: "siigo.invoice.currency_unsupported"` | `200`, `reason: "siigo.invoice.no_company"` |
-| `GET /api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice/preview` | en USD, cuenta de cobro sin empresa | `422 siigo.invoice.currency_unsupported` | `422 siigo.invoice.no_company` |
-| `…/siigo-invoice/availability` | en USD, empresa sin conexión asignada | `200`, `reason: "siigo.invoice.currency_unsupported"` | `200`, `reason: "siigo.invoice.no_connection"` |
-| `…/siigo-invoice/preview` | en USD, empresa sin conexión asignada | `422 siigo.invoice.currency_unsupported` | `422 siigo.invoice.no_connection` |
+| `GET /api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice/availability` | en USD, empresa sin conexión asignada | `200`, `reason: "siigo.invoice.currency_unsupported"` | `200`, `reason: "siigo.invoice.no_connection"` |
+| `GET /api/v1/tenants/{tenantId}/orders/{orderId}/siigo-invoice/preview` | en USD, empresa sin conexión asignada | `422 siigo.invoice.currency_unsupported` | `422 siigo.invoice.no_connection` |
 
-Ningún campo ni status nuevo; los tres códigos ya están en el diccionario del frontend (`qep-frontend` en `develop`:
+El pedido en USD con la cuenta de cobro sin empresa cambiaría igual (a `no_company`), pero no es alcanzable (§1, ítem 1): no se registra
+como contrato que cambia ni lleva evidencia.
+
+Ningún campo ni status nuevo; los códigos ya están en el diccionario del frontend (`qep-frontend` en `develop`:
 `src/features/siigo/utils/siigo-errors.ts` 69-73). **No hace falta tarjeta `[frontend]`.** La emisión (ítem de la tanda) no cambia.
 
 ### Pendiente 2 (CA-2): los dos `Check` quedan, cada uno con quien lo usa
@@ -264,6 +276,8 @@ nuevas dan el mismo resultado sobre el mismo pedido»).
 | Traducción de un rechazo a código | `src/Modules/Invoicing/Modules.Invoicing.Application/Invoices/IssueInvoice.cs` 226-236 |
 | Prueba de integración que compara rutas y deja evidencia | `tests/Modules/Siigo/Modules.Siigo.IntegrationTests/SiigoInvoicingCompatibilityApiTests.cs` (`TheEmissionReadsTheAssignmentOfInvoicingNotTheMirror`, 279-301, y `ApiEvidence.WriteAsync`, 340) |
 | Quitar la asignación sin pasar por la ruta | el `UPDATE invoicing.company_providers` de esa misma prueba (285-288) |
+| Empresa con una cuenta en USD por la API | `CreateCompanyAsync` de `tests/Modules/Ai/Modules.Ai.IntegrationTests/AgentsApiTests.cs` (752: `bankAccounts` con `currency` por cuenta) |
+| Producto con precio en USD por la API | `prices = new Dictionary<string, decimal> { ["COP"] = …, ["USD"] = … }` de `tests/Modules/Catalog/Modules.Catalog.IntegrationTests/CurrenciesInUseApiTests.cs` (42) |
 | Pruebas unitarias de las operaciones de Siigo | `tests/Modules/Siigo/Modules.Siigo.UnitTests/SiigoInvoicingOperationsTests.cs` (`Harness`, `PrepareRefusesAnOrderThatIsNotInPesos`) |
 | Prueba de la composición de `InvoicingAccess` | `tests/Modules/Invoicing/Modules.Invoicing.UnitTests/InvoicingAccessTests.cs` y `tests/Bootstrapper/Bootstrapper.UnitTests/InvoicingBatchItemInvokerTests.cs` |
 | Prueba que cruza validadores de los dos módulos | `tests/Bootstrapper/Bootstrapper.UnitTests/SiigoInvoicingGatewayTranslationTests.cs` (Bootstrapper ve los dos) |
@@ -331,8 +345,11 @@ Pruebas:
 
 - `tests/Modules/Siigo/Modules.Siigo.IntegrationTests/SiigoInvoicingCompatibilityApiTests.cs` (cambia): el `[Theory]` de CA-1 con su
   evidencia; la prueba del `Check` del puerto.
-- `tests/Modules/Siigo/Modules.Siigo.IntegrationTests/SiigoInvoicingHarness.cs` (cambia): `ArrangeAsync` admite la moneda del pedido y una
-  cuenta de cobro sin empresa (parámetros con valor por defecto: ninguna prueba existente cambia).
+- `tests/Modules/Siigo/Modules.Siigo.IntegrationTests/SiigoInvoicingHarness.cs` (cambia): `ArrangeAsync` admite la moneda del pedido
+  (`currency = "COP"` por defecto: ninguna prueba existente cambia) y la pasa a la empresa, al producto y a la cuenta de cobro del
+  `POST /orders`.
+- `tests/Modules/Siigo/Modules.Siigo.IntegrationTests/SiigoApiHarness.cs` (cambia): `CreateCompanyAsync` admite la moneda de su cuenta
+  (`"COP"` por defecto) y `CreateProductAsync` un precio en USD opcional (`null` por defecto: sin él, el producto sale como hoy).
 - `tests/Modules/Siigo/Modules.Siigo.UnitTests/SiigoInvoicingOperationsTests.cs` (cambia): pruebas de `RefusalOfAsync` y de la sobrecarga.
 - `tests/Modules/Siigo/Modules.Siigo.UnitTests/SiigoInvoiceTargetTests.cs` (nuevo): el orden de `ResolveTargetAsync`.
 - `tests/Bootstrapper/Bootstrapper.UnitTests/InvoicingAccessRegistrationTests.cs` (nuevo): qué alias registra la composición.
@@ -358,40 +375,52 @@ reales. `send_to_dian` nunca se prende.
 
 ### Bloque 1: mismo código en las tres (CA-1) y los dos `Check` con dueño (CA-2)
 
-**Tarea 1.1: la prueba de CA-1, en rojo.** Primero, en `SiigoInvoicingHarness.ArrangeAsync`, dos parámetros con valor por defecto que
-no cambian nada de lo existente: `currency = "COP"` y `billingCompany = true` (sin empresa, el `billingAccount` del `POST /orders` va
-sin `companyId`). El implementador comprueba contra la API de pedidos que acepta esa forma; si la rechaza, ajusta el pedido sembrado
-por SQL con los nombres de columna leídos en `QuotationsDbContext` (no se inventan). Después, en `SiigoInvoicingCompatibilityApiTests`:
+**Tarea 1.1: la prueba de CA-1, en rojo.** Primero, el pedido en USD **por las APIs**, como el resto del mundo del harness. La API lo
+exige así (verificado en el código): con banco y número, la moneda del pedido es la de la cuenta de cobro (`Order.cs` 111) y la cuenta
+tiene que existir en la empresa con esa moneda (`QuotationBillingAccountVerifier`, si no `quotation.billing.account_not_found`); sin
+banco ni número, la moneda del request se ignora y manda la por defecto del tenant (`QuotationBillingAccountResolver`); y cada línea
+necesita precio en la moneda del pedido (`QuotationProductPricingResolver` 141, si no `quotation.item.product_price_unavailable`). Así que:
+
+- `SiigoApiHarness.CreateCompanyAsync` gana `string currency = "COP"` para su única cuenta (la API de empresas acepta cuentas en USD:
+  `AgentsApiTests.CreateCompanyAsync`);
+- `SiigoApiHarness.CreateProductAsync` gana `decimal? priceUsd = null`, que suma `["USD"]` a `prices`;
+- `SiigoInvoicingHarness.ArrangeAsync` gana `string currency = "COP"`: crea la empresa con una cuenta en esa moneda, el producto con
+  precio en USD cuando la moneda es USD (un valor inventado, p. ej. `3.25m`), y manda `billingAccount.currency = currency`. La
+  configuración de Siigo vincula esa cuenta como hoy (`BankAccountKey.Normalize` del `CompanyRef`).
+
+Con los valores por defecto ninguna prueba existente cambia. Si un paso del armado (crear el pedido, `mark-paid`) rechaza el pedido en
+USD, el implementador se detiene y lo reporta con el código: **no** se cambia la moneda por SQL (§7). Después, en
+`SiigoInvoicingCompatibilityApiTests`:
 
 ```csharp
 [Theory]
-[InlineData("NoCompany", "siigo.invoice.no_company")]
 [InlineData("NoConnection", "siigo.invoice.no_connection")]
 [InlineData("Currency", "siigo.invoice.currency_unsupported")]
 public async Task AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder(string shape, string expected)
 ```
 
-- `NoCompany`: pedido en USD sin empresa en la cuenta de cobro.
 - `NoConnection`: pedido en USD con empresa, y la asignación quitada con el `UPDATE invoicing.company_providers` de
   `TheEmissionReadsTheAssignmentOfInvoicingNotTheMirror`.
 - `Currency`: pedido en USD con empresa asignada y configurada (el control: hoy ya da el mismo código en las tres).
+
+No hay fila «sin empresa»: un pedido guardado siempre la tiene (§1, ítem 1). Ese orden (empresa antes que moneda) lo fija la unitaria
+`SiigoInvoiceTargetTests.TheCompanyAndItsConnectionAreCheckedBeforeTheCurrency` de la 1.2, por el puerto que sí lo admite.
 
 Afirma, para el mismo pedido: `GET …/availability` → `available: false` y `reason == expected`; `GET …/preview` → `422` y `code ==
 expected`; `RunBatchOfOneAsync` → ítem `Skipped` con `errorCode == expected`; y ninguna fila en `invoicing.invoices`. El valor esperado
 es el literal de la tabla (sale del orden del §2, no de la implementación).
 
-**Evidencia:** en los casos `NoCompany` y `NoConnection` la prueba deja, con `ApiEvidence.WriteAsync` (`tests/Shared/ApiEvidence.cs`,
+**Evidencia:** en el caso `NoConnection` (el único contrato que cambia) la prueba
+`AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder` deja, con `ApiEvidence.WriteAsync` (`tests/Shared/ApiEvidence.cs`,
 contrato `{ prueba, peticion, respuesta }` de `qcode-dev-ai/docs/evidencia.md`, en `<raíz>/TestResults/evidencia/`):
 
-- `siigo_invoice_availability_usd_no_company.json`
-- `siigo_invoice_preview_usd_no_company.json`
 - `siigo_invoice_availability_usd_no_connection.json`
 - `siigo_invoice_preview_usd_no_connection.json`
 
 Las peticiones se mandan como `HttpRequestMessage` para poder pasarlas a `ApiEvidence.WriteAsync` (precedente: la misma clase, línea 340).
 
-RED esperado (filtrado por el nombre de la prueba, con contenedores porque no es de compilación): `NoCompany` y `NoConnection` fallan en
-la disponibilidad y en la vista previa con `siigo.invoice.currency_unsupported`; `Currency` pasa. La 1.1 no se commitea en rojo: va en
+RED esperado (filtrado por el nombre de la prueba, con contenedores porque no es de compilación): `NoConnection` falla en la
+disponibilidad y en la vista previa con `siigo.invoice.currency_unsupported` (la emisión ya da `no_connection`); `Currency` pasa. La 1.1 no se commitea en rojo: va en
 el mismo commit que la 1.2, y su salida en rojo se guarda literal para el comentario de cierre.
 
 **Tarea 1.2: una sola copia de moneda y configuración, y el orden de la emisión.** Primero, sin base:
@@ -405,7 +434,7 @@ el mismo commit que la 1.2, y su salida en rojo se guarda literal para el coment
   cálculo comparadas, no una constante).
 - `SiigoInvoiceTargetTests.TheCompanyAndItsConnectionAreCheckedBeforeTheCurrency` (`[Theory]`, dobles de `ISiigoOrderSource` y
   `ISiigoCompanyAssignments`, los puertos que las pruebas vecinas ya simulan): pedido inexistente → `ResourceNotFoundException`
-  `order.order.not_found`; USD sin empresa → `SiigoDomainException` `siigo.invoice.no_company`; USD con empresa y sin conexión →
+  `order.order.not_found`; USD con `CompanyId` nulo (el puerto lo admite) → `SiigoDomainException` `siigo.invoice.no_company`; USD con empresa y sin conexión →
   `siigo.invoice.no_connection`; USD con empresa y conexión → devuelve el `SiigoInvoiceTarget` con esa conexión (sin mirar la moneda).
 - `SiigoInvoiceTargetTests.EveryRefusalHasTheCodeTheIssueGives`: `Refuse(CurrencyUnsupported)` → `siigo.invoice.currency_unsupported`;
   `Refuse(NotConfigured)` → `siigo.invoice.no_connection` (los literales que `SiigoLegacyCodes` da para los códigos que lanza
@@ -506,9 +535,10 @@ Cierre del bloque: las clases completas `InvoiceMoveMigrationTests` y `Coordinad
 
 **Tarea 3.2: cierre (lo hace la sesión que cierra la rama, no el implementador).** Además del comentario de cierre en la 520: un
 comentario en la tarjeta 511 (https://trello.com/c/S4DrND1u) con CA-4 de esta tarjeta («con las rutas viejas retiradas no queda el doble
-paso de autorización») y la lista de la regla. Las cuatro evidencias de la 1.1 se suben con `evidencia.ps1`.
+paso de autorización») y la lista de la regla. Las dos evidencias de la 1.1 se suben con `evidencia.ps1`. El comentario de cierre dice
+que el caso «sin empresa» de la tarjeta no es alcanzable con un pedido guardado y dónde quedó fijado (unitaria de la 1.2).
 
-**Cobertura:** CA-1 → 1.1, 1.2; CA-2 → 1.2 (`SiigoPreparationMode.Check` con consumidor), 1.3 (`InvoicePreparationMode.Check`), 2.1
+**Cobertura:** CA-1 → 1.1 (por HTTP, el caso alcanzable), 1.2 (el orden completo, con la empresa nula del puerto); CA-2 → 1.2 (`SiigoPreparationMode.Check` con consumidor), 1.3 (`InvoicePreparationMode.Check`), 2.1
 (alias); CA-3 → 2.2 (y lo escrito en los `<summary>` y la regla); CA-4 → 3.1, 3.2 (se verifica en la 511); CA-5 → 2.3; CA-6 → 2.4.
 
 ## 7. Atajos prohibidos
@@ -529,6 +559,9 @@ paso de autorización») y la lista de la regla. Las cuatro evidencias de la 1.1
 - Cambiar una aserción de las pruebas existentes de la vista previa, la disponibilidad o `SiigoForeignCityInvoiceTests` para que pase.
 - Saltarse el RED donde lo hay, o escribir la prueba después del código.
 - Evidencia tomada a mano.
+- Armar el pedido en USD con un `UPDATE quotations.orders SET currency = 'USD'`: deja la cuenta de cobro y los precios de las líneas en
+  COP, un estado que el dominio no permite (`Order.cs` 111). Tampoco sembrar por SQL un pedido sin empresa (la columna es `NOT NULL`), ni
+  un `billing_company_id` que no exista para simularlo.
 - Datos reales en un `.json`: sólo datos de seed.
 
 ## 8. Lo que queda al criterio del implementador
@@ -542,7 +575,8 @@ Al criterio del implementador:
 
 - El nombre del método privado que comparten `PrepareAsync` y `RefusalOfAsync`, y si `RefusalOfAsync` devuelve el enum anulable o un
   record.
-- Cómo arma el harness el pedido en USD y sin empresa (parámetros de `ArrangeAsync` o un `UPDATE` de prueba con columnas verificadas).
+- Los nombres de los parámetros nuevos del harness y el precio en USD inventado del producto (el pedido en USD sale siempre por las
+  APIs, paso 1.1).
 - Si la prueba del `Check` del puerto resuelve el proveedor por `IEnumerable<IInvoicingProvider>` filtrando por la clave de la asignación
   o por otro camino de la composición, mientras no construya `SiigoInvoicingProvider` a mano.
 - El texto de los `RAISE EXCEPTION` (en español, con el conteo) y de los `<summary>`.
@@ -554,5 +588,5 @@ nombrado en el comentario de cierre.
 
 Decisiones abiertas: ninguna. No hay decisión de producto, ningún `Up` cambia, no hay secretos.
 
-Riesgo: bajo (refactor en Siigo detrás de rutas que conservan forma y status; dos códigos cambian sólo para pedidos en USD sin empresa o
-sin conexión; el `Down` sólo gana guardas que abortan).
+Riesgo: bajo (refactor en Siigo detrás de rutas que conservan forma y status; el código cambia sólo para pedidos en USD cuya
+empresa no tiene conexión asignada; el `Down` sólo gana guardas que abortan).
