@@ -18,8 +18,9 @@ public enum InvoicePreparationMode
     /// de salir (por ejemplo, el cliente); nunca crea la factura.</summary>
     Issue,
 
-    /// <summary>Sólo se quiere saber si está lista (la vista previa): no escribe nada en el proveedor.</summary>
-    Check,
+    /// <summary>Se quiere mostrar la factura: no escribe nada en el proveedor; puede dejar en QEP los avisos que el pedido necesita para
+    /// quedar listo (idempotentes, y una falla no tumba la respuesta).</summary>
+    Preview,
 }
 
 /// <summary>Prepara la factura de un pedido con la conexión de la que se va a emitir. <paramref name="Payments"/> vacío usa la propuesta de
@@ -35,9 +36,13 @@ public sealed record InvoicePreparationRequest(
 /// cliente. <paramref name="Reference"/> y <paramref name="Label"/> dicen a qué se refiere (el paso, la variante, el asesor…).</summary>
 public sealed record InvoiceMissing(string Code, string? Reference, string? Label);
 
+/// <summary>Un pago de la factura armada: a qué forma de pago del proveedor va, cuánto y cuándo vence. <c>ProofId</c> es nulo en el saldo sin
+/// soporte. No lleva datos del cliente.</summary>
+public sealed record PreparedPayment(Guid? ProofId, string ProviderPaymentTypeId, decimal Value, DateOnly DueDate);
+
 /// <summary>Una factura armada: su tipo, el cuerpo exacto que el proveedor mandará y lo que suman sus pagos (el neto). El cuerpo es opaco
 /// para Invoicing y lleva datos del cliente: se guarda en <c>request_json</c> y nunca sale de la capa de aplicación.</summary>
-public sealed record PreparedInvoice(InvoiceKind Kind, string Payload, decimal Total)
+public sealed record PreparedInvoice(InvoiceKind Kind, string Payload, decimal Total, IReadOnlyList<PreparedPayment> Payments)
 {
     public override string ToString() => $"PreparedInvoice {{ Kind = {Kind}, Total = {Total} }}";
 }

@@ -92,14 +92,21 @@ internal sealed class SiigoInvoicingProvider(
         var payments = request.Payments
             .Select(choice => new SiigoPaymentOverride(ToSiigo(choice.Kind), choice.ProofId, choice.ProviderPaymentTypeId))
             .ToList();
-        var mode = request.Mode == InvoicePreparationMode.Issue ? SiigoPreparationMode.Issue : SiigoPreparationMode.Check;
+        var mode = request.Mode == InvoicePreparationMode.Issue ? SiigoPreparationMode.Issue : SiigoPreparationMode.Preview;
 
         var preparation = await Translating(
             () => operations.PrepareAsync(request.TenantId, request.ConnectionId, request.OrderId, payments, mode, cancellationToken));
         return preparation switch
         {
             SiigoPreparation.Ready ready => new InvoicePreparation.Ready(
-                [.. ready.Drafts.Select(draft => new PreparedInvoice(ToInvoicing(draft.Kind), draft.Request.Json, draft.Total))],
+                [
+                    .. ready.Drafts.Select(draft => new PreparedInvoice(
+                        ToInvoicing(draft.Kind),
+                        draft.Request.Json,
+                        draft.Total,
+                        [.. (draft.Payments ?? []).Select(payment => new PreparedPayment(
+                            payment.ProofId, payment.SiigoPaymentTypeId, payment.Value, payment.DueDate))])),
+                ],
                 ready.OrderVersion),
             SiigoPreparation.NotReady notReady => new InvoicePreparation.NotReady(
                 [.. notReady.Missing.Select(missing => new InvoiceMissing(missing.Code, missing.Reference, missing.Label))]),

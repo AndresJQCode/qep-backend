@@ -47,6 +47,8 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 
     public Action? Usable { get; set; }
 
+    public Func<InvoicePreparationRequest, InvoicePreparation>? Preparation { get; set; }
+
     public List<InvoiceProviderRef> Calls { get; } = [];
 
     public Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
@@ -81,7 +83,7 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
         Task.FromResult(Refusal!(currency));
 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Task.FromResult(Preparation!(request));
 
     public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

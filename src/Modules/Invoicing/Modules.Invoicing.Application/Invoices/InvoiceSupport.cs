@@ -29,6 +29,18 @@ internal static class InvoiceSupport
         ?? throw new InvoicingConnectionUnavailableException(
             $"The invoicing provider '{providerKey}' of the invoice is not available (not_registered).");
 
+    // Los 422 de «no hay con qué facturar», los mismos al generar y en la vista previa.
+    public static InvoicingDomainException NoCompany() =>
+        new(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
+
+    public static InvoicingDomainException NoConnection() =>
+        new(InvoicingErrorCodes.InvoiceNoConnection, "No invoicing connection is configured to invoice with the company of the order.");
+
+    public static InvoicingDomainException RefusedBy(InvoicePreparationRefusal reason) =>
+        reason == InvoicePreparationRefusal.CurrencyUnsupported
+            ? new(InvoicingErrorCodes.InvoiceCurrencyUnsupported, "Only orders in Colombian pesos can be invoiced.")
+            : NoConnection();
+
     /// <summary>El proveedor de una fila como la pantalla lo nombra. Uno que ya no está registrado se nombra con su clave: una factura vieja
     /// de un proveedor retirado se sigue leyendo (a diferencia de <see cref="ProviderOf"/>, que es para hablar con él).</summary>
     public static InvoicingProviderRefDto ProviderRefOf(IEnumerable<IInvoicingProvider> providers, string providerKey) =>

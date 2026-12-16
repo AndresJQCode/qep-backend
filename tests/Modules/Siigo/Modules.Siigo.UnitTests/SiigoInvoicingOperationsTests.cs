@@ -50,30 +50,44 @@ public sealed class SiigoInvoicingOperationsTests
     }
 
     [Fact]
-    public async Task PrepareIssueAnnotatesAnUnlinkedForeignCityButCheckDoesNot()
+    public async Task PrepareIssueAnnotatesAnUnlinkedForeignCity()
     {
-        var withForeignCity = Order() with { BilledParty = Company() with { UnlinkedCity = new SiigoUnlinkedCity("US", "Miamy", Reportable: true) } };
-        var issue = new Harness { Input = withForeignCity };
-        var check = new Harness { Input = withForeignCity };
+        var harness = new Harness { Input = OrderWithAnUnlinkedForeignCity() };
 
-        await issue.Prepare(SiigoPreparationMode.Issue);
-        await check.Prepare(SiigoPreparationMode.Check);
+        await harness.Prepare(SiigoPreparationMode.Issue);
 
-        Assert.Equal(1, issue.Inbox.Reports);
-        Assert.Equal(0, check.Inbox.Reports);
+        Assert.Equal(1, harness.Inbox.Reports);
     }
 
     [Fact]
-    public async Task PrepareCheckNeverWritesInSiigo()
+    public async Task PreparePreviewNotesTheForeignCityAndNeverWritesInSiigo()
     {
-        var harness = new Harness();
+        var harness = new Harness { Input = OrderWithAnUnlinkedForeignCity() };
 
-        var result = await harness.Prepare(SiigoPreparationMode.Check);
+        await harness.Prepare(SiigoPreparationMode.Preview);
 
-        Assert.IsType<SiigoPreparation.Ready>(result);
+        Assert.Equal(1, harness.Inbox.Reports);
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
-        Assert.Equal(0, harness.Inbox.Reports);
     }
+
+    [Fact]
+    public async Task PrepareReturnsThePaymentsOfEachDraft()
+    {
+        var harness = new Harness { Input = Order() with { PaymentProofs = [new SiigoPaymentProofInput(ProofA, 100000m)] } };
+
+        var ready = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Preview));
+
+        // El soporte y el saldo, a la forma de pago de la cuenta de cobro, con vencimiento el día de la factura.
+        Assert.Equal(
+            [
+                new SiigoDraftPayment(ProofA, "9001", 100000m, Today),
+                new SiigoDraftPayment(null, "9001", 109000m, Today),
+            ],
+            Assert.Single(ready.Drafts).Payments);
+    }
+
+    private static SiigoInvoiceInput OrderWithAnUnlinkedForeignCity() =>
+        Order() with { BilledParty = Company() with { UnlinkedCity = new SiigoUnlinkedCity("US", "Miamy", Reportable: true) } };
 
     [Fact]
     public async Task PrepareReportsEverythingThatIsMissingTogether()

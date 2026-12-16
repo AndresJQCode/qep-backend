@@ -11,8 +11,9 @@ public enum SiigoPreparationMode
     /// que no se pudo vincular. Corre dentro del candado del pedido.</summary>
     Issue,
 
-    /// <summary>Sólo se quiere saber si está lista: no escribe nada en Siigo ni en la bandeja del operador.</summary>
-    Check,
+    /// <summary>Se quiere mostrar la factura: no escribe nada en Siigo (ni busca el cliente) y sólo anota en la bandeja del operador la
+    /// ciudad del exterior que no se pudo vincular.</summary>
+    Preview,
 }
 
 /// <summary>Por qué Siigo no puede preparar el pedido con esa conexión.</summary>
@@ -176,11 +177,8 @@ public sealed class SiigoInvoicingOperations(
         }
 
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
-        // customer_city_unlinked y el pedido queda sin listo). Sólo al emitir.
-        if (mode == SiigoPreparationMode.Issue)
-        {
-            await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
-        }
+        // customer_city_unlinked y el pedido queda sin listo). La anotan los dos modos: es idempotente por pedido y una falla no tumba nada.
+        await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, tenantId, input, cancellationToken);
 
         switch (SiigoInvoiceBuilder.Build(input, settings, payments))
         {

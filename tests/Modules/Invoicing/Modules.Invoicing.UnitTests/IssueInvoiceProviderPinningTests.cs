@@ -186,7 +186,7 @@ public sealed class IssueInvoiceProviderPinningTests
         {
             Prepared.Add(request);
             return Task.FromResult<InvoicePreparation>(
-                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m)], PreparedVersion));
+                new InvoicePreparation.Ready([new PreparedInvoice(InvoiceKind.Order, """{"a":1}""", 100m, [])], PreparedVersion));
         }
 
         public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)

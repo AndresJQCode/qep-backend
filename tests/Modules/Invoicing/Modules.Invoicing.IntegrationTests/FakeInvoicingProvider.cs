@@ -56,7 +56,8 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult<InvoicePreparation>(new InvoicePreparation.Ready(
-            [new PreparedInvoice(InvoiceKind.Order, $$"""{"order":"{{request.OrderId}}"}""", 35_700m)], OrderVersion: 1));
+            [new PreparedInvoice(InvoiceKind.Order, $$"""{"order":"{{request.OrderId}}"}""", 35_700m,
+                [new PreparedPayment(null, "fake-cash", 35_700m, new DateOnly(2026, 12, 15))])], OrderVersion: 1));
 
     public Task<InvoiceSendResult> SendAsync(InvoiceSendRequest request, CancellationToken cancellationToken)
     {

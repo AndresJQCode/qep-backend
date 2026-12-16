@@ -201,7 +201,7 @@ public sealed class IssueInvoiceHandler(
             ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{command.OrderId}' was not found.");
         if (order.CompanyId is not { } companyId)
         {
-            throw new InvoicingDomainException(InvoicingErrorCodes.InvoiceNoCompany, "The billing account of the order has no company.");
+            throw InvoiceSupport.NoCompany();
         }
 
         // El compartido de la asignación de la empresa se toma antes de leer con qué conexión factura y se sostiene hasta el commit de las
@@ -213,8 +213,7 @@ public sealed class IssueInvoiceHandler(
         var assignment = await assignments.FindAsync(command.TenantId, companyId, cancellationToken);
         if (assignment is not { ProviderKey: { } providerKey, ConnectionId: { } connectionId })
         {
-            throw new InvoicingDomainException(
-                InvoicingErrorCodes.InvoiceNoConnection, "No invoicing connection is configured to invoice with the company of the order.");
+            throw InvoiceSupport.NoConnection();
         }
 
         var provider = InvoiceSupport.ProviderOf(providers, providerKey);
@@ -231,10 +230,7 @@ public sealed class IssueInvoiceHandler(
             InvoicePreparation.Ready built => built,
             InvoicePreparation.NotReady notReady => throw new InvoiceNotReadyException(notReady.Missing),
             InvoicePreparation.TotalsMismatch mismatch => throw new InvoiceTotalsMismatchException(mismatch.QepTotal, mismatch.ComputedTotal),
-            InvoicePreparation.Refused { Reason: InvoicePreparationRefusal.CurrencyUnsupported } => throw new InvoicingDomainException(
-                InvoicingErrorCodes.InvoiceCurrencyUnsupported, "Only orders in Colombian pesos can be invoiced."),
-            InvoicePreparation.Refused => throw new InvoicingDomainException(
-                InvoicingErrorCodes.InvoiceNoConnection, "No invoicing connection is configured to invoice with the company of the order."),
+            InvoicePreparation.Refused refused => throw InvoiceSupport.RefusedBy(refused.Reason),
             _ => throw new InvalidOperationException("Unknown preparation."),
         };
 
