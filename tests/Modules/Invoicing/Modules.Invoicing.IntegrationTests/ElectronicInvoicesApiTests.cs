@@ -5,8 +5,6 @@ using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Invoicing.Application;
-using Modules.Invoicing.Infrastructure.Batches;
-using Qep.Testing;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -310,7 +308,8 @@ public sealed class ElectronicInvoicesApiTests
     /// <summary>El proveedor ficticio registrado, el café asignado a su conexión (salvo <c>assigned: false</c>), un pedido pagado, el
     /// reloj de la prueba y un cliente con <c>invoicing.invoice.issue</c>.</summary>
     private sealed record Setup(
-        InvoicingWorld World, FakeInvoicingProvider Provider, PaidOrder Order, ShiftedTime Time, HttpClient Client) : IAsyncDisposable
+        InvoicingWorld World, FakeInvoicingProvider Provider, PaidOrder Order, ShiftedTime Time, HttpClient Client)
+        : InvoicingHttpSetup(World, Client, Time, AssertNeutralAsync)
     {
         public static async Task<Setup> CreateAsync(bool assigned = true)
         {
@@ -333,30 +332,6 @@ public sealed class ElectronicInvoicesApiTests
         public string Invoices(string tail = "") =>
             $"/api/v1/tenants/{World.TenantId}/orders/{Order.OrderId}/electronic-invoices{tail}";
 
-        public string Batches(string tail = "") => $"/api/v1/tenants/{World.TenantId}/invoicing/batches{tail}";
-
-        public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(
-            HttpMethod method, string path, object? body = null, string? evidence = null)
-        {
-            using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
-            using var response = await Client.SendAsync(request, Ct);
-            if (evidence is not null)
-            {
-                await ApiEvidence.WriteAsync(evidence, request, body, response);
-            }
-
-            await AssertNeutralAsync(response);
-            var text = await response.Content.ReadAsStringAsync(Ct);
-            return (response.StatusCode, text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text));
-        }
-
-        public async Task<JsonElement> OkAsync(HttpMethod method, string path, object? body = null, string? evidence = null)
-        {
-            var response = await SendAsync(method, path, body, evidence);
-            Assert.True(response.Status == HttpStatusCode.OK, $"{(int)response.Status}: {response.Body}");
-            return response.Body;
-        }
-
         /// <summary>Una tanda del pedido por la ruta y una pasada del worker con el reloj de la prueba.</summary>
         public async Task IssueAsync()
         {
@@ -365,21 +340,9 @@ public sealed class ElectronicInvoicesApiTests
             await DrainAsync();
         }
 
-        public async Task DrainAsync()
-        {
-            var worker = ActivatorUtilities.CreateInstance<InvoiceBatchWorker>(World.Factory.Services, (TimeProvider)Time);
-            await worker.DrainAsync(Ct);
-        }
-
         public async Task<Guid> InvoiceIdAsync() =>
             (await InvoicingApiHarness.ScalarAsync<Guid?>(World.ConnectionString, "SELECT id FROM invoicing.invoices"))!.Value;
 
         public Task<string?> ScalarAsync(string sql) => InvoicingApiHarness.ScalarAsync<string?>(World.ConnectionString, sql);
-
-        public async ValueTask DisposeAsync()
-        {
-            Client.Dispose();
-            await World.DisposeAsync();
-        }
     }
 }

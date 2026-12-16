@@ -1,10 +1,8 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Invoicing.Application;
-using Modules.Invoicing.Infrastructure.Batches;
 using Modules.Siigo.IntegrationTests;
 
 namespace Modules.Invoicing.IntegrationTests;
@@ -99,13 +97,13 @@ public sealed class ElectronicInvoicesParityApiTests
     public async Task TheBatchIsTheSame()
     {
         await using var setup = await Setup.CreateAsync();
-        var created = await setup.SendAsync(HttpMethod.Post, setup.NewBatches(), new { orderIds = new[] { setup.Order.OrderId } });
+        var created = await setup.SendAsync(HttpMethod.Post, setup.Batches(), new { orderIds = new[] { setup.Order.OrderId } });
         Assert.Equal(HttpStatusCode.Accepted, created.Status);
         await setup.DrainAsync();
         var id = created.Body.GetProperty("id").GetGuid();
 
         var legacy = await setup.SendAsync(HttpMethod.Get, setup.LegacyBatches($"/{id}"));
-        var neutral = await setup.SendAsync(HttpMethod.Get, setup.NewBatches($"/{id}"));
+        var neutral = await setup.SendAsync(HttpMethod.Get, setup.Batches($"/{id}"));
 
         Assert.Equal(HttpStatusCode.OK, legacy.Status);
         Assert.Equal(HttpStatusCode.OK, neutral.Status);
@@ -121,7 +119,7 @@ public sealed class ElectronicInvoicesParityApiTests
         await setup.IssueAsync();
 
         var legacy = await setup.SendAsync(HttpMethod.Get, setup.LegacyBatches());
-        var neutral = await setup.SendAsync(HttpMethod.Get, setup.NewBatches());
+        var neutral = await setup.SendAsync(HttpMethod.Get, setup.Batches());
 
         Assert.Equal(HttpStatusCode.OK, legacy.Status);
         Assert.Equal(HttpStatusCode.OK, neutral.Status);
@@ -147,13 +145,13 @@ public sealed class ElectronicInvoicesParityApiTests
         switch (scenario)
         {
             case "order-in-progress":
-                await setup.SendAsync(HttpMethod.Post, setup.NewBatches(), orders);
-                (legacyPath, neutralPath, legacyBody) = (setup.LegacyBatches(), setup.NewBatches(), orders);
+                await setup.SendAsync(HttpMethod.Post, setup.Batches(), orders);
+                (legacyPath, neutralPath, legacyBody) = (setup.LegacyBatches(), setup.Batches(), orders);
                 break;
             case "unknown-batch":
                 var id = Guid.CreateVersion7();
                 method = HttpMethod.Get;
-                (legacyPath, neutralPath) = (setup.LegacyBatches($"/{id}"), setup.NewBatches($"/{id}"));
+                (legacyPath, neutralPath) = (setup.LegacyBatches($"/{id}"), setup.Batches($"/{id}"));
                 break;
             default:
                 // Siigo contesta 500: la factura queda Pending y por confirmar.
@@ -254,7 +252,8 @@ public sealed class ElectronicInvoicesParityApiTests
 
     /// <summary>Un pedido pagado del café, que factura con «Siigo principal» configurado, y un cliente con
     /// <c>invoicing.invoice.issue</c> (la ruta vieja lo acepta por equivalencia).</summary>
-    private sealed record Setup(InvoicingWorld World, FakeSiigoApi Siigo, PaidOrder Order, HttpClient Client) : IAsyncDisposable
+    private sealed record Setup(InvoicingWorld World, FakeSiigoApi Siigo, PaidOrder Order, HttpClient Client)
+        : InvoicingHttpSetup(World, Client, TimeProvider.System, AssertNeutral: null)
     {
         public static async Task<Setup> CreateAsync()
         {
@@ -278,16 +277,6 @@ public sealed class ElectronicInvoicesParityApiTests
 
         public string LegacyBatches(string tail = "") => $"/api/v1/tenants/{World.TenantId}/siigo/invoice-batches{tail}";
 
-        public string NewBatches(string tail = "") => $"/api/v1/tenants/{World.TenantId}/invoicing/batches{tail}";
-
-        public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(HttpMethod method, string path, object? body = null)
-        {
-            using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
-            using var response = await Client.SendAsync(request, Ct);
-            var text = await response.Content.ReadAsStringAsync(Ct);
-            return (response.StatusCode, text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text));
-        }
-
         public async Task<(JsonElement Legacy, JsonElement Neutral)> BothAsync(HttpMethod method, string tail, HttpStatusCode status)
         {
             var legacy = await SendAsync(method, Legacy(tail));
@@ -299,23 +288,11 @@ public sealed class ElectronicInvoicesParityApiTests
 
         public async Task IssueAsync()
         {
-            var created = await SendAsync(HttpMethod.Post, NewBatches(), new { orderIds = new[] { Order.OrderId } });
+            var created = await SendAsync(HttpMethod.Post, Batches(), new { orderIds = new[] { Order.OrderId } });
             Assert.Equal(HttpStatusCode.Accepted, created.Status);
             await DrainAsync();
         }
 
-        public async Task DrainAsync()
-        {
-            var worker = ActivatorUtilities.CreateInstance<InvoiceBatchWorker>(World.Factory.Services, TimeProvider.System);
-            await worker.DrainAsync(Ct);
-        }
-
         public Task ExecuteAsync(string sql) => InvoicingApiHarness.ExecuteAsync(World.ConnectionString, sql);
-
-        public async ValueTask DisposeAsync()
-        {
-            Client.Dispose();
-            await World.DisposeAsync();
-        }
     }
 }

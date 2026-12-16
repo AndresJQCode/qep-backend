@@ -1,13 +1,10 @@
 using System.Net;
-using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Modules.Invoicing.Application;
-using Modules.Invoicing.Infrastructure.Batches;
 using Modules.Siigo.IntegrationTests;
-using Qep.Testing;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -32,7 +29,7 @@ public sealed class MultiProviderInvoiceBatchesApiTests
         var mixed = await setup.IssueAsync(setup.Cafe, setup.North, setup.Hardware);
         var orphan = await setup.IssueAsync(setup.Hardware);
 
-        var page = await setup.OkAsync(HttpMethod.Get, setup.Batches(), "invoicing_batches_list.json");
+        var page = await setup.OkAsync(HttpMethod.Get, setup.Batches(), evidence: "invoicing_batches_list.json");
 
         Assert.Equal(
             (2, 1, 25),
@@ -50,7 +47,9 @@ public sealed class MultiProviderInvoiceBatchesApiTests
     [Fact]
     public async Task AnUnreadablePageIsAValidationError()
     {
-        await using var setup = await Setup.CreateAsync();
+        var world = await InvoicingWorld.CreateAsync(withConnections: false);
+        await using var setup = new InvoicingHttpSetup(
+            world, world.ClientWith(InvoicingPermissions.InvoiceIssue), TimeProvider.System, AssertNoProviderCodesAsync);
 
         var response = await setup.SendAsync(
             HttpMethod.Get, setup.Batches("?page=abc"), evidence: "invoicing_batches_list_validation.json");
@@ -74,7 +73,7 @@ public sealed class MultiProviderInvoiceBatchesApiTests
         });
         await setup.DrainAsync();
         var batch = await setup.OkAsync(
-            HttpMethod.Get, setup.Batches($"/{created.GetProperty("id").GetGuid()}"), "invoicing_batches_mixed_get.json");
+            HttpMethod.Get, setup.Batches($"/{created.GetProperty("id").GetGuid()}"), evidence: "invoicing_batches_mixed_get.json");
 
         Assert.Equal("Finished", batch.GetProperty("status").GetString());
         var cafe = ItemOf(batch, setup.Cafe);
@@ -113,7 +112,7 @@ public sealed class MultiProviderInvoiceBatchesApiTests
 
         var id = await setup.IssueAsync(first, second);
         var batch = await setup.OkAsync(
-            HttpMethod.Get, setup.Batches($"/{id}"), $"invoicing_batches_{silent}_without_answer.json");
+            HttpMethod.Get, setup.Batches($"/{id}"), evidence: $"invoicing_batches_{silent}_without_answer.json");
 
         Assert.Equal("Finished", batch.GetProperty("status").GetString());
         var unanswered = ItemOf(batch, first);
@@ -142,13 +141,17 @@ public sealed class MultiProviderInvoiceBatchesApiTests
 
         await setup.World.AssignAsync(setup.World.CafeCompany, setup.Provider.ConnectionId, expectedVersion: 1);
 
-        var batch = await setup.OkAsync(HttpMethod.Get, setup.Batches($"/{id}"), "invoicing_batches_after_company_moves.json");
+        var batch = await setup.OkAsync(HttpMethod.Get, setup.Batches($"/{id}"), evidence: "invoicing_batches_after_company_moves.json");
         var page = await setup.OkAsync(HttpMethod.Get, setup.Batches());
 
         Assert.Equal(Siigo, ProviderOf(ItemOf(batch, setup.Cafe)));
         Assert.Equal(Fake, ProviderOf(ItemOf(batch, setup.North)));
         Assert.Equal([Siigo, Fake], ProvidersOf(Assert.Single(page.GetProperty("items").EnumerateArray())));
     }
+
+    // El nombre del proveedor sí viaja; un código suyo (`siigo.…`) no.
+    private static async Task AssertNoProviderCodesAsync(HttpResponseMessage response) =>
+        Assert.DoesNotContain("\"siigo.", await response.Content.ReadAsStringAsync(Ct), StringComparison.OrdinalIgnoreCase);
 
     private static JsonElement ItemOf(JsonElement batch, PaidOrder order) =>
         batch.GetProperty("items").EnumerateArray().Single(item => item.GetProperty("orderId").GetGuid() == order.OrderId);
@@ -174,7 +177,7 @@ public sealed class MultiProviderInvoiceBatchesApiTests
         PaidOrder North,
         PaidOrder Hardware,
         ShiftedTime Time,
-        HttpClient Client) : IAsyncDisposable
+        HttpClient Client) : InvoicingHttpSetup(World, Client, Time, AssertNoProviderCodesAsync)
     {
         public static async Task<Setup> CreateAsync()
         {
@@ -208,30 +211,6 @@ public sealed class MultiProviderInvoiceBatchesApiTests
                 world, siigo, fake, cafe, north, hardware, time, world.ClientWith(InvoicingPermissions.InvoiceIssue));
         }
 
-        public string Batches(string tail = "") => $"/api/v1/tenants/{World.TenantId}/invoicing/batches{tail}";
-
-        public async Task<(HttpStatusCode Status, JsonElement Body)> SendAsync(
-            HttpMethod method, string path, object? body = null, string? evidence = null)
-        {
-            using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
-            using var response = await Client.SendAsync(request, Ct);
-            if (evidence is not null)
-            {
-                await ApiEvidence.WriteAsync(evidence, request, body, response);
-            }
-
-            var text = await response.Content.ReadAsStringAsync(Ct);
-            AssertNoProviderCodes(text);
-            return (response.StatusCode, text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text));
-        }
-
-        public async Task<JsonElement> OkAsync(HttpMethod method, string path, string? evidence = null)
-        {
-            var response = await SendAsync(method, path, evidence: evidence);
-            Assert.True(response.Status == HttpStatusCode.OK, $"{(int)response.Status}: {response.Body}");
-            return response.Body;
-        }
-
         public async Task<JsonElement> CreateBatchAsync(string? evidence, params PaidOrder[] orders)
         {
             var created = await SendAsync(
@@ -246,22 +225,6 @@ public sealed class MultiProviderInvoiceBatchesApiTests
             var created = await CreateBatchAsync(null, orders);
             await DrainAsync();
             return created.GetProperty("id").GetGuid();
-        }
-
-        public async Task DrainAsync()
-        {
-            var worker = ActivatorUtilities.CreateInstance<InvoiceBatchWorker>(World.Factory.Services, (TimeProvider)Time);
-            await worker.DrainAsync(Ct);
-        }
-
-        // El nombre del proveedor sí viaja; un código suyo (`siigo.…`) no.
-        private static void AssertNoProviderCodes(string body) =>
-            Assert.DoesNotContain("\"siigo.", body, StringComparison.OrdinalIgnoreCase);
-
-        public async ValueTask DisposeAsync()
-        {
-            Client.Dispose();
-            await World.DisposeAsync();
         }
     }
 }
