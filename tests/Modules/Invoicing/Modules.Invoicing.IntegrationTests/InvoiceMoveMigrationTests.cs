@@ -331,7 +331,7 @@ public sealed class InvoiceMoveMigrationTests
             INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
                 order_id, kind, status, idempotency_key, request_json, provider_invoice_id, number, provider_total, attempts, order_version,
                 order_changed, created_by, created_at, updated_at)
-            VALUES (@id, gen_random_uuid(), 'fake', gen_random_uuid(), interval '1 hour', interval '2 minutes', interval '3 minutes',
+            VALUES (@id, gen_random_uuid(), 'siigo', gen_random_uuid(), interval '1 hour', interval '2 minutes', interval '3 minutes',
                 gen_random_uuid(), 'Order', 'Created', 'key-after', '{}', 'p-1', 'FV-9-1', 50, 1, 1, false, gen_random_uuid(), now(), now())
             """,
             ("id", afterDeploy));
@@ -347,5 +347,62 @@ public sealed class InvoiceMoveMigrationTests
         Assert.Equal(2L, await InvoicingApiHarness.ScalarAsync<long>(connectionString, "SELECT count(*) FROM siigo.invoice_batches"));
         Assert.Equal(4L, await InvoicingApiHarness.ScalarAsync<long>(connectionString, "SELECT count(*) FROM siigo.invoice_batch_items"));
         Assert.False(await ExistsAsync(connectionString, "invoicing.invoices"));
+    }
+
+    // Tarjeta 520 (CA-5): el rollback dejaría como de Siigo lo que emitió otro proveedor, así que se frena antes de tocar nada.
+    [Fact]
+    public async Task RevertingStopsWhenAnotherProviderHasInvoices()
+    {
+        await using var database = await InvoicingApiHarness.StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await MigrateToAsync(connectionString, InitialInvoicingId);
+        await SeedAsync(connectionString);
+        await MigrateToAsync(connectionString, MoveId);
+        await ExecuteAsync(
+            connectionString,
+            """
+            INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+                order_id, kind, status, idempotency_key, request_json, provider_invoice_id, number, provider_total, attempts, order_version,
+                order_changed, created_by, created_at, updated_at)
+            VALUES (gen_random_uuid(), gen_random_uuid(), 'fake', gen_random_uuid(), interval '1 hour', interval '2 minutes',
+                interval '3 minutes', gen_random_uuid(), 'Order', 'Created', 'key-fake', '{}', 'p-9', 'FV-9-9', 50, 1, 1, false,
+                gen_random_uuid(), now(), now())
+            """);
+        var rowsBefore = await CountsAsync(connectionString, "invoicing.invoices");
+
+        var error = await Record.ExceptionAsync(() => MigrateToAsync(connectionString, InitialInvoicingId));
+
+        Assert.Equal("P0001", PostgresOf(error)?.SqlState);
+        Assert.Contains(" 1 ", PostgresOf(error)!.MessageText, StringComparison.Ordinal);
+        await AssertNothingWasRevertedAsync(connectionString, rowsBefore);
+    }
+
+    // La misma guarda del Up al revés: un ítem abierto después del despliegue lleva las formas de pago con la forma nueva.
+    [Fact]
+    public async Task RevertingStopsWithAnOpenBatchItem()
+    {
+        await using var database = await InvoicingApiHarness.StartDatabaseAsync();
+        var connectionString = database.GetConnectionString();
+        await MigrateToAsync(connectionString, InitialInvoicingId);
+        var seeded = await SeedAsync(connectionString);
+        await MigrateToAsync(connectionString, MoveId);
+        await ExecuteAsync(
+            connectionString, "UPDATE invoicing.invoice_batch_items SET status = 'Pending' WHERE id = @id", ("id", seeded.Items[1]));
+        var rowsBefore = await CountsAsync(connectionString, "invoicing.invoices");
+
+        var error = await Record.ExceptionAsync(() => MigrateToAsync(connectionString, InitialInvoicingId));
+
+        Assert.Equal("P0001", PostgresOf(error)?.SqlState);
+        await AssertNothingWasRevertedAsync(connectionString, rowsBefore);
+    }
+
+    private static async Task AssertNothingWasRevertedAsync(string connectionString, List<(string Status, string Kind, long Count)> rowsBefore)
+    {
+        Assert.True(await ExistsAsync(connectionString, "invoicing.invoices"));
+        Assert.False(await ExistsAsync(connectionString, "siigo.invoices"));
+        Assert.Equal(rowsBefore, await CountsAsync(connectionString, "invoicing.invoices"));
+        Assert.Equal(
+            0L,
+            await InvoicingApiHarness.ScalarAsync<long>(connectionString, "SELECT count(*) FROM invoicing.invoices WHERE provider_key IS NULL"));
     }
 }
