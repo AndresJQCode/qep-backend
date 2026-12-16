@@ -266,6 +266,50 @@ public sealed class ProductExportApiTests
         Assert.Equal(("VS-002", "No"), (sheet.Cell(3, 1).GetString(), sheet.Cell(3, 8).GetString()));
     }
 
+    [Fact]
+    public async Task ExportWritesNoForAServiceSavedByAnOldPod()
+    {
+        await using var database = await StartDatabaseAsync();
+        var storage = new CapturingExportStorage();
+        using var factory = new QepApiFactory(database.GetConnectionString(), storage);
+        using var client = CreateClient(factory, SubjectId, TenantId, ManagePermissions);
+        await SeedTenantAsync(factory);
+        var created = await client.PostAsJsonAsync(
+            $"/api/v1/tenants/{TenantId}/catalog/products",
+            new
+            {
+                name = "Instalación",
+                kind = "Service",
+                salesUnit = "Hour",
+                variants = new[]
+                {
+                    ProductBodies.Variant(
+                        null, "SRV-001", new { prices = new Dictionary<string, decimal> { ["COP"] = BaseCop } })
+                },
+            },
+            TestContext.Current.CancellationToken);
+        created.EnsureSuccessStatusCode();
+
+        // Arreglo: un pod viejo no conoce la columna, así que su INSERT toma el default de la base (true). La base
+        // es de esta prueba y tiene un solo producto.
+        await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
+        {
+            await connection.OpenAsync(TestContext.Current.CancellationToken);
+            await using var command = new NpgsqlCommand(
+                "UPDATE catalog.products SET tracks_inventory = true", connection);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
+        }
+
+        var response = await client.PostAsync(
+            ExportUrl(), content: null, TestContext.Current.CancellationToken);
+
+        Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
+        Assert.NotNull(storage.Content);
+        using var workbook = new XLWorkbook(new MemoryStream(storage.Content));
+        var sheet = workbook.Worksheets.First();
+        Assert.Equal(("SRV-001", "No"), (sheet.Cell(2, 1).GetString(), sheet.Cell(2, 8).GetString()));
+    }
+
     // Spec 2026-09-17, punto 8a: el nombre del archivo lleva la hora del tenant. Con el reloj en el 31
     // de diciembre a las 23:00 de Bogotá no dice 2027.
     [Fact]
