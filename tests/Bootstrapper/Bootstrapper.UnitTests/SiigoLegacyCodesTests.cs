@@ -40,9 +40,11 @@ public sealed class SiigoLegacyCodesTests
             .Where(code => code.StartsWith("siigo.invoice.", StringComparison.Ordinal)
                 || code.StartsWith("siigo.invoice_batch.", StringComparison.Ordinal)
                 || code is "siigo.connection_unavailable" or "siigo.unavailable")
-            // Los dos que hoy son literales en los casos de uso, sin constante.
+            // Los que hoy son literales en el código, sin constante pública.
             .Append("siigo.invoice.rejected")
             .Append("siigo.invoice.order_rejected")
+            .Append("siigo.invoice.stamp_rejected")
+            .Append("siigo.unexpected_response")
             .Order(StringComparer.Ordinal);
 
         var twins = InvoicingCodes().Select(SiigoLegacyCodes.ToSiigo).Order(StringComparer.Ordinal);

@@ -14,7 +14,9 @@ internal static class SiigoLegacyCodes
     private static readonly IReadOnlyDictionary<string, string> Twins = new Dictionary<string, string>(StringComparer.Ordinal)
     {
         [InvoicingErrorCodes.ConnectionUnavailable] = SiigoErrorCodes.ConnectionUnavailable,
-        [InvoicingErrorCodes.Unavailable] = SiigoErrorCodes.Unavailable,
+        [InvoicingErrorCodes.ProviderUnavailable] = SiigoErrorCodes.Unavailable,
+        [InvoicingErrorCodes.UnexpectedResponse] = "siigo.unexpected_response",
+        [InvoicingErrorCodes.InvoiceStampRejected] = "siigo.invoice.stamp_rejected",
         [InvoicingErrorCodes.InvoiceNotReady] = SiigoErrorCodes.InvoiceNotReady,
         [InvoicingErrorCodes.InvoiceTotalsMismatch] = SiigoErrorCodes.InvoiceTotalsMismatch,
         [InvoicingErrorCodes.InvoicePaymentsExceedTotal] = SiigoErrorCodes.InvoicePaymentsExceedTotal,

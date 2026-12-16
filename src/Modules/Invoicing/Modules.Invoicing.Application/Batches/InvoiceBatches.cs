@@ -270,7 +270,7 @@ internal static class InvoiceBatchViews
 public sealed record CreateInvoiceBatchCommand(
     Guid TenantId, IReadOnlyList<Guid>? OrderIds, IReadOnlyList<InvoicePaymentInput>? Payments = null) : ICommand<InvoiceBatchDto>;
 
-/// <summary>409 <c>invoicing.invoice_batch.order_in_progress</c>: esos pedidos ya están en una tanda sin terminar; <c>details.orderIds</c>
+/// <summary>409 <c>invoicing.batch.order_in_progress</c>: esos pedidos ya están en una tanda sin terminar; <c>details.orderIds</c>
 /// le dice a la pantalla cuáles.</summary>
 public sealed class InvoiceBatchOrderInProgressException(IReadOnlyList<Guid> orderIds)
     : ResourceConflictException(InvoicingErrorCodes.InvoiceBatchOrderInProgress, "An order is already in an unfinished invoice batch."),

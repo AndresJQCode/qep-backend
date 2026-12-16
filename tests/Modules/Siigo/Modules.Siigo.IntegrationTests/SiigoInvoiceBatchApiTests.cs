@@ -1102,7 +1102,7 @@ public sealed class SiigoInvoiceBatchApiTests
     // La factura pudo haber quedado creada: que el reenvío no se pueda hacer no la da por fallida.
     [Theory]
     [InlineData("connection", "invoicing.connection_unavailable", "siigo.connection_unavailable")]
-    [InlineData("permission", "invoicing.invoice_batch.forbidden", "siigo.invoice_batch.forbidden")]
+    [InlineData("permission", "invoicing.batch.forbidden", "siigo.invoice_batch.forbidden")]
     public async Task AResendThatCannotBeMadeLeavesTheAwaitingInvoiceToConfirm(string lost, string storedCode, string code)
     {
         await using var lease = await RentAsync();

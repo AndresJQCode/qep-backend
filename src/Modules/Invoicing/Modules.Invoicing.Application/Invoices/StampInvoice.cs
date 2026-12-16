@@ -20,7 +20,7 @@ public sealed class StampInvoiceValidator : AbstractValidator<StampInvoiceComman
 /// La DIAN rechazó la factura (o el envío quedó pendiente) y, después de corregir en el proveedor, la persona la vuelve a mandar. Sólo una
 /// <c>Created</c> o <c>StampRejected</c> con id del proveedor; con el candado del pedido, para no estampar dos veces a la vez. Aceptada →
 /// <c>Stamped</c> con el CUFE; rechazada → <c>StampRejected</c> con los errores que da el proveedor; sin respuesta → 503
-/// <c>invoicing.unavailable</c> y la fila no cambia. Se manda por el proveedor de la fila con la conexión de la fila, aunque la empresa
+/// <c>invoicing.provider_unavailable</c> y la fila no cambia. Se manda por el proveedor de la fila con la conexión de la fila, aunque la empresa
 /// haya cambiado de proveedor. El pedido no se toca: ya está marcado.
 /// <para>El HTTP a la DIAN corre dentro del candado, a propósito: no hay un reclamo persistido del sellado, así que lo único que evita
 /// mandar dos veces es que el segundo sellado, al tomar el candado, ve la fila ya <c>Stamped</c> y responde 422
@@ -75,7 +75,7 @@ public sealed class StampInvoiceHandler(
                 default:
                     // Sin respuesta (un servicio del proveedor caído no es un rechazo de la DIAN): la factura sigue Created y se reintenta.
                     throw new ServiceUnavailableException(
-                        InvoicingErrorCodes.Unavailable, "The invoicing provider did not answer; try sending the invoice to the DIAN again.");
+                        InvoicingErrorCodes.ProviderUnavailable, "The invoicing provider did not answer; try sending the invoice to the DIAN again.");
             }
 
             // La DIAN ya contestó y no se deshace: guardar su respuesta no depende de que el llamador siga ahí. Un None sólo en esto; las

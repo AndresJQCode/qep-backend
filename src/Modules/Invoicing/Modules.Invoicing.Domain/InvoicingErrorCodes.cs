@@ -24,7 +24,10 @@ public static class InvoicingErrorCodes
     public const string ConnectionUnavailable = "invoicing.connection_unavailable";
 
     /// <summary>503: el proveedor no contestó o respondió un error transitorio.</summary>
-    public const string Unavailable = "invoicing.unavailable";
+    public const string ProviderUnavailable = "invoicing.provider_unavailable";
+
+    /// <summary>502: el proveedor contestó algo que no se entiende.</summary>
+    public const string UnexpectedResponse = "invoicing.unexpected_response";
 
     // Facturas. Son los mismos sufijos de los códigos que responden las rutas viejas del proveedor: esas rutas los traducen en Bootstrapper.
 
@@ -121,25 +124,28 @@ public static class InvoicingErrorCodes
     /// <summary>El proveedor rechazó los datos de la factura: no se creó y el pedido queda libre.</summary>
     public const string InvoiceRejected = "invoicing.invoice.rejected";
 
+    /// <summary>La autoridad tributaria rechazó la factura y el proveedor no dio un código propio: viaja en la fila.</summary>
+    public const string InvoiceStampRejected = "invoicing.invoice.stamp_rejected";
+
     /// <summary>La factura de flete se descartó porque la del pedido fue rechazada: nunca se mandó.</summary>
     public const string InvoiceOrderRejected = "invoicing.invoice.order_rejected";
 
     // Tandas.
 
     /// <summary>422: una tanda de facturación lleva entre 1 y 50 pedidos.</summary>
-    public const string InvoiceBatchSize = "invoicing.invoice_batch.size";
+    public const string InvoiceBatchSize = "invoicing.batch.size";
 
     /// <summary>422: los pedidos de una tanda son obligatorios y no se repiten.</summary>
-    public const string InvoiceBatchOrders = "invoicing.invoice_batch.orders";
+    public const string InvoiceBatchOrders = "invoicing.batch.orders";
 
     /// <summary>404: la tanda no existe en el tenant.</summary>
-    public const string InvoiceBatchNotFound = "invoicing.invoice_batch.not_found";
+    public const string InvoiceBatchNotFound = "invoicing.batch.not_found";
 
     /// <summary>El pedido de una tanda no se facturó porque quien la pidió ya no tiene permiso o membresía al procesarlo.</summary>
-    public const string InvoiceBatchForbidden = "invoicing.invoice_batch.forbidden";
+    public const string InvoiceBatchForbidden = "invoicing.batch.forbidden";
 
     /// <summary>409: un pedido ya está en una tanda sin terminar; <c>details.orderIds</c> dice cuáles.</summary>
-    public const string InvoiceBatchOrderInProgress = "invoicing.invoice_batch.order_in_progress";
+    public const string InvoiceBatchOrderInProgress = "invoicing.batch.order_in_progress";
 
     /// <summary>
     /// Si un código guardado y uno actual dicen lo mismo, sin mirar quién los escribió. Las filas anteriores a la mudanza de las

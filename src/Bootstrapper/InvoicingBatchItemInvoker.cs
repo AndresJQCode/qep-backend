@@ -163,7 +163,7 @@ internal sealed partial class InvoicingBatchItemInvoker(
     {
         if (rows.FirstOrDefault(row => row.Kind == nameof(InvoiceKind.Order)) is not { } order)
         {
-            return new InvoiceBatchItemOutcome.Failed(InvoicingErrorCodes.Unavailable);
+            return new InvoiceBatchItemOutcome.Failed(InvoicingErrorCodes.ProviderUnavailable);
         }
 
         if (order.Status is nameof(InvoiceStatus.Created) or nameof(InvoiceStatus.Stamped) or nameof(InvoiceStatus.StampRejected)
