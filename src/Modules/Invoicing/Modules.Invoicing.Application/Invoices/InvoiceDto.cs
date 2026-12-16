@@ -3,7 +3,9 @@ using Modules.Invoicing.Domain;
 namespace Modules.Invoicing.Application;
 
 /// <summary>
-/// Una factura tal como la pantalla la dibuja. BFF: <c>errorCode</c> viaja ya traducido a un código <c>invoicing.invoice.*</c> (los pagos
+/// Una factura tal como la pantalla la dibuja. BFF: <c>errorCode</c> viaja ya traducido a un código <c>invoicing.invoice.*</c>, también el de
+/// una fila que lo guardó con un nombre anterior (<see cref="InvoicingStoredCodes"/>); <c>provider</c> es con el que se emitió esa factura, que
+/// puede no ser el que la empresa tiene hoy y la pantalla no lo puede deducir (los pagos
 /// que no suman llegan como <c>invoicing.invoice.totals_mismatch</c> con <c>expectedPaymentsTotal</c>, para que la pantalla muestre el
 /// total del proveedor junto al de QEP) y <c>orderChanged</c> dice que el pedido ya no estaba en la versión armada.
 /// <c>orderMarkFailed</c> avisa que la factura existe pero el pedido no lleva su marca (se anuló, alguien lo marcó a mano o el envío murió
@@ -43,6 +45,7 @@ public sealed record InvoiceDto(
     int Attempts,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
+    InvoicingProviderRefDto Provider,
     bool OrderMarkFailed = false,
     bool HasPdf = false,
     bool CanSendWhatsApp = false,
@@ -54,12 +57,15 @@ public sealed record InvoiceDto(
     bool CanConfirmAnnulment = false,
     bool OrderUnmarkFailed = false)
 {
+    /// <param name="provider">El de la fila (<see cref="Invoice.ProviderKey"/>).</param>
     /// <param name="queued">Una tanda sin terminar tiene el pedido.</param>
     /// <param name="waitsForOrder">Es la de flete y la del pedido sigue abierta.</param>
     /// <param name="canConfirmAnnulment">Ver <see cref="InvoiceOrderMark.CanConfirmAnnulment"/>.</param>
     /// <param name="orderUnmarkFailed">La fila quedó anulada y el pedido sigue marcado con su número.</param>
     public static InvoiceDto From(
         Invoice invoice,
+        InvoicingProviderRefDto provider,
+        InvoicingStoredCodes codes,
         DateTimeOffset now,
         bool orderMarkFailed = false,
         bool canSendWhatsApp = false,
@@ -69,6 +75,7 @@ public sealed record InvoiceDto(
         bool orderUnmarkFailed = false)
     {
         ArgumentNullException.ThrowIfNull(invoice);
+        ArgumentNullException.ThrowIfNull(codes);
         var awaitingConfirmation = invoice.IsAwaitingConfirmation(now);
         var canResolve = !waitsForOrder && invoice.OffersResolution(now);
         return new(
@@ -78,13 +85,14 @@ public sealed record InvoiceDto(
             invoice.Number,
             invoice.Cufe,
             invoice.ProviderTotal,
-            invoice.ErrorCode,
+            codes.Neutral(invoice.ErrorCode),
             invoice.ErrorDetail,
             invoice.ExpectedPaymentsTotal,
             invoice.OrderChanged,
             invoice.Attempts,
             invoice.CreatedAt,
             invoice.UpdatedAt,
+            provider,
             orderMarkFailed,
             invoice.HasPdf,
             canSendWhatsApp && invoice.HasPdf,

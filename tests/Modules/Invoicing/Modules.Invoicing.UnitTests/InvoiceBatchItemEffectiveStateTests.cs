@@ -58,7 +58,7 @@ public sealed class InvoiceBatchItemEffectiveStateTests
         var item = NewItem();
         item.MarkFailed(storedCode, Now, invoice.Id);
 
-        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, Now), invoice, null, false);
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, Now), invoice, null, false, [], new InvoicingStoredCodes([]));
 
         Assert.Equal(storedCode, dto.ErrorCode);
         Assert.Empty(dto.ProviderErrors);

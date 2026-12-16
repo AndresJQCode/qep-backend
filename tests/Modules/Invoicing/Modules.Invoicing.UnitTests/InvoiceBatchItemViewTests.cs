@@ -109,7 +109,50 @@ public sealed class InvoiceBatchItemViewTests
     }
 
     private static InvoiceBatchItemDto DtoOf(InvoiceBatchItem item, Invoice invoice, DateTimeOffset now) =>
-        InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, false);
+        InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, false, Providers, Codes);
+
+    private static readonly IInvoicingProvider[] Providers =
+        [new ScriptedProvider(InvoiceFixtures.Provider) { Name = "Proveedor guionado" }];
+
+    private static readonly InvoicingStoredCodes Codes = new([]);
+
+    private static InvoiceDto RowOf(Invoice invoice, DateTimeOffset now, bool queued = false) =>
+        InvoiceDto.From(
+            invoice, new InvoicingProviderRefDto(InvoiceFixtures.Provider, "Proveedor guionado"), Codes, now, queued: queued);
+
+    [Fact]
+    public void AnItemShowsTheProviderOfItsLinkedInvoice()
+    {
+        var invoice = CreatedInSiigo();
+        var item = NewItem();
+        item.MarkInvoiced("FV-1-9", Now, invoice.Id);
+
+        var dto = DtoOf(item, invoice, Now);
+
+        Assert.Equal(new InvoicingProviderRefDto("fake", "Proveedor guionado"), dto.Provider);
+    }
+
+    [Fact]
+    public void AnItemWithoutInvoiceHasNoProvider()
+    {
+        var item = NewItem();
+        item.MarkSkipped("invoicing.invoice.not_ready", [], Now);
+
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(null, Now), null, null, false, Providers, Codes);
+
+        Assert.Null(dto.Provider);
+    }
+
+    [Fact]
+    public void AnItemStoredWithASecondSliceBatchCodeReadsTheContractOne()
+    {
+        var item = NewItem();
+        item.MarkFailed("invoicing.invoice_batch.forbidden", Now);
+
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(null, Now), null, null, false, Providers, Codes);
+
+        Assert.Equal("invoicing.batch.forbidden", dto.ErrorCode);
+    }
 
     // «No se pudo marcar el pedido» era de una factura que ya no existe: no hay número que marcar.
     [Fact]
@@ -145,7 +188,7 @@ public sealed class InvoiceBatchItemViewTests
         invoice.ResolveExists("FV-1-9", Now);
 
         var dto = InvoiceBatchItemDto.From(
-            item, item.Effective(invoice, Now, FreightIn(invoice, freightCase)), invoice, null, false);
+            item, item.Effective(invoice, Now, FreightIn(invoice, freightCase)), invoice, null, false, Providers, Codes);
 
         Assert.Empty(dto.ProviderErrors);
         Assert.False(dto.CanResend);
@@ -162,8 +205,8 @@ public sealed class InvoiceBatchItemViewTests
         var item = ToConfirm(invoice);
         var now = Now.AddMinutes(10);
 
-        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, queued);
-        var row = InvoiceDto.From(invoice, now, queued: queued);
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, queued, Providers, Codes);
+        var row = RowOf(invoice, now, queued);
 
         Assert.Equal((true, canResolveMissing), (dto.CanResolve, dto.CanResolveMissing));
         Assert.Equal((true, canResolveMissing), (row.CanResolve, row.CanResolveMissing));
@@ -175,7 +218,7 @@ public sealed class InvoiceBatchItemViewTests
         var invoice = NewInvoice();
         invoice.BeginSend(Now);
 
-        var row = InvoiceDto.From(invoice, Now);
+        var row = RowOf(invoice, Now);
 
         Assert.Equal((false, false), (row.CanResolve, row.CanResolveMissing));
     }
@@ -217,7 +260,7 @@ public sealed class InvoiceBatchItemViewTests
         invoice.ResolveExists("FV-1-9", Now);
 
         var dto = InvoiceBatchItemDto.From(
-            item, item.Effective(invoice, Now, PendingFreight(invoice)), invoice, null, false);
+            item, item.Effective(invoice, Now, PendingFreight(invoice)), invoice, null, false, Providers, Codes);
 
         Assert.Equal("invoicing.invoice.freight_pending", dto.ErrorCode);
         Assert.Empty(dto.ProviderErrors);

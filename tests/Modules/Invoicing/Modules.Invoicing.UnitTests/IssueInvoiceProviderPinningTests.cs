@@ -40,7 +40,8 @@ public sealed class IssueInvoiceProviderPinningTests
             new FakeUnitOfWork(new EventLog()),
             new FakeAuditPublisher(new EventLog()),
             new FakeClock(Now),
-            new IssueInvoiceValidator())
+            new IssueInvoiceValidator(),
+            new InvoicingStoredCodes([]))
             .HandleAsync(new IssueInvoiceCommand(TenantId, OrderId, null), TestContext.Current.CancellationToken);
 
     [Fact]

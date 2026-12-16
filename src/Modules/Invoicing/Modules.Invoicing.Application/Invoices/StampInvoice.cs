@@ -37,6 +37,7 @@ public sealed class StampInvoiceHandler(
     IValidator<StampInvoiceCommand> validator,
     IInvoiceBatchRepository batches,
     IInvoicingOrders orders,
+    InvoicingStoredCodes codes,
     ILogger<StampInvoiceHandler> logger) : ICommandHandler<StampInvoiceCommand, InvoiceDto>
 {
     public async Task<InvoiceDto> HandleAsync(StampInvoiceCommand command, CancellationToken cancellationToken)
@@ -84,6 +85,6 @@ public sealed class StampInvoiceHandler(
             await transaction.CommitAsync(CancellationToken.None);
         }
 
-        return await InvoiceSavedRead.ToDtoAsync(batches, orders, row, now, logger, cancellationToken);
+        return await InvoiceSavedRead.ToDtoAsync(batches, orders, providers, codes, row, now, logger, cancellationToken);
     }
 }

@@ -80,7 +80,8 @@ public sealed class IssueInvoiceHandler(
     IInvoicingUnitOfWork unitOfWork,
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
-    IValidator<IssueInvoiceCommand> validator) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
+    IValidator<IssueInvoiceCommand> validator,
+    InvoicingStoredCodes codes) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
 {
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(IssueInvoiceCommand command, CancellationToken cancellationToken)
     {
@@ -103,6 +104,8 @@ public sealed class IssueInvoiceHandler(
         [
             .. current.Select(row => InvoiceDto.From(
                 row,
+                InvoiceSupport.ProviderRefOf(providers, row.ProviderKey),
+                codes,
                 now,
                 prepared.OrderMarkFailed && row.Kind == InvoiceKind.Order,
                 waitsForOrder: InvoiceSupport.IsFreightWaitingForTheOrder(row, current))),

@@ -84,6 +84,7 @@ public sealed class StampInvoiceHandlerTests
             new StampInvoiceValidator(),
             new NoBatches(),
             new MarkedOrders(),
+            new InvoicingStoredCodes([]),
             NullLogger<StampInvoiceHandler>.Instance);
     }
 

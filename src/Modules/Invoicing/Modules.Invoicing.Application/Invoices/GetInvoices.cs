@@ -25,6 +25,8 @@ public sealed partial class GetInvoicesHandler(
     IInvoiceWhatsApp whatsApp,
     IInvoiceBatchRepository batches,
     IInvoicingOrders orders,
+    IEnumerable<IInvoicingProvider> providers,
+    InvoicingStoredCodes codes,
     ILogger<GetInvoicesHandler> logger) : IQueryHandler<GetInvoicesQuery, IReadOnlyList<InvoiceDto>>
 {
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(GetInvoicesQuery query, CancellationToken cancellationToken)
@@ -64,7 +66,8 @@ public sealed partial class GetInvoicesHandler(
             var orderUnmarkFailed = await InvoiceOrderMark.IsStillMarkedAfterAnnulmentAsync(orders, row, logger, cancellationToken);
             var canConfirmAnnulment = InvoiceOrderMark.CanConfirmAnnulment(row, current, queued, orderUnmarkFailed);
             result.Add(InvoiceDto.From(
-                row, now, orderMarkFailed, canSend, queued, waitsForOrder, canConfirmAnnulment, orderUnmarkFailed));
+                row, InvoiceSupport.ProviderRefOf(providers, row.ProviderKey), codes, now, orderMarkFailed, canSend, queued, waitsForOrder,
+                canConfirmAnnulment, orderUnmarkFailed));
         }
 
         return result;

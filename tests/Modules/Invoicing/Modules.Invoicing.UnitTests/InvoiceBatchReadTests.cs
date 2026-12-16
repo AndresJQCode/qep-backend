@@ -238,7 +238,9 @@ public sealed class InvoiceBatchReadTests
         public bool HasPermission(string permission) => permission == InvoicingPermissions.InvoiceIssue;
 
         public Task<InvoiceBatchDto> DetailAsync() =>
-            new GetInvoiceBatchHandler(this, this, InvoicingDoubles.Access(), this, this, this, this, NullLogger<GetInvoiceBatchHandler>.Instance)
+            new GetInvoiceBatchHandler(
+                this, this, InvoicingDoubles.Access(), this, this, this, this, [], new InvoicingStoredCodes([]),
+                NullLogger<GetInvoiceBatchHandler>.Instance)
                 .HandleAsync(new GetInvoiceBatchQuery(TenantId, _batch.Id), TestContext.Current.CancellationToken);
 
         public Task<InvoiceBatchPageDto> ListAsync() =>

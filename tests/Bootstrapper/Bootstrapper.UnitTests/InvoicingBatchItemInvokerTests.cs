@@ -320,7 +320,9 @@ public sealed class InvoicingBatchItemInvokerTests
         InvokeAsync(
             permitted: true,
             new IssuedDispatcher(
-                [.. rows.Select(row => InvoiceDto.From(row, Now, orderMarkFailed && row.Kind == InvoiceKind.Order))]),
+                [.. rows.Select(row => InvoiceDto.From(
+                    row, new InvoicingProviderRefDto(row.ProviderKey, row.ProviderKey), new InvoicingStoredCodes([]), Now,
+                    orderMarkFailed && row.Kind == InvoiceKind.Order))]),
             new OrderMarks(!orderMarkFailed),
             rows);
 

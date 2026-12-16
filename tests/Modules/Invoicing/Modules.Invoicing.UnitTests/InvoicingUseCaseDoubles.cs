@@ -35,7 +35,7 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 {
     public string Key { get; } = key;
 
-    public string Name => Key;
+    public string Name { get; init; } = key;
 
     public InvoiceTimings Timings { get; init; } = InvoiceFixtures.Timings;
 

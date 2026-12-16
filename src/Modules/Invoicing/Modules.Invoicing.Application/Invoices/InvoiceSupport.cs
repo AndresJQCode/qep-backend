@@ -29,6 +29,12 @@ internal static class InvoiceSupport
         ?? throw new InvoicingConnectionUnavailableException(
             $"The invoicing provider '{providerKey}' of the invoice is not available (not_registered).");
 
+    /// <summary>El proveedor de una fila como la pantalla lo nombra. Uno que ya no está registrado se nombra con su clave: una factura vieja
+    /// de un proveedor retirado se sigue leyendo (a diferencia de <see cref="ProviderOf"/>, que es para hablar con él).</summary>
+    public static InvoicingProviderRefDto ProviderRefOf(IEnumerable<IInvoicingProvider> providers, string providerKey) =>
+        new(providerKey,
+            providers.FirstOrDefault(provider => string.Equals(provider.Key, providerKey, StringComparison.Ordinal))?.Name ?? providerKey);
+
     /// <summary>La factura tal como el proveedor la conoce: <b>siempre</b> de la fila (su conexión y su id).</summary>
     public static InvoiceProviderRef RefOf(Invoice row) => new(row.TenantId, row.ConnectionId, row.ProviderInvoiceId!);
 
