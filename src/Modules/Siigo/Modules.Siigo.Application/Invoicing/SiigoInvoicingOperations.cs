@@ -163,7 +163,8 @@ public sealed class SiigoInvoicingOperations(
         var (settings, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
         if (settings is null)
         {
-            return new SiigoPreparation.Refused(refusal);
+            return new SiigoPreparation.Refused(
+                refusal ?? throw new InvalidOperationException("Settings that do not load always carry their reason."));
         }
 
         // Spec 2026-11-26: la ciudad del exterior sin vincular va a la bandeja del operador antes de armar (el armador la reporta como
@@ -200,13 +201,13 @@ public sealed class SiigoInvoicingOperations(
         Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(input);
-        var (settings, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
-        return settings is null ? refusal : null;
+        var (_, refusal) = await LoadSettingsAsync(tenantId, connectionId, input, cancellationToken);
+        return refusal;
     }
 
-    // La única copia de la moneda que Siigo factura y de la carga de la configuración por conexión: primero la moneda. El motivo sólo vale
-    // cuando no hay configuración.
-    private async Task<(SiigoSettings? Settings, SiigoPreparationRefusal Refusal)> LoadSettingsAsync(
+    // La única copia de la moneda que Siigo factura y de la carga de la configuración por conexión: primero la moneda. Hay configuración o
+    // hay motivo, nunca los dos.
+    private async Task<(SiigoSettings? Settings, SiigoPreparationRefusal? Refusal)> LoadSettingsAsync(
         Guid tenantId, Guid connectionId, SiigoInvoiceInput input, CancellationToken cancellationToken)
     {
         if (!string.Equals(input.Currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
@@ -216,7 +217,7 @@ public sealed class SiigoInvoicingOperations(
 
         var settings = await settingsRepository.FindByConnectionForInvoiceAsync(
             tenantId, connectionId, [.. input.Lines.Select(line => line.VariantId).Distinct()], cancellationToken);
-        return (settings, SiigoPreparationRefusal.NotConfigured);
+        return (settings, settings is null ? SiigoPreparationRefusal.NotConfigured : null);
     }
 
     // Spec §6.2: el cliente se resuelve antes de la factura, en una llamada aparte, y sólo después de la validación completa y de armar la

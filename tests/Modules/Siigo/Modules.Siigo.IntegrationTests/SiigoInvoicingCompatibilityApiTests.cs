@@ -302,7 +302,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
     }
 
     // Tarjeta 520 (CA-1): las tres miran las precondiciones en el orden de la emisión (pedido, empresa, conexión y después lo que decide el
-    // proveedor), así que un mismo pedido da un mismo código. Sin la conexión, el pedido en USD dice que falta la conexión; con ella, la moneda.
+    // Proveedor de facturación), así que un mismo pedido da un mismo código. Sin la conexión, el pedido en USD dice que falta la conexión; con ella, la moneda.
     [Theory]
     [InlineData("NoConnection", "siigo.invoice.no_connection")]
     [InlineData("Currency", "siigo.invoice.currency_unsupported")]
@@ -341,7 +341,7 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
     }
 
-    /// <summary>La promesa de <see cref="InvoicePreparationMode.Check"/>: prepara el borrador sin escribir nada en el proveedor. La usa la
+    /// <summary>La promesa de <see cref="InvoicePreparationMode.Check"/>: prepara el borrador sin escribir nada en el Proveedor de facturación. La usa la
     /// vista previa neutra <c>GET …/electronic-invoices/preview</c> (tarjeta 503); si termina sin usarlo, sale junto con esta prueba.</summary>
     [Fact]
     public async Task ACheckPreparationThroughTheProviderPortNeverWritesInSiigo()

@@ -20,7 +20,7 @@ internal static class SiigoInvoiceSupport
     /// <summary>
     /// El pedido (con las mismas precondiciones de la marca manual: anulado, ya facturado, sin pagar, datos del cliente) y la conexión que
     /// lo factura, en el orden de la emisión: cuenta de cobro sin empresa, <c>siigo.invoice.no_company</c>; empresa sin conexión,
-    /// <c>siigo.invoice.no_connection</c> (422, antes de cualquier llamada). Lo que depende del proveedor (moneda y configuración) se mira
+    /// <c>siigo.invoice.no_connection</c> (422, antes de cualquier llamada). Lo que depende del Proveedor de facturación (moneda y configuración) se mira
     /// después, en <see cref="SiigoInvoicingOperations"/>.
     /// </summary>
     public static async Task<SiigoInvoiceTarget> ResolveTargetAsync(

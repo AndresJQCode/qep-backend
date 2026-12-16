@@ -32,10 +32,11 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **Los `error_code` guardados antes del cambio siguen diciendo `siigo.invoice.*`:** son datos de un documento legal y no se
   reescriben. Lo que compara un código guardado usa `InvoicingErrorCodes.SameReason`, no igualdad.
 - **La disponibilidad, la vista previa y la emisión miran las precondiciones en un solo orden:** pedido → empresa de la cuenta de cobro →
-  conexión asignada → lo que decide el proveedor (moneda y configuración) → sólo en la disponibilidad, las credenciales. La moneda es
-  del proveedor, así que no se pregunta antes de saber cuál factura. Una ruta nueva (las neutras de la tarjeta 503) sigue el mismo orden.
+  conexión asignada → lo que decide el Proveedor de facturación (moneda y configuración) → sólo en la disponibilidad, las credenciales.
+  La moneda es del Proveedor de facturación, así que no se pregunta antes de saber cuál factura. Una ruta nueva (las neutras de la
+  tarjeta 503) sigue el mismo orden.
   Lo fija `AvailabilityPreviewAndIssueAnswerTheSameCodeForTheSameOrder`.
-- **`InvoicePreparationMode.Check` es de la vista previa y no escribe en el proveedor**
+- **`InvoicePreparationMode.Check` es de la vista previa y no escribe en el Proveedor de facturación**
   (`ACheckPreparationThroughTheProviderPortNeverWritesInSiigo`). Hoy lo usa la vista previa vieja por su gemelo de Siigo; el del puerto
   lo estrena la vista previa neutra (503). Si nadie lo usa al cerrar la 503, sale junto con esa prueba.
 - **Sólo se registra el alias de acceso que un caso de uso consulta:** el de `invoice.issue` y el del módulo
@@ -47,7 +48,7 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `CreateSiigoInvoiceBatchHandler`, `GetSiigoInvoiceBatchHandler`, `ListSiigoInvoiceBatchesHandler`), `ISiigoInvoicing`,
   `SiigoInvoicingGateway`, `SiigoLegacyCodes`, `SiigoPaymentChoiceRules` y los validadores viejos, y los alias de `InvoicingAccess`.
   **Una ruta nueva no pasa por una fachada que autorice antes que el caso de uso.**
-- **El `Down` de `MoveInvoicesFromSiigo` se frena** si hay facturas de otro proveedor o ítems de tanda abiertos, antes de tocar nada.
+- **El `Down` de `MoveInvoicesFromSiigo` se frena** si hay facturas de otro Proveedor de facturación o ítems de tanda abiertos, antes de tocar nada.
 
 ## Registro legal y candados
 

@@ -349,7 +349,7 @@ public sealed class InvoiceMoveMigrationTests
         Assert.False(await ExistsAsync(connectionString, "invoicing.invoices"));
     }
 
-    // Tarjeta 520 (CA-5): el rollback dejaría como de Siigo lo que emitió otro proveedor, así que se frena antes de tocar nada.
+    // Tarjeta 520 (CA-5): el rollback dejaría como de Siigo lo que emitió otro Proveedor de facturación, así que se frena antes de tocar nada.
     [Fact]
     public async Task RevertingStopsWhenAnotherProviderHasInvoices()
     {

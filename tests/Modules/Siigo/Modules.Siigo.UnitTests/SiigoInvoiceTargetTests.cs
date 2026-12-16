@@ -8,17 +8,21 @@ namespace Modules.Siigo.UnitTests;
 
 /// <summary>
 /// Tarjeta 520 (CA-1): el orden con que la disponibilidad y la vista previa miran las precondiciones es el de la emisión: pedido, empresa,
-/// conexión y sólo después lo que decide el proveedor (la moneda). Los bordes son los puertos hacia Quotations y Facturación electrónica.
+/// conexión y sólo después lo que decide el Proveedor de facturación (la moneda). Los bordes son los puertos hacia Quotations y
+/// Facturación electrónica.
 /// </summary>
 public sealed class SiigoInvoiceTargetTests
 {
     private static readonly Guid TenantId = Guid.Parse("0193a1b2-000a-7000-8000-00000000000a");
-    private static readonly Guid ConnectionId = Guid.Parse("0193a1b2-0009-7000-8000-000000000009");
+    private const string AssignedConnection = "0193a1b2-0009-7000-8000-000000000009";
+    private static readonly Guid ConnectionId = Guid.Parse(AssignedConnection);
 
+    // Lo esperado es el código con que se rechaza o, si no se rechaza, la conexión que factura.
     [Theory]
     [InlineData("missingOrder", "order.order.not_found")]
     [InlineData("noCompany", "siigo.invoice.no_company")]
     [InlineData("noConnection", "siigo.invoice.no_connection")]
+    [InlineData("companyAndConnection", AssignedConnection)]
     public async Task TheCompanyAndItsConnectionAreCheckedBeforeTheCurrency(string shape, string expected)
     {
         var input = Order() with { Currency = "USD" };
@@ -30,27 +34,18 @@ public sealed class SiigoInvoiceTargetTests
         var orders = new Orders(shape == "missingOrder" ? null : input);
         var assignments = new Assignments(shape == "noConnection" ? null : ConnectionId);
 
-        var failure = await Record.ExceptionAsync(
-            () => SiigoInvoiceSupport.ResolveTargetAsync(orders, assignments, TenantId, input.OrderId, CancellationToken.None));
+        SiigoInvoiceTarget? target = null;
+        var failure = await Record.ExceptionAsync(async () => target =
+            await SiigoInvoiceSupport.ResolveTargetAsync(orders, assignments, TenantId, input.OrderId, CancellationToken.None));
 
-        var code = failure switch
+        var outcome = failure switch
         {
+            null => target?.ConnectionId.ToString(),
             ResourceNotFoundException notFound => notFound.Code,
             SiigoDomainException domain => domain.Code,
-            _ => failure?.GetType().Name,
+            _ => failure.GetType().Name,
         };
-        Assert.Equal(expected, code);
-    }
-
-    [Fact]
-    public async Task WithCompanyAndConnectionTheTargetSaysWhichConnectionWithoutLookingAtTheCurrency()
-    {
-        var input = Order() with { Currency = "USD" };
-
-        var target = await SiigoInvoiceSupport.ResolveTargetAsync(
-            new Orders(input), new Assignments(ConnectionId), TenantId, input.OrderId, CancellationToken.None);
-
-        Assert.Equal((input.OrderId, ConnectionId), (target.Input.OrderId, target.ConnectionId));
+        Assert.Equal(expected, outcome);
     }
 
     [Theory]

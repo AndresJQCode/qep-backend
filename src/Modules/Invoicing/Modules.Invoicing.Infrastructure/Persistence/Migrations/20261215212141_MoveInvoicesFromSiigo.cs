@@ -78,7 +78,7 @@ namespace Modules.Invoicing.Infrastructure.Persistence.Migrations
 
         /// <summary>
         /// El rollback manual: devuelve las tres tablas a <c>siigo</c> con todas sus filas. Sólo aquí hay <c>DROP</c>. Antes de tocar nada,
-        /// dos guardas abortan con el conteo: una factura de otro proveedor (quedaría como de Siigo al perder <c>provider_key</c>) y un ítem
+        /// dos guardas abortan con el conteo: una factura de otro Proveedor de facturación (quedaría como de Siigo al perder <c>provider_key</c>) y un ítem
         /// de tanda abierto (<c>Pending</c> o <c>Sending</c>: su <c>payments_json</c> tiene la forma nueva, que el código viejo no lee).
         /// </summary>
         public const string RevertSql = """
