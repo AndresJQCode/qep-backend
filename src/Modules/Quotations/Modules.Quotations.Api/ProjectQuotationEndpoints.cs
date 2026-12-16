@@ -111,6 +111,15 @@ public static class ProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status428PreconditionRequired)
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
 
+        // El total que quedaría congelado según las fases opcionales aceptadas (tarjeta 526): no escribe, así que no lleva If-Match.
+        group.MapPost("/{quotationId:guid}/approve/preview", PreviewApprovalAsync)
+            .RequireAuthorization(QuotationsPermissions.ProjectManage)
+            .Accepts<PreviewProjectApprovalRequest>("application/json")
+            .Produces<ProjectPlanPricingDto>()
+            .ProducesProblem(StatusCodes.Status403Forbidden)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity);
+
         // Enviar o reenviar por correo (spec 2026-12-15 de envío): sin cuerpo y con If-Match. El enlace de aprobación sólo viaja en el
         // correo: la respuesta es la cotización, sin el token. Reenviar cierra el enlace anterior.
         group.MapPost("/{quotationId:guid}/send", SendAsync)
@@ -363,6 +372,15 @@ public static class ProjectQuotationEndpoints
             new MarkProjectReadyCommand(tenantId, quotationId, expectedVersion), cancellationToken);
         return Ok(httpContext, quotation);
     }
+
+    private static async Task<IResult> PreviewApprovalAsync(
+        Guid tenantId,
+        Guid quotationId,
+        PreviewProjectApprovalRequest request,
+        IRequestDispatcher dispatcher,
+        CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new PreviewProjectApprovalQuery(tenantId, quotationId, request), cancellationToken));
 
     private static async Task<IResult> ApproveAsync(
         Guid tenantId,

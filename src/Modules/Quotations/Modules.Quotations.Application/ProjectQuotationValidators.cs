@@ -358,9 +358,16 @@ public sealed class ApproveProjectQuotationValidator : AbstractValidator<Approve
     private static bool IsMeansOfAPerson(string? channel) => ParseMeansOfAPerson(channel) is not null;
 }
 
+/// <summary>La vista previa de la aprobación (tarjeta 526): la misma regla de fases que aprobar, sin fecha ni medio.</summary>
+public sealed class PreviewProjectApprovalValidator : AbstractValidator<PreviewProjectApprovalRequest>
+{
+    public PreviewProjectApprovalValidator() =>
+        RuleFor(request => request.AcceptedOptionalPhaseIds).MustBeTheAcceptedOptionalPhases();
+}
+
 /// <summary>
-/// La regla de las fases opcionales que acepta el cliente, compartida por aprobar a mano y aprobar por el enlace (spec 2026-12-15 de
-/// envío): la lista viaja completa (vacía si no aceptó ninguna), sin ids vacíos ni repetidos y a lo sumo
+/// La regla de las fases opcionales que acepta el cliente, compartida por aprobar a mano, aprobar por el enlace y la vista previa (spec
+/// 2026-12-15 de envío): la lista viaja completa (vacía si no aceptó ninguna), sin ids vacíos ni repetidos y a lo sumo
 /// <see cref="ProjectPlanLimits.Phases"/>. Que sean fases opcionales de esta cotización lo comprueba <see cref="ProjectAcceptedPhases"/>.
 /// </summary>
 internal static class AcceptedOptionalPhaseRules

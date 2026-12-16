@@ -387,6 +387,29 @@ public sealed class ProjectApprovalApiTests(SharedQuotationsHost sharedHost) : I
         Assert.Equal(QuotationStatus.Draft, (await StoredAsync(setup.Factory, saved.Id)).Status);
     }
 
+    // Tarjeta 526, CA-5: el detalle dice quién registró la aprobación, para todo lector.
+    [Fact]
+    public async Task TheApprovalCarriesTheNameOfWhoRecordedIt()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var ready = await ReadyAsync(setup);
+        var (memberId, userId) = await SeedMemberAsync(setup.Factory, setup.TenantId, "Laura Lider");
+        using var second = CreateClient(setup.Factory, userId.ToString(), setup.TenantId.ToString(), ProjectManagerPermissions);
+
+        using var response = await ApproveAsync(
+            setup, ready, ApprovalBody(InDays(0)), "projects_quotation_approved_recorded_by_name.json", second);
+
+        var approved = await ReadAsync(response, HttpStatusCode.OK);
+        Assert.Equal($"\"{ready.Version + 1}\"", response.Headers.ETag?.Tag);
+        Assert.Equal(((Guid?)memberId, "Laura Lider"), (approved.Approval!.RecordedBy, approved.Approval.RecordedByName));
+
+        using var read = await SendAsync(setup.Estimator, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{ready.Id}");
+        var detail = await ReadAsync(read, HttpStatusCode.OK);
+        Assert.Equal("Laura Lider", detail.Approval!.RecordedByName);
+    }
+
     [Fact]
     public async Task OnlyWhoManagesApproves()
     {

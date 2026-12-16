@@ -279,6 +279,9 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<ApproveProjectQuotationCommand, ProjectQuotationDto>,
             ApproveProjectQuotationHandler>();
+        services.AddScoped<
+            IQueryHandler<PreviewProjectApprovalQuery, ProjectPlanPricingDto>,
+            PreviewProjectApprovalHandler>();
         // Enviar o reenviar por correo, con el enlace de aprobación del cliente (spec 2026-12-15 de envío).
         services.AddScoped<
             ICommandHandler<SendProjectQuotationCommand, ProjectQuotationDto>,
