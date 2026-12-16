@@ -116,6 +116,11 @@ public sealed class Product
     /// (inventario básico). Un servicio nunca. Fuera de <see cref="ProductDetails"/> porque un PUT
     /// que no lo manda lo conserva.
     /// </summary>
+    /// <remarks>
+    /// Ojo en una consulta LINQ que va a SQL: ahí <c>product.TracksInventory</c> es la columna guardada, no este
+    /// getter. Un <c>Where</c> o una proyección deben aplicar la regla: <see cref="TracksInventoryFor"/> al armar
+    /// el resultado, o filtrar también por <see cref="Kind"/>.
+    /// </remarks>
     public bool TracksInventory => TracksInventoryFor(Kind, _tracksInventory);
 
     /// <summary>

@@ -289,14 +289,16 @@ public sealed class ProductExportApiTests
             },
             TestContext.Current.CancellationToken);
         created.EnsureSuccessStatusCode();
+        var service = await created.Content.ReadFromJsonAsync<ProductResponse>(TestContext.Current.CancellationToken);
+        Assert.NotNull(service);
 
-        // Arreglo: un pod viejo no conoce la columna, así que su INSERT toma el default de la base (true). La base
-        // es de esta prueba y tiene un solo producto.
+        // Arreglo: un pod viejo no conoce la columna, así que su INSERT toma el default de la base (true).
         await using (var connection = new NpgsqlConnection(database.GetConnectionString()))
         {
             await connection.OpenAsync(TestContext.Current.CancellationToken);
             await using var command = new NpgsqlCommand(
-                "UPDATE catalog.products SET tracks_inventory = true", connection);
+                "UPDATE catalog.products SET tracks_inventory = true WHERE id = @id", connection);
+            command.Parameters.AddWithValue("id", service.Id);
             Assert.Equal(1, await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken));
         }
 
