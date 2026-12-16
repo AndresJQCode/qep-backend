@@ -150,24 +150,6 @@ public interface ISiigoCompanyAssignments
         Guid tenantId, Guid actorId, Guid connectionId, Guid companyId, long expectedSettingsVersion, CancellationToken cancellationToken);
 }
 
-/// <summary>Las llamadas a Siigo que fallaron (<c>siigo.call_failures</c>), sólo lectura y sin tracking: la escritura es de
-/// <see cref="ISiigoCallFailureLog"/>. Todo filtra por <c>tenant_id</c>.</summary>
-public interface ISiigoCallFailureRepository
-{
-    /// <summary>La página pedida, de la más nueva a la más vieja, y el total con los mismos filtros. Un filtro nulo no se aplica.</summary>
-    Task<(IReadOnlyList<SiigoCallFailure> Items, int Total)> SearchAsync(
-        Guid tenantId,
-        SiigoCallOperation? operation,
-        int? status,
-        DateTimeOffset? since,
-        DateTimeOffset? until,
-        int page,
-        int pageSize,
-        CancellationToken cancellationToken);
-
-    Task<SiigoCallFailure?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
-}
-
 /// <summary>Una variante de QEP tal como la tabla de vínculos la pinta: <paramref name="DisplayName"/> es el producto más los valores de
 /// sus opciones; <paramref name="IsActive"/> exige variante y producto activos.</summary>
 public sealed record SiigoVariantRef(Guid VariantId, string DisplayName, string Code, bool IsActive);
@@ -258,4 +240,19 @@ public interface ISiigoInvoicing
 
     /// <summary>La tanda sin terminar que tiene a ese pedido, o <c>null</c>.</summary>
     Task<Guid?> FindQueuedBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
+
+    /// <summary>Las llamadas a Siigo que fallaron, que guarda Facturación electrónica: sólo las de Siigo. <paramref name="operation"/> es
+    /// el nombre canónico de la operación; los demás filtros llegan como texto, ya validados.</summary>
+    Task<CallFailures.SiigoCallFailurePageDto> ListCallFailuresAsync(
+        Guid tenantId,
+        string? operation,
+        string? status,
+        string? since,
+        string? until,
+        string? page,
+        string? pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>La falla de Siigo con ese id; la de otro Proveedor de facturación es 404 como si no existiera.</summary>
+    Task<CallFailures.SiigoCallFailureDetailDto> GetCallFailureAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);
 }

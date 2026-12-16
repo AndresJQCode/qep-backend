@@ -30,6 +30,8 @@ public static class InvoicingInfrastructureExtensions
         services.AddScoped<IInvoiceBatchRepository, InvoiceBatchRepository>();
         services.AddScoped<IInvoicingUnitOfWork, InvoicingUnitOfWork>();
         services.AddScoped<IInvoicingAuditPublisher, InvoicingAuditPublisher>();
+        services.AddScoped<IInvoicingCallFailureLog, InvoicingCallFailureLog>();
+        services.AddScoped<IInvoicingCallFailureRepository, InvoicingCallFailureRepository>();
 
         // Las tandas de facturación: un worker por réplica, con timbre. Quien factura cada pedido (IInvoiceBatchItemInvoker) vive en
         // Bootstrapper, porque corre el handler como la persona que pidió la tanda.

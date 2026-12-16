@@ -37,6 +37,8 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
 
     internal DbSet<InvoiceBatchItem> InvoiceBatchItems => Set<InvoiceBatchItem>();
 
+    internal DbSet<InvoicingCallFailure> CallFailures => Set<InvoicingCallFailure>();
+
     // Proyección de escritura de audit.entries (ExcludeFromMigrations): el módulo Audit es dueño de la tabla.
     internal DbSet<AuditEntry> AuditEntries => Set<AuditEntry>();
 
@@ -46,6 +48,7 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
         ConfigureCompanyProvider(modelBuilder);
         ConfigureInvoice(modelBuilder);
         ConfigureInvoiceBatch(modelBuilder);
+        ConfigureCallFailure(modelBuilder);
     }
 
     // La empresa es una referencia blanda: otro esquema, sin FK. El borrado de una empresa lo frena CompanyUsageChecker (la fila con
@@ -121,6 +124,34 @@ public sealed class InvoicingDbContext(DbContextOptions<InvoicingDbContext> opti
         invoice.HasIndex(value => new { value.TenantId, value.ConnectionId })
             .HasDatabaseName("IX_invoices_tenant_connection_status")
             .HasFilter("status IN ('Pending', 'Unknown')");
+    }
+
+    // Spec 2026-12-16: las llamadas a un Proveedor de facturación que fallaron. Append-only; la expiración (7 días) la hace
+    // InvoicingCallFailureLog al escribir.
+    private static void ConfigureCallFailure(ModelBuilder modelBuilder)
+    {
+        var failure = modelBuilder.Entity<InvoicingCallFailure>();
+        failure.ToTable("call_failures", Schema);
+        failure.HasKey(value => value.Id).HasName("PK_call_failures");
+        failure.Property(value => value.Id).HasColumnName("id").ValueGeneratedNever();
+        failure.Property(value => value.TenantId).HasColumnName("tenant_id");
+        failure.Property(value => value.ProviderKey).HasColumnName("provider_key").HasMaxLength(InvoicingCallFailure.ProviderKeyMaxLength);
+        failure.Property(value => value.ConnectionId).HasColumnName("connection_id");
+        failure.Property(value => value.Operation).HasColumnName("operation").HasMaxLength(InvoicingCallFailure.OperationMaxLength);
+        failure.Property(value => value.Method).HasColumnName("method").HasMaxLength(InvoicingCallFailure.MethodMaxLength);
+        failure.Property(value => value.Path).HasColumnName("path").HasMaxLength(InvoicingCallFailure.PathMaxLength);
+        failure.Property(value => value.Status).HasColumnName("status");
+        failure.Property(value => value.Reason).HasColumnName("reason").HasMaxLength(InvoicingCallFailure.ReasonMaxLength);
+        failure.Property(value => value.IdempotencyKey).HasColumnName("idempotency_key").HasMaxLength(InvoicingCallFailure.IdempotencyKeyMaxLength);
+        failure.Property(value => value.ProviderInvoiceId).HasColumnName("provider_invoice_id").HasMaxLength(InvoicingCallFailure.ProviderInvoiceIdMaxLength);
+        failure.Property(value => value.RequestCurl).HasColumnName("request_curl").HasColumnType("text");
+        failure.Property(value => value.ResponseBody).HasColumnName("response_body").HasColumnType("text");
+        failure.Property(value => value.SubjectId).HasColumnName("subject_id");
+        failure.Property(value => value.TraceId).HasColumnName("trace_id").HasMaxLength(InvoicingCallFailure.TraceIdMaxLength);
+        failure.Property(value => value.OccurredAt).HasColumnName("occurred_at");
+        // La lista del tenant, de la más nueva a la más vieja; y la expiración, que busca lo vencido de todos los tenants.
+        failure.HasIndex(value => new { value.TenantId, value.OccurredAt }).IsDescending(false, true).HasDatabaseName("IX_call_failures_tenant_occurred");
+        failure.HasIndex(value => value.OccurredAt).HasDatabaseName("IX_call_failures_occurred");
     }
 
     // Las tandas de facturación: una fila por tanda y una por pedido. Sin FKs a otros esquemas (pedido y usuario son referencias

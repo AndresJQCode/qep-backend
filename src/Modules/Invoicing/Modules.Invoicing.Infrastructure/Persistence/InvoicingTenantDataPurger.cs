@@ -4,7 +4,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Modules.Invoicing.Infrastructure.Persistence;
 
 /// <summary>Todo lo que Facturación electrónica guarda de la empresa (el tenant que se elimina): las asignaciones de cada empresa a su
-/// proveedor, las tandas y las facturas. <c>invoicing.invoices</c> es el registro de documentos legales y esta es la única purga que
+/// proveedor, las tandas, las facturas y las llamadas fallidas. <c>invoicing.invoices</c> es el registro de documentos legales y esta es la única purga que
 /// tiene: borrarlo aquí no anula la factura en el proveedor ni en la DIAN. Ninguna fila guarda objetos en R2.</summary>
 internal sealed class InvoicingTenantDataPurger(InvoicingDbContext dbContext) : ITenantDataPurger
 {
@@ -14,6 +14,7 @@ internal sealed class InvoicingTenantDataPurger(InvoicingDbContext dbContext) : 
 
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
+        new("invoicing", "call_failures"),
         new("invoicing", "company_providers"),
         new("invoicing", "invoice_batch_items"),
         new("invoicing", "invoice_batches"),
@@ -38,6 +39,8 @@ internal sealed class InvoicingTenantDataPurger(InvoicingDbContext dbContext) : 
             $"DELETE FROM invoicing.invoice_batches WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM invoicing.invoices WHERE tenant_id = {tenantId}", cancellationToken);
+        rows += await dbContext.Database.ExecuteSqlAsync(
+            $"DELETE FROM invoicing.call_failures WHERE tenant_id = {tenantId}", cancellationToken);
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM invoicing.company_providers WHERE tenant_id = {tenantId}", cancellationToken);
         return rows;

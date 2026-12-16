@@ -2,24 +2,25 @@ using System.Diagnostics;
 using BuildingBlocks.Application;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Modules.Siigo.Application;
-using Modules.Siigo.Domain;
+using Modules.Invoicing.Application;
+using Modules.Invoicing.Domain;
 using Modules.Tenancy.Application;
 
-namespace Modules.Siigo.Infrastructure.Persistence;
+namespace Modules.Invoicing.Infrastructure.Persistence;
 
 /// <summary>
-/// Spec 2026-11-21: escribe en <c>siigo.call_failures</c> cada llamada a Siigo que falló. <b>Contexto propio</b>: el del request puede tener
-/// cambios a medias que no deben commitearse (el rechazo de una factura se guarda en su fila aparte), y la fila de la falla no se va con una
-/// transacción que se revierte. <b>No propaga sus errores</b>: quien lo llama está por devolver el resultado real de Siigo. La expiración
-/// no tiene worker: cada escritura borra, de paso, un lote acotado de lo que pasó de <see cref="RetentionDays"/> días, de todos los tenants
-/// (el registro es operativo). Sin tenant en el contexto (un llamador que no viene de un request) no hay a quién atar la fila y no escribe.
+/// Spec 2026-12-16: escribe en <c>invoicing.call_failures</c> cada llamada a un Proveedor de facturación que falló. <b>Contexto propio</b>:
+/// el del request puede tener cambios a medias que no deben commitearse (el rechazo de una factura se guarda en su fila aparte), y la fila
+/// de la falla no se va con una transacción que se revierte. <b>No propaga sus errores</b>: quien lo llama está por devolver el resultado
+/// real del proveedor. La expiración no tiene worker: cada escritura borra, de paso, un lote acotado de lo que pasó de
+/// <see cref="RetentionDays"/> días, de todos los tenants y de todos los proveedores (el registro es operativo). Sin tenant en el contexto
+/// (un llamador que no viene de un request) no hay a quién atar la fila y no escribe.
 /// </summary>
-internal sealed partial class SiigoCallFailureLog(
-    DbContextOptions<SiigoDbContext> options,
+internal sealed partial class InvoicingCallFailureLog(
+    DbContextOptions<InvoicingDbContext> options,
     IExecutionContext executionContext,
     IClock clock,
-    ILogger<SiigoCallFailureLog> logger) : ISiigoCallFailureLog
+    ILogger<InvoicingCallFailureLog> logger) : IInvoicingCallFailureLog
 {
     /// <summary>Lo que se conserva: la última semana, para lecturas y escrituras por igual (decisión del owner, 2026-11-21).</summary>
     public const int RetentionDays = 7;
@@ -29,13 +30,14 @@ internal sealed partial class SiigoCallFailureLog(
 
     [LoggerMessage(
         Level = LogLevel.Error,
-        Message = "The failed Siigo call ({Operation} {Method}) could not be saved. The result of the call is not affected; the record is lost.")]
-    private static partial void LogRecordFailed(ILogger logger, SiigoCallOperation operation, string method, Exception exception);
+        Message = "The failed call to the invoicing provider {Provider} ({Operation} {Method}) could not be saved. The result of the call is "
+            + "not affected; the record is lost.")]
+    private static partial void LogRecordFailed(ILogger logger, string provider, string operation, string method, Exception exception);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "The expired failed Siigo calls could not be deleted. The new record was saved.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The expired failed calls could not be deleted. The new record was saved.")]
     private static partial void LogExpiryFailed(ILogger logger, Exception exception);
 
-    public async Task RecordAsync(SiigoCallFailureReport report, CancellationToken cancellationToken)
+    public async Task RecordAsync(InvoicingCallFailureReport report, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(report);
         try
@@ -46,9 +48,10 @@ internal sealed partial class SiigoCallFailureLog(
             }
 
             var now = clock.UtcNow;
-            await using var dbContext = new SiigoDbContext(options);
-            dbContext.CallFailures.Add(SiigoCallFailure.Create(
+            await using var dbContext = new InvoicingDbContext(options);
+            dbContext.CallFailures.Add(InvoicingCallFailure.Create(
                 tenantId,
+                report.ProviderKey,
                 report.ConnectionId,
                 report.Operation,
                 report.Method,
@@ -56,7 +59,7 @@ internal sealed partial class SiigoCallFailureLog(
                 report.Status,
                 report.Reason,
                 report.IdempotencyKey,
-                report.SiigoInvoiceId,
+                report.ProviderInvoiceId,
                 report.RequestCurl,
                 report.ResponseBody,
                 SubjectOf(executionContext),
@@ -66,14 +69,14 @@ internal sealed partial class SiigoCallFailureLog(
 
             await ExpireAsync(dbContext, now, cancellationToken);
         }
-        // Deliberadamente ancho: se llama con el resultado de Siigo en la mano, y un log caído no lo reemplaza por una excepción.
+        // Deliberadamente ancho: se llama con el resultado del proveedor en la mano, y un log caído no lo reemplaza por una excepción.
         catch (Exception exception) when (exception is not OperationCanceledException)
         {
-            LogRecordFailed(logger, report.Operation, report.Method, exception);
+            LogRecordFailed(logger, report.ProviderKey, report.Operation, report.Method, exception);
         }
     }
 
-    private async Task ExpireAsync(SiigoDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken)
+    private async Task ExpireAsync(InvoicingDbContext dbContext, DateTimeOffset now, CancellationToken cancellationToken)
     {
         try
         {

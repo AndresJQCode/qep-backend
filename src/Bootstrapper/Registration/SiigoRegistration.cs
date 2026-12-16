@@ -78,6 +78,8 @@ internal static class SiigoRegistration
         services.AddScoped<ISiigoForeignCityInbox, SiigoForeignCityInbox>();
         // Spec 2026-12-15 (facturas y tandas): las rutas viejas de facturas y tandas leen y escriben en Facturación electrónica.
         services.AddScoped<ISiigoInvoicing, SiigoInvoicingGateway>();
+        // Spec 2026-12-16: las llamadas fallidas del cliente de Siigo se guardan en Facturación electrónica.
+        services.AddScoped<ISiigoCallFailureLog, SiigoInvoicingCallFailureLog>();
         // Spec 2026-12-15: Siigo como proveedor de Facturación electrónica (SiigoInvoicingProvider): lo que cuenta y el espejo de la
         // empresa en siigo.settings.company_id.
         services.AddScoped<SiigoInvoicingFacts>();

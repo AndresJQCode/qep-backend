@@ -170,7 +170,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         await AssertNothingChangedAsync(world);
         Assert.Equal(
             1,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM siigo.call_failures WHERE operation = 'InvoiceRead'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.call_failures WHERE operation = 'InvoiceRead'"));
     }
 
     [Fact]

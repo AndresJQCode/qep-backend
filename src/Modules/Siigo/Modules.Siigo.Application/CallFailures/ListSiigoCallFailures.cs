@@ -16,30 +16,6 @@ public sealed record ListSiigoCallFailuresQuery(
     Guid TenantId, string? Operation, string? Status, string? From, string? To, string? Page, string? PageSize)
     : IQuery<SiigoCallFailurePageDto>;
 
-/// <summary>La paginación de la lista de fallas de Siigo. Un valor fuera de rango se recorta, y la respuesta devuelve el que se usó. La
-/// lista de tandas la pagina Facturación electrónica con su propia copia (<c>InvoiceBatchPaging</c>): el repo tiene una clase de paginado
-/// por módulo y los dos no se ven; ésta desaparece cuando las llamadas fallidas pasen a Facturación electrónica y se retire la ruta
-/// vieja.</summary>
-public static class SiigoCallFailurePaging
-{
-    public const int DefaultPageSize = 25;
-
-    public const int MaxPageSize = 100;
-
-    /// <summary>La última página cuyo desplazamiento (<c>(page - 1) * pageSize</c>) cabe en un <c>int</c> con el tamaño máximo. Una mayor
-    /// se recorta a ésta: sin el tope el producto se desborda y la consulta sale con un desplazamiento negativo (500).</summary>
-    public const int MaxPage = int.MaxValue / MaxPageSize;
-
-    public static int NormalizePage(int page) => Math.Clamp(page, 1, MaxPage);
-
-    public static int NormalizePageSize(int pageSize) => pageSize switch
-    {
-        < 1 => DefaultPageSize,
-        > MaxPageSize => MaxPageSize,
-        _ => pageSize,
-    };
-}
-
 public sealed class ListSiigoCallFailuresValidator : AbstractValidator<ListSiigoCallFailuresQuery>
 {
     public ListSiigoCallFailuresValidator()
@@ -72,7 +48,7 @@ public sealed class ListSiigoCallFailuresValidator : AbstractValidator<ListSiigo
     }
 }
 
-/// <summary>La lectura de los filtros de texto, la misma en el validador y en el handler. Un instante sin offset (<c>2026-11-21</c>) es UTC.</summary>
+/// <summary>La lectura de los filtros de texto en la validación de las rutas viejas. Un instante sin offset (<c>2026-11-21</c>) es UTC.</summary>
 internal static class ListSiigoCallFailuresQueryParser
 {
     public static bool TryInt(string? value, out int result) =>
@@ -83,13 +59,13 @@ internal static class ListSiigoCallFailuresQueryParser
 }
 
 /// <summary>
-/// Spec 2026-11-21. En orden: tenant, permiso y módulo (403, nunca 404); la forma (422). Sin curl ni respuesta en la lista: ver
-/// <see cref="SiigoCallFailureSummaryDto"/>.
+/// La fachada de la ruta vieja (spec 2026-12-16): tenant, permiso y módulo de Siigo (403, nunca 404) y la forma (422); la lista la arma
+/// Facturación electrónica, sólo con las de Siigo.
 /// </summary>
 public sealed class ListSiigoCallFailuresHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
-    ISiigoCallFailureRepository repository,
+    ISiigoInvoicing invoicing,
     IValidator<ListSiigoCallFailuresQuery> validator) : IQueryHandler<ListSiigoCallFailuresQuery, SiigoCallFailurePageDto>
 {
     public async Task<SiigoCallFailurePageDto> HandleAsync(ListSiigoCallFailuresQuery query, CancellationToken cancellationToken)
@@ -98,18 +74,11 @@ public sealed class ListSiigoCallFailuresHandler(
         await SiigoAuthorization.EnsureAsync(executionContext, tenantModules, query.TenantId, SiigoPermissions.CallsRead, cancellationToken);
         await validator.ValidateAndThrowAsync(query, cancellationToken);
 
-        var page = SiigoCallFailurePaging.NormalizePage(Int(query.Page) ?? 1);
-        var pageSize = SiigoCallFailurePaging.NormalizePageSize(Int(query.PageSize) ?? 0);
-        SiigoCallOperation? operation = string.IsNullOrWhiteSpace(query.Operation)
+        var operation = string.IsNullOrWhiteSpace(query.Operation)
             ? null
-            : Enum.Parse<SiigoCallOperation>(query.Operation.Trim(), ignoreCase: true);
+            : Enum.Parse<SiigoCallOperation>(query.Operation.Trim(), ignoreCase: true).ToString();
 
-        var (items, total) = await repository.SearchAsync(
-            query.TenantId, operation, Int(query.Status), Date(query.From), Date(query.To), page, pageSize, cancellationToken);
-        return new SiigoCallFailurePageDto([.. items.Select(SiigoCallFailureSummaryDto.From)], total, page, pageSize);
+        return await invoicing.ListCallFailuresAsync(
+            query.TenantId, operation, query.Status, query.From, query.To, query.Page, query.PageSize, cancellationToken);
     }
-
-    private static int? Int(string? value) => ListSiigoCallFailuresQueryParser.TryInt(value, out var parsed) ? parsed : null;
-
-    private static DateTimeOffset? Date(string? value) => ListSiigoCallFailuresQueryParser.TryDate(value, out var parsed) ? parsed : null;
 }
