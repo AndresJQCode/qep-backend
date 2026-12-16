@@ -37,6 +37,8 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 
     public string Name { get; init; } = key;
 
+    public InvoicingCallFailureProfile CallFailures { get; } = new(["Send"], [new("X-Test-Key", "<TEST_KEY>")]);
+
     public InvoiceTimings Timings { get; init; } = InvoiceFixtures.Timings;
 
     public Func<InvoiceProviderRef, InvoiceStampResult>? Stamp { get; set; }

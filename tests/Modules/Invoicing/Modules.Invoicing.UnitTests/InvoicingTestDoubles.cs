@@ -244,6 +244,8 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
 
     public string Name { get; } = name;
 
+    public InvoicingCallFailureProfile CallFailures { get; init; } = new(["Send"], [new("X-Test-Key", "<TEST_KEY>")]);
+
     public List<InvoicingConnectionRef> Connections { get; } = [];
 
     public Dictionary<Guid, IReadOnlyList<string>> MissingSteps { get; } = [];

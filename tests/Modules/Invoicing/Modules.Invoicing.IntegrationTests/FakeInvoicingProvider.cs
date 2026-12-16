@@ -21,6 +21,8 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
 
     public string Name => "Proveedor de pruebas";
 
+    public InvoicingCallFailureProfile CallFailures { get; } = new(["Send"], [new("X-Fake-Key", "<FAKE_KEY>")]);
+
     public InvoiceTimings Timings { get; } = new(TimeSpan.FromHours(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(3));
 
     public Guid ConnectionId { get; } = Guid.CreateVersion7();

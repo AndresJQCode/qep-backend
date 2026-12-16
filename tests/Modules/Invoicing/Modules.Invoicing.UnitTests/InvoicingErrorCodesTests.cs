@@ -25,6 +25,7 @@ public sealed class InvoicingErrorCodesTests
     [InlineData(InvoicingErrorCodes.ProviderUnavailable, "invoicing.provider_unavailable")]
     [InlineData(InvoicingErrorCodes.InvoiceStampRejected, "invoicing.invoice.stamp_rejected")]
     [InlineData(InvoicingErrorCodes.UnexpectedResponse, "invoicing.unexpected_response")]
+    [InlineData(InvoicingErrorCodes.CallFailureNotFound, "invoicing.call_failure.not_found")]
     public void TheBatchAndProviderCodesAreTheContractOnes(string code, string expected) => Assert.Equal(expected, code);
 
     [Fact]

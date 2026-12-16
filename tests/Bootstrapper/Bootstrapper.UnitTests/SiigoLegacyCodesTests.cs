@@ -40,7 +40,7 @@ public sealed class SiigoLegacyCodesTests
             .Select(field => (string)field.GetRawConstantValue()!)
             .Where(code => code.StartsWith("siigo.invoice.", StringComparison.Ordinal)
                 || code.StartsWith("siigo.invoice_batch.", StringComparison.Ordinal)
-                || code is "siigo.connection_unavailable" or "siigo.unavailable")
+                || code is "siigo.connection_unavailable" or "siigo.unavailable" or "siigo.call_failure.not_found")
             // Los que hoy son literales en el código, sin constante pública.
             .Append("siigo.invoice.rejected")
             .Append("siigo.invoice.order_rejected")

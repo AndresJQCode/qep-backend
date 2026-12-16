@@ -46,6 +46,10 @@ public interface IInvoicingProvider
     /// <summary>El nombre que ve la pantalla.</summary>
     string Name { get; }
 
+    /// <summary>Las operaciones que este proveedor registra cuando fallan y las credenciales que su adaptador enmascara. Sin miembro por
+    /// defecto a propósito: un proveedor nuevo no compila sin declararlo.</summary>
+    InvoicingCallFailureProfile CallFailures { get; }
+
     /// <summary>Las conexiones del tenant con este proveedor, por nombre. Es lo que ofrece el selector y lo que decide qué proveedor es
     /// dueño de una conexión.</summary>
     Task<IReadOnlyList<InvoicingConnectionRef>> ListConnectionsAsync(Guid tenantId, CancellationToken cancellationToken);
@@ -94,6 +98,55 @@ public interface IInvoicingProvider
 
 /// <summary>Una empresa del tenant tal como la pantalla de facturación la necesita.</summary>
 public sealed record InvoicingCompanyRef(Guid Id, string Name, string TaxId, bool IsActive);
+
+/// <summary>
+/// Una llamada a un Proveedor de facturación que falló, lista para guardarse en <c>invoicing.call_failures</c> (spec 2026-12-16).
+/// <paramref name="RequestCurl"/> es el <c>curl</c> reproducible de la petición, con las credenciales ya enmascaradas por el adaptador;
+/// <paramref name="ResponseBody"/>, lo que contestó el proveedor (nulo si no hubo respuesta). <paramref name="IdempotencyKey"/> y
+/// <paramref name="ProviderInvoiceId"/> atan la fila a <c>invoicing.invoices</c>. Llevan datos del cliente: el <c>ToString</c> no los escribe.
+/// </summary>
+public sealed record InvoicingCallFailureReport(
+    string ProviderKey,
+    Guid ConnectionId,
+    string Operation,
+    string Method,
+    string Path,
+    int? Status,
+    string Reason,
+    string? IdempotencyKey,
+    string? ProviderInvoiceId,
+    string RequestCurl,
+    string? ResponseBody)
+{
+    public override string ToString() => "InvoicingCallFailureReport { }";
+}
+
+/// <summary>El registro de las llamadas fallidas. Lo llama el adaptador de cada Proveedor de facturación en cada llamada que falla.
+/// <b>No propaga sus propios errores</b>: quien lo llama está a punto de devolver el resultado real del proveedor.</summary>
+public interface IInvoicingCallFailureLog
+{
+    Task RecordAsync(InvoicingCallFailureReport report, CancellationToken cancellationToken);
+}
+
+/// <summary>Las llamadas fallidas (<c>invoicing.call_failures</c>), sólo lectura y sin tracking: la escritura es de
+/// <see cref="IInvoicingCallFailureLog"/>. Todo filtra por <c>tenant_id</c>.</summary>
+public interface IInvoicingCallFailureRepository
+{
+    /// <summary>La página pedida, de la más nueva a la más vieja, y el total con los mismos filtros. Un filtro nulo no se aplica.</summary>
+    Task<(IReadOnlyList<InvoicingCallFailure> Items, int Total)> SearchAsync(
+        Guid tenantId,
+        string? providerKey,
+        string? operation,
+        int? status,
+        DateTimeOffset? since,
+        DateTimeOffset? until,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken);
+
+    /// <summary>La falla del tenant con ese id; con <paramref name="providerKey"/>, sólo si es de ese proveedor.</summary>
+    Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken);
+}
 
 /// <summary>Companies. Todas las empresas del tenant (activas e inactivas) y la búsqueda de una; nunca una de otro tenant.</summary>
 public interface IInvoicingCompanyDirectory
