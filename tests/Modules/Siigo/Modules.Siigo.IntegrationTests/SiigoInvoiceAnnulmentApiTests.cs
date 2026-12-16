@@ -258,8 +258,9 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         await AssertNothingChangedAsync(world);
     }
 
+    // Pausar es dejar de emitir, no perder lo emitido (spec 2026-12-15 cambiar de proveedor): la anulación se consulta y suelta el pedido.
     [Fact]
-    public async Task APausedConnectionIs409AndSiigoIsNotRead()
+    public async Task APausedConnectionStillConfirmsTheAnnulmentOfAnIssuedInvoice()
     {
         await using var lease = await RentAsync();
         var database = lease.Database;
@@ -268,11 +269,14 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         AnnulledInSiigo(world, OrderInvoiceId);
         await ExecuteAsync(world.ConnectionString, "UPDATE integrations.connections SET status = 'Paused'");
 
-        var response = await PostAnnulmentAsync(world);
+        var rows = await ReadAsync(await PostAnnulmentAsync(world));
 
-        await AssertProblemAsync(response, HttpStatusCode.Conflict, "siigo.connection_unavailable");
-        await AssertNothingChangedAsync(world);
-        Assert.Equal(0, InvoiceReads(world));
+        var row = Assert.Single(rows.EnumerateArray());
+        Assert.Equal(
+            ("Order", "Annulled", "FV-1-123", "siigo.invoice.annulled_in_siigo"),
+            (Text(row, "kind"), Text(row, "status"), Text(row, "number"), Text(row, "errorCode")));
+        Assert.False((await GetOrderAsync(world)).GetProperty("invoiced").GetBoolean());
+        Assert.Equal(1, InvoiceReads(world));
     }
 
     // Todo o nada también cuando lo que falla es la segunda lectura: la del pedido ya se confirmó y aun así no se toca.
