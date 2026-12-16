@@ -10,7 +10,12 @@ namespace Modules.Siigo.Application.Invoicing;
 /// <summary>La forma de pago que quien factura eligió para un comprobante, en la factura de ese tipo (<c>Order</c> por defecto).</summary>
 public sealed record SiigoPaymentChoice(string? Kind, Guid ProofId, string? SiigoPaymentTypeId);
 
-/// <summary>La forma de cada forma de pago elegida: son las claves del 422 de la ruta.</summary>
+/// <summary>
+/// La forma de cada forma de pago elegida: son las claves del 422 de la ruta. Es a propósito una segunda copia de
+/// <c>InvoicePaymentInputRules</c> (Facturación electrónica, que Siigo no ve): las claves del cuerpo son otras. La ruta vieja valida con
+/// ésta y el gateway vuelve a validar con aquélla, así que tienen que aceptar lo mismo: lo exige
+/// <c>PaymentChoiceRulesParityTests.TheOldAndTheNewRulesAgree</c>. Se va con la ruta vieja.
+/// </summary>
 internal static class SiigoPaymentChoiceRules
 {
     public static void Configure(InlineValidator<SiigoPaymentChoice> payment)
