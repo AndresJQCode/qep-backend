@@ -72,6 +72,12 @@ public sealed record ReturnToEstimationRequest(string? Note);
 public sealed record ApproveProjectQuotationRequest(DateOnly? ApprovedOn, string? Channel, IReadOnlyList<Guid>? AcceptedOptionalPhaseIds);
 
 /// <summary>
+/// El cuerpo de la vista previa de la aprobación (tarjeta 526): sólo las fases opcionales que aceptó el cliente, que viajan siempre,
+/// vacías si no aceptó ninguna. Admite nulo para que una lista que falta sea un 422 de campo y no un 400 del enlace del cuerpo.
+/// </summary>
+public sealed record PreviewProjectApprovalRequest(IReadOnlyList<Guid>? AcceptedOptionalPhaseIds);
+
+/// <summary>
 /// La cotización de proyecto con plan, completa, tal como la pinta la pantalla (mesas 1 y 3 del prototipo). Notas BFF:
 /// <list type="bullet">
 /// <item><c>Pricing</c> es <c>null</c> sin <c>projects.manage</c>, nunca omitido ni en cero: el estimador y los demás lectores no ven

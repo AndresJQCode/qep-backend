@@ -1395,6 +1395,7 @@ Modules.Quotations.Application.PreviewOrderValidator | paymentProofs[] ChildRule
 Modules.Quotations.Application.PreviewOrderValidator | paymentProofs[] ChildRules | fileId
 Modules.Quotations.Application.PreviewOrderValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewOrderValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.PreviewProjectApprovalValidator | . | acceptedOptionalPhaseIds
 Modules.Quotations.Application.PreviewQuotationValidator | . | items
 Modules.Quotations.Application.PreviewQuotationValidator | . | items[]
 Modules.Quotations.Application.PreviewQuotationValidator | . | parties
