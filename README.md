@@ -6632,6 +6632,40 @@ tandas abiertas: la migración aborta sin cambiar nada si hay ítems `Pending` o
 `AddSiigoBackgroundInvoicing` sin relleno (`BackfillSql`). Compara los conteos por estado antes y después; el rollback es la imagen
 anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `siigo` con todas sus filas.
 
+**Rutas neutras de la factura del pedido (rebanada 3,** spec `docs/superpowers/specs/2026-12-15-electronic-invoices-routes-design.md`**).**
+Las mismas acciones de `…/siigo-invoice` y `…/siigo/invoice-batches` sin nombrar al proveedor, con el permiso
+`invoicing.invoice.issue` (la política pide sólo ese; las rutas viejas siguen hasta la rebanada 7 y aceptan cualquiera de los dos). El
+handler revalida tenant, permiso y módulo: 403, nunca 404.
+
+| Método | Ruta (bajo `/api/v1/tenants/{tenantId}`) | Qué hace |
+| ------ | ---------------------------------------- | -------- |
+| `GET`  | `/orders/{orderId}/electronic-invoices/availability` | `{ available, reason, queuedBatchId, companyName, provider }`; `provider` nulo es «la empresa no tiene proveedor» |
+| `GET`  | `/orders/{orderId}/electronic-invoices/preview` | Borradores con sus pagos (`providerPaymentTypeId`), faltantes y descuadre; no escribe en el proveedor |
+| `GET`  | `/orders/{orderId}/electronic-invoices` | Las filas vigentes, con `provider: { key, name }` (el que la emitió) y `providerTotal` |
+| `GET`  | `/orders/{orderId}/electronic-invoices/{invoiceId}/pdf` | El PDF, pedido al proveedor |
+| `POST` | `/orders/{orderId}/electronic-invoices/{invoiceId}/send-whatsapp` | 204 |
+| `POST` | `/orders/{orderId}/electronic-invoices/stamp?kind=` | Reintenta el envío a la DIAN |
+| `POST` | `/orders/{orderId}/electronic-invoices/resolve` | `{ kind, outcome: "exists" \| "missing", number }` |
+| `POST` | `/orders/{orderId}/electronic-invoices/annulment` | Sin cuerpo; suelta el pedido si todas las facturas están anuladas |
+| `POST` | `/invoicing/batches` | `{ orderIds, payments? }` (`kind`, `proofId`, `providerPaymentTypeId`), 202; una factura de un pedido es una tanda de uno |
+| `GET`  | `/invoicing/batches/{batchId}` | El avance; cada ítem suma `provider` (nulo si no tiene fila) y `providerErrors` |
+
+Los errores conservan el status de hoy con códigos neutros (también los de filas guardadas con un código anterior, que se leen neutras sin
+reescribirlas):
+
+| Antes (`/siigo…`) | Ahora |
+| ----------------- | ----- |
+| `siigo.invoice.*` | `invoicing.invoice.*` |
+| `siigo.invoice_batch.*` | `invoicing.batch.*` |
+| `siigo.connection_unavailable` | `invoicing.connection_unavailable` |
+| `siigo.unavailable` | `invoicing.provider_unavailable` |
+| `siigo.unexpected_response` | `invoicing.unexpected_response` (502) |
+| `siigo.invoice.siigo_service` | `invoicing.invoice.provider_service` |
+| `siigo.invoice.annulled_in_siigo`, `deleted_in_siigo` | `invoicing.invoice.annulled_by_provider`, `deleted_by_provider` |
+
+Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, proveedor, moneda): un pedido en otra moneda
+sin proveedor responde `invoicing.invoice.no_connection`, no `currency_unsupported`.
+
 ### Integración con Coordinadora
 
 Un pedido de QEP se cotiza, se despacha y se sigue con Coordinadora desde el pedido (spec

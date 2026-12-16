@@ -32,6 +32,12 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
 - **Los `error_code` guardados antes del cambio siguen diciendo `siigo.invoice.*`:** son datos de un documento legal y no se
   reescriben. Lo que compara un código guardado usa `InvoicingErrorCodes.SameReason`, no igualdad.
 
+- **Las rutas `…/electronic-invoices` y `/invoicing/batches` y todo DTO de Invoicing devuelven códigos neutros:** un código guardado se
+  lee por `InvoicingStoredCodes`, con los alias de `SiigoLegacyCodes.StoredAliases()` registrados en Bootstrapper. La tabla es biyectiva
+  (`AStoredCodeRoundTripsToItself`), así que las rutas viejas vuelven al código de siempre (`ElectronicInvoicesParityApiTests`).
+- **Todo código `siigo.*` que lance Siigo se traduce en `SiigoInvoicingProvider.Translate`** (mismo tipo de excepción, así que mismo
+  status): uno nuevo sin su caso sale tal cual por las rutas neutras.
+
 ## Registro legal y candados
 
 - **`invoicing.invoices` es el registro de un documento legal: su única purga es la eliminación de la empresa**
