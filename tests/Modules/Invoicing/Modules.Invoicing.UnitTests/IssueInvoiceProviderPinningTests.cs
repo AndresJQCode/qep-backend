@@ -164,6 +164,8 @@ public sealed class IssueInvoiceProviderPinningTests
 
         public string Name => Key;
 
+        public InvoicingCallFailureProfile CallFailures { get; } = new(["Send"], [new("X-Test-Key", "<TEST_KEY>")]);
+
         public InvoiceTimings Timings { get; init; } = InvoiceFixtures.Timings;
 
         public List<InvoicePreparationRequest> Prepared { get; } = [];

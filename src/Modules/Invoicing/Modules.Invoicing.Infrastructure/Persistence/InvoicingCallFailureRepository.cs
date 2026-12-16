@@ -1,15 +1,16 @@
 using Microsoft.EntityFrameworkCore;
-using Modules.Siigo.Application;
-using Modules.Siigo.Domain;
+using Modules.Invoicing.Application;
+using Modules.Invoicing.Domain;
 
-namespace Modules.Siigo.Infrastructure.Persistence;
+namespace Modules.Invoicing.Infrastructure.Persistence;
 
-/// <summary>Sólo lectura y sin tracking (ver <see cref="ISiigoCallFailureRepository"/>). Todo filtra por <c>tenant_id</c>.</summary>
-internal sealed class SiigoCallFailureRepository(SiigoDbContext dbContext) : ISiigoCallFailureRepository
+/// <summary>Sólo lectura y sin tracking (ver <see cref="IInvoicingCallFailureRepository"/>). Todo filtra por <c>tenant_id</c>.</summary>
+internal sealed class InvoicingCallFailureRepository(InvoicingDbContext dbContext) : IInvoicingCallFailureRepository
 {
-    public async Task<(IReadOnlyList<SiigoCallFailure> Items, int Total)> SearchAsync(
+    public async Task<(IReadOnlyList<InvoicingCallFailure> Items, int Total)> SearchAsync(
         Guid tenantId,
-        SiigoCallOperation? operation,
+        string? providerKey,
+        string? operation,
         int? status,
         DateTimeOffset? since,
         DateTimeOffset? until,
@@ -19,9 +20,14 @@ internal sealed class SiigoCallFailureRepository(SiigoDbContext dbContext) : ISi
     {
         var query = dbContext.CallFailures.AsNoTracking().Where(failure => failure.TenantId == tenantId);
         // Un filtro opcional se omite del texto cuando no viene: nunca se manda como parámetro nulo.
-        if (operation is { } value)
+        if (providerKey is not null)
         {
-            query = query.Where(failure => failure.Operation == value);
+            query = query.Where(failure => failure.ProviderKey == providerKey);
+        }
+
+        if (operation is not null)
+        {
+            query = query.Where(failure => failure.Operation == operation);
         }
 
         if (status is { } code)
@@ -50,6 +56,14 @@ internal sealed class SiigoCallFailureRepository(SiigoDbContext dbContext) : ISi
         return (items, total);
     }
 
-    public async Task<SiigoCallFailure?> FindAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
-        await dbContext.CallFailures.AsNoTracking().FirstOrDefaultAsync(failure => failure.TenantId == tenantId && failure.Id == id, cancellationToken);
+    public async Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken)
+    {
+        var query = dbContext.CallFailures.AsNoTracking().Where(failure => failure.TenantId == tenantId && failure.Id == id);
+        if (providerKey is not null)
+        {
+            query = query.Where(failure => failure.ProviderKey == providerKey);
+        }
+
+        return await query.FirstOrDefaultAsync(cancellationToken);
+    }
 }

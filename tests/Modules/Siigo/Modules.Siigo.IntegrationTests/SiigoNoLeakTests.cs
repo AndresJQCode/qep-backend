@@ -122,8 +122,13 @@ public sealed class SiigoNoLeakTests
                 ("t", world.TenantId))).Split(',', StringSplitOptions.RemoveEmptyEntries));
         // La fila del rechazo guarda el curl y la respuesta de Siigo (con datos del cliente: es su propósito, y sólo el detalle los devuelve),
         // pero nunca el token ni la clave de acceso, ni siquiera tras autenticar: control positivo con el código que Siigo repitió.
-        var failures = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM siigo.call_failures f");
+        var failures = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM invoicing.call_failures f");
         Assert.Contains("invalid_customer", failures, StringComparison.Ordinal);
+        Assert.Equal(
+            "siigo",
+            await ScalarAsync<string>(
+                world.ConnectionString,
+                "SELECT string_agg(DISTINCT provider_key, ',') FROM invoicing.call_failures WHERE response_body LIKE '%invalid_customer%'"));
         Assert.DoesNotContain(AccessKey, failures, StringComparison.Ordinal);
         Assert.DoesNotContain(FakeSiigoApi.Token, failures, StringComparison.Ordinal);
         foreach (var secret in secrets)
@@ -177,7 +182,7 @@ public sealed class SiigoNoLeakTests
     /// <summary>
     /// Spec 2026-11-21: mandar la factura por WhatsApp. El PDF, la URL pública de la copia de Zenvia y el teléfono del cliente sólo existen
     /// en memoria y en el mensaje que sale: tras un envío bueno y uno que falla, ninguno aparece en lo que el host logueó, en
-    /// <c>siigo.call_failures</c>, en la auditoría ni en una respuesta.
+    /// <c>invoicing.call_failures</c>, en la auditoría ni en una respuesta.
     /// </summary>
     [Fact]
     public async Task ThePdfThePublicUrlAndThePhoneNeverReachLogsFailuresAuditOrResponsesWhenSendingByWhatsApp()
@@ -227,7 +232,7 @@ public sealed class SiigoNoLeakTests
             sent.ToPhone!.Replace(" ", string.Empty, StringComparison.Ordinal),
         ];
         var audit = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(e::text, E'\n'), '') FROM audit.entries e");
-        var failures = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM siigo.call_failures f");
+        var failures = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM invoicing.call_failures f");
         Assert.Contains("invoicing.invoice.whatsapp_sent", audit, StringComparison.Ordinal);
         foreach (var secret in secrets)
         {
@@ -241,7 +246,7 @@ public sealed class SiigoNoLeakTests
 
     /// <summary>
     /// Spec 2026-11-25 (anulación) §2: la factura que Siigo devuelve trae datos del cliente. Cuando la respuesta no se reconoce, sólo
-    /// queda en <c>siigo.call_failures</c> (es su propósito): no sale en el 422 de <c>…/annulment</c>, ni en un log, ni en la auditoría.
+    /// queda en <c>invoicing.call_failures</c> (es su propósito): no sale en el 422 de <c>…/annulment</c>, ni en un log, ni en la auditoría.
     /// </summary>
     [Fact]
     public async Task AnUnrecognizedInvoiceReadNeverLeaksTheCustomerThroughTheAnnulment()
@@ -274,7 +279,7 @@ public sealed class SiigoNoLeakTests
             marker,
             await ScalarAsync<string>(
                 world.ConnectionString,
-                "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM siigo.call_failures f WHERE operation = 'InvoiceRead'"),
+                "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM invoicing.call_failures f WHERE operation = 'InvoiceRead'"),
             StringComparison.Ordinal);
         Assert.DoesNotContain(marker, body, StringComparison.Ordinal);
         Assert.DoesNotContain(logs.Entries, entry => entry.Message.Contains(marker, StringComparison.Ordinal));

@@ -16,7 +16,6 @@ internal sealed class SiigoTenantDataPurger(SiigoDbContext dbContext) : ITenantD
 
     public IReadOnlyCollection<TenantDataTable> Tables { get; } =
     [
-        new("siigo", "call_failures"),
         new("siigo", "payment_links"),
         new("siigo", "seller_links"),
         new("siigo", "settings"),
@@ -36,8 +35,6 @@ internal sealed class SiigoTenantDataPurger(SiigoDbContext dbContext) : ITenantD
         // Cascada a los vínculos de vendedor, impuesto, variante, retención y forma de pago.
         rows += await dbContext.Database.ExecuteSqlAsync(
             $"DELETE FROM siigo.settings WHERE tenant_id = {tenantId}", cancellationToken);
-        rows += await dbContext.Database.ExecuteSqlAsync(
-            $"DELETE FROM siigo.call_failures WHERE tenant_id = {tenantId}", cancellationToken);
 
         return rows;
     }

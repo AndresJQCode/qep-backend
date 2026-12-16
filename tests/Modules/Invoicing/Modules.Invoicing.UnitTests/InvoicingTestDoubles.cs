@@ -94,6 +94,33 @@ internal sealed class FakeAssignmentRepository : ICompanyInvoicingProviderReposi
     }
 }
 
+/// <summary>Las llamadas fallidas en memoria: el filtrado real es de la base; aquí se anota con qué se buscó.</summary>
+internal sealed class FakeCallFailureRepository : IInvoicingCallFailureRepository
+{
+    public List<InvoicingCallFailure> Rows { get; } = [];
+
+    public List<(Guid TenantId, string? ProviderKey, string? Operation, int Page, int PageSize)> Searches { get; } = [];
+
+    public Task<(IReadOnlyList<InvoicingCallFailure> Items, int Total)> SearchAsync(
+        Guid tenantId,
+        string? providerKey,
+        string? operation,
+        int? status,
+        DateTimeOffset? since,
+        DateTimeOffset? until,
+        int page,
+        int pageSize,
+        CancellationToken cancellationToken)
+    {
+        Searches.Add((tenantId, providerKey, operation, page, pageSize));
+        return Task.FromResult<(IReadOnlyList<InvoicingCallFailure>, int)>(([.. Rows], Rows.Count));
+    }
+
+    public Task<InvoicingCallFailure?> FindAsync(Guid tenantId, Guid id, string? providerKey, CancellationToken cancellationToken) =>
+        Task.FromResult(Rows.Find(row =>
+            row.TenantId == tenantId && row.Id == id && (providerKey is null || row.ProviderKey == providerKey)));
+}
+
 internal sealed class FakeUnitOfWork(EventLog log) : IInvoicingUnitOfWork
 {
     public int Saves { get; private set; }
@@ -243,6 +270,8 @@ internal sealed class FakeProvider(string key, string name, EventLog log) : IInv
     public string Key { get; } = key;
 
     public string Name { get; } = name;
+
+    public InvoicingCallFailureProfile CallFailures { get; init; } = new(["Send"], [new("X-Test-Key", "<TEST_KEY>")]);
 
     public List<InvoicingConnectionRef> Connections { get; } = [];
 

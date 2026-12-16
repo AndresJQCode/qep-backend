@@ -754,6 +754,8 @@ public sealed class IssueInvoiceHandlerTests
 
         public string Key => InvoiceFixtures.Provider;
 
+        public InvoicingCallFailureProfile CallFailures { get; } = new(["Send"], [new("X-Test-Key", "<TEST_KEY>")]);
+
         public string Name => Key;
 
         public InvoiceTimings Timings => InvoiceFixtures.Timings;
