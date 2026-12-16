@@ -575,6 +575,43 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         return orderId;
     }
 
+    /// <summary>Una falla sembrada a mano, sin llamar al proveedor, con datos inventados.</summary>
+    /// <param name="tenantId">Otro tenant que el del mundo.</param>
+    public async Task<Guid> SeedCallFailureAsync(
+        string providerKey = "siigo",
+        string operation = "InvoiceCreate",
+        int status = 400,
+        int minutesAgo = 5,
+        Guid? tenantId = null,
+        string? idempotencyKey = "abc123",
+        string providerInvoiceId = "sid-1",
+        string requestCurl = "curl.exe -X POST \"https://api.example.co/v1/invoices\"",
+        string responseBody = """{"Errors":[{"Code":"invalid_customer"}]}""")
+    {
+        var id = Guid.CreateVersion7();
+        await InvoicingApiHarness.ExecuteAsync(
+            ConnectionString,
+            """
+            INSERT INTO invoicing.call_failures
+                (id, tenant_id, provider_key, connection_id, operation, method, path, status, reason, idempotency_key, provider_invoice_id,
+                 request_curl, response_body, trace_id, occurred_at)
+            VALUES (@id, @tenant, @provider, gen_random_uuid(), @operation, 'POST', 'v1/invoices', @status, @reason, @key, @invoice,
+                @curl, @body, 'trace-1', now() - make_interval(mins => @minutes))
+            """,
+            ("id", id),
+            ("tenant", tenantId ?? TenantId),
+            ("provider", providerKey),
+            ("operation", operation),
+            ("status", status),
+            ("reason", $"http_{status}"),
+            ("key", (object?)idempotencyKey ?? DBNull.Value),
+            ("invoice", providerInvoiceId),
+            ("curl", requestCurl),
+            ("body", responseBody),
+            ("minutes", minutesAgo));
+        return id;
+    }
+
     /// <summary>El id con el que el Siigo simulado crea la factura de <see cref="AnswerSiigoIssuedInvoice"/>.</summary>
     public const string SiigoInvoiceId = "d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f";
 
