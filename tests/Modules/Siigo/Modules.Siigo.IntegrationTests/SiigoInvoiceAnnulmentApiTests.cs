@@ -92,7 +92,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
                 world.ConnectionString,
                 """
                 SELECT concat(changed_fields ->> 'outcome', '|', changed_fields ->> 'fromStatus')
-                FROM audit.entries WHERE action = 'siigo.invoice.annulled'
+                FROM audit.entries WHERE action = 'invoicing.invoice.annulled'
                 """));
         await WaitForTheRevertedAuditAsync(world);
 
@@ -136,7 +136,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.False((await GetOrderAsync(world)).GetProperty("invoiced").GetBoolean());
         Assert.Equal(
             2,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.invoice.annulled'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'invoicing.invoice.annulled'"));
     }
 
     [Fact]
@@ -319,7 +319,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
         Assert.Equal(1, world.Siigo.CallsTo($"/v1/invoices/{OrderInvoiceId}"));
         Assert.Equal(
             1,
-            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.invoice.annulled'"));
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'invoicing.invoice.annulled'"));
         Assert.Equal(1, await RevertedEventsAsync(world));
     }
 

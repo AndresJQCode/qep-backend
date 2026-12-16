@@ -433,7 +433,7 @@ public sealed class SiigoInvoiceApiTests
 
         Assert.Equal("Failed", resolved.GetProperty("status").GetString());
         Assert.Equal(
-            "Failed|siigo.invoice.order_rejected",
+            "Failed|invoicing.invoice.order_rejected",
             await ScalarAsync<string>(world.ConnectionString, "SELECT status || '|' || error_code FROM invoicing.invoices WHERE kind = 'Freight'"));
         Assert.Equal(
             0,
@@ -497,7 +497,7 @@ public sealed class SiigoInvoiceApiTests
 
         Assert.Equal("Failed", await ScalarAsync<string>(world.ConnectionString, "SELECT status FROM invoicing.invoices WHERE kind = 'Order'"));
         Assert.Equal(
-            "Failed|siigo.invoice.order_rejected",
+            "Failed|invoicing.invoice.order_rejected",
             await ScalarAsync<string>(
                 world.ConnectionString, "SELECT concat(status, '|', error_code) FROM invoicing.invoices WHERE kind = 'Freight'"));
     }
@@ -540,7 +540,7 @@ public sealed class SiigoInvoiceApiTests
             "Pending",
             await ScalarAsync<string>(
                 world.ConnectionString,
-                "SELECT changed_fields ->> 'fromStatus' FROM audit.entries WHERE action = 'siigo.invoice.resolved'"));
+                "SELECT changed_fields ->> 'fromStatus' FROM audit.entries WHERE action = 'invoicing.invoice.resolved'"));
     }
 
     [Fact]

@@ -18,6 +18,8 @@ public sealed class InvoicingTenantDataPurgerTests
         await using var world = await InvoicingWorld.CreateAsync();
         await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
         await world.AssignAsync(world.NorthCompany, world.NorthConnection, expectedVersion: 0);
+        await world.SeedInvoiceAsync(world.MainConnection, "Pending");
+        await SeedBatchAsync(world, world.TenantId);
         var witnessId = Guid.CreateVersion7();
         await InvoicingApiHarness.ExecuteAsync(
             world.ConnectionString,
@@ -35,7 +37,8 @@ public sealed class InvoicingTenantDataPurgerTests
 
         var purged = await purger.PurgeAsync(world.TenantId, Ct);
 
-        Assert.Equal(2, purged);
+        // Dos asignaciones, una factura y una tanda; el ítem sale en cascada y no cuenta.
+        Assert.Equal(4, purged);
         Assert.All(await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, world.TenantId), row => Assert.Equal(0, row.Value));
         Assert.Equal(witnessBefore, await TenantDataPurgerRows.OfAsync(world.ConnectionString, purger, witnessId));
         Assert.Equal(0, await purger.PurgeAsync(world.TenantId, Ct));

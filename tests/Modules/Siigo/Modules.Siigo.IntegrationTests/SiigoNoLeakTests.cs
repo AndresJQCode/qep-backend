@@ -115,10 +115,10 @@ public sealed class SiigoNoLeakTests
         var audit = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(e::text, E'\\n'), '') FROM audit.entries e");
         // La auditoría que se revisa incluye la de Siigo: el rechazo y la creación la escribieron.
         Assert.Equal(
-            ["siigo.invoice.created", "siigo.invoice.rejected"],
+            ["invoicing.invoice.created", "invoicing.invoice.rejected"],
             (await ScalarAsync<string>(
                 world.ConnectionString,
-                "SELECT coalesce(string_agg(action, ',' ORDER BY action), '') FROM audit.entries WHERE tenant_id = @t AND action LIKE 'siigo.invoice.%'",
+                "SELECT coalesce(string_agg(action, ',' ORDER BY action), '') FROM audit.entries WHERE tenant_id = @t AND action LIKE 'invoicing.invoice.%'",
                 ("t", world.TenantId))).Split(',', StringSplitOptions.RemoveEmptyEntries));
         // La fila del rechazo guarda el curl y la respuesta de Siigo (con datos del cliente: es su propósito, y sólo el detalle los devuelve),
         // pero nunca el token ni la clave de acceso, ni siquiera tras autenticar: control positivo con el código que Siigo repitió.
@@ -228,7 +228,7 @@ public sealed class SiigoNoLeakTests
         ];
         var audit = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(e::text, E'\n'), '') FROM audit.entries e");
         var failures = await ScalarAsync<string>(world.ConnectionString, "SELECT coalesce(string_agg(f::text, E'\n'), '') FROM siigo.call_failures f");
-        Assert.Contains("siigo.invoice.whatsapp_sent", audit, StringComparison.Ordinal);
+        Assert.Contains("invoicing.invoice.whatsapp_sent", audit, StringComparison.Ordinal);
         foreach (var secret in secrets)
         {
             Assert.False(string.IsNullOrWhiteSpace(secret));
