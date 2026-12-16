@@ -106,4 +106,144 @@ public sealed class ProjectApprovalPreviewApiTests(SharedQuotationsHost sharedHo
                 (pricing.Totals.Base, pricing.Totals.Tax, pricing.Totals.Total, pricing.Totals.TotalWithOptional));
         }
     }
+
+    private static async Task AssertUnchangedAsync(Setup setup, ProjectQuotationDto quotation, QuotationStatus status = QuotationStatus.Draft)
+    {
+        var stored = await StoredAsync(setup.Factory, quotation.Id);
+        Assert.Equal((status, quotation.Version), (stored.Status, stored.Version));
+    }
+
+    // CA-4: los errores de estado son los de aprobar.
+    [Fact]
+    public async Task PreviewingOutsideReadyOrSentIsStageInvalid()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var pricing = await InPricingAsync(setup);
+
+        using var response = await PreviewAsync(
+            setup, pricing.Id, Accepting(), "projects_quotation_approve_preview_stage_invalid.json");
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        await AssertUnchangedAsync(setup, pricing);
+    }
+
+    [Fact]
+    public async Task PreviewingWithGapsIsPricingIncomplete()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var pricing = await InPricingAsync(setup);
+        var saved = await SavePricingAsync(setup, pricing, setup.Prototype.PricingBody());
+        // «Lista» con huecos sólo existe por SQL: el guardado de precio con huecos en «lista» la devuelve a «precio».
+        var plan = (await StoredAsync(setup.Factory, saved.Id)).ProjectPlan!;
+        await SeedProjectPlanAsync(setup.Factory, saved.Id, plan with { Stage = ProjectQuotationStage.Ready });
+
+        using var response = await PreviewAsync(setup, saved.Id, Accepting());
+
+        var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "quotation.project.pricing_incomplete");
+        var missing = problem.GetProperty("missing").EnumerateArray().Select(gap => gap.GetProperty("code").GetString()).ToList();
+        Assert.Contains("MilestonesMissing", missing);
+        Assert.Contains("BillingAccountMissing", missing);
+        await AssertUnchangedAsync(setup, saved);
+    }
+
+    [Fact]
+    public async Task PreviewingAnApprovedQuotationIsNotEditable()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var ready = await ReadyAsync(setup);
+        using var approveResponse = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{ready.Id}/approve",
+            new { approvedOn = InDays(0), channel = "Meeting", acceptedOptionalPhaseIds = Array.Empty<Guid>() },
+            ifMatch: ready.Version.ToString(CultureInfo.InvariantCulture));
+        var approved = await ReadAsync(approveResponse, HttpStatusCode.OK);
+
+        using var response = await PreviewAsync(setup, ready.Id, Accepting());
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "quotation.quotation.not_editable");
+        await AssertUnchangedAsync(setup, approved, QuotationStatus.Approved);
+    }
+
+    [Fact]
+    public async Task TheStateIsRejectedBeforeThePhases()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var pricing = await InPricingAsync(setup);
+
+        using var response = await PreviewAsync(setup, pricing.Id, Accepting(setup.Prototype.Build));
+
+        await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "quotation.project.stage_invalid");
+        await AssertUnchangedAsync(setup, pricing);
+    }
+
+    [Fact]
+    public async Task AnInvalidPhaseListMarksAcceptedOptionalPhaseIds()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var ready = await ReadyAsync(setup);
+        var mobile = setup.Prototype.Mobile;
+        (string Case, object Body, string? Evidence)[] cases =
+        [
+            ("fase obligatoria", Accepting(setup.Prototype.Build), "projects_quotation_approve_preview_phase_invalid.json"),
+            ("fase de otra cotización", Accepting(Guid.CreateVersion7()), null),
+            ("id vacío", Accepting(Guid.Empty), null),
+            ("repetida", Accepting(mobile, mobile), null),
+            ("lista que falta", new { }, null),
+        ];
+
+        foreach (var (name, body, evidence) in cases)
+        {
+            using var response = await PreviewAsync(setup, ready.Id, body, evidence);
+
+            var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
+            var fields = problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name).ToArray();
+            Assert.True(fields is ["acceptedOptionalPhaseIds"], $"{name}: {string.Join(", ", fields)}");
+        }
+
+        await AssertUnchangedAsync(setup, ready);
+    }
+
+    [Fact]
+    public async Task AnUnknownQuotationIs404()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+
+        using var response = await PreviewAsync(setup, Guid.CreateVersion7(), Accepting());
+
+        await ProblemAsync(response, HttpStatusCode.NotFound, "quotation.quotation.not_found");
+    }
+
+    [Fact]
+    public async Task OnlyWhoManagesPreviews()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var ready = await ReadyAsync(setup);
+
+        using var estimator = await PreviewAsync(setup, ready.Id, Accepting(), client: setup.Estimator);
+        using var otherTenant = await SendAsync(
+            setup.Manager, HttpMethod.Post, $"{QuotationsOf(Guid.CreateVersion7())}/{ready.Id}/approve/preview", Accepting());
+
+        Assert.Equal(HttpStatusCode.Forbidden, estimator.StatusCode);
+        await ProblemAsync(otherTenant, HttpStatusCode.Forbidden, "authorization.denied");
+
+        await DisableModuleAsync(setup.Factory, setup.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Projects);
+        using var moduleOff = await PreviewAsync(setup, ready.Id, Accepting());
+        await ProblemAsync(moduleOff, HttpStatusCode.Forbidden, "tenancy.module_not_enabled");
+        await AssertUnchangedAsync(setup, ready);
+    }
 }
