@@ -54,7 +54,7 @@ internal sealed class IntegrationsConnectionInvoiceUsage(IntegrationsDbContext i
             if (await FindCompanyAsync(tenantId, connectionId, cancellationToken) != companyId)
             {
                 throw new RequestConcurrencyException(
-                    "concurrency.conflict", "La conexión cambió mientras se borraba. Recarga e intenta de nuevo.");
+                    "concurrency.conflict", "La conexión cambió mientras se guardaba. Recarga e intenta de nuevo.");
             }
         }
 
