@@ -289,6 +289,7 @@ public sealed class ElectronicInvoicesApiTests
             using var request = new HttpRequestMessage(method, path) { Content = body is null ? null : JsonContent.Create(body) };
             using var response = await client.SendAsync(request, Ct);
             Assert.True(response.StatusCode == HttpStatusCode.Forbidden, $"{method} {path}: {(int)response.StatusCode}");
+            await AssertNeutralAsync(response);
         }
     }
 
