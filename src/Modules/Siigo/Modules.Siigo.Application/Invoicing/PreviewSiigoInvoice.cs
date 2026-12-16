@@ -20,7 +20,7 @@ public sealed class PreviewSiigoInvoiceHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ISiigoOrderSource orders,
-    ISiigoSettingsRepository settingsRepository,
+    SiigoInvoicingOperations operations,
     ISiigoCompanyAssignments assignments,
     ISiigoForeignCityInbox foreignCities,
     ILogger<PreviewSiigoInvoiceHandler> logger) : IQueryHandler<PreviewSiigoInvoiceQuery, SiigoInvoicePreviewDto>
@@ -29,12 +29,20 @@ public sealed class PreviewSiigoInvoiceHandler(
     {
         ArgumentNullException.ThrowIfNull(query);
         await SiigoInvoiceSupport.AuthorizeAsync(executionContext, tenantModules, query.TenantId, cancellationToken);
-        var context = await SiigoInvoiceSupport.LoadAsync(orders, settingsRepository, assignments, query.TenantId, query.OrderId, cancellationToken);
-        await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, query.TenantId, context.Input, cancellationToken);
-
-        return SiigoInvoiceBuilder.Build(context.Input, context.Settings, null) switch
+        var target = await SiigoInvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
+        var preparation = await operations.PrepareAsync(
+            query.TenantId, target.ConnectionId, target.Input, [], SiigoPreparationMode.Check, cancellationToken);
+        if (preparation is SiigoPreparation.Refused refused)
         {
-            SiigoBuildResult.Ready ready => new SiigoInvoicePreviewDto(
+            throw SiigoInvoiceSupport.Refuse(refused.Reason);
+        }
+
+        // Check no anota: la ciudad del exterior la anota la vista previa, y sólo cuando Siigo no rechaza el pedido.
+        await SiigoForeignCityAnnotation.AnnotateAsync(foreignCities, logger, query.TenantId, target.Input, cancellationToken);
+
+        return preparation switch
+        {
+            SiigoPreparation.Ready ready => new SiigoInvoicePreviewDto(
                 [
                     .. ready.Drafts.Select(draft => new SiigoInvoiceDraftDto(
                         draft.Kind.ToString(),
@@ -44,11 +52,11 @@ public sealed class PreviewSiigoInvoiceHandler(
                 ],
                 [],
                 null),
-            SiigoBuildResult.NotReady notReady => new SiigoInvoicePreviewDto(
+            SiigoPreparation.NotReady notReady => new SiigoInvoicePreviewDto(
                 [], [.. notReady.Missing.Select(value => new SiigoMissingDto(value.Code, value.Reference, value.Label))], null),
-            SiigoBuildResult.TotalsMismatch mismatch => new SiigoInvoicePreviewDto(
+            SiigoPreparation.TotalsMismatch mismatch => new SiigoInvoicePreviewDto(
                 [], [], new SiigoTotalsMismatchDto(mismatch.QepTotal, mismatch.ComputedTotal)),
-            _ => throw new InvalidOperationException("Unknown build result."),
+            _ => throw new InvalidOperationException("Unknown preparation."),
         };
     }
 }
