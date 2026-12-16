@@ -16,8 +16,8 @@ internal static class SiigoLegacyCodes
     {
         [InvoicingErrorCodes.ConnectionUnavailable] = SiigoErrorCodes.ConnectionUnavailable,
         [InvoicingErrorCodes.ProviderUnavailable] = SiigoErrorCodes.Unavailable,
-        [InvoicingErrorCodes.UnexpectedResponse] = "siigo.unexpected_response",
-        [InvoicingErrorCodes.InvoiceStampRejected] = "siigo.invoice.stamp_rejected",
+        [InvoicingErrorCodes.UnexpectedResponse] = SiigoErrorCodes.UnexpectedResponse,
+        [InvoicingErrorCodes.InvoiceStampRejected] = SiigoErrorCodes.InvoiceStampRejected,
         [InvoicingErrorCodes.InvoiceNotReady] = SiigoErrorCodes.InvoiceNotReady,
         [InvoicingErrorCodes.InvoiceTotalsMismatch] = SiigoErrorCodes.InvoiceTotalsMismatch,
         [InvoicingErrorCodes.InvoicePaymentsExceedTotal] = SiigoErrorCodes.InvoicePaymentsExceedTotal,

@@ -43,22 +43,18 @@ public sealed class GetInvoiceAvailabilityHandler(
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
 
         var queuedBatchId = await batches.FindOpenBatchIdAsync(query.TenantId, query.OrderId, cancellationToken);
-        var order = await orders.FindForInvoicingAsync(query.TenantId, query.OrderId, cancellationToken)
-            ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{query.OrderId}' was not found.");
-        if (order.CompanyId is not { } companyId)
+        var target = await InvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
+        var companyName = target.Order.CompanyId is { } companyId
+            ? (await companies.FindAsync(query.TenantId, companyId, cancellationToken))?.Name
+            : null;
+        if (target is not InvoiceTarget.Resolved resolved)
         {
-            return new(false, InvoicingErrorCodes.InvoiceNoCompany, queuedBatchId, null, null);
+            return new(false, ((InvoiceTarget.Unresolved)target).Reason.Code, queuedBatchId, companyName, null);
         }
 
-        var companyName = (await companies.FindAsync(query.TenantId, companyId, cancellationToken))?.Name;
-        var assignment = await assignments.FindAsync(query.TenantId, companyId, cancellationToken);
-        if (assignment is not { ProviderKey: { } providerKey, ConnectionId: { } connectionId })
-        {
-            return new(false, InvoicingErrorCodes.InvoiceNoConnection, queuedBatchId, companyName, null);
-        }
-
-        var reference = InvoiceSupport.ProviderRefOf(providers, providerKey);
-        var reason = await ReasonAsync(query.TenantId, providerKey, connectionId, order.Currency, cancellationToken);
+        var reference = InvoiceSupport.ProviderRefOf(providers, resolved.ProviderKey);
+        var reason = await ReasonAsync(
+            query.TenantId, resolved.ProviderKey, resolved.ConnectionId, resolved.Order.Currency, cancellationToken);
         return new(reason is null, reason, queuedBatchId, companyName, reference);
     }
 
@@ -66,18 +62,15 @@ public sealed class GetInvoiceAvailabilityHandler(
     private async Task<string?> ReasonAsync(
         Guid tenantId, string providerKey, Guid connectionId, string currency, CancellationToken cancellationToken)
     {
-        var provider = providers.FirstOrDefault(value => string.Equals(value.Key, providerKey, StringComparison.Ordinal));
+        var provider = InvoiceSupport.FindProvider(providers, providerKey);
         if (provider is null)
         {
             return InvoicingErrorCodes.ConnectionUnavailable;
         }
 
-        switch (await provider.RefusalForAsync(tenantId, connectionId, currency, cancellationToken))
+        if (await provider.RefusalForAsync(tenantId, connectionId, currency, cancellationToken) is { } refusal)
         {
-            case InvoicePreparationRefusal.CurrencyUnsupported:
-                return InvoicingErrorCodes.InvoiceCurrencyUnsupported;
-            case InvoicePreparationRefusal.NotConfigured:
-                return InvoicingErrorCodes.InvoiceNoConnection;
+            return InvoiceSupport.RefusedBy(refusal).Code;
         }
 
         try

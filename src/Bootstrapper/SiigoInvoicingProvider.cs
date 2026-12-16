@@ -194,8 +194,7 @@ internal sealed class SiigoInvoicingProvider(
             new ServiceUnavailableException(InvoicingErrorCodes.ProviderUnavailable, unavailable.Message),
         UpstreamServiceException upstream when upstream.Code == SiigoErrorCodes.InvoiceSiigoService =>
             new UpstreamServiceException(InvoicingErrorCodes.InvoiceProviderService, upstream.Message),
-        // Sin constante en Siigo: la lanza SiigoApiClient con el literal.
-        UpstreamServiceException upstream when upstream.Code == "siigo.unexpected_response" =>
+        UpstreamServiceException upstream when upstream.Code == SiigoErrorCodes.UnexpectedResponse =>
             new UpstreamServiceException(InvoicingErrorCodes.UnexpectedResponse, upstream.Message),
         _ => null,
     };

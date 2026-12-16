@@ -81,7 +81,7 @@ public sealed class IssueInvoiceHandler(
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
     IValidator<IssueInvoiceCommand> validator,
-    InvoicingStoredCodes codes) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
+    InvoiceDtoReader reader) : ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>
 {
     public async Task<IReadOnlyList<InvoiceDto>> HandleAsync(IssueInvoiceCommand command, CancellationToken cancellationToken)
     {
@@ -104,8 +104,7 @@ public sealed class IssueInvoiceHandler(
         [
             .. current.Select(row => InvoiceDto.From(
                 row,
-                InvoiceSupport.ProviderRefOf(providers, row.ProviderKey),
-                codes,
+                reader,
                 now,
                 prepared.OrderMarkFailed && row.Kind == InvoiceKind.Order,
                 waitsForOrder: InvoiceSupport.IsFreightWaitingForTheOrder(row, current))),
@@ -197,8 +196,7 @@ public sealed class IssueInvoiceHandler(
         CancellationToken cancellationToken)
     {
         // Con las mismas precondiciones de la marca manual (anulado, ya facturado, sin pagar, datos del cliente): 422 antes de nada más.
-        var order = await orders.FindForInvoicingAsync(command.TenantId, command.OrderId, cancellationToken)
-            ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{command.OrderId}' was not found.");
+        var order = await InvoiceSupport.FindOrderAsync(orders, command.TenantId, command.OrderId, cancellationToken);
         if (order.CompanyId is not { } companyId)
         {
             throw InvoiceSupport.NoCompany();
@@ -210,11 +208,9 @@ public sealed class IssueInvoiceHandler(
 
         // La asignación vigente de la empresa se lee sólo aquí, al armar una factura nueva: decide el proveedor y la conexión que la fila
         // guarda para siempre.
-        var assignment = await assignments.FindAsync(command.TenantId, companyId, cancellationToken);
-        if (assignment is not { ProviderKey: { } providerKey, ConnectionId: { } connectionId })
-        {
-            throw InvoiceSupport.NoConnection();
-        }
+        var (providerKey, connectionId) =
+            await InvoiceSupport.FindAssignedAsync(assignments, command.TenantId, companyId, cancellationToken)
+            ?? throw InvoiceSupport.NoConnection();
 
         var provider = InvoiceSupport.ProviderOf(providers, providerKey);
         var payments = (command.Payments ?? [])

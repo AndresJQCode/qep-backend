@@ -27,6 +27,7 @@ internal static class InvoicingRegistration
         services.AddScoped<ICommandHandler<AssignInvoicingProviderCommand, InvoicingCompanyDto>, AssignInvoicingProviderHandler>();
         services.AddValidatorsFromAssemblyContaining<AssignInvoicingProviderValidator>();
         services.AddScoped<InvoicingStoredCodes>();
+        services.AddScoped<InvoiceDtoReader>();
         services.AddScoped<AssignmentWriter>();
         services.AddScoped<InvoicingAssignments>();
 

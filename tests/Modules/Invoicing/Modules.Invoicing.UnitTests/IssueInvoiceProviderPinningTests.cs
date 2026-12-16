@@ -41,7 +41,7 @@ public sealed class IssueInvoiceProviderPinningTests
             new FakeAuditPublisher(new EventLog()),
             new FakeClock(Now),
             new IssueInvoiceValidator(),
-            new InvoicingStoredCodes([]))
+            new InvoiceDtoReader(providers, new InvoicingStoredCodes([])))
             .HandleAsync(new IssueInvoiceCommand(TenantId, OrderId, null), TestContext.Current.CancellationToken);
 
     [Fact]

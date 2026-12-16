@@ -11,8 +11,7 @@ internal static partial class InvoiceSavedRead
     public static async Task<InvoiceDto> ToDtoAsync(
         IInvoiceBatchRepository batches,
         IInvoicingOrders orders,
-        IEnumerable<IInvoicingProvider> providers,
-        InvoicingStoredCodes codes,
+        InvoiceDtoReader reader,
         Invoice row,
         DateTimeOffset now,
         ILogger logger,
@@ -21,7 +20,7 @@ internal static partial class InvoiceSavedRead
         var queued = await IsQueuedAsync(batches, row, logger, cancellationToken);
         var orderMarkFailed = await InvoiceOrderMark.IsMissingAsync(orders, row, queued, logger, cancellationToken);
         return InvoiceDto.From(
-            row, InvoiceSupport.ProviderRefOf(providers, row.ProviderKey), codes, now, orderMarkFailed, queued: queued);
+            row, reader, now, orderMarkFailed, queued: queued);
     }
 
     // Sin respuesta se asume lo conservador, que alguna tanda tiene el pedido: no se ofrece reenviar ni se avisa de la marca, y la próxima

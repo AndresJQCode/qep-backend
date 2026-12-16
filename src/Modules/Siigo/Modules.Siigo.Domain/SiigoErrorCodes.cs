@@ -38,6 +38,9 @@ public static class SiigoErrorCodes
     /// <summary>503: Siigo no contestó o respondió un error transitorio.</summary>
     public const string Unavailable = "siigo.unavailable";
 
+    /// <summary>502: Siigo contestó algo que no se sabe leer.</summary>
+    public const string UnexpectedResponse = "siigo.unexpected_response";
+
     /// <summary>422: el pedido no está listo para facturar; <c>details.missing</c> trae todo lo que falta (spec §5.4, paso 2).</summary>
     public const string InvoiceNotReady = "siigo.invoice.not_ready";
 
@@ -83,6 +86,9 @@ public static class SiigoErrorCodes
     /// <summary>422: la respuesta de Siigo no se reconoce o es contradictoria, así que no se libera nada;
     /// <c>details = { kind, number }</c>.</summary>
     public const string InvoiceAnnulmentUnclear = "siigo.invoice.annulment_unclear";
+
+    /// <summary>La autoridad de impuestos rechazó el sellado.</summary>
+    public const string InvoiceStampRejected = "siigo.invoice.stamp_rejected";
 
     // El motivo por el que una factura quedó Annulled: no son respuestas HTTP, viajan en la fila (`error_code`) y en el ítem de la tanda.
 

@@ -68,8 +68,7 @@ public sealed class InvoiceDtoProviderTests
             new NoWhatsApp(),
             new NoBatches(),
             new MarkedOrders(),
-            providers,
-            new InvoicingStoredCodes(aliases),
+            new InvoiceDtoReader(providers, new InvoicingStoredCodes(aliases)),
             NullLogger<GetInvoicesHandler>.Instance);
         return Assert.Single(await handler.HandleAsync(new GetInvoicesQuery(TenantId, OrderId), TestContext.Current.CancellationToken));
     }

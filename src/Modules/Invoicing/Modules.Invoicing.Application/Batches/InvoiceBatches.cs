@@ -51,8 +51,7 @@ public sealed record InvoiceBatchDto(
         IReadOnlyDictionary<Guid, InvoicingOrderLabel> labels,
         IReadOnlyCollection<Guid> queuedOrderIds,
         DateTimeOffset now,
-        IEnumerable<IInvoicingProvider> providers,
-        InvoicingStoredCodes codes,
+        InvoiceDtoReader reader,
         IReadOnlyDictionary<Guid, Invoice>? freights = null,
         IReadOnlyCollection<Guid>? unmarkedOrderIds = null)
     {
@@ -85,8 +84,7 @@ public sealed record InvoiceBatchDto(
                     row.Invoice,
                     labels.GetValueOrDefault(row.Item.OrderId),
                     queued.Contains(row.Item.OrderId),
-                    providers,
-                    codes,
+                    reader,
                     unmarkedOrderIds?.Contains(row.Item.OrderId) ?? false)),
             ],
             InvoiceBatchStatusCountDto.From(states));
@@ -137,13 +135,12 @@ public sealed record InvoiceBatchItemDto(
         Invoice? invoice,
         InvoicingOrderLabel? label,
         bool queued,
-        IEnumerable<IInvoicingProvider> providers,
-        InvoicingStoredCodes codes,
+        InvoiceDtoReader reader,
         bool unmarked = false)
     {
         ArgumentNullException.ThrowIfNull(item);
         ArgumentNullException.ThrowIfNull(state);
-        ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(reader);
         // El detalle de la fila explica el código de la fila: si por confirmar se muestra otro (el del ítem), o uno de la de flete,
         // es de otro intento.
         var explainsAnotherCode = state.ErrorCode != invoice?.ErrorCode
@@ -156,7 +153,7 @@ public sealed record InvoiceBatchItemDto(
             label?.OrderNumber,
             label?.CustomerName,
             state.Status.ToString(),
-            codes.Neutral(state.ErrorCode),
+            reader.Neutral(state.ErrorCode),
             CodesOf(explainsAnotherCode ? null : invoice?.ErrorDetail),
             item.InvoiceId,
             state.InvoiceNumber,
@@ -166,7 +163,7 @@ public sealed record InvoiceBatchItemDto(
             !queued && state.CanResend,
             state.CanResolve,
             state.MissingAvailableAt,
-            invoice is null ? null : InvoiceSupport.ProviderRefOf(providers, invoice.ProviderKey),
+            invoice is null ? null : reader.ProviderRefOf(invoice.ProviderKey),
             !queued && state.CanResolve);
     }
 
@@ -331,8 +328,7 @@ public sealed class CreateInvoiceBatchHandler(
     IInvoicingAuditPublisher auditPublisher,
     IClock clock,
     IValidator<CreateInvoiceBatchCommand> validator,
-    IEnumerable<IInvoicingProvider> providers,
-    InvoicingStoredCodes codes) : ICommandHandler<CreateInvoiceBatchCommand, InvoiceBatchDto>
+    InvoiceDtoReader reader) : ICommandHandler<CreateInvoiceBatchCommand, InvoiceBatchDto>
 {
     public async Task<InvoiceBatchDto> HandleAsync(CreateInvoiceBatchCommand command, CancellationToken cancellationToken)
     {
@@ -373,7 +369,7 @@ public sealed class CreateInvoiceBatchHandler(
         }
 
         // Recién creada, ningún pedido tiene factura enlazada y la tanda los tiene a todos.
-        return InvoiceBatchDto.From(batch, new Dictionary<Guid, Invoice>(), labels, command.OrderIds!, now, providers, codes);
+        return InvoiceBatchDto.From(batch, new Dictionary<Guid, Invoice>(), labels, command.OrderIds!, now, reader);
     }
 }
 
@@ -390,8 +386,7 @@ public sealed class GetInvoiceBatchHandler(
     IInvoiceRepository invoices,
     IInvoicingOrders orders,
     IClock clock,
-    IEnumerable<IInvoicingProvider> providers,
-    InvoicingStoredCodes codes,
+    InvoiceDtoReader reader,
     ILogger<GetInvoiceBatchHandler> logger)
     : IQueryHandler<GetInvoiceBatchQuery, InvoiceBatchDto>
 {
@@ -419,7 +414,7 @@ public sealed class GetInvoiceBatchHandler(
             }
         }
 
-        return InvoiceBatchDto.From(batch, linked, labels, queued, clock.UtcNow, providers, codes, freights, unmarked);
+        return InvoiceBatchDto.From(batch, linked, labels, queued, clock.UtcNow, reader, freights, unmarked);
     }
 }
 

@@ -44,7 +44,6 @@ public sealed class SiigoLegacyCodesTests
             // Los que hoy son literales en el código, sin constante pública.
             .Append("siigo.invoice.rejected")
             .Append("siigo.invoice.order_rejected")
-            .Append("siigo.invoice.stamp_rejected")
             .Append("siigo.unexpected_response")
             .Order(StringComparer.Ordinal);
 

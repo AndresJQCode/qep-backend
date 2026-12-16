@@ -109,16 +109,16 @@ public sealed class InvoiceBatchItemViewTests
     }
 
     private static InvoiceBatchItemDto DtoOf(InvoiceBatchItem item, Invoice invoice, DateTimeOffset now) =>
-        InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, false, Providers, Codes);
+        InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, false, Reader);
 
     private static readonly IInvoicingProvider[] Providers =
         [new ScriptedProvider(InvoiceFixtures.Provider) { Name = "Proveedor guionado" }];
 
-    private static readonly InvoicingStoredCodes Codes = new([]);
+    private static readonly InvoiceDtoReader Reader = new(Providers, new InvoicingStoredCodes([]));
 
     private static InvoiceDto RowOf(Invoice invoice, DateTimeOffset now, bool queued = false) =>
         InvoiceDto.From(
-            invoice, new InvoicingProviderRefDto(InvoiceFixtures.Provider, "Proveedor guionado"), Codes, now, queued: queued);
+            invoice, Reader, now, queued: queued);
 
     [Fact]
     public void AnItemShowsTheProviderOfItsLinkedInvoice()
@@ -138,7 +138,7 @@ public sealed class InvoiceBatchItemViewTests
         var item = NewItem();
         item.MarkSkipped("invoicing.invoice.not_ready", [], Now);
 
-        var dto = InvoiceBatchItemDto.From(item, item.Effective(null, Now), null, null, false, Providers, Codes);
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(null, Now), null, null, false, Reader);
 
         Assert.Null(dto.Provider);
     }
@@ -149,7 +149,7 @@ public sealed class InvoiceBatchItemViewTests
         var item = NewItem();
         item.MarkFailed("invoicing.invoice_batch.forbidden", Now);
 
-        var dto = InvoiceBatchItemDto.From(item, item.Effective(null, Now), null, null, false, Providers, Codes);
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(null, Now), null, null, false, Reader);
 
         Assert.Equal("invoicing.batch.forbidden", dto.ErrorCode);
     }
@@ -188,7 +188,7 @@ public sealed class InvoiceBatchItemViewTests
         invoice.ResolveExists("FV-1-9", Now);
 
         var dto = InvoiceBatchItemDto.From(
-            item, item.Effective(invoice, Now, FreightIn(invoice, freightCase)), invoice, null, false, Providers, Codes);
+            item, item.Effective(invoice, Now, FreightIn(invoice, freightCase)), invoice, null, false, Reader);
 
         Assert.Empty(dto.ProviderErrors);
         Assert.False(dto.CanResend);
@@ -205,7 +205,7 @@ public sealed class InvoiceBatchItemViewTests
         var item = ToConfirm(invoice);
         var now = Now.AddMinutes(10);
 
-        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, queued, Providers, Codes);
+        var dto = InvoiceBatchItemDto.From(item, item.Effective(invoice, now), invoice, null, queued, Reader);
         var row = RowOf(invoice, now, queued);
 
         Assert.Equal((true, canResolveMissing), (dto.CanResolve, dto.CanResolveMissing));
@@ -260,7 +260,7 @@ public sealed class InvoiceBatchItemViewTests
         invoice.ResolveExists("FV-1-9", Now);
 
         var dto = InvoiceBatchItemDto.From(
-            item, item.Effective(invoice, Now, PendingFreight(invoice)), invoice, null, false, Providers, Codes);
+            item, item.Effective(invoice, Now, PendingFreight(invoice)), invoice, null, false, Reader);
 
         Assert.Equal("invoicing.invoice.freight_pending", dto.ErrorCode);
         Assert.Empty(dto.ProviderErrors);

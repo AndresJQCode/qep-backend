@@ -653,8 +653,7 @@ public sealed class IssueInvoiceHandlerTests
                 Clock,
                 new ResolveInvoiceValidator(),
                 new NoBatches(),
-                [Provider],
-                new InvoicingStoredCodes([]),
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])),
                 NullLogger<ResolveInvoiceHandler>.Instance);
             _handler = new IssueInvoiceHandler(
                 new IssuerContext(TenantId),
@@ -670,7 +669,7 @@ public sealed class IssueInvoiceHandlerTests
                 Audit,
                 Clock,
                 new IssueInvoiceValidator(),
-                new InvoicingStoredCodes([]));
+                new InvoiceDtoReader([Provider], new InvoicingStoredCodes([])));
         }
 
         public SendingProvider Provider { get; }

@@ -5,6 +5,14 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Invoicing.Application;
 
+/// <summary>El destino de la factura de un pedido: con qué se factura o qué le falta.</summary>
+internal abstract record InvoiceTarget(InvoicingOrderRef Order)
+{
+    public sealed record Resolved(InvoicingOrderRef Order, string ProviderKey, Guid ConnectionId) : InvoiceTarget(Order);
+
+    public sealed record Unresolved(InvoicingOrderRef Order, InvoicingDomainException Reason) : InvoiceTarget(Order);
+}
+
 /// <summary>Lo que comparten los casos de uso de facturación: la doble capa de autorización, el proveedor de cada fila, la auditoría y la
 /// lectura de las filas de un pedido.</summary>
 internal static class InvoiceSupport
@@ -25,9 +33,46 @@ internal static class InvoiceSupport
     /// registrado es 409 <c>invoicing.connection_unavailable</c>, no un 500.
     /// </summary>
     public static IInvoicingProvider ProviderOf(IEnumerable<IInvoicingProvider> providers, string providerKey) =>
-        providers.FirstOrDefault(provider => string.Equals(provider.Key, providerKey, StringComparison.Ordinal))
+        FindProvider(providers, providerKey)
         ?? throw new InvoicingConnectionUnavailableException(
             $"The invoicing provider '{providerKey}' of the invoice is not available (not_registered).");
+
+    /// <summary>El proveedor registrado con esa clave, o <c>null</c>.</summary>
+    public static IInvoicingProvider? FindProvider(IEnumerable<IInvoicingProvider> providers, string providerKey) =>
+        providers.FirstOrDefault(provider => string.Equals(provider.Key, providerKey, StringComparison.Ordinal));
+
+    /// <summary>El pedido a facturar, con sus precondiciones, o 404 <c>order.order.not_found</c>.</summary>
+    public static async Task<InvoicingOrderRef> FindOrderAsync(
+        IInvoicingOrders orders, Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
+        await orders.FindForInvoicingAsync(tenantId, orderId, cancellationToken)
+        ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{orderId}' was not found.");
+
+    /// <summary>Con qué proveedor y conexión factura hoy la empresa, o <c>null</c> si no tiene.</summary>
+    public static async Task<(string ProviderKey, Guid ConnectionId)?> FindAssignedAsync(
+        ICompanyInvoicingProviderRepository assignments, Guid tenantId, Guid companyId, CancellationToken cancellationToken) =>
+        await assignments.FindAsync(tenantId, companyId, cancellationToken) is { ProviderKey: { } providerKey, ConnectionId: { } connectionId }
+            ? (providerKey, connectionId)
+            : null;
+
+    /// <summary>Con qué se facturaría el pedido, sin candado: lo comparten la vista previa y la disponibilidad, en el orden de la emisión
+    /// (pedido → empresa → asignación). Lo que falta vuelve como motivo y no se lanza, porque la disponibilidad lo responde.</summary>
+    public static async Task<InvoiceTarget> ResolveTargetAsync(
+        IInvoicingOrders orders,
+        ICompanyInvoicingProviderRepository assignments,
+        Guid tenantId,
+        Guid orderId,
+        CancellationToken cancellationToken)
+    {
+        var order = await FindOrderAsync(orders, tenantId, orderId, cancellationToken);
+        if (order.CompanyId is not { } companyId)
+        {
+            return new InvoiceTarget.Unresolved(order, NoCompany());
+        }
+
+        return await FindAssignedAsync(assignments, tenantId, companyId, cancellationToken) is { } assigned
+            ? new InvoiceTarget.Resolved(order, assigned.ProviderKey, assigned.ConnectionId)
+            : new InvoiceTarget.Unresolved(order, NoConnection());
+    }
 
     // Los 422 de «no hay con qué facturar», los mismos al generar y en la vista previa.
     public static InvoicingDomainException NoCompany() =>
@@ -44,8 +89,7 @@ internal static class InvoiceSupport
     /// <summary>El proveedor de una fila como la pantalla lo nombra. Uno que ya no está registrado se nombra con su clave: una factura vieja
     /// de un proveedor retirado se sigue leyendo (a diferencia de <see cref="ProviderOf"/>, que es para hablar con él).</summary>
     public static InvoicingProviderRefDto ProviderRefOf(IEnumerable<IInvoicingProvider> providers, string providerKey) =>
-        new(providerKey,
-            providers.FirstOrDefault(provider => string.Equals(provider.Key, providerKey, StringComparison.Ordinal))?.Name ?? providerKey);
+        new(providerKey, FindProvider(providers, providerKey)?.Name ?? providerKey);
 
     /// <summary>La factura tal como el proveedor la conoce: <b>siempre</b> de la fila (su conexión y su id).</summary>
     public static InvoiceProviderRef RefOf(Invoice row) => new(row.TenantId, row.ConnectionId, row.ProviderInvoiceId!);

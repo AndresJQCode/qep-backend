@@ -42,21 +42,14 @@ public sealed class PreviewInvoiceHandler(
         ArgumentNullException.ThrowIfNull(query);
         await InvoiceSupport.AuthorizeAsync(executionContext, tenantModules, access, query.TenantId, cancellationToken);
 
-        var order = await orders.FindForInvoicingAsync(query.TenantId, query.OrderId, cancellationToken)
-            ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{query.OrderId}' was not found.");
-        if (order.CompanyId is not { } companyId)
+        var target = await InvoiceSupport.ResolveTargetAsync(orders, assignments, query.TenantId, query.OrderId, cancellationToken);
+        if (target is not InvoiceTarget.Resolved resolved)
         {
-            throw InvoiceSupport.NoCompany();
+            throw ((InvoiceTarget.Unresolved)target).Reason;
         }
 
-        var assignment = await assignments.FindAsync(query.TenantId, companyId, cancellationToken);
-        if (assignment is not { ProviderKey: { } providerKey, ConnectionId: { } connectionId })
-        {
-            throw InvoiceSupport.NoConnection();
-        }
-
-        var preparation = await InvoiceSupport.ProviderOf(providers, providerKey).PrepareAsync(
-            new InvoicePreparationRequest(query.TenantId, connectionId, query.OrderId, [], InvoicePreparationMode.Preview),
+        var preparation = await InvoiceSupport.ProviderOf(providers, resolved.ProviderKey).PrepareAsync(
+            new InvoicePreparationRequest(query.TenantId, resolved.ConnectionId, query.OrderId, [], InvoicePreparationMode.Preview),
             cancellationToken);
         return preparation switch
         {

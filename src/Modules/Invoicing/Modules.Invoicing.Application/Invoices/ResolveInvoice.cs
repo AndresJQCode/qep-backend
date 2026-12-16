@@ -52,8 +52,7 @@ public sealed partial class ResolveInvoiceHandler(
     IClock clock,
     IValidator<ResolveInvoiceCommand> validator,
     IInvoiceBatchRepository batches,
-    IEnumerable<IInvoicingProvider> providers,
-    InvoicingStoredCodes codes,
+    InvoiceDtoReader reader,
     ILogger<ResolveInvoiceHandler> logger) : ICommandHandler<ResolveInvoiceCommand, InvoiceDto>
 {
     public async Task<InvoiceDto> HandleAsync(ResolveInvoiceCommand command, CancellationToken cancellationToken)
@@ -119,7 +118,7 @@ public sealed partial class ResolveInvoiceHandler(
             await TryMarkAsync(row, memberId, cancellationToken);
         }
 
-        return await InvoiceSavedRead.ToDtoAsync(batches, orders, providers, codes, row, now, logger, cancellationToken);
+        return await InvoiceSavedRead.ToDtoAsync(batches, orders, reader, row, now, logger, cancellationToken);
     }
 
     // La resolución ya está guardada y repetirla respondería 422 (la fila ya es Created): que el pedido no se pueda marcar (anulado,
