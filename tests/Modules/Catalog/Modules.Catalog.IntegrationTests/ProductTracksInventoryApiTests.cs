@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Modules.Catalog.Application;
+using Npgsql;
 using Qep.Testing;
 
 namespace Modules.Catalog.IntegrationTests;
@@ -106,6 +107,19 @@ public sealed class ProductTracksInventoryApiTests(SharedCatalogHost sharedHost)
     }
 
     [Fact]
+    public async Task AServiceSavedByAnOldPodAnswersFalseInTheDetail()
+    {
+        using var client = await ClientAsync();
+        var service = await CreateAsync(client, ServiceBody("Instalación", "SRV-1"));
+        await SaveAsAnOldPodWouldAsync(service.Id);
+
+        var detail = await client.GetAsync($"{ProductsUrl}/{service.Id}", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, detail.StatusCode);
+        Assert.False(await TracksInventoryOfAsync(detail));
+    }
+
+    [Fact]
     public async Task ListCarriesTracksInventory()
     {
         using var client = await ClientAsync();
@@ -143,6 +157,26 @@ public sealed class ProductTracksInventoryApiTests(SharedCatalogHost sharedHost)
             tracksInventory,
             variants = new[] { ProductBodies.Variant(null, code, ProductBodies.UsdPricing()) }
         };
+
+    private static object ServiceBody(string name, string code) =>
+        new
+        {
+            name,
+            kind = "Service",
+            salesUnit = "Hour",
+            variants = new[] { ProductBodies.Variant(null, code, ProductBodies.UsdPricing()) }
+        };
+
+    // Arreglo: un pod viejo no conoce la columna, así que su INSERT toma el default de la base (true).
+    private async Task SaveAsAnOldPodWouldAsync(Guid productId)
+    {
+        await using var connection = new NpgsqlConnection(sharedHost.Database.GetConnectionString());
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(
+            "UPDATE catalog.products SET tracks_inventory = true WHERE id = @id", connection);
+        command.Parameters.AddWithValue("id", productId);
+        Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+    }
 
     private static object UpdateBody(ProductResponse current, string code, string kind, bool tracksInventory) =>
         new
