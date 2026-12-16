@@ -170,17 +170,59 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal((first.Request.Json, first.Total, byId.OrderVersion), (second.Request.Json, second.Total, withTheOrder.OrderVersion));
     }
 
+    // Spec 2026-12-15 (cambiar de proveedor): pausar es dejar de emitir, no perder lo ya emitido.
     [Fact]
-    public async Task AnUnusableConnectionIsAConflictBeforeAnyCallToSiigo()
+    public async Task APausedConnectionStillGivesThePdfTheStampAndTheLookupOfAnIssuedInvoice()
+    {
+        var harness = new Harness { Connections = new PausedConnections() };
+        harness.Api.Pdf = [0x25, 0x50, 0x44, 0x46];
+        harness.Api.StampOutcome = new SiigoStampOutcome.Stamped("cufe-9");
+        harness.Api.Lookup = new SiigoInvoiceLookup.Found(false, "Draft");
+
+        var pdf = await harness.Operations.GetPdfAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None);
+        var stamped = await harness.Operations.StampAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None);
+        var found = await harness.Operations.LookupAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None);
+
+        Assert.Equal(new byte[] { 0x25, 0x50, 0x44, 0x46 }, pdf);
+        Assert.Equal("cufe-9", Assert.IsType<SiigoStampResult.Stamped>(stamped).Cufe);
+        Assert.IsType<SiigoLookupResult.Found>(found);
+        Assert.Equal(3, harness.Api.Calls);
+    }
+
+    [Fact]
+    public async Task APausedConnectionNeitherPreparesNorSendsNorResends()
     {
         var harness = new Harness { Connections = new PausedConnections() };
 
-        var failure = await Assert.ThrowsAsync<ResourceConflictException>(() => harness.Prepare(SiigoPreparationMode.Issue));
+        var preparing = await Assert.ThrowsAsync<ResourceConflictException>(() => harness.Prepare(SiigoPreparationMode.Issue));
+        var sending = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => harness.Operations.SendAsync(TenantId, ConnectionId, """{"a":1}""", "key", CancellationToken.None));
+        var resending = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => harness.Operations.EnsureConnectionUsableAsync(TenantId, ConnectionId, CancellationToken.None));
 
-        Assert.Equal(SiigoErrorCodes.ConnectionUnavailable, failure.Code);
+        Assert.Equal(
+            ("siigo.connection_unavailable", "siigo.connection_unavailable", "siigo.connection_unavailable"),
+            (preparing.Code, sending.Code, resending.Code));
         Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
-        await Assert.ThrowsAsync<ResourceConflictException>(() => harness.Operations.SendAsync(TenantId, ConnectionId, """{"a":1}""", "key", CancellationToken.None));
         Assert.Empty(harness.Api.SentKeys);
+    }
+
+    [Fact]
+    public async Task RejectedCredentialsGiveNothingOfAnIssuedInvoice()
+    {
+        var harness = new Harness { Connections = new NeedsAttentionConnections() };
+
+        var pdf = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => harness.Operations.GetPdfAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None));
+        var stamp = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => harness.Operations.StampAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None));
+        var lookup = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => harness.Operations.LookupAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None));
+
+        Assert.Equal(
+            ("siigo.connection_unavailable", "siigo.connection_unavailable", "siigo.connection_unavailable"),
+            (pdf.Code, stamp.Code, lookup.Code));
+        Assert.Equal(0, harness.Api.Calls);
     }
 
     [Fact]
@@ -453,7 +495,7 @@ public sealed class SiigoInvoicingOperationsTests
             throw new NotSupportedException();
 
         public Task<SiigoConnectionResolution> ResolveForSetupAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-            throw new NotSupportedException();
+            ResolveAsync(tenantId, connectionId, cancellationToken);
 
         public Task<IReadOnlyList<SiigoConnectionInfo>> ListByTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
@@ -468,7 +510,23 @@ public sealed class SiigoInvoicingOperationsTests
             throw new NotSupportedException();
 
         public Task<SiigoConnectionResolution> ResolveForSetupAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromResult(new SiigoConnectionResolution(new SiigoCredentials(connectionId, "user", "key"), null));
+
+        public Task<IReadOnlyList<SiigoConnectionInfo>> ListByTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
+    }
+
+    /// <summary>Siigo rechazó la clave: ni operar ni configurar.</summary>
+    private sealed class NeedsAttentionConnections : ISiigoConnectionDirectory
+    {
+        public Task<SiigoConnectionResolution> ResolveAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromResult(new SiigoConnectionResolution(null, "needs_attention"));
+
+        public Task<SiigoConnectionInfo?> FindAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            throw new NotSupportedException();
+
+        public Task<SiigoConnectionResolution> ResolveForSetupAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            ResolveAsync(tenantId, connectionId, cancellationToken);
 
         public Task<IReadOnlyList<SiigoConnectionInfo>> ListByTenantAsync(Guid tenantId, CancellationToken cancellationToken) =>
             throw new NotSupportedException();

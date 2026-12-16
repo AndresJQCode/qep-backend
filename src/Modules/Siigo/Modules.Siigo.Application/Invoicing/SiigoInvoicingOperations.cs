@@ -274,7 +274,7 @@ public sealed class SiigoInvoicingOperations(
     public async Task<SiigoStampResult> StampAsync(
         Guid tenantId, Guid connectionId, string siigoInvoiceId, CancellationToken cancellationToken)
     {
-        var credentials = await SiigoInvoiceSupport.CredentialsAsync(connections, tenantId, connectionId, cancellationToken);
+        var credentials = await SiigoInvoiceSupport.CredentialsForIssuedAsync(connections, tenantId, connectionId, cancellationToken);
         switch (await api.StampInvoiceAsync(credentials, siigoInvoiceId, cancellationToken))
         {
             case SiigoStampOutcome.Stamped stamped:
@@ -299,7 +299,7 @@ public sealed class SiigoInvoicingOperations(
     public async Task<SiigoLookupResult> LookupAsync(
         Guid tenantId, Guid connectionId, string siigoInvoiceId, CancellationToken cancellationToken)
     {
-        var credentials = await SiigoInvoiceSupport.CredentialsAsync(connections, tenantId, connectionId, cancellationToken);
+        var credentials = await SiigoInvoiceSupport.CredentialsForIssuedAsync(connections, tenantId, connectionId, cancellationToken);
         return await api.GetInvoiceAsync(credentials, siigoInvoiceId, cancellationToken) switch
         {
             SiigoInvoiceLookup.Found found => new SiigoLookupResult.Found(
@@ -313,7 +313,7 @@ public sealed class SiigoInvoicingOperations(
     /// <summary><c>GET /v1/invoices/{id}/pdf</c>: el PDF ya decodificado. Nunca se guarda.</summary>
     public async Task<byte[]> GetPdfAsync(Guid tenantId, Guid connectionId, string siigoInvoiceId, CancellationToken cancellationToken)
     {
-        var credentials = await SiigoInvoiceSupport.CredentialsAsync(connections, tenantId, connectionId, cancellationToken);
+        var credentials = await SiigoInvoiceSupport.CredentialsForIssuedAsync(connections, tenantId, connectionId, cancellationToken);
         return await api.GetInvoicePdfAsync(credentials, siigoInvoiceId, cancellationToken);
     }
 

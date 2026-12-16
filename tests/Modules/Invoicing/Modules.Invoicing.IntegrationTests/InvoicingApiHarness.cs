@@ -490,6 +490,19 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         await InvoicingApiHarness.EnsureSuccessAsync(response);
     }
 
+    /// <summary>Pausa la conexión por su ruta de Integraciones, con el <c>If-Match</c> de la versión que tiene, y exige 200.</summary>
+    public async Task PauseConnectionAsync(Guid connectionId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = ClientWith(IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage);
+        var route = $"/api/v1/tenants/{TenantId}/integrations/connections/{connectionId}";
+        var connection = await client.GetFromJsonAsync<JsonElement>(route, ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{route}/pause");
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{connection.GetProperty("version").GetInt64()}\"");
+        using var response = await client.SendAsync(request, ct);
+        await InvoicingApiHarness.EnsureSuccessAsync(response);
+    }
+
     public Task<Guid?> SettingsCompanyAsync(Guid connectionId) =>
         InvoicingApiHarness.ScalarAsync<Guid?>(
             ConnectionString, "SELECT company_id FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
