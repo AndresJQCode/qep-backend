@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
 using Modules.Invoicing.Application;
 using Modules.Siigo.Application;
 using Qep.Testing;
@@ -338,6 +339,41 @@ public sealed class SiigoInvoicingCompatibilityApiTests
         Assert.Equal("Skipped", item.GetProperty("status").GetString());
         Assert.Equal(expected, item.GetProperty("errorCode").GetString());
         Assert.Equal(0L, await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM invoicing.invoices"));
+    }
+
+    /// <summary>La promesa de <see cref="InvoicePreparationMode.Check"/>: prepara el borrador sin escribir nada en el proveedor. La usa la
+    /// vista previa neutra <c>GET …/electronic-invoices/preview</c> (tarjeta 503); si termina sin usarlo, sale junto con esta prueba.</summary>
+    [Fact]
+    public async Task ACheckPreparationThroughTheProviderPortNeverWritesInSiigo()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+        var (providerKey, connectionId) = (
+            await ScalarAsync<string>(
+                world.ConnectionString, "SELECT provider_key FROM invoicing.company_providers WHERE tenant_id = @tenant AND company_id = @company",
+                ("tenant", world.TenantId), ("company", world.Company.Id)),
+            world.ConnectionId);
+        await using var scope = world.Factory.Services.CreateAsyncScope();
+        var provider = scope.ServiceProvider.GetServices<IInvoicingProvider>().Single(candidate => candidate.Key == providerKey);
+
+        var preparation = await provider.PrepareAsync(
+            new InvoicePreparationRequest(world.TenantId, connectionId, world.OrderId, [], InvoicePreparationMode.Check), Ct);
+
+        var ready = Assert.IsType<InvoicePreparation.Ready>(preparation);
+        Assert.NotEmpty(ready.Drafts);
+        Assert.DoesNotContain(world.Siigo.Calls, call => call.Path == "/v1/customers");
+    }
+
+    [Fact]
+    public async Task ThePreviewNeverWritesInSiigo()
+    {
+        await using var lease = await RentAsync();
+        using var world = await ArrangeInvoicingAsync(lease.Database);
+
+        using var preview = await world.Client.GetAsync(world.BaseRoute + "/preview", Ct);
+
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.DoesNotContain(world.Siigo.Calls, call => call.Path == "/v1/customers");
     }
 
     private static readonly string[] NewPermissions =
