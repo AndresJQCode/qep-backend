@@ -120,6 +120,40 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal(SiigoPreparationRefusal.NotConfigured, Assert.IsType<SiigoPreparation.Refused>(result).Reason);
     }
 
+    // Tarjeta 520 (CA-1): la disponibilidad pregunta lo mismo que la preparación, sin armar ni escribir. La moneda va antes que la
+    // configuración, como al preparar.
+    [Theory]
+    [InlineData("USD", true, SiigoPreparationRefusal.CurrencyUnsupported)]
+    [InlineData("USD", false, SiigoPreparationRefusal.CurrencyUnsupported)]
+    [InlineData("COP", false, SiigoPreparationRefusal.NotConfigured)]
+    [InlineData("COP", true, null)]
+    public async Task RefusalOfChecksTheCurrencyBeforeTheSettings(string currency, bool configured, SiigoPreparationRefusal? expected)
+    {
+        var harness = new Harness { Input = Order() with { Currency = currency } };
+        if (!configured)
+        {
+            harness.Settings = null;
+        }
+
+        var refusal = await harness.Operations.RefusalOfAsync(TenantId, ConnectionId, harness.Input, CancellationToken.None);
+
+        Assert.Equal(expected, refusal);
+        Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
+    }
+
+    [Fact]
+    public async Task PrepareWithTheOrderAtHandGivesTheSameDraftAsByItsId()
+    {
+        var harness = new Harness();
+
+        var byId = Assert.IsType<SiigoPreparation.Ready>(await harness.Prepare(SiigoPreparationMode.Check));
+        var withTheOrder = Assert.IsType<SiigoPreparation.Ready>(await harness.Operations.PrepareAsync(
+            TenantId, ConnectionId, harness.Input, [], SiigoPreparationMode.Check, CancellationToken.None));
+
+        var (first, second) = (Assert.Single(byId.Drafts), Assert.Single(withTheOrder.Drafts));
+        Assert.Equal((first.Request.Json, first.Total, byId.OrderVersion), (second.Request.Json, second.Total, withTheOrder.OrderVersion));
+    }
+
     [Fact]
     public async Task AnUnusableConnectionIsAConflictBeforeAnyCallToSiigo()
     {

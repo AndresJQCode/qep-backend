@@ -124,7 +124,8 @@ internal static class SiigoInvoicingHarness
     /// <summary>
     /// El mundo completo: tenant, módulo prendido, conexión, empresa con cuenta, IVA al 19 %, un producto vinculado a Siigo, un cliente y un
     /// pedido manual de 3 unidades marcado como pagado. Con <paramref name="freight"/> el pedido lleva envío cobrado. Las respuestas de
-    /// Siigo (cliente que no existe, factura creada) son las felices; cada prueba las cambia.
+    /// Siigo (cliente que no existe, factura creada) son las felices; cada prueba las cambia. <paramref name="currency"/> es la moneda del
+    /// pedido: la de la cuenta de cobro de la empresa, con precio en esa moneda en el producto.
     /// </summary>
     public static async Task<InvoicingWorld> ArrangeAsync(
         TestDatabase database,
@@ -134,7 +135,8 @@ internal static class SiigoInvoicingHarness
         bool linkProduct = true,
         bool markPaid = true,
         bool advisorLinked = true,
-        ForeignCustomer? foreignCustomer = null)
+        ForeignCustomer? foreignCustomer = null,
+        string currency = "COP")
     {
         var connectionString = database.GetConnectionString();
         var siigo = new FakeSiigoApi();
@@ -145,9 +147,10 @@ internal static class SiigoInvoicingHarness
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, InvoicerPermissions);
         var ct = TestContext.Current.CancellationToken;
 
-        var company = await CreateCompanyAsync(client, tenant.TenantId);
+        var company = await CreateCompanyAsync(client, tenant.TenantId, currency: currency);
         var vat = await CreateTaxRateAsync(client, tenant.TenantId, "IVA 19%", 19m);
-        var variantId = await CreateProductAsync(client, tenant.TenantId, SiigoCode, "Aceite esencial", 11_900m, vat);
+        var variantId = await CreateProductAsync(
+            client, tenant.TenantId, SiigoCode, "Aceite esencial", 11_900m, vat, currency == "USD" ? 3.25m : null);
         var customerId = await CreateCustomerAsync(client, tenant.TenantId, foreignCustomer: foreignCustomer);
 
         var created = await client.PostAsJsonAsync(
@@ -158,7 +161,7 @@ internal static class SiigoInvoicingHarness
                 paymentMethod = "Transferencia",
                 notes = "Pedido de prueba",
                 isRetail = false,
-                billingAccount = new { companyId = company.Id, bankName = company.BankName, accountNumber = company.AccountNumber, currency = "COP" },
+                billingAccount = new { companyId = company.Id, bankName = company.BankName, accountNumber = company.AccountNumber, currency },
                 items = new[] { new { variantId, quantity = 3m } },
                 paymentProofs = Array.Empty<object>(),
                 shipping = freight ? new { carrierId = (Guid?)null, freightChargeMode = "Charged", freightAmount = 11_900m } : null,

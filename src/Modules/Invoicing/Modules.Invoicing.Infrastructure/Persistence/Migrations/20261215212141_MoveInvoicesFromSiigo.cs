@@ -76,19 +76,40 @@ namespace Modules.Invoicing.Infrastructure.Persistence.Migrations
             $$;
             """;
 
-        /// <summary>El rollback manual: devuelve las tres tablas a <c>siigo</c> con todas sus filas. Sólo aquí hay <c>DROP</c>.</summary>
+        /// <summary>
+        /// El rollback manual: devuelve las tres tablas a <c>siigo</c> con todas sus filas. Sólo aquí hay <c>DROP</c>. Antes de tocar nada,
+        /// dos guardas abortan con el conteo: una factura de otro Proveedor de facturación (quedaría como de Siigo al perder <c>provider_key</c>) y un ítem
+        /// de tanda abierto (<c>Pending</c> o <c>Sending</c>: su <c>payments_json</c> tiene la forma nueva, que el código viejo no lee).
+        /// </summary>
         public const string RevertSql = """
-            DROP INDEX IF EXISTS invoicing."IX_invoices_tenant_connection_status";
-            ALTER TABLE invoicing.invoices
-                DROP COLUMN provider_key,
-                DROP COLUMN stale_after,
-                DROP COLUMN send_lease,
-                DROP COLUMN missing_resolution_delay;
-            ALTER TABLE invoicing.invoices RENAME COLUMN provider_invoice_id TO siigo_invoice_id;
-            ALTER TABLE invoicing.invoices RENAME COLUMN provider_total TO siigo_total;
-            ALTER TABLE invoicing.invoices SET SCHEMA siigo;
-            ALTER TABLE invoicing.invoice_batches SET SCHEMA siigo;
-            ALTER TABLE invoicing.invoice_batch_items SET SCHEMA siigo;
+            DO $$
+            DECLARE
+                foreign_invoices bigint;
+                open_items bigint;
+            BEGIN
+                SELECT count(*) INTO foreign_invoices FROM invoicing.invoices WHERE provider_key <> 'siigo';
+                IF foreign_invoices > 0 THEN
+                    RAISE EXCEPTION 'Hay % facturas de otro proveedor de facturación: el rollback las dejaría como de Siigo. Resuélvelo a mano antes de revertir.', foreign_invoices;
+                END IF;
+
+                SELECT count(*) INTO open_items FROM invoicing.invoice_batch_items WHERE status IN ('Pending', 'Sending');
+                IF open_items > 0 THEN
+                    RAISE EXCEPTION 'Hay % pedidos de tandas de facturación sin terminar (Pending o Sending): drena el worker antes de revertir.', open_items;
+                END IF;
+
+                DROP INDEX IF EXISTS invoicing."IX_invoices_tenant_connection_status";
+                ALTER TABLE invoicing.invoices
+                    DROP COLUMN provider_key,
+                    DROP COLUMN stale_after,
+                    DROP COLUMN send_lease,
+                    DROP COLUMN missing_resolution_delay;
+                ALTER TABLE invoicing.invoices RENAME COLUMN provider_invoice_id TO siigo_invoice_id;
+                ALTER TABLE invoicing.invoices RENAME COLUMN provider_total TO siigo_total;
+                ALTER TABLE invoicing.invoices SET SCHEMA siigo;
+                ALTER TABLE invoicing.invoice_batches SET SCHEMA siigo;
+                ALTER TABLE invoicing.invoice_batch_items SET SCHEMA siigo;
+            END
+            $$;
             """;
 
         /// <inheritdoc />
