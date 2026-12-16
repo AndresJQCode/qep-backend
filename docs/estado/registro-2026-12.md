@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-15 — Mergeado a `develop`, sin push: **cada producto dice si maneja inventario (`tracksInventory`); el WMS omite las líneas de los que no, así no quedan saldos negativos para siempre; migración aditiva.**
+  Rama `feature/product-tracks-inventory`, tarjeta Trello `sh96N4rl`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **disponibilidad, vista previa y emisión de la factura responden el mismo código; el rollback de la migración de facturas no pierde el proveedor; sin cambio en el `Up`.**
   Rama `feature/invoicing-port-debt`, tarjeta Trello `j8UHq8op`.
 - 2026-12-15 — Mergeado a `develop`, sin push: **facturas, tandas y worker pasan de Siigo a `Invoicing` detrás de `IInvoicingProvider`; migración sin borrar datos, despliegue con corte.**
