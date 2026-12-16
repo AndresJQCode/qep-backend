@@ -6434,8 +6434,10 @@ El último comando tiene que dar `Count 2`. Sin túnel, Shopify no puede entrega
 Un pedido de QEP se factura en Siigo desde la pantalla, en segundo plano (spec `2026-11-18-integracion-siigo-design.md`): QEP arma la factura de venta
 con las líneas, los impuestos, las retenciones y los comprobantes de pago del pedido, la crea en Siigo y marca el pedido como
 facturado con su número (`FV-1-123`). Módulo `siigo` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la
-consola de operador, como `pos`), esquema `siigo` (`settings`, los vínculos de impuestos, formas de pago y productos, e
-`invoices`), y del lado de Integrations el proveedor `siigo`. Recibos de caja y notas crédito quedan fuera (fase 2).
+consola de operador, como `pos`), esquema `siigo` (`settings`, los vínculos de impuestos, formas de pago y productos, y
+`call_failures`), y del lado de Integrations el proveedor `siigo`. Las facturas y las tandas son de `invoicing` (ver
+[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa)); las rutas de abajo no cambiaron. Recibos de
+caja y notas crédito quedan fuera (fase 2).
 
 **Conexión.** El tenant crea la conexión `siigo` en Integrations con su usuario y su clave de acceso (cifrada, como las demás); el
 probador la valida contra `/auth`. Cada conexión es una empresa de Siigo y se configura aparte, con `siigo.settings.manage` (de
@@ -6616,6 +6618,19 @@ tenant con `siigo`), `GrantInvoicingPermissions` (Authorization: agrega el códi
 `TenantModuleKey.Parse` lanza con una clave desconocida y un pod viejo que lea la fila `invoicing` falla, así que va con `Recreate` o con el backend
 a cero réplicas. Prender `siigo` después de la migración no prende `invoicing`: queda para el operador. Los permisos cambiados por SQL tardan hasta
 60 s en verse (caché de permisos).
+
+**Facturas y tandas (rebanada 2,** spec `docs/superpowers/specs/2026-12-15-invoicing-facturas-y-tandas-puerto-design.md`**).** Las facturas,
+las tandas y sus estados son de `invoicing` (`invoicing.invoices`, `invoice_batches`, `invoice_batch_items`). Cada factura guarda su
+proveedor, su conexión y los plazos del proveedor, y se consulta con ellos aunque la empresa cambie. `InvoiceBatchWorker` factura las
+tandas como quien las pidió; se configura en `Invoicing:Batches` (`PollSeconds`, 5 por defecto; antes `Siigo:Batches`) y lo despierta el
+timbre `invoicing` al insertar en `invoice_batch_items` (red de seguridad de 30 s). Las rutas `…/siigo-invoice` y
+`…/siigo/invoice-batches` responden igual, con los códigos `siigo.*` (`SiigoInvoicingGateway` y `SiigoLegacyCodes`, en Bootstrapper).
+
+**Migración con corte.** `HandInvoicesToInvoicing` (Siigo, sin operaciones) y `MoveInvoicesFromSiigo` (Invoicing) mueven las tres tablas con
+`SET SCHEMA` sin borrar ni reescribir filas. Un pod viejo busca las tablas en `siigo`, así que va con el backend a cero réplicas y sin
+tandas abiertas: la migración aborta sin cambiar nada si hay ítems `Pending` o `Sending`, o facturas `Pending` del despliegue de
+`AddSiigoBackgroundInvoicing` sin relleno (`BackfillSql`). Compara los conteos por estado antes y después; el rollback es la imagen
+anterior más el `Down` de `MoveInvoicesFromSiigo`, que devuelve las tablas a `siigo` con todas sus filas.
 
 ### Integración con Coordinadora
 

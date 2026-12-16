@@ -33,7 +33,7 @@ public sealed class SiigoInvoiceAnnulmentApiTests
             """,
             ("id", world.OrderId));
 
-    // El índice parcial y SiigoOpenInvoiceCheck filtran por el texto del estado: los dos tienen que dejar por fuera a la anulada.
+    // El índice parcial y InvoicingOpenInvoiceCheck filtran por el texto del estado: los dos tienen que dejar por fuera a la anulada.
     [Fact]
     public async Task AnAnnulledRowNoLongerBlocksTheManualMarkNorANewInvoice()
     {
