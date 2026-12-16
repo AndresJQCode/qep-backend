@@ -89,7 +89,8 @@ public abstract record SiigoStampResult
 
     public sealed record Stamped(string? Cufe) : SiigoStampResult;
 
-    public sealed record Rejected(string ErrorCode, string ErrorDetail) : SiigoStampResult;
+    /// <summary><paramref name="ErrorCode"/> es <c>null</c> si Siigo no dio ningún error.</summary>
+    public sealed record Rejected(string? ErrorCode, string ErrorDetail) : SiigoStampResult;
 
     public sealed record NoAnswer : SiigoStampResult;
 }
@@ -127,7 +128,6 @@ public sealed class SiigoInvoicingOperations(
 {
     private const string SupportedCurrency = "COP";
     private const string AcceptedStampStatus = "Accepted";
-    private const string StampRejectedFallbackCode = "siigo.invoice.stamp_rejected";
 
     /// <summary>
     /// El pedido (con las mismas precondiciones de la marca manual) y la configuración de <paramref name="connectionId"/>: moneda distinta
@@ -254,7 +254,7 @@ public sealed class SiigoInvoicingOperations(
                     ? rejected.Errors
                     : await api.GetStampErrorsAsync(credentials, siigoInvoiceId, cancellationToken);
                 return new SiigoStampResult.Rejected(
-                    errors.Count > 0 ? errors[0].Code : StampRejectedFallbackCode, SiigoInvoiceSupport.ErrorDetailOf(errors));
+                    errors.Count > 0 ? errors[0].Code : null, SiigoInvoiceSupport.ErrorDetailOf(errors));
             default:
                 return new SiigoStampResult.NoAnswer();
         }

@@ -90,6 +90,18 @@ public sealed class SiigoInvoicingGatewayTranslationTests
     }
 
     [Fact]
+    public void AnUpstreamInvoicingCodeLeavesWithItsSiigoTwin()
+    {
+        var upstream = Translated<UpstreamServiceException>(
+            new UpstreamServiceException(InvoicingErrorCodes.UnexpectedResponse, "m"));
+        var unavailable = Translated<ServiceUnavailableException>(
+            new ServiceUnavailableException(InvoicingErrorCodes.ProviderUnavailable, "m"));
+
+        Assert.Equal(("siigo.unexpected_response", "m"), (upstream.Code, upstream.Message));
+        Assert.Equal("siigo.unavailable", unavailable.Code);
+    }
+
+    [Fact]
     public void FieldErrorsKeepTheirKeys()
     {
         var source = new InvoicingDomainException(

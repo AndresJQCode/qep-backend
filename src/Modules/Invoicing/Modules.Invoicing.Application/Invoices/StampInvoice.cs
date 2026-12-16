@@ -70,7 +70,7 @@ public sealed class StampInvoiceHandler(
                     row.MarkStamped(stamped.TaxAuthorityId, now);
                     break;
                 case InvoiceStampResult.Rejected rejected:
-                    row.MarkStampRejected(rejected.ErrorCode, rejected.ErrorDetail, now);
+                    row.MarkStampRejected(rejected.ErrorCode ?? InvoicingErrorCodes.InvoiceStampRejected, rejected.ErrorDetail, now);
                     break;
                 default:
                     // Sin respuesta (un servicio del proveedor caído no es un rechazo de la DIAN): la factura sigue Created y se reintenta.

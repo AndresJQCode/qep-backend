@@ -94,6 +94,8 @@ internal sealed class SiigoInvoicingGateway(IRequestDispatcher dispatcher, IInvo
             new ResourceConflictException(SiigoLegacyCodes.ToSiigo(conflict.Code), conflict.Message, conflict),
         ServiceUnavailableException unavailable when IsInvoicing(unavailable.Code) =>
             new ServiceUnavailableException(SiigoLegacyCodes.ToSiigo(unavailable.Code), unavailable.Message),
+        UpstreamServiceException upstream when IsInvoicing(upstream.Code) =>
+            new UpstreamServiceException(SiigoLegacyCodes.ToSiigo(upstream.Code), upstream.Message),
         _ => null,
     };
 

@@ -252,6 +252,19 @@ public sealed class SiigoInvoicingOperationsTests
     }
 
     [Fact]
+    public async Task AStampRejectionWithoutErrorsHasNoCode()
+    {
+        var harness = new Harness();
+        harness.Api.StampOutcome = new SiigoStampOutcome.Rejected([]);
+        harness.Api.StampErrors = [];
+
+        var rejected = Assert.IsType<SiigoStampResult.Rejected>(
+            await harness.Operations.StampAsync(TenantId, ConnectionId, "siigo-1", CancellationToken.None));
+
+        Assert.Null(rejected.ErrorCode);
+    }
+
+    [Fact]
     public async Task AStampThatSiigoCouldNotAnswerHasNoAnswer()
     {
         var harness = new Harness();

@@ -45,6 +45,20 @@ public sealed class StampInvoiceHandlerTests
         Assert.Equal((InvoiceStatus.StampRejected, "stamp_rejected"), (saved.Status, saved.ErrorCode));
     }
 
+    [Fact]
+    public async Task ARejectionWithoutAProviderCodeIsStoredAsStampRejected()
+    {
+        using var caller = new CancellationTokenSource();
+        var row = Created();
+        var unitOfWork = new UnitOfWork(row);
+
+        await Handler(row, unitOfWork, new InvoiceStampResult.Rejected(null, ""), caller)
+            .HandleAsync(new StampInvoiceCommand(TenantId, OrderId, null), caller.Token);
+
+        var saved = Assert.Single(unitOfWork.Saved);
+        Assert.Equal((InvoiceStatus.StampRejected, "invoicing.invoice.stamp_rejected"), (saved.Status, saved.ErrorCode));
+    }
+
     // El llamador se detiene justo al llegar la respuesta.
     private static StampInvoiceHandler Handler(
         Invoice row, UnitOfWork unitOfWork, InvoiceStampResult result, CancellationTokenSource caller)

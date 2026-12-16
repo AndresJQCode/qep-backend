@@ -145,8 +145,9 @@ public abstract record InvoiceStampResult
 
     public sealed record Stamped(string? TaxAuthorityId) : InvoiceStampResult;
 
-    /// <summary>La DIAN la rechazó (o el proveedor la dejó en borrador).</summary>
-    public sealed record Rejected(string ErrorCode, string ErrorDetail) : InvoiceStampResult;
+    /// <summary>La DIAN la rechazó (o el proveedor la dejó en borrador). <paramref name="ErrorCode"/> es <c>null</c> si el proveedor no
+    /// dio ninguno.</summary>
+    public sealed record Rejected(string? ErrorCode, string ErrorDetail) : InvoiceStampResult;
 
     public sealed record NoAnswer(InvoiceNoAnswerReason Reason) : InvoiceStampResult;
 }

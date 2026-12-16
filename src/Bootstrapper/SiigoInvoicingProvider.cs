@@ -169,22 +169,38 @@ internal sealed class SiigoInvoicingProvider(
         return new InvoicePdf(content);
     }
 
-    // Una conexión que no se puede usar es 409 de Siigo; para Invoicing es la suya, con el mismo motivo en el mensaje. Y el comprobante
-    // que no es del pedido, que el armador lanza con su código de Siigo, sale con el de Invoicing: Invoicing no conoce los códigos de
-    // Siigo. Es una traducción en el borde: cualquier otra excepción sube tal cual.
+    /// <summary>
+    /// La excepción gemela de Facturación electrónica de una de Siigo, o <c>null</c> si no la conoce (sube tal cual). Invoicing no conoce los
+    /// códigos de Siigo y sus respuestas no pueden nombrarlo. Cambia el código, nunca el tipo ni el mensaje: el status HTTP es el mismo.
+    /// </summary>
+    internal static Exception? Translate(Exception exception) => exception switch
+    {
+        // La conexión que no se puede usar es 409 de Siigo; para Invoicing es la suya, con el mismo motivo en el mensaje.
+        ResourceConflictException conflict when conflict.Code == SiigoErrorCodes.ConnectionUnavailable =>
+            new InvoicingConnectionUnavailableException(conflict.Message, conflict),
+        SiigoDomainException domain when domain.Code == SiigoErrorCodes.InvoicePaymentsMismatch =>
+            new InvoicingDomainException(InvoicingErrorCodes.InvoicePaymentsMismatch, domain.Message),
+        SiigoDomainException domain when domain.Code == SiigoErrorCodes.InvoicePaymentsExceedTotal =>
+            new InvoicingDomainException(InvoicingErrorCodes.InvoicePaymentsExceedTotal, domain.Message),
+        ServiceUnavailableException unavailable when unavailable.Code == SiigoErrorCodes.Unavailable =>
+            new ServiceUnavailableException(InvoicingErrorCodes.ProviderUnavailable, unavailable.Message),
+        UpstreamServiceException upstream when upstream.Code == SiigoErrorCodes.InvoiceSiigoService =>
+            new UpstreamServiceException(InvoicingErrorCodes.InvoiceProviderService, upstream.Message),
+        // Sin constante en Siigo: la lanza SiigoApiClient con el literal.
+        UpstreamServiceException upstream when upstream.Code == "siigo.unexpected_response" =>
+            new UpstreamServiceException(InvoicingErrorCodes.UnexpectedResponse, upstream.Message),
+        _ => null,
+    };
+
     private static async Task<T> Translating<T>(Func<Task<T>> operation)
     {
         try
         {
             return await operation();
         }
-        catch (ResourceConflictException exception) when (exception.Code == SiigoErrorCodes.ConnectionUnavailable)
+        catch (Exception exception) when (Translate(exception) is { } translated)
         {
-            throw new InvoicingConnectionUnavailableException(exception.Message, exception);
-        }
-        catch (SiigoDomainException exception) when (exception.Code == SiigoErrorCodes.InvoicePaymentsMismatch)
-        {
-            throw new InvoicingDomainException(InvoicingErrorCodes.InvoicePaymentsMismatch, exception.Message);
+            throw translated;
         }
     }
 
