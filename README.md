@@ -6648,7 +6648,11 @@ handler revalida tenant, permiso y módulo: 403, nunca 404.
 | `POST` | `/orders/{orderId}/electronic-invoices/resolve` | `{ kind, outcome: "exists" \| "missing", number }` |
 | `POST` | `/orders/{orderId}/electronic-invoices/annulment` | Sin cuerpo; suelta el pedido si todas las facturas están anuladas |
 | `POST` | `/invoicing/batches` | `{ orderIds, payments? }` (`kind`, `proofId`, `providerPaymentTypeId`), 202; una factura de un pedido es una tanda de uno |
+| `GET`  | `/invoicing/batches?page=&pageSize=` | `{ items, total, page, pageSize }` (25 por defecto, máximo 100), de la más nueva a la más vieja; cada tanda suma `providers: [{ key, name }]`, sin repetir y vacío si ningún pedido tiene factura |
 | `GET`  | `/invoicing/batches/{batchId}` | El avance; cada ítem suma `provider` (nulo si no tiene fila) y `providerErrors` |
+
+Las tres de `/invoicing/batches` piden `invoicing.invoice.issue`. Una tanda puede mezclar Proveedores de facturación: cada pedido se
+factura con el de su empresa cuando le toca, y uno sin Proveedor de facturación sale `Skipped` con `invoicing.invoice.no_connection`.
 
 Los errores conservan el status de hoy con códigos neutros (también los de filas guardadas con un código anterior, que se leen neutras sin
 reescribirlas):

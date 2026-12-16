@@ -136,6 +136,9 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `DelegatedExecutionContext` con los permisos que esa persona tiene al procesar *ese* pedido; es, junto al copiloto, el único que lo
   instala). El reclamo es un `UPDATE … SKIP LOCKED` de un pedido; `MaxAttempts` = 1 y tope de 50 pedidos. El timbre sale del `INSERT`
   en `invoicing.invoice_batch_items` (`QueueDoorbellInterceptor`): si renombras la tabla, el timbre calla y sólo queda la red de 30 s.
+- **Una tanda puede mezclar Proveedores de facturación:** cada pedido se factura con el de su empresa cuando le toca, y uno sin
+  Proveedor de facturación sale `Skipped` con `invoicing.invoice.no_connection` (`MultiProviderInvoiceBatchesApiTests`). El `provider`
+  de un ítem y los `providers` de una tanda salen de la fila enlazada, nunca de la asignación vigente.
 - **Un ítem recuperado (lease vencido) o cortado por el apagado nunca llama al proveedor:** toma el estado de la fila `Order` viva.
 - **Un ítem no sale `Failed` mientras su factura exista o pueda existir** (`InvoicingBatchItemInvoker`): `Unknown`, por confirmar o en
   envío → `ToConfirm`; ya facturada → `Invoiced`. **Salvo que la de flete siga `Pending`:** sale `Failed` con
