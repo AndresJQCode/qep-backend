@@ -12,7 +12,8 @@ public interface IConnectionCredentialChangeGuard
     /// son los valores que se van a guardar (los secretos, ya mezclados con los guardados). <c>true</c>: la edición cambia de cuenta,
     /// <paramref name="confirmed"/> la autorizó y hay que llamar a <see cref="ResetConfigurationAsync"/> en la misma transacción que
     /// el guardado. <c>false</c>: no hay nada que hacer. Si cambia de cuenta y no está confirmada, lanza el 409 del proveedor; una falla
-    /// transitoria del proveedor sube tal cual.
+    /// transitoria del proveedor sube tal cual. Una conexión con facturas emitidas o por confirmar no cambia de cuenta: 409
+    /// <c>integrations.connection.has_invoices</c>, confirmada o no (<see cref="ConnectionHasInvoicesException"/>).
     /// </summary>
     Task<bool> MustResetConfigurationAsync(
         string providerKey,
@@ -24,6 +25,7 @@ public interface IConnectionCredentialChangeGuard
         CancellationToken cancellationToken);
 
     /// <summary>Borra lo que el proveedor guardaba de la cuenta anterior. Exige la transacción abierta por
-    /// <see cref="IIntegrationsUnitOfWork.BeginTransactionAsync"/>, que el guardado de la conexión confirma.</summary>
+    /// <see cref="IIntegrationsUnitOfWork.BeginTransactionAsync"/>, que el guardado de la conexión confirma. Antes de borrar vuelve a mirar
+    /// las facturas, ya con el candado de la asignación, y lanza el mismo 409 si llegó la primera.</summary>
     Task ResetConfigurationAsync(string providerKey, Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
 }

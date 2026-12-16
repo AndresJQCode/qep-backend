@@ -44,6 +44,34 @@ public sealed class InvoicingTenantDataPurgerTests
         Assert.Equal(0, await purger.PurgeAsync(world.TenantId, Ct));
     }
 
+    /// <summary>CA-5: la eliminación de la empresa borra directo, sin la guarda de facturas del <c>DELETE</c> de una conexión.</summary>
+    [Fact]
+    public async Task TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices()
+    {
+        await using var world = await InvoicingWorld.CreateAsync();
+        await world.AssignAsync(world.CafeCompany, world.MainConnection, expectedVersion: 0);
+        await world.SeedInvoiceAsync(world.MainConnection, "Created");
+        var witness = await InvoicingApiHarness.RegisterTenantAsync(world.Factory);
+        await InvoicingApiHarness.EnableModulesAsync(world.ConnectionString, witness.TenantId);
+        await InvoicingApiHarness.LinkSiigoConnectionAsync(world.Factory, witness.TenantId, "Siigo principal");
+        using var scope = world.Factory.Services.CreateScope();
+        var purgers = scope.ServiceProvider.GetServices<ITenantDataPurger>().ToList();
+
+        await purgers.Single(purger => purger.Source == "integrations").PurgeAsync(world.TenantId, Ct);
+
+        Assert.Equal(0L, await ConnectionsAsync(world, world.TenantId));
+        Assert.Equal(1L, await ConnectionsAsync(world, witness.TenantId));
+        await purgers.Single(purger => purger.Source == "invoicing").PurgeAsync(world.TenantId, Ct);
+        Assert.Equal(
+            0L,
+            await InvoicingApiHarness.ScalarAsync<long>(
+                world.ConnectionString, "SELECT count(*) FROM invoicing.invoices WHERE tenant_id = @tenant", ("tenant", world.TenantId)));
+    }
+
+    private static Task<long> ConnectionsAsync(InvoicingWorld world, Guid tenantId) =>
+        InvoicingApiHarness.ScalarAsync<long>(
+            world.ConnectionString, "SELECT count(*) FROM integrations.connections WHERE tenant_id = @tenant", ("tenant", tenantId));
+
     private static async Task SeedBatchAsync(InvoicingWorld world, Guid tenantId) =>
         await InvoicingApiHarness.ExecuteAsync(
             world.ConnectionString,

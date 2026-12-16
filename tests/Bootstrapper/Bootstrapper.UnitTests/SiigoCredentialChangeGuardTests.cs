@@ -1,4 +1,5 @@
 using Bootstrapper;
+using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
 using Modules.Siigo.Application;
 using Modules.Siigo.Application.Settings;
@@ -24,7 +25,7 @@ public sealed class SiigoCredentialChangeGuardTests
     public async Task SiigoCredentialsReachTheComparisonWithTheConnectionId()
     {
         var change = new RecordingChange { Result = true };
-        var guard = new SiigoCredentialChangeGuard(change, null!, null!);
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage());
 
         var must = await guard.MustResetConfigurationAsync(
             IntegrationProviders.Siigo.Key, TenantId, ConnectionId, Fields(), Secrets(), confirmed: true, Ct);
@@ -39,7 +40,7 @@ public sealed class SiigoCredentialChangeGuardTests
     public async Task AnotherProviderNeverReachesSiigo()
     {
         var change = new RecordingChange { Result = true };
-        var guard = new SiigoCredentialChangeGuard(change, null!, null!);
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage());
 
         var must = await guard.MustResetConfigurationAsync(
             IntegrationProviders.Zenvia.Key, TenantId, ConnectionId, Fields(), Secrets(), confirmed: true, Ct);
@@ -54,7 +55,7 @@ public sealed class SiigoCredentialChangeGuardTests
     public async Task WithoutUsernameOrKeyThereIsNothingToRead(string username, string accessKey)
     {
         var change = new RecordingChange { Result = true };
-        var guard = new SiigoCredentialChangeGuard(change, null!, null!);
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage());
 
         var must = await guard.MustResetConfigurationAsync(
             IntegrationProviders.Siigo.Key, TenantId, ConnectionId, Fields(username), Secrets(accessKey), confirmed: false, Ct);
@@ -67,11 +68,63 @@ public sealed class SiigoCredentialChangeGuardTests
     public async Task AnotherProviderDoesNotResetAnything()
     {
         var change = new RecordingChange();
-        var guard = new SiigoCredentialChangeGuard(change, null!, null!);
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage());
 
         await guard.ResetConfigurationAsync(IntegrationProviders.Zenvia.Key, TenantId, ConnectionId, Ct);
 
         Assert.Equal(0, change.Resets);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AnotherAccountOnAConnectionWithInvoicesIsRefusedEvenUnconfirmed(bool confirmed)
+    {
+        var change = new RecordingChange { Result = true };
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage { HasInvoices = true });
+
+        var refused = await Assert.ThrowsAsync<ConnectionHasInvoicesException>(() => guard.MustResetConfigurationAsync(
+            IntegrationProviders.Siigo.Key, TenantId, ConnectionId, Fields(), Secrets(), confirmed, Ct));
+
+        Assert.Equal("integrations.connection.has_invoices", refused.Code);
+        // Se compara como confirmado sólo para saber si es otra cuenta; nada se borra.
+        Assert.True(Assert.Single(change.Calls).Confirmed);
+        Assert.Equal(0, change.Resets);
+    }
+
+    [Fact]
+    public async Task TheSameAccountOnAConnectionWithInvoicesGoesOnAsToday()
+    {
+        var change = new RecordingChange { Result = false };
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage { HasInvoices = true });
+
+        var must = await guard.MustResetConfigurationAsync(
+            IntegrationProviders.Siigo.Key, TenantId, ConnectionId, Fields(), Secrets(), confirmed: false, Ct);
+
+        Assert.False(must);
+    }
+
+    [Fact]
+    public async Task WithoutInvoicesTheConfirmationIsPassedThrough()
+    {
+        var change = new RecordingChange { Result = false };
+        var guard = new SiigoCredentialChangeGuard(change, null!, null!, new FakeInvoiceUsage());
+
+        await guard.MustResetConfigurationAsync(
+            IntegrationProviders.Siigo.Key, TenantId, ConnectionId, Fields(), Secrets(), confirmed: false, Ct);
+
+        Assert.False(Assert.Single(change.Calls).Confirmed);
+    }
+
+    private sealed class FakeInvoiceUsage : IConnectionInvoiceUsage
+    {
+        public bool HasInvoices { get; init; }
+
+        public Task<bool> HasInvoicesAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromResult(HasInvoices);
+
+        public Task<bool> HasInvoicesHoldingAssignmentAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
+            Task.FromResult(HasInvoices);
     }
 
     private sealed record Call(Guid TenantId, Guid ConnectionId, SiigoCredentials Credentials, bool Confirmed);

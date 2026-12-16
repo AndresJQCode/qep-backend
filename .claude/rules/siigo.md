@@ -21,6 +21,12 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
 - **La vista previa y la disponibilidad resuelven con `SiigoInvoiceSupport.ResolveTargetAsync`** (empresa y conexión asignada) y
   comparten con la emisión la moneda y la configuración, que sólo viven en `SiigoInvoicingOperations` (orden en [`invoicing.md`](invoicing.md)).
 
+- **Dos credenciales: `CredentialsAsync` para emitir, `CredentialsForIssuedAsync` para lo ya emitido** (spec 2026-12-15 cambiar de
+  proveedor). La primera exige la conexión `Active`; la segunda admite también `Paused` (`ResolveForSetupAsync`) y la usan sellado,
+  consulta y PDF. `PrepareAsync` para emitir, `SendAsync` y `EnsureConnectionUsableAsync` no la usan.
+- **Con facturas vigentes, cambiar la conexión a otra cuenta de Siigo es 409 `integrations.connection.has_invoices`**, con o sin
+  `confirmSiigoAccountChange` (`SiigoCredentialChangeGuard`): sus ids de factura no existen en la cuenta nueva. Se mira antes y otra
+  vez, ya con el candado de la asignación, antes de borrar la configuración. La misma cuenta con otra clave no cambia.
 - **`siigo.settings.price_mode` decide cómo viaja el precio del ítem:** `BaseWithDiscount` (de fábrica) manda el precio de lista y `discount`; `DiscountedPrice`
   manda el precio ya descontado (`Subtotal / cantidad`) y `discount: 0`. El total no cambia entre modos, y un `priceMode` ausente en el `PUT …/document` conserva el guardado.
 - **«Enviar a la DIAN» (`send_to_dian`) nace apagado y prenderlo lo decide quien configura.** No hay empresa de pruebas de Siigo:

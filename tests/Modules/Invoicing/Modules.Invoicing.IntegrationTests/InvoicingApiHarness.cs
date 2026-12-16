@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using BuildingBlocks.Application;
@@ -9,6 +10,7 @@ using Modules.Companies.Application;
 using Modules.Integrations.Application;
 using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
+using Modules.Siigo.IntegrationTests;
 using Modules.Tenancy.Application;
 using Npgsql;
 using Qep.Testing;
@@ -490,31 +492,139 @@ internal sealed class InvoicingWorld : IAsyncDisposable
         await InvoicingApiHarness.EnsureSuccessAsync(response);
     }
 
+    /// <summary>Pausa la conexión por su ruta de Integraciones, con el <c>If-Match</c> de la versión que tiene, y exige 200.</summary>
+    public async Task PauseConnectionAsync(Guid connectionId)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = ClientWith(IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage);
+        var route = $"/api/v1/tenants/{TenantId}/integrations/connections/{connectionId}";
+        var connection = await client.GetFromJsonAsync<JsonElement>(route, ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{route}/pause");
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{connection.GetProperty("version").GetInt64()}\"");
+        using var response = await client.SendAsync(request, ct);
+        await InvoicingApiHarness.EnsureSuccessAsync(response);
+    }
+
+    public string ConnectionRoute(Guid connectionId) => $"/api/v1/tenants/{TenantId}/integrations/connections/{connectionId}";
+
+    /// <summary>El <c>DELETE</c> de la conexión por su ruta de Integraciones, con el <c>If-Match</c> de la versión que tiene ahora.</summary>
+    public async Task<(HttpStatusCode Status, JsonElement Body)> DeleteConnectionAsync(Guid connectionId, string? evidence = null)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var client = ClientWith(IntegrationsPermissions.ConnectionRead, IntegrationsPermissions.ConnectionManage);
+        var connection = await client.GetFromJsonAsync<JsonElement>(ConnectionRoute(connectionId), ct);
+        using var request = new HttpRequestMessage(HttpMethod.Delete, ConnectionRoute(connectionId));
+        request.Headers.TryAddWithoutValidation("If-Match", $"\"{connection.GetProperty("version").GetInt64()}\"");
+        using var response = await client.SendAsync(request, ct);
+        if (evidence is not null)
+        {
+            await ApiEvidence.WriteAsync(evidence, request, null, response);
+        }
+
+        var text = await response.Content.ReadAsStringAsync(ct);
+        return (response.StatusCode, text.Length == 0 ? default : JsonSerializer.Deserialize<JsonElement>(text));
+    }
+
     public Task<Guid?> SettingsCompanyAsync(Guid connectionId) =>
         InvoicingApiHarness.ScalarAsync<Guid?>(
             ConnectionString, "SELECT company_id FROM siigo.settings WHERE connection_id = @connection", ("connection", connectionId));
 
-    /// <summary>Una factura sembrada a mano (<c>Pending</c> o <c>Unknown</c>) de un pedido inventado, sin llamar al proveedor.</summary>
-    public async Task<Guid> SeedInvoiceAsync(Guid connectionId, string status)
+    /// <summary>Una factura sembrada a mano, en el estado que se pida, de un pedido inventado y sin llamar al proveedor. En los estados en
+    /// los que el proveedor ya la creó lleva su número y su id.</summary>
+    /// <param name="tenantId">Otro tenant que el del mundo.</param>
+    /// <param name="within">La siembra dentro de una transacción de la prueba, que la confirma ella.</param>
+    public async Task<Guid> SeedInvoiceAsync(
+        Guid connectionId, string status, Guid? tenantId = null, NpgsqlTransaction? within = null)
     {
         var orderId = Guid.CreateVersion7();
-        await InvoicingApiHarness.ExecuteAsync(
-            ConnectionString,
+        const string Sql =
             """
             INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
                 order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
-                created_by, created_at, updated_at)
+                created_by, created_at, updated_at, provider_invoice_id, number)
             VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
                 @order, 'Order', @status, @key, '{}', NULL,
                 1, 1, false, CASE WHEN @status = 'Pending' THEN now() - interval '5 minutes' END, gen_random_uuid(),
-                now() - interval '10 minutes', now() - interval '5 minutes')
-            """,
-            ("tenant", TenantId),
+                now() - interval '10 minutes', now() - interval '5 minutes',
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'seed-' || @order::text END,
+                CASE WHEN @status IN ('Created', 'Stamped', 'StampRejected', 'Annulled') THEN 'FV-1-123' END)
+            """;
+        (string Name, object Value)[] parameters =
+        [
+            ("tenant", tenantId ?? TenantId),
             ("connection", connectionId),
             ("order", orderId),
             ("status", status),
-            ("key", $"seed-{orderId:N}"[..24]));
+            ("key", $"seed-{orderId:N}"[..24]),
+        ];
+        if (within is null)
+        {
+            await InvoicingApiHarness.ExecuteAsync(ConnectionString, Sql, parameters);
+        }
+        else
+        {
+            await using var command = new NpgsqlCommand(Sql, within.Connection, within);
+            foreach (var (name, value) in parameters)
+            {
+                command.Parameters.AddWithValue(name, value);
+            }
+
+            await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
         return orderId;
+    }
+
+    /// <summary>El id con el que el Siigo simulado crea la factura de <see cref="AnswerSiigoIssuedInvoice"/>.</summary>
+    public const string SiigoInvoiceId = "d1b6c0a2-77aa-4e5f-9a0c-0a1b2c3d4e5f";
+
+    /// <summary>El cliente real de Siigo queda; la red es <paramref name="siigo"/>.</summary>
+    public static void UseSimulatedSiigo(IServiceCollection services, FakeSiigoApi siigo) =>
+        // El mismo nombre que SiigoApiClient.HttpClientName, que es interno.
+        services.AddHttpClient("siigo").ConfigurePrimaryHttpMessageHandler(siigo.CreateHandler);
+
+    /// <summary>El café facturando con «Siigo principal» ya configurada contra el Siigo simulado, y un pedido pagado.</summary>
+    public async Task<PaidOrder> PrepareSiigoIssueAsync(FakeSiigoApi siigo)
+    {
+        await AssignAsync(CafeCompany, MainConnection, expectedVersion: 0);
+        var order = await this.SeedPaidOrderAsync();
+        siigo.AddProduct("p-100", InvoicingOrderSeed.ProductCode, "Aceite esencial Siigo");
+        await this.ConfigureSiigoAsync(MainConnection, order);
+        siigo.OnRequest("/v1/customers", AnswerSiigoCustomers);
+        return order;
+    }
+
+    /// <summary>El cliente no existe en Siigo y se crea.</summary>
+    public static HttpResponseMessage AnswerSiigoCustomers(FakeSiigoCall call) => call.Method == HttpMethod.Get
+        ? FakeSiigoApi.Respond(HttpStatusCode.OK, """{"pagination":{"page":1,"page_size":25,"total_results":0},"results":[]}""")
+        : FakeSiigoApi.Respond(HttpStatusCode.Created, """{"id":"c-1","identification":"900555444","active":true}""");
+
+    /// <summary>Siigo contesta la factura <c>FV-1-123</c>, su PDF y la consulta como anulada.</summary>
+    public static void AnswerSiigoIssuedInvoice(FakeSiigoApi siigo)
+    {
+        siigo.On("/v1/invoices", HttpStatusCode.Created, $$$"""{"id":"{{{SiigoInvoiceId}}}","name":"FV-1-123","total":35700}""");
+        siigo.On($"/v1/invoices/{SiigoInvoiceId}/pdf", HttpStatusCode.OK, """{"base64":"JVBERi0xLjQ="}""");
+        siigo.On(
+            $"/v1/invoices/{SiigoInvoiceId}", HttpStatusCode.OK,
+            $$$"""{"id":"{{{SiigoInvoiceId}}}","annulled":true,"stamp":{"status":"Draft"}}""");
+    }
+
+    /// <summary>Los candados advisory sin conceder de la base de ESTA prueba (<c>pg_locks</c> es de todo el servidor). Con
+    /// <paramref name="key"/>, sólo los de esa clave.</summary>
+    public Task<long> UngrantedAdvisoryLocksAsync(string? key = null)
+    {
+        const string Sql =
+            """
+            SELECT count(*) FROM pg_locks l
+            WHERE l.locktype = 'advisory' AND NOT l.granted
+              AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+            """;
+        return key is null
+            ? InvoicingApiHarness.ScalarAsync<long>(ConnectionString, Sql)
+            : InvoicingApiHarness.ScalarAsync<long>(
+                ConnectionString,
+                Sql + " AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)",
+                ("key", key));
     }
 
     public async ValueTask DisposeAsync()

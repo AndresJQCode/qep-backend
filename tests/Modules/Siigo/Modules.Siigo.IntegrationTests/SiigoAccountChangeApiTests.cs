@@ -2,9 +2,12 @@ using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
+using BuildingBlocks.Infrastructure;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Modules.Integrations.Application;
 using Modules.Siigo.Application;
+using Npgsql;
+using Qep.Testing;
 using static Modules.Siigo.IntegrationTests.SiigoApiHarness;
 
 namespace Modules.Siigo.IntegrationTests;
@@ -46,18 +49,22 @@ public sealed class SiigoAccountChangeApiTests
     {
         public Guid TenantId => Tenant.TenantId;
 
-        public async Task<HttpResponseMessage> EditCredentialsAsync(string accessKey, bool? confirm = null)
+        public async Task<HttpResponseMessage> EditCredentialsAsync(string accessKey, bool? confirm = null, string? evidence = null)
         {
             // La versión de la conexión viaja en el cuerpo; el If-Match es esa versión entre comillas.
             var current = (await Client.GetFromJsonAsync<JsonObject>(ConnectionRoute(TenantId, ConnectionId), Ct))!;
             var etag = $"\"{current["version"]!.GetValue<long>()}\"";
-            return await PutAsync(
-                Client,
-                ConnectionRoute(TenantId, ConnectionId),
-                confirm is { } value
-                    ? new { name = "Siigo principal", secrets = new Dictionary<string, string> { ["accessKey"] = accessKey }, confirmSiigoAccountChange = value }
-                    : (object)new { name = "Siigo principal", secrets = new Dictionary<string, string> { ["accessKey"] = accessKey } },
-                etag);
+            var body = confirm is { } value
+                ? new { name = "Siigo principal", secrets = new Dictionary<string, string> { ["accessKey"] = accessKey }, confirmSiigoAccountChange = value }
+                : (object)new { name = "Siigo principal", secrets = new Dictionary<string, string> { ["accessKey"] = accessKey } };
+            var response = await PutAsync(Client, ConnectionRoute(TenantId, ConnectionId), body, etag);
+            if (evidence is not null)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Put, ConnectionRoute(TenantId, ConnectionId));
+                await ApiEvidence.WriteAsync(evidence, request, body, response);
+            }
+
+            return response;
         }
 
         public Task<long> ConnectionVersionAsync() =>
@@ -194,6 +201,128 @@ public sealed class SiigoAccountChangeApiTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         Assert.Equal("24446", await world.SavedDocumentTypeAsync());
         Assert.Equal(settingsVersion, await world.SettingsVersionAsync());
+        Assert.Equal(
+            0L,
+            await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.settings.account_reset'"));
+    }
+
+    [Fact]
+    public async Task AnAccountChangeOnAConnectionWithInvoicesIsRefusedAndKeepsEverything()
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConfiguredAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        SwitchToAnotherAccount(world.Siigo);
+        await ExecuteAsync(world.ConnectionString, InsertCreatedInvoiceSql, InvoiceParameters(world));
+        var connectionVersion = await world.ConnectionVersionAsync();
+        var settingsVersion = await world.SettingsVersionAsync();
+
+        var response = await world.EditCredentialsAsync(
+            "clave-otra-cuenta-SENTINEL", confirm: true, evidence: "siigo_account_change_with_invoices.json");
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
+        Assert.Equal("integrations.connection.has_invoices", problem["code"]!.GetValue<string>());
+        await AssertNothingChangedAsync(world, connectionVersion, settingsVersion);
+    }
+
+    /// <summary>La primera factura llega entre la comprobación y el guardado: la prueba hace de emisión en curso, sostiene el candado
+    /// compartido de la asignación y guarda su factura antes de soltarlo.</summary>
+    [Fact]
+    public async Task AnAccountChangeWaitsForAnIssueInCourseAndIsRefused()
+    {
+        await using var lease = await RentAsync();
+        var world = await ArrangeConfiguredAsync(lease.Database);
+        using var factory = world.Factory;
+        using var client = world.Client;
+        SwitchToAnotherAccount(world.Siigo);
+        var company = Guid.CreateVersion7();
+        await ExecuteAsync(
+            world.ConnectionString,
+            """
+            INSERT INTO invoicing.company_providers (tenant_id, company_id, provider_key, connection_id, version, created_at, updated_at)
+            VALUES (@tenant, @company, 'siigo', @connection, 1, now(), now())
+            """,
+            ("tenant", world.TenantId),
+            ("company", company),
+            ("connection", world.ConnectionId));
+        var connectionVersion = await world.ConnectionVersionAsync();
+        var settingsVersion = await world.SettingsVersionAsync();
+        var key = InvoicingAssignmentLock.KeyFor(world.TenantId, company);
+        await using var holder = new NpgsqlConnection(world.ConnectionString);
+        await holder.OpenAsync(Ct);
+        await using var issue = await holder.BeginTransactionAsync(Ct);
+        await using (var command = new NpgsqlCommand("SELECT pg_advisory_xact_lock_shared(hashtextextended(@key, 0))", holder, issue))
+        {
+            command.Parameters.AddWithValue("key", key);
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var editing = world.EditCredentialsAsync("clave-otra-cuenta-SENTINEL", confirm: true);
+        var waiting = 0L;
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(20);
+        while (waiting == 0 && !editing.IsCompleted && DateTime.UtcNow < deadline)
+        {
+            await Task.Delay(50, Ct);
+            waiting = await ScalarAsync<long>(
+                world.ConnectionString,
+                """
+                SELECT count(*) FROM pg_locks l
+                WHERE l.locktype = 'advisory' AND NOT l.granted
+                  AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
+                  AND ((l.classid::bigint << 32) | l.objid::bigint) = hashtextextended(@key, 0)
+                """,
+                ("key", key));
+        }
+
+        Assert.True(waiting > 0, "the edit did not wait for the assignment lock");
+        await using (var insert = new NpgsqlCommand(InsertCreatedInvoiceSql, holder, issue))
+        {
+            foreach (var (name, value) in InvoiceParameters(world))
+            {
+                insert.Parameters.AddWithValue(name, value);
+            }
+
+            await insert.ExecuteNonQueryAsync(Ct);
+        }
+
+        await issue.CommitAsync(Ct);
+        var response = await editing;
+
+        Assert.Equal(HttpStatusCode.Conflict, response.StatusCode);
+        var problem = (await response.Content.ReadFromJsonAsync<JsonObject>(Ct))!;
+        Assert.Equal("integrations.connection.has_invoices", problem["code"]!.GetValue<string>());
+        await AssertNothingChangedAsync(world, connectionVersion, settingsVersion);
+    }
+
+    // Una factura creada en la conexión, sin pasar por la emisión.
+    private const string InsertCreatedInvoiceSql =
+        """
+        INSERT INTO invoicing.invoices (id, tenant_id, provider_key, connection_id, stale_after, send_lease, missing_resolution_delay,
+            order_id, kind, status, idempotency_key, request_json, error_code, attempts, order_version, order_changed, sending_since,
+            created_by, created_at, updated_at, provider_invoice_id, number)
+        VALUES (gen_random_uuid(), @tenant, 'siigo', @connection, interval '24 hours', interval '8 minutes', interval '10 minutes',
+            gen_random_uuid(), 'Order', 'Created', 'seed-account-change', '{}', NULL, 1, 1, false, NULL, gen_random_uuid(),
+            now() - interval '10 minutes', now() - interval '5 minutes', 'seed-invoice', 'FV-1-123')
+        """;
+
+    private static (string Name, object Value)[] InvoiceParameters(World world) =>
+        [("tenant", world.TenantId), ("connection", world.ConnectionId)];
+
+    private static async Task AssertNothingChangedAsync(World world, long connectionVersion, long settingsVersion)
+    {
+        Assert.Equal(connectionVersion, await world.ConnectionVersionAsync());
+        var connection = (await world.Client.GetFromJsonAsync<JsonObject>(ConnectionRoute(world.TenantId, world.ConnectionId), Ct))!;
+        Assert.Contains("api@siigo-test.example.co", connection.ToJsonString(), StringComparison.Ordinal);
+        Assert.Equal(settingsVersion, await world.SettingsVersionAsync());
+        Assert.Equal("24446", await world.SavedDocumentTypeAsync());
+        Assert.Equal(
+            1L,
+            await ScalarAsync<long>(
+                world.ConnectionString,
+                "SELECT count(*) FROM siigo.settings WHERE connection_id = @id AND credit_payment_type_id = '5101' AND default_payment_type_id = '5101'",
+                ("id", world.ConnectionId)));
         Assert.Equal(
             0L,
             await ScalarAsync<long>(world.ConnectionString, "SELECT count(*) FROM audit.entries WHERE action = 'siigo.settings.account_reset'"));
