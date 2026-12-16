@@ -15,6 +15,7 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
     public static readonly byte[] PdfBytes = [0x25, 0x50, 0x44, 0x46, 0x2D, 0x66, 0x61, 0x6B, 0x65];
 
     private readonly List<InvoiceSendRequest> _sent = [];
+    private readonly List<InvoiceProviderRef> _consulted = [];
 
     public string Key => ProviderKey;
 
@@ -28,6 +29,9 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
     public Func<InvoiceSendRequest, InvoiceSendResult> Answer { get; set; } = Created;
 
     public IReadOnlyList<InvoiceSendRequest> Sent => _sent;
+
+    /// <summary>Las facturas ya creadas por las que le preguntaron: enviar a la DIAN, consultar y pedir el PDF.</summary>
+    public IReadOnlyList<InvoiceProviderRef> Consulted => _consulted;
 
     public static InvoiceSendResult Created(InvoiceSendRequest request) =>
         new InvoiceSendResult.Created("fake-invoice-1", "FAKE-1", 35_700m, TaxAuthorityId: null);
@@ -52,12 +56,22 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
         return Task.FromResult(Answer(request));
     }
 
-    public Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
-        Task.FromResult<InvoiceStampResult>(new InvoiceStampResult.Stamped("fake-tax-id"));
+    public Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
+    {
+        _consulted.Add(invoice);
+        return Task.FromResult<InvoiceStampResult>(new InvoiceStampResult.Stamped("fake-tax-id"));
+    }
 
-    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
-        Task.FromResult<InvoiceLookupResult>(new InvoiceLookupResult.Found(Annulled: true, AcceptedByTaxAuthority: false, []));
+    public Task<InvoiceLookupResult> LookupAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
+    {
+        _consulted.Add(invoice);
+        return Task.FromResult<InvoiceLookupResult>(
+            new InvoiceLookupResult.Found(Annulled: true, AcceptedByTaxAuthority: false, []));
+    }
 
-    public Task<InvoicePdf> GetPdfAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken) =>
-        Task.FromResult(new InvoicePdf(PdfBytes));
+    public Task<InvoicePdf> GetPdfAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
+    {
+        _consulted.Add(invoice);
+        return Task.FromResult(new InvoicePdf(PdfBytes));
+    }
 }
