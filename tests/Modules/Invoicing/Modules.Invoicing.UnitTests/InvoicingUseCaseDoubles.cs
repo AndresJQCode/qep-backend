@@ -43,6 +43,10 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 
     public Func<InvoiceProviderRef, InvoicePdf>? Pdf { get; set; }
 
+    public Func<string, InvoicePreparationRefusal?>? Refusal { get; set; }
+
+    public Action? Usable { get; set; }
+
     public List<InvoiceProviderRef> Calls { get; } = [];
 
     public Task<InvoiceStampResult> SendToTaxAuthorityAsync(InvoiceProviderRef invoice, CancellationToken cancellationToken)
@@ -66,8 +70,15 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
     public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
-    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+    public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken)
+    {
+        Usable!();
+        return Task.CompletedTask;
+    }
+
+    public Task<InvoicePreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) =>
+        Task.FromResult(Refusal!(currency));
 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
@@ -82,7 +93,9 @@ internal sealed class ScriptedProvider(string key = InvoiceFixtures.Provider) : 
 /// <summary>Las tandas: ninguna tiene el pedido, salvo que la prueba diga otra cosa.</summary>
 internal sealed class NoBatches : IInvoiceBatchRepository
 {
-    public Task<Guid?> FindOpenBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) => Task.FromResult<Guid?>(null);
+    public Guid? Open { get; init; }
+
+    public Task<Guid?> FindOpenBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) => Task.FromResult(Open);
 
     public void Add(InvoiceBatch batch) => throw new NotSupportedException();
 
@@ -101,8 +114,10 @@ internal sealed class MarkedOrders : IInvoicingOrders
     public Task<bool> IsMarkedInvoicedAsync(
         Guid tenantId, Guid orderId, string provider, string number, CancellationToken cancellationToken) => Task.FromResult(true);
 
+    public InvoicingOrderRef? Order { get; init; }
+
     public Task<InvoicingOrderRef?> FindForInvoicingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
-        throw new NotSupportedException();
+        Order is null ? throw new NotSupportedException() : Task.FromResult<InvoicingOrderRef?>(Order);
 
     public Task<long?> GetVersionAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) => throw new NotSupportedException();
 

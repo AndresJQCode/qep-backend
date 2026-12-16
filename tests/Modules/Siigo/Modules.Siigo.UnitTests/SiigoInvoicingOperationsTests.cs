@@ -120,6 +120,25 @@ public sealed class SiigoInvoicingOperationsTests
         Assert.Equal(SiigoPreparationRefusal.NotConfigured, Assert.IsType<SiigoPreparation.Refused>(result).Reason);
     }
 
+    [Theory]
+    [InlineData("USD", true, SiigoPreparationRefusal.CurrencyUnsupported)]
+    [InlineData("COP", false, SiigoPreparationRefusal.NotConfigured)]
+    [InlineData("COP", true, null)]
+    public async Task RefusalForReadsCurrencyAndConfiguration(string currency, bool configured, object? expected)
+    {
+        var harness = new Harness();
+        if (!configured)
+        {
+            harness.Settings = null;
+        }
+
+        var refusal = await harness.Operations.RefusalForAsync(TenantId, ConnectionId, currency, CancellationToken.None);
+
+        Assert.Equal((SiigoPreparationRefusal?)expected, refusal);
+        // Sólo lee: a Siigo no se le pregunta nada (cualquier otra llamada al borde haría fallar el doble).
+        Assert.Equal((0, 0), (harness.Api.CustomerSearches, harness.Api.CustomersCreated));
+    }
+
     [Fact]
     public async Task AnUnusableConnectionIsAConflictBeforeAnyCallToSiigo()
     {

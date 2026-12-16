@@ -778,6 +778,9 @@ public sealed class IssueInvoiceHandlerTests
         public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 
+        public Task<InvoicePreparationRefusal?> RefusalForAsync(
+            Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
             throw new NotSupportedException();
 

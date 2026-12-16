@@ -179,6 +179,9 @@ public sealed class IssueInvoiceProviderPinningTests
                 ? Task.FromException(new InvoicingConnectionUnavailableException("The connection cannot be used (paused)."))
                 : Task.CompletedTask;
 
+        public Task<InvoicePreparationRefusal?> RefusalForAsync(
+            Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => throw new NotSupportedException();
+
         public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
         {
             Prepared.Add(request);

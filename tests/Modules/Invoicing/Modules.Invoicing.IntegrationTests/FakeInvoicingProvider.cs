@@ -28,6 +28,9 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
     /// <summary>Lo que contesta cada envío; de fábrica, creada.</summary>
     public Func<InvoiceSendRequest, InvoiceSendResult> Answer { get; set; } = Created;
 
+    /// <summary>La negativa del proveedor a facturar con la conexión; de fábrica, ninguna.</summary>
+    public InvoicePreparationRefusal? Refusal { get; set; }
+
     public IReadOnlyList<InvoiceSendRequest> Sent => _sent;
 
     /// <summary>Las facturas ya creadas por las que le preguntaron: enviar a la DIAN, consultar y pedir el PDF.</summary>
@@ -47,6 +50,9 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
     public Task ApplyAssignmentAsync(InvoicingAssignmentChange change, CancellationToken cancellationToken) => Task.CompletedTask;
 
     public Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    public Task<InvoicePreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) => Task.FromResult(Refusal);
 
     public Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken) =>
         Task.FromResult<InvoicePreparation>(new InvoicePreparation.Ready(

@@ -30,6 +30,9 @@ internal static class InvoicingRegistration
         services.AddScoped<AssignmentWriter>();
         services.AddScoped<InvoicingAssignments>();
 
+        // Lo que la pantalla del pedido lee antes de facturar.
+        services.AddScoped<IQueryHandler<GetInvoiceAvailabilityQuery, InvoiceAvailabilityDto>, GetInvoiceAvailabilityHandler>();
+
         // Las facturas: emitir (lo corre el worker), leer, sellar, resolver, confirmar la anulación, PDF y WhatsApp.
         services.AddScoped<ICommandHandler<IssueInvoiceCommand, IReadOnlyList<InvoiceDto>>, IssueInvoiceHandler>();
         services.AddScoped<IQueryHandler<GetInvoicesQuery, IReadOnlyList<InvoiceDto>>, GetInvoicesHandler>();

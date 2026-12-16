@@ -69,6 +69,10 @@ public interface IInvoicingProvider
     /// un reenvío antes de tocar la fila: con la conexión inutilizable queda como estaba.</summary>
     Task EnsureConnectionUsableAsync(Guid tenantId, Guid connectionId, CancellationToken cancellationToken);
 
+    /// <summary>Sin armar nada ni llamar al proveedor: si esa conexión podría facturar un pedido en esa moneda. <c>null</c> = sí.</summary>
+    Task<InvoicePreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken);
+
     /// <summary>Arma la factura de un pedido con la conexión indicada: lo que falta, lo que no cuadra o las facturas listas (la del pedido
     /// primero). En <see cref="InvoicePreparationMode.Issue"/> puede escribir en el proveedor lo que la factura necesita antes de salir;
     /// nunca la crea. Lanza <see cref="InvoicingConnectionUnavailableException"/> si la conexión no se puede usar.</summary>

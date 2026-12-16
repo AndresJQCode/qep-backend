@@ -129,6 +129,23 @@ public sealed class SiigoInvoicingOperations(
     private const string SupportedCurrency = "COP";
     private const string AcceptedStampStatus = "Accepted";
 
+    /// <summary>Sin armar nada ni llamar a Siigo: si esa conexión podría facturar un pedido en esa moneda. <c>null</c> = sí. Es la misma
+    /// lectura con la que <see cref="PrepareAsync"/> rechaza.</summary>
+    public async Task<SiigoPreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken)
+    {
+        if (!IsSupported(currency))
+        {
+            return SiigoPreparationRefusal.CurrencyUnsupported;
+        }
+
+        return await settingsRepository.FindByConnectionForInvoiceAsync(tenantId, connectionId, [], cancellationToken) is null
+            ? SiigoPreparationRefusal.NotConfigured
+            : null;
+    }
+
+    private static bool IsSupported(string currency) => string.Equals(currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase);
+
     /// <summary>
     /// El pedido (con las mismas precondiciones de la marca manual) y la configuración de <paramref name="connectionId"/>: moneda distinta
     /// de COP o conexión sin configuración son un rechazo, no una excepción. Arma con <see cref="SiigoInvoiceBuilder"/> y, en
@@ -146,7 +163,7 @@ public sealed class SiigoInvoicingOperations(
         ArgumentNullException.ThrowIfNull(payments);
         var input = await orders.GetAsync(tenantId, orderId, cancellationToken)
             ?? throw new ResourceNotFoundException("order.order.not_found", $"Order '{orderId}' was not found.");
-        if (!string.Equals(input.Currency, SupportedCurrency, StringComparison.OrdinalIgnoreCase))
+        if (!IsSupported(input.Currency))
         {
             return new SiigoPreparation.Refused(SiigoPreparationRefusal.CurrencyUnsupported);
         }

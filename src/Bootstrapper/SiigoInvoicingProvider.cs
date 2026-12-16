@@ -80,6 +80,12 @@ internal sealed class SiigoInvoicingProvider(
             return true;
         });
 
+    public async Task<InvoicePreparationRefusal?> RefusalForAsync(
+        Guid tenantId, Guid connectionId, string currency, CancellationToken cancellationToken) =>
+        await Translating(() => operations.RefusalForAsync(tenantId, connectionId, currency, cancellationToken)) is { } refusal
+            ? ToInvoicing(refusal)
+            : null;
+
     public async Task<InvoicePreparation> PrepareAsync(InvoicePreparationRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
@@ -98,12 +104,7 @@ internal sealed class SiigoInvoicingProvider(
             SiigoPreparation.NotReady notReady => new InvoicePreparation.NotReady(
                 [.. notReady.Missing.Select(missing => new InvoiceMissing(missing.Code, missing.Reference, missing.Label))]),
             SiigoPreparation.TotalsMismatch mismatch => new InvoicePreparation.TotalsMismatch(mismatch.QepTotal, mismatch.ComputedTotal),
-            SiigoPreparation.Refused refused => new InvoicePreparation.Refused(refused.Reason switch
-            {
-                SiigoPreparationRefusal.CurrencyUnsupported => InvoicePreparationRefusal.CurrencyUnsupported,
-                SiigoPreparationRefusal.NotConfigured => InvoicePreparationRefusal.NotConfigured,
-                _ => throw new ArgumentOutOfRangeException(nameof(request), refused.Reason, null),
-            }),
+            SiigoPreparation.Refused refused => new InvoicePreparation.Refused(ToInvoicing(refused.Reason)),
             _ => throw new InvalidOperationException("Unknown preparation."),
         };
     }
@@ -209,6 +210,13 @@ internal sealed class SiigoInvoicingProvider(
         InvoiceKind.Order => SiigoInvoiceKind.Order,
         InvoiceKind.Freight => SiigoInvoiceKind.Freight,
         _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, null),
+    };
+
+    private static InvoicePreparationRefusal ToInvoicing(SiigoPreparationRefusal refusal) => refusal switch
+    {
+        SiigoPreparationRefusal.CurrencyUnsupported => InvoicePreparationRefusal.CurrencyUnsupported,
+        SiigoPreparationRefusal.NotConfigured => InvoicePreparationRefusal.NotConfigured,
+        _ => throw new ArgumentOutOfRangeException(nameof(refusal), refusal, null),
     };
 
     private static InvoiceKind ToInvoicing(SiigoInvoiceKind kind) => kind switch
