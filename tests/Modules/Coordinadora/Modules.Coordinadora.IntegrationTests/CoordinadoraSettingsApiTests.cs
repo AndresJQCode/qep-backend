@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Json;
+using Qep.Testing;
 using static Modules.Coordinadora.IntegrationTests.CoordinadoraApiHarness;
 
 namespace Modules.Coordinadora.IntegrationTests;
@@ -44,6 +45,26 @@ public sealed class CoordinadoraSettingsApiTests
         var stale = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, "Otra bodega"), "\"0\"");
         Assert.Equal(HttpStatusCode.PreconditionFailed, stale.StatusCode);
         Assert.Equal("Bodega Origen", (await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct))).GetProperty("senderName").GetString());
+    }
+
+    [Fact]
+    public async Task AnAutomaticPackagingWithAProductCodeOtherThanZeroIs422OnTheProductCodeField()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+        var body = CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 0);
+        using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync("Coordinadora_configuracion_ubl0_producto58_422.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await ReadAsync(response);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.Equal(["productCode"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList());
+        Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
     }
 
     [Fact]
