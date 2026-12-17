@@ -4,6 +4,7 @@ using System.Text.Json;
 using BuildingBlocks.Infrastructure;
 using Modules.Integrations.Application;
 using Npgsql;
+using Qep.Testing;
 
 namespace Modules.Invoicing.IntegrationTests;
 
@@ -122,6 +123,74 @@ public sealed class DeleteConnectionWithInvoicesApiTests
         Assert.Equal(HttpStatusCode.PreconditionFailed, deleted.Status);
         Assert.Equal("concurrency.conflict", deleted.Body.GetProperty("code").GetString());
         Assert.Equal(HttpStatusCode.OK, await ConnectionStatusAsync(world, world.MainConnection));
+    }
+
+    /// <summary>La prueba hace de borrado en curso de «Siigo norte»: con el exclusivo de la referencia de la conexión borra la fila y
+    /// confirma después. La asignación que esperaba ve que ya no existe.</summary>
+    [Fact]
+    public async Task AnAssignmentThatWaitedForTheDeleteOfItsConnectionIsRefused()
+    {
+        await using var world = await CreateWorldAsync();
+        var key = IntegrationConnectionReferenceLock.Protocol.KeyFor(world.TenantId, world.NorthConnection);
+        await using var delete = await HoldAsync(world, "pg_advisory_xact_lock", key);
+        await using (var command = new NpgsqlCommand(
+            "DELETE FROM integrations.connections WHERE id = @connection", delete.Connection, delete))
+        {
+            command.Parameters.AddWithValue("connection", world.NorthConnection);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        }
+
+        var putting = world.PutProviderAsync(world.NorthCompany, world.NorthConnection, "\"0\"");
+        Assert.True(await IsWaitingAsync(world, key, putting), "the PUT did not wait for the connection reference lock");
+        await delete.CommitAsync(Ct);
+        var (request, response) = await putting;
+        await ApiEvidence.WriteAsync(
+            "assign_provider_after_connection_deleted.json", request, new { connectionId = world.NorthConnection }, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var body = await InvoicingWorld.ReadAsync(response);
+        Assert.Equal("invoicing.assignment.connection_invalid", body.GetProperty("code").GetString());
+        Assert.True(body.GetProperty("errors").TryGetProperty("connectionId", out _));
+        Assert.Equal(
+            0L,
+            await InvoicingApiHarness.ScalarAsync<long>(
+                world.ConnectionString, "SELECT count(*) FROM invoicing.company_providers WHERE connection_id = @connection",
+                ("connection", world.NorthConnection)));
+        Assert.Equal(
+            0L,
+            await InvoicingApiHarness.ScalarAsync<long>(
+                world.ConnectionString, "SELECT count(*) FROM invoicing.invoices WHERE connection_id = @connection",
+                ("connection", world.NorthConnection)));
+    }
+
+    /// <summary>La prueba hace de asignación en curso de «Siigo norte» (sin empresa al empezar el borrado): con el compartido de la
+    /// referencia de la conexión guarda la fila y confirma después.</summary>
+    [Fact]
+    public async Task ADeleteOfAConnectionWithoutCompanyThatWaitedForAnAssignmentIsAConflict()
+    {
+        await using var world = await CreateWorldAsync();
+        var key = IntegrationConnectionReferenceLock.Protocol.KeyFor(world.TenantId, world.NorthConnection);
+        await using var assignment = await HoldAsync(world, "pg_advisory_xact_lock_shared", key);
+        await using (var command = new NpgsqlCommand(
+            """
+            INSERT INTO invoicing.company_providers (tenant_id, company_id, provider_key, connection_id, version, created_at, updated_at)
+            VALUES (@tenant, @company, 'siigo', @connection, 1, now(), now())
+            """, assignment.Connection, assignment))
+        {
+            command.Parameters.AddWithValue("tenant", world.TenantId);
+            command.Parameters.AddWithValue("company", world.NorthCompany);
+            command.Parameters.AddWithValue("connection", world.NorthConnection);
+            Assert.Equal(1, await command.ExecuteNonQueryAsync(Ct));
+        }
+
+        var deleting = world.DeleteConnectionAsync(world.NorthConnection, "delete_connection_during_assignment.json");
+        Assert.True(await IsWaitingAsync(world, key, deleting), "the DELETE did not wait for the connection reference lock");
+        await assignment.CommitAsync(Ct);
+        var deleted = await deleting;
+
+        Assert.Equal(HttpStatusCode.PreconditionFailed, deleted.Status);
+        Assert.Equal("concurrency.conflict", deleted.Body.GetProperty("code").GetString());
+        Assert.Equal(HttpStatusCode.OK, await ConnectionStatusAsync(world, world.NorthConnection));
     }
 
     // Una transacción propia de la prueba con el candado tomado; su conexión se cierra con ella (sin pool).

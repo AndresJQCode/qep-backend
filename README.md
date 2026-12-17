@@ -4451,9 +4451,14 @@ y `ListActiveAsync` saltan un proveedor deshabilitado, así que ningún consumid
 **Una conexión con facturas electrónicas emitidas o por confirmar no se borra** (spec 2026-12-15 cambiar de proveedor): el
 `DELETE` responde `409 integrations.connection.has_invoices` y no borra nada, porque esas facturas se consultan con ella. Cuentan
 las que están en envío, por confirmar o ya emitidas; las rechazadas, fallidas y anuladas no frenan. Si la conexión cambia de
-empresa mientras se borra, responde `412 concurrency.conflict`. Por el mismo motivo, el `PUT` que cambia las credenciales de una
+empresa mientras se borra, responde `412 concurrency.conflict`; lo mismo si la conexión no tenía empresa y una asignación confirmó
+mientras el `DELETE` esperaba (spec 2026-12-16). Por el mismo motivo, el `PUT` que cambia las credenciales de una
 conexión de Siigo a **otra cuenta** responde `409 integrations.connection.has_invoices`, con o sin `confirmSiigoAccountChange`; la
-misma cuenta con otra clave se guarda como siempre. La eliminación de un espacio de trabajo no pasa por esta guarda.
+misma cuenta con otra clave se guarda como siempre. Con facturas vigentes, «otra cuenta» ya no se infiere de los ids guardados: se
+pregunta si las credenciales nuevas ven alguna de las tres facturas emitidas más recientes (si las ven, es la misma cuenta, aunque una
+forma de pago guardada esté desactivada). También es 409 si sólo hay facturas en envío o por confirmar. Límite: una conexión cuyas
+facturas más recientes ya eran de otra cuenta no admite ningún cambio de credenciales; la salida es crear otra conexión. La eliminación
+de un espacio de trabajo no pasa por esta guarda.
 
 Desde el spec 2026-10-21 hay además **API externa** (`external-api`, visible con `automations` activo; ver
 [Bloque HTTP y proveedor `external-api`](#bloque-http-y-proveedor-external-api)): la usan los bloques HTTP de los chatbots.

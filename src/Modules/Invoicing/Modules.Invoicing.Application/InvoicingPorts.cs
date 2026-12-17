@@ -51,7 +51,8 @@ public interface IInvoicingProvider
     InvoicingCallFailureProfile CallFailures { get; }
 
     /// <summary>Las conexiones del tenant con este proveedor, por nombre. Es lo que ofrece el selector y lo que decide qué proveedor es
-    /// dueño de una conexión.</summary>
+    /// dueño de una conexión. Cada conexión listada es una conexión de Integraciones del tenant (<c>integrations.connections</c>): su
+    /// borrado, su purga y la referencia de la asignación se apoyan en eso.</summary>
     Task<IReadOnlyList<InvoicingConnectionRef>> ListConnectionsAsync(Guid tenantId, CancellationToken cancellationToken);
 
     /// <summary>Por conexión, los nombres de los pasos de configuración del proveedor que le faltan, en el orden de su asistente. Una
