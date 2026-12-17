@@ -80,6 +80,15 @@ public sealed class PurchaseOrderEmailTemplateTests
     }
 
     [Fact]
+    public void ALinkedOrderTitlesItsColumnsAsVatIncludedUnitPriceAndLineTotal()
+    {
+        var message = PurchaseOrderEmailTemplate.Render(Input() with { PricesIncludeTax = true });
+
+        Assert.Contains("<th>Vr. unitario</th><th>Vr. total</th>", message.HtmlBody, StringComparison.Ordinal);
+        Assert.DoesNotContain("<th>Costo</th>", message.HtmlBody, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void TheSubjectIsTheOrderNumberAndTheTenant()
     {
         var message = PurchaseOrderEmailTemplate.Render(Input());

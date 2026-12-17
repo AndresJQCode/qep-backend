@@ -199,7 +199,9 @@ public sealed class PurchaseOrderComposer(
             : null,
         line.CreatedInCatalog,
         images.GetValueOrDefault(line.Id)?.ImageUrl,
-        images.GetValueOrDefault(line.Id)?.ThumbnailUrl);
+        images.GetValueOrDefault(line.Id)?.ThumbnailUrl,
+        line.Amounts is not null ? line.GrossUnitPrice : null,
+        line.GrossUnitPrice is not null ? line.Amounts?.Total : null);
 
     private static string ModeOf(PurchaseOrder order) =>
         order.IsLinked ? PurchaseOrderModes.Linked : PurchaseOrderModes.External;

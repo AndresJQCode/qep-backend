@@ -134,6 +134,48 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.Equal(new PurchaseOrderTotals(20000m, 3800m, 23800m), order.Totals());
     }
 
+    // Spec 2026-12-17 R3.3: la aprobación trae el precio con IVA y la línea confirmada calcula con la cuenta del pedido del
+    // mayorista, también si el mayorista cambió el precio, si la orden nació sin precio o si la línea la agregó él.
+    [Fact]
+    public async Task AnApprovalWithAChangedPriceTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(quantity: 3m, unitCost: 8403.36m, unitPrice: 10000m)]));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 3m, 9999.99m)), Later, Ct);
+
+        var line = order.Lines[0];
+        Assert.Equal(PurchaseOrderLineStatus.Changed, line.Status);
+        Assert.Equal(8403.35m, line.ConfirmedUnitCost);
+        Assert.Equal(new PurchaseOrderTotals(25210.06m, 4789.91m, 29999.97m), order.Totals());
+    }
+
+    [Fact]
+    public async Task ApprovingAPricelessOrderTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentPricelessOrder([PurchaseOrderTestData.LinkedLine(quantity: 7m)]));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 7m, 10000m)), Later, Ct);
+
+        Assert.Equal(new PurchaseOrderTotals(58823.53m, 11176.47m, 70000.00m), order.Totals());
+    }
+
+    [Fact]
+    public async Task ALineAddedByTheWholesalerTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(quantity: 7m, unitCost: 8403.36m, unitPrice: 10000m)]));
+        var added = new WholesaleApprovedLine(null, Guid.CreateVersion7(), "NEW-1", "Nuevo", 11m, 1234.57m, 19m);
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 7m, 10000m), added), Later, Ct);
+
+        var addedLine = order.Lines.Single(line => line.Status == PurchaseOrderLineStatus.Added);
+        Assert.Equal((11411.99m, 2168.28m), (addedLine.Subtotal!.Value, addedLine.Tax!.Value));
+        var totals = order.Totals()!;
+        Assert.Equal(new PurchaseOrderTotals(70235.52m, 13344.75m, 83580.27m), totals);
+        Assert.Equal(totals.Total, totals.Subtotal + totals.Tax);
+    }
+
     // Review Focus 4: " ABC-1 " encuentra ABC-1 (inactivo o no) y no lo toca: la línea lo usa y no cuenta como creado.
     [Fact]
     public async Task AnInactiveVariantWithTheCodeIsReusedUntouched()

@@ -64,7 +64,14 @@ public sealed record PurchaseOrderLineDto(
     /// <summary>Mayorista fase 3 (D-18): la variante propia la creó la confirmación.</summary>
     bool CreatedInCatalog = false,
     string? ImageUrl = null,
-    string? ThumbnailUrl = null);
+    string? ThumbnailUrl = null,
+    /// <summary>
+    /// Spec 2026-12-17: el unitario con IVA con que se calculó la línea vinculada (el confirmado si existe) y su total con IVA,
+    /// como los imprime el pedido del mayorista. BFF: así el PDF y la pantalla muestran unitario × cantidad = total sin
+    /// multiplicar ni conocer la cuenta. Null en una línea externa (su costo es sin IVA) y en una sin precio.
+    /// </summary>
+    decimal? UnitPriceWithTax = null,
+    decimal? Total = null);
 
 /// <summary>Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.</summary>
 public sealed record PurchaseOrderTotalsDto(decimal Subtotal, decimal Tax, decimal Total);

@@ -27,7 +27,8 @@ public sealed record PurchaseOrderEmailInput(
     string Total,
     string FileName,
     ReadOnlyMemory<byte> Pdf,
-    bool ShowsAmounts = true);
+    bool ShowsAmounts = true,
+    bool PricesIncludeTax = false);
 
 /// <summary>
 /// El correo que recibe el proveedor al enviarle una orden de compra: resumen en el cuerpo y el PDF adjunto. Tutea, como todo texto
@@ -72,7 +73,10 @@ public static class PurchaseOrderEmailTemplate
             .Append(CultureInfo.InvariantCulture, $"<p>{Html(input.TenantName)} te envía la orden de compra <strong>{Html(input.Number)}</strong>, ")
             .Append(CultureInfo.InvariantCulture, $"emitida el {Html(input.IssuedOn)}. Encuentras el detalle abajo y el PDF adjunto.</p>")
             .Append("<table cellpadding=\"6\" cellspacing=\"0\" border=\"1\" style=\"border-collapse:collapse\">")
-            .Append(input.ShowsAmounts
+            // Una orden vinculada al mayorista trae el unitario con IVA y el total de la línea, como su PDF (spec 2026-12-17).
+            .Append(input.ShowsAmounts && input.PricesIncludeTax
+                ? "<tr><th>Código</th><th>Producto</th><th>Cantidad</th><th>Vr. unitario</th><th>Vr. total</th></tr>"
+                : input.ShowsAmounts
                 ? "<tr><th>Código</th><th>Producto</th><th>Cantidad</th><th>Costo</th><th>Subtotal</th></tr>"
                 : "<tr><th>Código</th><th>Producto</th><th>Cantidad</th></tr>");
         foreach (var line in input.Lines)

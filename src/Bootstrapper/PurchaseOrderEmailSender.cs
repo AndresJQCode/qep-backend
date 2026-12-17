@@ -40,7 +40,8 @@ internal sealed partial class PurchaseOrderEmailSender(IEmailChannel channel, IL
                     document.Total,
                     request.FileName,
                     request.Pdf,
-                    document.ShowsAmounts)),
+                    document.ShowsAmounts,
+                    document.PricesIncludeTax)),
                 cancellationToken);
             return PurchaseOrderEmailResult.Sent;
         }
