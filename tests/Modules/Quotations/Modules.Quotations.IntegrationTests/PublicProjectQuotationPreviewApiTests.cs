@@ -178,6 +178,44 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         Assert.Equal(HttpStatusCode.OK, onTheLastDay.StatusCode);
     }
 
+    // CA-4: reenviar, anular y aprobar a mano también cierran el enlace de la vista previa, como el de aprobar.
+    [Fact]
+    public async Task APreviewOfAResentVoidedOrManuallyApprovedLinkIs409()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var client = PublicClient(setup.Factory);
+
+        var resent = await SentToTheClientAsync(setup);
+        using var resend = await PostSendAsync(setup, resent.Quotation);
+        Assert.Equal(HttpStatusCode.OK, resend.StatusCode);
+        using var afterResend = await PublicPreviewAsync(client, resent.Slug, resent.Token, [setup.Prototype.Mobile]);
+        await ProblemAsync(afterResend, HttpStatusCode.Conflict, "quotation.approval.closed");
+
+        var voided = await SentToTheClientAsync(setup);
+        using var voidResponse = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{voided.Quotation.Id}/void",
+            ifMatch: voided.Quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, voidResponse.StatusCode);
+        using var afterVoid = await PublicPreviewAsync(client, voided.Slug, voided.Token, [setup.Prototype.Mobile]);
+        await ProblemAsync(afterVoid, HttpStatusCode.Conflict, "quotation.approval.closed");
+
+        var manual = await SentToTheClientAsync(setup);
+        using var approval = await SendAsync(
+            setup.Manager,
+            HttpMethod.Post,
+            $"{QuotationsOf(setup.TenantId)}/{manual.Quotation.Id}/approve",
+            new { approvedOn = InDays(0), channel = "Phone", acceptedOptionalPhaseIds = Array.Empty<Guid>() },
+            ifMatch: manual.Quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, approval.StatusCode);
+        using var afterManual = await PublicPreviewAsync(client, manual.Slug, manual.Token, [setup.Prototype.Mobile]);
+        await ProblemAsync(afterManual, HttpStatusCode.Conflict, "quotation.approval.closed");
+        Assert.Equal("no-store", afterManual.Headers.CacheControl?.ToString());
+    }
+
     // CA-4: una fase obligatoria, ajena, un id vacío o repetido, o la lista que falta, son 422 en su único campo.
     [Fact]
     public async Task AnInvalidPhaseListInThePreviewIs422()

@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Modules.Quotations.Application;
@@ -242,6 +243,76 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         var approvedRegional = (await JsonOfAsync(approve, HttpStatusCode.OK)).GetProperty("regional");
         Assert.Equal(regional.GetRawText(), approvedRegional.GetRawText());
     }
+
+    // CA-8: una empresa sin fila de configuración regional (el tenant simulado del stub) no inventa un formato: regional es null y la
+    // página cae a sus defaults. Con una empresa real la fila siempre existe, así que el directorio de empresas del host derivado
+    // responde «sin configuración» y todo lo demás lo resuelve el real.
+    [Fact]
+    public async Task TheLookupCarriesNullRegionalWhenTheTenantHasNoSettings()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        var setup = await ProjectPricingSupport.SetUpAsync(factory);
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        using var withoutSettings = factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            var original = services.Single(descriptor => descriptor.ServiceType == typeof(Modules.Tenancy.Application.ITenantDirectory));
+            services.Remove(original);
+            services.Add(new ServiceDescriptor(
+                typeof(Modules.Tenancy.Application.ITenantDirectory),
+                provider => WithoutRegionalSettings.Wrap(
+                    (Modules.Tenancy.Application.ITenantDirectory)ActivatorUtilities.CreateInstance(provider, original.ImplementationType!)),
+                original.Lifetime));
+        }));
+        using var client = new HttpClient(withoutSettings.Server.CreateHandler(context => context.Connection.RemoteIpAddress = IngressNode))
+        {
+            BaseAddress = withoutSettings.Server.BaseAddress,
+        };
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Real-IP", NextIp());
+        client.DefaultRequestHeaders.TryAddWithoutValidation("X-Qep-Client", "web");
+
+        using var lookup = await LookupAsync(client, sent.Slug, sent.Token);
+
+        var page = await JsonOfAsync(lookup, HttpStatusCode.OK);
+        Assert.Equal(JsonValueKind.Null, page.GetProperty("regional").ValueKind);
+        Assert.Equal("Open", page.GetProperty("state").GetString());
+    }
+
+    // El directorio de empresas real salvo la lectura del formato regional, que responde «sin fila».
+    // DispatchProxy genera una subclase en tiempo de ejecución: no puede sellarse.
+#pragma warning disable CA1852
+    private class WithoutRegionalSettings : System.Reflection.DispatchProxy
+    {
+        private Modules.Tenancy.Application.ITenantDirectory inner = null!;
+
+        internal static Modules.Tenancy.Application.ITenantDirectory Wrap(Modules.Tenancy.Application.ITenantDirectory directory)
+        {
+            var proxy = Create<Modules.Tenancy.Application.ITenantDirectory, WithoutRegionalSettings>();
+            ((WithoutRegionalSettings)(object)proxy).inner = directory;
+            return proxy;
+        }
+
+        protected override object? Invoke(System.Reflection.MethodInfo? targetMethod, object?[]? args)
+        {
+            if (targetMethod!.Name == nameof(Modules.Tenancy.Application.ITenantDirectory.GetRegionalSettingsAsync))
+            {
+                return Task.FromResult<Modules.Tenancy.Application.TenantRegionalSettings?>(null);
+            }
+
+            try
+            {
+                return targetMethod.Invoke(inner, args);
+            }
+            catch (System.Reflection.TargetInvocationException exception) when (exception.InnerException is not null)
+            {
+                throw exception.InnerException;
+            }
+        }
+    }
+
+#pragma warning restore CA1852
 
     // CA-4: aprobar dos veces devuelve la aprobada, sin cambiar nada y aunque el cuerpo traiga otras fases.
     [Fact]
