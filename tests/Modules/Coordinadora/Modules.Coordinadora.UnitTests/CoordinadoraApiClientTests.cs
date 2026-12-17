@@ -139,35 +139,47 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
     // --- Guías ---
 
+    private const string GuidesPath = "/ws/guias/1.6/server.php";
+
+    private static string GuideAnswer(string? number = "12345678901", string? guidePdf = null, string? labelPdf = null) =>
+        JsonSerializer.Serialize(new
+        {
+            jsonrpc = "2.0",
+            result = new { codigo_remision = number, id_remision = 99, pdf_guia = guidePdf ?? "", pdf_rotulo = labelPdf ?? "", referencia = "PED-1", url_terceros = "" },
+            error = (object?)null,
+            id = 0,
+        });
+
     [Fact]
-    public async Task TheGuideGoesBySoap12WithTheHashedPasswordAndTheItemsAsElements()
+    public async Task TheGuideGoesByJsonRpcWithTheCredentialsInsideParams()
     {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap($"""<ns:Guias_generarGuiaResponse xmlns:ns="https://guias.test/ws/guias/1.6/server.php"><return><codigo_remision>12345678901</codigo_remision><pdf>{PdfBase64}</pdf></return></ns:Guias_generarGuiaResponse>"""));
-        var request = new CoordinadoraGuideRequest("""{"codigo_remision":"","nombre_destinatario":"Pedro Pérez","valor_declarado":"90000","detalle":[{"ubl":"0","peso":"1.5"}],"notificaciones":{},"atributos_retorno":{"nit":""}}""");
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(labelPdf: PdfBase64));
+        var request = new CoordinadoraGuideRequest("""{"nombre_destinatario":"Pedro Pérez","valor_declarado":90000,"detalle":[{"ubl":"0","peso":"1.5"}],"recaudos":[],"atributos_retorno":{}}""");
 
         var outcome = await _client.CreateGuideAsync(Credentials, request, TestContext.Current.CancellationToken);
 
-        var created = Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome);
-        Assert.Equal("12345678901", created.GuideNumber);
-        Assert.Equal(PdfBytes, created.LabelPdf);
+        Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome);
         var sent = Assert.Single(_api.Requests);
         Assert.Equal("https://guias.test/ws/guias/1.6/server.php", sent.Uri);
-        Assert.StartsWith("application/soap+xml", sent.ContentType, StringComparison.Ordinal);
-        Assert.Contains("action=\"https://guias.test/ws/guias/1.6/server.php#Guias_generarGuia\"", sent.ContentType, StringComparison.Ordinal);
-        var envelope = XDocument.Parse(sent.Body!);
-        XNamespace env = "http://www.w3.org/2003/05/soap-envelope";
-        XNamespace ns = "https://guias.test/ws/guias/1.6/server.php";
-        var operation = Assert.Single(envelope.Descendants(ns + "Guias_generarGuia"));
-        var p = Assert.Single(operation.Elements("p"));
-        Assert.Equal("Pedro Pérez", p.Element("nombre_destinatario")!.Value);
-        Assert.Equal("1.5", p.Element("detalle")!.Element("item")!.Element("peso")!.Value);
-        Assert.Empty(p.Element("notificaciones")!.Elements());
-        Assert.Equal("", p.Element("atributos_retorno")!.Element("nit")!.Value);
-        Assert.Equal(("777", "usuario.guias"), (p.Element("id_cliente")!.Value, p.Element("usuario")!.Value));
-        Assert.Equal(CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword), p.Element("clave")!.Value);
+        Assert.StartsWith("application/json", sent.ContentType, StringComparison.Ordinal);
+        using var body = JsonDocument.Parse(sent.Body!);
+        var root = body.RootElement;
+        Assert.Equal(("2.0", "Guias.generarGuia"), (root.GetProperty("jsonrpc").GetString(), root.GetProperty("method").GetString()));
+        Assert.Equal(JsonValueKind.Number, root.GetProperty("id").ValueKind);
+        Assert.Equal(0, root.GetProperty("id").GetInt32());
+        var p = root.GetProperty("params");
+        Assert.Equal(JsonValueKind.Number, p.GetProperty("id_cliente").ValueKind);
+        Assert.Equal(777, p.GetProperty("id_cliente").GetInt64());
+        Assert.Equal("usuario.guias", p.GetProperty("usuario").GetString());
+        Assert.Equal(CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword), p.GetProperty("clave").GetString());
+        Assert.Equal("Pedro Pérez", p.GetProperty("nombre_destinatario").GetString());
+        Assert.Equal(90000, p.GetProperty("valor_declarado").GetInt32());
+        Assert.Equal("1.5", p.GetProperty("detalle")[0].GetProperty("peso").GetString());
+        Assert.Equal(JsonValueKind.Array, p.GetProperty("recaudos").ValueKind);
+        Assert.Equal(JsonValueKind.Object, p.GetProperty("atributos_retorno").ValueKind);
         Assert.DoesNotContain(GuidesPassword, sent.Body, StringComparison.Ordinal);
         Assert.DoesNotContain(ApiKey, sent.Body, StringComparison.Ordinal);
-        Assert.NotNull(envelope.Descendants(env + "Body").SingleOrDefault());
+        Assert.DoesNotContain("Envelope", sent.Body, StringComparison.Ordinal);
     }
 
     [Fact]

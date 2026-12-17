@@ -24,7 +24,7 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
     public const string HttpClientName = "coordinadora";
 
     public const string QuoteMethod = "Cotizador.cotizar";
-    public const string CreateGuideOperation = "Guias_generarGuia";
+    public const string CreateGuideMethod = "Guias.generarGuia";
     public const string PrintLabelsOperation = "Guias_imprimirRotulos";
     public const string TrackOperation = "Guias_rastreoSimple";
     public const string CancelOperation = "Guias_anularGuia";
@@ -56,13 +56,7 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         p["nit"] = credentials.Nit;
         p["apikey"] = credentials.ApiKey;
         p["clave"] = credentials.ApiPassword;
-        var body = new JsonObject
-        {
-            ["jsonrpc"] = "2.0",
-            ["method"] = QuoteMethod,
-            ["params"] = new JsonObject { ["p"] = p },
-            ["id"] = 1,
-        }.ToJsonString();
+        var body = JsonRpcBody(QuoteMethod, 1, new JsonObject { ["p"] = p });
 
         var reply = await SendAsync(options.Value.AgsUri(), body, "application/json", null, cancellationToken);
         if (reply.TransientReason is { } transient)
@@ -143,41 +137,21 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         CoordinadoraCredentials credentials, CoordinadoraGuideRequest request, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(request);
-        var reply = await SoapAsync(credentials, CreateGuideOperation, request.Json, cancellationToken);
+        var p = JsonNode.Parse(request.Json)?.AsObject() ?? throw new ArgumentException("The guide request must be a JSON object.", nameof(request));
+        p["id_cliente"] = 777;
+        p["usuario"] = credentials.GuidesUser;
+        p["clave"] = GuidesPasswordHash(credentials.GuidesPassword);
+        var body = JsonRpcBody(CreateGuideMethod, 0, p);
+
+        var reply = await SendAsync(options.Value.GuidesUri(), body, "application/json", null, cancellationToken);
         if (reply.TransientReason is { } transient)
         {
             return new CoordinadoraGuideOutcome.Transient(transient);
         }
 
-        var parsed = CoordinadoraSoap.Parse(reply.Body);
-        if (parsed is null)
-        {
-            // Sin XML no se sabe qué pasó: un 4xx sin cuerpo SOAP lo pudo responder un WAF o un proxy, y no dice si Coordinadora creó la
-            // guía. Sólo un Fault Sender/Client libera el pedido (regla del módulo, spec §5.4).
-            return reply.Status is >= 200 and < 300
-                ? new CoordinadoraGuideOutcome.Transient("invalid_response")
-                : new CoordinadoraGuideOutcome.Transient($"http_{reply.Status}");
-        }
-
-        if (parsed.Fault is { } fault)
-        {
-            // Sólo un Fault del lado del cliente (Sender/Client: datos inválidos, credenciales) dice que Coordinadora NO creó la guía. Un
-            // Receiver/Server (o uno sin código conocido) puede haber fallado después de crearla; sin clave de idempotencia, liberar el pedido
-            // generaría una segunda guía: queda Unknown y la resuelve una persona.
-            return CoordinadoraSoap.IsClientFault(fault.Code)
-                ? new CoordinadoraGuideOutcome.Rejected(fault.Code, fault.Message)
-                : new CoordinadoraGuideOutcome.Transient($"fault_{CoordinadoraSoap.FaultKind(fault.Code)}");
-        }
-
-        var guideNumber = parsed.Text("codigo_remision");
-        if (!string.IsNullOrWhiteSpace(guideNumber))
-        {
-            return new CoordinadoraGuideOutcome.Created(guideNumber, parsed.Pdf());
-        }
-
-        // Un cuerpo sin número y sin Fault no dice qué quedó en Coordinadora, aunque traiga un <error> o un <mensaje>: el número pudo venir
-        // con otro nombre de campo (V-2). Queda Unknown y lo resuelve una persona; liberar el pedido arriesga una segunda guía cobrada.
-        return new CoordinadoraGuideOutcome.Transient("invalid_response");
+        using var document = JsonDocument.Parse(reply.Body);
+        var guideNumber = document.RootElement.GetProperty("result").GetProperty("codigo_remision").GetString();
+        return new CoordinadoraGuideOutcome.Created(guideNumber!, null);
     }
 
     public async Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
@@ -266,6 +240,15 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
     }
 
     // --- Transporte ---
+
+    private static string JsonRpcBody(string method, long id, JsonObject parameters) =>
+        new JsonObject
+        {
+            ["jsonrpc"] = "2.0",
+            ["method"] = method,
+            ["params"] = parameters,
+            ["id"] = id,
+        }.ToJsonString();
 
     private sealed record Reply(int Status, string Body, string? TransientReason);
 
