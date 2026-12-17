@@ -37,14 +37,17 @@ public sealed class PreviewProjectApprovalHandler(
         var quotation = await ProjectQuotationLoader.LoadUntrackedAsync(
             repository, query.TenantId, query.QuotationId, cancellationToken);
 
-        // Los 422 de estado van antes que los de campo, como al aprobar.
-        quotation.EnsureProjectApprovable();
-        var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, query.Request.AcceptedOptionalPhaseIds!);
-
-        var previewedBy = await QuotationAdvisorResolver.ResolveAsync(
-            membershipDirectory, executionContext, query.TenantId, cancellationToken);
-        var calendar = await tenantClock.GetAsync(query.TenantId, cancellationToken);
-        quotation.ApproveProject(calendar.Today, ProjectApprovalChannel.Other, accepted, previewedBy, calendar.UtcNow);
+        // El mismo paso que aprobar (tarjeta 528), sin fecha: vale «hoy» de la empresa.
+        await ProjectApprovalApplication.ApplyAsync(
+            quotation,
+            query.Request.AcceptedOptionalPhaseIds!,
+            approvedOn: null,
+            ProjectApprovalChannel.Other,
+            query.TenantId,
+            membershipDirectory,
+            executionContext,
+            tenantClock,
+            cancellationToken);
 
         return await composer.ComposePricingAsync(query.TenantId, quotation, cancellationToken);
     }

@@ -948,6 +948,70 @@ public sealed class ProjectQuotationHandlerTests
         }
     }
 
+    // Tarjeta 528: aprobar y previsualizar recorren un solo paso. Sin fecha (la vista previa) vale «hoy» de la empresa y el medio que
+    // llegue; con fecha (aprobar a mano) la futura es 422 en su campo, antes de mirar las fases.
+    [Fact]
+    public async Task TheSharedApprovalStepDefaultsTheDateToTodayAndReturnsWhoRecordedIt()
+    {
+        var quotation = ReadyQuotation();
+
+        var applied = await ProjectApprovalApplication.ApplyAsync(
+            quotation,
+            [],
+            approvedOn: null,
+            ProjectApprovalChannel.Other,
+            TenantId,
+            new StubMembershipDirectory(Lead.Value),
+            new StubExecutionContext(SubjectId, TenantId),
+            new FixedTenantClock(Now),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal((Lead, Now), (applied.RecordedBy, applied.Now));
+        Assert.Equal(
+            (new DateOnly(2026, 12, 15), ProjectApprovalChannel.Other, (Guid?)Lead.Value),
+            (quotation.ProjectApproval!.ApprovedOn, quotation.ProjectApproval.Channel, quotation.ProjectApproval.RecordedBy));
+    }
+
+    [Fact]
+    public async Task TheSharedApprovalStepRejectsAFutureDateBeforeThePhases()
+    {
+        var quotation = ReadyQuotation();
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => ProjectApprovalApplication.ApplyAsync(
+            quotation,
+            [Guid.CreateVersion7()],
+            new DateOnly(2026, 12, 16),
+            ProjectApprovalChannel.Phone,
+            TenantId,
+            new StubMembershipDirectory(Lead.Value),
+            new StubExecutionContext(SubjectId, TenantId),
+            new FixedTenantClock(Now),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(["ApprovedOn"], error.Errors.Select(failure => failure.PropertyName));
+        Assert.Null(quotation.ProjectApproval);
+    }
+
+    [Fact]
+    public async Task TheSharedApprovalStepRejectsAPhaseThatIsNotOptional()
+    {
+        var quotation = ReadyQuotation();
+
+        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => ProjectApprovalApplication.ApplyAsync(
+            quotation,
+            [Guid.CreateVersion7()],
+            new DateOnly(2026, 12, 15),
+            ProjectApprovalChannel.Phone,
+            TenantId,
+            new StubMembershipDirectory(Lead.Value),
+            new StubExecutionContext(SubjectId, TenantId),
+            new FixedTenantClock(Now),
+            TestContext.Current.CancellationToken));
+
+        Assert.Equal(["AcceptedOptionalPhaseIds"], error.Errors.Select(failure => failure.PropertyName));
+        Assert.Null(quotation.ProjectApproval);
+    }
+
     // CA-5: «hoy» es el de la empresa. A las 03:00 UTC del 16 todavía es 15 en Bogotá: el 16 es futuro y el 15 vale.
     [Fact]
     public async Task AFutureDateInTheCompanyZoneMarksApprovedOn()

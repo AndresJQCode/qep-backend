@@ -48,26 +48,18 @@ public sealed class ApproveProjectQuotationHandler(
                 "concurrency.conflict", "The quotation changed after it was loaded.");
         }
 
-        // Los 422 de estado van antes que los de campo: no tiene sentido marcar la fecha de una cotización que no se puede aprobar.
-        quotation.EnsureProjectApprovable();
-
-        // «Hoy» es el de la empresa y no el de UTC: entre las 19:00 y la medianoche de Bogotá ya es «mañana» para el reloj del servidor.
-        var calendar = await tenantClock.GetAsync(command.TenantId, cancellationToken);
-        var approvedOn = request.ApprovedOn!.Value;
-        if (approvedOn > calendar.Today)
-        {
-            throw new ValidationException(
-                [new ValidationFailure(
-                    nameof(ApproveProjectQuotationRequest.ApprovedOn), "La fecha de aprobación no puede ser posterior a hoy.")]);
-        }
-
-        var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, request.AcceptedOptionalPhaseIds!);
-
-        var recordedBy = await QuotationAdvisorResolver.ResolveAsync(
-            membershipDirectory, executionContext, command.TenantId, cancellationToken);
+        // El paso que comparte con la vista previa: estado, fecha, fases, quién registra y el agregado.
         var channel = ApproveProjectQuotationValidator.ParseMeansOfAPerson(request.Channel)!.Value;
-        var now = calendar.UtcNow;
-        quotation.ApproveProject(approvedOn, channel, accepted, recordedBy, now);
+        var (recordedBy, now) = await ProjectApprovalApplication.ApplyAsync(
+            quotation,
+            request.AcceptedOptionalPhaseIds!,
+            request.ApprovedOn!.Value,
+            channel,
+            command.TenantId,
+            membershipDirectory,
+            executionContext,
+            tenantClock,
+            cancellationToken);
 
         repository.AddHistoryEntry(QuotationHistoryEntry.Create(
             QuotationHistoryEntryId.New(),
