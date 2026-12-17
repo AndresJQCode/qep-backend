@@ -70,12 +70,11 @@ public sealed record CoordinadoraRecipientInput(
 /// <summary>
 /// La foto del pedido que el armador de la guía necesita (spec §5.7). <paramref name="ProductsTotal"/> es la suma de las líneas con IVA
 /// (el valor declarado); <paramref name="NetTotal"/> lo que se recauda contraentrega. <paramref name="CarrierName"/> es la foto de la
-/// transportadora elegida en el pedido, o <c>null</c>. <paramref name="Today"/> es hoy en la zona del tenant.
+/// transportadora elegida en el pedido, o <c>null</c>.
 /// </summary>
 public sealed record CoordinadoraShipmentInput(
     Guid OrderId,
     string OrderNumber,
-    DateOnly Today,
     bool IsCancelled,
     bool IsStorePickup,
     bool RequiresShipping,

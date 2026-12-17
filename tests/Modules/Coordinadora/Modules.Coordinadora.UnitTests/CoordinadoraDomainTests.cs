@@ -61,11 +61,36 @@ public sealed class CoordinadoraSettingsTests
     {
         var settings = NewSettings();
 
-        settings.Update(CompleteInput() with { SenderName = "  Bodega  ", Div = "   ", LabelFormat = "" });
+        settings.Update(CompleteInput() with { SenderName = "  Bodega  ", Div = "   ", LabelId = "" });
 
         Assert.Equal("Bodega", settings.SenderName);
         Assert.Null(settings.Div);
-        Assert.Null(settings.LabelFormat);
+        Assert.Null(settings.LabelId);
+    }
+
+    // CA-10: un valor guardado que no es un id_rotulo (p. ej. «PDF», del tiempo en que el campo era formato_impresion) no se reescribe: se frena
+    // al imprimir, con el 422 de configuración inválida y sin devolver el valor guardado.
+    [Theory]
+    [InlineData("58", "58")]
+    [InlineData(" 58 ", "58")]
+    [InlineData(null, null)]
+    [InlineData("PDF", null)]
+    [InlineData("58a", null)]
+    public void OnlyANumericLabelIdCanPrint(string? stored, string? expected)
+    {
+        var settings = NewSettings();
+        settings.Update(CompleteInput() with { LabelId = stored });
+
+        if (expected is not null)
+        {
+            Assert.Equal(expected, settings.LabelIdForPrinting());
+            return;
+        }
+
+        var error = Assert.Throws<CoordinadoraDomainException>(() => settings.LabelIdForPrinting());
+        Assert.Equal(CoordinadoraErrorCodes.SettingsValueInvalid, error.Code);
+        Assert.Contains("labelFormat", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("PDF", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -246,6 +271,33 @@ public sealed class CoordinadoraShipmentTests
         missing.ResolveMissing(At.AddHours(1));
         Assert.Equal(CoordinadoraShipmentStatus.Failed, missing.Status);
         Assert.False(missing.IsLive);
+    }
+
+    // CA-5: la regla del número de guía vive una vez; la usan el /resolve manual y el cliente (va al nombre del archivo y al Content-Disposition).
+    [Theory]
+    [InlineData("12345678901", true)]
+    [InlineData("AB-12", true)]
+    [InlineData("123456789012345678901234567890", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("12 34", false)]
+    [InlineData("../x", false)]
+    [InlineData("guía", false)]
+    [InlineData("1234567890123456789012345678901", false)]
+    public void AGuideNumberIsLettersDigitsOrDashesUpToItsColumn(string? number, bool expected) =>
+        Assert.Equal(expected, CoordinadoraShipment.IsValidGuideNumber(number));
+
+    // El validador del /resolve usa la misma regla: en .NET `$` acepta un `\n` final, así que un Matches con regex lo dejaba pasar.
+    [Theory]
+    [InlineData("AB-12", true)]
+    [InlineData("AB-12\n", false)]
+    [InlineData("AB 12", false)]
+    public void TheResolveValidatorUsesTheSameGuideNumberRule(string number, bool valid)
+    {
+        var validator = new Modules.Coordinadora.Application.Shipments.ResolveCoordinadoraShipmentValidator();
+        var result = validator.Validate(new Modules.Coordinadora.Application.Shipments.ResolveCoordinadoraShipmentCommand(
+            Guid.NewGuid(), Guid.NewGuid(), "exists", number));
+        Assert.Equal(valid, result.IsValid);
     }
 
     [Fact]

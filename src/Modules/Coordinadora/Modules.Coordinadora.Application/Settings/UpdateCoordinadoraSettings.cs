@@ -25,7 +25,7 @@ public sealed record UpdateCoordinadoraSettingsCommand(
     int PackagingType,
     decimal DeclaredValueMinimum,
     bool CollectOnDelivery,
-    string? LabelFormat,
+    string? LabelId,
     long ExpectedVersion) : ICommand<CoordinadoraSettingsDto>;
 
 /// <summary>La forma del cuerpo (§5.2): los largos son los de las columnas y los rangos los del dominio. Cada error lleva el campo en
@@ -40,7 +40,8 @@ public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<Upda
         RuleFor(command => command.AccountCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
         RuleFor(command => command.ProductCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
         RuleFor(command => command.Div).MaximumLength(CoordinadoraSettings.CodeMaxLength);
-        RuleFor(command => command.LabelFormat).MaximumLength(CoordinadoraSettings.LabelFormatMaxLength);
+        // El campo del cuerpo se llama labelFormat (contrato con la pantalla, tarjeta 533); el valor es el id_rotulo (LabelId).
+        RuleFor(command => command.LabelId).MaximumLength(CoordinadoraSettings.LabelIdMaxLength).OverridePropertyName("labelFormat");
         RuleFor(command => command.ServiceLevel)
             .InclusiveBetween(0, CoordinadoraSettings.ServiceLevelMax)
             .When(command => command.ServiceLevel is not null);
@@ -122,7 +123,7 @@ public sealed class UpdateCoordinadoraSettingsHandler(
             command.PackagingType,
             command.DeclaredValueMinimum,
             command.CollectOnDelivery,
-            command.LabelFormat));
+            command.LabelId));
         CoordinadoraSettingsSupport.Audit(auditRecorder, executionContext, settings, clock.UtcNow);
         await unitOfWork.SaveChangesAsync(cancellationToken);
         return await CoordinadoraSettingsSupport.ToDtoAsync(settings, connection, geography, cancellationToken);

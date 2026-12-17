@@ -17,13 +17,18 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   forma de su `result`) y V-5: `Guias.rastreoSimple` y `Guias.anularGuia` **no tienen contrato verificado y el cliente no las llama**
   (`/track` y `/cancel` responden 503 y la fila no cambia). No se inventa su contrato por analogía con `imprimirRotulos`: se espera a las
   respuestas de Postman del owner. Tampoco se inventa el `id_rotulo` (es el `labelFormat` de la configuración, sin valor por defecto: sin él
-  el rótulo en vivo es 422 y no se llama), ni la forma de un elemento de `recaudos[]` (con el recaudo prendido el armador devuelve
+  el rótulo en vivo es 422 y no se llama; en el código es `LabelId` y sólo se imprime con un valor numérico, un `PDF` viejo es 422; el JSON
+  `labelFormat` y la columna `label_format` conservan el nombre, y la columna sólo se renombra con expand/contract), ni la forma de un elemento de `recaudos[]` (con el recaudo prendido el armador devuelve
   `collect_on_delivery_unsupported`), ni el correo de `notificaciones`. El portal `developers.coordinadora.com` (REST, OAuth2) no se usó.
 - **No hay reenvío de una guía.** Coordinadora no tiene clave de idempotencia: un timeout o un 5xx al crear deja la fila en `Unknown`
   y la resuelve una persona (`POST …/resolve`), nunca un reintento automático. Una `Pending` cuyo reclamo de 2 min venció pasa a
-  `Unknown` al leerla (`ExpireIfStale`). «Reintentar la Pending» generaría dos guías que Coordinadora cobra. Por lo mismo, **sólo un `error` de JSON-RPC o un `result.error: true` es un
-  rechazo** que libera el pedido; red, timeout, 5xx sin `error`, 3xx, 4xx sin JSON, un cuerpo ilegible o un `result` sin `codigo_remision` quedan
-  `Unknown` (`CoordinadoraApiClient.CreateGuideAsync`). Y la llamada posterior al commit corre con
+  `Unknown` al leerla (`ExpireIfStale`). «Reintentar la Pending» generaría dos guías que Coordinadora cobra. Por lo mismo, **sólo un `error` de JSON-RPC (con HTTP 2xx o 4xx) o un
+  `result.error: true` es un rechazo** que libera el pedido; red, timeout, **todo 5xx, con o sin `error`** (el servidor pudo fallar después de crear la
+  guía, y reenviarla o liberar el pedido la cobra dos veces), 3xx, 4xx sin JSON, un cuerpo ilegible, un `result` sin `codigo_remision` o con un número que
+  no cumple la regla del `/resolve` (letras, dígitos o guiones, hasta 30) quedan `Unknown` (`CoordinadoraApiClient`, un solo clasificador para guías y rótulo;
+  en el rótulo, un 5xx es `503 coordinadora.unavailable`). La cotización (`QuoteAsync`) no pasa por ahí y sí lee un `error` con 5xx como rechazo. El `code`
+  externo sólo llega a `error_code`, al DTO, a la auditoría y al 422 del rótulo si es un identificador corto (`SafeCode`); el PDF sólo se guarda si empieza
+  por `%PDF`. Y la llamada posterior al commit corre con
   `CancellationToken.None`: si el request se cancela mientras Coordinadora contesta, el número de guía se guarda igual.
 - **Una cuenta de Coordinadora por tenant** (`maxConnections: 1` en el proveedor): el módulo toma «la conexión del tenant» sin que el
   pedido elija cuál. Si el proveedor pasa a admitir varias, `CoordinadoraShipmentSupport.LoadAsync` necesita un criterio para elegir.
@@ -31,7 +36,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   del AGS ni de guías las valida sin cotizar o generar algo con una cuenta y un producto que viven en la configuración del módulo.
   Las credenciales se confirman con la primera cotización (apikey/clave) y la primera guía (usuario/clave de guías).
 - **El recaudo contraentrega nace apagado** (`collect_on_delivery`): un recaudo es una obligación financiera y no hay cuenta de
-  pruebas. Una prueba o un seed nunca lo prende. Con el interruptor prendido y un pedido contraentrega el armador no arma la guía (`collect_on_delivery_unsupported`) hasta que se conozca la forma de `recaudos[]`; `recaudos` va `[]` siempre.
+  pruebas. Un seed nunca lo prende, y una prueba sólo en su propio mundo: las del bloqueo `collect_on_delivery_unsupported` (CA-9) lo prenden por el `PUT` real y en ningún otro caso. Con el interruptor prendido y un pedido contraentrega el armador no arma la guía (`collect_on_delivery_unsupported`) hasta que se conozca la forma de `recaudos[]`; `recaudos` va `[]` siempre.
 - **`request_json`, `error_detail` y `label_pdf` llevan datos del destinatario** y sólo los leen los handlers del módulo: ningún `GET`
   devuelve la petición ni el rótulo salvo `…/label` (con `coordinadora.shipment.manage`). El cliente HTTP `coordinadora` y el del
   probador `integrations.coordinadora` no tienen loggers (`RemoveAllLoggers`) ni siguen redirecciones: las claves viajan en el cuerpo

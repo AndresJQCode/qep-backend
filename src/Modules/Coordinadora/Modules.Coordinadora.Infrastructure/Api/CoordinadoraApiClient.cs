@@ -17,7 +17,8 @@ namespace Modules.Coordinadora.Infrastructure.Api;
 /// <c>nit</c>, <c>apikey</c> y <c>clave</c> dentro de <c>p</c>) y el de guías (<c>Guias.generarGuia</c> y <c>Guias.imprimirRotulos</c>, con
 /// <c>usuario</c> y <c>clave</c> = SHA-256 hex de la contraseña dentro de <c>params</c>; el <c>id_cliente</c> como número). Timeout de 30 s.
 /// <b>Sin reintentos propios y sin reenvío</b>: no hay clave de idempotencia. Un <c>error</c> de JSON-RPC o un <c>result.error</c> es
-/// <c>Rejected</c> (con el mensaje, sin credenciales); 5xx sin <c>error</c>, 3xx, timeout, red o una respuesta ilegible son <c>Transient</c>.
+/// <c>Rejected</c> (con el mensaje, sin credenciales) si llega con 2xx o 4xx; todo 5xx (con o sin <c>error</c>: el servidor pudo fallar después de
+/// crear la guía), 3xx, timeout, red o una respuesta ilegible son <c>Transient</c> en guías. La cotización sí lee un <c>error</c> con 5xx como rechazo.
 /// El cliente HTTP no tiene loggers (<c>RemoveAllLoggers</c>) y el log propio de esta clase nunca lleva el cuerpo, las credenciales, un PDF ni el
 /// texto libre de Coordinadora: sólo la operación, la conexión, el código o el motivo y la longitud del mensaje.
 /// </summary>
@@ -134,18 +135,89 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
     // --- Guías (JSON-RPC 2.0) ---
 
-    // El log lleva la operación, la conexión, el código o el motivo y, en un rechazo, el mensaje ya limpio y recortado. Nunca el cuerpo de la
-    // petición ni el de la respuesta, ni credenciales, ni un PDF.
-    private CoordinadoraGuideOutcome.Rejected GuideRejected(CoordinadoraCredentials credentials, string code, string message)
+    /// <summary>
+    /// Lo que el servidor de guías contestó, ya clasificado (spec 2026-12-17 deuda, D-6): un solo lugar decide qué es una respuesta
+    /// utilizable, qué es un rechazo y qué es «sin respuesta», y un solo lugar limpia el texto externo y escribe el log.
+    /// </summary>
+    private abstract record GuideReply
     {
-        LogCallRejected(logger, CreateGuideMethod, credentials.ConnectionId, SafeCode(code), message.Length);
-        return new CoordinadoraGuideOutcome.Rejected(code, message);
+        /// <summary>Sin respuesta utilizable: no se sabe qué quedó en Coordinadora.</summary>
+        internal sealed record NoAnswer(string Reason) : GuideReply;
+
+        /// <summary>Un rechazo de Coordinadora: <c>Code</c> ya es un identificador corto y <c>Message</c> viene limpio.</summary>
+        internal sealed record Refused(string Code, string Message) : GuideReply;
+
+        /// <summary>El objeto <c>result</c>, copiado para sobrevivir al <see cref="JsonDocument"/> de la respuesta.</summary>
+        internal sealed record Answered(JsonElement Result) : GuideReply;
     }
 
-    private CoordinadoraGuideOutcome.Transient GuideFailed(CoordinadoraCredentials credentials, string reason)
+    /// <summary>
+    /// Clasifica la respuesta de <c>generarGuia</c> o de <c>imprimirRotulos</c>. Un status 5xx es «sin respuesta» <b>siempre</b>, traiga o no un
+    /// <c>error</c>: el servidor pudo fallar después de crear la guía, y reenviarla (o liberar el pedido) la cobraría dos veces. Un <c>error</c>
+    /// objeto con 2xx o 4xx, o un <c>result.error: true</c>, es un rechazo. El log lleva la operación, la conexión, el código seguro o el motivo
+    /// y la longitud del mensaje ya limpio: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordinadora.
+    /// </summary>
+    private GuideReply ClassifyGuidesReply(CoordinadoraCredentials credentials, string operation, Reply reply)
     {
-        LogCallFailed(logger, CreateGuideMethod, credentials.ConnectionId, reason);
-        return new CoordinadoraGuideOutcome.Transient(reason);
+        if (reply.TransientReason is { } transient)
+        {
+            return LogNoAnswer(credentials, operation, transient);
+        }
+
+        if (reply.Status >= 500)
+        {
+            return LogNoAnswer(credentials, operation, $"http_{reply.Status}");
+        }
+
+        // Sin cuerpo JSON no se sabe qué quedó en Coordinadora: sin respuesta, y lo resuelve una persona. Nada se reenvía.
+        var invalid = reply.Status is >= 200 and < 300 ? "invalid_response" : $"http_{reply.Status}";
+        if (!TryParse(reply.Body, out var document))
+        {
+            return LogNoAnswer(credentials, operation, invalid);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return LogNoAnswer(credentials, operation, invalid);
+            }
+
+            if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
+            {
+                // Sólo un objeto es un error de JSON-RPC (false, "" o 0 no lo son). Sin message no se vuelca el objeto: su data podría ecoar los params, clave incluida.
+                return Refused(credentials, operation, JsonText(error, "code"), JsonText(error, "message"));
+            }
+
+            if (!root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
+            {
+                return LogNoAnswer(credentials, operation, invalid);
+            }
+
+            if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
+            {
+                return Refused(credentials, operation, null, JsonText(result, "errorMessage"));
+            }
+
+            return new GuideReply.Answered(result.Clone());
+        }
+    }
+
+    private GuideReply.NoAnswer LogNoAnswer(CoordinadoraCredentials credentials, string operation, string reason)
+    {
+        LogCallFailed(logger, operation, credentials.ConnectionId, reason);
+        return new GuideReply.NoAnswer(reason);
+    }
+
+    private GuideReply.Refused Refused(CoordinadoraCredentials credentials, string operation, string? code, string? message)
+    {
+        // El código es texto externo: el mismo valor seguro va al log, a error_code, al DTO, a la auditoría y al detalle del 422 del rótulo.
+        var safeCode = SafeCode(code ?? "error");
+        var clean = CleanMessage(message, credentials);
+        var length = clean.Length;
+        LogCallRejected(logger, operation, credentials.ConnectionId, safeCode, length);
+        return new GuideReply.Refused(safeCode, clean);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora {Operation} for connection {ConnectionId} was not sent ({Reason}).")]
@@ -181,52 +253,27 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         var body = JsonRpcBody(CreateGuideMethod, 0, p);
 
         var reply = await SendAsync(options.Value.GuidesUri(), body, "application/json", cancellationToken);
-        if (reply.TransientReason is { } transient)
+        return ClassifyGuidesReply(credentials, CreateGuideMethod, reply) switch
         {
-            return GuideFailed(credentials, transient);
+            GuideReply.NoAnswer noAnswer => new CoordinadoraGuideOutcome.Transient(noAnswer.Reason),
+            GuideReply.Refused refused => new CoordinadoraGuideOutcome.Rejected(refused.Code, refused.Message),
+            GuideReply.Answered answered => CreatedFrom(credentials, answered.Result),
+            _ => throw new InvalidOperationException("Unknown guides reply."),
+        };
+    }
+
+    private CoordinadoraGuideOutcome CreatedFrom(CoordinadoraCredentials credentials, JsonElement result)
+    {
+        // Created sólo con un número de guía de verdad (la regla del /resolve manual): un result sin él, o con uno que no se puede usar como
+        // nombre de archivo, no dice qué quedó en Coordinadora. No se recorta ni se limpia: la guía pudo crearse y una persona la resuelve.
+        var guideNumber = JsonText(result, "codigo_remision")?.Trim();
+        if (!CoordinadoraShipment.IsValidGuideNumber(guideNumber))
+        {
+            return new CoordinadoraGuideOutcome.Transient(LogNoAnswer(credentials, CreateGuideMethod, "invalid_response").Reason);
         }
 
-        // Sin cuerpo JSON no se sabe qué quedó en Coordinadora: Unknown, y lo resuelve una persona. Nada se reenvía.
-        var invalid = reply.Status is >= 200 and < 300 ? "invalid_response" : $"http_{reply.Status}";
-        if (!TryParse(reply.Body, out var document))
-        {
-            return GuideFailed(credentials, invalid);
-        }
-
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                return GuideFailed(credentials, invalid);
-            }
-
-            if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
-            {
-                // Sólo un objeto es un error de JSON-RPC (false, "" o 0 no lo son). Sin message no se vuelca el objeto: su data podría ecoar los params, clave incluida.
-                return GuideRejected(credentials, JsonText(error, "code") ?? "error", CleanMessage(JsonText(error, "message"), credentials));
-            }
-
-            if (!root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
-            {
-                return GuideFailed(credentials, invalid);
-            }
-
-            if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
-            {
-                return GuideRejected(credentials, "error", CleanMessage(JsonText(result, "errorMessage"), credentials));
-            }
-
-            // Created sólo con un número de guía de verdad: un result sin él no dice qué quedó en Coordinadora.
-            var guideNumber = JsonText(result, "codigo_remision")?.Trim();
-            if (string.IsNullOrEmpty(guideNumber))
-            {
-                return GuideFailed(credentials, "invalid_response");
-            }
-
-            // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
-            return new CoordinadoraGuideOutcome.Created(guideNumber, DecodePdf(JsonText(result, "pdf_rotulo")));
-        }
+        // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
+        return new CoordinadoraGuideOutcome.Created(guideNumber, DecodePdf(JsonText(result, "pdf_rotulo")));
     }
 
     public async Task<byte[]> PrintLabelAsync(
@@ -247,49 +294,18 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             ["clave"] = GuidesPasswordHash(credentials.GuidesPassword),
         };
         var reply = await SendAsync(options.Value.GuidesUri(), JsonRpcBody(PrintLabelsMethod, clientId, parameters), "application/json", cancellationToken);
-        if (reply.TransientReason is { } transient)
+        switch (ClassifyGuidesReply(credentials, PrintLabelsMethod, reply))
         {
-            LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, transient);
-            throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer ({transient}).");
+            case GuideReply.NoAnswer noAnswer:
+                throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer ({noAnswer.Reason}).");
+            case GuideReply.Refused refused:
+                throw new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({refused.Code}): {refused.Message}");
+            case GuideReply.Answered answered when DecodePdf(JsonText(answered.Result, "rotulos")) is { } pdf:
+                return pdf;
         }
 
-        if (!TryParse(reply.Body, out var document))
-        {
-            LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, "invalid_response");
-            throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora answered the label unreadably (HTTP {reply.Status}).");
-        }
-
-        using (document)
-        {
-            var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
-            {
-                throw LabelRejected(credentials, JsonText(error, "code") ?? "error", JsonText(error, "message"));
-            }
-
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object)
-            {
-                if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
-                {
-                    throw LabelRejected(credentials, "error", JsonText(result, "errorMessage"));
-                }
-
-                if (DecodePdf(JsonText(result, "rotulos")) is { } pdf)
-                {
-                    return pdf;
-                }
-            }
-        }
-
-        LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, "no_label");
+        LogNoAnswer(credentials, PrintLabelsMethod, "no_label");
         throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, "Coordinadora answered the label without a PDF.");
-    }
-
-    private CoordinadoraDomainException LabelRejected(CoordinadoraCredentials credentials, string code, string? message)
-    {
-        var clean = CleanMessage(message, credentials);
-        LogCallRejected(logger, PrintLabelsMethod, credentials.ConnectionId, SafeCode(code), clean.Length);
-        return new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({code}): {clean}");
     }
 
     // Rastreo y anulación: Coordinadora no tiene contrato JSON-RPC verificado para ellas (V-5). No se inventa y no se llama: la fila no cambia.
@@ -332,7 +348,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var status = (int)response.StatusCode;
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            // Un 5xx con un error JSON-RPC es un rechazo con cuerpo: el llamador lo lee antes de decidir.
+            // Un 5xx con un error JSON-RPC conserva su cuerpo para la cotización, que lo lee como rechazo. En guías todo 5xx es «sin respuesta»
+            // (ClassifyGuidesReply mira el status antes que el cuerpo).
             var transient = status >= 500 && !LooksLikeJsonRpcError(text)
                 ? $"http_{status}"
                 : status is >= 300 and < 400 ? $"http_{status}" : null;
@@ -383,8 +400,11 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             return string.Empty;
         }
 
-        // El hash va primero: la contraseña y el usuario podrían ser parte de otro texto.
-        foreach (var secret in new[] { GuidesPasswordHash(credentials.GuidesPassword), credentials.GuidesPassword, credentials.GuidesUser, credentials.ApiKey, credentials.ApiPassword })
+        // El hash va primero (el servidor podría repetirlo en mayúsculas); la contraseña, el apikey y la clave del AGS son secretos: se
+        // reemplazan como subcadena, y un `***` de más es preferible a uno de menos. El usuario no es secreto y puede ser corto («ana»):
+        // sólo como palabra entera, para no dejar ilegible «Mañana».
+        message = message.Replace(GuidesPasswordHash(credentials.GuidesPassword), "***", StringComparison.OrdinalIgnoreCase);
+        foreach (var secret in new[] { credentials.GuidesPassword, credentials.ApiKey, credentials.ApiPassword })
         {
             if (!string.IsNullOrEmpty(secret))
             {
@@ -392,12 +412,49 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             }
         }
 
+        message = MaskWholeWord(message, credentials.GuidesUser);
+
         // Sin caracteres de control: el texto viene de fuera y llega a la base, a la pantalla y a la respuesta.
         message = new string([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
         return CoordinadoraText.Cap(message.Trim(), CoordinadoraShipment.ErrorDetailMaxLength) ?? string.Empty;
     }
 
-    /// <summary>Un PDF en base64 ya decodificado; vacío o ilegible es <c>null</c> (no degrada una guía creada: el rótulo se pide en vivo).</summary>
+    /// <summary>
+    /// Reemplaza <paramref name="word"/> por <c>***</c>, sin distinguir mayúsculas, sólo donde es una palabra entera: ni el carácter anterior ni el
+    /// siguiente es letra, dígito, <c>_</c> ni <c>-</c> (o es el borde del texto). El punto y la arroba son borde: «ana.» y «ana@empresa.com» enmascaran <c>ana</c>.
+    /// </summary>
+    private static string MaskWholeWord(string message, string word)
+    {
+        if (string.IsNullOrEmpty(word))
+        {
+            return message;
+        }
+
+        var masked = new StringBuilder(message.Length);
+        var from = 0;
+        while (true)
+        {
+            var at = message.IndexOf(word, from, StringComparison.OrdinalIgnoreCase);
+            if (at < 0)
+            {
+                break;
+            }
+
+            var end = at + word.Length;
+            var whole = (at == 0 || !IsWordCharacter(message[at - 1])) && (end == message.Length || !IsWordCharacter(message[end]));
+            masked.Append(message, from, at - from).Append(whole ? "***" : message.Substring(at, word.Length));
+            from = end;
+        }
+
+        return masked.Append(message, from, message.Length - from).ToString();
+    }
+
+    private static bool IsWordCharacter(char character) => char.IsLetterOrDigit(character) || character is '_' or '-';
+
+    // Un PDF empieza por "%PDF".
+    private static readonly byte[] PdfMagic = "%PDF"u8.ToArray();
+
+    /// <summary>Un PDF en base64 ya decodificado; vacío, ilegible o que no empieza por <c>%PDF</c> es <c>null</c> (no degrada una guía creada: el rótulo se pide en vivo).</summary>
     private static byte[]? DecodePdf(string? base64)
     {
         if (string.IsNullOrWhiteSpace(base64))
@@ -407,7 +464,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
         try
         {
-            return Convert.FromBase64String(base64.Trim());
+            var bytes = Convert.FromBase64String(base64.Trim());
+            return bytes.AsSpan().StartsWith(PdfMagic) ? bytes : null;
         }
         catch (FormatException)
         {

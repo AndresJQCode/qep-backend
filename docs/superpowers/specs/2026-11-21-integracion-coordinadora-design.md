@@ -217,10 +217,10 @@ revalidación en el handler (doble capa). Responde la guía (§5.5).
    un `GET`) y la versión del pedido. **Commit.**
 4. **Llamar** `Guias.generarGuia` por JSON-RPC, fuera de la transacción y sin reintentos.
 5. **Resultado:** `result.codigo_remision` con texto → `Created` con `guide_number` y, si `result.pdf_rotulo` trae un PDF, `label_pdf`
-   (`pdf_guia` no se guarda). Un `error` de JSON-RPC no nulo (con cualquier status HTTP) o un `result.error: true` → `Rejected`
+   (`pdf_guia` no se guarda). Un `error` de JSON-RPC no nulo (con HTTP 2xx o 4xx; con 5xx es «sin respuesta», ver el [spec de la deuda](2026-12-17-coordinadora-deuda-json-rpc-design.md), D-1) o un `result.error: true` → `Rejected`
    con `error_code` (el `code`) y `error_detail` (el `message` o `result.errorMessage`, sin credenciales y recortado: el mensaje es
    de Coordinadora y puede repetir datos del destinatario, así que la fila guarda los **200 primeros caracteres** y la pantalla lo
-   muestra sólo a quien tiene el permiso; el log sólo lleva su longitud). Timeout, 5xx sin `error`, 3xx, 4xx sin JSON, red, un
+   muestra sólo a quien tiene el permiso; el log sólo lleva su longitud). Timeout, todo 5xx (con o sin `error`), 3xx, 4xx sin JSON, red, un
    cuerpo ilegible o un `result` sin `codigo_remision` → **`Unknown`**: no se sabe si se generó. La llamada y el guardado del
    resultado corren con un token que no depende del request: cerrar la pestaña no pierde el número. Un `clientId` no numérico no
    se llama: `Rejected` con `client_id_invalid`. Detalle en el [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md).

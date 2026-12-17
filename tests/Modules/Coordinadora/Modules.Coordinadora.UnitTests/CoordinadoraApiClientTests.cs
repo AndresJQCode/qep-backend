@@ -217,6 +217,39 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Null(created.LabelPdf);
     }
 
+    // CA-3: decodificar base64 no es comprobar que sea un PDF; un HTML de error no se guarda como rótulo.
+    [Fact]
+    public async Task ALabelPdfThatIsNotAPdfIsNotKept()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(labelPdf: "aG9sYSBtdW5kbw=="));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var created = Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome);
+        Assert.Equal("12345678901", created.GuideNumber);
+        Assert.Null(created.LabelPdf);
+    }
+
+    // CA-5: un número que no se puede usar como nombre de archivo ni como número de /resolve no deja la guía Created: pudo crearse, y no se reenvía.
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("12 34")]
+    [InlineData("../x")]
+    [InlineData("guía")]
+    [InlineData("1234567890123456789012345678901")]
+    public async Task AGuideNumberThatCannotBeUsedLeavesTheGuideUnknown(string? number)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(number));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("invalid_response", Assert.IsType<CoordinadoraGuideOutcome.Transient>(outcome).Reason);
+        Assert.Single(_api.Requests);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Contains("invalid_response", entry.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ANumericGuideNumberIsReadAsText()
     {
@@ -229,7 +262,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
     [Theory]
     [InlineData(HttpStatusCode.OK)]
-    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadRequest)]
     public async Task AJsonRpcErrorOnCreateIsARejectionWithItsMessage(HttpStatusCode status)
     {
         _api.On(GuidesPath, status, """{"jsonrpc":"2.0","error":{"code":0,"message":"Ciudad de destino no valida"},"id":0}""");
@@ -239,6 +272,67 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
         Assert.Equal(("0", "Ciudad de destino no valida"), (rejected.Code, rejected.Message));
         Assert.Single(_api.Requests);
+    }
+
+    // D-1 (spec 2026-12-17 deuda): un 5xx dice que el servidor falló, y pudo fallar después de crear la guía (y cobrarla). Con o sin `error`,
+    // es «sin respuesta»: Unknown, el pedido queda retenido y nada se reenvía.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, """{"jsonrpc":"2.0","error":{"code":-32603,"message":"Internal error"},"id":0}""", "http_500")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, """{"jsonrpc":"2.0","error":{"code":0,"message":"Ciudad de destino no valida"},"id":0}""", "http_503")]
+    [InlineData(HttpStatusCode.BadGateway, """{"jsonrpc":"2.0","error":{"code":-32000},"id":0}""", "http_502")]
+    public async Task AServerErrorWithAJsonRpcErrorOnCreateIsUnknownAndNothingIsResent(HttpStatusCode status, string answer, string reason)
+    {
+        _api.On(GuidesPath, status, answer);
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(reason, Assert.IsType<CoordinadoraGuideOutcome.Transient>(outcome).Reason);
+        Assert.Single(_api.Requests);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains(reason, entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("rejected", entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ciudad", entry.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALabelServerErrorWithAJsonRpcErrorIsUnavailable()
+    {
+        _api.On(GuidesPath, HttpStatusCode.InternalServerError, """{"jsonrpc":"2.0","error":{"code":4,"message":"Guia no existe"},"id":777}""");
+
+        var unavailable = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
+    }
+
+    // CA-2: el código externo llega a error_code, al DTO, a la auditoría y al 422 del rótulo; sólo entra si es un identificador corto.
+    [Theory]
+    [InlineData("0", "0")]
+    [InlineData("-32602", "-32602")]
+    [InlineData("\"E_CIUDAD\"", "E_CIUDAD")]
+    [InlineData("\"Pedro Perez 3189023450\"", "error")]
+    [InlineData("\"abcdefghijklmnopqrstuvwxyzabcdefg\"", "error")]
+    public async Task AnExternalErrorCodeIsKeptOnlyWhenItIsAShortIdentifier(string code, string expected)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":" + code + ",\"message\":\"Ciudad de destino no valida\"},\"id\":0}");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Code);
+    }
+
+    [Fact]
+    public async Task ALabelRejectionNamesOnlyASafeCode()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, """{"jsonrpc":"2.0","error":{"code":"Pedro Perez","message":"Guia no existe"},"id":777}""");
+
+        var rejected = await Assert.ThrowsAsync<CoordinadoraDomainException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, rejected.Code);
+        Assert.Contains("(error)", rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pedro", rejected.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -268,6 +362,41 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.DoesNotContain(ApiKey, rejected.Message, StringComparison.Ordinal);
         Assert.DoesNotContain(GuidesPassword, rejected.Message, StringComparison.Ordinal);
         Assert.True(rejected.Message.Length <= CoordinadoraShipment.ErrorDetailMaxLength);
+    }
+
+    // CA-4: un usuario corto no puede dejar ilegible el mensaje: sólo se enmascara como palabra entera.
+    [Fact]
+    public async Task AShortGuidesUserIsMaskedOnlyAsAWholeWord()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message = "Mañana no hay cupo para ana" }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials with { GuidesUser = "ana" }, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Mañana no hay cupo para ***", Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+    }
+
+    // El punto y la arroba son borde de palabra: «ana.» y «ana@empresa.com» dejaban el usuario a la vista.
+    [Theory]
+    [InlineData("Usuario ana.", "Usuario ***.")]
+    [InlineData("Usuario ana@empresa.com invalido", "Usuario ***@empresa.com invalido")]
+    public async Task AGuidesUserNextToADotOrAnAtSignIsStillMasked(string message, string expected)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials with { GuidesUser = "ana" }, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+    }
+
+    [Fact]
+    public async Task TheUppercasePasswordHashIsMasked()
+    {
+        var upperHash = CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword).ToUpperInvariant();
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message = $"Clave invalida: {upperHash}" }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Clave invalida: ***", Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
     }
 
     [Fact]
@@ -347,8 +476,10 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
         var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
 
-        // errorDetail sí lleva el mensaje completo; el log no.
-        Assert.Equal(message, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+        // errorDetail sí lleva el mensaje completo; el log no. El código externo no es un identificador corto: llega como `error`.
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Equal(message, rejected.Message);
+        Assert.Equal("error", rejected.Code);
         var entry = Assert.Single(_log.Entries);
         foreach (var piece in new[] { "3189023450", "Pedro", "Perez", "Calle 40", "invalido" })
         {
@@ -449,6 +580,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     [Theory]
     [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":""},"error":null,"id":777}""")]
     [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":"no-es-base64!"},"error":null,"id":777}""")]
+    [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":"PGh0bWw+ZXJyb3I8L2h0bWw+"},"error":null,"id":777}""")]
     [InlineData(200, "<html>mantenimiento</html>")]
     [InlineData(502, "<html>bad gateway</html>")]
     public async Task ALabelWithoutReadableRotulosIsUnavailable(int status, string answer)

@@ -46,7 +46,9 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     public string SettingsRoute => $"/api/v1/tenants/{TenantId}/coordinadora/connections/{ConnectionId}/settings";
 
     /// <param name="configure">Sin configurar, el pedido sale <c>not_ready</c> por el remitente y el paquete por defecto.</param>
-    public static async Task<CoordinadoraShipmentWorld> ArrangeAsync(bool configure = true)
+    /// <param name="collectOnDelivery">Prende el recaudo por el <c>PUT</c> real. Sólo las pruebas del bloqueo <c>collect_on_delivery_unsupported</c> lo prenden, en su propio mundo de prueba y nunca en un seed (regla del módulo: nace apagado).</param>
+    /// <param name="cashOnDelivery">El pedido nace con <c>paymentMode = CashOnDelivery</c>.</param>
+    public static async Task<CoordinadoraShipmentWorld> ArrangeAsync(bool configure = true, bool collectOnDelivery = false, bool cashOnDelivery = false)
     {
         var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
@@ -56,13 +58,13 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         var connectionId = await LinkCoordinadoraConnectionAsync(factory, tenant.TenantId);
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagerPermissions);
         var cityId = await ServedCityIdAsync(connectionString);
-        var orderId = await CreateOrderAsync(client, tenant.TenantId, cityId);
+        var orderId = await CreateOrderAsync(client, tenant.TenantId, cityId, cashOnDelivery);
         var world = new CoordinadoraShipmentWorld(database, factory, tenant, client, connectionId, orderId);
         if (configure)
         {
             var loaded = await client.GetAsync(world.SettingsRoute, TestContext.Current.CancellationToken);
             await EnsureSuccessAsync(loaded);
-            using var put = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(SettingsBody(cityId)) };
+            using var put = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(SettingsBody(cityId, collectOnDelivery: collectOnDelivery)) };
             put.Headers.TryAddWithoutValidation("If-Match", loaded.Headers.ETag!.Tag);
             await EnsureSuccessAsync(await client.SendAsync(put, TestContext.Current.CancellationToken));
         }
@@ -71,7 +73,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     }
 
     /// <summary>La configuración completa (§5.2): remitente en una ciudad atendida, cuenta, producto, nivel de servicio y paquete por defecto.</summary>
-    public static object SettingsBody(Guid senderCityId, string senderName = "Bodega Origen", string? labelFormat = null) =>
+    public static object SettingsBody(Guid senderCityId, string senderName = "Bodega Origen", string? labelFormat = null, bool collectOnDelivery = false) =>
         new
         {
             senderName,
@@ -85,7 +87,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             defaultPackage = new { heightCm = 10, widthCm = 20, lengthCm = 30, weightKg = 1.5m, units = 1 },
             packagingType = 0,
             declaredValueMinimum = 0m,
-            collectOnDelivery = false,
+            collectOnDelivery,
             labelFormat,
         };
 
@@ -149,7 +151,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         await Database.DisposeAsync();
     }
 
-    private static async Task<Guid> CreateOrderAsync(HttpClient client, Guid tenantId, Guid cityId)
+    private static async Task<Guid> CreateOrderAsync(HttpClient client, Guid tenantId, Guid cityId, bool cashOnDelivery = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..6];
@@ -225,6 +227,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             {
                 clientId = customer.GetProperty("id").GetGuid(),
                 paymentMethod = "Transferencia",
+                paymentMode = cashOnDelivery ? "CashOnDelivery" : "Prepaid",
                 notes = "Pedido de prueba",
                 isRetail = false,
                 billingAccount = new { companyId, bankName = "Bancolombia", accountNumber, currency = "COP" },
