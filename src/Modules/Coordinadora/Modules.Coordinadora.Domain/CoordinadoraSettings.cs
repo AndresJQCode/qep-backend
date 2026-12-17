@@ -15,7 +15,7 @@ public sealed record CoordinadoraSettingsInput(
     int PackagingType,
     decimal DeclaredValueMinimum,
     bool CollectOnDelivery,
-    string? LabelFormat);
+    string? LabelId);
 
 /// <summary>
 /// Spec 2026-11-21 §5.2: la configuración de la conexión de Coordinadora, una fila por conexión (PK <see cref="ConnectionId"/>): el
@@ -29,7 +29,7 @@ public sealed class CoordinadoraSettings
     public const int AddressMaxLength = 200;
     public const int PhoneMaxLength = 30;
     public const int CodeMaxLength = 20;
-    public const int LabelFormatMaxLength = 50;
+    public const int LabelIdMaxLength = 50;
     public const int ServiceLevelMax = 99;
 
     /// <summary><c>ubl</c>: <c>0</c> automática, <c>1</c> mercancía (spec §3).</summary>
@@ -88,9 +88,10 @@ public sealed class CoordinadoraSettings
     /// obligación financiera y no hay cuenta de pruebas.</summary>
     public bool CollectOnDelivery { get; private set; }
 
-    /// <summary>El <c>id_rotulo</c> de <c>Guias.imprimirRotulos</c> (texto): depende de la cuenta de Coordinadora y no tiene valor por defecto. Opcional
-    /// para generar la guía; hace falta para imprimir el rótulo en vivo (spec 2026-12-17).</summary>
-    public string? LabelFormat { get; private set; }
+    /// <summary>El <c>id_rotulo</c> de <c>Guias.imprimirRotulos</c> (texto numérico): depende de la cuenta de Coordinadora y no tiene valor por defecto.
+    /// Opcional para generar la guía; hace falta para imprimir el rótulo en vivo (spec 2026-12-17). Antes se llamó <c>LabelFormat</c> (cuando era el
+    /// <c>formato_impresion</c> del SOAP): la columna <c>label_format</c> y el JSON <c>labelFormat</c> conservan ese nombre (spec 2026-12-17 deuda, D-3).</summary>
+    public string? LabelId { get; private set; }
 
     /// <summary>Concurrencia optimista e <c>If-Match</c>. Una configuración nueva vale 0; cada escritura sube uno.</summary>
     public long Version { get; private set; }
@@ -161,8 +162,21 @@ public sealed class CoordinadoraSettings
 
         DeclaredValueMinimum = input.DeclaredValueMinimum;
         CollectOnDelivery = input.CollectOnDelivery;
-        LabelFormat = Text(input.LabelFormat, LabelFormatMaxLength, "labelFormat");
+        LabelId = Text(input.LabelId, LabelIdMaxLength, "labelFormat");
         Version++;
+    }
+
+    /// <summary>
+    /// El <c>id_rotulo</c> para imprimir: sólo dígitos. Un valor vacío, o uno que no es el número del rótulo (p. ej. <c>PDF</c>, de cuando el campo era
+    /// el <c>formato_impresion</c>), es <c>coordinadora.settings.value_invalid</c> y no se llama a Coordinadora. El valor guardado no se reescribe ni
+    /// se devuelve en el mensaje. El «sólo dígitos» sale de la única evidencia del contrato (<c>"58"</c>): si aparece un <c>id_rotulo</c> con letras, se ensancha.
+    /// </summary>
+    public string LabelIdForPrinting()
+    {
+        var id = LabelId?.Trim();
+        return !string.IsNullOrEmpty(id) && id.All(char.IsAsciiDigit)
+            ? id
+            : throw Invalid("labelFormat", "must be the number of the label (id_rotulo) of the Coordinadora account to print the label");
     }
 
     /// <summary>Los códigos de lo que falta para generar una guía (spec §5.3): <c>sender_incomplete</c> (algún campo del remitente o de la

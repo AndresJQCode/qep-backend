@@ -6729,7 +6729,7 @@ barata las verifica, así que se confirman con la primera cotización y la prime
 `/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
 `If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
 `productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
-tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`, que es el **`id_rotulo`** de `Guias.imprimirRotulos` (sin valor por defecto: depende de la cuenta; sin él el rótulo en vivo responde `422 coordinadora.settings.value_invalid`). El `GET` trae
+tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`, que es el **`id_rotulo`** de `Guias.imprimirRotulos` (sin valor por defecto: depende de la cuenta, y es el número del rótulo; sin él, o con un valor guardado que no es numérico como el `PDF` de antes, el rótulo en vivo responde `422 coordinadora.settings.value_invalid` y no se llama). En el código es `LabelId`; el nombre JSON y la columna `label_format` no cambian. El `GET` trae
 `readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
 
 **La guía.** Bajo `/api/v1/tenants/{tenantId}/orders/{orderId}/coordinadora-shipment` (permiso `coordinadora.shipment.manage`, de
@@ -6752,7 +6752,7 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 - Un candado por pedido (`pg_advisory_xact_lock(20261121, …)`) serializa el envío, y el índice único parcial
   `IX_shipments_tenant_order_live` cierra la carrera (`409 coordinadora.shipment.already_exists`). Con una fila viva (`Pending`,
   `Created` o `Unknown`) el `POST` la devuelve tal cual. **Nunca reenvía**: Coordinadora no tiene clave de idempotencia, así que un
-  timeout, un 5xx o una respuesta ilegible deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora. Un `error` JSON-RPC o un `result.error` es un rechazo: la fila queda `Rejected`, el pedido queda libre y el mensaje de Coordinadora llega a `errorDetail`.
+  timeout, cualquier 5xx (con o sin `error`: el servidor pudo fallar después de crear la guía) o una respuesta ilegible deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora. Un `error` JSON-RPC con HTTP 2xx o 4xx, o un `result.error`, es un rechazo: la fila queda `Rejected`, el pedido queda libre y el mensaje de Coordinadora llega a `errorDetail`.
 - El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega no se
   arma todavía: con el pedido contraentrega **y** `collectOnDelivery` prendido el armador devuelve el faltante
   `collect_on_delivery_unsupported`, porque el contrato probado sólo dice que `recaudos` es un arreglo y no la forma de sus elementos.

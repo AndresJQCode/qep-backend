@@ -1,6 +1,5 @@
 using BuildingBlocks.Domain.Catalog;
 using Modules.Quotations.Domain;
-using Modules.Tenancy.Application;
 
 namespace Modules.Quotations.Application;
 
@@ -29,12 +28,11 @@ public sealed record ExternalShippingRecipient(
 /// La foto del pedido que una transportadora externa (Coordinadora) necesita para la guía (spec 2026-11-21 §5.7). Sólo lectura: el
 /// pedido no cambia por tener guía. <paramref name="ProductsTotal"/> es la suma de las líneas con IVA (sin envío): el valor declarado;
 /// <paramref name="NetTotal"/> lo que se recauda contraentrega. <paramref name="CarrierName"/> es la foto de la transportadora elegida en
-/// el pedido, o <c>null</c>. <paramref name="Today"/> es hoy en la zona del tenant.
+/// el pedido, o <c>null</c>.
 /// </summary>
 public sealed record ExternalShippingOrder(
     Guid OrderId,
     string OrderNumber,
-    DateOnly Today,
     bool IsCancelled,
     bool IsStorePickup,
     bool RequiresShipping,
@@ -64,7 +62,6 @@ public interface IExternalOrderShipping
 /// </summary>
 public sealed class ExternalOrderShippingService(
     IOrderRepository orders,
-    ITenantClock tenantClock,
     IQuotationCustomerLookup customerLookup) : IExternalOrderShipping
 {
     public async Task<ExternalShippingOrder?> GetForShippingAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken)
@@ -75,7 +72,6 @@ public sealed class ExternalOrderShippingService(
             return null;
         }
 
-        var calendar = await tenantClock.GetAsync(tenantId, cancellationToken);
         var customer = await customerLookup.FindAsync(tenantId, order.ClientId, cancellationToken);
         var recipient = Recipient(order, customer);
         var items = order.Items.OrderBy(item => item.Position).ToList();
@@ -83,7 +79,6 @@ public sealed class ExternalOrderShippingService(
         return new ExternalShippingOrder(
             order.Id.Value,
             order.OrderNumber,
-            calendar.Today,
             order.Status == OrderStatus.Cancelled,
             order.IsStorePickup,
             order.RequiresShipping,
