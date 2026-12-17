@@ -8,6 +8,10 @@ public static class CoordinadoraErrorCodes
     /// con el campo).</summary>
     public const string SettingsValueInvalid = "coordinadora.settings.value_invalid";
 
+    /// <summary>422: con el tipo de empaque automático (<c>ubl</c> 0) el código de producto tiene que ser <c>0</c>; Coordinadora rechaza la guía
+    /// con cualquier otro (2026-12-17). El validador lo frena antes con el campo <c>productCode</c>.</summary>
+    public const string SettingsProductCodeMustBeZero = "coordinadora.settings.product_code_must_be_zero";
+
     /// <summary>422: el paquete (medidas, peso o unidades) está fuera de rango.</summary>
     public const string PackageInvalid = "coordinadora.package.invalid";
 

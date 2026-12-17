@@ -349,6 +349,7 @@ Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | 
 Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | labelFormat
 Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | packagingType
 Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | productCode
+Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | productCode
 Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | senderAddress
 Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | senderName
 Modules.Coordinadora.Application.Settings.UpdateCoordinadoraSettingsValidator | . | senderPhone

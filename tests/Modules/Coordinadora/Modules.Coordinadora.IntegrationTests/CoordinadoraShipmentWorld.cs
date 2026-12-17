@@ -73,7 +73,13 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     }
 
     /// <summary>La configuración completa (§5.2): remitente en una ciudad atendida, cuenta, producto, nivel de servicio y paquete por defecto.</summary>
-    public static object SettingsBody(Guid senderCityId, string senderName = "Bodega Origen", string? labelFormat = null, bool collectOnDelivery = false) =>
+    public static object SettingsBody(
+        Guid senderCityId,
+        string senderName = "Bodega Origen",
+        string? labelFormat = null,
+        bool collectOnDelivery = false,
+        string? productCode = "0",
+        int packagingType = 0) =>
         new
         {
             senderName,
@@ -81,11 +87,11 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             senderPhone = "6045551234",
             senderCityId,
             accountCode = "1",
-            productCode = "0",
+            productCode,
             serviceLevel = 1,
             div = (string?)null,
             defaultPackage = new { heightCm = 10, widthCm = 20, lengthCm = 30, weightKg = 1.5m, units = 1 },
-            packagingType = 0,
+            packagingType,
             declaredValueMinimum = 0m,
             collectOnDelivery,
             labelFormat,
