@@ -74,6 +74,11 @@ public sealed class CancelCoordinadoraShipmentHandler(
                 throw new CoordinadoraDomainException(
                     CoordinadoraErrorCodes.ShipmentCancelRejected,
                     $"Coordinadora did not accept cancelling the guide ({rejected.Code}): {rejected.Message}");
+            case CoordinadoraCancelOutcome.Transient { Reason: "contract_pending" }:
+                // Sin contrato JSON-RPC verificado (V-5) no se llamó a Coordinadora: no se dice que no contestó.
+                throw new ServiceUnavailableException(
+                    CoordinadoraErrorCodes.Unavailable,
+                    "Coordinadora cancelling (Guias.anularGuia) has no verified JSON-RPC contract yet (V-5): nothing was sent and the guide stays created.");
             case CoordinadoraCancelOutcome.Transient transient:
                 throw new ServiceUnavailableException(
                     CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer the cancellation ({transient.Reason}).");

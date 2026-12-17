@@ -101,6 +101,31 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal(0, world.Coordinadora.CallsTo(FakeCoordinadoraApi.PrintLabels));
     }
 
+    [Theory]
+    [InlineData("track", "Guias.rastreoSimple")]
+    [InlineData("cancel", "Guias.anularGuia")]
+    public async Task TrackingAndCancellingAnswer503WithoutAContractAndTheGuideStaysCreated(string route, string method)
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        var response = await world.Client.PostAsync($"{world.ShipmentRoute}/{route}", null, ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var problem = await response.Content.ReadAsStringAsync(ct);
+        Assert.Contains(CoordinadoraErrorCodes.Unavailable, problem, StringComparison.Ordinal);
+        Assert.Contains("V-5", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("did not answer", problem, StringComparison.Ordinal);
+        Assert.Equal(0, world.Coordinadora.CallsTo(method));
+        Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+        var read = await ReadAsync(await world.Client.GetAsync(world.ShipmentRoute, ct));
+        Assert.Equal("Created", read.GetProperty("status").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackingStatus").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackingDetail").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackedAt").ValueKind);
+    }
+
     [Fact]
     public async Task A5xxLeavesTheGuideUnknownWithoutResendingAndResolveExistsCreatesIt()
     {

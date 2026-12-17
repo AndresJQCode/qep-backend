@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Xml.Linq;
 using BuildingBlocks.Application;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -501,6 +500,56 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
         Assert.Equal("contract_pending", Assert.IsType<CoordinadoraCancelOutcome.Transient>(outcome).Reason);
         Assert.Empty(_api.Requests);
+    }
+
+    // Un `error` que no es un objeto (false, "", 0) no es un rechazo: sólo un objeto lo es.
+    [Theory]
+    [InlineData("false")]
+    [InlineData("\"\"")]
+    [InlineData("0")]
+    public async Task AnErrorThatIsNotAnObjectIsNotARejection(string error)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, "{\"jsonrpc\":\"2.0\",\"result\":{\"codigo_remision\":\"12345678901\",\"pdf_rotulo\":\"\"},\"error\":" + error + ",\"id\":0}");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("12345678901", Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome).GuideNumber);
+    }
+
+    [Fact]
+    public async Task ALabelWithAnErrorThatIsNotAnObjectStillReadsTheRotulos()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, "{\"jsonrpc\":\"2.0\",\"result\":{\"error\":false,\"rotulos\":\"" + PdfBase64 + "\"},\"error\":false,\"id\":777}");
+
+        Assert.Equal(PdfBytes, await _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task ALocalClientIdRejectionIsLoggedWithItsReasonAndNoData()
+    {
+        await _client.CreateGuideAsync(Credentials with { ClientId = "abc" }, new CoordinadoraGuideRequest("""{"nombre_destinatario":"Nombre Secreto Destinatario"}"""), TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Guias.generarGuia", entry.Text, StringComparison.Ordinal);
+        Assert.Contains(Credentials.ConnectionId.ToString(), entry.Text, StringComparison.Ordinal);
+        Assert.Contains("client_id_invalid", entry.Text, StringComparison.Ordinal);
+        AssertNoSecrets(entry.Text);
+        Assert.DoesNotContain("abc", entry.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALabelWithANonNumericClientIdIsLoggedWithItsReasonAndNoData()
+    {
+        await Assert.ThrowsAsync<ResourceConflictException>(
+            () => _client.PrintLabelAsync(Credentials with { ClientId = "abc" }, "58", "1", TestContext.Current.CancellationToken));
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Guias.imprimirRotulos", entry.Text, StringComparison.Ordinal);
+        Assert.Contains(Credentials.ConnectionId.ToString(), entry.Text, StringComparison.Ordinal);
+        Assert.Contains("client_id_invalid", entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("abc", entry.Text, StringComparison.Ordinal);
     }
 
     [Fact]

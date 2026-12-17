@@ -148,6 +148,9 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         return new CoordinadoraGuideOutcome.Transient(reason);
     }
 
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora {Operation} for connection {ConnectionId} was not sent ({Reason}).")]
+    private static partial void LogCallNotSent(ILogger logger, string operation, Guid connectionId, string reason);
+
     // El mensaje libre de Coordinadora puede repetir el nombre, el teléfono y la dirección del destinatario: el log sólo lleva su longitud.
     // El mensaje completo (sin credenciales) va a error_detail.
     [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora rejected {Operation} for connection {ConnectionId} (code {Code}, message length {MessageLength}).")]
@@ -168,6 +171,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         if (!TryClientId(credentials, out var clientId))
         {
             // Nada salió a Coordinadora: liberar el pedido es seguro.
+            LogCallNotSent(logger, CreateGuideMethod, credentials.ConnectionId, "client_id_invalid");
             return new CoordinadoraGuideOutcome.Rejected("client_id_invalid", ClientIdInvalidMessage);
         }
 
@@ -197,9 +201,9 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
                 return GuideFailed(credentials, invalid);
             }
 
-            if (root.TryGetProperty("error", out var error) && error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
             {
-                // Sin message no se vuelca el objeto: su data podría ecoar los params, clave incluida.
+                // Sólo un objeto es un error de JSON-RPC (false, "" o 0 no lo son). Sin message no se vuelca el objeto: su data podría ecoar los params, clave incluida.
                 return GuideRejected(credentials, JsonText(error, "code") ?? "error", CleanMessage(JsonText(error, "message"), credentials));
             }
 
@@ -230,6 +234,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     {
         if (!TryClientId(credentials, out var clientId))
         {
+            LogCallNotSent(logger, PrintLabelsMethod, credentials.ConnectionId, "client_id_invalid");
             throw new ResourceConflictException(CoordinadoraErrorCodes.ConnectionUnavailable, ClientIdInvalidMessage);
         }
 
@@ -257,7 +262,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         using (document)
         {
             var root = document.RootElement;
-            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
             {
                 throw LabelRejected(credentials, JsonText(error, "code") ?? "error", JsonText(error, "message"));
             }

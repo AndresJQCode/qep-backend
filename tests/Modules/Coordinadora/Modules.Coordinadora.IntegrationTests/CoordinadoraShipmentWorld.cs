@@ -110,7 +110,6 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         return tenant.TenantId;
     }
 
-    /// <summary>Las filas de la guía del pedido, como quedaron en la base (estado y número), de la más vieja a la más nueva.</summary>
     /// <summary>Guarda el <c>labelFormat</c> (el <c>id_rotulo</c>) de la configuración por el <c>PUT</c> real.</summary>
     public async Task SaveLabelFormatAsync(string labelFormat)
     {
@@ -123,6 +122,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         await EnsureSuccessAsync(await Client.SendAsync(put, ct));
     }
 
+    /// <summary>Las filas de la guía del pedido, como quedaron en la base (estado y número), de la más vieja a la más nueva.</summary>
     public async Task<IReadOnlyList<(string Status, string? GuideNumber)>> ShipmentRowsAsync()
     {
         await using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
