@@ -217,6 +217,19 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Null(created.LabelPdf);
     }
 
+    // CA-3: decodificar base64 no es comprobar que sea un PDF; un HTML de error no se guarda como rótulo.
+    [Fact]
+    public async Task ALabelPdfThatIsNotAPdfIsNotKept()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(labelPdf: "aG9sYSBtdW5kbw=="));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var created = Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome);
+        Assert.Equal("12345678901", created.GuideNumber);
+        Assert.Null(created.LabelPdf);
+    }
+
     [Fact]
     public async Task ANumericGuideNumberIsReadAsText()
     {
@@ -512,6 +525,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     [Theory]
     [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":""},"error":null,"id":777}""")]
     [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":"no-es-base64!"},"error":null,"id":777}""")]
+    [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":"PGh0bWw+ZXJyb3I8L2h0bWw+"},"error":null,"id":777}""")]
     [InlineData(200, "<html>mantenimiento</html>")]
     [InlineData(502, "<html>bad gateway</html>")]
     public async Task ALabelWithoutReadableRotulosIsUnavailable(int status, string answer)

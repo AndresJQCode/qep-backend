@@ -412,7 +412,10 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         return CoordinadoraText.Cap(message.Trim(), CoordinadoraShipment.ErrorDetailMaxLength) ?? string.Empty;
     }
 
-    /// <summary>Un PDF en base64 ya decodificado; vacío o ilegible es <c>null</c> (no degrada una guía creada: el rótulo se pide en vivo).</summary>
+    // Un PDF empieza por "%PDF".
+    private static readonly byte[] PdfMagic = "%PDF"u8.ToArray();
+
+    /// <summary>Un PDF en base64 ya decodificado; vacío, ilegible o que no empieza por <c>%PDF</c> es <c>null</c> (no degrada una guía creada: el rótulo se pide en vivo).</summary>
     private static byte[]? DecodePdf(string? base64)
     {
         if (string.IsNullOrWhiteSpace(base64))
@@ -422,7 +425,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
         try
         {
-            return Convert.FromBase64String(base64.Trim());
+            var bytes = Convert.FromBase64String(base64.Trim());
+            return bytes.AsSpan().StartsWith(PdfMagic) ? bytes : null;
         }
         catch (FormatException)
         {
