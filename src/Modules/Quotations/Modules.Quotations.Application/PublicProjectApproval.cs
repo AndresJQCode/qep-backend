@@ -147,7 +147,8 @@ public sealed class PublicProjectApprovals(
 
         await EnsureStillValidAsync(tenant, quotation, cancellationToken);
         var view = await ProjectClientViews.ComposeAsync(quotation, tenant.TenantId, customers, tenantDirectory, cancellationToken);
-        var regional = await tenantDirectory.GetRegionalSettingsAsync(new TenantId(tenant.TenantId), cancellationToken);
+        var regional = await tenantDirectory.GetRegionalSettingsAsync(new TenantId(tenant.TenantId), cancellationToken)
+            ?? throw ProjectPublicResolver.ApprovalNotFound();
         return new PublicProjectQuotationDto(
             tenant.Name,
             await branding.LogoUrlAsync(tenant.TenantId, cancellationToken),
@@ -156,9 +157,7 @@ public sealed class PublicProjectApprovals(
             approved && quotation.ProjectApproval is { } approval
                 ? new PublicProjectApprovalDto(approval.ApprovedOn, approval.AcceptedOptionalPhaseIds)
                 : null,
-            regional is null
-                ? null
-                : new PublicProjectRegionalFormatDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));
+            new PublicProjectRegionalFormatDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));
     }
 
     /// <summary>El enlace existe pero ya no está abierto (editada, reenviada, anulada, vencida o aprobada por otra vía): un solo 409 que no

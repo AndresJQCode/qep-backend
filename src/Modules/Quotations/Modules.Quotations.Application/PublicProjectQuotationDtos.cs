@@ -13,8 +13,8 @@ namespace Modules.Quotations.Application;
 /// viaja siempre, vacía si no aceptó ninguna.</item>
 /// <item><c>LogoUrl</c> es la URL pública del logo de la empresa, o <c>null</c> sin logo publicado.</item>
 /// <item><c>Regional</c> es el formato regional guardado de la empresa (zona, patrón de fecha y separadores de número): la página no
-/// tiene sesión ni <c>/auth/me</c>, y sin esto formatearía fechas y montos con los defaults colombianos aunque la empresa use otro. Es
-/// <c>null</c> sólo si la empresa no tiene fila de configuración, y entonces la página cae a sus defaults. No lleva la moneda por
+/// tiene sesión ni <c>/auth/me</c>, y sin esto formatearía fechas y montos con los defaults colombianos aunque la empresa use otro. Siempre
+/// viaja: una empresa cuya fila no existe no tiene página que servir (404 uniforme), así que la página no necesita defaults. No lleva la moneda por
 /// defecto: la del documento viaja en <c>Quotation.Currency</c> y la por defecto sería la equivocada en una cotización en otra moneda.</item>
 /// </list>
 /// </summary>
@@ -24,7 +24,7 @@ public sealed record PublicProjectQuotationDto(
     string State,
     ProjectClientViewDto Quotation,
     PublicProjectApprovalDto? Approval,
-    PublicProjectRegionalFormatDto? Regional = null);
+    PublicProjectRegionalFormatDto Regional);
 
 /// <summary>El formato regional de la empresa tal como está guardado: zona horaria IANA, patrón de fecha (<c>dd/MM/yyyy</c>) y formato
 /// de número (<c>1.234,56</c>). Sin respaldo propio: publica lo guardado.</summary>
