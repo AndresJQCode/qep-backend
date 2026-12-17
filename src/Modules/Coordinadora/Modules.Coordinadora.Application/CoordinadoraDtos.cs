@@ -86,7 +86,7 @@ public sealed record CoordinadoraShipmentDto(
 }
 
 /// <summary>
-/// <c>GET …/preview</c>: la petición armada (<c>guide</c>, el <c>p</c> de <c>Guias_generarGuia</c> sin credenciales) o los faltantes, y el
+/// <c>GET …/preview</c>: la petición armada (<c>guide</c>, el <c>params</c> de <c>Guias.generarGuia</c> sin credenciales) o los faltantes, y el
 /// paquete y el valor declarado que se usarían. <c>guide</c> lleva el destinatario: sólo lo ve quien tiene el permiso de guías, que es quien
 /// lo va a mandar.
 /// </summary>
