@@ -68,6 +68,75 @@ public sealed class CoordinadoraSettingsApiTests
     }
 
     [Fact]
+    public async Task AnAutomaticPackagingWithProductCodeZeroSavesAndGoodsAcceptsAnyCode()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+
+        var zeroBody = CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: " 0 ", packagingType: 0);
+        using var zeroRequest = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(zeroBody) };
+        zeroRequest.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+        var zero = await world.Client.SendAsync(zeroRequest, ct);
+        await ApiEvidence.WriteAsync("Coordinadora_configuracion_ubl0_producto0_200.json", zeroRequest, zeroBody, zero);
+        Assert.Equal(HttpStatusCode.OK, zero.StatusCode);
+        Assert.Equal("\"1\"", zero.Headers.ETag?.Tag);
+        Assert.Equal("0", (await ReadAsync(zero)).GetProperty("productCode").GetString());
+
+        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, goods.StatusCode);
+        var read = await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct));
+        Assert.Equal("58", read.GetProperty("productCode").GetString());
+        Assert.Equal(1, read.GetProperty("packagingType").GetInt32());
+    }
+
+    [Fact]
+    public async Task AnAutomaticPackagingWithoutProductCodeSavesAndTheSettingsStayIncomplete()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+
+        var saved = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: null, packagingType: 0), "\"0\"");
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var body = await ReadAsync(saved);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, body.GetProperty("productCode").ValueKind);
+        Assert.Contains(
+            "sender_incomplete",
+            body.GetProperty("readiness").GetProperty("missingCodes").EnumerateArray().Select(item => item.GetString()),
+            StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task AStoredAutomaticPackagingWithAnotherProductCodeIsReadAsIsAndTheGuideSendsIt()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        // Siembra de prueba de una fila anterior a la regla (no es una migración): el armador manda lo guardado.
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE coordinadora.settings SET product_code = '58' WHERE connection_id = @id",
+            ("id", world.ConnectionId));
+
+        var loaded = await world.Client.GetAsync(world.SettingsRoute, ct);
+        Assert.Equal(HttpStatusCode.OK, loaded.StatusCode);
+        var stored = await ReadAsync(loaded);
+        Assert.Equal("58", stored.GetProperty("productCode").GetString());
+        Assert.Equal(0, stored.GetProperty("packagingType").GetInt32());
+
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var call = world.Coordinadora.Calls.Single(entry => entry.Operation == FakeCoordinadoraApi.CreateGuide);
+        using var sent = System.Text.Json.JsonDocument.Parse(call.Body);
+        var guide = sent.RootElement.GetProperty("params");
+        Assert.Equal(58, guide.GetProperty("codigo_producto").GetInt64());
+        Assert.Equal("0", guide.GetProperty("detalle")[0].GetProperty("ubl").GetString());
+
+        var rejected = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(await ServedCityIdAsync(world.ConnectionString), productCode: "58", packagingType: 0), loaded.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        Assert.True((await rejected.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("errors").TryGetProperty("productCode", out _));
+    }
+
+    [Fact]
     public async Task AnotherTenantsRouteOrConnectionIs403NeverNotFound()
     {
         await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
