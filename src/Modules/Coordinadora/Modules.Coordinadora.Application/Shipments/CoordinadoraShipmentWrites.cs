@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Coordinadora.Application.Shipments;
 
-/// <summary><c>POST …/orders/{orderId}/coordinadora-shipment/track</c>: <c>Guias_rastreoSimple</c> de la guía viva.</summary>
+/// <summary><c>POST …/orders/{orderId}/coordinadora-shipment/track</c>: <c>Guias.rastreoSimple</c> de la guía viva: sin contrato verificado (V-5), responde 503 sin llamar.</summary>
 public sealed record TrackCoordinadoraShipmentCommand(Guid TenantId, Guid OrderId) : ICommand<CoordinadoraShipmentDto>;
 
 /// <summary>Spec 2026-11-21 §5.5: guarda el estado que dio Coordinadora y devuelve la fila. Sólo una <c>Created</c>. Sin worker: a pedido de la pantalla.</summary>
@@ -34,7 +34,7 @@ public sealed class TrackCoordinadoraShipmentHandler(
     }
 }
 
-/// <summary><c>POST …/orders/{orderId}/coordinadora-shipment/cancel</c>: <c>Guias_anularGuia</c> de la guía viva.</summary>
+/// <summary><c>POST …/orders/{orderId}/coordinadora-shipment/cancel</c>: <c>Guias.anularGuia</c> de la guía viva: sin contrato verificado (V-5), responde 503 sin llamar y la fila no cambia.</summary>
 public sealed record CancelCoordinadoraShipmentCommand(Guid TenantId, Guid OrderId) : ICommand<CoordinadoraShipmentDto>;
 
 /// <summary>Spec 2026-11-21 §5.5: la fila pasa a <c>Cancelled</c> y el pedido queda libre para otra guía. Un rechazo de Coordinadora es 422
@@ -74,6 +74,11 @@ public sealed class CancelCoordinadoraShipmentHandler(
                 throw new CoordinadoraDomainException(
                     CoordinadoraErrorCodes.ShipmentCancelRejected,
                     $"Coordinadora did not accept cancelling the guide ({rejected.Code}): {rejected.Message}");
+            case CoordinadoraCancelOutcome.Transient { Reason: "contract_pending" }:
+                // Sin contrato JSON-RPC verificado (V-5) no se llamó a Coordinadora: no se dice que no contestó.
+                throw new ServiceUnavailableException(
+                    CoordinadoraErrorCodes.Unavailable,
+                    "Coordinadora cancelling (Guias.anularGuia) has no verified JSON-RPC contract yet (V-5): nothing was sent and the guide stays created.");
             case CoordinadoraCancelOutcome.Transient transient:
                 throw new ServiceUnavailableException(
                     CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer the cancellation ({transient.Reason}).");

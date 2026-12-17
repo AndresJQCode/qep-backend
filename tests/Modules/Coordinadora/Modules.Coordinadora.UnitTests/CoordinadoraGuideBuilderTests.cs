@@ -50,42 +50,77 @@ public sealed class CoordinadoraGuideBuilderTests
 
     private static JsonElement Parse(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
+    // El contrato probado por el owner (spec 2026-12-17, CA-2): ni un campo más ni uno menos, sin credenciales.
+    private static readonly string[] ContractFields =
+    [
+        "nombre_remitente", "direccion_remitente", "telefono_remitente", "ciudad_remitente", "nit_remitente",
+        "nit_destinatario", "div_destinatario", "nombre_destinatario", "direccion_destinatario", "ciudad_destinatario", "telefono_destinatario",
+        "valor_declarado", "codigo_cuenta", "codigo_producto", "nivel_servicio", "contenido", "referencia", "observaciones", "estado",
+        "detalle", "recaudos", "margen_izquierdo", "margen_superior", "atributo1_nombre", "atributo1_valor", "notificaciones", "atributos_retorno",
+    ];
+
     [Fact]
-    public void AReadyOrderBuildsTheGuideWithTheContractFields()
+    public void AReadyOrderBuildsTheGuideWithTheContractFieldsOnly()
     {
         var result = CoordinadoraGuideBuilder.Build(Order(), Settings(), Bogota, Medellin, "800123456", null);
 
         var ready = Assert.IsType<CoordinadoraBuildResult.Ready>(result);
         var guide = Parse(ready.GuideJson);
-        Assert.Equal("", guide.GetProperty("codigo_remision").GetString());
-        Assert.Equal("2026-11-21", guide.GetProperty("fecha").GetString());
+        Assert.Equal(ContractFields.Order(StringComparer.Ordinal), guide.EnumerateObject().Select(property => property.Name).Order(StringComparer.Ordinal));
         Assert.Equal("800123456", guide.GetProperty("nit_remitente").GetString());
         Assert.Equal("Bodega Ritual", guide.GetProperty("nombre_remitente").GetString());
         Assert.Equal("05001000", guide.GetProperty("ciudad_remitente").GetString());
         Assert.Equal("900123456", guide.GetProperty("nit_destinatario").GetString());
+        Assert.Equal("", guide.GetProperty("div_destinatario").GetString());
         Assert.Equal("Pedro Pérez", guide.GetProperty("nombre_destinatario").GetString());
         Assert.Equal("Calle 40 20-40", guide.GetProperty("direccion_destinatario").GetString());
         Assert.Equal("11001000", guide.GetProperty("ciudad_destinatario").GetString());
         Assert.Equal("3189023450", guide.GetProperty("telefono_destinatario").GetString());
-        // El total de las líneas con IVA, redondeado a pesos.
-        Assert.Equal("89900", guide.GetProperty("valor_declarado").GetString());
-        Assert.Equal(("2", "0", "1"), (guide.GetProperty("codigo_cuenta").GetString(), guide.GetProperty("codigo_producto").GetString(), guide.GetProperty("nivel_servicio").GetString()));
+        // El total de las líneas con IVA, redondeado a pesos, como número.
+        Assert.Equal(JsonValueKind.Number, guide.GetProperty("valor_declarado").ValueKind);
+        Assert.Equal(89900, guide.GetProperty("valor_declarado").GetInt64());
+        foreach (var numeric in new[] { "codigo_cuenta", "codigo_producto", "nivel_servicio", "margen_izquierdo", "margen_superior" })
+        {
+            Assert.Equal(JsonValueKind.Number, guide.GetProperty(numeric).ValueKind);
+        }
+
+        Assert.Equal((2L, 0L, 1L), (guide.GetProperty("codigo_cuenta").GetInt64(), guide.GetProperty("codigo_producto").GetInt64(), guide.GetProperty("nivel_servicio").GetInt64()));
+        Assert.Equal((0L, 0L), (guide.GetProperty("margen_izquierdo").GetInt64(), guide.GetProperty("margen_superior").GetInt64()));
         Assert.Equal("3 x Aceite esencial, 1.5 x Vela", guide.GetProperty("contenido").GetString());
         Assert.Equal("PED-2026-0042", guide.GetProperty("referencia").GetString());
         Assert.Equal("Entregar en portería", guide.GetProperty("observaciones").GetString());
         Assert.Equal("IMPRESO", guide.GetProperty("estado").GetString());
-        Assert.Equal("", guide.GetProperty("recaudos").GetString());
+        Assert.Equal(("", ""), (guide.GetProperty("atributo1_nombre").GetString(), guide.GetProperty("atributo1_valor").GetString()));
+        Assert.Equal(JsonValueKind.Array, guide.GetProperty("recaudos").ValueKind);
+        Assert.Empty(guide.GetProperty("recaudos").EnumerateArray());
+        Assert.Equal(JsonValueKind.Array, guide.GetProperty("notificaciones").ValueKind);
+        Assert.Empty(guide.GetProperty("notificaciones").EnumerateArray());
         var item = Assert.Single(guide.GetProperty("detalle").EnumerateArray());
         Assert.Equal(("0", "10", "20", "30", "1.5", "1"), (
             item.GetProperty("ubl").GetString(), item.GetProperty("alto").GetString(), item.GetProperty("ancho").GetString(),
             item.GetProperty("largo").GetString(), item.GetProperty("peso").GetString(), item.GetProperty("unidades").GetString()));
-        Assert.Equal("PED-2026-0042", item.GetProperty("referencia").GetString());
+        Assert.Equal(("PED-2026-0042", "Paquete"), (item.GetProperty("referencia").GetString(), item.GetProperty("nombre_empaque").GetString()));
         Assert.Equal(JsonValueKind.Object, guide.GetProperty("atributos_retorno").ValueKind);
+        Assert.Empty(guide.GetProperty("atributos_retorno").EnumerateObject());
         Assert.Equal(89900m, ready.DeclaredValue);
         Assert.Equal(new CoordinadoraPackage(10, 20, 30, 1.5m, 1), ready.Package);
         // Las credenciales no están en lo que se guarda.
         Assert.DoesNotContain("apikey", ready.GuideJson, StringComparison.Ordinal);
         Assert.DoesNotContain("clave", ready.GuideJson, StringComparison.Ordinal);
+        Assert.DoesNotContain("usuario", ready.GuideJson, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void AnAccountOrProductCodeThatIsNotANumberTravelsAsTextForCoordinadoraToReject()
+    {
+        var settings = CoordinadoraSettings.Create(Guid.CreateVersion7(), Guid.CreateVersion7());
+        settings.Update(CoordinadoraSettingsTests.CompleteInput() with { SenderCityId = SenderCityId, AccountCode = "AB-1", ProductCode = "007" });
+
+        var ready = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(Order(), settings, Bogota, Medellin, null, null));
+
+        var guide = Parse(ready.GuideJson);
+        Assert.Equal(("AB-1", JsonValueKind.String), (guide.GetProperty("codigo_cuenta").GetString(), guide.GetProperty("codigo_cuenta").ValueKind));
+        Assert.Equal(7, guide.GetProperty("codigo_producto").GetInt64());
     }
 
     [Fact]
@@ -103,16 +138,17 @@ public sealed class CoordinadoraGuideBuilderTests
     }
 
     [Fact]
-    public void CashOnDeliveryAsksForCollectionOnlyWhenTheConnectionAllowsIt()
+    public void ACollectOnDeliveryOrderIsNotReadyUntilTheRecaudoShapeIsKnown()
     {
+        var notReady = Assert.IsType<CoordinadoraBuildResult.NotReady>(CoordinadoraGuideBuilder.Build(Order(cashOnDelivery: true), Settings(collect: true), Bogota, Medellin, null, null));
+        Assert.Equal([CoordinadoraMissing.CollectOnDeliveryUnsupported], notReady.Missing.Select(value => value.Code));
+        Assert.Equal("collect_on_delivery_unsupported", CoordinadoraMissing.CollectOnDeliveryUnsupported);
+
+        // Sin el interruptor, o sin ser contraentrega, el recaudo no aplica: va vacío.
         var off = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(Order(cashOnDelivery: true), Settings(), Bogota, Medellin, null, null));
-        Assert.Equal("", Parse(off.GuideJson).GetProperty("recaudos").GetString());
-
-        var on = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(Order(cashOnDelivery: true), Settings(collect: true), Bogota, Medellin, null, null));
-        Assert.Equal("85000", Parse(on.GuideJson).GetProperty("recaudos").GetString());
-
+        Assert.Empty(Parse(off.GuideJson).GetProperty("recaudos").EnumerateArray());
         var notCod = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(Order(), Settings(collect: true), Bogota, Medellin, null, null));
-        Assert.Equal("", Parse(notCod.GuideJson).GetProperty("recaudos").GetString());
+        Assert.Empty(Parse(notCod.GuideJson).GetProperty("recaudos").EnumerateArray());
     }
 
     [Fact]
@@ -123,7 +159,7 @@ public sealed class CoordinadoraGuideBuilderTests
         var ready = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(Order(), Settings(minimum: 20000m), Bogota, Medellin, null, overrides));
 
         Assert.Equal(20000m, ready.DeclaredValue);
-        Assert.Equal("20000", Parse(ready.GuideJson).GetProperty("valor_declarado").GetString());
+        Assert.Equal(20000, Parse(ready.GuideJson).GetProperty("valor_declarado").GetInt64());
         var item = Assert.Single(Parse(ready.GuideJson).GetProperty("detalle").EnumerateArray());
         Assert.Equal(("5", "0.25", "2"), (item.GetProperty("alto").GetString(), item.GetProperty("peso").GetString(), item.GetProperty("unidades").GetString()));
     }

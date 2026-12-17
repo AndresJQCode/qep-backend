@@ -373,7 +373,6 @@ internal static class CoordinadoraApiHarness
             // Fijadas, nunca las de producción ni las de los user-secrets: el host las valida al arrancar (ValidateOnStart).
             builder.UseSetting("Coordinadora:AgsUrl", "https://ags.coordinadora.test/ags/1.5/server.php");
             builder.UseSetting("Coordinadora:GuidesUrl", "https://guias.coordinadora.test/ws/guias/1.6/server.php");
-            builder.UseSetting("Coordinadora:GuidesNamespace", string.Empty);
         }
     }
 

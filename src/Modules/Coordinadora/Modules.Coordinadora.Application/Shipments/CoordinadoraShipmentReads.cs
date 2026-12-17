@@ -82,13 +82,14 @@ public sealed class PreviewCoordinadoraShipmentHandler(
 /// <summary><c>GET …/orders/{orderId}/coordinadora-shipment/label</c>: el PDF del rótulo de la guía viva.</summary>
 public sealed record GetCoordinadoraLabelQuery(Guid TenantId, Guid OrderId) : IQuery<CoordinadoraLabelDto>;
 
-/// <summary>Spec 2026-11-21 §5.5: el PDF guardado al crear si lo hay; si no, <c>Guias_imprimirRotulos</c> en vivo (nunca se cachea). Sólo una
+/// <summary>Spec 2026-11-21 §5.5: el PDF guardado al crear si lo hay; si no, <c>Guias.imprimirRotulos</c> en vivo con el <c>id_rotulo</c> de la configuración (nunca se cachea). Sólo una
 /// guía <c>Created</c> (422 <c>state_invalid</c> si no).</summary>
 public sealed class GetCoordinadoraLabelHandler(
     IExecutionContext executionContext,
     ITenantModules tenantModules,
     ICoordinadoraShipmentRepository shipments,
     ICoordinadoraConnectionDirectory connections,
+    ICoordinadoraSettingsRepository settingsRepository,
     ICoordinadoraApi api) : IQueryHandler<GetCoordinadoraLabelQuery, CoordinadoraLabelDto>
 {
     public async Task<CoordinadoraLabelDto> HandleAsync(GetCoordinadoraLabelQuery query, CancellationToken cancellationToken)
@@ -102,8 +103,17 @@ public sealed class GetCoordinadoraLabelHandler(
         var content = shipment.LabelPdf;
         if (content is null)
         {
+            // Sin valor por defecto: el id_rotulo depende de la cuenta de Coordinadora. Sin él no se llama.
+            var settings = await settingsRepository.FindAsync(query.TenantId, shipment.ConnectionId, cancellationToken);
+            if (string.IsNullOrWhiteSpace(settings?.LabelFormat))
+            {
+                throw new CoordinadoraDomainException(
+                    CoordinadoraErrorCodes.SettingsValueInvalid,
+                    "Set the Coordinadora label id ('labelFormat', sent as id_rotulo) in the connection settings to print the label.");
+            }
+
             var credentials = await CoordinadoraShipmentSupport.CredentialsAsync(connections, query.TenantId, shipment.ConnectionId, cancellationToken);
-            content = await api.PrintLabelAsync(credentials, shipment.GuideNumber!, cancellationToken);
+            content = await api.PrintLabelAsync(credentials, settings.LabelFormat.Trim(), shipment.GuideNumber!, cancellationToken);
         }
 
         return new CoordinadoraLabelDto(content, CoordinadoraShipmentSupport.LabelFileName(shipment));

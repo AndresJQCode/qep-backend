@@ -42,6 +42,91 @@ public sealed class CoordinadoraShipmentApiTests
     }
 
     [Fact]
+    public async Task ARejectedGuideShowsCoordinadorasMessageAndFreesTheOrder()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        world.Coordinadora.On(
+            FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.JsonRpcError(0, "Ciudad de destino no valida")));
+
+        var rejected = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var read = await ReadAsync(await world.Client.GetAsync(world.ShipmentRoute, ct));
+
+        Assert.Equal("Rejected", rejected.GetProperty("status").GetString());
+        Assert.Equal("Rejected", read.GetProperty("status").GetString());
+        Assert.Equal("0", read.GetProperty("errorCode").GetString());
+        Assert.Equal("Ciudad de destino no valida", read.GetProperty("errorDetail").GetString());
+
+        // El pedido quedó libre: el siguiente POST arma una fila nueva y vuelve a llamar.
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber)));
+        var created = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        Assert.Equal("Created", created.GetProperty("status").GetString());
+        Assert.Equal(2, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+    }
+
+    [Fact]
+    public async Task TheLiveLabelSendsTheConfiguredLabelId()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await world.SaveLabelFormatAsync("58");
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber, withLabel: false)));
+        world.Coordinadora.On(FakeCoordinadoraApi.PrintLabels, _ => Task.FromResult(FakeCoordinadoraApi.LabelPrinted(FakeCoordinadoraApi.LabelPdf)));
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        var label = await world.Client.GetAsync($"{world.ShipmentRoute}/label", ct);
+
+        Assert.Equal(HttpStatusCode.OK, label.StatusCode);
+        Assert.Equal(FakeCoordinadoraApi.LabelPdf, await label.Content.ReadAsByteArrayAsync(ct));
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.PrintLabels));
+        var call = world.Coordinadora.Calls.Single(entry => entry.Operation == FakeCoordinadoraApi.PrintLabels);
+        using var body = System.Text.Json.JsonDocument.Parse(call.Body);
+        Assert.Equal("58", body.RootElement.GetProperty("params").GetProperty("id_rotulo").GetString());
+        Assert.Equal(FakeCoordinadoraApi.GuideNumber, body.RootElement.GetProperty("params").GetProperty("codigos_remisiones")[0].GetString());
+        Assert.Equal(12345, body.RootElement.GetProperty("id").GetInt64());
+    }
+
+    [Fact]
+    public async Task TheLiveLabelWithoutLabelFormatIs422AndNothingIsSent()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber, withLabel: false)));
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        var label = await world.Client.GetAsync($"{world.ShipmentRoute}/label", ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, label.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.SettingsValueInvalid, await CodeOfAsync(label));
+        Assert.Equal(0, world.Coordinadora.CallsTo(FakeCoordinadoraApi.PrintLabels));
+    }
+
+    [Theory]
+    [InlineData("track", "Guias.rastreoSimple")]
+    [InlineData("cancel", "Guias.anularGuia")]
+    public async Task TrackingAndCancellingAnswer503WithoutAContractAndTheGuideStaysCreated(string route, string method)
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        var response = await world.Client.PostAsync($"{world.ShipmentRoute}/{route}", null, ct);
+
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var problem = await response.Content.ReadAsStringAsync(ct);
+        Assert.Contains(CoordinadoraErrorCodes.Unavailable, problem, StringComparison.Ordinal);
+        Assert.Contains("V-5", problem, StringComparison.Ordinal);
+        Assert.DoesNotContain("did not answer", problem, StringComparison.Ordinal);
+        Assert.Equal(0, world.Coordinadora.CallsTo(method));
+        Assert.Equal([("Created", (string?)FakeCoordinadoraApi.GuideNumber)], await world.ShipmentRowsAsync());
+        var read = await ReadAsync(await world.Client.GetAsync(world.ShipmentRoute, ct));
+        Assert.Equal("Created", read.GetProperty("status").GetString());
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackingStatus").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackingDetail").ValueKind);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, read.GetProperty("trackedAt").ValueKind);
+    }
+
+    [Fact]
     public async Task A5xxLeavesTheGuideUnknownWithoutResendingAndResolveExistsCreatesIt()
     {
         await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();

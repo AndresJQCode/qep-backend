@@ -6713,13 +6713,15 @@ anula. Módulo `coordinadora` (depende de `orders`, no está en `DefaultForNewTe
 categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo y peso por producto quedan fuera (spec §2).
 
 **Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
-Coordinadora](#nombres-de-ciudad-de-coordinadora)): el AGS (`ws.coordinadora.com/ags/1.5/server.php`) por JSON-RPC 2.0 para
-`Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`) por SOAP 1.2 para `Guias_generarGuia`,
-`Guias_imprimirRotulos`, `Guias_rastreoSimple` y `Guias_anularGuia`. Las credenciales viajan dentro de `p`: `nit`, `apikey` y `clave`
-en el AGS; `id_cliente`, `usuario` y `clave` (SHA-256 de la contraseña) en guías. El portal REST nuevo de Coordinadora no se pudo leer
-al diseñar; cinco detalles del contrato legacy quedan por verificar con la primera guía real (spec §9, V-1 a V-5) y cada uno vive en
-un solo lugar del cliente. Las URL y el `xmlns` de guías salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`,
-`GuidesNamespace`; vacías valen las de producción, y el sandbox se usa cambiándolas en el ambiente).
+Coordinadora](#nombres-de-ciudad-de-coordinadora)): los dos servidores hablan **JSON-RPC 2.0** por `POST` con `application/json`: el AGS
+(`ws.coordinadora.com/ags/1.5/server.php`) para `Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`)
+para `Guias.generarGuia` y `Guias.imprimirRotulos`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
+y Coordinadora contestaba un error genérico; el owner probó el JSON-RPC en Postman y el contrato quedó en `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`. Las
+credenciales viajan dentro de `p` (AGS: `nit`, `apikey`, `clave`) o de `params` (guías: `usuario` y `clave` = SHA-256 de la contraseña;
+`id_cliente` como número, que debe ser numérico en la conexión). **Rastreo y anulación (`Guias.rastreoSimple`, `Guias.anularGuia`) no
+tienen contrato verificado (V-5): el cliente no las llama** y `/track` y `/cancel` responden `503 coordinadora.unavailable` hasta que
+el owner pase sus respuestas. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
+producción, y el sandbox se usa cambiándolas en el ambiente).
 
 **Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
 (cifradas, como las demás). El probador sólo comprueba que el AGS responde (`Cotizador.departamentos`, sin credenciales): ninguna lectura
@@ -6727,7 +6729,7 @@ barata las verifica, así que se confirman con la primera cotización y la prime
 `/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
 `If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
 `productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
-tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`. El `GET` trae
+tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`, que es el **`id_rotulo`** de `Guias.imprimirRotulos` (sin valor por defecto: depende de la cuenta; sin él el rótulo en vivo responde `422 coordinadora.settings.value_invalid`). El `GET` trae
 `readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
 
 **La guía.** Bajo `/api/v1/tenants/{tenantId}/orders/{orderId}/coordinadora-shipment` (permiso `coordinadora.shipment.manage`, de
@@ -6739,9 +6741,9 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 | `GET` | `/preview` | La petición armada (sin credenciales) o los faltantes, y el paquete y el valor declarado que se usarían |
 | `POST` | `/quote` | `Cotizador.cotizar` con los mismos datos; devuelve el `result` crudo y el flete total si se pudo leer. Cuerpo opcional con `package` y `declaredValue` |
 | `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
-| `GET` | `/label` | El PDF del rótulo: el guardado al crear o `Guias_imprimirRotulos` en vivo |
-| `POST` | `/track` | `Guias_rastreoSimple`; guarda `trackingStatus`, `trackingDetail` y `trackedAt` |
-| `POST` | `/cancel` | `Guias_anularGuia`; la fila pasa a `Cancelled` y el pedido queda libre |
+| `GET` | `/label` | El PDF del rótulo: el `pdf_rotulo` guardado al crear o `Guias.imprimirRotulos` en vivo con el `labelFormat` |
+| `POST` | `/track` | `Guias.rastreoSimple`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila no cambia |
+| `POST` | `/cancel` | `Guias.anularGuia`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila sigue `Created` |
 | `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
 
 - Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
@@ -6750,14 +6752,17 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 - Un candado por pedido (`pg_advisory_xact_lock(20261121, …)`) serializa el envío, y el índice único parcial
   `IX_shipments_tenant_order_live` cierra la carrera (`409 coordinadora.shipment.already_exists`). Con una fila viva (`Pending`,
   `Created` o `Unknown`) el `POST` la devuelve tal cual. **Nunca reenvía**: Coordinadora no tiene clave de idempotencia, así que un
-  timeout o un 5xx deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora.
-- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega va
-  sólo con el pedido contraentrega **y** `collectOnDelivery` prendido.
+  timeout, un 5xx o una respuesta ilegible deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora. Un `error` JSON-RPC o un `result.error` es un rechazo: la fila queda `Rejected`, el pedido queda libre y el mensaje de Coordinadora llega a `errorDetail`.
+- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega no se
+  arma todavía: con el pedido contraentrega **y** `collectOnDelivery` prendido el armador devuelve el faltante
+  `collect_on_delivery_unsupported`, porque el contrato probado sólo dice que `recaudos` es un arreglo y no la forma de sus elementos.
 - El pedido no cambia por tener guía: `Order` no guarda el número y el Excel de pedidos sigue igual (spec §9, P-2).
 
 **Seguridad.** Las tres claves no salen a logs, auditoría, `request_json` ni respuestas; `request_json`, `error_detail` (lo que dijo
 Coordinadora, recortado a 200) y `label_pdf` llevan datos del destinatario y sólo los devuelven `…/preview` y `…/label` a quien tiene
-el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones.
+el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones. El cliente de guías sí
+escribe un log `Warning` por rechazo o falla sin respuesta, pero sólo con la operación, la conexión, el código o el motivo y la longitud del
+mensaje: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordinadora (que puede repetir el destinatario).
 
 **Despliegue.**
 
@@ -6769,15 +6774,15 @@ el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinad
 3. Prende el módulo al tenant desde la consola de operador, crea la conexión, configura el remitente y el paquete, y cotiza antes de
    generar la primera guía: la cotización confirma las credenciales del AGS y la primera guía las de guías.
 
-**Lo que se mira en la primera guía real** (spec §9):
+**Lo que se mira en la primera guía real** (spec §9; V-1 a V-3 se resolvieron con el contrato JSON-RPC probado, `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`):
 
 | | Qué | Dónde se corrige |
 | --- | --- | --- |
-| V-1 | El `xmlns` del cuerpo SOAP de guías y que el servidor acepte SOAP 1.2 | `Coordinadora:GuidesNamespace`, `CoordinadoraSoap` |
-| V-2 | El campo del PDF en `Guias_generarGuia` e `imprimirRotulos` | `CoordinadoraSoap.Reply.Pdf` |
-| V-3 | El tipo de `recaudos` | `CoordinadoraGuideBuilder` |
+| V-1 | Desaparece: el servidor de guías habla JSON-RPC, no SOAP | — |
+| V-2 | Resuelta: el PDF viene en `pdf_rotulo` (guía) y `rotulos` (rótulo); `pdf_guia` no se guarda | `CoordinadoraApiClient` |
+| V-3 | Resuelta: `recaudos` es un arreglo. Falta la forma de sus elementos | `CoordinadoraGuideBuilder` |
 | V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
-| V-5 | Los campos de `Guias_rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
+| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia` | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 
