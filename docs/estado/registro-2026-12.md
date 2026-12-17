@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-17 — Mergeado a `develop`, sin push: **el IVA que se siembra al crear una empresa ya no lleva el porcentaje en el nombre («IVA general», «IVA reducido», «IVA superreducido», «Exento»; CO y ES); sin migración, las tasas ya sembradas conservan su nombre.**
+  Rama `feature/seed-tasas-iva-sin-porcentaje`, tarjeta https://trello.com/c/YmZrolnM.
 - 2026-12-17 — Mergeado a `develop`, sin push: **deuda de la regla ubl 0 de Coordinadora: una prueba muestra que, sin el validador, el dominio responde 422 `coordinadora.settings.product_code_must_be_zero` por el mapeo central, y la evidencia manda `productCode "0"` exacto; sólo pruebas, sin cambios en `src/`.**
   Rama `feature/coordinadora-deuda-ubl-producto`, tarjeta https://trello.com/c/if3TFEAR.
 - 2026-12-17 — Mergeado a `develop`, sin push: **la guía de Coordinadora envía `atributo1_nombre` y `atributo1_valor` con `-` (con ambos vacíos `generarGuia` falla); sin migración.**
