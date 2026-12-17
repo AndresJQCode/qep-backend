@@ -14,7 +14,7 @@ namespace Modules.Quotations.Application;
 /// <item><c>LogoUrl</c> es la URL pública del logo de la empresa, o <c>null</c> sin logo publicado.</item>
 /// <item><c>Regional</c> es el formato regional guardado de la empresa (zona, patrón de fecha y separadores de número): la página no
 /// tiene sesión ni <c>/auth/me</c>, y sin esto formatearía fechas y montos con los defaults colombianos aunque la empresa use otro. Siempre
-/// viaja: una empresa sin fila de configuración no tiene página que servir (404 uniforme), así que la página no necesita defaults. No lleva la moneda por
+/// viaja: una empresa cuya fila no existe no tiene página que servir (404 uniforme), así que la página no necesita defaults. No lleva la moneda por
 /// defecto: la del documento viaja en <c>Quotation.Currency</c> y la por defecto sería la equivocada en una cotización en otra moneda.</item>
 /// </list>
 /// </summary>
