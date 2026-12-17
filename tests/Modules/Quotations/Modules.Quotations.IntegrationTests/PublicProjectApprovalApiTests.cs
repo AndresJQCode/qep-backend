@@ -26,9 +26,9 @@ namespace Modules.Quotations.IntegrationTests;
 /// </summary>
 public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
 {
-    private const string ApprovedEvent = "quotations.project-quotation.approved.v1";
+    internal const string ApprovedEvent = "quotations.project-quotation.approved.v1";
 
-    private static readonly string[] ForbiddenKeys =
+    internal static readonly string[] ForbiddenKeys =
     [
         "rates", "rate", "hourlyRate", "suggested", "suggestedTotal", "comments", "clientRequest", "estimatorMemberId", "estimatorName",
         "recordedBy", "recordedByName", "channel", "serviceTypeId", "serviceTypes", "allowedActions", "missing", "pricing"
@@ -94,14 +94,19 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         HttpClient client, string slug, string? token, IReadOnlyList<Guid>? phases = null, string? evidence = null) =>
         PublicPostAsync(client, slug, "approve", new { token, acceptedOptionalPhaseIds = phases ?? [] }, evidence);
 
+    // La vista previa pública: el mismo cuerpo que aprobar, sin escribir nada.
+    internal static Task<HttpResponseMessage> PublicPreviewAsync(
+        HttpClient client, string slug, string? token, IReadOnlyList<Guid>? phases = null, string? evidence = null) =>
+        PublicPostAsync(client, slug, "preview", new { token, acceptedOptionalPhaseIds = phases ?? [] }, evidence);
+
     // Un problema sin lo que cambia entre dos 404 iguales: el rastreo y la ruta (que lleva el slug).
-    private static string WithoutTrace(JsonElement problem) =>
+    internal static string WithoutTrace(JsonElement problem) =>
         JsonSerializer.Serialize(
             problem.EnumerateObject()
                 .Where(property => property.Name is not ("traceId" or "instance"))
                 .ToDictionary(property => property.Name, property => property.Value));
 
-    private static async Task<IReadOnlyList<JsonElement>> AuditEntriesOfAsync(QepApiFactory factory, Guid quotationId, string action) =>
+    internal static async Task<IReadOnlyList<JsonElement>> AuditEntriesOfAsync(QepApiFactory factory, Guid quotationId, string action) =>
         [.. (await EventsOfAsync(factory, AuditEvent, quotationId)).Where(entry => entry.GetProperty("action").GetString() == action)];
 
     private static async Task<ProjectQuotationDto> ConsoleAsync(Setup setup, Guid quotationId)
@@ -420,7 +425,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal("Approved", (await JsonOfAsync(lookupApproved, HttpStatusCode.OK)).GetProperty("state").GetString());
     }
 
-    private static async Task SetValidUntilAsync(Setup setup, Guid quotationId, string validUntil) =>
+    internal static async Task SetValidUntilAsync(Setup setup, Guid quotationId, string validUntil) =>
         Assert.Equal(
             1,
             await ExecuteSqlAsync(

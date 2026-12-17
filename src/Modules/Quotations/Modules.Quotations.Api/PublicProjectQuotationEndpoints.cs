@@ -28,12 +28,14 @@ public static class PublicProjectQuotationEndpoints
 
     /// <param name="lookupPolicy">Consultar: 30 por minuto por IP del visitante.</param>
     /// <param name="approvePolicy">Aprobar: 10 por minuto por IP del visitante.</param>
+    /// <param name="previewPolicy">Vista previa del total: 60 por minuto por IP del visitante (la página la llama en cada casilla).</param>
     public static IEndpointRouteBuilder MapPublicProjectQuotationEndpoints(
-        this IEndpointRouteBuilder endpoints, string lookupPolicy, string approvePolicy)
+        this IEndpointRouteBuilder endpoints, string lookupPolicy, string approvePolicy, string previewPolicy)
     {
         ArgumentNullException.ThrowIfNull(endpoints);
         ArgumentException.ThrowIfNullOrWhiteSpace(lookupPolicy);
         ArgumentException.ThrowIfNullOrWhiteSpace(approvePolicy);
+        ArgumentException.ThrowIfNullOrWhiteSpace(previewPolicy);
 
         var group = endpoints
             .MapGroup(GroupPattern)
@@ -62,6 +64,17 @@ public static class PublicProjectQuotationEndpoints
             .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
+        group.MapPost("/quotation/preview", PreviewAsync)
+            .RequireRateLimiting(previewPolicy)
+            .Accepts<PublicProjectPreviewRequest>("application/json")
+            .Produces<PublicProjectQuotationPreviewDto>()
+            .ProducesProblem(StatusCodes.Status400BadRequest)
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
+            .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
+            .ProducesProblem(StatusCodes.Status422UnprocessableEntity)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
         return endpoints;
     }
 
@@ -70,6 +83,11 @@ public static class PublicProjectQuotationEndpoints
         string tenantSlug, PublicProjectLookupRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(
             new LookupPublicProjectQuotationQuery(tenantSlug, request.Token), cancellationToken));
+
+    private static async Task<IResult> PreviewAsync(
+        string tenantSlug, PublicProjectPreviewRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        Results.Ok(await dispatcher.QueryAsync(
+            new PreviewPublicProjectQuotationQuery(tenantSlug, request.Token, request.AcceptedOptionalPhaseIds), cancellationToken));
 
     private static async Task<IResult> ApproveAsync(
         string tenantSlug, PublicProjectApproveRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
