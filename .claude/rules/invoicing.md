@@ -111,6 +111,17 @@ proveedor concreto (cuerpo de la factura, retenciones, redondeo, cliente, ciudad
   `Rejected`, `Failed` y `Annulled`) está ahora en **cuatro** lugares: `Invoice.IsLive`, `InvoicingOpenInvoiceCheck`, el índice y
   este adaptador. No depende del módulo prendido. La eliminación de la empresa no pasa por esta guarda: el purgador de Integrations
   borra las conexiones directo (`TheIntegrationsPurgeDeletesConnectionsThatHaveInvoices`).
+  **Una conexión sin empresa** toma, **exclusivo**, `IntegrationConnectionReferenceLock` (el compartido lo toma `InvoicingUnitOfWork` al
+  asignarla) y relee la empresa: si una asignación confirmó mientras esperaba, 412. **Orden sin ciclo:** quien asigna toma asignación →
+  referencia de la empresa → referencia de la conexión; el borrado toma las ranuras de bots y después **uno** de los dos (asignación con
+  empresa, referencia sin ella). Si el escritor de la asignación espera a un borrado que confirma, la conexión ya no existe y responde 422
+  `invoicing.assignment.connection_invalid`.
+- **La conexión de un proveedor de facturación es una conexión de Integraciones** (`integrations.connections`, spec 2026-12-16): el
+  escritor exige que exista (`IntegrationConnectionReferenceLock.Protocol.Exists`), y la guarda del borrado, el purgador y la migración
+  inicial ya lo daban por hecho. Un proveedor nuevo lista sólo conexiones de Integraciones. **En pruebas**, `FakeInvoicingProvider` no
+  inventa su id: el harness crea su conexión por los servicios de Integraciones, con un proveedor del catálogo que ningún
+  `IInvoicingProvider` liste (`external-api`), y se la entrega al doble; sin enlazar, `ListConnectionsAsync` lanza. Un 422
+  `connection_invalid` en una prueba con proveedor ficticio es un enlace olvidado, no un fallo de producción.
 
 ## Envío, incertidumbre y resolución
 

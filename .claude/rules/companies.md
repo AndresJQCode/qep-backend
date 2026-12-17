@@ -41,6 +41,8 @@ Spec: `docs/superpowers/specs/2026-12-12-orphan-references-followups-design.md` 
   | `PayrollUnitOfWork` | `PayrollConcept.CompanyId`, `RecurringConcept.CompanyId` | 404 `payroll.company.not_found` |
   | `InvoicingUnitOfWork` | `CompanyInvoicingProvider.CompanyId`, sólo las filas con `ConnectionId` (spec 2026-12-15) | 422 `invoicing.assignment.company_invalid` |
 
+  `InvoicingUnitOfWork` sostiene **dos** protocolos al guardar una asignación con conexión: el de la empresa (`CompanyReferenceLock`) y
+  el de la conexión (`IntegrationConnectionReferenceLock`, spec 2026-12-16), en ese orden.
   `InvoicingUnitOfWork` arma las referencias a mano en vez de usar `ReferenceLock.Collect`: éste ignora una llave que no se modificó, y la
   clave de `company_providers` (`tenant_id, company_id`) nunca cambia. Una fila sin conexión («Sin proveedor») no toma el candado: no
   nombra la empresa para el borrado (`CompanyUsageChecker` tampoco la cuenta). `AssignmentWriter` abre la transacción antes de guardar,

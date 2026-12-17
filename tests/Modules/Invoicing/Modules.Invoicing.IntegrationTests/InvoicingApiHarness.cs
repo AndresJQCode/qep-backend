@@ -174,6 +174,28 @@ internal static class InvoicingApiHarness
         return connection.Id;
     }
 
+    /// <summary>La conexión de <see cref="FakeInvoicingProvider"/>, creada como la de Siigo y enlazada al doble. Usa «API externa», un
+    /// proveedor del catálogo que ningún <c>IInvoicingProvider</c> lista (el catálogo no admite una clave de pruebas).</summary>
+    public static async Task LinkFakeProviderConnectionAsync(
+        WebApplicationFactory<Program> factory, Guid tenantId, FakeInvoicingProvider provider)
+    {
+        await using var scope = factory.Services.CreateAsyncScope();
+        var services = scope.ServiceProvider;
+        var protector = services.GetRequiredService<ISecretProtector>();
+        var connection = IntegrationConnection.Create(
+            IntegrationProviders.ExternalApi,
+            tenantId,
+            "Cuenta de pruebas",
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ExternalApiFieldKeys.BaseUrl] = "https://facturas.example.test" },
+            new Dictionary<string, string>(StringComparer.Ordinal) { [ExternalApiFieldKeys.ApiKey] = "fake-provider-key-sentinel" },
+            protector.Protect,
+            Guid.CreateVersion7(),
+            services.GetRequiredService<IClock>().UtcNow);
+        services.GetRequiredService<IIntegrationConnectionRepository>().Add(connection);
+        await services.GetRequiredService<IIntegrationsUnitOfWork>().SaveChangesAsync(TestContext.Current.CancellationToken);
+        provider.Link(connection.Id);
+    }
+
     /// <summary>Una empresa por la API de Companies, con cuenta de cobro en COP.</summary>
     public static async Task<Guid> CreateCompanyAsync(HttpClient client, Guid tenantId, string name, string taxId)
     {
@@ -445,6 +467,15 @@ internal sealed class InvoicingWorld : IAsyncDisposable
             var north = withConnections
                 ? await InvoicingApiHarness.LinkSiigoConnectionAsync(factory, tenant.TenantId, "Siigo norte")
                 : Guid.Empty;
+            // El proveedor de pruebas, si el host lo registró, también necesita su conexión de Integraciones.
+            await using (var providers = factory.Services.CreateAsyncScope())
+            {
+                foreach (var fake in providers.ServiceProvider.GetServices<IInvoicingProvider>().OfType<FakeInvoicingProvider>())
+                {
+                    await InvoicingApiHarness.LinkFakeProviderConnectionAsync(factory, tenant.TenantId, fake);
+                }
+            }
+
             using var seed = InvoicingApiHarness.CreateClient(
                 factory, tenant.OwnerUserId, tenant.TenantId, InvoicingApiHarness.SeedPermissions);
             var cafe = await InvoicingApiHarness.CreateCompanyAsync(seed, tenant.TenantId, "Café La Montaña SAS", "900123456");

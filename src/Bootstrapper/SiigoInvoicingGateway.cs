@@ -76,19 +76,13 @@ internal sealed class SiigoInvoicingGateway(IRequestDispatcher dispatcher, IInvo
         batches.FindOpenBatchIdAsync(tenantId, orderId, cancellationToken);
 
     public Task<SiigoCallFailurePageDto> ListCallFailuresAsync(
-        Guid tenantId,
-        string? operation,
-        string? status,
-        string? since,
-        string? until,
-        string? page,
-        string? pageSize,
-        CancellationToken cancellationToken) =>
+        Guid tenantId, SiigoCallFailureFilter filter, CancellationToken cancellationToken) =>
         Translating(async () =>
         {
             var result = await dispatcher.QueryAsync(
                 new ListInvoicingCallFailuresQuery(
-                    tenantId, IntegrationProviders.Siigo.Key, operation, status, since, until, page, pageSize),
+                    tenantId, IntegrationProviders.Siigo.Key, filter.Operation, filter.Status, filter.From, filter.To, filter.Page,
+                    filter.PageSize),
                 cancellationToken);
             return new SiigoCallFailurePageDto(
                 [.. result.Items.Select(item => new SiigoCallFailureSummaryDto(
