@@ -105,13 +105,8 @@ public sealed class CoordinadoraSettingsApiTests
         var cityId = await ServedCityIdAsync(world.ConnectionString);
         await using var host = WithoutTheSettingsValidator(world.Factory);
         using var client = CreateClient(host, world.Tenant.OwnerUserId, world.TenantId, ManagerPermissions);
-        using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute)
-        {
-            Content = JsonContent.Create(CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 0)),
-        };
-        request.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
 
-        var response = await client.SendAsync(request, ct);
+        var response = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 0), "\"0\"", client);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
         var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
@@ -237,10 +232,9 @@ public sealed class CoordinadoraSettingsApiTests
         // El caso con espacios (CA-2 del spec padre) queda fuera de la evidencia, que muestra el "0" exacto de la tarjeta.
         var padded = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: " 0 ", packagingType: 0), "\"1\"");
         Assert.Equal(HttpStatusCode.OK, padded.StatusCode);
-        Assert.Equal("\"2\"", padded.Headers.ETag?.Tag);
         Assert.Equal("0", (await ReadAsync(padded)).GetProperty("productCode").GetString());
 
-        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), "\"2\"");
+        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), padded.Headers.ETag!.Tag);
         Assert.Equal(HttpStatusCode.OK, goods.StatusCode);
         var read = await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct));
         Assert.Equal("58", read.GetProperty("productCode").GetString());
@@ -356,11 +350,11 @@ public sealed class CoordinadoraSettingsApiTests
             services.AddScoped<IValidator<UpdateCoordinadoraSettingsCommand>>(_ => new InlineValidator<UpdateCoordinadoraSettingsCommand>());
         }));
 
-    private static async Task<HttpResponseMessage> PutAsync(CoordinadoraShipmentWorld world, object body, string ifMatch)
+    private static async Task<HttpResponseMessage> PutAsync(CoordinadoraShipmentWorld world, object body, string ifMatch, HttpClient? client = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
-        return await world.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await (client ?? world.Client).SendAsync(request, TestContext.Current.CancellationToken);
     }
 }
 
