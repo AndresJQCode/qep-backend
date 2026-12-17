@@ -38,7 +38,9 @@ que ya existe. `coordinadora-missing.ts` lo pinta con su rama `default` (CA-11).
 - **CA-3 — la respuesta de generarGuia.** Con `error: null` y `result.codigo_remision` la guía queda `Created` con ese número. Si
   `result.pdf_rotulo` trae un PDF en base64, se guarda como rótulo (`LabelPdf`); vacío o ilegible, la guía queda `Created` sin
   rótulo guardado (se pide en vivo, CA-7). `result.pdf_guia` no se guarda (§2, decisión pendiente (c)).
-- **CA-4 — un rechazo trae el mensaje de Coordinadora.** Un `error` JSON-RPC no nulo, con cualquier status HTTP, o un
+- **CA-4 — un rechazo trae el mensaje de Coordinadora.** *(Corregido por el
+  [spec de la deuda](2026-12-17-coordinadora-deuda-json-rpc-design.md), D-1: un `error` con HTTP 5xx ya no es un rechazo, es «sin respuesta» y
+  deja la guía `Unknown`; sólo 2xx y 4xx.)* Un `error` JSON-RPC no nulo, con HTTP 2xx o 4xx, o un
   `result.error: true` es un rechazo: la guía queda `Rejected`, el pedido queda libre, `errorCode` = el `code` del error (o
   `error`) y `errorDetail` = su `message` (o `result.errorMessage`), recortado a 200 caracteres y sin ninguna credencial. Sin
   `message` no se vuelca el objeto del error: `errorDetail` queda vacío.
@@ -387,7 +389,8 @@ son unitarios, filtrados por nombre
       propiedad del CA-2 (sin credenciales); `valor_declarado`, `nivel_servicio` y los márgenes como `JsonValueKind.Number`;
       `codigo_cuenta`/`codigo_producto` como número con los códigos numéricos de `CompleteInput()`; `div_destinatario` `""`;
       `recaudos`, `notificaciones` y `detalle` como arreglos; y `atributos_retorno` como objeto vacío.
-    - `TheRecipientNitKeepsItsDigitsOrZero`: comportamiento de hoy, decisión pendiente (b).
+    - `TheRecipientNitKeepsItsDigitsOrZero`: comportamiento de hoy, decisión pendiente (b). *(Quedó escrita en el
+      [spec de la deuda](2026-12-17-coordinadora-deuda-json-rpc-design.md), paso 11, como teoría `"900123456-7"` → `"900123456"` y `null` → `"0"`.)*
     - `ACollectOnDeliveryOrderIsNotReadyUntilTheRecaudoShapeIsKnown`: `Settings(collect: true)` con `Order(cashOnDelivery: true)` →
       `NotReady` con `collect_on_delivery_unsupported`. Con el interruptor prendido y un pedido que no es contraentrega → `Ready`
       con `recaudos` `[]`.
