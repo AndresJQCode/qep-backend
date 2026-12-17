@@ -179,8 +179,9 @@ public static class CoordinadoraGuideBuilder
             ["recaudos"] = new JsonArray(),
             ["margen_izquierdo"] = JsonValue.Create(0),
             ["margen_superior"] = JsonValue.Create(0),
-            ["atributo1_nombre"] = string.Empty,
-            ["atributo1_valor"] = string.Empty,
+            // Coordinadora rechaza la guía si el atributo 1 va vacío: pide un guion en nombre y valor.
+            ["atributo1_nombre"] = "-",
+            ["atributo1_valor"] = "-",
             // El contrato pide {tipo_medio, destino_notificacion: correo}; el destinatario no trae correo (decisión pendiente (d)): va vacío.
             ["notificaciones"] = new JsonArray(),
             ["atributos_retorno"] = new JsonObject(),
