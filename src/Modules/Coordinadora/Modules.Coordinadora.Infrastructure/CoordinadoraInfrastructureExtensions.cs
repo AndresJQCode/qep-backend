@@ -37,7 +37,7 @@ public static class CoordinadoraInfrastructureExtensions
         services.AddScoped<ICoordinadoraSettingsRepository, CoordinadoraSettingsRepository>();
         services.AddScoped<ICoordinadoraShipmentRepository, CoordinadoraShipmentRepository>();
 
-        // Spec 2026-11-21 §8: las URL de los dos servidores y el xmlns de guías. Se validan al arrancar.
+        // Spec 2026-11-21 §8: las URL de los dos servidores. Se validan al arrancar.
         services.AddOptions<CoordinadoraOptions>().Bind(configuration.GetSection(CoordinadoraOptions.SectionName)).ValidateOnStart();
         services.AddSingleton<IValidateOptions<CoordinadoraOptions>, CoordinadoraOptionsValidator>();
 

@@ -15,7 +15,7 @@ public abstract record CoordinadoraBuildResult
     {
     }
 
-    /// <summary><paramref name="GuideJson"/> es el <c>p</c> de <c>Guias_generarGuia</c> y <paramref name="QuoteJson"/> el de
+    /// <summary><paramref name="GuideJson"/> es el <c>p</c> de <c>Guias.generarGuia</c> y <paramref name="QuoteJson"/> el de
     /// <c>Cotizador.cotizar</c>, los dos sin credenciales.</summary>
     public sealed record Ready(string GuideJson, string QuoteJson, CoordinadoraPackage Package, decimal DeclaredValue) : CoordinadoraBuildResult;
 

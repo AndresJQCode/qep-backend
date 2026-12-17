@@ -13,12 +13,13 @@ using Modules.Coordinadora.Domain;
 namespace Modules.Coordinadora.Infrastructure.Api;
 
 /// <summary>
-/// Spec 2026-11-21 §3: el cliente de Coordinadora. Dos servidores, dos protocolos: el AGS por JSON-RPC 2.0 (<c>Cotizador.cotizar</c>, con
-/// <c>nit</c>, <c>apikey</c> y <c>clave</c> dentro de <c>p</c>) y el de guías por SOAP 1.2 (<c>Guias_*</c>, con <c>id_cliente</c>, <c>usuario</c> y
-/// <c>clave</c> = SHA-256 hex de la contraseña dentro de <c>p</c>). Timeout de 30 s. <b>Sin reintentos propios y sin reenvío</b>: no hay clave
-/// de idempotencia. 5xx, timeout, red o una respuesta ilegible son <c>Transient</c>; un <c>Fault</c> o un <c>error</c> de JSON-RPC, <c>Rejected</c>.
-/// El cliente no tiene loggers (<c>RemoveAllLoggers</c>): ni las claves ni el destinatario salen a un log, y ningún mensaje de esta clase
-/// interpola el cuerpo.
+/// Spec 2026-11-21 §3 y spec 2026-12-17: el cliente de Coordinadora. Los dos servidores hablan JSON-RPC 2.0: el AGS (<c>Cotizador.cotizar</c>, con
+/// <c>nit</c>, <c>apikey</c> y <c>clave</c> dentro de <c>p</c>) y el de guías (<c>Guias.generarGuia</c> y <c>Guias.imprimirRotulos</c>, con
+/// <c>usuario</c> y <c>clave</c> = SHA-256 hex de la contraseña dentro de <c>params</c>; el <c>id_cliente</c> como número). Timeout de 30 s.
+/// <b>Sin reintentos propios y sin reenvío</b>: no hay clave de idempotencia. Un <c>error</c> de JSON-RPC o un <c>result.error</c> es
+/// <c>Rejected</c> (con el mensaje, sin credenciales); 5xx sin <c>error</c>, 3xx, timeout, red o una respuesta ilegible son <c>Transient</c>.
+/// El cliente HTTP no tiene loggers (<c>RemoveAllLoggers</c>) y el log propio de esta clase nunca lleva el cuerpo, las credenciales, un PDF ni el
+/// texto libre de Coordinadora: sólo la operación, la conexión, el código o el motivo y la longitud del mensaje.
 /// </summary>
 internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOptions<CoordinadoraOptions> options, ILogger<CoordinadoraApiClient> logger) : ICoordinadoraApi
 {
@@ -27,11 +28,6 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     public const string QuoteMethod = "Cotizador.cotizar";
     public const string CreateGuideMethod = "Guias.generarGuia";
     public const string PrintLabelsMethod = "Guias.imprimirRotulos";
-    public const string TrackOperation = "Guias_rastreoSimple";
-    public const string CancelOperation = "Guias_anularGuia";
-
-    /// <summary>Fragmentos de nombre de elemento que delatan un dato del destinatario: no entran en el rastreo aplanado (V-5).</summary>
-    internal static readonly string[] RecipientFieldFragments = ["destinatario", "direccion", "telefono", "nombre", "nit", "documento", "correo", "email", "remitente"];
 
     /// <summary>Sin redirecciones: las claves no viajan a otro host.</summary>
     internal static SocketsHttpHandler CreatePrimaryHandler() => new() { AllowAutoRedirect = false };
@@ -59,7 +55,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         p["clave"] = credentials.ApiPassword;
         var body = JsonRpcBody(QuoteMethod, 1, new JsonObject { ["p"] = p });
 
-        var reply = await SendAsync(options.Value.AgsUri(), body, "application/json", null, cancellationToken);
+        var reply = await SendAsync(options.Value.AgsUri(), body, "application/json", cancellationToken);
         if (reply.TransientReason is { } transient)
         {
             return new CoordinadoraQuoteOutcome.Transient(transient);
@@ -104,6 +100,10 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         }
     }
 
+    /// <summary>Un número que Coordinadora devuelve como texto (<c>"12345.00"</c>), con cultura invariante.</summary>
+    private static decimal? Number(string? text) =>
+        decimal.TryParse(text, NumberStyles.Number, CultureInfo.InvariantCulture, out var value) ? value : null;
+
     /// <summary>El flete total del <c>result</c>: <c>flete_total</c> o <c>total</c>, en el objeto o en el primer elemento de un arreglo (V-4).</summary>
     internal static decimal? FreightTotalOf(JsonElement result)
     {
@@ -122,7 +122,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
                     return number;
                 }
 
-                if (value.ValueKind == JsonValueKind.String && CoordinadoraSoap.Number(value.GetString()) is { } parsed)
+                if (value.ValueKind == JsonValueKind.String && Number(value.GetString()) is { } parsed)
                 {
                     return parsed;
                 }
@@ -132,7 +132,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         return null;
     }
 
-    // --- Guías (SOAP 1.2) ---
+    // --- Guías (JSON-RPC 2.0) ---
 
     // El log lleva la operación, la conexión, el código o el motivo y, en un rechazo, el mensaje ya limpio y recortado. Nunca el cuerpo de la
     // petición ni el de la respuesta, ni credenciales, ni un PDF.
@@ -176,7 +176,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         p["clave"] = GuidesPasswordHash(credentials.GuidesPassword);
         var body = JsonRpcBody(CreateGuideMethod, 0, p);
 
-        var reply = await SendAsync(options.Value.GuidesUri(), body, "application/json", null, cancellationToken);
+        var reply = await SendAsync(options.Value.GuidesUri(), body, "application/json", cancellationToken);
         if (reply.TransientReason is { } transient)
         {
             return GuideFailed(credentials, transient);
@@ -241,7 +241,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             ["usuario"] = credentials.GuidesUser,
             ["clave"] = GuidesPasswordHash(credentials.GuidesPassword),
         };
-        var reply = await SendAsync(options.Value.GuidesUri(), JsonRpcBody(PrintLabelsMethod, clientId, parameters), "application/json", null, cancellationToken);
+        var reply = await SendAsync(options.Value.GuidesUri(), JsonRpcBody(PrintLabelsMethod, clientId, parameters), "application/json", cancellationToken);
         if (reply.TransientReason is { } transient)
         {
             LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, transient);
@@ -287,89 +287,21 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         return new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({code}): {clean}");
     }
 
-    public async Task<CoordinadoraTracking> TrackAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
-    {
-        var parsed = await ReadAsync(credentials, TrackOperation, GuideParameters(guideNumber), cancellationToken);
-        // V-5: los nombres probables primero; si no vienen, el cuerpo aplanado para que la pantalla muestre algo y el campo se descubra.
-        var status = parsed.Text("estado", "estado_guia", "estado_actual", "descripcion_estado");
-        var detail = parsed.Text("descripcion", "detalle", "novedad", "observacion", "observaciones");
-        // El cuerpo aplanado deja fuera lo que nombre al destinatario (nombre, dirección, teléfono, documento): tracking_detail sale en el GET.
-        return status is null && detail is null
-            ? new CoordinadoraTracking(null, CoordinadoraText.Cap(parsed.BodyText(RecipientFieldFragments), CoordinadoraShipment.TrackingDetailMaxLength))
-            : new CoordinadoraTracking(status, detail);
-    }
+    // Rastreo y anulación: Coordinadora no tiene contrato JSON-RPC verificado para ellas (V-5). No se inventa y no se llama: la fila no cambia.
+    public Task<CoordinadoraTracking> TrackAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken) =>
+        throw new ServiceUnavailableException(
+            CoordinadoraErrorCodes.Unavailable,
+            "Coordinadora tracking (Guias.rastreoSimple) has no verified JSON-RPC contract yet (V-5).");
 
-    public async Task<CoordinadoraCancelOutcome> CancelGuideAsync(
-        CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
-    {
-        var reply = await SoapAsync(credentials, CancelOperation, GuideParameters(guideNumber), cancellationToken);
-        if (reply.TransientReason is { } transient)
-        {
-            return new CoordinadoraCancelOutcome.Transient(transient);
-        }
-
-        var parsed = CoordinadoraSoap.Parse(reply.Body);
-        if (parsed is null)
-        {
-            return reply.Status is >= 200 and < 300
-                ? new CoordinadoraCancelOutcome.Transient("invalid_response")
-                : new CoordinadoraCancelOutcome.Rejected($"http_{reply.Status}", string.Empty);
-        }
-
-        if (parsed.Fault is { } fault)
-        {
-            return new CoordinadoraCancelOutcome.Rejected(fault.Code, fault.Message);
-        }
-
-        var error = parsed.Text("error");
-        return error is not null ? new CoordinadoraCancelOutcome.Rejected("rejected", error) : new CoordinadoraCancelOutcome.Cancelled();
-    }
-
-    // Las lecturas lanzan: 503 sin respuesta o con una ilegible, 422 carrier_rejected con un Fault.
-    private async Task<CoordinadoraSoap.Reply> ReadAsync(
-        CoordinadoraCredentials credentials, string operation, string parametersJson, CancellationToken cancellationToken)
-    {
-        var reply = await SoapAsync(credentials, operation, parametersJson, cancellationToken);
-        if (reply.TransientReason is { } transient)
-        {
-            throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer ({transient}).");
-        }
-
-        var parsed = CoordinadoraSoap.Parse(reply.Body)
-            ?? throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora answered without XML (HTTP {reply.Status}).");
-        if (parsed.Fault is { } fault)
-        {
-            throw new CoordinadoraDomainException(
-                CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected {operation} ({fault.Code}): {fault.Message}");
-        }
-
-        return parsed;
-    }
-
-    private static string GuideParameters(string guideNumber) =>
-        new JsonObject { ["codigo_remision"] = guideNumber.Trim() }.ToJsonString();
-
-    private Task<Reply> SoapAsync(CoordinadoraCredentials credentials, string operation, string parametersJson, CancellationToken cancellationToken)
-    {
-        var ns = options.Value.EffectiveGuidesNamespace();
-        var envelope = CoordinadoraSoap.Build(
-            ns,
-            operation,
-            parametersJson,
-            new Dictionary<string, string>(StringComparer.Ordinal)
-            {
-                ["id_cliente"] = credentials.ClientId,
-                ["usuario"] = credentials.GuidesUser,
-                ["clave"] = GuidesPasswordHash(credentials.GuidesPassword),
-            });
-        return SendAsync(options.Value.GuidesUri(), envelope, CoordinadoraSoap.ContentType, $"{ns}#{operation}", cancellationToken);
-    }
-
+    public Task<CoordinadoraCancelOutcome> CancelGuideAsync(
+        CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken) =>
+        Task.FromResult<CoordinadoraCancelOutcome>(new CoordinadoraCancelOutcome.Transient("contract_pending"));
     private const string ClientIdInvalidMessage = "The Coordinadora client id of the connection must be a number (id_cliente).";
 
     /// <summary>El <c>id_cliente</c> viaja como número; el campo de la conexión es texto (<c>^[0-9A-Za-z_-]{1,32}$</c>).</summary>
     private static bool TryClientId(CoordinadoraCredentials credentials, out long clientId) =>
         long.TryParse(credentials.ClientId, NumberStyles.None, CultureInfo.InvariantCulture, out clientId);
+
 
     // --- Transporte ---
 
@@ -384,7 +316,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
     private sealed record Reply(int Status, string Body, string? TransientReason);
 
-    private async Task<Reply> SendAsync(Uri uri, string body, string mediaType, string? soapAction, CancellationToken cancellationToken)
+    private async Task<Reply> SendAsync(Uri uri, string body, string mediaType, CancellationToken cancellationToken)
     {
         try
         {
@@ -392,17 +324,11 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             {
                 Content = new StringContent(body, Encoding.UTF8, mediaType),
             };
-            if (soapAction is not null)
-            {
-                // SOAP 1.2 lleva la acción como parámetro del Content-Type.
-                request.Content.Headers.ContentType!.Parameters.Add(new System.Net.Http.Headers.NameValueHeaderValue("action", $"\"{soapAction}\""));
-            }
-
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var status = (int)response.StatusCode;
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            // Un 5xx con Fault es un rechazo con cuerpo (el servidor PHP contesta los Fault con 500): el llamador lo lee antes de decidir.
-            var transient = status >= 500 && CoordinadoraSoap.Parse(text)?.Fault is null && !LooksLikeJsonRpcError(text)
+            // Un 5xx con un error JSON-RPC es un rechazo con cuerpo: el llamador lo lee antes de decidir.
+            var transient = status >= 500 && !LooksLikeJsonRpcError(text)
                 ? $"http_{status}"
                 : status is >= 300 and < 400 ? $"http_{status}" : null;
             return new Reply(status, text, transient);

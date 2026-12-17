@@ -36,7 +36,7 @@ public sealed class CoordinadoraShipment
 
     public CoordinadoraShipmentStatus Status { get; private set; }
 
-    /// <summary>El cuerpo <c>p</c> de <c>Guias_generarGuia</c> sin el bloque de credenciales, tal como se mandó. Nunca sale de la capa de
+    /// <summary>El cuerpo <c>p</c> de <c>Guias.generarGuia</c> sin el bloque de credenciales, tal como se mandó. Nunca sale de la capa de
     /// aplicación.</summary>
     public string RequestJson { get; private set; } = string.Empty;
 
@@ -200,7 +200,7 @@ public sealed class CoordinadoraShipment
         UpdatedAt = now;
     }
 
-    /// <summary>El último estado que dio <c>Guias_rastreoSimple</c>.</summary>
+    /// <summary>El último estado que dio <c>Guias.rastreoSimple</c>.</summary>
     public void RecordTracking(string? status, string? detail, DateTimeOffset now)
     {
         EnsureCreated("Only a guide created in Coordinadora can be tracked.");

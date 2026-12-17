@@ -14,8 +14,8 @@ namespace Modules.Coordinadora.UnitTests;
 
 /// <summary>
 /// Spec 2026-11-21 §3: el cliente de Coordinadora contra un handler falso; ninguna prueba llama a Coordinadora. El AGS por JSON-RPC con las
-/// credenciales dentro de <c>p</c>; las guías por SOAP 1.2 con <c>id_cliente</c>, <c>usuario</c> y la clave en SHA-256; los <c>Fault</c> son
-/// rechazos; 5xx sin Fault, timeout y red, transitorios; el PDF se lee de cualquier texto en base64 (V-2).
+/// credenciales dentro de <c>p</c>; las guías por JSON-RPC 2.0 con <c>id_cliente</c> numérico, <c>usuario</c> y la clave en SHA-256; un <c>error</c> es
+/// un rechazo con su mensaje; 5xx sin error, timeout y red, transitorios; el PDF del rótulo sale de <c>pdf_rotulo</c> (V-2 resuelta).
 /// </summary>
 public sealed class CoordinadoraApiClientTests : IDisposable
 {
@@ -46,12 +46,6 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     }
 
     public void Dispose() => _api.Dispose();
-
-    private static string Soap(string inner) =>
-        $"""<?xml version="1.0"?><env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body>{inner}</env:Body></env:Envelope>""";
-
-    private static string Fault(string code, string reason) =>
-        Soap($"""<env:Fault><env:Code><env:Value>{code}</env:Value></env:Code><env:Reason><env:Text xml:lang="es">{reason}</env:Text></env:Reason></env:Fault>""");
 
     // --- Cotizador ---
 
@@ -490,70 +484,30 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task TrackingIsNotSentUntilItsContractExists()
+    {
+        var unavailable = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => _client.TrackAsync(Credentials, "12345678901", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
+        Assert.Contains("V-5", unavailable.Message, StringComparison.Ordinal);
+        Assert.Empty(_api.Requests);
+    }
+
+    [Fact]
+    public async Task CancellingIsNotSentUntilItsContractExists()
+    {
+        var outcome = await _client.CancelGuideAsync(Credentials, "12345678901", TestContext.Current.CancellationToken);
+
+        Assert.Equal("contract_pending", Assert.IsType<CoordinadoraCancelOutcome.Transient>(outcome).Reason);
+        Assert.Empty(_api.Requests);
+    }
+
+    [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
         Assert.Equal("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", CoordinadoraApiClient.GuidesPasswordHash("secret"));
         Assert.Equal(64, CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword).Length);
-    }
-
-    [Fact]
-    public async Task AServerErrorWithoutFaultATimeoutOrTheNetworkIsTransientAndNothingIsResent()
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.BadGateway, "<html>bad gateway</html>");
-        Assert.Equal("http_502", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
-            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
-
-        _api.Throw("/ws/guias/1.6/server.php", new TaskCanceledException("timed out", new TimeoutException()));
-        Assert.Equal("timeout", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
-            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
-
-        _api.Throw("/ws/guias/1.6/server.php", new HttpRequestException("refused"));
-        Assert.Equal("network", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
-            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
-
-        Assert.Equal(3, _api.Requests.Count);
-    }
-
-    [Fact]
-    public async Task AFaultOnAReadIsCarrierRejectedAndATransientIsUnavailable()
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.InternalServerError, Fault("env:Receiver", "Guia no existe"));
-        var rejected = await Assert.ThrowsAsync<CoordinadoraDomainException>(
-            () => _client.TrackAsync(Credentials, "1", TestContext.Current.CancellationToken));
-        Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, rejected.Code);
-        Assert.Contains("Guia no existe", rejected.Message, StringComparison.Ordinal);
-
-        _api.Throw("/ws/guias/1.6/server.php", new HttpRequestException("refused"));
-        Assert.Equal(
-            CoordinadoraErrorCodes.Unavailable,
-            (await Assert.ThrowsAsync<ServiceUnavailableException>(() => _client.TrackAsync(Credentials, "1", TestContext.Current.CancellationToken))).Code);
-    }
-
-    [Fact]
-    public async Task TrackingReadsTheKnownFieldsOrFlattensTheBody()
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap("<return><estado>EN REPARTO</estado><descripcion>Salio a reparto</descripcion></return>"));
-        var known = await _client.TrackAsync(Credentials, "1", TestContext.Current.CancellationToken);
-        Assert.Equal(new CoordinadoraTracking("EN REPARTO", "Salio a reparto"), known);
-
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap("<return><situacion>ENTREGADO</situacion><fecha>2026-11-22</fecha><nombre_destinatario>Pedro Pérez</nombre_destinatario><telefono>3189023450</telefono></return>"));
-        var unknown = await _client.TrackAsync(Credentials, "1", TestContext.Current.CancellationToken);
-        Assert.Null(unknown.Status);
-        // Lo que nombra al destinatario sale sin valor: tracking_detail vuelve en el GET.
-        Assert.Equal("situacion: ENTREGADO | fecha: 2026-11-22 | nombre_destinatario: … | telefono: …", unknown.Detail);
-        Assert.DoesNotContain("Pedro", unknown.Detail, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task CancellingIsAcceptedWithoutFaultAndRejectedWithOne()
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap("<return><mensaje>Guia anulada</mensaje></return>"));
-        Assert.IsType<CoordinadoraCancelOutcome.Cancelled>(await _client.CancelGuideAsync(Credentials, "1", TestContext.Current.CancellationToken));
-        Assert.Contains("Guias_anularGuia", Assert.Single(_api.Requests).Body, StringComparison.Ordinal);
-
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Fault("env:Sender", "La guia ya fue despachada"));
-        var rejected = Assert.IsType<CoordinadoraCancelOutcome.Rejected>(await _client.CancelGuideAsync(Credentials, "1", TestContext.Current.CancellationToken));
-        Assert.Equal("La guia ya fue despachada", rejected.Message);
     }
 
     [Fact]
@@ -567,12 +521,6 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Contains(Credentials.ConnectionId.ToString(), text, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void TheNamespaceDefaultsToTheGuidesUrlAndCanBeOverridden()
-    {
-        Assert.Equal("https://guias.coordinadora.com/ws/guias/1.6/server.php", new CoordinadoraOptions().EffectiveGuidesNamespace());
-        Assert.Equal("urn:guias", new CoordinadoraOptions { GuidesNamespace = " urn:guias " }.EffectiveGuidesNamespace());
-    }
 }
 
 internal sealed class CoordinadoraHttpStub : HttpMessageHandler
