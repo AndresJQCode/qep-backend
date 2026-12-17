@@ -130,7 +130,12 @@ public sealed record QuotationCustomerRef(
     /// <see cref="IQuotationCustomerLookup.FindAsync"/> (el detalle); <c>FindManyAsync</c> (el Excel) la deja vacía.</summary>
     IReadOnlyList<QuotationCustomerBillingProfileRef>? BillingProfiles = null,
     /// <summary>Cuántos perfiles admite un cliente; lo dice Customers.</summary>
-    int BillingProfileLimit = 0);
+    int BillingProfileLimit = 0)
+{
+    /// <summary>El correo al que sale lo que se le envía al cliente, o <c>null</c> si la ficha no tiene o sólo trae espacios. Una sola
+    /// regla para el envío de la cotización de proyecto y para el detalle que avisa de su falta.</summary>
+    public string? DeliveryEmail => string.IsNullOrWhiteSpace(Email) ? null : Email;
+}
 
 /// <summary>Un perfil de facturación de la ficha del cliente, resuelto, para que la cotización y el pedido lo copien en su
 /// facturación. Ningún documento guarda su id.</summary>

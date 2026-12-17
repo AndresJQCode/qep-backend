@@ -295,6 +295,10 @@ internal static class QuotationsRegistration
         services.AddScoped<
             ICommandHandler<ApprovePublicProjectQuotationCommand, PublicProjectQuotationDto>,
             ApprovePublicProjectQuotationHandler>();
+        // El total que ve el cliente al marcar fases opcionales, sin escribir (tarjeta 529).
+        services.AddScoped<
+            IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>,
+            PreviewPublicProjectQuotationHandler>();
         // Lo que ve el cliente y su PDF (spec 2026-12-15 de precio).
         services.AddScoped<
             IQueryHandler<GetProjectClientViewQuery, ProjectClientViewDto>,

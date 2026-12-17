@@ -69,7 +69,7 @@ public sealed partial class SendProjectQuotationHandler(
         quotation.EnsureProjectSendable();
 
         var customer = await customerLookup.FindAsync(command.TenantId, quotation.ClientId, cancellationToken);
-        if (customer is null || string.IsNullOrWhiteSpace(customer.Email))
+        if (customer?.DeliveryEmail is not { } customerEmail)
         {
             throw new QuotationsDomainException(
                 ProjectErrors.CustomerEmailRequired,
@@ -129,7 +129,7 @@ public sealed partial class SendProjectQuotationHandler(
             // saber si salió el correo. El adaptador nunca lanza: `Sent` o `Failed`.
             var result = await email.SendAsync(
                 new ProjectQuotationEmail(
-                    customer.Email,
+                    customerEmail,
                     tenantName,
                     quotation.QuotationNumber,
                     quotation.ProjectPlan!.Name,

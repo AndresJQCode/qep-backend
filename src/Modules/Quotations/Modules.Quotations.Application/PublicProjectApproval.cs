@@ -2,6 +2,7 @@ using BuildingBlocks.Application;
 using FluentValidation;
 using Modules.Quotations.Domain;
 using Modules.Tenancy.Application;
+using Modules.Tenancy.Domain;
 
 namespace Modules.Quotations.Application;
 
@@ -19,6 +20,18 @@ public sealed class ApprovePublicProjectQuotationValidator : AbstractValidator<A
 {
     public ApprovePublicProjectQuotationValidator() =>
         RuleFor(command => command.AcceptedOptionalPhaseIds).MustBeTheAcceptedOptionalPhases();
+}
+
+/// <summary>El total que quedaría al aprobar por el enlace con esas fases opcionales (tarjeta 529). Es una lectura, pero viaja por
+/// <c>POST</c>: el token va en el cuerpo, nunca en la ruta.</summary>
+public sealed record PreviewPublicProjectQuotationQuery(
+    string? TenantSlug, string? Token, IReadOnlyList<Guid>? AcceptedOptionalPhaseIds) : IQuery<PublicProjectQuotationPreviewDto>;
+
+/// <summary>La misma regla de las fases que aprobar por el enlace. El token <b>no</b> se valida: mal formado es el 404 uniforme.</summary>
+public sealed class PreviewPublicProjectQuotationValidator : AbstractValidator<PreviewPublicProjectQuotationQuery>
+{
+    public PreviewPublicProjectQuotationValidator() =>
+        RuleFor(query => query.AcceptedOptionalPhaseIds).MustBeTheAcceptedOptionalPhases();
 }
 
 /// <summary>
@@ -93,6 +106,35 @@ public sealed class PublicProjectApprovals(
         return calendar;
     }
 
+    /// <summary>
+    /// El paso que comparten aprobar por el enlace y su vista previa: el enlace tiene que estar abierto para esta versión (el 409 sin
+    /// motivo si no) y la vigencia no puede haber pasado. Devuelve el calendario de la empresa, con el «hoy» que usa la aprobación.
+    /// </summary>
+    public async Task<TenantCalendar> EnsureOpenAsync(
+        ProjectPublicTenant tenant, ProjectApprovalLink link, Quotation quotation, CancellationToken cancellationToken)
+    {
+        if (!link.IsOpenFor(quotation))
+        {
+            throw Closed();
+        }
+
+        // Antes que los campos: no se marcan las fases de una cotización que ya venció. «Hoy» es el de la empresa y no el de UTC.
+        return await EnsureStillValidAsync(tenant, quotation, cancellationToken);
+    }
+
+    /// <summary>
+    /// Lo que congela aprobar por el enlace: las fases son opcionales de esta cotización y el agregado congela el plan de pagos
+    /// (<see cref="ProjectApprovalChannel.Link"/>, sin persona). Aprobar y su vista previa lo recorren por aquí, así el total que ve el
+    /// cliente es el que queda. Devuelve el instante de la aprobación.
+    /// </summary>
+    internal static DateTimeOffset ApplyLinkApproval(
+        Quotation quotation, IReadOnlyList<Guid> acceptedOptionalPhaseIds, TenantCalendar calendar)
+    {
+        var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, acceptedOptionalPhaseIds);
+        quotation.ApproveProject(calendar.Today, ProjectApprovalChannel.Link, accepted, recordedBy: null, calendar.UtcNow);
+        return calendar.UtcNow;
+    }
+
     /// <summary>La página: <c>Approved</c> si este enlace aprobó la cotización, <c>Open</c> si sigue abierto, y el 409 sin motivo si no.</summary>
     public async Task<PublicProjectQuotationDto> ComposeAsync(
         ProjectPublicTenant tenant, ProjectApprovalLink link, Quotation quotation, CancellationToken cancellationToken)
@@ -105,6 +147,7 @@ public sealed class PublicProjectApprovals(
 
         await EnsureStillValidAsync(tenant, quotation, cancellationToken);
         var view = await ProjectClientViews.ComposeAsync(quotation, tenant.TenantId, customers, tenantDirectory, cancellationToken);
+        var regional = await tenantDirectory.GetRegionalSettingsAsync(new TenantId(tenant.TenantId), cancellationToken);
         return new PublicProjectQuotationDto(
             tenant.Name,
             await branding.LogoUrlAsync(tenant.TenantId, cancellationToken),
@@ -112,7 +155,10 @@ public sealed class PublicProjectApprovals(
             view,
             approved && quotation.ProjectApproval is { } approval
                 ? new PublicProjectApprovalDto(approval.ApprovedOn, approval.AcceptedOptionalPhaseIds)
-                : null);
+                : null,
+            regional is null
+                ? null
+                : new PublicProjectRegionalFormatDto(regional.TimeZone, regional.DateFormat, regional.NumberFormat));
     }
 
     /// <summary>El enlace existe pero ya no está abierto (editada, reenviada, anulada, vencida o aprobada por otra vía): un solo 409 que no
@@ -161,18 +207,9 @@ public sealed class ApprovePublicProjectQuotationHandler(
             return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
         }
 
-        if (!link.IsOpenFor(quotation))
-        {
-            throw PublicProjectApprovals.Closed();
-        }
-
-        // Antes que los campos: no se marcan las fases de una cotización que ya venció. «Hoy» es el de la empresa y no el de UTC.
-        var calendar = await approvals.EnsureStillValidAsync(tenant, quotation, cancellationToken);
+        var calendar = await approvals.EnsureOpenAsync(tenant, link, quotation, cancellationToken);
         await validator.ValidateAndThrowAsync(command, cancellationToken);
-        var accepted = ProjectAcceptedPhases.EnsureOptionalOf(quotation, command.AcceptedOptionalPhaseIds!);
-
-        var now = calendar.UtcNow;
-        quotation.ApproveProject(calendar.Today, ProjectApprovalChannel.Link, accepted, recordedBy: null, now);
+        var now = PublicProjectApprovals.ApplyLinkApproval(quotation, command.AcceptedOptionalPhaseIds!, calendar);
         link.MarkApproved(now);
         repository.AddHistoryEntry(QuotationHistoryEntry.Create(
             QuotationHistoryEntryId.New(),
@@ -200,5 +237,31 @@ public sealed class ApprovePublicProjectQuotationHandler(
         }
 
         return await approvals.ComposeAsync(tenant, link, quotation, cancellationToken);
+    }
+}
+
+/// <summary>
+/// El total que quedaría al aprobar por el enlace con esa selección, sin persistir nada (tarjeta 529). Aprueba <b>en memoria</b> una
+/// cotización leída sin rastreo, por el mismo paso que aprobar (<see cref="PublicProjectApprovals.ApplyLinkApproval"/>), y lee los totales
+/// de la vista del cliente, así que coincide por construcción con lo que queda congelado. El orden es el de aprobar: el enlace (404) →
+/// abierto y vigente (409) → el validador (422) → las fases. No se compone la página: con la cotización ya aprobada en memoria y el enlace
+/// sin marcar respondería 409. Sin historial, auditoría, evento ni <c>SaveChangesAsync</c>. Un enlace que ya aprobó es 409: la página en
+/// <c>Approved</c> no ofrece casillas.
+/// </summary>
+public sealed class PreviewPublicProjectQuotationHandler(
+    PublicProjectApprovals approvals,
+    IValidator<PreviewPublicProjectQuotationQuery> validator)
+    : IQueryHandler<PreviewPublicProjectQuotationQuery, PublicProjectQuotationPreviewDto>
+{
+    public async Task<PublicProjectQuotationPreviewDto> HandleAsync(
+        PreviewPublicProjectQuotationQuery query, CancellationToken cancellationToken)
+    {
+        // Sin rastreo: la aprobación muta el agregado en memoria y nada puede quedar en el change tracker.
+        var (tenant, link, quotation) =
+            await approvals.FindSettledAsync(query.TenantSlug, query.Token, tracked: false, cancellationToken);
+        var calendar = await approvals.EnsureOpenAsync(tenant, link, quotation, cancellationToken);
+        await validator.ValidateAndThrowAsync(query, cancellationToken);
+        PublicProjectApprovals.ApplyLinkApproval(quotation, query.AcceptedOptionalPhaseIds!, calendar);
+        return new PublicProjectQuotationPreviewDto(ProjectClientView.Build(quotation, tenant.Name, customerName: null).Totals);
     }
 }
