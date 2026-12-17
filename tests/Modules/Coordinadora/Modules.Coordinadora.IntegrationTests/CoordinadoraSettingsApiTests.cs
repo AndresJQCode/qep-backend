@@ -46,6 +46,29 @@ public sealed class CoordinadoraSettingsApiTests
         Assert.Equal("Bodega Origen", (await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct))).GetProperty("senderName").GetString());
     }
 
+    // CA-10: en el código el campo es LabelId (el id_rotulo), pero el contrato con la pantalla es `labelFormat`, también en la clave del 422.
+    [Fact]
+    public async Task TheLabelIdTravelsAsLabelFormatInThePutAndTheGet()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await world.SaveLabelFormatAsync("58");
+
+        var loaded = await world.Client.GetAsync(world.SettingsRoute, ct);
+        var body = await ReadAsync(loaded);
+
+        Assert.Equal("58", body.GetProperty("labelFormat").GetString());
+        Assert.False(body.TryGetProperty("labelId", out _), body.ToString());
+
+        var tooLong = await PutAsync(
+            world, CoordinadoraShipmentWorld.SettingsBody(await ServedCityIdAsync(world.ConnectionString), labelFormat: new string('1', 51)), loaded.Headers.ETag!.Tag);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, tooLong.StatusCode);
+        var problem = await tooLong.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.Equal(["labelFormat"], problem.GetProperty("errors").EnumerateObject().Select(error => error.Name));
+    }
+
     [Fact]
     public async Task AnotherTenantsRouteOrConnectionIs403NeverNotFound()
     {
