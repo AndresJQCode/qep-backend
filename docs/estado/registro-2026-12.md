@@ -3,6 +3,10 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-16 — Mergeado a `develop`, sin push: **`POST …/quotations/{id}/approve/preview` muestra el total que se congelaría al aprobar y el detalle dice quién registró la aprobación (`approval.recordedByName`); sin migración.**
+  Rama `feature/projects-quotation-approve-preview`, tarjeta https://trello.com/c/lRXFakrL.
+- 2026-12-16 — Mergeado a `develop`, sin push: **las llamadas fallidas de cualquier proveedor de facturación salen en `/invoicing/call-failures`; las de Siigo se conservan al migrar; se despliega con corte.**
+  Rama `feature/invoicing-call-failures`, tarjeta https://trello.com/c/F05jHfjR.
 - 2026-12-16 — Mergeado a `develop`, sin push: **cambiar de proveedor de facturación conserva las facturas del anterior: se consultan con la conexión pausada y una conexión con facturas no se borra ni cambia de cuenta (409 `integrations.connection.has_invoices`).**
   Rama `feature/electronic-invoices-provider-switch`, tarjeta https://trello.com/c/ytjdkgXF.
 - 2026-12-15 — Mergeado a `develop`, sin push: **historial de tandas neutro (`GET /invoicing/batches`) con `providers` por tanda; una tanda puede mezclar proveedores de facturación; la ruta vieja de Siigo no cambia; sin migración.**

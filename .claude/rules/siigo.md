@@ -54,7 +54,7 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   `invalid_total_payments` y el total esperado. Si es el único error, la fila no tiene envíos sin respuesta y la diferencia es de hasta
   un peso (`SiigoInvoiceBuilder.Tolerance`), `SiigoPaymentRounding` propone la petición con el último pago ajustado y Invoicing la manda
   **una vez más** con **otra `Idempotency-Key`**, guardada antes de salir y auditada como `invoicing.invoice.payments_adjusted`; la
-  falla del primer envío queda en `call_failures` con la clave anterior. Motivo: Siigo redondea de una forma que no siempre se puede
+  falla del primer envío queda en `invoicing.call_failures` con la clave anterior. Motivo: Siigo redondea de una forma que no siempre se puede
   predecir (POB959, un centavo; POB916). Más de un peso es configuración del impuesto o la tasa: queda `Rejected`
   (`invoicing.invoice.totals_mismatch`; `siigo.invoice.totals_mismatch` en las rutas viejas) y no se tapa. Un envío sin respuesta nunca
   se ajusta, porque cambiar la clave podría duplicar.
@@ -71,7 +71,7 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   `siigo.invoice.siigo_service`. **No se reintenta solo** (owner, 2026-11-24): con la API caída el usuario puede crear la factura
   directamente en Siigo, y un reintento la duplicaría. `unhandled_error` **no** entra: es un fallo sin clasificar.
 - **`SiigoApiErrors.InvoiceNotFoundCodes` está vacía a propósito:** al confirmar una anulación ningún 404 cuenta como «borrada» (un 404
-  pelado también es una ruta o una `BaseUrl` mal armada) hasta tener la respuesta real de Siigo, que queda en `call_failures` como
+  pelado también es una ruta o una `BaseUrl` mal armada) hasta tener la respuesta real de Siigo, que queda en `invoicing.call_failures` como
   `InvoiceRead`; se llena sólo con esa evidencia y su prueba.
 - **Con `siigo` o `invoicing` prendido se entra a las rutas y a la configuración de Siigo, y el permiso `invoicing.settings.manage`
   habilita TODA esa configuración** (su descripción lo dice:
@@ -92,11 +92,13 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   `SiigoTimeoutBudgetTests` exige que cuatro llamadas generales más dos facturas (lo más que pasa sin renovar un reclamo) quepan en
   `SiigoInvoicingTimings.Value.SendLease`, y que ése y cuatro generales más cuatro facturas (cada una reenviada por redondeo) quepan
   en el lease del worker (`InvoiceBatchWorker.Lease`), que no se renueva.
-- **Una llamada a Siigo que falla deja su curl y la respuesta en `siigo.call_failures`** (spec 2026-11-21). Una fila por llamada fallida,
+- **Una llamada a Siigo que falla deja su curl y la respuesta en `invoicing.call_failures`** (specs 2026-11-21 y 2026-12-16). Una fila por llamada fallida,
   lecturas y escrituras: el `curl.exe` de la petición (token y `access_key` enmascarados, `SiigoCurl.Build`) y lo que contestó Siigo, atada a la
   factura por la `Idempotency-Key` (creación) o el id de Siigo (sellado). **Una llamada buena no se guarda nunca:** la respuesta de `/auth`
-  trae el token. Las escribe `SiigoApiClient` por `ISiigoCallFailureLog` (`SiigoCallFailureLog`, con su propio `DbContext`, sin propagar
-  errores) y cada escritura borra de paso hasta 200 filas de más de 7 días, de todos los tenants (sin worker). Se leen con `siigo.calls.read`
+  trae el token. Las escribe `SiigoApiClient` por `ISiigoCallFailureLog`, que implementa `SiigoInvoicingCallFailureLog` (Bootstrapper)
+  sobre `IInvoicingCallFailureLog`; lo que se enmascara sale de `SiigoCallFailureMasks`, la misma fuente que declara
+  `SiigoInvoicingProvider.CallFailures`. El vencimiento a 7 días está en [`invoicing.md`](invoicing.md). La ruta vieja responde por
+  `SiigoInvoicingGateway` sólo con las filas de Siigo. Se leen con `siigo.calls.read`
   (de fábrica `admin` y `billing`, éste por decisión del owner del 2026-11-25; soporte recibe un rol personalizado) en `GET …/siigo/call-failures` (sin curl ni cuerpo) y `…/{id}` (con ellos):
   llevan datos del cliente. El log de requests (`platform/request-log`) conserva sólo la excepción, ligada por `TraceId`; no lleva el curl.
 - **Un regalo viaja como obsequio** (spec 2026-11-21): el ítem lleva `price: 0`, `discount: 0`, `tax_base` (el precio de lista **sin IVA**,
@@ -131,7 +133,7 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
   falla, mirar ese campo primero). La copia pública para Zenvia vive en `invoices/` del bucket público con clave aleatoria y su
   lifecycle de 1 día **se crea a mano** (`npx wrangler r2 bucket lifecycle add <bucket-publico> expire-invoices "invoices/" --expire-days 1`):
   sin esa regla las copias se quedan para siempre abiertas a quien tenga la URL. Por Meta Quotations no publica copia, pero Mensajería deja una copia **privada** del adjunto en el hilo (por tenant, misma retención que cualquier adjunto saliente); sólo Zenvia necesita la copia pública. Mandar una factura no recuerda la elección de canal del tenant.
-- **`qep_siigo_call_failures_total{operation,reason}` no lleva tenant, conexión ni ruta** (cardinalidad): el tenant se busca en `siigo.call_failures`
+- **`qep_siigo_call_failures_total{operation,reason}` no lleva tenant, conexión ni ruta** (cardinalidad): el tenant se busca en `invoicing.call_failures`
   o por `TraceId`. Lo suma `SiigoApiClient.RecordAsync` **antes** de la guarda de captura, así que cuentan también las fallas sin curl
   (`partner_id_missing`). Un motivo nuevo que alimente `RecordAsync` aparece solo; uno que deba sembrarse en cero para que su alerta dispare
   desde el primer evento (`increase()` toma la primera muestra como base) entra en la lista fija de `SiigoMetrics`. El log del cliente HTTP

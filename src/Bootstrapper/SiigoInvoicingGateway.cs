@@ -1,15 +1,17 @@
 using BuildingBlocks.Application;
 using BuildingBlocks.Domain;
+using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 using Modules.Siigo.Application;
+using Modules.Siigo.Application.CallFailures;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Domain;
 
 namespace Bootstrapper;
 
 /// <summary>
-/// El adaptador de <see cref="ISiigoInvoicing"/> (spec 2026-12-15): las rutas viejas de facturas y tandas despachan los casos de uso de
+/// El adaptador de <see cref="ISiigoInvoicing"/> (spec 2026-12-15): las rutas viejas de facturas, tandas y llamadas fallidas despachan los casos de uso de
 /// Facturación electrónica, mapean sus respuestas a los DTO de Siigo y traducen sus errores a los códigos <c>siigo.*</c>
 /// (<see cref="SiigoLegacyCodes"/>). Es una traducción en el borde: <see cref="Translate"/> sólo toca lo que reconoce como de
 /// Facturación electrónica y lo demás sube tal cual, con el mismo status por <c>ApiExceptionHandler</c> y las mismas extensiones.
@@ -72,6 +74,40 @@ internal sealed class SiigoInvoicingGateway(IRequestDispatcher dispatcher, IInvo
 
     public Task<Guid?> FindQueuedBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken) =>
         batches.FindOpenBatchIdAsync(tenantId, orderId, cancellationToken);
+
+    public Task<SiigoCallFailurePageDto> ListCallFailuresAsync(
+        Guid tenantId,
+        string? operation,
+        string? status,
+        string? since,
+        string? until,
+        string? page,
+        string? pageSize,
+        CancellationToken cancellationToken) =>
+        Translating(async () =>
+        {
+            var result = await dispatcher.QueryAsync(
+                new ListInvoicingCallFailuresQuery(
+                    tenantId, IntegrationProviders.Siigo.Key, operation, status, since, until, page, pageSize),
+                cancellationToken);
+            return new SiigoCallFailurePageDto(
+                [.. result.Items.Select(item => new SiigoCallFailureSummaryDto(
+                    item.Id, item.OccurredAt, item.Operation, item.Method, item.Path, item.Status, item.Reason, item.IdempotencyKey,
+                    item.ProviderInvoiceId, item.TraceId))],
+                result.Total,
+                result.Page,
+                result.PageSize);
+        });
+
+    public Task<SiigoCallFailureDetailDto> GetCallFailureAsync(Guid tenantId, Guid id, CancellationToken cancellationToken) =>
+        Translating(async () =>
+        {
+            var failure = await dispatcher.QueryAsync(
+                new GetInvoicingCallFailureQuery(tenantId, id, IntegrationProviders.Siigo.Key), cancellationToken);
+            return new SiigoCallFailureDetailDto(
+                failure.Id, failure.OccurredAt, failure.Operation, failure.Method, failure.Path, failure.Status, failure.Reason,
+                failure.IdempotencyKey, failure.ProviderInvoiceId, failure.TraceId, failure.RequestCurl, failure.ResponseBody);
+        });
 
     /// <summary>La excepción gemela de Siigo de una de Facturación electrónica, o <c>null</c> si no lo es (sube tal cual). La traducción
     /// sola, para probarla sin base.</summary>

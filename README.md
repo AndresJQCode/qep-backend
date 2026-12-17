@@ -6446,10 +6446,11 @@ El último comando tiene que dar `Count 2`. Sin túnel, Shopify no puede entrega
 Un pedido de QEP se factura en Siigo desde la pantalla, en segundo plano (spec `2026-11-18-integracion-siigo-design.md`): QEP arma la factura de venta
 con las líneas, los impuestos, las retenciones y los comprobantes de pago del pedido, la crea en Siigo y marca el pedido como
 facturado con su número (`FV-1-123`). Módulo `siigo` (depende de `orders`, no está en `DefaultForNewTenants`: se prende desde la
-consola de operador, como `pos`), esquema `siigo` (`settings`, los vínculos de impuestos, formas de pago y productos, y
-`call_failures`), y del lado de Integrations el proveedor `siigo`. Las facturas y las tandas son de `invoicing` (ver
-[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa)); las rutas de abajo no cambiaron. Recibos de
-caja y notas crédito quedan fuera (fase 2).
+consola de operador, como `pos`), esquema `siigo` (`settings` y los vínculos de impuestos, formas de pago y productos), y del lado de
+Integrations el proveedor `siigo`. Las facturas, las tandas y las llamadas fallidas son de `invoicing` (ver
+[Facturación electrónica](#facturación-electrónica-módulo-común-y-proveedor-por-empresa)); las rutas de abajo no cambiaron, y
+`GET …/siigo/call-failures` y `…/{id}` responden desde `invoicing.call_failures` sólo con las fallas de Siigo. Recibos de caja y notas
+crédito quedan fuera (fase 2).
 
 **Conexión.** El tenant crea la conexión `siigo` en Integrations con su usuario y su clave de acceso (cifrada, como las demás); el
 probador la valida contra `/auth`. Cada conexión es una empresa de Siigo y se configura aparte, con `siigo.settings.manage` (de
@@ -6559,7 +6560,7 @@ npx wrangler r2 bucket lifecycle list <bucket-publico>   # para verificarla
 
 **Seguridad.** La clave de acceso y el token de Siigo no salen a logs, auditoría ni respuestas; `request_json` (con el documento y
 la dirección del cliente) no lo devuelve ningún `GET`, y `error_detail` guarda los códigos de Siigo, no sus mensajes (salvo el
-total esperado). El PDF, la URL pública y el teléfono del envío por WhatsApp tampoco salen a logs, `siigo.call_failures`, auditoría ni
+total esperado). El PDF, la URL pública y el teléfono del envío por WhatsApp tampoco salen a logs, `invoicing.call_failures`, auditoría ni
 respuestas. Lo amarra `SiigoNoLeakTests` con el host en `Trace`.
 
 **Despliegue.**
@@ -6686,6 +6687,21 @@ reescribirlas):
 Los motivos de `availability` y los 422 de `preview` siguen el orden de la emisión (empresa, Proveedor de facturación, moneda), el mismo
 de las rutas viejas: en las dos, un pedido en otra moneda cuya empresa no tiene Proveedor de facturación responde el código
 `no_connection` de cada una, no `currency_unsupported`.
+
+**Llamadas fallidas (rebanada 6,** spec `docs/superpowers/specs/2026-12-16-llamadas-fallidas-de-facturacion-design.md`**).** Toda llamada
+a un Proveedor de facturación que falla deja su `curl` (con las credenciales enmascaradas) y la respuesta en `invoicing.call_failures`
+durante 7 días; una llamada buena no se guarda. Con el permiso `invoicing.calls.read` (403 `authorization.denied` o
+`tenancy.module_not_enabled`, nunca 404):
+
+| Método | Ruta (bajo `/api/v1/tenants/{tenantId}`) | Qué hace |
+| ------ | ---------------------------------------- | -------- |
+| `GET`  | `/invoicing/call-failures?page&pageSize&provider&operation&status&from&to` | `{ items, total, page, pageSize }` (25 por defecto, máximo 100), de la más nueva a la más vieja; cada ítem con `provider: { key, name }` y `providerInvoiceId`, sin `curl` ni respuesta. Un `provider` u `operation` que ningún Proveedor de facturación declara es 422 `validation.failed` con su campo |
+| `GET`  | `/invoicing/call-failures/{id}` | Lo mismo más `requestCurl` y `responseBody`; de otro tenant o vencida, 404 `invoicing.call_failure.not_found` |
+
+**Migración con corte.** `MoveCallFailuresFromSiigo` (Invoicing) y `HandCallFailuresToInvoicing` (Siigo, sin operaciones) mueven
+`siigo.call_failures` a `invoicing` con `SET SCHEMA`, renombran `siigo_invoice_id` a `provider_invoice_id` y agregan `provider_key`
+(`siigo` para lo que ya estaba), sin borrar ni reescribir filas. Un pod viejo escribe y lee la tabla en `siigo`, así que va con el
+backend a cero réplicas. El `Down` devuelve la tabla a `siigo` y aborta si hay fallas de otro Proveedor de facturación.
 
 ### Integración con Coordinadora
 
@@ -7106,8 +7122,9 @@ Es de `projects.manage` (la política de la ruta más `ProjectQuotationAccess.En
 | Método y ruta | `If-Match` | Qué hace |
 | --- | --- | --- |
 | `POST /approve` `{ approvedOn: "2026-12-15", channel: Phone\|Meeting\|WhatsApp\|Email\|Other, acceptedOptionalPhaseIds: [] }` | sí (428 sin él, 412 con una versión vieja o si otra persona la aprobó primero) | Desde «lista» sin enviar y desde enviada. 200 con el `ProjectQuotationDto` y su `ETag` (la versión sube en 1). `422 quotation.project.stage_invalid`, `quotation.project.pricing_incomplete` (con `missing[]`), `quotation.quotation.not_editable` y `validation.failed` en `approvedOn` (futura en la zona de la empresa), `channel` (`Link` no vale para una persona) y `acceptedOptionalPhaseIds` (vacía, repetida o con una fase que no es opcional de esta cotización). Deja fila de historial (`Approved`), audita `quotation.project.approved` y publica `quotations.project-quotation.approved.v1` |
+| `POST /approve/preview` `{ acceptedOptionalPhaseIds: [] }` | no | El `pricing` que quedaría congelado al aprobar con esa selección (el `ProjectPlanPricingDto` de `POST /pricing/preview`): el hito de cada fase opcional aceptada al final y los totales con IVA del documento aprobado. Mismos 422 de estado que `approve`, `validation.failed` en `acceptedOptionalPhaseIds`, `404 quotation.quotation.not_found` y 403. No escribe, no audita ni sube la versión |
 
-**Qué cambia en el detalle.** `approval { approvedOn, channel, recordedBy, acceptedOptionalPhaseIds }` (o `null`) viaja a todo lector y sin montos;
+**Qué cambia en el detalle.** `approval { approvedOn, channel, recordedBy, recordedByName, acceptedOptionalPhaseIds }` (o `null`) viaja a todo lector y sin montos (`recordedByName` es el nombre de quien la registró, o su correo si la membresía no tiene nombre; `null` en la aprobación por enlace y si la membresía ya no está en la empresa);
 `allowedActions` suma `Approve` al final del vocabulario (quien gestiona, en «lista» y en enviada); en una aprobada `pricing.milestones` y
 `pricing.support.milestone` son los montos **congelados** al aprobar (con el hito de cada fase opcional aceptada al final: `PhaseDelivery`, su
 base y el IVA de sus ítems) y `pricing.totals` es el del documento aprobado. Una aprobada no se edita, anula, vence ni convierte. **No se crea

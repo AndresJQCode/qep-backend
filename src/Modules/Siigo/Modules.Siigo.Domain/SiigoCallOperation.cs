@@ -2,7 +2,7 @@ namespace Modules.Siigo.Domain;
 
 /// <summary>
 /// Qué hacía QEP cuando una llamada a Siigo falló (spec 2026-11-21, fallas de las llamadas a Siigo). Se guarda por nombre en
-/// <c>siigo.call_failures.operation</c> y es contrato con la pantalla: no se renombra.
+/// <c>invoicing.call_failures.operation</c> y es contrato con la pantalla: no se renombra.
 /// </summary>
 public enum SiigoCallOperation
 {

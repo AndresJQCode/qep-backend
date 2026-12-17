@@ -796,6 +796,13 @@ Modules.Invoicing.Application.IssueInvoiceValidator | payments[] ChildRules | pr
 Modules.Invoicing.Application.IssueInvoiceValidator | payments[] ChildRules | providerPaymentTypeId
 Modules.Invoicing.Application.ListInvoiceBatchesValidator | . | page
 Modules.Invoicing.Application.ListInvoiceBatchesValidator | . | pageSize
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | from
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | operation
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | page
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | pageSize
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | provider
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | status
+Modules.Invoicing.Application.ListInvoicingCallFailuresValidator | . | to
 Modules.Invoicing.Application.ResolveInvoiceValidator | . | kind
 Modules.Invoicing.Application.ResolveInvoiceValidator | . | number
 Modules.Invoicing.Application.ResolveInvoiceValidator | . | outcome
@@ -1395,6 +1402,7 @@ Modules.Quotations.Application.PreviewOrderValidator | paymentProofs[] ChildRule
 Modules.Quotations.Application.PreviewOrderValidator | paymentProofs[] ChildRules | fileId
 Modules.Quotations.Application.PreviewOrderValidator | shipping ShippingRequestValidator | freightAmount
 Modules.Quotations.Application.PreviewOrderValidator | shipping ShippingRequestValidator | freightChargeMode
+Modules.Quotations.Application.PreviewProjectApprovalValidator | . | acceptedOptionalPhaseIds
 Modules.Quotations.Application.PreviewQuotationValidator | . | items
 Modules.Quotations.Application.PreviewQuotationValidator | . | items[]
 Modules.Quotations.Application.PreviewQuotationValidator | . | parties

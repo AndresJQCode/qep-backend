@@ -50,6 +50,10 @@ internal static class InvoicingRegistration
         services.AddScoped<IQueryHandler<GetInvoiceBatchQuery, InvoiceBatchDto>, GetInvoiceBatchHandler>();
         services.AddScoped<IQueryHandler<ListInvoiceBatchesQuery, InvoiceBatchPageDto>, ListInvoiceBatchesHandler>();
 
+        // Las llamadas fallidas.
+        services.AddScoped<IQueryHandler<ListInvoicingCallFailuresQuery, InvoicingCallFailurePageDto>, ListInvoicingCallFailuresHandler>();
+        services.AddScoped<IQueryHandler<GetInvoicingCallFailureQuery, InvoicingCallFailureDetailDto>, GetInvoicingCallFailureHandler>();
+
         services.AddScoped<InvoicingAccess>();
         return services;
     }
@@ -65,9 +69,11 @@ internal static class InvoicingRegistration
         services.AddScoped<IInvoiceBatchItemInvoker, InvoicingBatchItemInvoker>();
 
         // Hasta que se retire lo viejo, un rol con sólo el permiso de Siigo y un tenant con sólo el módulo siigo prendido no pierden el acceso
-        // a las facturas ni a las tandas, que ahora son de Facturación electrónica. El de emitir lo consultan InvoiceSupport.AuthorizeAsync
-        // y el worker de tandas (InvoicingBatchItemInvoker); el del módulo, la misma autorización. No se registra un alias sin consumidor.
+        // a las facturas, las tandas ni las llamadas fallidas, que ahora son de Facturación electrónica. El de emitir lo consultan
+        // InvoiceSupport.AuthorizeAsync y el worker de tandas (InvoicingBatchItemInvoker); el de las llamadas, sus dos casos de uso (la ruta
+        // vieja llega a ellos por el gateway); el del módulo, la misma autorización. No se registra un alias sin consumidor.
         services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.InvoiceIssue, SiigoPermissions.InvoiceIssue));
+        services.AddSingleton(new InvoicingAccessAlias(InvoicingPermissions.CallsRead, SiigoPermissions.CallsRead));
         services.AddSingleton(new InvoicingModuleAlias(ModuleKeys.Siigo));
         // Las filas guardadas con un código de Siigo se leen con el neutro.
         foreach (var alias in SiigoLegacyCodes.StoredAliases())

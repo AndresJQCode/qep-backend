@@ -429,7 +429,7 @@ internal sealed class SiigoApiClient(
         return reply;
     }
 
-    // Spec 2026-11-21: toda llamada que falla deja su curl y la respuesta de Siigo en siigo.call_failures, lance o no el método que sigue
+    // Spec 2026-11-21: toda llamada que falla deja su curl y la respuesta de Siigo en invoicing.call_failures, lance o no el método que sigue
     // (la creación de facturas y el sellado devuelven el rechazo como resultado). Una respuesta buena no deja nada. Una falla de /auth se
     // reporta como Auth, sea quien sea el método que la pidió. Sin Partner-Id no hay petición y no hay nada que reportar.
     private async Task ReportFailureAsync(

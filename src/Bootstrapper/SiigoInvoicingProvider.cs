@@ -6,6 +6,7 @@ using Modules.Integrations.Domain;
 using Modules.Invoicing.Application;
 using Modules.Invoicing.Domain;
 using Modules.Invoicing.Infrastructure.Persistence;
+using Modules.Siigo.Application;
 using Modules.Siigo.Application.Invoicing;
 using Modules.Siigo.Application.Settings;
 using Modules.Siigo.Domain;
@@ -37,6 +38,13 @@ internal sealed class SiigoInvoicingProvider(
     public string Key => IntegrationProviders.Siigo.Key;
 
     public string Name => IntegrationProviders.Siigo.DisplayName;
+
+    public InvoicingCallFailureProfile CallFailures { get; } = new(
+        Enum.GetNames<SiigoCallOperation>(),
+        [
+            new(SiigoCallFailureMasks.AuthorizationHeader, SiigoCallFailureMasks.TokenPlaceholder),
+            new(SiigoCallFailureMasks.AccessKeyField, SiigoCallFailureMasks.AccessKeyPlaceholder),
+        ]);
 
     public async Task<IReadOnlyList<InvoicingConnectionRef>> ListConnectionsAsync(Guid tenantId, CancellationToken cancellationToken) =>
         [

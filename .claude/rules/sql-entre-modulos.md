@@ -209,3 +209,6 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   por nombre** (mismo spec), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarran
   `InvoiceMoveMigrationTests`. El reclamo del `InvoiceBatchWorker` y `QueueDoorbellInterceptor` nombran
   `invoicing.invoice_batch_items`.
+- **La migración `MoveCallFailuresFromSiigo` mueve `siigo.call_failures` a `invoicing` por nombre y renombra `siigo_invoice_id` a
+  `provider_invoice_id`** (spec 2026-12-16), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarra
+  `CallFailureMoveMigrationTests`.

@@ -1,4 +1,6 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.EntityFrameworkCore.Metadata;
 using Modules.Invoicing.Domain;
 using Modules.Invoicing.Infrastructure.Persistence;
 
@@ -16,6 +18,12 @@ public sealed class InvoicingDbContextMappingTests
         "status", "idempotency_key", "request_json", "provider_invoice_id", "number", "cufe", "provider_total",
         "expected_payments_total", "error_code", "error_detail", "attempts", "order_version", "order_changed", "sending_since",
         "unanswered_at", "last_unanswered_at", "created_by", "created_at", "updated_at",
+    ];
+
+    private static readonly string[] CallFailureColumns =
+    [
+        "id", "tenant_id", "provider_key", "connection_id", "operation", "method", "path", "status", "reason", "idempotency_key",
+        "provider_invoice_id", "request_curl", "response_body", "subject_id", "trace_id", "occurred_at",
     ];
 
     private static InvoicingDbContext NewContext() => new InvoicingDbContextFactory().CreateDbContext([]);
@@ -52,6 +60,29 @@ public sealed class InvoicingDbContextMappingTests
     }
 
     // Una anulada no es vigente, así que no ocupa el lugar de la factura nueva del pedido.
+    [Fact]
+    public void TheCallFailureMapsToItsTable()
+    {
+        using var context = NewContext();
+
+        var failure = context.GetService<IDesignTimeModel>().Model.FindEntityType(typeof(InvoicingCallFailure))!;
+
+        Assert.Equal(("call_failures", "invoicing"), (failure.GetTableName(), failure.GetSchema()));
+        Assert.Equal("PK_call_failures", failure.FindPrimaryKey()!.GetName());
+        Assert.Equal(
+            CallFailureColumns.Order(StringComparer.Ordinal),
+            failure.GetProperties().Select(property => property.GetColumnName()).Order(StringComparer.Ordinal));
+        Assert.Equal(40, failure.FindProperty(nameof(InvoicingCallFailure.ProviderKey))!.GetMaxLength());
+        Assert.Equal(40, failure.FindProperty(nameof(InvoicingCallFailure.Operation))!.GetMaxLength());
+        Assert.Equal(100, failure.FindProperty(nameof(InvoicingCallFailure.ProviderInvoiceId))!.GetMaxLength());
+        Assert.Equal("text", failure.FindProperty(nameof(InvoicingCallFailure.RequestCurl))!.GetColumnType());
+        Assert.Equal("text", failure.FindProperty(nameof(InvoicingCallFailure.ResponseBody))!.GetColumnType());
+        var byTenant = Assert.Single(failure.GetIndexes(), index => index.GetDatabaseName() == "IX_call_failures_tenant_occurred");
+        Assert.Equal(["TenantId", "OccurredAt"], byTenant.Properties.Select(property => property.Name));
+        Assert.Equal([false, true], byTenant.IsDescending!);
+        Assert.Contains(failure.GetIndexes(), index => index.GetDatabaseName() == "IX_call_failures_occurred");
+    }
+
     [Fact]
     public void TheCurrentInvoiceIndexLeavesOutRejectedFailedAndAnnulledRows()
     {

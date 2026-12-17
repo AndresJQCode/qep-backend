@@ -47,6 +47,7 @@ internal static class SiigoLegacyCodes
         // Los dos que hoy son literales en los casos de uso, sin constante.
         [InvoicingErrorCodes.InvoiceRejected] = "siigo.invoice.rejected",
         [InvoicingErrorCodes.InvoiceOrderRejected] = "siigo.invoice.order_rejected",
+        [InvoicingErrorCodes.CallFailureNotFound] = SiigoErrorCodes.CallFailureNotFound,
         [InvoicingErrorCodes.InvoiceBatchSize] = SiigoErrorCodes.InvoiceBatchSize,
         [InvoicingErrorCodes.InvoiceBatchOrders] = SiigoErrorCodes.InvoiceBatchOrders,
         [InvoicingErrorCodes.InvoiceBatchNotFound] = SiigoErrorCodes.InvoiceBatchNotFound,
