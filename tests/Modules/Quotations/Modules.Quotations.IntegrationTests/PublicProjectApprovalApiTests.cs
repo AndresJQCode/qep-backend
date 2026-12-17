@@ -115,6 +115,18 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         return await ReadAsync(response, HttpStatusCode.OK);
     }
 
+    // `regional` nunca es nulo ni viene a medias: objeto con sus tres campos y cada uno con valor (consultar y aprobar).
+    private static void AssertRegionalHasValue(JsonElement page)
+    {
+        var regional = page.GetProperty("regional");
+        Assert.Equal(JsonValueKind.Object, regional.ValueKind);
+        Assert.Equal(
+            ["dateFormat", "numberFormat", "timeZone"],
+            regional.EnumerateObject().Select(property => property.Name).Order());
+        Assert.All(
+            regional.EnumerateObject(), property => Assert.False(string.IsNullOrWhiteSpace(property.Value.GetString())));
+    }
+
     // CA-5: la página trae lo que lee el cliente y nada de lo interno.
     [Fact]
     public async Task TheLookupCarriesOnlyTheClientView()
@@ -140,13 +152,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal(("Open", "Quotations Test Org"), (page.GetProperty("state").GetString(), page.GetProperty("tenantName").GetString()));
         Assert.Equal(JsonValueKind.Null, page.GetProperty("logoUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, page.GetProperty("approval").ValueKind);
-        var regional = page.GetProperty("regional");
-        Assert.Equal(JsonValueKind.Object, regional.ValueKind);
-        Assert.Equal(
-            ["dateFormat", "numberFormat", "timeZone"],
-            regional.EnumerateObject().Select(property => property.Name).Order());
-        Assert.All(
-            regional.EnumerateObject(), property => Assert.False(string.IsNullOrWhiteSpace(property.Value.GetString())));
+        AssertRegionalHasValue(page);
         var view = page.GetProperty("quotation");
         Assert.Equal(sent.QuotationNumber, view.GetProperty("quotationNumber").GetString());
         Assert.Equal(sent.Version, view.GetProperty("version").GetInt64());
@@ -184,6 +190,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         var page = await JsonOfAsync(response, HttpStatusCode.OK);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Equal("Approved", page.GetProperty("state").GetString());
+        AssertRegionalHasValue(page);
         var approval = page.GetProperty("approval");
         Assert.Equal(InDays(0), approval.GetProperty("approvedOn").GetString());
         Assert.Empty(approval.GetProperty("acceptedOptionalPhaseIds").EnumerateArray());
