@@ -30,7 +30,6 @@ public sealed class CoordinadoraSettings
     public const int PhoneMaxLength = 30;
     public const int CodeMaxLength = 20;
     public const int LabelIdMaxLength = 50;
-    public const int ServiceLevelMax = 99;
 
     /// <summary>
     /// La lista cerrada de niveles de servicio (<c>nivel_servicio</c>) que acepta el <c>PUT</c>: <c>1</c> (Estándar), <c>22</c> (Recaudo contra entrega)
