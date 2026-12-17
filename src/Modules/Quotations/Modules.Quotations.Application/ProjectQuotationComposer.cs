@@ -27,7 +27,6 @@ public sealed class ProjectQuotationComposer(
         // Una sola consulta al cliente: el nombre es el mismo que da FindNamesAsync (customer.Name) y el correo es al que saldrá el envío,
         // nulo si no hay o es sólo espacios, la misma condición de SendProjectQuotationHandler.
         var customer = await customers.FindAsync(tenantId, quotation.ClientId, cancellationToken);
-        var customerEmail = string.IsNullOrWhiteSpace(customer?.Email) ? null : customer.Email;
         Guid[] recordedBy = quotation.ProjectApproval?.RecordedBy is { } recorder ? [recorder] : [];
         var people = await advisors.FindAsync(
             tenantId,
@@ -68,7 +67,7 @@ public sealed class ProjectQuotationComposer(
             tasksAvailable ? plan.EstimationTaskId : null,
             ApprovalOf(quotation, people),
             quotation.SentAt,
-            customerEmail);
+            customer?.DeliveryEmail);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
