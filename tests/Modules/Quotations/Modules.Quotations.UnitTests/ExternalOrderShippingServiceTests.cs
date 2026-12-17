@@ -39,7 +39,6 @@ public sealed class ExternalOrderShippingServiceTests
     private static ExternalOrderShippingService Service(Order order, bool customerUnresolvable = false) =>
         new(
             new StubOrderListRepository(order),
-            new FixedTenantClock(Now),
             new StubQuotationCustomerLookup(Customer) { Unresolvable = customerUnresolvable });
 
     [Fact]
@@ -54,8 +53,6 @@ public sealed class ExternalOrderShippingServiceTests
         Assert.NotNull(snapshot);
         Assert.Equal(("PED-2026-0042", false, false, true, "Coordinadora", true), (
             snapshot.OrderNumber, snapshot.IsCancelled, snapshot.IsStorePickup, snapshot.RequiresShipping, snapshot.CarrierName, snapshot.CashOnDelivery));
-        // 23:30 UTC es el 21 a las 18:30 en Bogotá: hoy en la zona del tenant.
-        Assert.Equal(new DateOnly(2026, 11, 21), snapshot.Today);
         // Las líneas con IVA: 2 × 11.900 con el IVA incluido en el precio.
         Assert.Equal(23_800m, snapshot.ProductsTotal);
         Assert.Equal(order.NetTotal, snapshot.NetTotal);

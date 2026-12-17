@@ -25,7 +25,6 @@ public sealed class CoordinadoraGuideBuilderTests
         new(
             Guid.Parse("0193c0de-0003-7000-8000-000000000003"),
             "PED-2026-0042",
-            new DateOnly(2026, 11, 21),
             cancelled,
             storePickup,
             requiresShipping,
