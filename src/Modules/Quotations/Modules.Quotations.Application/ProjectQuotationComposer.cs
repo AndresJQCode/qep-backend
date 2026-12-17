@@ -25,6 +25,9 @@ public sealed class ProjectQuotationComposer(
         var plan = quotation.ProjectPlan
             ?? throw new InvalidOperationException("Only a quotation with a project plan can be composed.");
         var clientNames = await customers.FindNamesAsync(tenantId, [quotation.ClientId], cancellationToken);
+        // El correo al que saldrá el envío: nulo si no hay o es sólo espacios, la misma condición de SendProjectQuotationHandler.
+        var customer = await customers.FindAsync(tenantId, quotation.ClientId, cancellationToken);
+        var customerEmail = string.IsNullOrWhiteSpace(customer?.Email) ? null : customer.Email;
         Guid[] recordedBy = quotation.ProjectApproval?.RecordedBy is { } recorder ? [recorder] : [];
         var people = await advisors.FindAsync(
             tenantId,
@@ -64,7 +67,8 @@ public sealed class ProjectQuotationComposer(
             quotation.Version,
             tasksAvailable ? plan.EstimationTaskId : null,
             ApprovalOf(quotation, people),
-            quotation.SentAt);
+            quotation.SentAt,
+            customerEmail);
     }
 
     // La aprobación viaja a todo lector y sin montos (los congelados van en pricing, sólo para quien gestiona).
