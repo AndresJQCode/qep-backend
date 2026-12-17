@@ -241,17 +241,10 @@ public interface ISiigoInvoicing
     /// <summary>La tanda sin terminar que tiene a ese pedido, o <c>null</c>.</summary>
     Task<Guid?> FindQueuedBatchIdAsync(Guid tenantId, Guid orderId, CancellationToken cancellationToken);
 
-    /// <summary>Las llamadas a Siigo que fallaron, que guarda Facturación electrónica: sólo las de Siigo. <paramref name="operation"/> es
-    /// el nombre canónico de la operación; los demás filtros llegan como texto, ya validados.</summary>
+    /// <summary>Las llamadas a Siigo que fallaron, que guarda Facturación electrónica: sólo las de Siigo, con los filtros de
+    /// <paramref name="filter"/>.</summary>
     Task<CallFailures.SiigoCallFailurePageDto> ListCallFailuresAsync(
-        Guid tenantId,
-        string? operation,
-        string? status,
-        string? since,
-        string? until,
-        string? page,
-        string? pageSize,
-        CancellationToken cancellationToken);
+        Guid tenantId, CallFailures.SiigoCallFailureFilter filter, CancellationToken cancellationToken);
 
     /// <summary>La falla de Siigo con ese id; la de otro Proveedor de facturación es 404 como si no existiera.</summary>
     Task<CallFailures.SiigoCallFailureDetailDto> GetCallFailureAsync(Guid tenantId, Guid id, CancellationToken cancellationToken);

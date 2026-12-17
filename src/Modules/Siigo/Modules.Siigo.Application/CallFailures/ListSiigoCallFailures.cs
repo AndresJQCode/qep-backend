@@ -79,6 +79,8 @@ public sealed class ListSiigoCallFailuresHandler(
             : Enum.Parse<SiigoCallOperation>(query.Operation.Trim(), ignoreCase: true).ToString();
 
         return await invoicing.ListCallFailuresAsync(
-            query.TenantId, operation, query.Status, query.From, query.To, query.Page, query.PageSize, cancellationToken);
+            query.TenantId,
+            new SiigoCallFailureFilter(operation, query.Status, query.From, query.To, query.Page, query.PageSize),
+            cancellationToken);
     }
 }
