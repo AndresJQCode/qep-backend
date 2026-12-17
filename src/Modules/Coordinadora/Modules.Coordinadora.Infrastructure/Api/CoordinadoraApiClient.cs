@@ -138,7 +138,13 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
     {
         ArgumentNullException.ThrowIfNull(request);
         var p = JsonNode.Parse(request.Json)?.AsObject() ?? throw new ArgumentException("The guide request must be a JSON object.", nameof(request));
-        p["id_cliente"] = 777;
+        if (!TryClientId(credentials, out var clientId))
+        {
+            // Nada salió a Coordinadora: liberar el pedido es seguro.
+            return new CoordinadoraGuideOutcome.Rejected("client_id_invalid", ClientIdInvalidMessage);
+        }
+
+        p["id_cliente"] = clientId;
         p["usuario"] = credentials.GuidesUser;
         p["clave"] = GuidesPasswordHash(credentials.GuidesPassword);
         var body = JsonRpcBody(CreateGuideMethod, 0, p);
@@ -238,6 +244,12 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
             });
         return SendAsync(options.Value.GuidesUri(), envelope, CoordinadoraSoap.ContentType, $"{ns}#{operation}", cancellationToken);
     }
+
+    private const string ClientIdInvalidMessage = "The Coordinadora client id of the connection must be a number (id_cliente).";
+
+    /// <summary>El <c>id_cliente</c> viaja como número; el campo de la conexión es texto (<c>^[0-9A-Za-z_-]{1,32}$</c>).</summary>
+    private static bool TryClientId(CoordinadoraCredentials credentials, out long clientId) =>
+        long.TryParse(credentials.ClientId, NumberStyles.None, CultureInfo.InvariantCulture, out clientId);
 
     // --- Transporte ---
 

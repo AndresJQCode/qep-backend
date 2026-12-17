@@ -183,6 +183,18 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ANonNumericClientIdIsRejectedWithoutCallingCoordinadora()
+    {
+        var outcome = await _client.CreateGuideAsync(
+            Credentials with { ClientId = "abc" }, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Equal("client_id_invalid", rejected.Code);
+        Assert.False(string.IsNullOrWhiteSpace(rejected.Message));
+        Assert.Empty(_api.Requests);
+    }
+
+    [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
         Assert.Equal("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", CoordinadoraApiClient.GuidesPasswordHash("secret"));
