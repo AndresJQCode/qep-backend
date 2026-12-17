@@ -225,7 +225,7 @@ public sealed class CoordinadoraSettingsApiTests
         var ct = TestContext.Current.CancellationToken;
         var cityId = await ServedCityIdAsync(world.ConnectionString);
 
-        var zeroBody = CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: " 0 ", packagingType: 0);
+        var zeroBody = CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "0", packagingType: 0);
         using var zeroRequest = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(zeroBody) };
         zeroRequest.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
         var zero = await world.Client.SendAsync(zeroRequest, ct);
@@ -234,7 +234,13 @@ public sealed class CoordinadoraSettingsApiTests
         Assert.Equal("\"1\"", zero.Headers.ETag?.Tag);
         Assert.Equal("0", (await ReadAsync(zero)).GetProperty("productCode").GetString());
 
-        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), "\"1\"");
+        // El caso con espacios (CA-2 del spec padre) queda fuera de la evidencia, que muestra el "0" exacto de la tarjeta.
+        var padded = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: " 0 ", packagingType: 0), "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, padded.StatusCode);
+        Assert.Equal("\"2\"", padded.Headers.ETag?.Tag);
+        Assert.Equal("0", (await ReadAsync(padded)).GetProperty("productCode").GetString());
+
+        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), "\"2\"");
         Assert.Equal(HttpStatusCode.OK, goods.StatusCode);
         var read = await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct));
         Assert.Equal("58", read.GetProperty("productCode").GetString());
