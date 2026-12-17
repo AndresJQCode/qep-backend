@@ -103,17 +103,16 @@ public sealed class GetCoordinadoraLabelHandler(
         var content = shipment.LabelPdf;
         if (content is null)
         {
-            // Sin valor por defecto: el id_rotulo depende de la cuenta de Coordinadora. Sin él no se llama.
-            var settings = await settingsRepository.FindAsync(query.TenantId, shipment.ConnectionId, cancellationToken);
-            if (string.IsNullOrWhiteSpace(settings?.LabelId))
-            {
-                throw new CoordinadoraDomainException(
+            // Sin valor por defecto: el id_rotulo depende de la cuenta de Coordinadora. Sin él, o con un valor guardado que no es el número del
+            // rótulo (p. ej. «PDF»), no se llama: el mismo 422 de configuración inválida.
+            var settings = await settingsRepository.FindAsync(query.TenantId, shipment.ConnectionId, cancellationToken)
+                ?? throw new CoordinadoraDomainException(
                     CoordinadoraErrorCodes.SettingsValueInvalid,
                     "Set the Coordinadora label id ('labelFormat', sent as id_rotulo) in the connection settings to print the label.");
-            }
+            var labelId = settings.LabelIdForPrinting();
 
             var credentials = await CoordinadoraShipmentSupport.CredentialsAsync(connections, query.TenantId, shipment.ConnectionId, cancellationToken);
-            content = await api.PrintLabelAsync(credentials, settings.LabelId.Trim(), shipment.GuideNumber!, cancellationToken);
+            content = await api.PrintLabelAsync(credentials, labelId, shipment.GuideNumber!, cancellationToken);
         }
 
         return new CoordinadoraLabelDto(content, CoordinadoraShipmentSupport.LabelFileName(shipment));

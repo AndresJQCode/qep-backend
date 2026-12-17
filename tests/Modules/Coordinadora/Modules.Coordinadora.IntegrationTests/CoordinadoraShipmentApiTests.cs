@@ -101,6 +101,23 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal(0, world.Coordinadora.CallsTo(FakeCoordinadoraApi.PrintLabels));
     }
 
+    // CA-10: un valor viejo («PDF», del tiempo en que el campo era formato_impresion) sigue guardado, pero no es un id_rotulo: no se manda.
+    [Fact]
+    public async Task TheLiveLabelWithALegacyLabelFormatIs422AndNothingIsSent()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        await world.SaveLabelFormatAsync("PDF");
+        world.Coordinadora.On(FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.GuideCreated(FakeCoordinadoraApi.GuideNumber, withLabel: false)));
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        var label = await world.Client.GetAsync($"{world.ShipmentRoute}/label", ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, label.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.SettingsValueInvalid, await CodeOfAsync(label));
+        Assert.Equal(0, world.Coordinadora.CallsTo(FakeCoordinadoraApi.PrintLabels));
+    }
+
     [Theory]
     [InlineData("track", "Guias.rastreoSimple")]
     [InlineData("cancel", "Guias.anularGuia")]
