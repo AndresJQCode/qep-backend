@@ -254,6 +254,39 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Empty(await world.ShipmentRowsAsync());
     }
 
+    // El recaudo nace apagado y ninguna prueba lo prende salvo ésta: sólo en la base del contenedor y sin llamar a Coordinadora. Con el recaudo
+    // prendido y un pedido contraentrega no hay forma conocida de `recaudos[]`: no se arma la guía (collect_on_delivery_unsupported).
+    [Fact]
+    public async Task ACashOnDeliveryOrderWithCollectOnIs422NotReadyAndNothingIsSent()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(collectOnDelivery: true, cashOnDelivery: true);
+        var ct = TestContext.Current.CancellationToken;
+
+        var response = await world.Client.PostAsync(world.ShipmentRoute, null, ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        Assert.Equal(CoordinadoraErrorCodes.ShipmentNotReady, await CodeOfAsync(response));
+        var body = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+        var codes = body.GetProperty("details").GetProperty("missing").EnumerateArray().Select(item => item.GetProperty("code").GetString()).ToList();
+        Assert.Equal(["collect_on_delivery_unsupported"], codes);
+        Assert.Empty(world.Coordinadora.Calls);
+        Assert.Empty(await world.ShipmentRowsAsync());
+    }
+
+    [Fact]
+    public async Task ThePreviewOfACashOnDeliveryOrderWithCollectOnIsNotReady()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(collectOnDelivery: true, cashOnDelivery: true);
+        var ct = TestContext.Current.CancellationToken;
+
+        var preview = await ReadAsync(await world.Client.GetAsync($"{world.ShipmentRoute}/preview", ct));
+
+        Assert.False(preview.GetProperty("ready").GetBoolean(), preview.ToString());
+        var codes = preview.GetProperty("missing").EnumerateArray().Select(item => item.GetProperty("code").GetString()).ToList();
+        Assert.Equal(["collect_on_delivery_unsupported"], codes);
+        Assert.Empty(world.Coordinadora.Calls);
+    }
+
     [Fact]
     public async Task AnotherTenantsRouteIs403AndAForeignOrderInTheOwnRouteIs404()
     {

@@ -235,12 +235,15 @@ public sealed class CoordinadoraGuideBuilderTests
         Assert.Equal("Mercancía", CoordinadoraGuideBuilder.ContentOf([]));
     }
 
-    [Fact]
-    public void AMissingIdentificationTravelsAsZero()
+    // El NIT del destinatario viaja sólo con sus dígitos (sin el dígito de verificación ni la puntuación); sin identificación, «0».
+    [Theory]
+    [InlineData("900123456-7", "900123456")]
+    [InlineData(null, "0")]
+    public void TheRecipientNitKeepsItsDigitsOrZero(string? identification, string expected)
     {
         var ready = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(
-            Order(recipient: Recipient() with { Identification = null }), Settings(), Bogota, Medellin, null, null));
+            Order(recipient: Recipient() with { Identification = identification }), Settings(), Bogota, Medellin, null, null));
 
-        Assert.Equal("0", Parse(ready.GuideJson).GetProperty("nit_destinatario").GetString());
+        Assert.Equal(expected, Parse(ready.GuideJson).GetProperty("nit_destinatario").GetString());
     }
 }
