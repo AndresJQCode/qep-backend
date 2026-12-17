@@ -225,4 +225,32 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
 
         await ProblemAsync(response, HttpStatusCode.Conflict, "quotation.approval.closed");
     }
+
+    // CA-5: el limitador por IP del visitante es propio (60 por minuto) y no comparte la cubeta de consultar; otra IP sigue con su cupo.
+    [Fact]
+    public async Task ThePreviewLimiterAnswers429PerIp()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        using var visitor = PublicClient(factory);
+        using var other = PublicClient(factory);
+        var token = ProjectApprovalTokens.NewToken();
+
+        for (var attempt = 0; attempt < 60; attempt++)
+        {
+            using var allowed = await PublicPreviewAsync(visitor, "no-existe-esta-empresa", token);
+            Assert.Equal(HttpStatusCode.NotFound, allowed.StatusCode);
+            Assert.Equal("no-store", allowed.Headers.CacheControl?.ToString());
+        }
+
+        using var limited = await PublicPreviewAsync(visitor, "no-existe-esta-empresa", token);
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter);
+        Assert.Equal("no-store", limited.Headers.CacheControl?.ToString());
+        using var otherIp = await PublicPreviewAsync(other, "no-existe-esta-empresa", token);
+        Assert.Equal(HttpStatusCode.NotFound, otherIp.StatusCode);
+
+        // La cubeta de consultar no se gastó con las casillas: el visitante todavía puede recargar la página.
+        using var lookup = await LookupAsync(visitor, "no-existe-esta-empresa", token);
+        Assert.Equal(HttpStatusCode.NotFound, lookup.StatusCode);
+    }
 }

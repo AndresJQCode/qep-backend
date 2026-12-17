@@ -591,6 +591,15 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         using var noClientHeader = await withoutHeader.PostAsJsonAsync(
             PublicUrl(sent.Slug, "lookup"), new { token = sent.Token }, Ct);
 
+        // La vista previa del total (tarjeta 529) corre igual: sin sesión y con X-Qep-Client es 200; sin él, el 403 de CSRF.
+        using var preview = await PublicPreviewAsync(client, sent.Slug, sent.Token, [setup.Prototype.Mobile]);
+        using var previewWithoutHeader = await withoutHeader.PostAsJsonAsync(
+            PublicUrl(sent.Slug, "preview"), new { token = sent.Token, acceptedOptionalPhaseIds = Array.Empty<Guid>() }, Ct);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Equal("no-store", preview.Headers.CacheControl?.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, previewWithoutHeader.StatusCode);
+        Assert.Contains("X-Qep-Client", await previewWithoutHeader.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
+
         Assert.Equal(HttpStatusCode.OK, plain.StatusCode);
         Assert.Equal(HttpStatusCode.OK, cookie.StatusCode);
         Assert.Equal(await plain.Content.ReadAsStringAsync(Ct), await cookie.Content.ReadAsStringAsync(Ct));
