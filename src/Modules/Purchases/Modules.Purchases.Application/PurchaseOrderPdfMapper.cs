@@ -36,14 +36,17 @@ public static class PurchaseOrderPdfMapper
                 // D-5: lo confirmado manda donde existe; el subtotal del detalle ya lo usa.
                 var quantity = line.ConfirmedQuantity ?? line.Quantity;
                 var unitCost = line.ConfirmedUnitCost ?? line.UnitCost;
+                // Spec 2026-12-17 R4: la línea vinculada se imprime como el pedido del mayorista («Vr. unitario» con IVA y
+                // «Vr. total» de la línea), así unitario × cantidad = importe impreso. La externa sigue con el costo sin IVA.
+                var vatIncluded = line.UnitPriceWithTax is not null;
                 return new PurchaseOrderPdfLine(
                     line.Code,
                     line.Name,
                     // Una línea Added no tiene cantidad pedida: sin la confirmada se imprime «—».
                     quantity?.ToString("#,0.##", numbers) ?? "—",
-                    Money(unitCost),
+                    Money(vatIncluded ? line.UnitPriceWithTax : unitCost),
                     $"{line.TaxRatePercent.ToString("0.##", numbers)} %",
-                    Money(line.Subtotal));
+                    Money(vatIncluded ? line.Total : line.Subtotal));
             })
             .ToList();
 
@@ -61,7 +64,8 @@ public static class PurchaseOrderPdfMapper
             Money(detail.Totals?.Tax),
             Money(detail.Totals?.Total),
             detail.Lines.Any(line => line.ConfirmedQuantity is not null || line.ConfirmedUnitCost is not null),
-            detail.ShowPrices);
+            detail.ShowPrices,
+            detail.Lines.Any(line => line.UnitPriceWithTax is not null));
     }
 
     // El envío se busca en el historial y no por el estado: una orden cancelada después de enviarse conserva la fecha del envío.

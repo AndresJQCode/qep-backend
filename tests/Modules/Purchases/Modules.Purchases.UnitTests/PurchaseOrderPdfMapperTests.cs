@@ -20,7 +20,9 @@ public sealed class PurchaseOrderPdfMapperTests
         decimal? subtotal,
         decimal? confirmedQuantity = null,
         decimal? confirmedUnitCost = null,
-        string lineStatus = "Pending") =>
+        string lineStatus = "Pending",
+        decimal? unitPriceWithTax = null,
+        decimal? total = null) =>
         new(
             Guid.CreateVersion7(),
             Guid.CreateVersion7(),
@@ -32,7 +34,9 @@ public sealed class PurchaseOrderPdfMapperTests
             confirmedUnitCost,
             19m,
             lineStatus,
-            subtotal);
+            subtotal,
+            UnitPriceWithTax: unitPriceWithTax,
+            Total: total);
 
     private static PurchaseOrderDetailDto Detail(
         string currency,
@@ -180,6 +184,68 @@ public sealed class PurchaseOrderPdfMapperTests
         Assert.Equal(("2", "$ 60", "$ 120"), (line.Quantity, line.UnitCost, line.Subtotal));
         Assert.Equal(("SKU-A", "Camiseta", "19 %"), (line.Code, line.Name, line.TaxRate));
         Assert.True(document.ShowsConfirmedValues);
+    }
+
+    // Spec 2026-12-17 R4: una línea vinculada se imprime como el pedido del mayorista: el unitario con IVA y el total de la
+    // línea, así unitario × cantidad = importe impreso, y subtotal + IVA = total en los totales.
+    [Fact]
+    public void MapPrintsTheVatIncludedUnitPriceAndLineTotalForALinkedLine()
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail(
+                "USD",
+                [
+                    Line(7m, 8403.36m, 58823.53m, unitPriceWithTax: 10000m, total: 70000m),
+                    Line(3m, 8403.35m, 25210.06m, unitPriceWithTax: 9999.99m, total: 29999.97m),
+                ],
+                new PurchaseOrderTotalsDto(84033.59m, 15966.38m, 99999.97m)),
+            Supplier,
+            "Distribuidor",
+            Regional(),
+            Bogota);
+
+        Assert.True(document.PricesIncludeTax);
+        Assert.Equal(
+            [("7", "US$ 10.000,00", "US$ 70.000,00"), ("3", "US$ 9.999,99", "US$ 29.999,97")],
+            document.Lines.Select(line => (line.Quantity, line.UnitCost, line.Subtotal)));
+        Assert.Equal(("US$ 84.033,59", "US$ 15.966,38", "US$ 99.999,97"), (document.Subtotal, document.Tax, document.Total));
+    }
+
+    // Lo confirmado manda también en la línea vinculada: el unitario con IVA confirmado y su total.
+    [Fact]
+    public void MapPrintsTheConfirmedVatIncludedPriceOfALinkedLine()
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail(
+                "USD",
+                [Line(3m, 8403.36m, 25210.06m, confirmedQuantity: 3m, confirmedUnitCost: 8403.35m, lineStatus: "Changed",
+                    unitPriceWithTax: 9999.99m, total: 29999.97m)],
+                new PurchaseOrderTotalsDto(25210.06m, 4789.91m, 29999.97m),
+                "Confirmed"),
+            Supplier,
+            "Distribuidor",
+            Regional(),
+            Bogota);
+
+        var line = Assert.Single(document.Lines);
+        Assert.Equal(("3", "US$ 9.999,99", "US$ 29.999,97"), (line.Quantity, line.UnitCost, line.Subtotal));
+        Assert.True(document.ShowsConfirmedValues);
+    }
+
+    // No objetivo del spec: la orden externa se imprime como antes (costo sin IVA y subtotal sin IVA).
+    [Fact]
+    public void MapKeepsTheCostWithoutTaxForAnExternalLine()
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("USD", [Line(7m, 8403.36m, 58823.52m)], new PurchaseOrderTotalsDto(58823.52m, 11176.47m, 69999.99m)),
+            Supplier,
+            "Distribuidor",
+            Regional(),
+            Bogota);
+
+        var line = Assert.Single(document.Lines);
+        Assert.False(document.PricesIncludeTax);
+        Assert.Equal(("US$ 8.403,36", "US$ 58.823,52"), (line.UnitCost, line.Subtotal));
     }
 
     [Theory]

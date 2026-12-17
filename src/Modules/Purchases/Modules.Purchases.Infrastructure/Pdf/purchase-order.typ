@@ -102,9 +102,10 @@
     text(fill: white, weight: "bold")[Código],
     text(fill: white, weight: "bold")[Producto],
     text(fill: white, weight: "bold")[Cantidad],
-    text(fill: white, weight: "bold")[Costo],
+    // Orden vinculada (spec 2026-12-17): unitario con IVA y total de la línea, como el pedido del mayorista.
+    text(fill: white, weight: "bold")[#if data.pricesIncludeTax [Vr. unitario] else [Costo]],
     text(fill: white, weight: "bold")[IVA],
-    text(fill: white, weight: "bold")[Subtotal],
+    text(fill: white, weight: "bold")[#if data.pricesIncludeTax [Vr. total] else [Subtotal]],
   ),
   ..data.lines.map(fila => (
     [#fila.code],
@@ -119,6 +120,11 @@
 #if data.showsConfirmedValues [
   #v(4pt)
   #text(size: 7.5pt, fill: apagado)[Cantidades y costos confirmados por el proveedor.]
+]
+
+#if data.pricesIncludeTax [
+  #v(4pt)
+  #text(size: 7.5pt, fill: apagado)[Valores con IVA incluido; el subtotal de abajo es sin IVA.]
 ]
 
 // ---------------------------------------------------------------------------- totales
