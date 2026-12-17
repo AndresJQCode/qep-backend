@@ -35,7 +35,9 @@ public sealed class PreviewPurchaseOrderHandler(
 
         var show = build.ShowPrices;
         var priced = build.Lines
-            .Select(draft => (Draft: draft, Subtotal: PurchaseOrderMath.Subtotal(draft.Quantity, draft.UnitCost)))
+            // Spec 2026-12-17: la misma cuenta que la línea guardada; una vinculada calcula sobre su precio con IVA.
+            .Select(draft => (Draft: draft, Amounts: PurchaseOrderMath.Line(
+                draft.Quantity, draft.UnitCost, draft.Listing?.UnitPrice, draft.TaxRatePercent)!.Value))
             .ToList();
         var lines = priced
             .Select(pair => new PurchaseOrderPreviewLineDto(
@@ -44,13 +46,12 @@ public sealed class PreviewPurchaseOrderHandler(
                 pair.Draft.Code,
                 pair.Draft.Name,
                 pair.Draft.TaxRatePercent,
-                show ? pair.Subtotal : null,
+                show ? pair.Amounts.Subtotal : null,
                 show && pair.Draft.Listing is { } listing
                     ? new PurchaseOrderListPriceDto(listing.BasePrice, listing.DiscountPercent, listing.UnitPrice)
                     : null))
             .ToList();
-        var totals = PurchaseOrderMath.Sum(
-            priced.Select(pair => (pair.Subtotal, PurchaseOrderMath.Tax(pair.Subtotal, pair.Draft.TaxRatePercent))));
+        var totals = PurchaseOrderMath.Sum(priced.Select(pair => (pair.Amounts.Subtotal, pair.Amounts.Tax)));
 
         return new PurchaseOrderPreviewDto(lines, show ? PurchaseOrderComposer.ToTotals(totals) : null, build.Currency, show);
     }

@@ -186,6 +186,8 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
         line.Property(value => value.ListBasePrice).HasColumnName("list_base_price").HasPrecision(14, 2);
         line.Property(value => value.ListDiscountPercent).HasColumnName("list_discount_percent").HasPrecision(5, 2);
         line.Property(value => value.ListUnitPrice).HasColumnName("list_unit_price").HasPrecision(14, 2);
+        // Spec 2026-12-17: el precio con IVA que aprobó el mayorista. Nulo en las filas anteriores (no se migran).
+        line.Property(value => value.ConfirmedListUnitPrice).HasColumnName("confirmed_list_unit_price").HasPrecision(14, 2);
         // Las filas que ya existen quedan en false: la migración agrega la columna con ese default.
         line.Property(value => value.CreatedInCatalog).HasColumnName("created_in_catalog");
         line.HasIndex(OrderIdColumn, LineOrdinal).HasDatabaseName("IX_purchase_order_lines_order_ordinal");

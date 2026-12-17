@@ -233,7 +233,7 @@ public sealed class PurchaseOrder
             // Un id que no es de la orden, o que ya se usó, es una línea que el mayorista agregó.
             if (final.SourceLineId is { } sourceId && pending.Remove(sourceId, out var line))
             {
-                line.Confirm(final.Quantity, final.UnitCost);
+                line.Confirm(final.Quantity, final.UnitCost, final.UnitPrice);
             }
             else
             {

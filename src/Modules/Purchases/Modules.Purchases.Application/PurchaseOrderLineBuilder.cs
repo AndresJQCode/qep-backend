@@ -21,7 +21,8 @@ public sealed record PurchaseOrderLineBuild(
 /// total distinto del que el alta guarda.
 /// <para>Mayorista fase 3: con un proveedor vinculado (<see cref="PurchasesSupplierRef.LinkedTenantId"/>) las variantes son del
 /// mayorista y el precio sale de su lista (<see cref="IWholesaleCatalog"/>, que verifica la relación); la moneda y el costo del
-/// cuerpo se ignoran (D-11) y el costo guardado es la lista sin IVA (D-9).</para>
+/// cuerpo se ignoran (D-11) y el costo guardado es la lista sin IVA (D-9). Los importes no salen de ese costo sino del precio
+/// de lista con IVA, con la cuenta del pedido del mayorista (spec 2026-12-17, <see cref="PurchaseOrderMath.Line"/>).</para>
 /// </summary>
 public sealed class PurchaseOrderLineBuilder(
     IPurchasesSupplierLookup suppliers,
