@@ -273,6 +273,35 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
     }
 
+    // CA-2: el código externo llega a error_code, al DTO, a la auditoría y al 422 del rótulo; sólo entra si es un identificador corto.
+    [Theory]
+    [InlineData("0", "0")]
+    [InlineData("-32602", "-32602")]
+    [InlineData("\"E_CIUDAD\"", "E_CIUDAD")]
+    [InlineData("\"Pedro Perez 3189023450\"", "error")]
+    [InlineData("\"abcdefghijklmnopqrstuvwxyzabcdefg\"", "error")]
+    public async Task AnExternalErrorCodeIsKeptOnlyWhenItIsAShortIdentifier(string code, string expected)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":" + code + ",\"message\":\"Ciudad de destino no valida\"},\"id\":0}");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Code);
+    }
+
+    [Fact]
+    public async Task ALabelRejectionNamesOnlyASafeCode()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, """{"jsonrpc":"2.0","error":{"code":"Pedro Perez","message":"Guia no existe"},"id":777}""");
+
+        var rejected = await Assert.ThrowsAsync<CoordinadoraDomainException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, rejected.Code);
+        Assert.Contains("(error)", rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("Pedro", rejected.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task AResultErrorOnCreateIsARejection()
     {
@@ -379,8 +408,10 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
         var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
 
-        // errorDetail sí lleva el mensaje completo; el log no.
-        Assert.Equal(message, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+        // errorDetail sí lleva el mensaje completo; el log no. El código externo no es un identificador corto: llega como `error`.
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Equal(message, rejected.Message);
+        Assert.Equal("error", rejected.Code);
         var entry = Assert.Single(_log.Entries);
         foreach (var piece in new[] { "3189023450", "Pedro", "Perez", "Calle 40", "invalido" })
         {

@@ -212,12 +212,12 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
     private GuideReply.Refused Refused(CoordinadoraCredentials credentials, string operation, string? code, string? message)
     {
-        var rejectionCode = code ?? "error";
+        // El código es texto externo: el mismo valor seguro va al log, a error_code, al DTO, a la auditoría y al detalle del 422 del rótulo.
+        var safeCode = SafeCode(code ?? "error");
         var clean = CleanMessage(message, credentials);
-        var safeCode = SafeCode(rejectionCode);
         var length = clean.Length;
         LogCallRejected(logger, operation, credentials.ConnectionId, safeCode, length);
-        return new GuideReply.Refused(rejectionCode, clean);
+        return new GuideReply.Refused(safeCode, clean);
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora {Operation} for connection {ConnectionId} was not sent ({Reason}).")]
