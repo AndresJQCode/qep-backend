@@ -90,6 +90,29 @@ public sealed class CoordinadoraSettingsApiTests
         Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(100)]
+    public async Task AServiceLevelOutsideTheClosedListIs422OnTheServiceLevelField(int level)
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+        var body = CoordinadoraShipmentWorld.SettingsBody(cityId, serviceLevel: level);
+        using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync($"Coordinadora_configuracion_nivel_servicio_{level}_422.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.Equal(["serviceLevel"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList());
+        Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
+    }
+
     [Fact]
     public async Task AnAutomaticPackagingWithProductCodeZeroSavesAndGoodsAcceptsAnyCode()
     {

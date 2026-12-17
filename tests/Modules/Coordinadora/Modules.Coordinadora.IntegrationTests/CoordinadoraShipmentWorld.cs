@@ -79,7 +79,8 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         string? labelFormat = null,
         bool collectOnDelivery = false,
         string? productCode = "0",
-        int packagingType = 0) =>
+        int packagingType = 0,
+        int? serviceLevel = 1) =>
         new
         {
             senderName,
@@ -88,7 +89,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             senderCityId,
             accountCode = "1",
             productCode,
-            serviceLevel = 1,
+            serviceLevel,
             div = (string?)null,
             defaultPackage = new { heightCm = 10, widthCm = 20, lengthCm = 30, weightKg = 1.5m, units = 1 },
             packagingType,
