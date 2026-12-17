@@ -229,7 +229,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
     [Theory]
     [InlineData(HttpStatusCode.OK)]
-    [InlineData(HttpStatusCode.InternalServerError)]
+    [InlineData(HttpStatusCode.BadRequest)]
     public async Task AJsonRpcErrorOnCreateIsARejectionWithItsMessage(HttpStatusCode status)
     {
         _api.On(GuidesPath, status, """{"jsonrpc":"2.0","error":{"code":0,"message":"Ciudad de destino no valida"},"id":0}""");
@@ -239,6 +239,38 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
         Assert.Equal(("0", "Ciudad de destino no valida"), (rejected.Code, rejected.Message));
         Assert.Single(_api.Requests);
+    }
+
+    // D-1 (spec 2026-12-17 deuda): un 5xx dice que el servidor falló, y pudo fallar después de crear la guía (y cobrarla). Con o sin `error`,
+    // es «sin respuesta»: Unknown, el pedido queda retenido y nada se reenvía.
+    [Theory]
+    [InlineData(HttpStatusCode.InternalServerError, """{"jsonrpc":"2.0","error":{"code":-32603,"message":"Internal error"},"id":0}""", "http_500")]
+    [InlineData(HttpStatusCode.ServiceUnavailable, """{"jsonrpc":"2.0","error":{"code":0,"message":"Ciudad de destino no valida"},"id":0}""", "http_503")]
+    [InlineData(HttpStatusCode.BadGateway, """{"jsonrpc":"2.0","error":{"code":-32000},"id":0}""", "http_502")]
+    public async Task AServerErrorWithAJsonRpcErrorOnCreateIsUnknownAndNothingIsResent(HttpStatusCode status, string answer, string reason)
+    {
+        _api.On(GuidesPath, status, answer);
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(reason, Assert.IsType<CoordinadoraGuideOutcome.Transient>(outcome).Reason);
+        Assert.Single(_api.Requests);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains(reason, entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("rejected", entry.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain("Ciudad", entry.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task ALabelServerErrorWithAJsonRpcErrorIsUnavailable()
+    {
+        _api.On(GuidesPath, HttpStatusCode.InternalServerError, """{"jsonrpc":"2.0","error":{"code":4,"message":"Guia no existe"},"id":777}""");
+
+        var unavailable = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
     }
 
     [Fact]
