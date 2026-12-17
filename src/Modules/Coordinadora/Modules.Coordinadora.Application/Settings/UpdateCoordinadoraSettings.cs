@@ -29,7 +29,9 @@ public sealed record UpdateCoordinadoraSettingsCommand(
     long ExpectedVersion) : ICommand<CoordinadoraSettingsDto>;
 
 /// <summary>La forma del cuerpo (§5.2): los largos son los de las columnas y los rangos los del dominio. Cada error lleva el campo en
-/// camelCase (422 <c>validation.failed</c> con <c>errors</c>). Todo es opcional: la pantalla guarda de a pedazos y <c>readiness</c> dice qué falta.</summary>
+/// camelCase (422 <c>validation.failed</c> con <c>errors</c>). Todo es opcional: la pantalla guarda de a pedazos y <c>readiness</c> dice qué falta.
+/// Con <c>packagingType</c> 0 (<c>ubl</c> automática) un <c>productCode</c> presente tiene que ser <c>"0"</c> (Coordinadora rechazó la guía, 2026-12-17):
+/// la regla es <see cref="CoordinadoraSettings.ProductCodeFitsPackaging"/>, la misma del dominio, y el error cae en <c>productCode</c>.</summary>
 public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<UpdateCoordinadoraSettingsCommand>
 {
     public UpdateCoordinadoraSettingsValidator()
@@ -39,6 +41,9 @@ public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<Upda
         RuleFor(command => command.SenderPhone).MaximumLength(CoordinadoraSettings.PhoneMaxLength);
         RuleFor(command => command.AccountCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
         RuleFor(command => command.ProductCode).MaximumLength(CoordinadoraSettings.CodeMaxLength);
+        RuleFor(command => command.ProductCode)
+            .Must((command, code) => CoordinadoraSettings.ProductCodeFitsPackaging(command.PackagingType, code))
+            .WithMessage("'productCode' must be '0' when 'packagingType' is 0 (automatic).");
         RuleFor(command => command.Div).MaximumLength(CoordinadoraSettings.CodeMaxLength);
         RuleFor(command => command.LabelFormat).MaximumLength(CoordinadoraSettings.LabelFormatMaxLength);
         RuleFor(command => command.ServiceLevel)

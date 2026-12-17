@@ -61,7 +61,7 @@ public sealed class CoordinadoraSettingsApiTests
         await ApiEvidence.WriteAsync("Coordinadora_configuracion_ubl0_producto58_422.json", request, body, response);
 
         Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
-        var problem = await ReadAsync(response);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
         Assert.Equal(["productCode"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList());
         Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
