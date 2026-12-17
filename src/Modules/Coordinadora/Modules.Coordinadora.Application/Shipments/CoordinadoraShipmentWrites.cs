@@ -107,7 +107,9 @@ public sealed class ResolveCoordinadoraShipmentValidator : AbstractValidator<Res
         RuleFor(command => command.GuideNumber)
             .NotEmpty()
             .MaximumLength(CoordinadoraShipment.GuideNumberMaxLength)
-            .Matches(CoordinadoraShipment.GuideNumberPattern)
+            // No un regex: en .NET `$` acepta un `\n` final y "AB-12\n" pasaría.
+            .Must(CoordinadoraShipment.IsValidGuideNumber)
+            .WithMessage("'Guide Number' is not in the correct format.")
             .When(command => command.Outcome == Exists);
     }
 }

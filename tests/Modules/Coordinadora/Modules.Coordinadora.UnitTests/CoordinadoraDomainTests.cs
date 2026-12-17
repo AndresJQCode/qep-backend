@@ -287,6 +287,19 @@ public sealed class CoordinadoraShipmentTests
     public void AGuideNumberIsLettersDigitsOrDashesUpToItsColumn(string? number, bool expected) =>
         Assert.Equal(expected, CoordinadoraShipment.IsValidGuideNumber(number));
 
+    // El validador del /resolve usa la misma regla: en .NET `$` acepta un `\n` final, así que un Matches con regex lo dejaba pasar.
+    [Theory]
+    [InlineData("AB-12", true)]
+    [InlineData("AB-12\n", false)]
+    [InlineData("AB 12", false)]
+    public void TheResolveValidatorUsesTheSameGuideNumberRule(string number, bool valid)
+    {
+        var validator = new Modules.Coordinadora.Application.Shipments.ResolveCoordinadoraShipmentValidator();
+        var result = validator.Validate(new Modules.Coordinadora.Application.Shipments.ResolveCoordinadoraShipmentCommand(
+            Guid.NewGuid(), Guid.NewGuid(), "exists", number));
+        Assert.Equal(valid, result.IsValid);
+    }
+
     [Fact]
     public void ResolvingNeedsAnUnknownAndExistsNeedsANumber()
     {
