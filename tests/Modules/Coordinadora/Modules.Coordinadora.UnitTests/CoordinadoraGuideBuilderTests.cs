@@ -114,7 +114,7 @@ public sealed class CoordinadoraGuideBuilderTests
     public void AnAccountOrProductCodeThatIsNotANumberTravelsAsTextForCoordinadoraToReject()
     {
         var settings = CoordinadoraSettings.Create(Guid.CreateVersion7(), Guid.CreateVersion7());
-        settings.Update(CoordinadoraSettingsTests.CompleteInput() with { SenderCityId = SenderCityId, AccountCode = "AB-1", ProductCode = "007" });
+        settings.Update(CoordinadoraSettingsTests.CompleteInput() with { SenderCityId = SenderCityId, AccountCode = "AB-1", ProductCode = "007", PackagingType = CoordinadoraSettings.PackagingGoods });
 
         var ready = Assert.IsType<CoordinadoraBuildResult.Ready>(CoordinadoraGuideBuilder.Build(Order(), settings, Bogota, Medellin, null, null));
 

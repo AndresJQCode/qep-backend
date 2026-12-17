@@ -90,6 +90,47 @@ public sealed class CoordinadoraSettingsTests
             CoordinadoraErrorCodes.SettingsValueInvalid,
             Assert.Throws<CoordinadoraDomainException>(() => NewSettings().Update(CompleteInput() with { PackagingType = 2 })).Code);
 
+    [Theory]
+    [InlineData("58")]
+    [InlineData("00")]
+    [InlineData(" 7 ")]
+    public void AnAutomaticPackagingWithAProductCodeOtherThanZeroIsRejected(string productCode)
+    {
+        var settings = NewSettings();
+
+        var error = Assert.Throws<CoordinadoraDomainException>(
+            () => settings.Update(CompleteInput() with { PackagingType = CoordinadoraSettings.PackagingAutomatic, ProductCode = productCode }));
+
+        Assert.Equal(CoordinadoraErrorCodes.SettingsProductCodeMustBeZero, error.Code);
+        Assert.Contains("productCode", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, settings.Version);
+    }
+
+    [Theory]
+    [InlineData("0", "0")]
+    [InlineData(" 0 ", "0")]
+    [InlineData(null, null)]
+    [InlineData("   ", null)]
+    public void AnAutomaticPackagingAcceptsZeroOrNoProductCode(string? productCode, string? saved)
+    {
+        var settings = NewSettings();
+
+        settings.Update(CompleteInput() with { PackagingType = CoordinadoraSettings.PackagingAutomatic, ProductCode = productCode });
+
+        Assert.Equal(saved, settings.ProductCode);
+        Assert.Equal(1, settings.Version);
+    }
+
+    [Fact]
+    public void GoodsPackagingAcceptsAnyProductCode()
+    {
+        var settings = NewSettings();
+
+        settings.Update(CompleteInput() with { PackagingType = CoordinadoraSettings.PackagingGoods, ProductCode = "58" });
+
+        Assert.Equal("58", settings.ProductCode);
+    }
+
     [Fact]
     public void ADeclaredValueMinimumWithCentsOrNegativeIsRejected()
     {

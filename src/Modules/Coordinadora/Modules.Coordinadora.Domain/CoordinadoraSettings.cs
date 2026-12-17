@@ -36,6 +36,10 @@ public sealed class CoordinadoraSettings
     public const int PackagingAutomatic = 0;
     public const int PackagingGoods = 1;
 
+    /// <summary>El único <c>codigo_producto</c> que Coordinadora acepta con <c>ubl</c> automática («El codigo de producto para la ubl cero
+    /// debe de ser cero», 2026-12-17). Exacto: <c>"00"</c> no cuenta mientras no se verifique con Coordinadora.</summary>
+    public const string AutomaticPackagingProductCode = "0";
+
     private CoordinadoraSettings()
     {
     }
@@ -142,6 +146,13 @@ public sealed class CoordinadoraSettings
             throw Invalid("packagingType", "must be 0 (automatic) or 1 (goods)");
         }
 
+        if (!ProductCodeFitsPackaging(input.PackagingType, input.ProductCode))
+        {
+            throw new CoordinadoraDomainException(
+                CoordinadoraErrorCodes.SettingsProductCodeMustBeZero,
+                $"The Coordinadora setting 'productCode' must be '{AutomaticPackagingProductCode}' when 'packagingType' is {PackagingAutomatic} (automatic).");
+        }
+
         PackagingType = input.PackagingType;
         if (input.DeclaredValueMinimum < 0 || input.DeclaredValueMinimum != decimal.Truncate(input.DeclaredValueMinimum))
         {
@@ -177,6 +188,20 @@ public sealed class CoordinadoraSettings
         }
 
         return missing;
+    }
+
+    /// <summary>La regla de la combinación, compartida por el dominio y el validador. Con <see cref="PackagingAutomatic"/> un código de producto
+    /// presente (no nulo ni en blanco) tiene que ser <see cref="AutomaticPackagingProductCode"/> tras recortarlo. Con cualquier otro tipo de
+    /// empaque (incluido uno inválido, que ya rechaza su propia regla) o sin código, no hay restricción.</summary>
+    public static bool ProductCodeFitsPackaging(int packagingType, string? productCode)
+    {
+        if (packagingType != PackagingAutomatic)
+        {
+            return true;
+        }
+
+        var trimmed = productCode?.Trim();
+        return string.IsNullOrEmpty(trimmed) || string.Equals(trimmed, AutomaticPackagingProductCode, StringComparison.Ordinal);
     }
 
     private static string? Text(string? value, int maxLength, string field)
