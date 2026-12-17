@@ -166,6 +166,25 @@ public sealed class CoordinadoraShipmentApiTests
         Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
     }
 
+    // Un 5xx con un error JSON-RPC no es un rechazo: el servidor pudo fallar después de crear (y cobrar) la guía. Unknown, pedido retenido, una llamada.
+    [Fact]
+    public async Task AServerErrorWithAJsonRpcErrorLeavesTheGuideUnknownAndDoesNotResend()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        world.Coordinadora.On(
+            FakeCoordinadoraApi.CreateGuide, _ => Task.FromResult(FakeCoordinadoraApi.JsonRpcError(-32603, "Internal error", HttpStatusCode.InternalServerError)));
+
+        var first = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var second = await ReadAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+
+        Assert.Equal("Unknown", first.GetProperty("status").GetString());
+        Assert.Equal("Unknown", second.GetProperty("status").GetString());
+        Assert.Equal(first.GetProperty("id").GetGuid(), second.GetProperty("id").GetGuid());
+        Assert.Equal(1, world.Coordinadora.CallsTo(FakeCoordinadoraApi.CreateGuide));
+        Assert.Equal([("Unknown", (string?)null)], await world.ShipmentRowsAsync());
+    }
+
     [Fact]
     public async Task ATimeoutLeavesTheGuideUnknownAndResolveMissingFreesTheOrder()
     {
