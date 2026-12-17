@@ -1,5 +1,11 @@
 using System.Net;
 using System.Net.Http.Json;
+using FluentValidation;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Modules.Coordinadora.Application.Settings;
 using Qep.Testing;
 using static Modules.Coordinadora.IntegrationTests.CoordinadoraApiHarness;
 
@@ -87,6 +93,25 @@ public sealed class CoordinadoraSettingsApiTests
         var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
         Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
         Assert.Equal(["productCode"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList());
+        Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
+    }
+
+    // CA-5 del spec 2026-12-17-coordinadora-ubl-producto: sin el validador (primera capa) la regla de dominio (segunda capa) llega por el mapeo central.
+    [Fact]
+    public async Task WithoutTheValidatorTheDomainRuleAnswers422WithItsOwnCode()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+        await using var host = WithoutTheSettingsValidator(world.Factory);
+        using var client = CreateClient(host, world.Tenant.OwnerUserId, world.TenantId, ManagerPermissions);
+
+        var response = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 0), "\"0\"", client);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+        Assert.Equal("coordinadora.settings.product_code_must_be_zero", problem.GetProperty("code").GetString());
+        Assert.False(problem.TryGetProperty("errors", out _), problem.ToString());
         Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
     }
 
@@ -195,7 +220,7 @@ public sealed class CoordinadoraSettingsApiTests
         var ct = TestContext.Current.CancellationToken;
         var cityId = await ServedCityIdAsync(world.ConnectionString);
 
-        var zeroBody = CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: " 0 ", packagingType: 0);
+        var zeroBody = CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "0", packagingType: 0);
         using var zeroRequest = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(zeroBody) };
         zeroRequest.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
         var zero = await world.Client.SendAsync(zeroRequest, ct);
@@ -204,7 +229,12 @@ public sealed class CoordinadoraSettingsApiTests
         Assert.Equal("\"1\"", zero.Headers.ETag?.Tag);
         Assert.Equal("0", (await ReadAsync(zero)).GetProperty("productCode").GetString());
 
-        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), "\"1\"");
+        // El caso con espacios (CA-2 del spec padre) queda fuera de la evidencia, que muestra el "0" exacto de la tarjeta.
+        var padded = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: " 0 ", packagingType: 0), "\"1\"");
+        Assert.Equal(HttpStatusCode.OK, padded.StatusCode);
+        Assert.Equal("0", (await ReadAsync(padded)).GetProperty("productCode").GetString());
+
+        var goods = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, productCode: "58", packagingType: 1), padded.Headers.ETag!.Tag);
         Assert.Equal(HttpStatusCode.OK, goods.StatusCode);
         var read = await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct));
         Assert.Equal("58", read.GetProperty("productCode").GetString());
@@ -312,11 +342,19 @@ public sealed class CoordinadoraSettingsApiTests
         Assert.Empty(world.Coordinadora.Calls);
     }
 
-    private static async Task<HttpResponseMessage> PutAsync(CoordinadoraShipmentWorld world, object body, string ifMatch)
+    // Host derivado sin reglas de validación: quita la primera capa para que se vea la segunda (dominio -> mapeo central).
+    private static WebApplicationFactory<Program> WithoutTheSettingsValidator(QepApiFactory factory) =>
+        factory.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IValidator<UpdateCoordinadoraSettingsCommand>>();
+            services.AddScoped<IValidator<UpdateCoordinadoraSettingsCommand>>(_ => new InlineValidator<UpdateCoordinadoraSettingsCommand>());
+        }));
+
+    private static async Task<HttpResponseMessage> PutAsync(CoordinadoraShipmentWorld world, object body, string ifMatch, HttpClient? client = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(body) };
         request.Headers.TryAddWithoutValidation("If-Match", ifMatch);
-        return await world.Client.SendAsync(request, TestContext.Current.CancellationToken);
+        return await (client ?? world.Client).SendAsync(request, TestContext.Current.CancellationToken);
     }
 }
 
