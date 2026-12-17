@@ -6728,7 +6728,7 @@ producción, y el sandbox se usa cambiándolas en el ambiente).
 barata las verifica, así que se confirman con la primera cotización y la primera guía. La configuración vive bajo
 `/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
 `If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
-`productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
+`productCode`, `serviceLevel` (nulo, o uno de `1`, `22` o `26`; con otro entero el `PUT` responde `422 validation.failed` con `errors.serviceLevel`, y el dominio `coordinadora.settings.service_level_not_allowed`), `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
 tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`, que es el **`id_rotulo`** de `Guias.imprimirRotulos` (sin valor por defecto: depende de la cuenta, y es el número del rótulo; sin él, o con un valor guardado que no es numérico como el `PDF` de antes, el rótulo en vivo responde `422 coordinadora.settings.value_invalid` y no se llama). En el código es `LabelId`; el nombre JSON y la columna `label_format` no cambian. El `GET` trae
 `readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
 

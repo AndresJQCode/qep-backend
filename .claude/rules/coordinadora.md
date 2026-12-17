@@ -27,6 +27,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `productCode` no se restringe (la configuración queda `sender_incomplete`) y con `packagingType = 1` tampoco. El armador **no corrige ni fuerza**
   el valor: manda lo guardado, y una fila vieja con la combinación mala no se migra ni se borra (sólo el siguiente `PUT` la rechaza).
   `"00"` no cuenta como cero mientras no se verifique con Coordinadora (la cotización manda `producto` como texto tal cual).
+- **El nivel de servicio es una lista cerrada: `1`, `22` y `26`** (`serviceLevel`, `nivel_servicio`; `CoordinadoraSettings.AllowedServiceLevels`, una sola
+  fuente para `Update` y el validador del `PUT`: 422 `validation.failed` con `errors.serviceLevel` y, si el validador se salta, el dominio
+  `coordinadora.settings.service_level_not_allowed`). **Sale del desplegable que el owner pegó el 2026-12-17, no de la documentación de Coordinadora.**
+  Los nombres (Estándar, Recaudo contra entrega, Entrega mismo día) los pone el frontend y el backend no los devuelve ni los nombra en el código. **No se
+  asume relación del `22` con `collectOnDelivery` ni con `collect_on_delivery_unsupported`.** Una fila vieja con otro nivel (antes valía 0-99) no se
+  migra ni se borra, sin `CHECK`: se lee igual y el armador y el cotizador mandan lo guardado; sólo el siguiente `PUT` la rechaza. Decisión pendiente
+  del owner (DP-1): si la lista completa de Coordinadora tiene más niveles; si aparecen, se agregan a `AllowedServiceLevels` y aquí.
 - **No hay reenvío de una guía.** Coordinadora no tiene clave de idempotencia: un timeout o un 5xx al crear deja la fila en `Unknown`
   y la resuelve una persona (`POST …/resolve`), nunca un reintento automático. Una `Pending` cuyo reclamo de 2 min venció pasa a
   `Unknown` al leerla (`ExpireIfStale`). «Reintentar la Pending» generaría dos guías que Coordinadora cobra. Por lo mismo, **sólo un `error` de JSON-RPC (con HTTP 2xx o 4xx) o un
