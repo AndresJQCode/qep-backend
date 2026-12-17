@@ -12,6 +12,10 @@ public static class CoordinadoraErrorCodes
     /// con cualquier otro (2026-12-17). El validador lo frena antes con el campo <c>productCode</c>.</summary>
     public const string SettingsProductCodeMustBeZero = "coordinadora.settings.product_code_must_be_zero";
 
+    /// <summary>422: el nivel de servicio (<c>serviceLevel</c>) no está en la lista cerrada <c>CoordinadoraSettings.AllowedServiceLevels</c>
+    /// (<c>1</c>, <c>22</c> y <c>26</c>). El validador lo frena antes con el campo <c>serviceLevel</c>.</summary>
+    public const string SettingsServiceLevelNotAllowed = "coordinadora.settings.service_level_not_allowed";
+
     /// <summary>422: el paquete (medidas, peso o unidades) está fuera de rango.</summary>
     public const string PackageInvalid = "coordinadora.package.invalid";
 

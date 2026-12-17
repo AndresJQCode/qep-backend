@@ -109,6 +109,39 @@ public sealed class CoordinadoraSettingsTests
         Assert.Equal(0, settings.Version);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(21)]
+    [InlineData(99)]
+    [InlineData(100)]
+    [InlineData(-1)]
+    public void AServiceLevelOutsideTheClosedListIsRejected(int level)
+    {
+        var settings = NewSettings();
+
+        var error = Assert.Throws<CoordinadoraDomainException>(() => settings.Update(CompleteInput() with { ServiceLevel = level }));
+
+        Assert.Equal(CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed, error.Code);
+        Assert.Contains("serviceLevel", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, settings.Version);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(22)]
+    [InlineData(26)]
+    [InlineData(null)]
+    public void TheServiceLevelsOfTheClosedListAndNullAreSaved(int? level)
+    {
+        var settings = NewSettings();
+
+        settings.Update(CompleteInput() with { ServiceLevel = level });
+
+        Assert.Equal(level, settings.ServiceLevel);
+        Assert.Equal(1, settings.Version);
+    }
+
     [Fact]
     public void APackagingTypeOutsideTheTwoKnownValuesIsRejected() =>
         Assert.Equal(
