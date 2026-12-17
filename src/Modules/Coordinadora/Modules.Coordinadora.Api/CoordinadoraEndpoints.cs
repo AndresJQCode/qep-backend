@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using BuildingBlocks.Application;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -130,7 +131,7 @@ public static class CoordinadoraEndpoints
                     request.PackagingType ?? 0,
                     request.DeclaredValueMinimum ?? 0m,
                     request.CollectOnDelivery ?? false,
-                    request.LabelFormat,
+                    request.LabelId,
                     RequireVersion(httpContext)),
                 cancellationToken));
 
@@ -217,7 +218,8 @@ public static class CoordinadoraEndpoints
 /// <summary>El paquete en un cuerpo. Todo nullable: el validador dice qué campo falta, no el enlace del JSON.</summary>
 public sealed record CoordinadoraPackageRequest(int? HeightCm, int? WidthCm, int? LengthCm, decimal? WeightKg, int? Units);
 
-/// <summary>El cuerpo de <c>PUT …/settings</c>: la configuración entera. Los interruptores ausentes valen lo de fábrica.</summary>
+/// <summary>El cuerpo de <c>PUT …/settings</c>: la configuración entera. Los interruptores ausentes valen lo de fábrica. <paramref name="LabelId"/>
+/// llega como <c>labelFormat</c>: el JSON conserva ese nombre porque es el contrato con la pantalla (tarjeta 533); el valor es el <c>id_rotulo</c>.</summary>
 public sealed record CoordinadoraSettingsRequest(
     string? SenderName,
     string? SenderAddress,
@@ -231,7 +233,7 @@ public sealed record CoordinadoraSettingsRequest(
     int? PackagingType,
     decimal? DeclaredValueMinimum,
     bool? CollectOnDelivery,
-    string? LabelFormat);
+    [property: JsonPropertyName("labelFormat")] string? LabelId);
 
 /// <summary>El cuerpo opcional de cotizar y generar: el paquete y el valor declarado de este envío.</summary>
 public sealed record CoordinadoraShipmentRequest(CoordinadoraPackageRequest? Package, decimal? DeclaredValue);

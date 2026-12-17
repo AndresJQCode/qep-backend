@@ -105,7 +105,7 @@ public sealed class GetCoordinadoraLabelHandler(
         {
             // Sin valor por defecto: el id_rotulo depende de la cuenta de Coordinadora. Sin él no se llama.
             var settings = await settingsRepository.FindAsync(query.TenantId, shipment.ConnectionId, cancellationToken);
-            if (string.IsNullOrWhiteSpace(settings?.LabelFormat))
+            if (string.IsNullOrWhiteSpace(settings?.LabelId))
             {
                 throw new CoordinadoraDomainException(
                     CoordinadoraErrorCodes.SettingsValueInvalid,
@@ -113,7 +113,7 @@ public sealed class GetCoordinadoraLabelHandler(
             }
 
             var credentials = await CoordinadoraShipmentSupport.CredentialsAsync(connections, query.TenantId, shipment.ConnectionId, cancellationToken);
-            content = await api.PrintLabelAsync(credentials, settings.LabelFormat.Trim(), shipment.GuideNumber!, cancellationToken);
+            content = await api.PrintLabelAsync(credentials, settings.LabelId.Trim(), shipment.GuideNumber!, cancellationToken);
         }
 
         return new CoordinadoraLabelDto(content, CoordinadoraShipmentSupport.LabelFileName(shipment));

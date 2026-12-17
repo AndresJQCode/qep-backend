@@ -61,11 +61,36 @@ public sealed class CoordinadoraSettingsTests
     {
         var settings = NewSettings();
 
-        settings.Update(CompleteInput() with { SenderName = "  Bodega  ", Div = "   ", LabelFormat = "" });
+        settings.Update(CompleteInput() with { SenderName = "  Bodega  ", Div = "   ", LabelId = "" });
 
         Assert.Equal("Bodega", settings.SenderName);
         Assert.Null(settings.Div);
-        Assert.Null(settings.LabelFormat);
+        Assert.Null(settings.LabelId);
+    }
+
+    // CA-10: un valor guardado que no es un id_rotulo (p. ej. «PDF», del tiempo en que el campo era formato_impresion) no se reescribe: se frena
+    // al imprimir, con el 422 de configuración inválida y sin devolver el valor guardado.
+    [Theory]
+    [InlineData("58", "58")]
+    [InlineData(" 58 ", "58")]
+    [InlineData(null, null)]
+    [InlineData("PDF", null)]
+    [InlineData("58a", null)]
+    public void OnlyANumericLabelIdCanPrint(string? stored, string? expected)
+    {
+        var settings = NewSettings();
+        settings.Update(CompleteInput() with { LabelId = stored });
+
+        if (expected is not null)
+        {
+            Assert.Equal(expected, settings.LabelIdForPrinting());
+            return;
+        }
+
+        var error = Assert.Throws<CoordinadoraDomainException>(() => settings.LabelIdForPrinting());
+        Assert.Equal(CoordinadoraErrorCodes.SettingsValueInvalid, error.Code);
+        Assert.Contains("labelFormat", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("PDF", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Modules.Coordinadora.Domain;
 
 namespace Modules.Coordinadora.Application;
@@ -20,6 +21,8 @@ public sealed record CoordinadoraCityDto(Guid Id, string Name, string? Coordinad
 /// Spec 2026-11-21 §5.2: la configuración entera de la conexión, más <c>readiness</c> (completa, o los códigos de lo que falta) y el
 /// estado de la conexión. BFF: la ciudad del remitente viaja resuelta (nombre y nombre de Coordinadora) para que la pantalla no tenga que
 /// pedirla a Geography. La versión es también el <c>ETag</c> y lo que el <c>PUT</c> manda en <c>If-Match</c>. Nunca lleva una credencial.
+/// <paramref name="LabelId"/> viaja como <c>labelFormat</c>: el JSON conserva ese nombre porque es el contrato con la pantalla (tarjeta 533);
+/// el valor es el <c>id_rotulo</c> de <c>Guias.imprimirRotulos</c>.
 /// </summary>
 public sealed record CoordinadoraSettingsDto(
     Guid ConnectionId,
@@ -36,7 +39,7 @@ public sealed record CoordinadoraSettingsDto(
     int PackagingType,
     decimal DeclaredValueMinimum,
     bool CollectOnDelivery,
-    string? LabelFormat,
+    [property: JsonPropertyName("labelFormat")] string? LabelId,
     long Version,
     CoordinadoraReadinessDto Readiness);
 
