@@ -232,11 +232,13 @@ public sealed class CoordinadoraApiClientTests : IDisposable
 
     // CA-5: un número que no se puede usar como nombre de archivo ni como número de /resolve no deja la guía Created: pudo crearse, y no se reenvía.
     [Theory]
+    [InlineData(null)]
+    [InlineData("")]
     [InlineData("12 34")]
     [InlineData("../x")]
     [InlineData("guía")]
     [InlineData("1234567890123456789012345678901")]
-    public async Task AGuideNumberThatCannotBeUsedLeavesTheGuideUnknown(string number)
+    public async Task AGuideNumberThatCannotBeUsedLeavesTheGuideUnknown(string? number)
     {
         _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(number));
 
@@ -371,6 +373,19 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         var outcome = await _client.CreateGuideAsync(Credentials with { GuidesUser = "ana" }, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
 
         Assert.Equal("Mañana no hay cupo para ***", Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+    }
+
+    // El punto y la arroba son borde de palabra: «ana.» y «ana@empresa.com» dejaban el usuario a la vista.
+    [Theory]
+    [InlineData("Usuario ana.", "Usuario ***.")]
+    [InlineData("Usuario ana@empresa.com invalido", "Usuario ***@empresa.com invalido")]
+    public async Task AGuidesUserNextToADotOrAnAtSignIsStillMasked(string message, string expected)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials with { GuidesUser = "ana" }, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(expected, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
     }
 
     [Fact]

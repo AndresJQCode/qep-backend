@@ -161,19 +161,19 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     {
         if (reply.TransientReason is { } transient)
         {
-            return Failed(credentials, operation, transient);
+            return LogNoAnswer(credentials, operation, transient);
         }
 
         if (reply.Status >= 500)
         {
-            return Failed(credentials, operation, $"http_{reply.Status}");
+            return LogNoAnswer(credentials, operation, $"http_{reply.Status}");
         }
 
         // Sin cuerpo JSON no se sabe qué quedó en Coordinadora: sin respuesta, y lo resuelve una persona. Nada se reenvía.
         var invalid = reply.Status is >= 200 and < 300 ? "invalid_response" : $"http_{reply.Status}";
         if (!TryParse(reply.Body, out var document))
         {
-            return Failed(credentials, operation, invalid);
+            return LogNoAnswer(credentials, operation, invalid);
         }
 
         using (document)
@@ -181,7 +181,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                return Failed(credentials, operation, invalid);
+                return LogNoAnswer(credentials, operation, invalid);
             }
 
             if (root.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object)
@@ -192,7 +192,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
             if (!root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
             {
-                return Failed(credentials, operation, invalid);
+                return LogNoAnswer(credentials, operation, invalid);
             }
 
             if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
@@ -204,7 +204,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         }
     }
 
-    private GuideReply.NoAnswer Failed(CoordinadoraCredentials credentials, string operation, string reason)
+    private GuideReply.NoAnswer LogNoAnswer(CoordinadoraCredentials credentials, string operation, string reason)
     {
         LogCallFailed(logger, operation, credentials.ConnectionId, reason);
         return new GuideReply.NoAnswer(reason);
@@ -269,7 +269,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         var guideNumber = JsonText(result, "codigo_remision")?.Trim();
         if (!CoordinadoraShipment.IsValidGuideNumber(guideNumber))
         {
-            return new CoordinadoraGuideOutcome.Transient(Failed(credentials, CreateGuideMethod, "invalid_response").Reason);
+            return new CoordinadoraGuideOutcome.Transient(LogNoAnswer(credentials, CreateGuideMethod, "invalid_response").Reason);
         }
 
         // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
@@ -304,7 +304,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
                 return pdf;
         }
 
-        Failed(credentials, PrintLabelsMethod, "no_label");
+        LogNoAnswer(credentials, PrintLabelsMethod, "no_label");
         throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, "Coordinadora answered the label without a PDF.");
     }
 
@@ -348,7 +348,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             using var response = await httpClient.SendAsync(request, HttpCompletionOption.ResponseContentRead, cancellationToken);
             var status = (int)response.StatusCode;
             var text = await response.Content.ReadAsStringAsync(cancellationToken);
-            // Un 5xx con un error JSON-RPC es un rechazo con cuerpo: el llamador lo lee antes de decidir.
+            // Un 5xx con un error JSON-RPC conserva su cuerpo para la cotización, que lo lee como rechazo. En guías todo 5xx es «sin respuesta»
+            // (ClassifyGuidesReply mira el status antes que el cuerpo).
             var transient = status >= 500 && !LooksLikeJsonRpcError(text)
                 ? $"http_{status}"
                 : status is >= 300 and < 400 ? $"http_{status}" : null;
@@ -420,7 +421,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
     /// <summary>
     /// Reemplaza <paramref name="word"/> por <c>***</c>, sin distinguir mayúsculas, sólo donde es una palabra entera: ni el carácter anterior ni el
-    /// siguiente es letra, dígito, <c>.</c>, <c>_</c>, <c>-</c> ni <c>@</c> (o es el borde del texto).
+    /// siguiente es letra, dígito, <c>_</c> ni <c>-</c> (o es el borde del texto). El punto y la arroba son borde: «ana.» y «ana@empresa.com» enmascaran <c>ana</c>.
     /// </summary>
     private static string MaskWholeWord(string message, string word)
     {
@@ -448,7 +449,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         return masked.Append(message, from, message.Length - from).ToString();
     }
 
-    private static bool IsWordCharacter(char character) => char.IsLetterOrDigit(character) || character is '.' or '_' or '-' or '@';
+    private static bool IsWordCharacter(char character) => char.IsLetterOrDigit(character) || character is '_' or '-';
 
     // Un PDF empieza por "%PDF".
     private static readonly byte[] PdfMagic = "%PDF"u8.ToArray();
