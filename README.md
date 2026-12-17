@@ -2120,8 +2120,10 @@ en el `PUT` conserva el guardado).
   sí pide la tasa del envío. Cambiar la empresa después no toca los documentos ya emitidos. En POS, la caja
   congela `company_charges_vat` al abrirse.
 - **Tasas por defecto.** Crear una empresa colombiana que cobra IVA, o pasar una a «cobra IVA» en Colombia,
-  siembra «IVA 19 %», «IVA 5 %» y «Exento» si el tenant no tiene ninguna tasa de IVA activa de `CO`, y fija
-  la de 19 % como tasa del envío si estaba vacía (`CompanyDefaultTaxRates`, en Bootstrapper, bajo un
+  siembra «IVA general» (19 %), «IVA reducido» (5 %) y «Exento» si el tenant no tiene ninguna tasa de IVA activa de `CO`
+  (en España: «IVA general» 21 %, «IVA reducido» 10 %, «IVA superreducido» 4 % y «Exento»; el nombre no lleva el
+  porcentaje, que es su propio campo, y las tasas ya sembradas con el nombre viejo no se renombran), y fija
+  la general del país como tasa del envío si estaba vacía (`CompanyDefaultTaxRates`, en Bootstrapper, bajo un
   advisory lock por tenant). Salta la que ya exista con el mismo nombre y porcentaje, activa o no. Corre
   después de guardar la empresa: si falla, queda un `Warning` y la empresa se guarda igual. Una prueba de
   integración que necesite el tenant sin tasa del envío la borra después de crear la empresa
