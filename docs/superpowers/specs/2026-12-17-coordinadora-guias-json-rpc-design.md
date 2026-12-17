@@ -46,8 +46,12 @@ que ya existe. `coordinadora-missing.ts` lo pinta con su rama `default` (CA-11).
   ilegible o un `result` sin `codigo_remision` dejan la guía `Unknown` (la resuelve una persona), con exactamente **una** llamada a
   Coordinadora.
 - **CA-6 — log sin secretos.** Cada rechazo y cada falla sin respuesta de las operaciones de guías escriben un log `Warning` con la
-  operación, el `ConnectionId`, el código o el motivo y, en un rechazo, el mensaje ya recortado y limpio del CA-4. El log nunca
-  lleva el cuerpo de la petición ni el de la respuesta, `usuario`, `clave`, la contraseña, el `apikey` ni un PDF.
+  operación, el `ConnectionId`, el código o el motivo y, en un rechazo, la **longitud** del mensaje, nunca el mensaje (puede repetir
+  nombre, teléfono y dirección del destinatario). El `code` externo sólo entra si casa con `^[A-Za-z0-9_.-]{1,32}$`; si no, va el
+  literal `error`. También escriben el log los rechazos locales por `clientId` no numérico (`client_id_invalid`, en generarGuia y en
+  imprimirRotulos), con el motivo literal. El mensaje completo, limpio de credenciales, sin caracteres de control y recortado a 200,
+  va sólo a `errorDetail`. El log nunca lleva el cuerpo de la petición ni el de la respuesta, `usuario`, `clave`, la contraseña, el
+  `apikey` ni un PDF. Sólo un `error` que es un objeto JSON es un rechazo: `false`, `""` o `0` no lo son.
 - **CA-7 — el rótulo en vivo por imprimirRotulos.** `GET …/coordinadora-shipment/label` sin rótulo guardado llama
   `{"jsonrpc":"2.0","id":<id_cliente como número>,"method":"Guias.imprimirRotulos","params":{"id_rotulo":<labelFormat de la configuración, texto>,"codigos_remisiones":[<guía>],"usuario":…,"clave":…}}`.
   `result.rotulos` en base64 es el PDF. `result.error: true` o un `error` JSON-RPC es `422 coordinadora.carrier_rejected` con el
@@ -56,7 +60,7 @@ que ya existe. `coordinadora-missing.ts` lo pinta con su rama `default` (CA-11).
   `409 coordinadora.connection_unavailable`, también sin llamar. Con rótulo guardado no se llama a Coordinadora.
 - **CA-8 — rastreo y anulación sin contrato.** `TrackAsync` y `CancelGuideAsync` no llaman a Coordinadora: `POST …/track` y
   `POST …/cancel` responden `503 coordinadora.unavailable`, con un mensaje que dice que la operación no tiene contrato verificado
-  (V-5), y la fila no cambia: sigue `Created`, sin `tracking_*` nuevos.
+  (V-5) —en `/cancel` también, sin decir que Coordinadora no contestó—, y la fila no cambia: sigue `Created`, sin `tracking_*` nuevos.
 - **CA-9 — sin SOAP.** `CoordinadoraSoap.cs`, `CoordinadoraOptions.GuidesNamespace` y `EffectiveGuidesNamespace()`, la clave
   `GuidesNamespace` de `appsettings.example.json` y su `UseSetting` del harness desaparecen. Nada en `src/` ni en `tests/` nombra
   `soap` (sin distinguir mayúsculas), y `ConfigurationExampleTests` sigue en verde.
@@ -151,12 +155,14 @@ mismo `HttpClient` nombrado `coordinadora`, sin loggers de `HttpClient` y sin re
 - **Log (decisión v):** el cliente recibe `ILogger<CoordinadoraApiClient>` y pasa a `internal sealed partial class` con métodos
   `[LoggerMessage]`. Esto no choca con `RemoveAllLoggers()`, que quita sólo los handlers de log del `HttpClient` (los que
   escribirían el cuerpo), ni con `CompositionRootTests.TheCoordinadoraHttpClientsHaveNoLoggersAndNoRedirects`. Eventos:
-  - `GuideCallRejected` (Warning): operación, `ConnectionId`, código y mensaje ya limpio y recortado.
-  - `GuideCallFailed` (Warning): operación, `ConnectionId` y motivo (`timeout`, `network`, `http_502`, `invalid_response`…).
+  - `LogCallRejected` (Warning): operación, `ConnectionId`, `code` filtrado y la longitud del mensaje, **nunca el mensaje**.
+  - `LogCallFailed` (Warning): operación, `ConnectionId` y motivo (`timeout`, `network`, `http_502`, `invalid_response`…).
+  - `LogCallNotSent` (Warning): operación, `ConnectionId` y motivo (`client_id_invalid`) cuando nada salió.
 
-  El mensaje de Coordinadora puede repetir datos del destinatario (regla del módulo). Entra en el log porque el owner lo pide en
-  la tarjeta («guardarlo en `errorDetail` y en el log»), recortado a `CoordinadoraShipment.ErrorDetailMaxLength` (200) y sin
-  credenciales. La regla `.claude/rules/coordinadora.md` se actualiza para decirlo.
+  El mensaje de Coordinadora puede repetir datos del destinatario (regla del módulo): **corrección posterior al plan** (revisión de
+  seguridad): el plan lo ponía en el log porque la tarjeta pide «guardarlo en `errorDetail` y en el log», pero el log sólo lleva su
+  longitud y el mensaje (limpio de credenciales, sin caracteres de control y recortado a 200) va sólo a `errorDetail`. La regla
+  `.claude/rules/coordinadora.md` lo dice.
 - **El limpiador del mensaje:** un helper privado del cliente reemplaza por `***` cualquier aparición de `GuidesUser`,
   `GuidesPassword`, el hash de la `clave`, `ApiKey` y `ApiPassword` (`StringComparison.Ordinal`, ignorando los valores vacíos) y
   recorta a 200. Se aplica al mensaje antes de construir el `Rejected` o la excepción, y antes del log. Así `errorDetail`
@@ -347,7 +353,8 @@ son unitarios, filtrados por nombre
    `http_502`, 302 → `http_302`, 403 texto → `http_403`, 200 HTML → `invalid_response`, 200 con `result` sin `codigo_remision` →
    `invalid_response`. Cada caso, una sola petición. **GREEN:** `SendAsync` sin `CoordinadoraSoap`. (CA-5)
 6. **RED** `ARejectionIsLoggedWithItsMessageAndWithoutSecretsOrBodies` y `AFailureWithoutAnswerIsLoggedWithItsReason`, con un
-   logger capturador. Afirman: un Warning con la operación, el `ConnectionId`, el código o el motivo y el mensaje limpio. Ninguna
+   logger capturador. Afirman: un Warning con la operación, el `ConnectionId`, el código o el motivo y la longitud del mensaje (no el
+   mensaje). Ninguna
    entrada contiene la contraseña, el hash, `usuario.guias`, el `apikey`, un nombre del destinatario del cuerpo enviado ni
    `JVBERi0`. RED de compilación: el constructor todavía no recibe `ILogger`. **GREEN:** el `ILogger<CoordinadoraApiClient>` y los
    `[LoggerMessage]`. (CA-6)
@@ -367,7 +374,9 @@ son unitarios, filtrados por nombre
    `appsettings.example.json`, el `UseSetting` del harness y las pruebas SOAP de la lista de §5. Evidencia:
    - `dotnet build` de la solución en verde;
    - `ConfigurationExampleTests` filtrada en verde (falla si el ejemplo documenta una clave que `CoordinadoraOptions` ya no tiene);
-   - una búsqueda de `soap` (sin distinguir mayúsculas) en `src/` y `tests/` sin resultados.
+   - una búsqueda de `soap` (sin distinguir mayúsculas) en `src/` y `tests/` sin resultados de Coordinadora. Nota: la búsqueda
+     literal da un falso positivo en `tests/Modules/ServiceContracts/.../ServiceContractApiTests.cs` (otro módulo): el nombre
+     `CreateAlwaysGeneratesTheFirstChargeSoAPauseAndResume…` contiene «SoAP» por casualidad y no se toca.
 
    (CA-9)
 
