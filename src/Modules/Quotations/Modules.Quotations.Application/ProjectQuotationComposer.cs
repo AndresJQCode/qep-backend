@@ -24,8 +24,8 @@ public sealed class ProjectQuotationComposer(
     {
         var plan = quotation.ProjectPlan
             ?? throw new InvalidOperationException("Only a quotation with a project plan can be composed.");
-        var clientNames = await customers.FindNamesAsync(tenantId, [quotation.ClientId], cancellationToken);
-        // El correo al que saldrá el envío: nulo si no hay o es sólo espacios, la misma condición de SendProjectQuotationHandler.
+        // Una sola consulta al cliente: el nombre es el mismo que da FindNamesAsync (customer.Name) y el correo es al que saldrá el envío,
+        // nulo si no hay o es sólo espacios, la misma condición de SendProjectQuotationHandler.
         var customer = await customers.FindAsync(tenantId, quotation.ClientId, cancellationToken);
         var customerEmail = string.IsNullOrWhiteSpace(customer?.Email) ? null : customer.Email;
         Guid[] recordedBy = quotation.ProjectApproval?.RecordedBy is { } recorder ? [recorder] : [];
@@ -47,7 +47,7 @@ public sealed class ProjectQuotationComposer(
             quotation.QuotationNumber,
             plan.Name,
             quotation.ClientId,
-            clientNames.GetValueOrDefault(quotation.ClientId),
+            customer?.Name,
             plan.ClientRequest,
             quotation.AdvisorId.Value,
             people.GetValueOrDefault(quotation.AdvisorId.Value)?.Label,
