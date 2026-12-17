@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-17 — Mergeado a `develop`, sin push: **el cliente de guías de Coordinadora pasa de SOAP a JSON-RPC 2.0 (el servidor nunca hablaba SOAP: `fault_0`); el mensaje de rechazo llega a `errorDetail` y el log no lleva datos del destinatario; sin migración.**
+  Rama `feature/coordinadora-json-rpc`, tarjeta https://trello.com/c/OW8ROKHy, deuda https://trello.com/c/5VDAQu5n.
 - 2026-12-17 — Mergeado a `develop`, sin push: **`regional` de `lookup` y `approve` públicos pasa a no nulo: la rama `regional is null` no se alcanzaba (la fila del tenant se exige antes) y se quitó en vez de probarla con un doble; el JSON no cambia; sin migración.**
   Rama `feature/projects-regional-non-null`, tarjeta https://trello.com/c/njvN6QpF (decisión del owner «A»).
 - 2026-12-17 — Mergeado a `develop`, sin push: **`POST …/public/projects/{slug}/quotation/preview` da el total con las fases opcionales marcadas sin escribir; `lookup` y `approve` públicos traen `regional` y el detalle `customerEmail`; sin migración.**
