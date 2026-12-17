@@ -248,6 +248,20 @@ public sealed class CoordinadoraShipmentTests
         Assert.False(missing.IsLive);
     }
 
+    // CA-5: la regla del número de guía vive una vez; la usan el /resolve manual y el cliente (va al nombre del archivo y al Content-Disposition).
+    [Theory]
+    [InlineData("12345678901", true)]
+    [InlineData("AB-12", true)]
+    [InlineData("123456789012345678901234567890", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("12 34", false)]
+    [InlineData("../x", false)]
+    [InlineData("guía", false)]
+    [InlineData("1234567890123456789012345678901", false)]
+    public void AGuideNumberIsLettersDigitsOrDashesUpToItsColumn(string? number, bool expected) =>
+        Assert.Equal(expected, CoordinadoraShipment.IsValidGuideNumber(number));
+
     [Fact]
     public void ResolvingNeedsAnUnknownAndExistsNeedsANumber()
     {

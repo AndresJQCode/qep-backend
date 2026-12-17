@@ -12,6 +12,9 @@ namespace Modules.Coordinadora.Domain;
 public sealed class CoordinadoraShipment
 {
     public const int GuideNumberMaxLength = 30;
+    /// <summary>Un número de guía son letras, dígitos o guiones: va al nombre del archivo y al <c>Content-Disposition</c> del rótulo.</summary>
+    public const string GuideNumberPattern = "^[0-9A-Za-z-]+$";
+
     public const int ErrorCodeMaxLength = 100;
     public const int ErrorDetailMaxLength = 200;
     public const int TrackingStatusMaxLength = 100;
@@ -25,6 +28,12 @@ public sealed class CoordinadoraShipment
     private CoordinadoraShipment()
     {
     }
+
+    /// <summary>La regla de <see cref="GuideNumberPattern"/> y <see cref="GuideNumberMaxLength"/>, la misma para el <c>/resolve</c> manual y para el número que contesta Coordinadora.</summary>
+    public static bool IsValidGuideNumber([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] string? number) =>
+        !string.IsNullOrEmpty(number)
+        && number.Length <= GuideNumberMaxLength
+        && number.All(character => char.IsAsciiLetterOrDigit(character) || character == '-');
 
     public Guid Id { get; private set; }
 

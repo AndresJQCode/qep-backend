@@ -230,6 +230,24 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Null(created.LabelPdf);
     }
 
+    // CA-5: un número que no se puede usar como nombre de archivo ni como número de /resolve no deja la guía Created: pudo crearse, y no se reenvía.
+    [Theory]
+    [InlineData("12 34")]
+    [InlineData("../x")]
+    [InlineData("guía")]
+    [InlineData("1234567890123456789012345678901")]
+    public async Task AGuideNumberThatCannotBeUsedLeavesTheGuideUnknown(string number)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(number));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("invalid_response", Assert.IsType<CoordinadoraGuideOutcome.Transient>(outcome).Reason);
+        Assert.Single(_api.Requests);
+        var entry = Assert.Single(_log.Entries);
+        Assert.Contains("invalid_response", entry.Text, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task ANumericGuideNumberIsReadAsText()
     {

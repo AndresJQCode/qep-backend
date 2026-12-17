@@ -264,9 +264,10 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
     private CoordinadoraGuideOutcome CreatedFrom(CoordinadoraCredentials credentials, JsonElement result)
     {
-        // Created sólo con un número de guía de verdad: un result sin él no dice qué quedó en Coordinadora.
+        // Created sólo con un número de guía de verdad (la regla del /resolve manual): un result sin él, o con uno que no se puede usar como
+        // nombre de archivo, no dice qué quedó en Coordinadora. No se recorta ni se limpia: la guía pudo crearse y una persona la resuelve.
         var guideNumber = JsonText(result, "codigo_remision")?.Trim();
-        if (string.IsNullOrEmpty(guideNumber))
+        if (!CoordinadoraShipment.IsValidGuideNumber(guideNumber))
         {
             return new CoordinadoraGuideOutcome.Transient(Failed(credentials, CreateGuideMethod, "invalid_response").Reason);
         }

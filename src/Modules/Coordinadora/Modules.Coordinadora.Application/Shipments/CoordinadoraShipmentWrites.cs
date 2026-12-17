@@ -107,7 +107,7 @@ public sealed class ResolveCoordinadoraShipmentValidator : AbstractValidator<Res
         RuleFor(command => command.GuideNumber)
             .NotEmpty()
             .MaximumLength(CoordinadoraShipment.GuideNumberMaxLength)
-            .Matches("^[0-9A-Za-z-]+$")
+            .Matches(CoordinadoraShipment.GuideNumberPattern)
             .When(command => command.Outcome == Exists);
     }
 }
