@@ -948,6 +948,29 @@ public sealed class ProjectQuotationHandlerTests
         }
     }
 
+    // Tarjeta 528: aprobar y previsualizar recorren un solo paso, así que la vista previa devuelve el total que aprobar congela
+    // (69.330.000, el que publica el evento de arriba) y no escribe nada.
+    [Fact]
+    public async Task ThePreviewReturnsTheTotalThatApprovingFreezesAndSavesNothing()
+    {
+        var quotation = ReadyQuotation();
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new PreviewProjectApprovalHandler(
+            new StubQuotationRepository(quotation),
+            new FixedTenantClock(Now),
+            new StubMembershipDirectory(Lead.Value),
+            context,
+            FixedTenantModules.Simulated,
+            new PreviewProjectApprovalValidator(),
+            NewComposer(context));
+
+        var preview = await handler.HandleAsync(
+            new PreviewProjectApprovalQuery(TenantId, quotation.Id.Value, new PreviewProjectApprovalRequest([])),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(69_330_000m, preview.Totals.Total);
+    }
+
     // CA-5: «hoy» es el de la empresa. A las 03:00 UTC del 16 todavía es 15 en Bogotá: el 16 es futuro y el 15 vale.
     [Fact]
     public async Task AFutureDateInTheCompanyZoneMarksApprovedOn()

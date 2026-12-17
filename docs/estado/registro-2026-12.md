@@ -3,6 +3,7 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-17 — Mergeado a `develop`, sin push: **aprobar y previsualizar la aprobación de una cotización de proyecto recorren un solo `ProjectApprovalApplication`; las respuestas no cambian; sin migración.** Rama `feature/projects-approval-shared-step`, tarjeta 528.
 - 2026-12-17 — Mergeado a `develop`, sin push: **la fachada de llamadas fallidas de Siigo recibe un solo `SiigoCallFailureFilter` en vez de seis textos sueltos; `/siigo/call-failures` responde igual; sin migración.**
   Rama `feature/siigo-call-failure-filters`, tarjeta https://trello.com/c/dwgcP3Zp.
 - 2026-12-16 — Mergeado a `develop`, sin push: **cambiar de cuenta una conexión de Siigo con facturas se decide por las facturas emitidas, y borrar una conexión sin empresa se serializa contra su asignación; sin migración.**
