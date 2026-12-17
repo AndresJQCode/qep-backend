@@ -31,7 +31,9 @@ public sealed record UpdateCoordinadoraSettingsCommand(
 /// <summary>La forma del cuerpo (§5.2): los largos son los de las columnas y los rangos los del dominio. Cada error lleva el campo en
 /// camelCase (422 <c>validation.failed</c> con <c>errors</c>). Todo es opcional: la pantalla guarda de a pedazos y <c>readiness</c> dice qué falta.
 /// Con <c>packagingType</c> 0 (<c>ubl</c> automática) un <c>productCode</c> presente tiene que ser <c>"0"</c> (Coordinadora rechazó la guía, 2026-12-17):
-/// la regla es <see cref="CoordinadoraSettings.ProductCodeFitsPackaging"/>, la misma del dominio, y el error cae en <c>productCode</c>.</summary>
+/// la regla es <see cref="CoordinadoraSettings.ProductCodeFitsPackaging"/>, la misma del dominio, y el error cae en <c>productCode</c>.
+/// El <c>serviceLevel</c> es nulo o uno de <see cref="CoordinadoraSettings.AllowedServiceLevels"/> (<see cref="CoordinadoraSettings.IsAllowedServiceLevel"/>,
+/// la misma regla del dominio) y el error cae en <c>serviceLevel</c>.</summary>
 public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<UpdateCoordinadoraSettingsCommand>
 {
     public UpdateCoordinadoraSettingsValidator()
@@ -48,8 +50,8 @@ public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<Upda
         // El campo del cuerpo se llama labelFormat (contrato con la pantalla, tarjeta 533); el valor es el id_rotulo (LabelId).
         RuleFor(command => command.LabelId).MaximumLength(CoordinadoraSettings.LabelIdMaxLength).OverridePropertyName("labelFormat");
         RuleFor(command => command.ServiceLevel)
-            .InclusiveBetween(0, CoordinadoraSettings.ServiceLevelMax)
-            .When(command => command.ServiceLevel is not null);
+            .Must(CoordinadoraSettings.IsAllowedServiceLevel)
+            .WithMessage($"'serviceLevel' must be one of {string.Join(", ", CoordinadoraSettings.AllowedServiceLevels)}.");
         RuleFor(command => command.PackagingType)
             .Must(value => value is CoordinadoraSettings.PackagingAutomatic or CoordinadoraSettings.PackagingGoods)
             .WithMessage("'packagingType' must be 0 (automatic) or 1 (goods).");

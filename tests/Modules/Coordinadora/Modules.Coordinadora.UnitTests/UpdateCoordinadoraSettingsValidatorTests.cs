@@ -9,7 +9,7 @@ public sealed class UpdateCoordinadoraSettingsValidatorTests
 {
     private static readonly UpdateCoordinadoraSettingsValidator Validator = new();
 
-    private static UpdateCoordinadoraSettingsCommand Command(int packagingType, string? productCode) => new(
+    private static UpdateCoordinadoraSettingsCommand Command(int packagingType, string? productCode, int? serviceLevel = 1) => new(
         Guid.CreateVersion7(),
         Guid.CreateVersion7(),
         "Bodega Ritual",
@@ -18,7 +18,7 @@ public sealed class UpdateCoordinadoraSettingsValidatorTests
         Guid.CreateVersion7(),
         "2",
         productCode,
-        1,
+        serviceLevel,
         null,
         new CoordinadoraPackageInput(10, 20, 30, 1.5m, 1),
         packagingType,
@@ -27,8 +27,8 @@ public sealed class UpdateCoordinadoraSettingsValidatorTests
         null,
         0);
 
-    private static List<string> FailedProperties(int packagingType, string? productCode) =>
-        Validator.Validate(Command(packagingType, productCode)).Errors.Select(error => error.PropertyName).ToList();
+    private static List<string> FailedProperties(int packagingType, string? productCode, int? serviceLevel = 1) =>
+        Validator.Validate(Command(packagingType, productCode, serviceLevel)).Errors.Select(error => error.PropertyName).ToList();
 
     [Theory]
     [InlineData("58")]
@@ -47,6 +47,21 @@ public sealed class UpdateCoordinadoraSettingsValidatorTests
     [Fact]
     public void GoodsPackagingDoesNotRestrictTheProductCode() =>
         Assert.Empty(FailedProperties(CoordinadoraSettings.PackagingGoods, "58"));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(100)]
+    public void AServiceLevelOutsideTheClosedListFailsOnServiceLevel(int level) =>
+        Assert.Equal(["ServiceLevel"], FailedProperties(CoordinadoraSettings.PackagingGoods, "58", level));
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(22)]
+    [InlineData(26)]
+    [InlineData(null)]
+    public void AServiceLevelOfTheClosedListOrNullPasses(int? level) =>
+        Assert.Empty(FailedProperties(CoordinadoraSettings.PackagingGoods, "58", level));
 
     [Fact]
     public void AnUnknownPackagingTypeReportsOnlyPackagingType() =>

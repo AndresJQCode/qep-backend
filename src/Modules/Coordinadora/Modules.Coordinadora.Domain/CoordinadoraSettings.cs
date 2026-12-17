@@ -30,7 +30,13 @@ public sealed class CoordinadoraSettings
     public const int PhoneMaxLength = 30;
     public const int CodeMaxLength = 20;
     public const int LabelIdMaxLength = 50;
-    public const int ServiceLevelMax = 99;
+
+    /// <summary>
+    /// La lista cerrada de niveles de servicio (<c>nivel_servicio</c>) que acepta el <c>PUT</c>: <c>1</c>, <c>22</c> y <c>26</c>.
+    /// Salen del desplegable que el owner pegó el 2026-12-17, no de la documentación de Coordinadora; los nombres
+    /// los pone el frontend y el backend no los devuelve. Es la única fuente: el dominio (<see cref="Update"/>) y el validador la comparten.
+    /// </summary>
+    public static readonly IReadOnlyList<int> AllowedServiceLevels = [1, 22, 26];
 
     /// <summary><c>ubl</c>: <c>0</c> automática, <c>1</c> mercancía (spec §3).</summary>
     public const int PackagingAutomatic = 0;
@@ -124,9 +130,11 @@ public sealed class CoordinadoraSettings
         SenderCityId = input.SenderCityId;
         AccountCode = Text(input.AccountCode, CodeMaxLength, "accountCode");
         ProductCode = Text(input.ProductCode, CodeMaxLength, "productCode");
-        if (input.ServiceLevel is { } level && level is < 0 or > ServiceLevelMax)
+        if (!IsAllowedServiceLevel(input.ServiceLevel))
         {
-            throw Invalid("serviceLevel", $"must be between 0 and {ServiceLevelMax}");
+            throw new CoordinadoraDomainException(
+                CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed,
+                $"The Coordinadora setting 'serviceLevel' must be one of {string.Join(", ", AllowedServiceLevels)}.");
         }
 
         ServiceLevel = input.ServiceLevel;
@@ -203,6 +211,10 @@ public sealed class CoordinadoraSettings
 
         return missing;
     }
+
+    /// <summary>La regla del nivel de servicio, compartida por el dominio y el validador: sin nivel (nulo, la configuración queda incompleta) o uno de
+    /// <see cref="AllowedServiceLevels"/>. Sólo se aplica al guardar: una fila anterior con otro nivel se lee y se manda tal cual.</summary>
+    public static bool IsAllowedServiceLevel(int? serviceLevel) => serviceLevel is null || AllowedServiceLevels.Contains(serviceLevel.Value);
 
     /// <summary>La regla de la combinación, compartida por el dominio y el validador. Con <see cref="PackagingAutomatic"/> un código de producto
     /// presente (no nulo ni en blanco) tiene que ser <see cref="AutomaticPackagingProductCode"/> tras recortarlo. Con cualquier otro tipo de

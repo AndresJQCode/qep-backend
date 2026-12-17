@@ -90,6 +90,104 @@ public sealed class CoordinadoraSettingsApiTests
         Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(100)]
+    public async Task AServiceLevelOutsideTheClosedListIs422OnTheServiceLevelField(int level)
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+        var body = CoordinadoraShipmentWorld.SettingsBody(cityId, serviceLevel: level);
+        using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync($"Coordinadora_configuracion_nivel_servicio_{level}_422.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, response.StatusCode);
+        var problem = await response.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct);
+        Assert.Equal("validation.failed", problem.GetProperty("code").GetString());
+        Assert.Equal(["serviceLevel"], problem.GetProperty("errors").EnumerateObject().Select(property => property.Name).ToList());
+        Assert.Equal("\"0\"", (await world.Client.GetAsync(world.SettingsRoute, ct)).Headers.ETag?.Tag);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(22)]
+    [InlineData(26)]
+    public async Task TheServiceLevelsOfTheClosedListSave(int level)
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var ct = TestContext.Current.CancellationToken;
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+        var body = CoordinadoraShipmentWorld.SettingsBody(cityId, serviceLevel: level);
+        using var request = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(body) };
+        request.Headers.TryAddWithoutValidation("If-Match", "\"0\"");
+
+        var response = await world.Client.SendAsync(request, ct);
+        await ApiEvidence.WriteAsync($"Coordinadora_configuracion_nivel_servicio_{level}_200.json", request, body, response);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal("\"1\"", response.Headers.ETag?.Tag);
+        var read = await ReadAsync(await world.Client.GetAsync(world.SettingsRoute, ct));
+        Assert.Equal(level, read.GetProperty("serviceLevel").GetInt32());
+    }
+
+    [Fact]
+    public async Task AServiceLevelNullSavesAndTheSettingsStayIncomplete()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync(configure: false);
+        var cityId = await ServedCityIdAsync(world.ConnectionString);
+
+        var saved = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(cityId, serviceLevel: null), "\"0\"");
+
+        Assert.Equal(HttpStatusCode.OK, saved.StatusCode);
+        var body = await ReadAsync(saved);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, body.GetProperty("serviceLevel").ValueKind);
+        Assert.Contains(
+            "sender_incomplete",
+            body.GetProperty("readiness").GetProperty("missingCodes").EnumerateArray().Select(item => item.GetString()),
+            StringComparer.Ordinal);
+    }
+
+    [Fact]
+    public async Task AStoredServiceLevelOutsideTheListIsReadAsIsAndTheQuoteAndTheGuideSendIt()
+    {
+        await using var world = await CoordinadoraShipmentWorld.ArrangeAsync();
+        var ct = TestContext.Current.CancellationToken;
+        // Siembra de prueba de una fila anterior a la regla (no es una migración): el armador manda lo guardado.
+        await ExecuteAsync(
+            world.ConnectionString,
+            "UPDATE coordinadora.settings SET service_level = 5 WHERE connection_id = @id",
+            ("id", world.ConnectionId));
+
+        var loaded = await world.Client.GetAsync(world.SettingsRoute, ct);
+        Assert.Equal(HttpStatusCode.OK, loaded.StatusCode);
+        var stored = await ReadAsync(loaded);
+        Assert.Equal(5, stored.GetProperty("serviceLevel").GetInt32());
+        Assert.True(stored.GetProperty("readiness").GetProperty("complete").GetBoolean());
+
+        // Sólo se afirma el cuerpo que recibió el doble: la respuesta de Cotizador.cotizar no está verificada (V-4), así que no se mira el status.
+        await world.Client.PostAsync($"{world.ShipmentRoute}/quote", null, ct);
+        var quote = world.Coordinadora.Calls.Single(entry => entry.Operation == "Cotizador.cotizar");
+        using var quoted = System.Text.Json.JsonDocument.Parse(quote.Body);
+        var levels = quoted.RootElement.GetProperty("params").GetProperty("p").GetProperty("nivel_servicio");
+        Assert.Equal([5], levels.EnumerateArray().Select(item => item.GetInt32()).ToList());
+
+        await EnsureSuccessAsync(await world.Client.PostAsync(world.ShipmentRoute, null, ct));
+        var call = world.Coordinadora.Calls.Single(entry => entry.Operation == FakeCoordinadoraApi.CreateGuide);
+        using var sent = System.Text.Json.JsonDocument.Parse(call.Body);
+        var level = sent.RootElement.GetProperty("params").GetProperty("nivel_servicio");
+        Assert.Equal(System.Text.Json.JsonValueKind.Number, level.ValueKind);
+        Assert.Equal(5, level.GetInt32());
+
+        var rejected = await PutAsync(world, CoordinadoraShipmentWorld.SettingsBody(await ServedCityIdAsync(world.ConnectionString), serviceLevel: 5), loaded.Headers.ETag!.Tag);
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, rejected.StatusCode);
+        Assert.True((await rejected.Content.ReadFromJsonAsync<System.Text.Json.JsonElement>(ct)).GetProperty("errors").TryGetProperty("serviceLevel", out _));
+    }
+
     [Fact]
     public async Task AnAutomaticPackagingWithProductCodeZeroSavesAndGoodsAcceptsAnyCode()
     {
