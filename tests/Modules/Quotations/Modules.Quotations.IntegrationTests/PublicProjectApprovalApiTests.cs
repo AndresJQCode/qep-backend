@@ -213,6 +213,36 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal(78_830_000m, approved.Pricing.Totals.Total);
     }
 
+    // Tarjeta 529, CA-8: la página no tiene sesión, así que el formato regional del tenant viaja con ella (consultar y aprobar); sin la
+    // moneda por defecto, porque la del documento ya va en quotation.currency.
+    [Fact]
+    public async Task TheLookupCarriesTheTenantRegionalFormat()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        await SetTenantRegionalFormatAsync(
+            setup.Factory,
+            setup.TenantId,
+            Modules.Tenancy.Domain.TenantDateFormats.MonthDayYear,
+            Modules.Tenancy.Domain.TenantNumberFormats.DotDecimal);
+        var sent = await SentToTheClientAsync(setup);
+        using var client = PublicClient(setup.Factory);
+
+        using var lookup = await LookupAsync(
+            client, sent.Slug, sent.Token, "projects_public_quotation_lookup_regional_format.json");
+
+        var regional = (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("regional");
+        Assert.Equal(
+            ("America/Bogota", "MM/dd/yyyy", "1,234.56"),
+            (regional.GetProperty("timeZone").GetString(), regional.GetProperty("dateFormat").GetString(), regional.GetProperty("numberFormat").GetString()));
+        Assert.Equal(
+            ["timeZone", "dateFormat", "numberFormat"], regional.EnumerateObject().Select(property => property.Name));
+        using var approve = await PublicApproveAsync(client, sent.Slug, sent.Token);
+        var approvedRegional = (await JsonOfAsync(approve, HttpStatusCode.OK)).GetProperty("regional");
+        Assert.Equal(regional.GetRawText(), approvedRegional.GetRawText());
+    }
+
     // CA-4: aprobar dos veces devuelve la aprobada, sin cambiar nada y aunque el cuerpo traiga otras fases.
     [Fact]
     public async Task ApprovingTwiceReturnsTheApproved()
