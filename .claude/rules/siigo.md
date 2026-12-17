@@ -27,6 +27,12 @@ cuerpo de la factura, sus errores y su API. Las rutas viejas de Siigo responden 
 - **Con facturas vigentes, cambiar la conexión a otra cuenta de Siigo es 409 `integrations.connection.has_invoices`**, con o sin
   `confirmSiigoAccountChange` (`SiigoCredentialChangeGuard`): sus ids de factura no existen en la cuenta nueva. Se mira antes y otra
   vez, ya con el candado de la asignación, antes de borrar la configuración. La misma cuenta con otra clave no cambia.
+  **Con facturas vigentes la prueba es la factura, no los ids guardados** (spec 2026-12-16): `ISiigoAccountChange.HoldsAnyInvoiceAsync`
+  consulta con las credenciales nuevas las 3 emitidas más recientes (`Created`, `Stamped`, `StampRejected`; tres y no una porque con
+  «Enviar a la DIAN» apagado una factura creada se puede borrar en Siigo). Ve alguna: misma cuenta, aunque una forma de pago guardada
+  esté desactivada. No ve ninguna, o sólo hay facturas en envío o por confirmar: 409. `Unrecognized` (falla de Siigo) no prueba nada y
+  no es «otra cuenta». Dos límites: si las más recientes ya eran de otra cuenta, ningún cambio pasa (la salida es otra conexión), y sin
+  facturas vigentes una conexión sin ids guardados cambia de cuenta sin aviso.
 - **`siigo.settings.price_mode` decide cómo viaja el precio del ítem:** `BaseWithDiscount` (de fábrica) manda el precio de lista y `discount`; `DiscountedPrice`
   manda el precio ya descontado (`Subtotal / cantidad`) y `discount: 0`. El total no cambia entre modos, y un `priceMode` ausente en el `PUT …/document` conserva el guardado.
 - **«Enviar a la DIAN» (`send_to_dian`) nace apagado y prenderlo lo decide quien configura.** No hay empresa de pruebas de Siigo:

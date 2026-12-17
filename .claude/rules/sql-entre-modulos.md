@@ -198,7 +198,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `invoicing.invoices (tenant_id, connection_id, status)` por nombre** (spec 2026-12-15 cambiar de proveedor). Es SQL crudo en
   Bootstrapper sobre la conexión del `IntegrationsDbContext`; renombrar una de esas columnas compila y deja en 500 (`42703`) el
   `DELETE` de toda conexión y la edición de credenciales de Siigo. Lo amarran `DeleteConnectionWithInvoicesApiTests` y
-  `SiigoAccountChangeApiTests`, contra el esquema migrado. La lista de estados es la de `Invoice.IsLive`.
+  `SiigoAccountChangeApiTests`, contra el esquema migrado. La lista de estados es la de `Invoice.IsLive`. Desde el spec 2026-12-16
+  `ListLatestIssuedIdsAsync` lee además `provider_key`, `provider_invoice_id` y `created_at` de `invoicing.invoices` (lo amarra
+  `SiigoAccountChangeApiTests`).
+- **`IntegrationConnectionReferenceLock.Protocol.Exists` lee `integrations.connections (tenant_id, id)` por nombre** (spec 2026-12-16):
+  lo usa `InvoicingUnitOfWork` al asignar una conexión. Renombrar esas columnas compila y deja en 500 (`42703`) todo guardado de una
+  asignación con conexión. Lo amarran `DeleteConnectionWithInvoicesApiTests` (la mitad del escritor de la carrera) y las clases que
+  asignan por `PUT …/provider`, contra el esquema migrado.
 - **La migración `MoveInvoicesFromSiigo` mueve `siigo.invoices`, `siigo.invoice_batches` y `siigo.invoice_batch_items` a `invoicing`
   por nombre** (mismo spec), después de las migraciones de Siigo y con guardas que abortan sin cambiar nada. La amarran
   `InvoiceMoveMigrationTests`. El reclamo del `InvoiceBatchWorker` y `QueueDoorbellInterceptor` nombran
