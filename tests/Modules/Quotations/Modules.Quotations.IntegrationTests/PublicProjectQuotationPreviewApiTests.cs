@@ -1,8 +1,15 @@
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Text.Json;
+using Modules.Quotations.Application;
 using Modules.Quotations.Domain;
+using Qep.Testing;
 using static Modules.Quotations.IntegrationTests.ProjectPricingSupport;
+using static Modules.Quotations.IntegrationTests.ProjectQuotationPlanApiTests;
 using static Modules.Quotations.IntegrationTests.PublicProjectApprovalApiTests;
+using static Modules.Quotations.IntegrationTests.QuotationsApiHarness;
+using static Modules.Quotations.IntegrationTests.SendProjectQuotationApiTests;
 
 namespace Modules.Quotations.IntegrationTests;
 
@@ -76,5 +83,146 @@ public sealed class PublicProjectQuotationPreviewApiTests(SharedQuotationsHost s
         using var lookup = await LookupAsync(client, sent.Slug, sent.Token);
         var page = (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("quotation").GetProperty("totals");
         Assert.Equal(page.GetProperty("totalWithOptional").GetDecimal(), totals.GetProperty("totalWithOptional").GetDecimal());
+    }
+
+    // CA-4: un token mal formado, inexistente, de otra empresa, o de una empresa inactiva o sin el módulo, es el mismo 404 que consultar.
+    [Fact]
+    public async Task AnUnknownTokenPreviewIsTheSame404AsTheLookup()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        var own = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        var other = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        var suspended = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        var withoutModule = await SentToTheClientAsync(await ProjectPricingSupport.SetUpAsync(factory));
+        using var _ = own.Setup.Manager;
+        using var __ = other.Setup.Manager;
+        using var ___ = suspended.Setup.Manager;
+        using var ____ = withoutModule.Setup.Manager;
+        Assert.Equal(1, await ExecuteSqlAsync(factory, $"UPDATE tenancy.tenants SET status = 'Suspended' WHERE id = '{suspended.Setup.TenantId}'"));
+        await DisableModuleAsync(factory, withoutModule.Setup.TenantId, Modules.Tenancy.Domain.TenantModuleKeys.Projects);
+        var cases = new (string Slug, string? Token)[]
+        {
+            (own.Slug, own.Token[..42]),
+            (own.Slug, ProjectApprovalTokens.NewToken()),
+            (own.Slug, null),
+            (own.Slug, other.Token),
+            (other.Slug, own.Token),
+            ("no-existe-esta-empresa", own.Token),
+            (suspended.Slug, suspended.Token),
+            (withoutModule.Slug, withoutModule.Token),
+        };
+        using var client = PublicClient(factory);
+
+        foreach (var (slug, token) in cases)
+        {
+            using var lookup = await LookupAsync(client, slug, token);
+            var expected = WithoutTrace(await ProblemAsync(lookup, HttpStatusCode.NotFound, "quotation.approval.not_found"));
+            using var preview = await PublicPreviewAsync(client, slug, token, [own.Setup.Prototype.Mobile]);
+
+            var problem = await ProblemAsync(preview, HttpStatusCode.NotFound, "quotation.approval.not_found");
+            Assert.Equal("no-store", preview.Headers.CacheControl?.ToString());
+            Assert.Equal(expected, WithoutTrace(problem));
+        }
+
+        // Ninguno cambió nada: la del dueño sigue abierta.
+        using var stillOpen = await LookupAsync(client, own.Slug, own.Token);
+        Assert.Equal(HttpStatusCode.OK, stillOpen.StatusCode);
+    }
+
+    // CA-4: el enlace cerrado (editada, aprobada por el enlace) y la vigencia vencida son 409; el día en que vence todavía vale.
+    [Fact]
+    public async Task APreviewOfAClosedLinkIs409()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        using var client = PublicClient(setup.Factory);
+
+        var edited = await SentToTheClientAsync(setup);
+        using var edit = await SendAsync(
+            setup.Manager,
+            HttpMethod.Put,
+            $"{QuotationsOf(setup.TenantId)}/{edited.Quotation.Id}",
+            new
+            {
+                name = "Otro nombre",
+                clientRequest = "Otro pedido",
+                leadMemberId = setup.LeadId,
+                estimatorMemberId = setup.EstimatorId,
+                promisedOn = "2027-03-01",
+            },
+            ifMatch: edited.Quotation.Version.ToString(CultureInfo.InvariantCulture));
+        Assert.Equal(HttpStatusCode.OK, edit.StatusCode);
+        using var afterEdit = await PublicPreviewAsync(client, edited.Slug, edited.Token);
+        await ProblemAsync(afterEdit, HttpStatusCode.Conflict, "quotation.approval.closed");
+        Assert.Equal("no-store", afterEdit.Headers.CacheControl?.ToString());
+
+        var approved = await SentToTheClientAsync(setup);
+        using var approve = await PublicApproveAsync(client, approved.Slug, approved.Token);
+        Assert.Equal(HttpStatusCode.OK, approve.StatusCode);
+        using var afterApprove = await PublicPreviewAsync(client, approved.Slug, approved.Token, [setup.Prototype.Mobile]);
+        await ProblemAsync(afterApprove, HttpStatusCode.Conflict, "quotation.approval.closed");
+
+        var expired = await SentToTheClientAsync(setup);
+        await SetValidUntilAsync(setup, expired.Quotation.Id, InDays(-1));
+        using var afterExpiry = await PublicPreviewAsync(
+            client, expired.Slug, expired.Token, evidence: "projects_public_quotation_preview_closed.json");
+        await ProblemAsync(afterExpiry, HttpStatusCode.Conflict, "quotation.approval.closed");
+        Assert.Equal("no-store", afterExpiry.Headers.CacheControl?.ToString());
+        var stored = await StoredAsync(setup.Factory, expired.Quotation.Id);
+        Assert.Equal((QuotationStatus.Sent, expired.Quotation.Version), (stored.Status, stored.Version));
+
+        var lastDay = await SentToTheClientAsync(setup);
+        await SetValidUntilAsync(setup, lastDay.Quotation.Id, InDays(0));
+        using var onTheLastDay = await PublicPreviewAsync(client, lastDay.Slug, lastDay.Token);
+        Assert.Equal(HttpStatusCode.OK, onTheLastDay.StatusCode);
+    }
+
+    // CA-4: una fase obligatoria, ajena, un id vacío o repetido, o la lista que falta, son 422 en su único campo.
+    [Fact]
+    public async Task AnInvalidPhaseListInThePreviewIs422()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        using var client = PublicClient(setup.Factory);
+        var bodies = new Dictionary<string, object>
+        {
+            ["a required phase"] = new { token = sent.Token, acceptedOptionalPhaseIds = new[] { setup.Prototype.Build } },
+            ["a phase of another quotation"] = new { token = sent.Token, acceptedOptionalPhaseIds = new[] { Guid.CreateVersion7() } },
+            ["an empty id"] = new { token = sent.Token, acceptedOptionalPhaseIds = new[] { Guid.Empty } },
+            ["a repeated phase"] = new { token = sent.Token, acceptedOptionalPhaseIds = new[] { setup.Prototype.Mobile, setup.Prototype.Mobile } },
+            ["a missing list"] = new { token = sent.Token },
+        };
+
+        foreach (var (name, body) in bodies)
+        {
+            using var response = await PublicPostAsync(
+                client, sent.Slug, "preview", body, name == "a required phase" ? "projects_public_quotation_preview_phase_invalid.json" : null);
+
+            var problem = await ProblemAsync(response, HttpStatusCode.UnprocessableEntity, "validation.failed");
+            Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
+            Assert.Equal(["acceptedOptionalPhaseIds"], problem.GetProperty("errors").EnumerateObject().Select(entry => entry.Name));
+        }
+
+        var stored = await StoredAsync(setup.Factory, sent.Quotation.Id);
+        Assert.Equal((QuotationStatus.Sent, sent.Quotation.Version), (stored.Status, stored.Version));
+    }
+
+    // CA-4: el estado va antes que el campo: con la vigencia vencida y una lista mala responde 409, no 422.
+    [Fact]
+    public async Task AnExpiredPreviewWithABadListIs409NotA422()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        var sent = await SentToTheClientAsync(setup);
+        await SetValidUntilAsync(setup, sent.Quotation.Id, InDays(-1));
+        using var client = PublicClient(setup.Factory);
+
+        using var response = await PublicPreviewAsync(client, sent.Slug, sent.Token, [Guid.Empty]);
+
+        await ProblemAsync(response, HttpStatusCode.Conflict, "quotation.approval.closed");
     }
 }
