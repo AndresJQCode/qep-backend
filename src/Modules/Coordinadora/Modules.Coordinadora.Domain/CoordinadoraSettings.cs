@@ -84,7 +84,8 @@ public sealed class CoordinadoraSettings
     /// obligación financiera y no hay cuenta de pruebas.</summary>
     public bool CollectOnDelivery { get; private set; }
 
-    /// <summary><c>formato_impresion</c>, opcional.</summary>
+    /// <summary>El <c>id_rotulo</c> de <c>Guias.imprimirRotulos</c> (texto): depende de la cuenta de Coordinadora y no tiene valor por defecto. Opcional
+    /// para generar la guía; hace falta para imprimir el rótulo en vivo (spec 2026-12-17).</summary>
     public string? LabelFormat { get; private set; }
 
     /// <summary>Concurrencia optimista e <c>If-Match</c>. Una configuración nueva vale 0; cada escritura sube uno.</summary>

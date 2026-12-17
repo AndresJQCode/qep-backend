@@ -24,8 +24,10 @@ public abstract record CoordinadoraBuildResult
 
 /// <summary>
 /// Spec 2026-11-21 §5.3: junta <b>todos</b> los faltantes y, si no hay ninguno, arma el <c>p</c> de la guía y el de la cotización con los
-/// nombres de campo del contrato (§3). Puro: sin reloj ni repositorios. Los valores van como texto, que es como el cliente PHP de
-/// referencia los manda; <c>peso</c> con punto decimal y cultura invariante. <c>recaudos</c> va como el valor en texto (V-3).
+/// nombres de campo del contrato JSON-RPC probado (spec 2026-12-17). Puro: sin reloj ni repositorios. Van como número el valor declarado,
+/// la cuenta, el producto, el nivel de servicio y los márgenes; <c>detalle</c> conserva sus valores como texto (el contrato no da su tipo),
+/// con <c>peso</c> en punto decimal y cultura invariante. <c>recaudos</c> es un arreglo (V-3 resuelta) y siempre vacío: un contraentrega con
+/// recaudo prendido no se arma.
 /// </summary>
 public static class CoordinadoraGuideBuilder
 {
@@ -100,6 +102,12 @@ public static class CoordinadoraGuideBuilder
         else
         {
             missing.AddRange(settings.MissingForShipping().Select(CoordinadoraMissing.Of));
+            if (input.CashOnDelivery && settings.CollectOnDelivery)
+            {
+                // Mandar `recaudos: []` despacharía un contraentrega sin recaudo: sin forma conocida del elemento, no se arma.
+                missing.Add(CoordinadoraMissing.Of(CoordinadoraMissing.CollectOnDeliveryUnsupported));
+            }
+
             if (settings.SenderCityId is not null && senderCity is { IsServed: false })
             {
                 missing.Add(new CoordinadoraMissing(CoordinadoraMissing.SenderCityNotServed, senderCity.CityId.ToString(), senderCity.Name));
@@ -143,57 +151,47 @@ public static class CoordinadoraGuideBuilder
         decimal declaredValue)
     {
         var recipient = input.Recipient;
-        var collect = input.CashOnDelivery && settings.CollectOnDelivery;
+        // Los campos del contrato JSON-RPC probado (spec 2026-12-17), en su orden y sin credenciales: el cliente agrega id_cliente, usuario y clave.
         return new JsonObject
         {
-            ["codigo_remision"] = string.Empty,
-            ["fecha"] = input.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            ["id_remitente"] = "0",
-            ["nit_remitente"] = senderNit?.Trim() ?? string.Empty,
             ["nombre_remitente"] = settings.SenderName,
             ["direccion_remitente"] = settings.SenderAddress,
             ["telefono_remitente"] = settings.SenderPhone,
             ["ciudad_remitente"] = senderCity.CoordinadoraCode,
+            ["nit_remitente"] = senderNit?.Trim() ?? string.Empty,
+            // Qué acepta Coordinadora sin documento es una decisión pendiente del owner (b): se conserva "0".
             ["nit_destinatario"] = DigitsOnly(recipient.Identification) ?? "0",
-            ["div_destinatario"] = "0",
+            ["div_destinatario"] = string.Empty,
             ["nombre_destinatario"] = recipient.Name!.Trim(),
             ["direccion_destinatario"] = recipient.Address!.Trim(),
             ["ciudad_destinatario"] = recipientCity.CoordinadoraCode,
             ["telefono_destinatario"] = recipient.Phone!.Trim(),
-            ["valor_declarado"] = Whole(declaredValue),
-            ["codigo_cuenta"] = settings.AccountCode,
-            ["codigo_producto"] = settings.ProductCode,
-            ["nivel_servicio"] = settings.ServiceLevel!.Value.ToString(CultureInfo.InvariantCulture),
-            ["linea"] = string.Empty,
+            ["valor_declarado"] = JsonValue.Create(WholeNumber(declaredValue)),
+            ["codigo_cuenta"] = NumberOrText(settings.AccountCode!),
+            ["codigo_producto"] = NumberOrText(settings.ProductCode!),
+            ["nivel_servicio"] = JsonValue.Create(settings.ServiceLevel!.Value),
             ["contenido"] = ContentOf(input.Lines),
             ["referencia"] = input.OrderNumber,
             ["observaciones"] = CoordinadoraText.Cap(input.Notes, ObservationsMaxLength) ?? string.Empty,
             ["estado"] = PrintedState,
             ["detalle"] = new JsonArray(Item(settings, package, input.OrderNumber)),
-            ["cuenta_contable"] = string.Empty,
-            ["centro_costos"] = string.Empty,
-            ["recaudos"] = collect ? Whole(input.NetTotal) : string.Empty,
-            ["margen_izquierdo"] = string.Empty,
-            ["margen_superior"] = string.Empty,
-            ["id_rotulo"] = "0",
-            ["usuario_vmi"] = string.Empty,
-            ["formato_impresion"] = settings.LabelFormat ?? string.Empty,
+            // El recaudo contraentrega que aplicaría ya salió como faltante (collect_on_delivery_unsupported): aquí nunca hay recaudo.
+            ["recaudos"] = new JsonArray(),
+            ["margen_izquierdo"] = JsonValue.Create(0),
+            ["margen_superior"] = JsonValue.Create(0),
             ["atributo1_nombre"] = string.Empty,
             ["atributo1_valor"] = string.Empty,
-            ["notificaciones"] = new JsonObject(),
-            ["atributos_retorno"] = new JsonObject
-            {
-                ["nit"] = string.Empty,
-                ["div"] = string.Empty,
-                ["nombre"] = string.Empty,
-                ["direccion"] = string.Empty,
-                ["codigo_ciudad"] = string.Empty,
-                ["telefono"] = string.Empty,
-            },
-            ["nro_doc_radicados"] = string.Empty,
-            ["nro_sobre"] = string.Empty,
+            // El contrato pide {tipo_medio, destino_notificacion: correo}; el destinatario no trae correo (decisión pendiente (d)): va vacío.
+            ["notificaciones"] = new JsonArray(),
+            ["atributos_retorno"] = new JsonObject(),
         };
     }
+
+    private static long WholeNumber(decimal value) => (long)decimal.Round(value, 0, MidpointRounding.AwayFromZero);
+
+    // Un código de cuenta o de producto guardado como texto: número si son sólo dígitos y cabe en long; si no, el texto y Coordinadora lo rechaza con su mensaje.
+    private static JsonValue NumberOrText(string value) =>
+        long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var number) ? JsonValue.Create(number) : JsonValue.Create(value)!;
 
     private static JsonObject QuoteBody(
         CoordinadoraSettings settings,

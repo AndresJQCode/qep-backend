@@ -8,7 +8,7 @@ namespace Modules.Coordinadora.Application.Shipments;
 /// <c>order_cancelled</c>, <c>store_pickup</c>, <c>nothing_to_ship</c>, <c>carrier_mismatch</c> (<paramref name="Label"/> = la transportadora
 /// del pedido), <c>recipient_name</c>, <c>recipient_phone</c>, <c>recipient_address</c>, <c>recipient_city</c>,
 /// <c>recipient_city_not_served</c> (<paramref name="Label"/> = el nombre de la ciudad), <c>sender_incomplete</c>,
-/// <c>sender_city_not_served</c>, <c>package_defaults_missing</c> y <c>connection_missing</c>. Nunca lleva datos del destinatario.
+/// <c>sender_city_not_served</c>, <c>package_defaults_missing</c>, <c>connection_missing</c> y <c>collect_on_delivery_unsupported</c>. Nunca lleva datos del destinatario.
 /// </summary>
 public sealed record CoordinadoraMissing(string Code, string? Reference, string? Label)
 {
@@ -25,6 +25,10 @@ public sealed record CoordinadoraMissing(string Code, string? Reference, string?
     public const string SenderCityNotServed = "sender_city_not_served";
     public const string PackageDefaultsMissing = CoordinadoraSettingsReadiness.PackageDefaultsMissing;
     public const string ConnectionMissing = "connection_missing";
+
+    /// <summary>El recaudo contraentrega está prendido y el pedido es contraentrega, pero el contrato probado sólo dice que <c>recaudos</c> es un
+    /// arreglo, no la forma de sus elementos (decisión pendiente (e) del spec 2026-12-17): no se arma la guía.</summary>
+    public const string CollectOnDeliveryUnsupported = "collect_on_delivery_unsupported";
 
     public static CoordinadoraMissing Of(string code) => new(code, null, null);
 }
