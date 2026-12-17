@@ -231,38 +231,65 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal("12345678901", Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome).GuideNumber);
     }
 
+    [Theory]
+    [InlineData(HttpStatusCode.OK)]
+    [InlineData(HttpStatusCode.InternalServerError)]
+    public async Task AJsonRpcErrorOnCreateIsARejectionWithItsMessage(HttpStatusCode status)
+    {
+        _api.On(GuidesPath, status, """{"jsonrpc":"2.0","error":{"code":0,"message":"Ciudad de destino no valida"},"id":0}""");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Equal(("0", "Ciudad de destino no valida"), (rejected.Code, rejected.Message));
+        Assert.Single(_api.Requests);
+    }
+
+    [Fact]
+    public async Task AResultErrorOnCreateIsARejection()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, """{"jsonrpc":"2.0","result":{"error":true,"errorMessage":"Cuenta sin saldo"},"error":null,"id":0}""");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Equal(("error", "Cuenta sin saldo"), (rejected.Code, rejected.Message));
+    }
+
+    [Fact]
+    public async Task ARejectionMessageNeverCarriesTheCredentials()
+    {
+        var hash = CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword);
+        var message = $"Usuario usuario.guias invalido, clave {hash}, apikey {ApiKey}, {GuidesPassword} {new string('x', 300)}";
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Contains("***", rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("usuario.guias", rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(hash, rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(ApiKey, rejected.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain(GuidesPassword, rejected.Message, StringComparison.Ordinal);
+        Assert.True(rejected.Message.Length <= CoordinadoraShipment.ErrorDetailMaxLength);
+    }
+
+    [Fact]
+    public async Task AJsonRpcErrorWithoutMessageOnCreateNeverEchoesTheRequest()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":13,\"data\":{\"params\":{\"clave\":\"" + ApiPassword + "\"}}},\"id\":0}");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
+        Assert.Equal(("13", string.Empty), (rejected.Code, rejected.Message));
+    }
+
     [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
         Assert.Equal("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", CoordinadoraApiClient.GuidesPasswordHash("secret"));
         Assert.Equal(64, CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword).Length);
-    }
-
-    [Theory]
-    [InlineData("env:Sender")]
-    [InlineData("SOAP-ENV:Client")]
-    public async Task AClientFaultIsARejectionEvenWithHttp500(string code)
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.InternalServerError, Fault(code, "Ciudad de destino no valida: 11001000"));
-
-        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
-
-        var rejected = Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome);
-        Assert.Equal((code, "Ciudad de destino no valida: 11001000"), (rejected.Code, rejected.Message));
-    }
-
-    // Un Fault del servidor pudo llegar después de crear la guía: sin clave de idempotencia, liberar el pedido generaría dos.
-    [Theory]
-    [InlineData("env:Receiver", "fault_receiver")]
-    [InlineData("SOAP-ENV:Server", "fault_server")]
-    [InlineData("ERR-500", "fault_err-500")]
-    public async Task AServerFaultOnCreateIsTransientNotARejection(string code, string reason)
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.InternalServerError, Fault(code, "Error interno"));
-
-        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
-
-        Assert.Equal(reason, Assert.IsType<CoordinadoraGuideOutcome.Transient>(outcome).Reason);
     }
 
     [Fact]
@@ -281,30 +308,6 @@ public sealed class CoordinadoraApiClientTests : IDisposable
             await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
 
         Assert.Equal(3, _api.Requests.Count);
-    }
-
-    // Sólo un Fault Sender/Client es rechazo (regla del módulo, spec §5.4). Un 200 sin número puede traer la guía con otro nombre de
-    // campo junto a un <mensaje>: liberar el pedido generaría una segunda guía que Coordinadora cobra.
-    [Theory]
-    [InlineData("<return><otra_cosa>1</otra_cosa></return>")]
-    [InlineData("<return><error>Cuenta sin saldo</error></return>")]
-    [InlineData("<return><numero>123</numero><mensaje>Guia generada</mensaje></return>")]
-    public async Task A200WithoutGuideNumberIsTransientEvenIfItNamesAnError(string body)
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap(body));
-
-        Assert.Equal("invalid_response", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
-            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
-    }
-
-    // Un 4xx sin XML lo pudo responder un WAF o un proxy: no dice si Coordinadora creó la guía.
-    [Fact]
-    public async Task A4xxWithoutXmlOnCreateIsTransientNotARejection()
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.Forbidden, "Forbidden by policy");
-
-        Assert.Equal("http_403", Assert.IsType<CoordinadoraGuideOutcome.Transient>(
-            await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
     }
 
     [Fact]

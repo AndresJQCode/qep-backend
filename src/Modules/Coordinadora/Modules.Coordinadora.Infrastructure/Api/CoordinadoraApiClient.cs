@@ -155,11 +155,47 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
             return new CoordinadoraGuideOutcome.Transient(transient);
         }
 
-        using var document = JsonDocument.Parse(reply.Body);
-        var result = document.RootElement.GetProperty("result");
-        var guideNumber = JsonText(result, "codigo_remision");
-        // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
-        return new CoordinadoraGuideOutcome.Created(guideNumber!, DecodePdf(JsonText(result, "pdf_rotulo")));
+        // Sin cuerpo JSON no se sabe qué quedó en Coordinadora: Unknown, y lo resuelve una persona. Nada se reenvía.
+        var invalid = reply.Status is >= 200 and < 300 ? "invalid_response" : $"http_{reply.Status}";
+        if (!TryParse(reply.Body, out var document))
+        {
+            return new CoordinadoraGuideOutcome.Transient(invalid);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object)
+            {
+                return new CoordinadoraGuideOutcome.Transient(invalid);
+            }
+
+            if (root.TryGetProperty("error", out var error) && error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                // Sin message no se vuelca el objeto: su data podría ecoar los params, clave incluida.
+                return new CoordinadoraGuideOutcome.Rejected(JsonText(error, "code") ?? "error", CleanMessage(JsonText(error, "message"), credentials));
+            }
+
+            if (!root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
+            {
+                return new CoordinadoraGuideOutcome.Transient(invalid);
+            }
+
+            if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
+            {
+                return new CoordinadoraGuideOutcome.Rejected("error", CleanMessage(JsonText(result, "errorMessage"), credentials));
+            }
+
+            // Created sólo con un número de guía de verdad: un result sin él no dice qué quedó en Coordinadora.
+            var guideNumber = JsonText(result, "codigo_remision")?.Trim();
+            if (string.IsNullOrEmpty(guideNumber))
+            {
+                return new CoordinadoraGuideOutcome.Transient("invalid_response");
+            }
+
+            // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
+            return new CoordinadoraGuideOutcome.Created(guideNumber, DecodePdf(JsonText(result, "pdf_rotulo")));
+        }
     }
 
     public async Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
@@ -310,6 +346,40 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         {
             return false;
         }
+    }
+
+    private static bool TryParse(string body, out JsonDocument document)
+    {
+        try
+        {
+            document = JsonDocument.Parse(body);
+            return true;
+        }
+        catch (JsonException)
+        {
+            document = null!;
+            return false;
+        }
+    }
+
+    /// <summary>El mensaje de Coordinadora sin ninguna credencial (<c>***</c>) y recortado a lo que cabe en <c>error_detail</c>; sin mensaje, vacío.</summary>
+    private static string CleanMessage(string? message, CoordinadoraCredentials credentials)
+    {
+        if (string.IsNullOrWhiteSpace(message))
+        {
+            return string.Empty;
+        }
+
+        // El hash va primero: la contraseña y el usuario podrían ser parte de otro texto.
+        foreach (var secret in new[] { GuidesPasswordHash(credentials.GuidesPassword), credentials.GuidesPassword, credentials.GuidesUser, credentials.ApiKey, credentials.ApiPassword })
+        {
+            if (!string.IsNullOrEmpty(secret))
+            {
+                message = message.Replace(secret, "***", StringComparison.Ordinal);
+            }
+        }
+
+        return CoordinadoraText.Cap(message.Trim(), CoordinadoraShipment.ErrorDetailMaxLength) ?? string.Empty;
     }
 
     /// <summary>Un PDF en base64 ya decodificado; vacío o ilegible es <c>null</c> (no degrada una guía creada: el rótulo se pide en vivo).</summary>
