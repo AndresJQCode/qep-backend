@@ -285,6 +285,44 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal(("13", string.Empty), (rejected.Code, rejected.Message));
     }
 
+    // Sin clave de idempotencia, una falla sin respuesta no se reenvía ni libera el pedido: la guía queda Unknown. Una sola llamada.
+    [Theory]
+    [InlineData("network", 0, "", "network")]
+    [InlineData("timeout", 0, "", "timeout")]
+    [InlineData("body", 502, "<html>bad gateway</html>", "http_502")]
+    [InlineData("body", 302, "", "http_302")]
+    [InlineData("body", 403, "Forbidden by policy", "http_403")]
+    [InlineData("body", 200, "<html>mantenimiento</html>", "invalid_response")]
+    [InlineData("body", 200, "[1,2]", "invalid_response")]
+    [InlineData("body", 200, "\"texto\"", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":"2.0","id":0}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":"2.0","result":"ok","error":null,"id":0}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":"2.0","result":{"id_remision":9},"error":null,"id":0}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":"2.0","result":{"codigo_remision":null},"error":null,"id":0}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":"2.0","result":{"codigo_remision":"  "},"error":null,"id":0}""", "invalid_response")]
+    [InlineData("body", 200, """{"jsonrpc":"2.0","result":{"codigo_remision":{"x":1}},"error":null,"id":0}""", "invalid_response")]
+    [InlineData("body", 404, """{"jsonrpc":"2.0","result":null}""", "http_404")]
+    public async Task AFailureWithoutAnswerOnCreateIsTransientAndNothingIsResent(string kind, int status, string body, string reason)
+    {
+        switch (kind)
+        {
+            case "network":
+                _api.Throw(GuidesPath, new HttpRequestException("refused"));
+                break;
+            case "timeout":
+                _api.Throw(GuidesPath, new TaskCanceledException("timed out", new TimeoutException()));
+                break;
+            default:
+                _api.On(GuidesPath, (HttpStatusCode)status, body);
+                break;
+        }
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal(reason, Assert.IsType<CoordinadoraGuideOutcome.Transient>(outcome).Reason);
+        Assert.Single(_api.Requests);
+    }
+
     [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
