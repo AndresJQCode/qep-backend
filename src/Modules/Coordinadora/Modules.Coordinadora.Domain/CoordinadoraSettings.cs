@@ -32,8 +32,8 @@ public sealed class CoordinadoraSettings
     public const int LabelIdMaxLength = 50;
 
     /// <summary>
-    /// La lista cerrada de niveles de servicio (<c>nivel_servicio</c>) que acepta el <c>PUT</c>: <c>1</c> (Estándar), <c>22</c> (Recaudo contra entrega)
-    /// y <c>26</c> (Entrega mismo día). Salen del desplegable que el owner pegó el 2026-12-17, no de la documentación de Coordinadora; los nombres
+    /// La lista cerrada de niveles de servicio (<c>nivel_servicio</c>) que acepta el <c>PUT</c>: <c>1</c>, <c>22</c> y <c>26</c>.
+    /// Salen del desplegable que el owner pegó el 2026-12-17, no de la documentación de Coordinadora; los nombres
     /// los pone el frontend y el backend no los devuelve. Es la única fuente: el dominio (<see cref="Update"/>) y el validador la comparten.
     /// </summary>
     public static readonly IReadOnlyList<int> AllowedServiceLevels = [1, 22, 26];
