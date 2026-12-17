@@ -195,6 +195,43 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ACreatedGuideKeepsTheLabelPdfAndNotTheGuidePdf()
+    {
+        var guidePdf = Convert.ToBase64String(Encoding.ASCII.GetBytes("%PDF-1.4 guia"));
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(guidePdf: guidePdf, labelPdf: PdfBase64));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var created = Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome);
+        Assert.Equal("12345678901", created.GuideNumber);
+        Assert.Equal(PdfBytes, created.LabelPdf);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("esto-no-es-base64!")]
+    public async Task AnEmptyOrUnreadableLabelPdfStillCreatesTheGuideWithoutALabel(string labelPdf)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, GuideAnswer(guidePdf: PdfBase64, labelPdf: labelPdf));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        var created = Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome);
+        Assert.Equal("12345678901", created.GuideNumber);
+        Assert.Null(created.LabelPdf);
+    }
+
+    [Fact]
+    public async Task ANumericGuideNumberIsReadAsText()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, """{"jsonrpc":"2.0","result":{"codigo_remision":12345678901,"pdf_rotulo":""},"error":null,"id":0}""");
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("12345678901", Assert.IsType<CoordinadoraGuideOutcome.Created>(outcome).GuideNumber);
+    }
+
+    [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
         Assert.Equal("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", CoordinadoraApiClient.GuidesPasswordHash("secret"));

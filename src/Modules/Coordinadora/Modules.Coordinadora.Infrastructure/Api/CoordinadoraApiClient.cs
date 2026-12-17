@@ -156,8 +156,10 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         }
 
         using var document = JsonDocument.Parse(reply.Body);
-        var guideNumber = document.RootElement.GetProperty("result").GetProperty("codigo_remision").GetString();
-        return new CoordinadoraGuideOutcome.Created(guideNumber!, null);
+        var result = document.RootElement.GetProperty("result");
+        var guideNumber = JsonText(result, "codigo_remision");
+        // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
+        return new CoordinadoraGuideOutcome.Created(guideNumber!, DecodePdf(JsonText(result, "pdf_rotulo")));
     }
 
     public async Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
@@ -307,6 +309,24 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         catch (JsonException)
         {
             return false;
+        }
+    }
+
+    /// <summary>Un PDF en base64 ya decodificado; vacío o ilegible es <c>null</c> (no degrada una guía creada: el rótulo se pide en vivo).</summary>
+    private static byte[]? DecodePdf(string? base64)
+    {
+        if (string.IsNullOrWhiteSpace(base64))
+        {
+            return null;
+        }
+
+        try
+        {
+            return Convert.FromBase64String(base64.Trim());
+        }
+        catch (FormatException)
+        {
+            return null;
         }
     }
 
