@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Coordinadora.Application;
 using Modules.Coordinadora.Domain;
@@ -29,6 +30,7 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     private static readonly string PdfBase64 = Convert.ToBase64String(PdfBytes);
 
     private readonly CoordinadoraHttpStub _api = new();
+    private readonly CapturingLogger _log = new();
     private readonly CoordinadoraApiClient _client;
 
     public CoordinadoraApiClientTests()
@@ -39,7 +41,8 @@ public sealed class CoordinadoraApiClientTests : IDisposable
             {
                 AgsUrl = "https://ags.test/ags/1.5/server.php",
                 GuidesUrl = "https://guias.test/ws/guias/1.6/server.php",
-            }));
+            }),
+            _log);
     }
 
     public void Dispose() => _api.Dispose();
@@ -324,6 +327,62 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task ARejectionIsLoggedWithItsMessageAndWithoutSecretsOrBodies()
+    {
+        var hash = CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword);
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 7, message = $"Ciudad invalida para {GuidesPassword} y {hash}" }, id = 0 }));
+        var request = new CoordinadoraGuideRequest("""{"nombre_destinatario":"Nombre Secreto Destinatario","pdf":"JVBERi0xLjQ="}""");
+
+        await _client.CreateGuideAsync(Credentials, request, TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Guias.generarGuia", entry.Text, StringComparison.Ordinal);
+        Assert.Contains(Credentials.ConnectionId.ToString(), entry.Text, StringComparison.Ordinal);
+        Assert.Contains("Ciudad invalida para *** y ***", entry.Text, StringComparison.Ordinal);
+        Assert.Contains("7", entry.Text, StringComparison.Ordinal);
+        AssertNoSecrets(entry.Text);
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("invalid_response")]
+    [InlineData("http_502")]
+    public async Task AFailureWithoutAnswerIsLoggedWithItsReason(string reason)
+    {
+        switch (reason)
+        {
+            case "timeout":
+                _api.Throw(GuidesPath, new TaskCanceledException("timed out", new TimeoutException()));
+                break;
+            case "invalid_response":
+                _api.On(GuidesPath, HttpStatusCode.OK, "<html>ok</html>");
+                break;
+            default:
+                _api.On(GuidesPath, HttpStatusCode.BadGateway, "<html>nombre Secreto</html>");
+                break;
+        }
+
+        await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("""{"nombre_destinatario":"Nombre Secreto Destinatario"}"""), TestContext.Current.CancellationToken);
+
+        var entry = Assert.Single(_log.Entries);
+        Assert.Equal(LogLevel.Warning, entry.Level);
+        Assert.Contains("Guias.generarGuia", entry.Text, StringComparison.Ordinal);
+        Assert.Contains(Credentials.ConnectionId.ToString(), entry.Text, StringComparison.Ordinal);
+        Assert.Contains(reason, entry.Text, StringComparison.Ordinal);
+        AssertNoSecrets(entry.Text);
+        Assert.DoesNotContain("<html>", entry.Text, StringComparison.Ordinal);
+    }
+
+    private static void AssertNoSecrets(string text)
+    {
+        foreach (var secret in new[] { GuidesPassword, CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword), "usuario.guias", ApiKey, ApiPassword, "Nombre Secreto", "JVBERi0" })
+        {
+            Assert.DoesNotContain(secret, text, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
         Assert.Equal("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", CoordinadoraApiClient.GuidesPasswordHash("secret"));
@@ -447,3 +506,33 @@ internal sealed class CoordinadoraHttpStub : HttpMessageHandler
 }
 
 internal sealed record CoordinadoraStubRequest(string Uri, string ContentType, string? Body);
+
+internal sealed class CapturingLogger : ILogger<CoordinadoraApiClient>
+{
+    private readonly List<(LogLevel Level, string Text)> _entries = [];
+
+    public IReadOnlyList<(LogLevel Level, string Text)> Entries
+    {
+        get
+        {
+            lock (_entries)
+            {
+                return [.. _entries];
+            }
+        }
+    }
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        // El texto formateado y el de la excepción: lo que un sumidero de logs vería.
+        lock (_entries)
+        {
+            _entries.Add((logLevel, formatter(state, exception) + exception));
+        }
+    }
+}

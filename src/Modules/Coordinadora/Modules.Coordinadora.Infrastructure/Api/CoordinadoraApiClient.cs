@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using BuildingBlocks.Application;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Modules.Coordinadora.Application;
 using Modules.Coordinadora.Domain;
@@ -19,7 +20,7 @@ namespace Modules.Coordinadora.Infrastructure.Api;
 /// El cliente no tiene loggers (<c>RemoveAllLoggers</c>): ni las claves ni el destinatario salen a un log, y ningún mensaje de esta clase
 /// interpola el cuerpo.
 /// </summary>
-internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<CoordinadoraOptions> options) : ICoordinadoraApi
+internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOptions<CoordinadoraOptions> options, ILogger<CoordinadoraApiClient> logger) : ICoordinadoraApi
 {
     public const string HttpClientName = "coordinadora";
 
@@ -133,6 +134,26 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
 
     // --- Guías (SOAP 1.2) ---
 
+    // El log lleva la operación, la conexión, el código o el motivo y, en un rechazo, el mensaje ya limpio y recortado. Nunca el cuerpo de la
+    // petición ni el de la respuesta, ni credenciales, ni un PDF.
+    private CoordinadoraGuideOutcome.Rejected GuideRejected(CoordinadoraCredentials credentials, string code, string message)
+    {
+        LogCallRejected(logger, CreateGuideMethod, credentials.ConnectionId, code, message);
+        return new CoordinadoraGuideOutcome.Rejected(code, message);
+    }
+
+    private CoordinadoraGuideOutcome.Transient GuideFailed(CoordinadoraCredentials credentials, string reason)
+    {
+        LogCallFailed(logger, CreateGuideMethod, credentials.ConnectionId, reason);
+        return new CoordinadoraGuideOutcome.Transient(reason);
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora rejected {Operation} for connection {ConnectionId} (code {Code}): {Message}")]
+    private static partial void LogCallRejected(ILogger logger, string operation, Guid connectionId, string code, string message);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora {Operation} for connection {ConnectionId} got no usable answer ({Reason}); the guide is not resent.")]
+    private static partial void LogCallFailed(ILogger logger, string operation, Guid connectionId, string reason);
+
     public async Task<CoordinadoraGuideOutcome> CreateGuideAsync(
         CoordinadoraCredentials credentials, CoordinadoraGuideRequest request, CancellationToken cancellationToken)
     {
@@ -152,14 +173,14 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
         var reply = await SendAsync(options.Value.GuidesUri(), body, "application/json", null, cancellationToken);
         if (reply.TransientReason is { } transient)
         {
-            return new CoordinadoraGuideOutcome.Transient(transient);
+            return GuideFailed(credentials, transient);
         }
 
         // Sin cuerpo JSON no se sabe qué quedó en Coordinadora: Unknown, y lo resuelve una persona. Nada se reenvía.
         var invalid = reply.Status is >= 200 and < 300 ? "invalid_response" : $"http_{reply.Status}";
         if (!TryParse(reply.Body, out var document))
         {
-            return new CoordinadoraGuideOutcome.Transient(invalid);
+            return GuideFailed(credentials, invalid);
         }
 
         using (document)
@@ -167,30 +188,30 @@ internal sealed class CoordinadoraApiClient(HttpClient httpClient, IOptions<Coor
             var root = document.RootElement;
             if (root.ValueKind != JsonValueKind.Object)
             {
-                return new CoordinadoraGuideOutcome.Transient(invalid);
+                return GuideFailed(credentials, invalid);
             }
 
             if (root.TryGetProperty("error", out var error) && error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
             {
                 // Sin message no se vuelca el objeto: su data podría ecoar los params, clave incluida.
-                return new CoordinadoraGuideOutcome.Rejected(JsonText(error, "code") ?? "error", CleanMessage(JsonText(error, "message"), credentials));
+                return GuideRejected(credentials, JsonText(error, "code") ?? "error", CleanMessage(JsonText(error, "message"), credentials));
             }
 
             if (!root.TryGetProperty("result", out var result) || result.ValueKind != JsonValueKind.Object)
             {
-                return new CoordinadoraGuideOutcome.Transient(invalid);
+                return GuideFailed(credentials, invalid);
             }
 
             if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
             {
-                return new CoordinadoraGuideOutcome.Rejected("error", CleanMessage(JsonText(result, "errorMessage"), credentials));
+                return GuideRejected(credentials, "error", CleanMessage(JsonText(result, "errorMessage"), credentials));
             }
 
             // Created sólo con un número de guía de verdad: un result sin él no dice qué quedó en Coordinadora.
             var guideNumber = JsonText(result, "codigo_remision")?.Trim();
             if (string.IsNullOrEmpty(guideNumber))
             {
-                return new CoordinadoraGuideOutcome.Transient("invalid_response");
+                return GuideFailed(credentials, "invalid_response");
             }
 
             // pdf_guia no se guarda (decisión pendiente (c) del spec 2026-12-17): el dominio tiene un solo PDF, el rótulo.
