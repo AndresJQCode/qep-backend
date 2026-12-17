@@ -7,7 +7,7 @@ using Modules.Tenancy.Application;
 namespace Modules.Quotations.Application;
 
 /// <summary>Quién registra la aprobación y el instante con el que se congeló: lo que el guardado necesita después del paso común.</summary>
-internal sealed record ProjectApprovalApplied(MemberId RecordedBy, DateTimeOffset Now);
+internal sealed record ProjectApprovalApplied(MemberId RecordedBy, DateTimeOffset ApprovedAt);
 
 /// <summary>
 /// Los pasos que aprobar a mano y su vista previa comparten (tarjeta 528), en el orden en que tienen que correr: la guarda de estado,

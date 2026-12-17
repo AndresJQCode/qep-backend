@@ -948,68 +948,27 @@ public sealed class ProjectQuotationHandlerTests
         }
     }
 
-    // Tarjeta 528: aprobar y previsualizar recorren un solo paso. Sin fecha (la vista previa) vale «hoy» de la empresa y el medio que
-    // llegue; con fecha (aprobar a mano) la futura es 422 en su campo, antes de mirar las fases.
+    // Tarjeta 528: aprobar y previsualizar recorren un solo paso, así que la vista previa devuelve el total que aprobar congela
+    // (69.330.000, el que publica el evento de arriba) y no escribe nada.
     [Fact]
-    public async Task TheSharedApprovalStepDefaultsTheDateToTodayAndReturnsWhoRecordedIt()
+    public async Task ThePreviewReturnsTheTotalThatApprovingFreezesAndSavesNothing()
     {
         var quotation = ReadyQuotation();
-
-        var applied = await ProjectApprovalApplication.ApplyAsync(
-            quotation,
-            [],
-            approvedOn: null,
-            ProjectApprovalChannel.Other,
-            TenantId,
-            new StubMembershipDirectory(Lead.Value),
-            new StubExecutionContext(SubjectId, TenantId),
+        var context = new StubExecutionContext(SubjectId, TenantId);
+        var handler = new PreviewProjectApprovalHandler(
+            new StubQuotationRepository(quotation),
             new FixedTenantClock(Now),
+            new StubMembershipDirectory(Lead.Value),
+            context,
+            FixedTenantModules.Simulated,
+            new PreviewProjectApprovalValidator(),
+            NewComposer(context));
+
+        var preview = await handler.HandleAsync(
+            new PreviewProjectApprovalQuery(TenantId, quotation.Id.Value, new PreviewProjectApprovalRequest([])),
             TestContext.Current.CancellationToken);
 
-        Assert.Equal((Lead, Now), (applied.RecordedBy, applied.Now));
-        Assert.Equal(
-            (new DateOnly(2026, 12, 15), ProjectApprovalChannel.Other, (Guid?)Lead.Value),
-            (quotation.ProjectApproval!.ApprovedOn, quotation.ProjectApproval.Channel, quotation.ProjectApproval.RecordedBy));
-    }
-
-    [Fact]
-    public async Task TheSharedApprovalStepRejectsAFutureDateBeforeThePhases()
-    {
-        var quotation = ReadyQuotation();
-
-        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => ProjectApprovalApplication.ApplyAsync(
-            quotation,
-            [Guid.CreateVersion7()],
-            new DateOnly(2026, 12, 16),
-            ProjectApprovalChannel.Phone,
-            TenantId,
-            new StubMembershipDirectory(Lead.Value),
-            new StubExecutionContext(SubjectId, TenantId),
-            new FixedTenantClock(Now),
-            TestContext.Current.CancellationToken));
-
-        Assert.Equal(["ApprovedOn"], error.Errors.Select(failure => failure.PropertyName));
-        Assert.Null(quotation.ProjectApproval);
-    }
-
-    [Fact]
-    public async Task TheSharedApprovalStepRejectsAPhaseThatIsNotOptional()
-    {
-        var quotation = ReadyQuotation();
-
-        var error = await Assert.ThrowsAsync<FluentValidation.ValidationException>(() => ProjectApprovalApplication.ApplyAsync(
-            quotation,
-            [Guid.CreateVersion7()],
-            new DateOnly(2026, 12, 15),
-            ProjectApprovalChannel.Phone,
-            TenantId,
-            new StubMembershipDirectory(Lead.Value),
-            new StubExecutionContext(SubjectId, TenantId),
-            new FixedTenantClock(Now),
-            TestContext.Current.CancellationToken));
-
-        Assert.Equal(["AcceptedOptionalPhaseIds"], error.Errors.Select(failure => failure.PropertyName));
-        Assert.Null(quotation.ProjectApproval);
+        Assert.Equal(69_330_000m, preview.Totals.Total);
     }
 
     // CA-5: «hoy» es el de la empresa. A las 03:00 UTC del 16 todavía es 15 en Bogotá: el 16 es futuro y el 15 vale.

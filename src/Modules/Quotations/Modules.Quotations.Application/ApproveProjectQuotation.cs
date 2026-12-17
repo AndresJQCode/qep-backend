@@ -50,7 +50,7 @@ public sealed class ApproveProjectQuotationHandler(
 
         // El paso que comparte con la vista previa: estado, fecha, fases, quién registra y el agregado.
         var channel = ApproveProjectQuotationValidator.ParseMeansOfAPerson(request.Channel)!.Value;
-        var (recordedBy, now) = await ProjectApprovalApplication.ApplyAsync(
+        var (recordedBy, approvedAt) = await ProjectApprovalApplication.ApplyAsync(
             quotation,
             request.AcceptedOptionalPhaseIds!,
             request.ApprovedOn!.Value,
@@ -67,15 +67,15 @@ public sealed class ApproveProjectQuotationHandler(
             QuotationHistoryEventType.Approved,
             recordedBy,
             QuotationChangeSummary.ProjectApproved(channel),
-            now));
-        lifecycleEvents.PublishProjectApproved(quotation, now);
+            approvedAt));
+        lifecycleEvents.PublishProjectApproved(quotation, approvedAt);
         auditPublisher.Publish(
             command.TenantId,
             executionContext.SubjectId,
             "quotation.project.approved",
             quotation.Id.ToString(),
             "success",
-            now);
+            approvedAt);
         await unitOfWork.SaveChangesAsync(cancellationToken);
 
         return await composer.ComposeAsync(command.TenantId, quotation, cancellationToken);
