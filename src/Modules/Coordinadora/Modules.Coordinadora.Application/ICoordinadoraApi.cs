@@ -103,8 +103,9 @@ public interface ICoordinadoraApi
     Task<CoordinadoraGuideOutcome> CreateGuideAsync(
         CoordinadoraCredentials credentials, CoordinadoraGuideRequest request, CancellationToken cancellationToken);
 
-    /// <summary><c>Guias_imprimirRotulos</c>: el PDF del rótulo, ya decodificado. Nunca se cachea.</summary>
-    Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);
+    /// <summary><c>Guias.imprimirRotulos</c>: el PDF del rótulo, ya decodificado. <paramref name="labelId"/> es el <c>id_rotulo</c> de la
+    /// configuración de la conexión. Nunca se cachea.</summary>
+    Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string labelId, string guideNumber, CancellationToken cancellationToken);
 
     /// <summary><c>Guias_rastreoSimple</c>: el estado de la guía.</summary>
     Task<CoordinadoraTracking> TrackAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken);

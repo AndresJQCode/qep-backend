@@ -26,7 +26,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
 
     public const string QuoteMethod = "Cotizador.cotizar";
     public const string CreateGuideMethod = "Guias.generarGuia";
-    public const string PrintLabelsOperation = "Guias_imprimirRotulos";
+    public const string PrintLabelsMethod = "Guias.imprimirRotulos";
     public const string TrackOperation = "Guias_rastreoSimple";
     public const string CancelOperation = "Guias_anularGuia";
 
@@ -219,11 +219,66 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         }
     }
 
-    public async Task<byte[]> PrintLabelAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)
+    public async Task<byte[]> PrintLabelAsync(
+        CoordinadoraCredentials credentials, string labelId, string guideNumber, CancellationToken cancellationToken)
     {
-        var parsed = await ReadAsync(credentials, PrintLabelsOperation, GuideParameters(guideNumber), cancellationToken);
-        return parsed.Pdf()
-            ?? throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, "Coordinadora answered the label without a PDF.");
+        if (!TryClientId(credentials, out var clientId))
+        {
+            throw new ResourceConflictException(CoordinadoraErrorCodes.ConnectionUnavailable, ClientIdInvalidMessage);
+        }
+
+        var parameters = new JsonObject
+        {
+            ["id_rotulo"] = labelId,
+            // El tipo JSON del elemento no está en el contrato probado: texto, como el número de guía del dominio (se confirma en la tarjeta 179).
+            ["codigos_remisiones"] = new JsonArray(guideNumber.Trim()),
+            ["usuario"] = credentials.GuidesUser,
+            ["clave"] = GuidesPasswordHash(credentials.GuidesPassword),
+        };
+        var reply = await SendAsync(options.Value.GuidesUri(), JsonRpcBody(PrintLabelsMethod, clientId, parameters), "application/json", null, cancellationToken);
+        if (reply.TransientReason is { } transient)
+        {
+            LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, transient);
+            throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora did not answer ({transient}).");
+        }
+
+        if (!TryParse(reply.Body, out var document))
+        {
+            LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, "invalid_response");
+            throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, $"Coordinadora answered the label unreadably (HTTP {reply.Status}).");
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("error", out var error) && error.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined))
+            {
+                throw LabelRejected(credentials, JsonText(error, "code") ?? "error", JsonText(error, "message"));
+            }
+
+            if (root.ValueKind == JsonValueKind.Object && root.TryGetProperty("result", out var result) && result.ValueKind == JsonValueKind.Object)
+            {
+                if (result.TryGetProperty("error", out var resultError) && resultError.ValueKind == JsonValueKind.True)
+                {
+                    throw LabelRejected(credentials, "error", JsonText(result, "errorMessage"));
+                }
+
+                if (DecodePdf(JsonText(result, "rotulos")) is { } pdf)
+                {
+                    return pdf;
+                }
+            }
+        }
+
+        LogCallFailed(logger, PrintLabelsMethod, credentials.ConnectionId, "no_label");
+        throw new ServiceUnavailableException(CoordinadoraErrorCodes.Unavailable, "Coordinadora answered the label without a PDF.");
+    }
+
+    private CoordinadoraDomainException LabelRejected(CoordinadoraCredentials credentials, string code, string? message)
+    {
+        var clean = CleanMessage(message, credentials);
+        LogCallRejected(logger, PrintLabelsMethod, credentials.ConnectionId, code, clean);
+        return new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({code}): {clean}");
     }
 
     public async Task<CoordinadoraTracking> TrackAsync(CoordinadoraCredentials credentials, string guideNumber, CancellationToken cancellationToken)

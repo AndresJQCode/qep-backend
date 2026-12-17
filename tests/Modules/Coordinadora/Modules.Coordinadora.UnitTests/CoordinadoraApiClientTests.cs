@@ -383,6 +383,82 @@ public sealed class CoordinadoraApiClientTests : IDisposable
     }
 
     [Fact]
+    public async Task TheLabelGoesByJsonRpcWithTheClientIdAsIdAndTheLabelId()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", result = new { error = false, errorMessage = "", rotulos = PdfBase64, rotulosRd = "" }, error = (object?)null, id = 777 }));
+
+        var pdf = await _client.PrintLabelAsync(Credentials, "58", "12345678901", TestContext.Current.CancellationToken);
+
+        Assert.Equal(PdfBytes, pdf);
+        var sent = Assert.Single(_api.Requests);
+        Assert.Equal("https://guias.test/ws/guias/1.6/server.php", sent.Uri);
+        Assert.StartsWith("application/json", sent.ContentType, StringComparison.Ordinal);
+        using var body = JsonDocument.Parse(sent.Body!);
+        var root = body.RootElement;
+        Assert.Equal(JsonValueKind.Number, root.GetProperty("id").ValueKind);
+        Assert.Equal(777, root.GetProperty("id").GetInt64());
+        Assert.Equal("Guias.imprimirRotulos", root.GetProperty("method").GetString());
+        var p = root.GetProperty("params");
+        Assert.Equal(JsonValueKind.String, p.GetProperty("id_rotulo").ValueKind);
+        Assert.Equal("58", p.GetProperty("id_rotulo").GetString());
+        var codes = p.GetProperty("codigos_remisiones");
+        Assert.Equal("12345678901", Assert.Single(codes.EnumerateArray()).GetString());
+        Assert.Equal("usuario.guias", p.GetProperty("usuario").GetString());
+        Assert.Equal(CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword), p.GetProperty("clave").GetString());
+        Assert.DoesNotContain(GuidesPassword, sent.Body, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("""{"jsonrpc":"2.0","result":{"error":true,"errorMessage":"Guia no existe"},"error":null,"id":777}""")]
+    [InlineData("""{"jsonrpc":"2.0","error":{"code":4,"message":"Guia no existe"},"id":777}""")]
+    public async Task ALabelErrorIsCarrierRejectedWithItsMessage(string answer)
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, answer);
+
+        var rejected = await Assert.ThrowsAsync<CoordinadoraDomainException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.CarrierRejected, rejected.Code);
+        Assert.Contains("Guia no existe", rejected.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":""},"error":null,"id":777}""")]
+    [InlineData(200, """{"jsonrpc":"2.0","result":{"error":false,"rotulos":"no-es-base64!"},"error":null,"id":777}""")]
+    [InlineData(200, "<html>mantenimiento</html>")]
+    [InlineData(502, "<html>bad gateway</html>")]
+    public async Task ALabelWithoutReadableRotulosIsUnavailable(int status, string answer)
+    {
+        _api.On(GuidesPath, (HttpStatusCode)status, answer);
+
+        var unavailable = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
+    }
+
+    [Fact]
+    public async Task ALabelWithoutAnAnswerIsUnavailable()
+    {
+        _api.Throw(GuidesPath, new HttpRequestException("refused"));
+
+        var unavailable = await Assert.ThrowsAsync<ServiceUnavailableException>(
+            () => _client.PrintLabelAsync(Credentials, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
+    }
+
+    [Fact]
+    public async Task ALabelWithANonNumericClientIdIsAConnectionConflictWithoutCalling()
+    {
+        var conflict = await Assert.ThrowsAsync<ResourceConflictException>(
+            () => _client.PrintLabelAsync(Credentials with { ClientId = "abc" }, "58", "1", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CoordinadoraErrorCodes.ConnectionUnavailable, conflict.Code);
+        Assert.Empty(_api.Requests);
+    }
+
+    [Fact]
     public void ThePasswordHashIsSha256InLowercaseHex()
     {
         Assert.Equal("2bb80d537b1da3e38bd30361aa855686bde0eacd7162fef6a25fe97bf527a25b", CoordinadoraApiClient.GuidesPasswordHash("secret"));
@@ -405,21 +481,6 @@ public sealed class CoordinadoraApiClientTests : IDisposable
             await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken)).Reason);
 
         Assert.Equal(3, _api.Requests.Count);
-    }
-
-    [Fact]
-    public async Task TheLabelIsTheFirstPdfInTheAnswerAndWithoutOneItIsUnavailable()
-    {
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap($"<return><rotulo>{PdfBase64}</rotulo></return>"));
-        Assert.Equal(PdfBytes, await _client.PrintLabelAsync(Credentials, "12345678901", TestContext.Current.CancellationToken));
-        var sent = Assert.Single(_api.Requests);
-        Assert.Contains("<codigo_remision>12345678901</codigo_remision>", sent.Body, StringComparison.Ordinal);
-        Assert.Contains("Guias_imprimirRotulos", sent.Body, StringComparison.Ordinal);
-
-        _api.On("/ws/guias/1.6/server.php", HttpStatusCode.OK, Soap("<return><nada>x</nada></return>"));
-        var unavailable = await Assert.ThrowsAsync<ServiceUnavailableException>(
-            () => _client.PrintLabelAsync(Credentials, "12345678901", TestContext.Current.CancellationToken));
-        Assert.Equal(CoordinadoraErrorCodes.Unavailable, unavailable.Code);
     }
 
     [Fact]
