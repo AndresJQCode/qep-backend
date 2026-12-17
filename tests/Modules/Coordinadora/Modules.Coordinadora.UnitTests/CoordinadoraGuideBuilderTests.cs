@@ -89,7 +89,7 @@ public sealed class CoordinadoraGuideBuilderTests
         Assert.Equal("PED-2026-0042", guide.GetProperty("referencia").GetString());
         Assert.Equal("Entregar en portería", guide.GetProperty("observaciones").GetString());
         Assert.Equal("IMPRESO", guide.GetProperty("estado").GetString());
-        Assert.Equal(("", ""), (guide.GetProperty("atributo1_nombre").GetString(), guide.GetProperty("atributo1_valor").GetString()));
+        Assert.Equal(("-", "-"), (guide.GetProperty("atributo1_nombre").GetString(), guide.GetProperty("atributo1_valor").GetString()));
         Assert.Equal(JsonValueKind.Array, guide.GetProperty("recaudos").ValueKind);
         Assert.Empty(guide.GetProperty("recaudos").EnumerateArray());
         Assert.Equal(JsonValueKind.Array, guide.GetProperty("notificaciones").ValueKind);

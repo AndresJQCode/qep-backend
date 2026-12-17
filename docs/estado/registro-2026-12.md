@@ -5,6 +5,8 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
 
 - 2026-12-17 — Mergeado a `develop`, sin push: **deuda de la regla ubl 0 de Coordinadora: una prueba muestra que, sin el validador, el dominio responde 422 `coordinadora.settings.product_code_must_be_zero` por el mapeo central, y la evidencia manda `productCode "0"` exacto; sólo pruebas, sin cambios en `src/`.**
   Rama `feature/coordinadora-deuda-ubl-producto`, tarjeta https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la guía de Coordinadora envía `atributo1_nombre` y `atributo1_valor` con `-` (con ambos vacíos `generarGuia` falla); sin migración.**
+  Rama `feature/coordinadora-atributo1-guion`.
 - 2026-12-17 — Mergeado a `develop`, sin push: **el nivel de servicio de Coordinadora es una lista cerrada, `1`, `22` y `26` (422 `validation.failed`, `errors.serviceLevel`; antes aceptaba de 0 a 99); sin migración.**
   Rama `feature/coordinadora-nivel-servicio`, tarjeta https://trello.com/c/VGOzibcR.
 - 2026-12-17 — Mergeado a `develop`, sin push: **la configuración de Coordinadora rechaza `packagingType 0` con `productCode` distinto de `0` (422 `validation.failed`, `errors.productCode`; Coordinadora lo rechazaba con «el codigo de producto para la ubl cero debe de ser cero»); sin migración.**
