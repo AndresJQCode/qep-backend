@@ -7150,7 +7150,8 @@ líder envía la cotización al correo del cliente con un **enlace de aprobació
 | --- | --- | --- |
 | `POST /send` (sin cuerpo) | sí (428 sin él, 412 con una versión vieja) | Desde «lista», sin enviar o ya enviada (reenviar). 200 con el `ProjectQuotationDto` y su `ETag`. `422 quotation.project.stage_invalid`, `quotation.quotation.not_editable`, `quotation.project.pricing_incomplete` (con `missing[]`), `quotation.project.customer_email_required` y `quotation.send.unrecorded` (el correo salió y no se pudo guardar el evento); `409 quotation.send.in_progress`; `502 quotation.project.email_failed` (la cotización vuelve a como estaba y se puede reintentar) |
 
-`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt`.
+`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt` y `customerEmail` (el correo de la ficha del cliente al que saldrá el envío, `null` si no tiene o es sólo espacios; lo
+lee todo lector del detalle).
 El historial deja `Sent`, `Resent` o `SendFailed`; se publica `quotations.quotation.sent.v1` sólo con el envío aceptado. El correo lleva
 `{Notifications:AppBaseUrl}/cotizacion/{tenantSlug}#token=…`: el token va en el fragmento, que el navegador nunca manda al servidor, así que
 no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, lo quita de la barra y lo manda en el cuerpo de las rutas públicas.
@@ -7159,7 +7160,8 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 
 | Método y ruta | Límite | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null }` |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } \| null }` (`regional` es el formato guardado de la empresa, `null` sin fila de configuración, y viaja también en `approve`) |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`
