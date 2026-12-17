@@ -35,11 +35,9 @@ public sealed record PublicProjectApprovalDto(DateOnly ApprovedOn, IReadOnlyList
 /// <summary>El cuerpo de consultar: el token va en el cuerpo, nunca en la ruta (no queda en los logs de acceso).</summary>
 public sealed record PublicProjectLookupRequest(string? Token);
 
-/// <summary>El cuerpo de aprobar: el token y las fases opcionales que el cliente acepta (vacía si ninguna; viaja siempre).</summary>
+/// <summary>El cuerpo de aprobar y el de su vista previa (la vista previa calcula lo que quedaría al aprobar con esa selección): el token y
+/// las fases opcionales que el cliente acepta (vacía si ninguna; viaja siempre).</summary>
 public sealed record PublicProjectApproveRequest(string? Token, IReadOnlyList<Guid>? AcceptedOptionalPhaseIds);
-
-/// <summary>El cuerpo de la vista previa: el mismo que aprobar, porque calcula lo que quedaría al aprobar con esa selección.</summary>
-public sealed record PublicProjectPreviewRequest(string? Token, IReadOnlyList<Guid>? AcceptedOptionalPhaseIds);
 
 /// <summary>
 /// El total que quedaría al aprobar por el enlace con las fases opcionales que el cliente marcó, sin escribir nada (tarjeta 529). Nota BFF:

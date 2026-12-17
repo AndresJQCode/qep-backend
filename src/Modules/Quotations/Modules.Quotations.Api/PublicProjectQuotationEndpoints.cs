@@ -66,7 +66,7 @@ public static class PublicProjectQuotationEndpoints
 
         group.MapPost("/quotation/preview", PreviewAsync)
             .RequireRateLimiting(previewPolicy)
-            .Accepts<PublicProjectPreviewRequest>("application/json")
+            .Accepts<PublicProjectApproveRequest>("application/json")
             .Produces<PublicProjectQuotationPreviewDto>()
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status404NotFound)
@@ -85,7 +85,7 @@ public static class PublicProjectQuotationEndpoints
             new LookupPublicProjectQuotationQuery(tenantSlug, request.Token), cancellationToken));
 
     private static async Task<IResult> PreviewAsync(
-        string tenantSlug, PublicProjectPreviewRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
+        string tenantSlug, PublicProjectApproveRequest request, IRequestDispatcher dispatcher, CancellationToken cancellationToken) =>
         Results.Ok(await dispatcher.QueryAsync(
             new PreviewPublicProjectQuotationQuery(tenantSlug, request.Token, request.AcceptedOptionalPhaseIds), cancellationToken));
 
