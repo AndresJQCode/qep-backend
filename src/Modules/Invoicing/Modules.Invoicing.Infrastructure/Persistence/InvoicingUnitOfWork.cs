@@ -21,7 +21,7 @@ internal sealed class InvoicingUnitOfWork(InvoicingDbContext dbContext) : IInvoi
     {
         try
         {
-            await SaveHoldingCompanyReferencesAsync(cancellationToken);
+            await SaveHoldingReferencesAsync(cancellationToken);
         }
         catch (Exception exception) when (Translate(exception) is { } translated)
         {
@@ -71,35 +71,51 @@ internal sealed class InvoicingUnitOfWork(InvoicingDbContext dbContext) : IInvoi
         return dbContext.Database.ExecuteSqlAsync(InvoicingAssignmentLock.Shared(tenantId, companyId), cancellationToken);
     }
 
-    // company_providers.company_id es una referencia sin llave foránea. Asignar un proveedor toma el candado compartido de la empresa y
-    // comprueba que siga existiendo (ReferenceLock.SaveHoldingAsync): si el borrado ganó la carrera, aquí no se guarda nada. Se arman a
-    // mano porque la empresa es la LLAVE de la fila: ReferenceLock.Collect sólo ve una referencia nueva o modificada, y una fila que ya
-    // existía y recibe otra conexión no la modificaría. Una fila que se queda sin proveedor no apunta a nadie y no toma el candado.
-    private Task<int> SaveHoldingCompanyReferencesAsync(CancellationToken cancellationToken)
+    // company_providers.company_id y connection_id son referencias sin llave foránea. Asignar un proveedor toma el compartido de la
+    // empresa y el de la conexión y comprueba que sigan existiendo (ReferenceLock.SaveHoldingAsync): si un borrado ganó la carrera, aquí
+    // no se guarda nada. Las referencias se arman a mano porque la empresa es la LLAVE de la fila: ReferenceLock.Collect sólo ve una
+    // referencia nueva o modificada, y una fila que ya existía y recibe otra conexión no la modificaría. Una fila que se queda sin
+    // proveedor no apunta a nadie y no toma ningún candado.
+    private Task<int> SaveHoldingReferencesAsync(CancellationToken cancellationToken)
     {
-        var references = dbContext.ChangeTracker.Entries<CompanyInvoicingProvider>()
+        var assigned = dbContext.ChangeTracker.Entries<CompanyInvoicingProvider>()
             .Where(entry => entry.State is EntityState.Added or EntityState.Modified && entry.Entity.ConnectionId is not null)
-            .Select(entry => (entry.Entity.TenantId, Id: entry.Entity.CompanyId))
-            .Distinct()
-            .OrderBy(reference => reference.TenantId)
-            .ThenBy(reference => reference.Id)
-            .Select(reference => new ReferenceToHold(reference.TenantId, reference.Id, InvoicingErrorCodes.AssignmentCompanyInvalid))
+            .Select(entry => entry.Entity)
             .ToList();
         // Sólo guardar una asignación exige la transacción: las facturas y las tandas se guardan sueltas (la lista expira filas al leer).
-        if (references.Count > 0 && dbContext.Database.CurrentTransaction is null)
+        if (assigned.Count > 0 && dbContext.Database.CurrentTransaction is null)
         {
             throw new InvalidOperationException(TransactionRequired);
         }
 
-        return CompanyReferenceLock.Protocol.SaveHoldingAsync(
+        return ReferenceLock.SaveHoldingAsync(
             dbContext,
-            references,
-            reference => new InvoicingDomainException(
-                reference.NotFoundCode,
-                "Esta empresa ya no existe.",
-                new Dictionary<string, string[]>(StringComparer.Ordinal) { ["CompanyId"] = ["Esta empresa ya no existe."] }),
+            [
+                new ReferenceGroup(
+                    CompanyReferenceLock.Protocol,
+                    References(assigned.Select(row => (row.TenantId, row.CompanyId)), InvoicingErrorCodes.AssignmentCompanyInvalid),
+                    reference => Missing(reference, "CompanyId", "Esta empresa ya no existe.")),
+                new ReferenceGroup(
+                    IntegrationConnectionReferenceLock.Protocol,
+                    References(
+                        assigned.Select(row => (row.TenantId, row.ConnectionId!.Value)), InvoicingErrorCodes.AssignmentConnectionInvalid),
+                    reference => Missing(reference, "ConnectionId", "Esta conexión ya no existe.")),
+            ],
             cancellationToken);
     }
+
+    // Distintas y siempre en el mismo orden, para que dos guardados con las mismas filas no se abracen.
+    private static List<ReferenceToHold> References(IEnumerable<(Guid TenantId, Guid Id)> references, string notFoundCode) =>
+    [
+        .. references
+            .Distinct()
+            .OrderBy(reference => reference.TenantId)
+            .ThenBy(reference => reference.Id)
+            .Select(reference => new ReferenceToHold(reference.TenantId, reference.Id, notFoundCode)),
+    ];
+
+    private static InvoicingDomainException Missing(ReferenceToHold reference, string field, string message) =>
+        new(reference.NotFoundCode, message, new Dictionary<string, string[]>(StringComparer.Ordinal) { [field] = [message] });
 
     /// <summary>La traducción sola, para probarla sin base. <c>null</c>: no es nuestra y sube tal cual.</summary>
     internal static Exception? Translate(Exception exception) => exception switch

@@ -29,7 +29,14 @@ internal sealed class FakeInvoicingProvider : IInvoicingProvider
 
     public InvoiceTimings Timings { get; } = new(TimeSpan.FromHours(1), TimeSpan.FromMinutes(2), TimeSpan.FromMinutes(3));
 
-    public Guid ConnectionId { get; } = Guid.CreateVersion7();
+    private Guid? _connectionId;
+
+    /// <summary>La conexión de Integraciones que enlazó el harness. El puerto exige que cada conexión listada exista en
+    /// <c>integrations.connections</c> (la asignación y el borrado se apoyan en eso): inventar el id daría un proveedor que el sistema no
+    /// admite. Sin enlazar, lanza, para que olvidarlo no salga como un 422.</summary>
+    public Guid ConnectionId => _connectionId ?? throw new InvalidOperationException("The test provider has no linked connection.");
+
+    public void Link(Guid connectionId) => _connectionId = connectionId;
 
     /// <summary>Lo que contesta cada envío; de fábrica, creada.</summary>
     public Func<InvoiceSendRequest, InvoiceSendResult> Answer { get; set; } = Created;

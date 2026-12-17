@@ -48,7 +48,7 @@ public sealed record ReferenceGroup(
 /// Candado de Postgres (advisory, de transacción) que serializa el borrado de una fila contra quien le escribe una referencia.
 /// Quien escribe la referencia lo toma <see cref="Shared"/>; quien borra la fila, <see cref="Exclusive"/>. Cada fila protegida
 /// declara el suyo con su clave y su consulta de existencia (<see cref="CustomerReferenceLock"/>,
-/// <see cref="SupplierReferenceLock"/>, <see cref="CompanyReferenceLock"/>).
+/// <see cref="SupplierReferenceLock"/>, <see cref="CompanyReferenceLock"/>, <see cref="IntegrationConnectionReferenceLock"/>).
 ///
 /// Las consultas son <see cref="FormattableString"/> (BCL): cada módulo las ejecuta con su propio contexto
 /// (<c>ExecuteSql</c> / <c>SqlQuery</c>), que las convierte en parámetros.
