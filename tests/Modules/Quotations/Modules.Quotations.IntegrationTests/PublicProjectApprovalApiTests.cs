@@ -140,6 +140,13 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal(("Open", "Quotations Test Org"), (page.GetProperty("state").GetString(), page.GetProperty("tenantName").GetString()));
         Assert.Equal(JsonValueKind.Null, page.GetProperty("logoUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, page.GetProperty("approval").ValueKind);
+        var regional = page.GetProperty("regional");
+        Assert.Equal(JsonValueKind.Object, regional.ValueKind);
+        Assert.Equal(
+            ["dateFormat", "numberFormat", "timeZone"],
+            regional.EnumerateObject().Select(property => property.Name).Order());
+        Assert.All(
+            regional.EnumerateObject(), property => Assert.False(string.IsNullOrWhiteSpace(property.Value.GetString())));
         var view = page.GetProperty("quotation");
         Assert.Equal(sent.QuotationNumber, view.GetProperty("quotationNumber").GetString());
         Assert.Equal(sent.Version, view.GetProperty("version").GetInt64());
