@@ -71,7 +71,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     }
 
     /// <summary>La configuración completa (§5.2): remitente en una ciudad atendida, cuenta, producto, nivel de servicio y paquete por defecto.</summary>
-    public static object SettingsBody(Guid senderCityId, string senderName = "Bodega Origen") =>
+    public static object SettingsBody(Guid senderCityId, string senderName = "Bodega Origen", string? labelFormat = null) =>
         new
         {
             senderName,
@@ -86,7 +86,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             packagingType = 0,
             declaredValueMinimum = 0m,
             collectOnDelivery = false,
-            labelFormat = (string?)null,
+            labelFormat,
         };
 
     /// <summary>Otra empresa en la misma base y el mismo host, lista como la del mundo (conexión, configuración y un pedido) y con la
@@ -111,6 +111,18 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     }
 
     /// <summary>Las filas de la guía del pedido, como quedaron en la base (estado y número), de la más vieja a la más nueva.</summary>
+    /// <summary>Guarda el <c>labelFormat</c> (el <c>id_rotulo</c>) de la configuración por el <c>PUT</c> real.</summary>
+    public async Task SaveLabelFormatAsync(string labelFormat)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var loaded = await Client.GetAsync(SettingsRoute, ct);
+        await EnsureSuccessAsync(loaded);
+        var cityId = await ServedCityIdAsync(ConnectionString);
+        using var put = new HttpRequestMessage(HttpMethod.Put, SettingsRoute) { Content = JsonContent.Create(SettingsBody(cityId, labelFormat: labelFormat)) };
+        put.Headers.TryAddWithoutValidation("If-Match", loaded.Headers.ETag!.Tag);
+        await EnsureSuccessAsync(await Client.SendAsync(put, ct));
+    }
+
     public async Task<IReadOnlyList<(string Status, string? GuideNumber)>> ShipmentRowsAsync()
     {
         await using var connection = new Npgsql.NpgsqlConnection(ConnectionString);
