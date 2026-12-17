@@ -118,10 +118,6 @@ public sealed class PurchaseOrderLine
     public decimal? RequestedTax => RequestedAmounts?.Tax;
 
     /// <summary>
-    /// El precio unitario con IVA con que se calcula la línea confirmada, o nulo si se calcula con el costo sin IVA (orden
-    /// externa). Sin costo confirmado, o con el mismo costo que se pidió, es el de la lista que se pidió.
-    /// </summary>
-    /// <summary>
     /// El precio unitario con IVA con que se calculan los importes efectivos (<see cref="Amounts"/>): el confirmado si la línea
     /// ya se confirmó, si no el de la lista. Nulo si la línea calcula con el costo sin IVA (orden externa) o no tiene precio.
     /// </summary>
@@ -130,6 +126,10 @@ public sealed class PurchaseOrderLine
     // DECISIÓN: sin ConfirmedListUnitPrice (líneas confirmadas antes del spec 2026-12-17, que no se migran), "mismo costo
     // confirmado que pedido" reutiliza ListUnitPrice en vez de caer a la cuenta del neto: así una línea Unchanged no cambia de
     // total entre lo pedido y lo confirmado. Con otro costo y sin precio con IVA confirmado, queda la cuenta del neto.
+    /// <summary>
+    /// El precio unitario con IVA con que se calcula la línea confirmada, o nulo si se calcula con el costo sin IVA (orden
+    /// externa). Sin costo confirmado, o con el mismo costo que se pidió, es el de la lista que se pidió.
+    /// </summary>
     public decimal? ConfirmedGrossUnitPrice =>
         ConfirmedListUnitPrice
         ?? (ConfirmedUnitCost is null || ConfirmedUnitCost == UnitCost ? ListUnitPrice : null);
