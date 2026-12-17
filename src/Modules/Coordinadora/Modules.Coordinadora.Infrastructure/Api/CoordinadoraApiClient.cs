@@ -138,7 +138,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     // petición ni el de la respuesta, ni credenciales, ni un PDF.
     private CoordinadoraGuideOutcome.Rejected GuideRejected(CoordinadoraCredentials credentials, string code, string message)
     {
-        LogCallRejected(logger, CreateGuideMethod, credentials.ConnectionId, code, message);
+        LogCallRejected(logger, CreateGuideMethod, credentials.ConnectionId, SafeCode(code), message.Length);
         return new CoordinadoraGuideOutcome.Rejected(code, message);
     }
 
@@ -148,8 +148,14 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
         return new CoordinadoraGuideOutcome.Transient(reason);
     }
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora rejected {Operation} for connection {ConnectionId} (code {Code}): {Message}")]
-    private static partial void LogCallRejected(ILogger logger, string operation, Guid connectionId, string code, string message);
+    // El mensaje libre de Coordinadora puede repetir el nombre, el teléfono y la dirección del destinatario: el log sólo lleva su longitud.
+    // El mensaje completo (sin credenciales) va a error_detail.
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora rejected {Operation} for connection {ConnectionId} (code {Code}, message length {MessageLength}).")]
+    private static partial void LogCallRejected(ILogger logger, string operation, Guid connectionId, string code, int messageLength);
+
+    /// <summary>El <c>code</c> es texto externo: sólo entra al log si es un identificador corto; si no, el literal <c>error</c>.</summary>
+    private static string SafeCode(string code) =>
+        code.Length is >= 1 and <= 32 && code.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '.' or '-') ? code : "error";
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Coordinadora {Operation} for connection {ConnectionId} got no usable answer ({Reason}); the guide is not resent.")]
     private static partial void LogCallFailed(ILogger logger, string operation, Guid connectionId, string reason);
@@ -277,7 +283,7 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
     private CoordinadoraDomainException LabelRejected(CoordinadoraCredentials credentials, string code, string? message)
     {
         var clean = CleanMessage(message, credentials);
-        LogCallRejected(logger, PrintLabelsMethod, credentials.ConnectionId, code, clean);
+        LogCallRejected(logger, PrintLabelsMethod, credentials.ConnectionId, SafeCode(code), clean.Length);
         return new CoordinadoraDomainException(CoordinadoraErrorCodes.CarrierRejected, $"Coordinadora rejected the label ({code}): {clean}");
     }
 
@@ -455,6 +461,8 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             }
         }
 
+        // Sin caracteres de control: el texto viene de fuera y llega a la base, a la pantalla y a la respuesta.
+        message = new string([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
         return CoordinadoraText.Cap(message.Trim(), CoordinadoraShipment.ErrorDetailMaxLength) ?? string.Empty;
     }
 

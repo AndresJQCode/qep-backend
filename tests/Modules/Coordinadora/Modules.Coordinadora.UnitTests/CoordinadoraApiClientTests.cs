@@ -339,9 +339,40 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.Equal(LogLevel.Warning, entry.Level);
         Assert.Contains("Guias.generarGuia", entry.Text, StringComparison.Ordinal);
         Assert.Contains(Credentials.ConnectionId.ToString(), entry.Text, StringComparison.Ordinal);
-        Assert.Contains("Ciudad invalida para *** y ***", entry.Text, StringComparison.Ordinal);
-        Assert.Contains("7", entry.Text, StringComparison.Ordinal);
+        Assert.Contains("code 7", entry.Text, StringComparison.Ordinal);
+        // El mensaje libre del transportista no entra al log, sólo su longitud: puede repetir datos del destinatario.
+        Assert.DoesNotContain("Ciudad invalida", entry.Text, StringComparison.Ordinal);
+        Assert.Contains("length 30", entry.Text, StringComparison.Ordinal);
         AssertNoSecrets(entry.Text);
+    }
+
+    [Fact]
+    public async Task ARejectionThatRepeatsTheRecipientNeverPutsItInTheLog()
+    {
+        var message = "Telefono 3189023450 invalido para Pedro Perez en Calle 40 20-40";
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = "Pedro Perez 3189023450", message }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        // errorDetail sí lleva el mensaje completo; el log no.
+        Assert.Equal(message, Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+        var entry = Assert.Single(_log.Entries);
+        foreach (var piece in new[] { "3189023450", "Pedro", "Perez", "Calle 40", "invalido" })
+        {
+            Assert.DoesNotContain(piece, entry.Text, StringComparison.Ordinal);
+        }
+
+        Assert.Contains("code error", entry.Text, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task TheRejectionMessageHasNoControlCharacters()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 1, message = "Linea uno\r\nLinea\tdos\u0007" }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Linea uno  Linea dos", Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
     }
 
     [Theory]
