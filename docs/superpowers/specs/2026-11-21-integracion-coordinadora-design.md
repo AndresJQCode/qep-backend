@@ -68,19 +68,24 @@ ningún sitio alcanzable. Lo que sí está verificado, y es el contrato que este
     `producto`, `origen` y `destino` (códigos de 8 dígitos), `valoracion`, `nivel_servicio` (lista) y `detalle.item[]` con
     `ubl` (0 automática, 1 mercancía), `alto`, `ancho`, `largo` (cm), `peso` (kg) y `unidades`.
   - **Guías** (`guias.coordinadora.com/ws/guias/1.6/server.php`; sandbox `sandbox.coordinadora.com/agw/ws/guias/1.6/server.php`),
-    SOAP 1.2 con WSDL: `Guias_generarGuia`, `Guias_editarGuia`, `Guias_anularGuia`, `Guias_rastreoSimple`,
-    `Guias_imprimirRotulos`, `Guias_generarDespacho`. Autenticación **dentro de `p`**: `id_cliente`, `usuario` y `clave` =
-    **SHA-256 en hexadecimal de la contraseña**. `Guias_generarGuia` recibe: `codigo_remision` (vacío al crear), `fecha`,
-    `id_remitente`, `nit_remitente`, `nombre_remitente`, `direccion_remitente`, `telefono_remitente`, `ciudad_remitente`;
-    `nit_destinatario`, `div_destinatario`, `nombre_destinatario`, `direccion_destinatario`, `ciudad_destinatario`,
-    `telefono_destinatario`; `valor_declarado`, `codigo_cuenta`, `codigo_producto`, `nivel_servicio`, `linea`, `contenido`,
-    `referencia`, `observaciones`, `estado` (`IMPRESO`), `detalle[]` (los ítems de arriba más `referencia` y
-    `nombre_empaque`), `cuenta_contable`, `centro_costos`, `recaudos`, `margen_izquierdo`, `margen_superior`, `id_rotulo`,
-    `usuario_vmi`, `formato_impresion`, `atributo1_nombre/valor`, `notificaciones`, `atributos_retorno`, `nro_doc_radicados`,
-    `nro_sobre`. Devuelve `codigo_remision` (la guía, 11 dígitos) y, según el conector de Odoo, el PDF de la guía.
-- **Lo que no se sabe** y queda en §9 como verificación con la primera llamada real: el espacio de nombres SOAP del servidor
-  de guías (el WSDL no se pudo descargar), la forma exacta de la respuesta de `Guias_generarGuia` (nombre del campo del PDF),
-  de `Guias_imprimirRotulos` y de `Guias_rastreoSimple`, el tipo de `recaudos`, y si el AGS acepta `Cotizador.cotizar` por
+    **JSON-RPC 2.0** (corregido el 2026-12-17 con lo que el owner probó en Postman: este spec había supuesto SOAP 1.2 copiando el
+    cliente PHP público, y el servidor contesta un error genérico a ese sobre; ver el [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md)). `POST` con
+    `Content-Type: application/json` y el cuerpo `{"jsonrpc":"2.0","id":<id>,"method":"Guias.<operación>","params":{…}}`.
+    Autenticación **dentro de `params`**: `usuario` y `clave` = **SHA-256 en hexadecimal de la contraseña**; el `id_cliente` va
+    en `params` (número) en `generarGuia` y como `id` del sobre en `imprimirRotulos`.
+    - `Guias.generarGuia` (`id` `0`): `id_cliente`, `usuario`, `clave`; `nombre_remitente`, `direccion_remitente`,
+      `telefono_remitente`, `ciudad_remitente`, `nit_remitente`; `nit_destinatario`, `div_destinatario` (`""`),
+      `nombre_destinatario`, `direccion_destinatario`, `ciudad_destinatario`, `telefono_destinatario`; `valor_declarado`,
+      `codigo_cuenta`, `codigo_producto`, `nivel_servicio` (números), `contenido`, `referencia`, `observaciones`, `estado`
+      (`IMPRESO`), `detalle[]` (`ubl`, `alto`, `ancho`, `largo`, `peso`, `unidades`, `referencia`, `nombre_empaque`), `recaudos`
+      (arreglo), `margen_izquierdo` y `margen_superior` (número `0`), `atributo1_nombre/valor`, `notificaciones[]` y
+      `atributos_retorno` (`{}`). Responde `result.codigo_remision` (la guía), `id_remision`, `pdf_guia`, `pdf_rotulo` (puede venir
+      vacío), `referencia` y `url_terceros`; `error: null` si salió bien.
+    - `Guias.imprimirRotulos` (`id` = `id_cliente`): `id_rotulo` (texto), `codigos_remisiones[]`, `usuario`, `clave`. Responde
+      `result.error` (bool), `result.errorMessage`, `result.rotulos` (el PDF en base64) y `result.rotulosRd`.
+    - `Guias.rastreoSimple` y `Guias.anularGuia`: **sin contrato verificado** (V-5 sigue abierta); el cliente no las llama.
+- **Lo que no se sabe** y queda en §9 como verificación con la primera llamada real: la forma de la respuesta de
+  `Guias.rastreoSimple` y de `Guias.anularGuia` (V-5), la forma de un elemento de `recaudos[]`, y si el AGS acepta `Cotizador.cotizar` por
   JSON-RPC con `params: {"p": {...}}` como acepta `Cotizador.ciudades`. El cliente HTTP se diseñó para que **cada una de esas
   dudas sea una constante o una opción** (`CoordinadoraOptions`), no una reescritura.
 - **No hay cuenta de pruebas en QEP**: el sandbox existe en Coordinadora pero sus credenciales las da Coordinadora al
@@ -105,7 +110,7 @@ ningún sitio alcanzable. Lo que sí está verificado, y es el contrato que este
 | | Enfoque | A favor | En contra |
 |---|---|---|---|
 | **A** | **Módulo `Coordinadora` propio** (esquema `coordinadora`); la conexión y los secretos en Integrations; Quotations expone un puerto de lectura | El patrón de Siigo, probado dos veces (puertos, `*LayerTests`, adaptadores) | Un módulo más con su migración |
-| B | Dentro de Quotations (la guía es «parte del envío») | Menos piezas; la guía al lado del flete | Mete un cliente SOAP y credenciales en el módulo más grande del repo; Quotations no debe conocer transportadoras concretas |
+| B | Dentro de Quotations (la guía es «parte del envío») | Menos piezas; la guía al lado del flete | Mete un cliente de guías y credenciales en el módulo más grande del repo; Quotations no debe conocer transportadoras concretas |
 | C | Módulo genérico `Shipping` con Coordinadora de primer proveedor | Listo para Servientrega o Interrapidísimo | Abstracción con un solo caso real; el contrato de cada transportadora es distinto |
 
 **Elegido: A [decisión del diseño]**, por paridad con Siigo. Si llega una segunda transportadora, se extrae lo común entonces.
@@ -153,7 +158,7 @@ primer acceso (`INSERT … ON CONFLICT DO NOTHING`, como Siigo).
 | `packaging_type` | `ubl`: `0` automática, `1` mercancía. Default `0` | — |
 | `declared_value_minimum` | Piso del `valor_declarado` en pesos. Default `0` (el valor declarado es el total con IVA de las líneas del pedido, y nunca menos que este piso) | — |
 | `collect_on_delivery` | Pedir **recaudo** a Coordinadora cuando el pedido es contraentrega: `recaudos` = `NetTotal`. **Default `false`** [decisión del diseño]: un recaudo es una obligación financiera y no hay cuenta de pruebas; lo prende quien configura | — |
-| `label_format` | `formato_impresion`, opcional, texto | No |
+| `label_format` | El **`id_rotulo`** de `Guias.imprimirRotulos` (texto, opcional; antes se creyó `formato_impresion`, [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md)). Sin valor por defecto: depende de la cuenta. Hace falta para imprimir el rótulo en vivo | No |
 
 El remitente va en la configuración y no en la empresa de QEP **[decisión del diseño]**: la empresa que factura y la bodega
 que despacha no son necesariamente la misma, y la cuenta de Coordinadora es una por tenant.
@@ -177,13 +182,18 @@ faltan), para que la pantalla marque el paso. `PUT …/settings` la reemplaza en
 - Conexión: `connection_missing` (el tenant no tiene conexión de Coordinadora) o no operativa (409
   `coordinadora.connection_unavailable`, con el motivo).
 
-Campos de la guía: `fecha` = hoy en la zona del tenant; `id_remitente` = `0`, `nit_remitente` = el `nit` de la conexión;
-`nit_destinatario` = la identificación de la parte de facturación o del cliente si la hay, `0` si no; `div_destinatario` =
-`0`; `valor_declarado` = `max(ProductsTotal, declared_value_minimum)` redondeado a pesos; `codigo_cuenta`, `codigo_producto`,
-`nivel_servicio`, `linea` = vacío; `contenido` = las líneas como «3 x Aceite esencial, 1 x Vela» recortado a 200
+Campos de la guía (corregidos con el [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md): sólo los del contrato probado, sin `codigo_remision`, `fecha`, `id_remitente`,
+`id_rotulo`, `linea`, `cuenta_contable`, `centro_costos`, `usuario_vmi`, `formato_impresion`, `nro_doc_radicados` ni `nro_sobre`):
+`nit_remitente` = el `nit` de la conexión; `nit_destinatario` = la identificación de la parte de facturación o del cliente si la
+hay, `0` si no (decisión pendiente (b) del owner); `div_destinatario` = `""`; `valor_declarado` =
+`max(ProductsTotal, declared_value_minimum)` redondeado a pesos, como número; `codigo_cuenta`, `codigo_producto` (número si el
+texto guardado son dígitos) y `nivel_servicio` de la configuración; `margen_izquierdo` y `margen_superior` = `0`; `contenido` = las líneas como «3 x Aceite esencial, 1 x Vela» recortado a 200
 caracteres; `referencia` = `OrderNumber`; `observaciones` = `Order.Notes` recortado a 500; `estado` = `IMPRESO`; `detalle`
 = **un ítem** con las medidas por defecto (o las de `overrides`), `unidades` = 1, `referencia` = `OrderNumber`,
-`nombre_empaque` = `Paquete`; `recaudos` = `NetTotal` sólo con `CashOnDelivery` y `collect_on_delivery`; el resto vacío.
+`nombre_empaque` = `Paquete`; `recaudos` = `[]` siempre: con `CashOnDelivery` y `collect_on_delivery` prendidos el armador no arma la
+guía y devuelve el faltante `collect_on_delivery_unsupported` (el contrato probado no dice la forma de un elemento de `recaudos`);
+`notificaciones` = `[]` (el destinatario no trae correo: decisión pendiente (d)); `atributos_retorno` = `{}`; `atributo1_nombre` y
+`atributo1_valor` = `""`.
 La cotización (`Cotizador.cotizar`) usa los mismos datos: `origen`, `destino`, `valoracion` = `valor_declarado`,
 `detalle.item` = el mismo paquete.
 
@@ -205,18 +215,20 @@ revalidación en el handler (doble capa). Responde la guía (§5.5).
 2. **Validación completa** (§5.3): `422 coordinadora.shipment.not_ready` con `details.missing`. Nada sale a Coordinadora.
 3. **Armar y guardar** la fila `Pending` con `request_json` (la petición entera: lleva datos del destinatario; nunca sale en
    un `GET`) y la versión del pedido. **Commit.**
-4. **Llamar** `Guias_generarGuia`, fuera de la transacción y sin reintentos.
-5. **Resultado:** 2xx con `codigo_remision` → `Created` con `guide_number` y, si la respuesta trae el PDF, `label_pdf`.
-   Un Fault del lado del cliente (`Sender`/`Client`: datos inválidos, credenciales) → `Rejected` con `error_code` y
-   `error_detail` (recortado; el mensaje es de Coordinadora y puede repetir datos del destinatario, así que la fila guarda los
-   **200 primeros caracteres** y la pantalla lo muestra sólo a quien tiene el permiso). Timeout, 5xx sin Fault, red, o un Fault
-   del servidor (`Receiver`/`Server`, que pudo llegar después de crear la guía) → **`Unknown`**: no se sabe si se generó. La
-   llamada y el guardado del resultado corren con un token que no depende del request: cerrar la pestaña no pierde el número.
+4. **Llamar** `Guias.generarGuia` por JSON-RPC, fuera de la transacción y sin reintentos.
+5. **Resultado:** `result.codigo_remision` con texto → `Created` con `guide_number` y, si `result.pdf_rotulo` trae un PDF, `label_pdf`
+   (`pdf_guia` no se guarda). Un `error` de JSON-RPC no nulo (con cualquier status HTTP) o un `result.error: true` → `Rejected`
+   con `error_code` (el `code`) y `error_detail` (el `message` o `result.errorMessage`, sin credenciales y recortado: el mensaje es
+   de Coordinadora y puede repetir datos del destinatario, así que la fila guarda los **200 primeros caracteres** y la pantalla lo
+   muestra sólo a quien tiene el permiso; el log sólo lleva su longitud). Timeout, 5xx sin `error`, 3xx, 4xx sin JSON, red, un
+   cuerpo ilegible o un `result` sin `codigo_remision` → **`Unknown`**: no se sabe si se generó. La llamada y el guardado del
+   resultado corren con un token que no depende del request: cerrar la pestaña no pierde el número. Un `clientId` no numérico no
+   se llama: `Rejected` con `client_id_invalid`. Detalle en el [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md).
 
 ### 5.5 Estado y pantalla
 
 `coordinadora.shipments`: `id`, `tenant_id`, `connection_id`, `order_id`, `status` (`Pending` | `Created` | `Rejected` |
-`Unknown` | `Failed` | `Cancelled`), `request_json`, `guide_number`, `declared_value`, `label_pdf` (bytea, nullable),
+`Unknown` | `Failed` | `Cancelled`), `request_json`, `guide_number`, `declared_value`, `label_pdf` (bytea, nullable; el `pdf_rotulo` de la creación),
 `tracking_status`, `tracking_detail`, `tracked_at`, `error_code`, `error_detail`, `attempts`, `order_version`,
 `sending_since`, `created_by`, `created_at`, `updated_at`, `cancelled_at`, `cancelled_by`. Índice único parcial
 `(tenant_id, order_id) WHERE status IN ('Pending','Created','Unknown')`, traducido por nombre a `409
@@ -229,12 +241,13 @@ coordinadora.shipment.already_exists`: el candado da la respuesta amable, el ín
 - `POST …/coordinadora-shipment/quote` → `Cotizador.cotizar` con los mismos datos; responde los valores que Coordinadora
   devuelve (`flete_fijo`, `flete_variable`, `flete_total`, `otros`, `total` cuando vienen) **y el resultado crudo**, porque la
   forma exacta no está documentada (§3). No escribe nada.
-- `GET …/coordinadora-shipment/label` → el PDF del rótulo: el guardado al crear si lo hay; si no, `Guias_imprimirRotulos`
-  en vivo (nunca se cachea). Sólo `Created`.
-- `POST …/coordinadora-shipment/track` → `Guias_rastreoSimple`; guarda `tracking_status`, `tracking_detail` y `tracked_at`
-  y devuelve la fila. Sólo `Created`.
-- `POST …/coordinadora-shipment/cancel` → `Guias_anularGuia`; la fila pasa a `Cancelled` y el pedido queda libre para otra
-  guía. Sólo `Created`. Un rechazo de Coordinadora al anular es 422 `coordinadora.shipment.cancel_rejected` con el detalle.
+- `GET …/coordinadora-shipment/label` → el PDF del rótulo: el guardado al crear si lo hay; si no, `Guias.imprimirRotulos`
+  en vivo con el `id_rotulo` de `label_format` (nunca se cachea; sin `label_format` es 422 `coordinadora.settings.value_invalid` y no
+  se llama). Sólo `Created`.
+- `POST …/coordinadora-shipment/track` → `Guias.rastreoSimple`: **sin contrato verificado (V-5)**, responde `503 coordinadora.unavailable`
+  sin llamar y la fila no cambia. Sólo `Created`.
+- `POST …/coordinadora-shipment/cancel` → `Guias.anularGuia`: **sin contrato verificado (V-5)**, responde `503 coordinadora.unavailable` sin
+  llamar y la fila sigue `Created` (no pasa a `Cancelled` sin que Coordinadora haya anulado la guía). Sólo `Created`.
 - `POST …/coordinadora-shipment/resolve` con `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo
   desde `Unknown`: la persona miró en Coordinadora. `exists` pasa a `Created` con ese número; `missing` pasa a `Failed` y
   libera el pedido.
@@ -281,9 +294,8 @@ Sin escrituras: el pedido no cambia por tener guía (§2). Es sólo lectura, as�
 ## 8. Configuración
 
 Sección `Coordinadora` (`CoordinadoraOptions`, validada al arrancar): `AgsUrl` (default
-`https://ws.coordinadora.com/ags/1.5/server.php`), `GuidesUrl` (default `https://guias.coordinadora.com/ws/guias/1.6/server.php`),
-`GuidesNamespace` (el `xmlns` del cuerpo SOAP; vacío = `GuidesUrl`, que es lo que hace el cliente PHP sin WSDL). Las tres son
-absolutas y HTTPS. El sandbox se usa cambiando las URL en el ambiente, no por conexión. Ninguna es secreta: van en
+`https://ws.coordinadora.com/ags/1.5/server.php`), `GuidesUrl` (default `https://guias.coordinadora.com/ws/guias/1.6/server.php`). Las dos son
+absolutas y HTTPS. (Hasta el 2026-12-17 había una tercera, `GuidesNamespace`, el `xmlns` del cuerpo SOAP: desapareció con el SOAP.) El sandbox se usa cambiando las URL en el ambiente, no por conexión. Ninguna es secreta: van en
 `appsettings.example.json` y en el ConfigMap.
 
 ## 9. Pendientes y verificaciones
@@ -298,15 +310,15 @@ absolutas y HTTPS. El sandbox se usa cambiando las URL en el ambiente, no por co
 
 **Verificaciones con la primera llamada real** (el código tiene cada una en un solo lugar):
 
-- **V-1** El `xmlns` del cuerpo SOAP de guías (`Coordinadora:GuidesNamespace`) y que el servidor acepte SOAP 1.2
-  (`application/soap+xml`). Dónde: `CoordinadoraSoap`.
-- **V-2** El nombre del campo del PDF en la respuesta de `Guias_generarGuia` y de `Guias_imprimirRotulos` (el cliente busca
-  cualquier elemento cuyo texto sea base64 de un PDF: `%PDF-`). Dónde: `CoordinadoraGuidesResponse`.
-- **V-3** El tipo de `recaudos` (se manda el valor como texto). Dónde: `CoordinadoraGuideBuilder`.
+- **V-1** ~~El `xmlns` del cuerpo SOAP de guías.~~ **Desaparece** (2026-12-17): el servidor de guías habla JSON-RPC 2.0 y no SOAP; ver el [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md).
+- **V-2** ~~El nombre del campo del PDF.~~ **Resuelta** (2026-12-17, [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md)): `generarGuia` entrega `pdf_rotulo` y `pdf_guia`
+  (sólo el primero se guarda como rótulo) e `imprimirRotulos` entrega `rotulos`.
+- **V-3** ~~El tipo de `recaudos`.~~ **Resuelta** (2026-12-17, [spec 2026-12-17](2026-12-17-coordinadora-guias-json-rpc-design.md)): es un arreglo. Sigue sin saberse la forma de sus elementos:
+  con el recaudo prendido el armador no arma la guía (`collect_on_delivery_unsupported`).
 - **V-4** Que el AGS acepte `Cotizador.cotizar` por JSON-RPC con `params: {"p": {...}}` y la forma de su `result`.
   Dónde: `CoordinadoraApiClient.QuoteAsync` y `CoordinadoraQuoteDto`.
-- **V-5** Los campos de `Guias_rastreoSimple` (se guardan `estado`/`descripcion` si vienen, y el texto del resultado si no, sin
-  los elementos que nombren al destinatario: `tracking_detail` sale en el `GET`).
+- **V-5 (sigue abierta)** El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia`. Mientras no exista, el cliente no las
+  llama y `/track` y `/cancel` responden 503. Falta que el owner pase las respuestas de Postman (pendiente (a) del {L}).
 
 ## 10. Frontend
 
@@ -317,8 +329,8 @@ del proveedor en Integraciones.
 ## 11. Pruebas
 
 - **Unitarias** (`Modules.Coordinadora.UnitTests`): agregados (`CoordinadoraSettings`, `CoordinadoraShipment`), el armador
-  (faltantes, valor declarado, recaudo, recorte de textos), el cliente (JSON-RPC y SOAP contra un handler falso: credenciales
-  en `p`, SHA-256 de la clave, clasificación de respuestas, el PDF en base64), el mapeo de EF contra el snapshot, las
+  (faltantes, valor declarado, recaudo, recorte de textos), el cliente (JSON-RPC contra un handler falso: credenciales
+  en `params`, SHA-256 de la clave, clasificación de respuestas, el PDF en base64), el mapeo de EF contra el snapshot, las
   opciones.
 - **Arquitectura**: `CoordinadoraLayerTests`, el conteo de permisos, los dos clientes HTTP sin loggers, el proveedor en el
   catálogo y la clave de módulo en Tenancy.
