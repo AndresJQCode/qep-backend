@@ -19,6 +19,13 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   respuestas de Postman del owner. Tampoco se inventa el `id_rotulo` (es el `labelFormat` de la configuración, sin valor por defecto: sin él
   el rótulo en vivo es 422 y no se llama), ni la forma de un elemento de `recaudos[]` (con el recaudo prendido el armador devuelve
   `collect_on_delivery_unsupported`), ni el correo de `notificaciones`. El portal `developers.coordinadora.com` (REST, OAuth2) no se usó.
+- **Con `ubl` automática (`packagingType = 0`) el código de producto es `"0"` exacto.** Coordinadora rechazó `Guias.generarGuia` el 2026-12-17
+  (tenant QCode) con «El codigo de producto para la ubl cero debe de ser cero» (guía `Rejected`, `errorCode` `-1`) porque la configuración
+  guardó `ubl 0` con otro producto. La regla es `CoordinadoraSettings.ProductCodeFitsPackaging` y la aplican el validador del `PUT` (422
+  `validation.failed` con `errors.productCode`) y `CoordinadoraSettings.Update` (`coordinadora.settings.product_code_must_be_zero`); sin
+  `productCode` no se restringe (la configuración queda `sender_incomplete`) y con `packagingType = 1` tampoco. El armador **no corrige ni fuerza**
+  el valor: manda lo guardado, y una fila vieja con la combinación mala no se migra ni se borra (sólo el siguiente `PUT` la rechaza).
+  `"00"` no cuenta como cero mientras no se verifique con Coordinadora (la cotización manda `producto` como texto tal cual).
 - **No hay reenvío de una guía.** Coordinadora no tiene clave de idempotencia: un timeout o un 5xx al crear deja la fila en `Unknown`
   y la resuelve una persona (`POST …/resolve`), nunca un reintento automático. Una `Pending` cuyo reclamo de 2 min venció pasa a
   `Unknown` al leerla (`ExpireIfStale`). «Reintentar la Pending» generaría dos guías que Coordinadora cobra. Por lo mismo, **sólo un `error` de JSON-RPC o un `result.error: true` es un
