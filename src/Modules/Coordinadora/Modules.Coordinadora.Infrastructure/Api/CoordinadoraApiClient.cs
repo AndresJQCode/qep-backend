@@ -398,8 +398,11 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             return string.Empty;
         }
 
-        // El hash va primero: la contraseña y el usuario podrían ser parte de otro texto.
-        foreach (var secret in new[] { GuidesPasswordHash(credentials.GuidesPassword), credentials.GuidesPassword, credentials.GuidesUser, credentials.ApiKey, credentials.ApiPassword })
+        // El hash va primero (el servidor podría repetirlo en mayúsculas); la contraseña, el apikey y la clave del AGS son secretos: se
+        // reemplazan como subcadena, y un `***` de más es preferible a uno de menos. El usuario no es secreto y puede ser corto («ana»):
+        // sólo como palabra entera, para no dejar ilegible «Mañana».
+        message = message.Replace(GuidesPasswordHash(credentials.GuidesPassword), "***", StringComparison.OrdinalIgnoreCase);
+        foreach (var secret in new[] { credentials.GuidesPassword, credentials.ApiKey, credentials.ApiPassword })
         {
             if (!string.IsNullOrEmpty(secret))
             {
@@ -407,10 +410,44 @@ internal sealed partial class CoordinadoraApiClient(HttpClient httpClient, IOpti
             }
         }
 
+        message = MaskWholeWord(message, credentials.GuidesUser);
+
         // Sin caracteres de control: el texto viene de fuera y llega a la base, a la pantalla y a la respuesta.
         message = new string([.. message.Select(character => char.IsControl(character) ? ' ' : character)]);
         return CoordinadoraText.Cap(message.Trim(), CoordinadoraShipment.ErrorDetailMaxLength) ?? string.Empty;
     }
+
+    /// <summary>
+    /// Reemplaza <paramref name="word"/> por <c>***</c>, sin distinguir mayúsculas, sólo donde es una palabra entera: ni el carácter anterior ni el
+    /// siguiente es letra, dígito, <c>.</c>, <c>_</c>, <c>-</c> ni <c>@</c> (o es el borde del texto).
+    /// </summary>
+    private static string MaskWholeWord(string message, string word)
+    {
+        if (string.IsNullOrEmpty(word))
+        {
+            return message;
+        }
+
+        var masked = new StringBuilder(message.Length);
+        var from = 0;
+        while (true)
+        {
+            var at = message.IndexOf(word, from, StringComparison.OrdinalIgnoreCase);
+            if (at < 0)
+            {
+                break;
+            }
+
+            var end = at + word.Length;
+            var whole = (at == 0 || !IsWordCharacter(message[at - 1])) && (end == message.Length || !IsWordCharacter(message[end]));
+            masked.Append(message, from, at - from).Append(whole ? "***" : message.Substring(at, word.Length));
+            from = end;
+        }
+
+        return masked.Append(message, from, message.Length - from).ToString();
+    }
+
+    private static bool IsWordCharacter(char character) => char.IsLetterOrDigit(character) || character is '.' or '_' or '-' or '@';
 
     // Un PDF empieza por "%PDF".
     private static readonly byte[] PdfMagic = "%PDF"u8.ToArray();

@@ -344,6 +344,28 @@ public sealed class CoordinadoraApiClientTests : IDisposable
         Assert.True(rejected.Message.Length <= CoordinadoraShipment.ErrorDetailMaxLength);
     }
 
+    // CA-4: un usuario corto no puede dejar ilegible el mensaje: sólo se enmascara como palabra entera.
+    [Fact]
+    public async Task AShortGuidesUserIsMaskedOnlyAsAWholeWord()
+    {
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message = "Mañana no hay cupo para ana" }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials with { GuidesUser = "ana" }, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Mañana no hay cupo para ***", Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+    }
+
+    [Fact]
+    public async Task TheUppercasePasswordHashIsMasked()
+    {
+        var upperHash = CoordinadoraApiClient.GuidesPasswordHash(GuidesPassword).ToUpperInvariant();
+        _api.On(GuidesPath, HttpStatusCode.OK, JsonSerializer.Serialize(new { jsonrpc = "2.0", error = new { code = 5, message = $"Clave invalida: {upperHash}" }, id = 0 }));
+
+        var outcome = await _client.CreateGuideAsync(Credentials, new CoordinadoraGuideRequest("{}"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("Clave invalida: ***", Assert.IsType<CoordinadoraGuideOutcome.Rejected>(outcome).Message);
+    }
+
     [Fact]
     public async Task AJsonRpcErrorWithoutMessageOnCreateNeverEchoesTheRequest()
     {
