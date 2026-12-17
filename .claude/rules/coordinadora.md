@@ -36,7 +36,7 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   del AGS ni de guías las valida sin cotizar o generar algo con una cuenta y un producto que viven en la configuración del módulo.
   Las credenciales se confirman con la primera cotización (apikey/clave) y la primera guía (usuario/clave de guías).
 - **El recaudo contraentrega nace apagado** (`collect_on_delivery`): un recaudo es una obligación financiera y no hay cuenta de
-  pruebas. Una prueba o un seed nunca lo prende. Con el interruptor prendido y un pedido contraentrega el armador no arma la guía (`collect_on_delivery_unsupported`) hasta que se conozca la forma de `recaudos[]`; `recaudos` va `[]` siempre.
+  pruebas. Un seed nunca lo prende, y una prueba sólo en su propio mundo: las del bloqueo `collect_on_delivery_unsupported` (CA-9) lo prenden por el `PUT` real y en ningún otro caso. Con el interruptor prendido y un pedido contraentrega el armador no arma la guía (`collect_on_delivery_unsupported`) hasta que se conozca la forma de `recaudos[]`; `recaudos` va `[]` siempre.
 - **`request_json`, `error_detail` y `label_pdf` llevan datos del destinatario** y sólo los leen los handlers del módulo: ningún `GET`
   devuelve la petición ni el rótulo salvo `…/label` (con `coordinadora.shipment.manage`). El cliente HTTP `coordinadora` y el del
   probador `integrations.coordinadora` no tienen loggers (`RemoveAllLoggers`) ni siguen redirecciones: las claves viajan en el cuerpo

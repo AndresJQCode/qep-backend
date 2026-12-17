@@ -46,7 +46,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     public string SettingsRoute => $"/api/v1/tenants/{TenantId}/coordinadora/connections/{ConnectionId}/settings";
 
     /// <param name="configure">Sin configurar, el pedido sale <c>not_ready</c> por el remitente y el paquete por defecto.</param>
-    /// <param name="collectOnDelivery">Prende el recaudo por el <c>PUT</c> real. Sólo la prueba del bloqueo lo prende (regla del módulo: nace apagado).</param>
+    /// <param name="collectOnDelivery">Prende el recaudo por el <c>PUT</c> real. Sólo las pruebas del bloqueo <c>collect_on_delivery_unsupported</c> lo prenden, en su propio mundo de prueba y nunca en un seed (regla del módulo: nace apagado).</param>
     /// <param name="cashOnDelivery">El pedido nace con <c>paymentMode = CashOnDelivery</c>.</param>
     public static async Task<CoordinadoraShipmentWorld> ArrangeAsync(bool configure = true, bool collectOnDelivery = false, bool cashOnDelivery = false)
     {
