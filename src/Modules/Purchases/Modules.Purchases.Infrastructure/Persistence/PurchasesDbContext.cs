@@ -120,6 +120,12 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
             .HasColumnName("version")
             .HasColumnType("bigint")
             .IsConcurrencyToken();
+        // Spec 2026-12-17 rama 1 (R1/R6): la foto del pedido del mayorista — envío, excedente de IVA y retenciones. La
+        // migración agrega las columnas con default 0: una orden aprobada antes del cambio queda en cero (expand/contract).
+        order.Property(value => value.FreightSubtotal).HasColumnName("freight_subtotal").HasPrecision(14, 2);
+        order.Property(value => value.FreightTaxAmount).HasColumnName("freight_tax_amount").HasPrecision(14, 2);
+        order.Property(value => value.VatSurplus).HasColumnName("vat_surplus");
+        order.Property(value => value.RetentionAmount).HasColumnName("retention_amount").HasPrecision(14, 2);
 
         order.HasIndex(value => new { value.TenantId, value.Number })
             .IsUnique()
@@ -160,6 +166,25 @@ public sealed class PurchasesDbContext(DbContextOptions<PurchasesDbContext> opti
             history.Property(entry => entry.MemberId).HasColumnName("member_id");
         });
         order.Navigation(value => value.History).UsePropertyAccessMode(PropertyAccessMode.Field);
+
+        // Spec 2026-12-17 rama 1 (R1): el desglose de retenciones que llegó con la aprobación. Owned, viaja siempre con la
+        // orden, como el historial; el nombre va a 120 y la tasa a 6,3 como quotation_withholdings, porque es la misma
+        // tasa que el pedido del mayorista congeló.
+        order.OwnsMany(value => value.Withholdings, withholding =>
+        {
+            withholding.ToTable("purchase_order_withholdings", Schema);
+            withholding.WithOwner().HasForeignKey(OrderIdColumn);
+            withholding.Property<PurchaseOrderId>(OrderIdColumn)
+                .HasColumnName("order_id")
+                .HasConversion(id => id.Value, value => new PurchaseOrderId(value));
+            withholding.Property(entry => entry.Sequence).HasColumnName("sequence").ValueGeneratedNever();
+            withholding.HasKey(OrderIdColumn, nameof(PurchaseOrderWithholding.Sequence));
+            withholding.Property(entry => entry.Name).HasColumnName("name").HasMaxLength(120);
+            withholding.Property(entry => entry.TaxRatePercent).HasColumnName("tax_rate_percent").HasPrecision(6, 3);
+            withholding.Property(entry => entry.Base).HasColumnName("base").HasPrecision(14, 2);
+            withholding.Property(entry => entry.Amount).HasColumnName("amount").HasPrecision(14, 2);
+        });
+        order.Navigation(value => value.Withholdings).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
 
     private static void ConfigureLine(ModelBuilder modelBuilder)

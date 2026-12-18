@@ -80,7 +80,9 @@ public sealed partial class WholesaleOrderEventApplier(
                 line.TaxPercentage,
                 line.UnitPrice))
             .ToList();
-        if (!order.ApplyWholesalerApproval(finalLines, now))
+        // Spec 2026-12-17 rama 1 (R2): la foto de los totales viaja con la aprobación; nula en un evento publicado antes
+        // del cambio, y la orden queda con envío y retenciones en 0 (R6).
+        if (!order.ApplyWholesalerApproval(finalLines, now, approval.Totals))
         {
             // D-21: repetido o fuera de orden (ya confirmada, recibida o cancelada): nada cambia.
             LogRepeated(logger, approval.BuyerTenantId, approval.PurchaseOrderId, order.Status);

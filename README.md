@@ -3078,7 +3078,13 @@ purchases.order.wholesaler_rejected` (el código interno queda en el log).
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
-  `Added`), creando en el catálogo propio, en la misma transacción, los productos que no encuentra por código.
+  `Added`), creando en el catálogo propio, en la misma transacción, los productos que no encuentra por código. El evento trae
+  también la foto de los totales del pedido (spec 2026-12-17, rama 1; campos opcionales): `freightSubtotal`, `freightTaxAmount`,
+  `vatSurplus`, `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`).
+  La orden los guarda (migración aditiva `AddWholesalerFreightAndWithholdings`) y su `totals` suma, como campos opcionales,
+  `freightSubtotal`, `freightTax`, `vatSurplus`, `retentionAmount`, `netTotal` y `withholdings[]`; `total` sigue siendo lo
+  facturado y `netTotal` lo que se paga después de retenciones. El PDF y el correo imprimen el envío, la nota de excedente, el
+  desglose por tasa y el neto. Una orden aprobada antes del cambio queda con envío y retenciones en 0.
 - **Cancelar** una orden vinculada en `Sent` anula primero el pedido; aprobado o tocado, `409 purchases.order.not_cancellable`.
   Cancelar o borrar un borrador vinculado también anula el pedido que haya dejado un envío que no terminó de guardarse. La
   anulación del mayorista (`quotations.order.wholesale-cancelled.v1`) cancela la orden salvo si ya se recibió.

@@ -159,9 +159,19 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   `UnitCost` sin IVA sigue guardándose (estado de la línea y costo del producto que crea la confirmación), pero **no** se usa
   para los importes: no vuelvas a calcular la línea vinculada con `NetOfVat` × cantidad + IVA encima, que da 69.999,99 donde el
   pedido dice 70.000. La orden externa sí sigue con el costo sin IVA y el IVA encima (D-19). La vista previa usa la misma
-  `PurchaseOrderMath.Line`. **Cuadra la línea y la suma de productos, no siempre el total del pedido:** envío cobrado, excedente
-  de IVA (`AppliesVatSurplus` deja el IVA del pedido en 0) y retenciones (`NetTotal`) los aplica `DocumentTotals` del mayorista y
-  la orden de compra no los conoce (decisión pendiente del owner).
+  `PurchaseOrderMath.Line`. **El envío, el excedente de IVA y las retenciones llegan hechos con la aprobación** (spec 2026-12-17,
+  rama 1): `wholesale-approved.v1` suma, como campos opcionales, `freightSubtotal`, `freightTaxAmount`, `vatSurplus`,
+  `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`), tomados del
+  `Order` ya aprobado (`AppliedWithholdings`, la misma foto de `RetentionAmount`). Compras los guarda en `PurchaseOrder`
+  (`freight_subtotal`, `freight_tax_amount`, `vat_surplus`, `retention_amount` y la tabla `purchase_order_withholdings`) y **no
+  recalcula** retenciones ni excedente: `Totals()` suma las líneas, el envío y resta las retenciones en `NetTotal`. Con excedente
+  el IVA del encabezado y el del envío son 0 y las líneas conservan el suyo. `Total` es lo facturado y `NetTotal` lo que se paga;
+  una orden aprobada antes del cambio queda con todo en 0 y sin desglose (sin backfill). El detalle, el PDF y el correo imprimen
+  el envío (si es mayor que 0), la nota de excedente, el desglose por tasa y el neto sólo si la orden los trae. **La foto es
+  final porque ningún mutador recalcula un pedido mayorista aprobado sin `EnsureEditable`** (`Order.cs`; verificado en R9): si un
+  cambio futuro recalcula un pedido aprobado, la orden de compra queda con la foto vieja. Las pruebas de totales
+  (`PurchaseOrderTotalsTests`) comparan contra `DocumentTotals`; la referencia de ese proyecto de pruebas a `Modules.Quotations.Domain`
+  es sólo de pruebas. La orden **externa** no trae envío ni retenciones (rama 2).
 - **Los eventos de vuelta del mayorista los consume Purchases con inbox propio, y la creación de productos va en su
   transacción** (`WholesaleOrderEventsProcessor`, consumidor `purchases.wholesale-order-events`). `PurchasesCatalogWriter` enrola
   el `CatalogDbContext` en la conexión y la transacción de `PurchasesDbContext` (calca `ShopifyCatalogWriter`) y abre un punto de

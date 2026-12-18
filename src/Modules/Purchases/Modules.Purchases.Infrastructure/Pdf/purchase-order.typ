@@ -5,8 +5,8 @@
 // Todo texto que llega en los datos se imprime como texto, nunca como marcado: un `#` o un `[` en el nombre de un producto o en las
 // notas sale tal cual. Por eso aquí no hay `eval` y los textos entran sólo por `#valor`.
 //
-// Orden: encabezado con la empresa y el número, bloque del proveedor, tabla Código/Producto/Cantidad/Costo/IVA/Subtotal, totales y
-// notas.
+// Orden: encabezado con la empresa y el número, bloque del proveedor, tabla Código/Producto/Cantidad/Costo/IVA/Subtotal, totales (con envío,
+// retenciones y neto a pagar si la orden los trae) y notas.
 #let data = json(sys.inputs.data)
 
 #let tinta = rgb("#14181F")
@@ -129,6 +129,13 @@
 
 // ---------------------------------------------------------------------------- totales
 
+#let envio = data.at("freight", default: none)
+#let ivaEnvio = data.at("freightTax", default: none)
+#let notaExcedente = data.at("vatSurplusNote", default: none)
+#let retenciones = data.at("withholdings", default: none)
+#let totalRetenciones = data.at("retentionTotal", default: none)
+#let netoAPagar = data.at("netTotal", default: none)
+
 #v(8pt)
 #align(right)[
   #grid(
@@ -138,8 +145,53 @@
     align: (right, right),
     rotulo("Subtotal"), [#data.subtotal],
     rotulo("IVA"), [#data.tax],
+    // Spec 2026-12-17 rama 1 (R7): el envío y su IVA sólo salen si la orden los trae (mayores que 0). Cada dato nuevo se lee
+    // con `at(..., default: none)`: una orden sin ellos imprime como antes.
+    ..if envio != none { (rotulo("Envío"), [#envio]) } else { () },
+    ..if ivaEnvio != none { (rotulo("IVA del envío"), [#ivaEnvio]) } else { () },
     rotulo("Total"), text(size: 11pt, weight: "bold")[#data.total],
   )
+]
+
+#if notaExcedente != none [
+  #v(4pt)
+  #align(right)[#text(size: 7.5pt, fill: apagado)[#notaExcedente]]
+]
+
+// Retenciones por tasa (nombre, base, %, monto) y lo que se paga después de ellas. El total de arriba sigue siendo lo facturado.
+#if retenciones != none and retenciones.len() > 0 [
+  #v(8pt)
+  #align(right)[
+    #table(
+      columns: (auto, auto, auto, auto),
+      stroke: (x, y) => if y == 0 { none } else { (bottom: 0.4pt + filete) },
+      inset: (x: 5pt, y: 4pt),
+      align: (x, y) => if x == 0 { left + horizon } else { right + horizon },
+      table.header(
+        rotulo("Retención"), rotulo("Tasa"), rotulo("Base"), rotulo("Monto"),
+      ),
+      ..retenciones.map(retencion => (
+        [#retencion.name],
+        [#retencion.rate],
+        [#retencion.base],
+        [#retencion.amount],
+      )).flatten(),
+    )
+  ]
+]
+
+#if netoAPagar != none [
+  #v(6pt)
+  #align(right)[
+    #grid(
+      columns: (auto, auto),
+      column-gutter: 14pt,
+      row-gutter: 5pt,
+      align: (right, right),
+      rotulo("Total retenciones"), [#totalRetenciones],
+      rotulo("Neto a pagar"), text(size: 11pt, weight: "bold")[#netoAPagar],
+    )
+  ]
 ]
 
 // ---------------------------------------------------------------------------- notas

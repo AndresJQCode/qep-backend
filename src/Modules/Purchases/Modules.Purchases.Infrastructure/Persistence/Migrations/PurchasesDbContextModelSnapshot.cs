@@ -114,6 +114,16 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .HasColumnType("char(3)")
                         .HasColumnName("currency");
 
+                    b.Property<decimal>("FreightSubtotal")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("freight_subtotal");
+
+                    b.Property<decimal>("FreightTaxAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("freight_tax_amount");
+
                     b.Property<DateTimeOffset?>("LastEmailAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("last_email_at");
@@ -148,6 +158,11 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(20)")
                         .HasColumnName("number");
 
+                    b.Property<decimal>("RetentionAmount")
+                        .HasPrecision(14, 2)
+                        .HasColumnType("numeric(14,2)")
+                        .HasColumnName("retention_amount");
+
                     b.Property<string>("Status")
                         .IsRequired()
                         .HasMaxLength(16)
@@ -169,6 +184,10 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset>("UpdatedAt")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
+
+                    b.Property<bool>("VatSurplus")
+                        .HasColumnType("boolean")
+                        .HasColumnName("vat_surplus");
 
                     b.Property<long>("Version")
                         .IsConcurrencyToken()
@@ -444,7 +463,48 @@ namespace Modules.Purchases.Infrastructure.Persistence.Migrations
                                 .HasForeignKey("OrderId");
                         });
 
+                    b.OwnsMany("Modules.Purchases.Domain.PurchaseOrderWithholding", "Withholdings", b1 =>
+                        {
+                            b1.Property<Guid>("OrderId")
+                                .HasColumnType("uuid")
+                                .HasColumnName("order_id");
+
+                            b1.Property<int>("Sequence")
+                                .HasColumnType("integer")
+                                .HasColumnName("sequence");
+
+                            b1.Property<decimal>("Amount")
+                                .HasPrecision(14, 2)
+                                .HasColumnType("numeric(14,2)")
+                                .HasColumnName("amount");
+
+                            b1.Property<decimal>("Base")
+                                .HasPrecision(14, 2)
+                                .HasColumnType("numeric(14,2)")
+                                .HasColumnName("base");
+
+                            b1.Property<string>("Name")
+                                .IsRequired()
+                                .HasMaxLength(120)
+                                .HasColumnType("character varying(120)")
+                                .HasColumnName("name");
+
+                            b1.Property<decimal>("TaxRatePercent")
+                                .HasPrecision(6, 3)
+                                .HasColumnType("numeric(6,3)")
+                                .HasColumnName("tax_rate_percent");
+
+                            b1.HasKey("OrderId", "Sequence");
+
+                            b1.ToTable("purchase_order_withholdings", "purchases");
+
+                            b1.WithOwner()
+                                .HasForeignKey("OrderId");
+                        });
+
                     b.Navigation("History");
+
+                    b.Navigation("Withholdings");
                 });
 
             modelBuilder.Entity("Modules.Purchases.Domain.PurchaseOrderLine", b =>

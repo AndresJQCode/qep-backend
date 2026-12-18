@@ -348,4 +348,89 @@ public sealed class PurchaseOrderPdfMapperTests
 
         Assert.Equal("08/10/2026", document.IssuedOn);
     }
+
+    private static PurchaseOrderTotalsDto TotalsWithPhoto(bool vatSurplus = false) =>
+        new(
+            58823.53m, vatSurplus ? 0m : 11176.47m, vatSurplus ? 67226.89m : 80000.00m,
+            FreightSubtotal: 8403.36m, FreightTax: vatSurplus ? 0m : 1596.64m, VatSurplus: vatSurplus,
+            RetentionAmount: 1470.59m, NetTotal: vatSurplus ? 65756.30m : 78529.41m,
+            Withholdings: [new PurchaseOrderWithholdingDto("Retefuente", 2.5m, 58823.53m, 1470.59m)]);
+
+    // Spec 2026-12-17 rama 1 (R7): el PDF trae el envío, el desglose de retenciones y el neto a pagar, ya formateados.
+    [Fact]
+    public void MapCarriesTheFreightTheWithholdingBreakdownAndTheNetTotal()
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(7m, 8403.36m, 58823.53m, unitPriceWithTax: 10000m, total: 70000m)], TotalsWithPhoto()),
+            Supplier,
+            "Mayorista",
+            Regional(),
+            Bogota);
+
+        Assert.Equal("$ 8.403", document.Freight);
+        Assert.Equal("$ 1.597", document.FreightTax);
+        Assert.Null(document.VatSurplusNote);
+        Assert.Equal("$ 80.000", document.Total);
+        var withholding = Assert.Single(document.Withholdings!);
+        Assert.Equal(("Retefuente", "2,5 %", "$ 58.824", "$ 1.471"), (withholding.Name, withholding.Rate, withholding.Base, withholding.Amount));
+        Assert.Equal("$ 1.471", document.RetentionTotal);
+        Assert.Equal("$ 78.529", document.NetTotal);
+    }
+
+    // La tasa guarda tres decimales (numeric(6,3)): un ReteICA del 0,966 % no puede imprimirse como 0,97 %, porque el monto
+    // no cuadraría con el rótulo. Mismo formato que el PDF de cotización ("0.###").
+    [Fact]
+    public void MapPrintsTheWithholdingRateWithItsThreeDecimals()
+    {
+        var totals = TotalsWithPhoto() with
+        {
+            Withholdings = [new PurchaseOrderWithholdingDto("ReteICA", 0.966m, 58823.53m, 568.24m)],
+        };
+
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(7m, 8403.36m, 58823.53m, unitPriceWithTax: 10000m, total: 70000m)], totals),
+            Supplier,
+            "Mayorista",
+            Regional(),
+            Bogota);
+
+        Assert.Equal("0,966 %", Assert.Single(document.Withholdings!).Rate);
+    }
+
+    // R4: con excedente el encabezado imprime IVA 0, la nota lo explica y no hay IVA del envío.
+    [Fact]
+    public void MapNotesTheVatSurplusAndPrintsNoFreightTax()
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(7m, 8403.36m, 58823.53m, unitPriceWithTax: 10000m, total: 70000m)], TotalsWithPhoto(vatSurplus: true)),
+            Supplier,
+            "Mayorista",
+            Regional(),
+            Bogota);
+
+        Assert.Equal("$ 0", document.Tax);
+        Assert.Null(document.FreightTax);
+        Assert.NotNull(document.VatSurplusNote);
+        Assert.Equal("$ 67.227", document.Total);
+        Assert.Equal("$ 65.756", document.NetTotal);
+    }
+
+    // R6: sin foto (orden vieja o externa) el documento sale como hoy: nada de envío, retenciones ni neto.
+    [Fact]
+    public void MapLeavesFreightAndWithholdingsOutWithoutThePhoto()
+    {
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(2m, 100m, 200m)], new PurchaseOrderTotalsDto(200m, 38m, 238m)),
+            Supplier,
+            "Mayorista",
+            Regional(),
+            Bogota);
+
+        Assert.Null(document.Freight);
+        Assert.Null(document.FreightTax);
+        Assert.Null(document.VatSurplusNote);
+        Assert.Null(document.Withholdings);
+        Assert.Null(document.RetentionTotal);
+        Assert.Null(document.NetTotal);
+    }
 }

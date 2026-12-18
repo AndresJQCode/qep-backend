@@ -145,4 +145,75 @@ public sealed class PurchaseOrderEmailTemplateTests
         // El texto plano no es HTML: va tal cual.
         Assert.Contains("<script>alert(1)</script>", message.TextBody, StringComparison.Ordinal);
     }
+
+    private static PurchaseOrderEmailInput WithPhoto(string? vatSurplusNote = null) =>
+        Input() with
+        {
+            Freight = "$ 8.403",
+            FreightTax = vatSurplusNote is null ? "$ 1.597" : null,
+            VatSurplusNote = vatSurplusNote,
+            Withholdings = [new PurchaseOrderEmailWithholding("Retefuente", "2,5 %", "$ 58.824", "$ 1.471")],
+            RetentionTotal = "$ 1.471",
+            NetTotal = "$ 78.529",
+        };
+
+    // Spec 2026-12-17 rama 1 (R7): el correo imprime el envío, el desglose de retenciones por tasa y el neto a pagar.
+    [Fact]
+    public void ThePhotoPrintsFreightWithholdingsAndTheNetTotalInBothBodies()
+    {
+        var message = PurchaseOrderEmailTemplate.Render(WithPhoto());
+
+        foreach (var body in new[] { message.HtmlBody, message.TextBody })
+        {
+            Assert.Contains("Envío: $ 8.403", body, StringComparison.Ordinal);
+            Assert.Contains("IVA del envío: $ 1.597", body, StringComparison.Ordinal);
+            Assert.Contains("Retefuente", body, StringComparison.Ordinal);
+            Assert.Contains("2,5 %", body, StringComparison.Ordinal);
+            Assert.Contains("$ 58.824", body, StringComparison.Ordinal);
+            Assert.Contains("$ 1.471", body, StringComparison.Ordinal);
+            Assert.Contains("Neto a pagar", body, StringComparison.Ordinal);
+            Assert.Contains("$ 78.529", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("Excedente de IVA", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void TheVatSurplusNoteIsPrintedAndThereIsNoFreightTax()
+    {
+        var message = PurchaseOrderEmailTemplate.Render(WithPhoto("Excedente de IVA: el IVA no se cobra en el total."));
+
+        foreach (var body in new[] { message.HtmlBody, message.TextBody })
+        {
+            Assert.Contains("Excedente de IVA: el IVA no se cobra en el total.", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("IVA del envío", body, StringComparison.Ordinal);
+        }
+    }
+
+    // R6: sin foto el correo sale como hoy.
+    [Fact]
+    public void WithoutThePhotoNoFreightWithholdingsOrNetTotalIsPrinted()
+    {
+        var message = PurchaseOrderEmailTemplate.Render(Input());
+
+        foreach (var body in new[] { message.HtmlBody, message.TextBody })
+        {
+            Assert.DoesNotContain("Envío", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("Retenci", body, StringComparison.Ordinal);
+            Assert.DoesNotContain("Neto a pagar", body, StringComparison.Ordinal);
+        }
+    }
+
+    [Fact]
+    public void WithholdingNamesAreHtmlEncoded()
+    {
+        var input = WithPhoto() with
+        {
+            Withholdings = [new PurchaseOrderEmailWithholding("<b>Rete</b>", "2,5 %", "$ 1", "$ 1")],
+        };
+
+        var message = PurchaseOrderEmailTemplate.Render(input);
+
+        Assert.DoesNotContain("<b>Rete</b>", message.HtmlBody, StringComparison.Ordinal);
+        Assert.Contains("&lt;b&gt;Rete&lt;/b&gt;", message.HtmlBody, StringComparison.Ordinal);
+    }
 }
