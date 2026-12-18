@@ -377,6 +377,25 @@ public sealed class PurchaseOrderPdfMapperTests
         Assert.Equal("$ 78.529", document.NetTotal);
     }
 
+    // Spec 2026-12-18 R5: una orden externa (líneas con costo sin IVA) imprime el envío escrito a mano, el desglose y el neto como la
+    // vinculada: 7 × 10.000 al 19 % + envío 10.000 con IVA 1.900 − Retefuente 1.750.
+    [Fact]
+    public void MapPrintsTheWrittenFreightAndWithholdingsOfAnExternalOrderLikeALinkedOne()
+    {
+        var totals = new PurchaseOrderTotalsDto(
+            70000m, 13300m, 95200m, 10000m, 1900m, false, 1750m, 93450m,
+            [new PurchaseOrderWithholdingDto("Retefuente", 2.5m, 70000m, 1750m)]);
+
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(7m, 10000m, 70000m)], totals), Supplier, "Compradora", Regional(), Bogota);
+
+        Assert.Equal(("$ 10.000", "$ 1.900", "$ 95.200"), (document.Freight, document.FreightTax, document.Total));
+        Assert.Null(document.VatSurplusNote);
+        var withholding = Assert.Single(document.Withholdings!);
+        Assert.Equal(("Retefuente", "2,5 %", "$ 70.000", "$ 1.750"), (withholding.Name, withholding.Rate, withholding.Base, withholding.Amount));
+        Assert.Equal(("$ 1.750", "$ 93.450"), (document.RetentionTotal, document.NetTotal));
+    }
+
     // La tasa guarda tres decimales (numeric(6,3)): un ReteICA del 0,966 % no puede imprimirse como 0,97 %, porque el monto
     // no cuadraría con el rótulo. Mismo formato que el PDF de cotización ("0.###").
     [Fact]
