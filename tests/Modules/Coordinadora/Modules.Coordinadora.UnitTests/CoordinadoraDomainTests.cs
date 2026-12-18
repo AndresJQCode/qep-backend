@@ -124,6 +124,7 @@ public sealed class CoordinadoraSettingsTests
 
         Assert.Equal(CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed, error.Code);
         Assert.Contains("serviceLevel", error.Message, StringComparison.Ordinal);
+        Assert.Equal(CoordinadoraSettings.ServiceLevelNotAllowedMessage, error.Message);
         Assert.Equal(0, settings.Version);
     }
 
