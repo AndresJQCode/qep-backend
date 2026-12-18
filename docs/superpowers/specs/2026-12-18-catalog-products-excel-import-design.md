@@ -315,6 +315,28 @@ se ajusta o se precisa (se registra, no se pide aprobación):
   escalas (`scale_not_found`), una celda de precio o de descuento vacía conserva lo guardado (no borra un precio) y no toca
   categoría, galería, tipo, unidad, visibilidad en la tienda ni costos.
 
+**Decisiones del implementador que el plan no traía** (se registran, no se piden):
+
+- **Re-planear un producto sin la fila que falla.** Si una fila falla por algo propio de ella (`scale_not_found`, `managed_externally`
+  de una variante), el producto se vuelve a planear sin esa fila para no arrastrar un plan a medias, y si el producto entero no se
+  puede planear se marcan todas sus filas. Motivo: el plan es todo o nada y un error de una fila no puede dejar una escritura parcial
+  del mismo producto.
+- **`catalog.import.row.invalid` en actualizaciones.** También cubre los rechazos del dominio al actualizar
+  (`ProductVariantReferences.EnsureValid`), con `field: null` y en todas las filas del producto. Motivo: el dominio rechaza el
+  producto resultante, no un campo concreto, y el archivo no permite señalar una sola celda.
+- **Decimales de un precio.** Se cuentan en el texto de la celda (`ProductImportCells.TryParseAmount`): «45.000» es `price_invalid`,
+  no 45 mil. Motivo: la celda de texto no distingue el separador de miles del decimal, y aceptarlo guardaría un precio mil veces menor.
+- **Plantilla.** Omite la validación de lista de `Tasa de impuesto` si el tenant no tiene tasas de IVA activas (precisa CA-1: no hay
+  lista que ofrecer), trae formato texto en `Código` y `Código de barras` (para que Excel no pierda ceros ni pase a notación
+  científica) y la fila 1 congelada y en negrita.
+- **Corrección del ciclo de revisión.** (1) La tasa de impuesto se resuelve sólo entre las tasas que suman (`TaxBehavior.Adds`), igual
+  que la lista de la plantilla; si varias comparten nombre gana la activa, y sólo si siguen empatadas varias activas es
+  `tax_rate_ambiguous`. Una inactiva se acepta si es la única (como `ProductTaxRateResolver`: un producto que ya usa una inactiva
+  tiene que poder ir y volver por la exportación). Motivo: el índice `IX_tax_rates_tenant_name_percentage_base` permite el mismo nombre
+  con otro porcentaje o base, y agrupar todas las del tenant daba «ambiguo» para un nombre que la plantilla ofrece una sola vez. (2) El
+  `resourceId` de la auditoría `catalog.product.imported` es el nombre de archivo cortado a 120 caracteres: `audit.entries.resource_id`
+  es `varchar(150)` y un nombre largo hacía fallar (22001) la proyección de auditoría de todos los tenants.
+
 ### Alternativas descartadas
 
 - **El camino corto: despachar un `CreateProductCommand` o un `UpdateProductCommand` por producto.** Cada handler guarda y confirma
