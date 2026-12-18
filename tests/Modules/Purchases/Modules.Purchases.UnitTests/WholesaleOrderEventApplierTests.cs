@@ -91,6 +91,10 @@ public sealed class WholesaleOrderEventApplierTests
     private static WholesaleApproval Approval(PurchaseOrder order, params WholesaleApprovedLine[] lines) =>
         new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value, lines);
 
+    // Spec 2026-12-17 rama 1 (R2): la aprobación trae la foto de los totales del pedido del mayorista.
+    private static WholesaleApproval Approval(PurchaseOrder order, WholesalerApprovalHeader header, params WholesaleApprovedLine[] lines) =>
+        new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value, lines, null, header);
+
     private static WholesaleCancellation Cancellation(PurchaseOrder order) =>
         new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value);
 
@@ -132,6 +136,48 @@ public sealed class WholesaleOrderEventApplierTests
         Assert.False(order.ConfirmedWithChanges);
         Assert.Null(order.RequestedTotals());
         Assert.Equal(new PurchaseOrderTotals(20000m, 3800m, 23800m), order.Totals());
+    }
+
+    // Spec 2026-12-17 R3.3: la aprobación trae el precio con IVA y la línea confirmada calcula con la cuenta del pedido del
+    // mayorista, también si el mayorista cambió el precio, si la orden nació sin precio o si la línea la agregó él.
+    [Fact]
+    public async Task AnApprovalWithAChangedPriceTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(quantity: 3m, unitCost: 8403.36m, unitPrice: 10000m)]));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 3m, 9999.99m)), Later, Ct);
+
+        var line = order.Lines[0];
+        Assert.Equal(PurchaseOrderLineStatus.Changed, line.Status);
+        Assert.Equal(8403.35m, line.ConfirmedUnitCost);
+        Assert.Equal(new PurchaseOrderTotals(25210.06m, 4789.91m, 29999.97m), order.Totals());
+    }
+
+    [Fact]
+    public async Task ApprovingAPricelessOrderTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentPricelessOrder([PurchaseOrderTestData.LinkedLine(quantity: 7m)]));
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 7m, 10000m)), Later, Ct);
+
+        Assert.Equal(new PurchaseOrderTotals(58823.53m, 11176.47m, 70000.00m), order.Totals());
+    }
+
+    [Fact]
+    public async Task ALineAddedByTheWholesalerTotalsLikeTheWholesalerOrder()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder(
+            [PurchaseOrderTestData.LinkedLine(quantity: 7m, unitCost: 8403.36m, unitPrice: 10000m)]));
+        var added = new WholesaleApprovedLine(null, Guid.CreateVersion7(), "NEW-1", "Nuevo", 11m, 1234.57m, 19m);
+
+        await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 7m, 10000m), added), Later, Ct);
+
+        var addedLine = order.Lines.Single(line => line.Status == PurchaseOrderLineStatus.Added);
+        Assert.Equal((11411.99m, 2168.28m), (addedLine.Subtotal!.Value, addedLine.Tax!.Value));
+        var totals = order.Totals()!;
+        Assert.Equal(new PurchaseOrderTotals(70235.52m, 13344.75m, 83580.27m), totals);
+        Assert.Equal(totals.Total, totals.Subtotal + totals.Tax);
     }
 
     // Review Focus 4: " ABC-1 " encuentra ABC-1 (inactivo o no) y no lo toca: la línea lo usa y no cuenta como creado.
@@ -321,5 +367,42 @@ public sealed class WholesaleOrderEventApplierTests
             Approval(order, Final(order.Lines[0], 2m)) with { Currency = "cop" }, Later, Ct);
 
         Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+    }
+
+    // Spec 2026-12-17 rama 1 (R1/R2): la foto de envío, excedente de IVA y retenciones que trae la aprobación se
+    // guarda en la orden, con su desglose.
+    [Fact]
+    public async Task AnApprovalSavesTheFreightVatSurplusAndWithholdingPhoto()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var header = new WholesalerApprovalHeader(
+            8403.36m, 1596.64m, false, 1470.59m,
+            [new WholesalerWithholding("Retefuente", 2.5m, 58823.53m, 1470.59m)]);
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, header, Final(order.Lines[0], 7m, 10000m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(8403.36m, order.FreightSubtotal);
+        Assert.Equal(1596.64m, order.FreightTaxAmount);
+        Assert.False(order.VatSurplus);
+        Assert.Equal(1470.59m, order.RetentionAmount);
+        var withholding = Assert.Single(order.Withholdings);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount));
+    }
+
+    // R6: una aprobación sin la foto (evento publicado antes del cambio) deja envío y retenciones en 0.
+    [Fact]
+    public async Task AnApprovalWithoutThePhotoLeavesFreightAndRetentionsAtZero()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(0m, order.FreightSubtotal);
+        Assert.Equal(0m, order.FreightTaxAmount);
+        Assert.False(order.VatSurplus);
+        Assert.Equal(0m, order.RetentionAmount);
+        Assert.Empty(order.Withholdings);
     }
 }

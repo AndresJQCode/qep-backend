@@ -59,6 +59,12 @@ public sealed class PurchaseOrderLine
 
     public decimal? ConfirmedUnitCost { get; private set; }
 
+    /// <summary>
+    /// Precio unitario con IVA que confirmó el mayorista (spec 2026-12-17); sólo en una línea vinculada aprobada después de
+    /// ese spec. Es el que calcula la línea confirmada con la cuenta del pedido.
+    /// </summary>
+    public decimal? ConfirmedListUnitPrice { get; private set; }
+
     public decimal TaxRatePercent { get; private set; }
 
     /// <summary>Precio base de la lista del mayorista, IVA incluido (D-9); sólo en órdenes vinculadas.</summary>
@@ -85,24 +91,48 @@ public sealed class PurchaseOrderLine
     };
 
     /// <summary>
-    /// Subtotal efectivo sin IVA (D-5): con los valores confirmados si la línea ya se confirmó, aunque la orden se haya
-    /// cancelado después; si no, con los pedidos. Nulo mientras no haya un costo con qué calcularlo (línea sin precio que
-    /// el mayorista todavía no aprobó); una línea rechazada (cantidad confirmada 0) vale 0.
+    /// Subtotal sin IVA e IVA efectivos (D-5): con los valores confirmados si la línea ya se confirmó, aunque la orden se haya
+    /// cancelado después; si no, con los pedidos. Nulos mientras no haya un precio con qué calcularlos (línea sin precio que
+    /// el mayorista todavía no aprobó); una línea rechazada (cantidad confirmada 0) vale 0. Con precio con IVA (línea
+    /// vinculada) la cuenta es la del pedido del mayorista (<see cref="PurchaseOrderMath.VatIncluded"/>, spec 2026-12-17).
     /// </summary>
-    public decimal? Subtotal => ConfirmedQuantity switch
+    public PurchaseOrderLineAmounts? Amounts => ConfirmedQuantity switch
     {
-        0m => 0m,
-        { } quantity => (ConfirmedUnitCost ?? UnitCost) is { } cost ? PurchaseOrderMath.Subtotal(quantity, cost) : null,
-        null => RequestedSubtotal,
+        0m => new PurchaseOrderLineAmounts(0m, 0m),
+        { } quantity => PurchaseOrderMath.Line(quantity, ConfirmedUnitCost ?? UnitCost, ConfirmedGrossUnitPrice, TaxRatePercent),
+        null => RequestedAmounts,
     };
 
-    /// <summary>Subtotal sin IVA con lo pedido, sin importar lo confirmado. Una línea <c>Added</c> no se pidió: suma 0.</summary>
-    public decimal? RequestedSubtotal => UnitCost is { } cost ? PurchaseOrderMath.Subtotal(Quantity ?? 0m, cost) : null;
+    /// <summary>Lo mismo con lo pedido, sin importar lo confirmado. Una línea <c>Added</c> no se pidió: suma 0.</summary>
+    public PurchaseOrderLineAmounts? RequestedAmounts =>
+        PurchaseOrderMath.Line(Quantity ?? 0m, UnitCost, ListUnitPrice, TaxRatePercent);
 
-    public decimal? Tax => Subtotal is { } subtotal ? PurchaseOrderMath.Tax(subtotal, TaxRatePercent) : null;
+    /// <summary>Subtotal efectivo sin IVA (ver <see cref="Amounts"/>).</summary>
+    public decimal? Subtotal => Amounts?.Subtotal;
 
-    public decimal? RequestedTax =>
-        RequestedSubtotal is { } subtotal ? PurchaseOrderMath.Tax(subtotal, TaxRatePercent) : null;
+    /// <summary>Subtotal sin IVA con lo pedido.</summary>
+    public decimal? RequestedSubtotal => RequestedAmounts?.Subtotal;
+
+    public decimal? Tax => Amounts?.Tax;
+
+    public decimal? RequestedTax => RequestedAmounts?.Tax;
+
+    /// <summary>
+    /// El precio unitario con IVA con que se calculan los importes efectivos (<see cref="Amounts"/>): el confirmado si la línea
+    /// ya se confirmó, si no el de la lista. Nulo si la línea calcula con el costo sin IVA (orden externa) o no tiene precio.
+    /// </summary>
+    public decimal? GrossUnitPrice => ConfirmedQuantity is null ? ListUnitPrice : ConfirmedGrossUnitPrice;
+
+    // DECISIÓN: sin ConfirmedListUnitPrice (líneas confirmadas antes del spec 2026-12-17, que no se migran), "mismo costo
+    // confirmado que pedido" reutiliza ListUnitPrice en vez de caer a la cuenta del neto: así una línea Unchanged no cambia de
+    // total entre lo pedido y lo confirmado. Con otro costo y sin precio con IVA confirmado, queda la cuenta del neto.
+    /// <summary>
+    /// El precio unitario con IVA con que se calcula la línea confirmada, o nulo si se calcula con el costo sin IVA (orden
+    /// externa). Sin costo confirmado, o con el mismo costo que se pidió, es el de la lista que se pidió.
+    /// </summary>
+    public decimal? ConfirmedGrossUnitPrice =>
+        ConfirmedListUnitPrice
+        ?? (ConfirmedUnitCost is null || ConfirmedUnitCost == UnitCost ? ListUnitPrice : null);
 
     /// <summary>
     /// <paramref name="withPrices"/> en <c>false</c> arma la línea sin ningún monto (costo ni lista del mayorista): es el
@@ -149,12 +179,14 @@ public sealed class PurchaseOrderLine
         TaxRatePercent = line.TaxRatePercent,
         ConfirmedQuantity = line.Quantity,
         ConfirmedUnitCost = line.UnitCost,
+        ConfirmedListUnitPrice = line.UnitPrice,
     };
 
-    internal void Confirm(decimal quantity, decimal? unitCost)
+    internal void Confirm(decimal quantity, decimal? unitCost, decimal? listUnitPrice = null)
     {
         ConfirmedQuantity = quantity;
         ConfirmedUnitCost = unitCost;
+        ConfirmedListUnitPrice = listUnitPrice;
     }
 
     internal void LinkToCatalog(Guid variantId, bool created)

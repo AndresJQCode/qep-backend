@@ -1549,7 +1549,7 @@ Los flujos que cruzan varios endpoints tienen guía propia en [`docs/`](docs/):
 | `/api/v1/tenants/{tenantId}/orders-settings`                                          | `GET`, `PUT` (los tres ajustes del pedido; ver [Pedidos](#pedidos-datos-propios-y-pedido-manual))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `tenancy.settings.read` / `.update`                                                                                                                                |
 | `/api/v1/tenants/{tenantId}/pos`                                                      | 14 operaciones: caja y ventas del punto de venta (ver [POS](#pos-caja-y-ventas))                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | `pos.register.operate` / `pos.sale.read` / `.create` / `.void` / `.customer`                                                                                       |
 | `/api/v1/tenants/{tenantId}/suppliers`                                                | `GET` (`search`, `status`=`active`\|`inactive`, `category`, `page`, `pageSize` por defecto 50, tope 200; orden por nombre), `POST` (201 + `Location`), `categories` (`GET`, distintas y ordenadas, máx. 200), `export` (`POST`, mismos filtros sin paginación; 202 `{ fileName, supplierCount, expiresAt }` y el archivo llega por correo), y por proveedor `GET`, `PUT` (las listas `bankAccounts` y `contacts` que llegan son las que quedan), `activate` y `deactivate` (`POST`) y `DELETE` (204, sin `If-Match`; borra también sus cuentas y contactos). El detalle trae `canDelete`: `true` sólo sin mayorista vinculado y sin órdenes de compra de ningún estado. Módulo `suppliers` (apagado por defecto). Errores propios: `suppliers.supplier.identification_taken`, `.city_not_found`, `.status_filter_invalid`, `.already_active`, `.already_inactive`, `.not_found`, `.in_use` y `.linked` (409, del `DELETE`), `suppliers.export.empty`, `suppliers.export.too_many_rows`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `suppliers.supplier.read` (`GET`, `categories`, `export`) / `suppliers.supplier.manage` (`POST`, `PUT`, `activate`, `deactivate`, `DELETE`)                                |
-| `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`). Costos sin IVA; el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch` (422), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`)                      |
+| `/api/v1/tenants/{tenantId}/purchases/orders`                                         | `GET` (`status`=`Draft`\|`Sent`\|`Confirmed`\|`Received`\|`Cancelled` sin importar mayúsculas, `supplierId`, `search` en el número o el nombre del proveedor, `page`, `pageSize` por defecto 50, tope 200; de la más nueva a la más vieja; `counts` por estado más `all` con los mismos filtros salvo `status`), `POST` (201 + `Location`, en `Draft` con número `OC-0001` por tenant; un alta rechazada no gasta número), `preview` (`POST`, mismo cuerpo, no escribe; `purchases.order.manage`), y por orden `GET`, `pdf` (`GET`, `application/pdf`, `OC-0001.pdf`, en cualquier estado), `PUT` y `DELETE` (sólo `Draft`, `If-Match`), `send`, `confirm` (cuerpo `{ lines: [{ lineId, confirmedQuantity, confirmedUnitCost }] }` con cada línea una vez), `receive` y `cancel` (`POST`, `If-Match`). Costos sin IVA; en una orden externa el IVA se suma en `totals` con la tasa que la línea copió del catálogo al guardar el borrador. Una orden **externa** acepta además, en `POST`, `PUT` y `preview`, `freight` `{ subtotal, tax }` y `withholdings[]` `{ name, ratePercent, base, amount }` (opcionales, escritos a mano; el sistema sólo suma; ver [Orden externa con envío y retenciones](#orden-de-compra-externa-envío-y-retenciones-a-mano)). Una orden vinculada a un mayorista calcula como el pedido del mayorista: total de línea = cantidad × precio con IVA y el IVA se extrae de ese total (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). Módulo `purchases` (apagado por defecto). Errores propios: `purchases.order.not_found` (404), `.not_draft` y `.invalid_transition` (409), `.empty`, `.line_not_in_catalog`, `.supplier_inactive`, `.invalid_currency`, `.confirm_lines_mismatch` (422), `.pdf_render_failed` (502); proveedor inexistente: `suppliers.supplier.not_found` (404), también para un `POST` o `PUT` que choca con el borrado de ese proveedor | `purchases.order.read` (`GET`, `pdf`) / `purchases.order.manage` (`POST`, `preview`, `PUT`, `DELETE`, `send`, `confirm`, `receive`, `cancel`)                      |
 | `/api/v1/tenants/{tenantId}/purchases/suppliers/{supplierId}/catalog`                 | `GET` (`search`, `page`, `pageSize` por defecto 50, tope 200): el catálogo del mayorista de un proveedor vinculado en su moneda, con `priceList { name, discountPercent }` y, por variante, base, descuento y precio de lista con IVA más `unitCost` sin IVA (ver [Mayorista: órdenes vinculadas](#mayorista-órdenes-de-compra-vinculadas)). `404 suppliers.supplier.not_found`, `422 purchases.order.supplier_not_linked`, `403 wholesale.relationship.inactive`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     | `purchases.order.manage`                                                                                                                                           |
 | `/api/v1/tenants/{tenantId}/wholesale/price-lists/preview`                            | `POST` (la lista sin guardar, `{ adjustmentPercent, visibility, categoryIds, exclusions }`: hasta 20 variantes con precio base y de lista y `totalProducts`; no escribe). Las listas mismas están en `/catalog/price-lists` desde el spec 2026-11-22. Módulo `wholesale`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
 | `/api/v1/tenants/{tenantId}/wholesale/categories`                                     | `GET` (las categorías del catálogo como árbol plano `{ id, name, parentId }`, para elegir la visibilidad sin `catalog.product.read`)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | `catalog.price_list.manage` + `wholesale.distributor.read`                                                                                                         |
@@ -2120,8 +2120,10 @@ en el `PUT` conserva el guardado).
   sí pide la tasa del envío. Cambiar la empresa después no toca los documentos ya emitidos. En POS, la caja
   congela `company_charges_vat` al abrirse.
 - **Tasas por defecto.** Crear una empresa colombiana que cobra IVA, o pasar una a «cobra IVA» en Colombia,
-  siembra «IVA 19 %», «IVA 5 %» y «Exento» si el tenant no tiene ninguna tasa de IVA activa de `CO`, y fija
-  la de 19 % como tasa del envío si estaba vacía (`CompanyDefaultTaxRates`, en Bootstrapper, bajo un
+  siembra «IVA general» (19 %), «IVA reducido» (5 %) y «Exento» si el tenant no tiene ninguna tasa de IVA activa de `CO`
+  (en España: «IVA general» 21 %, «IVA reducido» 10 %, «IVA superreducido» 4 % y «Exento»; el nombre no lleva el
+  porcentaje, que es su propio campo, y las tasas ya sembradas con el nombre viejo no se renombran), y fija
+  la general del país como tasa del envío si estaba vacía (`CompanyDefaultTaxRates`, en Bootstrapper, bajo un
   advisory lock por tenant). Salta la que ya exista con el mismo nombre y porcentaje, activa o no. Corre
   después de guardar la empresa: si falla, queda un `Warning` y la empresa se guarda igual. Una prueba de
   integración que necesite el tenant sin tasa del envío la borra después de crear la empresa
@@ -3092,18 +3094,49 @@ enviarla, crea el pedido en el tenant mayorista (`source: "Wholesale"`, `externa
 
 - **Catálogo:** `GET …/purchases/suppliers/{supplierId}/catalog` exige la relación `Active` entre los dos tenants y sólo muestra lo
   visible en la lista del distribuidor. El costo de la orden es el precio de lista sin IVA; la línea congela base, descuento y
-  precio de lista con IVA.
+  precio de lista con IVA. Los importes salen del precio con IVA, con la misma cuenta del pedido del mayorista (spec
+  2026-12-17): total de línea = Round2(cantidad × precio con IVA), IVA = Round2(total × tasa / (100 + tasa)) y subtotal =
+  total − IVA. Al aprobar se guarda el precio con IVA confirmado (`confirmed_list_unit_price`). El detalle suma por línea
+  `unitPriceWithTax` y `total`, y el PDF imprime «Vr. unitario» con IVA y «Vr. total». El total de la orden no incluye
+  envío, excedente de IVA ni retenciones del pedido del mayorista: con alguno de esos, los totales difieren.
+- **Una orden vinculada con `freight` o `withholdings` en el cuerpo responde 422 `validation.failed`** con el mapa `errors` en `freight` /
+  `withholdings` (spec 2026-12-18): sus datos vienen sólo de la aprobación del mayorista.
 - **Enviar** es idempotente por la clave `purchase-order:{comprador}:{orden}`: un reintento adopta el pedido que ya existe con sus
   líneas, sin revalidar. Si el motor de pedidos del mayorista lo rechaza, o su moneda ya no es la de la orden, `409
 purchases.order.wholesaler_rejected` (el código interno queda en el log).
 - **Aprobar** (`POST /orders/{id}/approve`, `quotations.order.manage`) congela el pedido y publica
   `quotations.order.wholesale-approved.v1` con las líneas finales. Compras lo consume con su inbox (`purchases.inbox_messages`,
   consumidor `purchases.wholesale-order-events`) y confirma la orden línea por línea (`Unchanged`, `Changed`, `Rejected`,
-  `Added`), creando en el catálogo propio, en la misma transacción, los productos que no encuentra por código.
+  `Added`), creando en el catálogo propio, en la misma transacción, los productos que no encuentra por código. El evento trae
+  también la foto de los totales del pedido (spec 2026-12-17, rama 1; campos opcionales): `freightSubtotal`, `freightTaxAmount`,
+  `vatSurplus`, `taxAmount`, `total`, `retentionAmount`, `netTotal` y `withholdings[]` (`name`, `ratePercent`, `base`, `amount`).
+  La orden los guarda (migración aditiva `AddWholesalerFreightAndWithholdings`) y su `totals` suma, como campos opcionales,
+  `freightSubtotal`, `freightTax`, `vatSurplus`, `retentionAmount`, `netTotal` y `withholdings[]`; `total` sigue siendo lo
+  facturado y `netTotal` lo que se paga después de retenciones. El PDF y el correo imprimen el envío, la nota de excedente, el
+  desglose por tasa y el neto. Una orden aprobada antes del cambio queda con envío y retenciones en 0.
 - **Cancelar** una orden vinculada en `Sent` anula primero el pedido; aprobado o tocado, `409 purchases.order.not_cancellable`.
   Cancelar o borrar un borrador vinculado también anula el pedido que haya dejado un envío que no terminó de guardarse. La
   anulación del mayorista (`quotations.order.wholesale-cancelled.v1`) cancela la orden salvo si ya se recibió.
 - **Proveedores** suma `linkedRelationshipStatus` (`Active`, `Blocked`, `Invited` o `null`) en la lista y el detalle.
+
+### Orden de compra externa: envío y retenciones a mano
+
+Spec 2026-12-18 (rama 2). Una orden a un proveedor **sin mayorista** registra el envío y las retenciones que el usuario escribe; el
+sistema no calcula el IVA del envío ni la retención, sólo suma. Se guardan en las mismas columnas y en la misma tabla de desglose que la
+foto del mayorista de la orden vinculada (sin migración nueva).
+
+- **Cuerpo** de `POST`, `PUT` (sólo `Draft`) y `POST /preview`, dos campos opcionales:
+  `"freight": { "subtotal": 10000, "tax": 1900 }` y
+  `"withholdings": [ { "name": "Retefuente", "ratePercent": 2.5, "base": 70000, "amount": 1750 } ]`. Ausentes = sin envío ni
+  retenciones; en `PUT` ausentes **borran** lo que había (el cuerpo es la orden entera).
+- **Reglas** (422 `validation.failed`, mapa `errors` con `freight.subtotal`, `withholdings[0].amount`…): montos ≥ 0 con hasta 2
+  decimales (`numeric(14,2)`), `name` no vacío de hasta 120 caracteres, `ratePercent` de 0 a 100 con hasta 3 decimales. Una orden
+  **vinculada** con `freight` o `withholdings` responde 422 en esos campos.
+- **Cuentas:** retención = Σ `amount`; `total` = subtotal + IVA + `freight.subtotal` + `freight.tax`; `netTotal` = `total` − retención;
+  sin excedente de IVA. `requestedTotal` incluye el envío escrito (no cambia al confirmar).
+- **Detalle:** `totals` trae `freightSubtotal`, `freightTax`, `retentionAmount`, `netTotal` y `withholdings[]` como en la vinculada, y la
+  orden suma `freight` y `withholdings[]` tal como se escribieron para repintar el formulario (`null` si no hay). El PDF y el correo
+  imprimen envío, desglose y neto a pagar igual que en la vinculada.
 
 ### RRHH: editar y eliminar cargo y lugar de trabajo
 
@@ -6740,21 +6773,23 @@ anula. Módulo `coordinadora` (depende de `orders`, no está en `DefaultForNewTe
 categoría `Shipping`. Recogidas, despachos agrupados, conciliación del recaudo y peso por producto quedan fuera (spec §2).
 
 **Contrato.** Es el legacy de Coordinadora, el mismo con el que se regenera `coordinadora-cities.json` (ver [Nombres de ciudad de
-Coordinadora](#nombres-de-ciudad-de-coordinadora)): el AGS (`ws.coordinadora.com/ags/1.5/server.php`) por JSON-RPC 2.0 para
-`Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`) por SOAP 1.2 para `Guias_generarGuia`,
-`Guias_imprimirRotulos`, `Guias_rastreoSimple` y `Guias_anularGuia`. Las credenciales viajan dentro de `p`: `nit`, `apikey` y `clave`
-en el AGS; `id_cliente`, `usuario` y `clave` (SHA-256 de la contraseña) en guías. El portal REST nuevo de Coordinadora no se pudo leer
-al diseñar; cinco detalles del contrato legacy quedan por verificar con la primera guía real (spec §9, V-1 a V-5) y cada uno vive en
-un solo lugar del cliente. Las URL y el `xmlns` de guías salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`,
-`GuidesNamespace`; vacías valen las de producción, y el sandbox se usa cambiándolas en el ambiente).
+Coordinadora](#nombres-de-ciudad-de-coordinadora)): los dos servidores hablan **JSON-RPC 2.0** por `POST` con `application/json`: el AGS
+(`ws.coordinadora.com/ags/1.5/server.php`) para `Cotizador.cotizar`, y el servidor de guías (`guias.coordinadora.com/ws/guias/1.6/server.php`)
+para `Guias.generarGuia` y `Guias.imprimirRotulos`. El spec de 2026-11-21 supuso SOAP 1.2 para guías (copiando un cliente PHP público)
+y Coordinadora contestaba un error genérico; el owner probó el JSON-RPC en Postman y el contrato quedó en `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`. Las
+credenciales viajan dentro de `p` (AGS: `nit`, `apikey`, `clave`) o de `params` (guías: `usuario` y `clave` = SHA-256 de la contraseña;
+`id_cliente` como número, que debe ser numérico en la conexión). **Rastreo y anulación (`Guias.rastreoSimple`, `Guias.anularGuia`) no
+tienen contrato verificado (V-5): el cliente no las llama** y `/track` y `/cancel` responden `503 coordinadora.unavailable` hasta que
+el owner pase sus respuestas. Las URL salen de la sección `Coordinadora` de la configuración (`AgsUrl`, `GuidesUrl`; vacías valen las de
+producción, y el sandbox se usa cambiándolas en el ambiente).
 
 **Conexión.** El tenant crea la conexión `coordinadora` en Integrations (una por tenant) con su NIT y los dos juegos de credenciales
 (cifradas, como las demás). El probador sólo comprueba que el AGS responde (`Cotizador.departamentos`, sin credenciales): ninguna lectura
 barata las verifica, así que se confirman con la primera cotización y la primera guía. La configuración vive bajo
 `/api/v1/tenants/{tenantId}/coordinadora/connections/{connectionId}/settings` (`coordinadora.settings.manage`; `GET` y `PUT` con
 `If-Match`: sin él 428, con una versión vieja 412): el remitente (nombre, dirección, teléfono y ciudad de Geography), `accountCode`,
-`productCode`, `serviceLevel`, `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
-tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`. El `GET` trae
+`productCode`, `serviceLevel` (nulo, o uno de `1`, `22` o `26`; con otro entero el `PUT` responde `422 validation.failed` con `errors.serviceLevel`, y el dominio `coordinadora.settings.service_level_not_allowed`), `div`, el paquete por defecto (`defaultPackage`: alto, ancho y largo en cm y peso en kg; el catálogo no
+tiene medidas), `packagingType` (`ubl`), `declaredValueMinimum`, `collectOnDelivery` (nace apagado) y `labelFormat`, que es el **`id_rotulo`** de `Guias.imprimirRotulos` (sin valor por defecto: depende de la cuenta, y es el número del rótulo; sin él, o con un valor guardado que no es numérico como el `PDF` de antes, el rótulo en vivo responde `422 coordinadora.settings.value_invalid` y no se llama). En el código es `LabelId`; el nombre JSON y la columna `label_format` no cambian. El `GET` trae
 `readiness` con lo que falta (`sender_incomplete`, `sender_city_not_served`, `package_defaults_missing`).
 
 **La guía.** Bajo `/api/v1/tenants/{tenantId}/orders/{orderId}/coordinadora-shipment` (permiso `coordinadora.shipment.manage`, de
@@ -6766,9 +6801,9 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 | `GET` | `/preview` | La petición armada (sin credenciales) o los faltantes, y el paquete y el valor declarado que se usarían |
 | `POST` | `/quote` | `Cotizador.cotizar` con los mismos datos; devuelve el `result` crudo y el flete total si se pudo leer. Cuerpo opcional con `package` y `declaredValue` |
 | `POST` | `/` | Genera la guía. Cuerpo opcional igual al de `quote` |
-| `GET` | `/label` | El PDF del rótulo: el guardado al crear o `Guias_imprimirRotulos` en vivo |
-| `POST` | `/track` | `Guias_rastreoSimple`; guarda `trackingStatus`, `trackingDetail` y `trackedAt` |
-| `POST` | `/cancel` | `Guias_anularGuia`; la fila pasa a `Cancelled` y el pedido queda libre |
+| `GET` | `/label` | El PDF del rótulo: el `pdf_rotulo` guardado al crear o `Guias.imprimirRotulos` en vivo con el `labelFormat` |
+| `POST` | `/track` | `Guias.rastreoSimple`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila no cambia |
+| `POST` | `/cancel` | `Guias.anularGuia`: sin contrato (V-5), `503 coordinadora.unavailable` sin llamar; la fila sigue `Created` |
 | `POST` | `/resolve` | `{ "outcome": "exists", "guideNumber": "…" }` o `{ "outcome": "missing" }`, sólo desde `Unknown` |
 
 - Si falta algo (pedido anulado o de recogida, sin líneas físicas, transportadora distinta de Coordinadora, destinatario sin
@@ -6777,14 +6812,17 @@ fábrica `admin` y `advisor`; el handler revalida tenant y permiso: 403, nunca 4
 - Un candado por pedido (`pg_advisory_xact_lock(20261121, …)`) serializa el envío, y el índice único parcial
   `IX_shipments_tenant_order_live` cierra la carrera (`409 coordinadora.shipment.already_exists`). Con una fila viva (`Pending`,
   `Created` o `Unknown`) el `POST` la devuelve tal cual. **Nunca reenvía**: Coordinadora no tiene clave de idempotencia, así que un
-  timeout o un 5xx deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora.
-- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega va
-  sólo con el pedido contraentrega **y** `collectOnDelivery` prendido.
+  timeout, cualquier 5xx (con o sin `error`: el servidor pudo fallar después de crear la guía) o una respuesta ilegible deja la fila `Unknown` y la resuelve una persona mirando en Coordinadora. Un `error` JSON-RPC con HTTP 2xx o 4xx, o un `result.error`, es un rechazo: la fila queda `Rejected`, el pedido queda libre y el mensaje de Coordinadora llega a `errorDetail`.
+- El valor declarado es el total con IVA de las líneas (nunca por debajo de `declaredValueMinimum`); el recaudo contraentrega no se
+  arma todavía: con el pedido contraentrega **y** `collectOnDelivery` prendido el armador devuelve el faltante
+  `collect_on_delivery_unsupported`, porque el contrato probado sólo dice que `recaudos` es un arreglo y no la forma de sus elementos.
 - El pedido no cambia por tener guía: `Order` no guarda el número y el Excel de pedidos sigue igual (spec §9, P-2).
 
 **Seguridad.** Las tres claves no salen a logs, auditoría, `request_json` ni respuestas; `request_json`, `error_detail` (lo que dijo
 Coordinadora, recortado a 200) y `label_pdf` llevan datos del destinatario y sólo los devuelven `…/preview` y `…/label` a quien tiene
-el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones.
+el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinadora` no tienen loggers ni siguen redirecciones. El cliente de guías sí
+escribe un log `Warning` por rechazo o falla sin respuesta, pero sólo con la operación, la conexión, el código o el motivo y la longitud del
+mensaje: nunca el cuerpo, las credenciales, un PDF ni el texto libre de Coordinadora (que puede repetir el destinatario).
 
 **Despliegue.**
 
@@ -6796,15 +6834,15 @@ el permiso de guías. Los clientes HTTP `coordinadora` e `integrations.coordinad
 3. Prende el módulo al tenant desde la consola de operador, crea la conexión, configura el remitente y el paquete, y cotiza antes de
    generar la primera guía: la cotización confirma las credenciales del AGS y la primera guía las de guías.
 
-**Lo que se mira en la primera guía real** (spec §9):
+**Lo que se mira en la primera guía real** (spec §9; V-1 a V-3 se resolvieron con el contrato JSON-RPC probado, `docs/superpowers/specs/2026-12-17-coordinadora-guias-json-rpc-design.md`):
 
 | | Qué | Dónde se corrige |
 | --- | --- | --- |
-| V-1 | El `xmlns` del cuerpo SOAP de guías y que el servidor acepte SOAP 1.2 | `Coordinadora:GuidesNamespace`, `CoordinadoraSoap` |
-| V-2 | El campo del PDF en `Guias_generarGuia` e `imprimirRotulos` | `CoordinadoraSoap.Reply.Pdf` |
-| V-3 | El tipo de `recaudos` | `CoordinadoraGuideBuilder` |
+| V-1 | Desaparece: el servidor de guías habla JSON-RPC, no SOAP | — |
+| V-2 | Resuelta: el PDF viene en `pdf_rotulo` (guía) y `rotulos` (rótulo); `pdf_guia` no se guarda | `CoordinadoraApiClient` |
+| V-3 | Resuelta: `recaudos` es un arreglo. Falta la forma de sus elementos | `CoordinadoraGuideBuilder` |
 | V-4 | `Cotizador.cotizar` por JSON-RPC con `params: {"p": …}` y la forma de su `result` | `CoordinadoraApiClient.QuoteAsync` |
-| V-5 | Los campos de `Guias_rastreoSimple` | `CoordinadoraApiClient.TrackAsync` |
+| V-5 (abierta) | El contrato JSON-RPC de `Guias.rastreoSimple` y `Guias.anularGuia` | `CoordinadoraApiClient.TrackAsync`, `CancelGuideAsync` |
 
 ### Contratos de servicio (cobros recurrentes)
 
@@ -7177,7 +7215,8 @@ líder envía la cotización al correo del cliente con un **enlace de aprobació
 | --- | --- | --- |
 | `POST /send` (sin cuerpo) | sí (428 sin él, 412 con una versión vieja) | Desde «lista», sin enviar o ya enviada (reenviar). 200 con el `ProjectQuotationDto` y su `ETag`. `422 quotation.project.stage_invalid`, `quotation.quotation.not_editable`, `quotation.project.pricing_incomplete` (con `missing[]`), `quotation.project.customer_email_required` y `quotation.send.unrecorded` (el correo salió y no se pudo guardar el evento); `409 quotation.send.in_progress`; `502 quotation.project.email_failed` (la cotización vuelve a como estaba y se puede reintentar) |
 
-`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt`.
+`allowedActions` suma `Send` (al final) en «lista» sin enviar y en enviada, y `Update` y `Void` también en enviada; el detalle suma `sentAt` y `customerEmail` (el correo de la ficha del cliente al que saldrá el envío, `null` si no tiene o es sólo espacios; lo
+lee todo lector del detalle).
 El historial deja `Sent`, `Resent` o `SendFailed`; se publica `quotations.quotation.sent.v1` sólo con el envío aceptado. El correo lleva
 `{Notifications:AppBaseUrl}/cotizacion/{tenantSlug}#token=…`: el token va en el fragmento, que el navegador nunca manda al servidor, así que
 no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, lo quita de la barra y lo manda en el cuerpo de las rutas públicas.
@@ -7186,7 +7225,8 @@ no queda en el log de acceso de la SPA. La pantalla lo lee de `location.hash`, l
 
 | Método y ruta | Límite | Qué hace |
 | --- | --- | --- |
-| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null }` |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/lookup` `{ token }` | 30/min | 200 con `{ tenantName, logoUrl, state: Open\|Approved, quotation, approval: { approvedOn, acceptedOptionalPhaseIds } \| null, regional: { timeZone, dateFormat, numberFormat } }` (`regional` es el formato guardado de la empresa, siempre viaja, y viaja también en `approve`) |
+| `POST /api/v1/public/projects/{tenantSlug}/quotation/preview` `{ token, acceptedOptionalPhaseIds: [] }` | 60/min | 200 con `{ totals: { base, tax, total, totalWithOptional } }`: el total que quedaría al aprobar con esa selección, el mismo que `approve` congela; no escribe nada. Con la cotización aprobada por este enlace es `409` |
 | `POST /api/v1/public/projects/{tenantSlug}/quotation/approve` `{ token, acceptedOptionalPhaseIds: [] }` | 10/min | 200 con el mismo cuerpo y `state: Approved`; aprobar otra vez devuelve la aprobada |
 
 `quotation` es la vista del cliente (sin tarifas, sugerido, comentarios ni lo que pidió el cliente). Errores: `404 quotation.approval.not_found`

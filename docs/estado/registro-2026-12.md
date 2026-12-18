@@ -7,6 +7,32 @@ Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más r
   Rama `feature/catalog-import-debt`, tarjeta https://trello.com/c/qOh37B7G.
 - 2026-12-18 — Mergeado a `develop`, sin push: **el catálogo importa productos desde Excel (plantilla, vista previa y confirmación todo o nada, upsert por código de variante); sin migración.**
   Rama `feature/catalog-products-excel-import`, tarjeta https://trello.com/c/qVvsSHT6.
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra externa registra envío y retenciones escritos a mano (`freight`, `withholdings[]` en alta, edición y vista previa; el sistema sólo suma); snapshot de claves de validación de `ArchitectureTests` con 24 claves nuevas.**
+  Merge `776c7f230`, rama `feature/orden-compra-externa-envio-retenciones`, tarjeta https://trello.com/c/5xPVhvaT.
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra vinculada recibe del pedido del mayorista el envío, el excedente de IVA y las retenciones (desglose por tasa) y muestra total facturado y neto a pagar; decisión del owner 2026-12-17; migración aditiva.**
+  Merge `2ac4fcef6`, rama `feature/orden-compra-envio-retenciones-mayorista`, tarjeta https://trello.com/c/5xPVhvaT.
+- 2026-12-17 — Mergeado a `develop`, sin push: **las pruebas de la orden de compra generan el PDF: `PurchaseOrderTemplateTests` compila `purchase-order.typ` con `typst` (vinculada, externa, sin precios, confirmada y texto con sintaxis Typst); sin cambios en `src/`.**
+  Merge `cda7e4e26`, rama `test/purchase-order-pdf-render`, sin tarjeta de Trello.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la orden de compra vinculada calcula como el pedido del mayorista (total = cantidad × precio con IVA, IVA extraído del total): 7 × $10.000 al 19 % da 70.000,00 y no 69.999,99; columna aditiva `confirmed_list_unit_price`; PDF y correo con «Vr. unitario / Vr. total».**
+  Merge `30dcfa720`, rama `feature/calculos-orden-compra-igual-mayorista`, sin tarjeta de Trello.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el IVA que se siembra al crear una empresa ya no lleva el porcentaje en el nombre («IVA general», «IVA reducido», «IVA superreducido», «Exento»; CO y ES); sin migración, las tasas ya sembradas conservan su nombre.**
+  Rama `feature/seed-tasas-iva-sin-porcentaje`, tarjeta https://trello.com/c/YmZrolnM.
+- 2026-12-17 — Mergeado a `develop`, sin push: **deuda de la regla ubl 0 de Coordinadora: una prueba muestra que, sin el validador, el dominio responde 422 `coordinadora.settings.product_code_must_be_zero` por el mapeo central, y la evidencia manda `productCode "0"` exacto; sólo pruebas, sin cambios en `src/`.**
+  Rama `feature/coordinadora-deuda-ubl-producto`, tarjeta https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la guía de Coordinadora envía `atributo1_nombre` y `atributo1_valor` con `-` (con ambos vacíos `generarGuia` falla); sin migración.**
+  Rama `feature/coordinadora-atributo1-guion`.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el nivel de servicio de Coordinadora es una lista cerrada, `1`, `22` y `26` (422 `validation.failed`, `errors.serviceLevel`; antes aceptaba de 0 a 99); sin migración.**
+  Rama `feature/coordinadora-nivel-servicio`, tarjeta https://trello.com/c/VGOzibcR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **la configuración de Coordinadora rechaza `packagingType 0` con `productCode` distinto de `0` (422 `validation.failed`, `errors.productCode`; Coordinadora lo rechazaba con «el codigo de producto para la ubl cero debe de ser cero»); sin migración.**
+  Rama `feature/coordinadora-ubl-producto`, tarjeta https://trello.com/c/PziCHQzN, deuda https://trello.com/c/if3TFEAR.
+- 2026-12-17 — Mergeado a `develop`, sin push: **deuda de Coordinadora JSON-RPC: todo 5xx del servidor de guías deja la guía `Unknown` (nunca libera ni reenvía), `error.code` y el PDF (`%PDF`) se validan, el enmascarado de credenciales y el número de guía se endurecen, un solo clasificador, `Today` fuera, `LabelFormat` es `LabelId` en C# (JSON y columna iguales); sin migración.**
+  Rama `feature/coordinadora-deuda-json-rpc`, tarjeta https://trello.com/c/5VDAQu5n.
+- 2026-12-17 — Mergeado a `develop`, sin push: **el cliente de guías de Coordinadora pasa de SOAP a JSON-RPC 2.0 (el servidor nunca hablaba SOAP: `fault_0`); el mensaje de rechazo llega a `errorDetail` y el log no lleva datos del destinatario; sin migración.**
+  Rama `feature/coordinadora-json-rpc`, tarjeta https://trello.com/c/OW8ROKHy, deuda https://trello.com/c/5VDAQu5n.
+- 2026-12-17 — Mergeado a `develop`, sin push: **`regional` de `lookup` y `approve` públicos pasa a no nulo: la rama `regional is null` no se alcanzaba (la fila del tenant se exige antes) y se quitó en vez de probarla con un doble; el JSON no cambia; sin migración.**
+  Rama `feature/projects-regional-non-null`, tarjeta https://trello.com/c/njvN6QpF (decisión del owner «A»).
+- 2026-12-17 — Mergeado a `develop`, sin push: **`POST …/public/projects/{slug}/quotation/preview` da el total con las fases opcionales marcadas sin escribir; `lookup` y `approve` públicos traen `regional` y el detalle `customerEmail`; sin migración.**
+  Rama `feature/projects-quotation-public-total`, tarjeta https://trello.com/c/nrUIgDcH.
 - 2026-12-17 — Mergeado a `develop`, sin push: **aprobar y previsualizar la aprobación de una cotización de proyecto recorren un solo `ProjectApprovalApplication`; las respuestas no cambian; sin migración.** Rama `feature/projects-approval-shared-step`, tarjeta 528.
 - 2026-12-17 — Mergeado a `develop`, sin push: **la fachada de llamadas fallidas de Siigo recibe un solo `SiigoCallFailureFilter` en vez de seis textos sueltos; `/siigo/call-failures` responde igual; sin migración.**
   Rama `feature/siigo-call-failure-filters`, tarjeta https://trello.com/c/dwgcP3Zp.

@@ -28,9 +28,10 @@ internal static class PurchaseOrderTestData
         decimal quantity = 2m,
         decimal unitCost = 10000m,
         decimal taxRatePercent = 19m,
-        string code = "SKU-1") =>
+        string code = "SKU-1",
+        decimal unitPrice = 11900m) =>
         new(null, code, "Camiseta – M / Azul", quantity, unitCost, taxRatePercent,
-            new LinkedLinePrice(Guid.CreateVersion7(), 12500m, 4.8m, 11900m));
+            new LinkedLinePrice(Guid.CreateVersion7(), 12500m, 4.8m, unitPrice));
 
     public static PurchaseOrder LinkedOrder(IReadOnlyList<PurchaseOrderLineDraft>? lines = null, bool withPrices = true) =>
         PurchaseOrder.Create(TenantId, "OC-0007", SupplierId, SupplierTenantId, "COP", null, lines ?? [LinkedLine()], MemberId, Now, withPrices);

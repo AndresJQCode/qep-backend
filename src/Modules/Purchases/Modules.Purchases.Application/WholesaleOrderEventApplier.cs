@@ -67,7 +67,8 @@ public sealed partial class WholesaleOrderEventApplier(
             return WholesaleEventOutcome.Ignored;
         }
 
-        // El costo de la orden es sin IVA (D-9); la tasa que viaja es la efectiva de la línea del pedido.
+        // El costo de la orden es sin IVA (D-9); la tasa que viaja es la efectiva de la línea del pedido. El precio con IVA viaja
+        // también: con él la línea confirmada calcula con la cuenta del pedido (spec 2026-12-17 R3).
         var finalLines = approval.Lines
             .Select(line => new WholesalerFinalLine(
                 line.SourcePurchaseOrderLineId,
@@ -76,9 +77,12 @@ public sealed partial class WholesaleOrderEventApplier(
                 line.Name,
                 line.Quantity,
                 PurchaseOrderMath.NetOfVat(line.UnitPrice, line.TaxPercentage),
-                line.TaxPercentage))
+                line.TaxPercentage,
+                line.UnitPrice))
             .ToList();
-        if (!order.ApplyWholesalerApproval(finalLines, now))
+        // Spec 2026-12-17 rama 1 (R2): la foto de los totales viaja con la aprobación; nula en un evento publicado antes
+        // del cambio, y la orden queda con envío y retenciones en 0 (R6).
+        if (!order.ApplyWholesalerApproval(finalLines, now, approval.Totals))
         {
             // D-21: repetido o fuera de orden (ya confirmada, recibida o cancelada): nada cambia.
             LogRepeated(logger, approval.BuyerTenantId, approval.PurchaseOrderId, order.Status);

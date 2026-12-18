@@ -46,7 +46,9 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     public string SettingsRoute => $"/api/v1/tenants/{TenantId}/coordinadora/connections/{ConnectionId}/settings";
 
     /// <param name="configure">Sin configurar, el pedido sale <c>not_ready</c> por el remitente y el paquete por defecto.</param>
-    public static async Task<CoordinadoraShipmentWorld> ArrangeAsync(bool configure = true)
+    /// <param name="collectOnDelivery">Prende el recaudo por el <c>PUT</c> real. Sólo las pruebas del bloqueo <c>collect_on_delivery_unsupported</c> lo prenden, en su propio mundo de prueba y nunca en un seed (regla del módulo: nace apagado).</param>
+    /// <param name="cashOnDelivery">El pedido nace con <c>paymentMode = CashOnDelivery</c>.</param>
+    public static async Task<CoordinadoraShipmentWorld> ArrangeAsync(bool configure = true, bool collectOnDelivery = false, bool cashOnDelivery = false)
     {
         var database = await StartDatabaseAsync();
         var connectionString = database.GetConnectionString();
@@ -56,13 +58,13 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         var connectionId = await LinkCoordinadoraConnectionAsync(factory, tenant.TenantId);
         var client = CreateClient(factory, tenant.OwnerUserId, tenant.TenantId, ManagerPermissions);
         var cityId = await ServedCityIdAsync(connectionString);
-        var orderId = await CreateOrderAsync(client, tenant.TenantId, cityId);
+        var orderId = await CreateOrderAsync(client, tenant.TenantId, cityId, cashOnDelivery);
         var world = new CoordinadoraShipmentWorld(database, factory, tenant, client, connectionId, orderId);
         if (configure)
         {
             var loaded = await client.GetAsync(world.SettingsRoute, TestContext.Current.CancellationToken);
             await EnsureSuccessAsync(loaded);
-            using var put = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(SettingsBody(cityId)) };
+            using var put = new HttpRequestMessage(HttpMethod.Put, world.SettingsRoute) { Content = JsonContent.Create(SettingsBody(cityId, collectOnDelivery: collectOnDelivery)) };
             put.Headers.TryAddWithoutValidation("If-Match", loaded.Headers.ETag!.Tag);
             await EnsureSuccessAsync(await client.SendAsync(put, TestContext.Current.CancellationToken));
         }
@@ -71,7 +73,14 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
     }
 
     /// <summary>La configuración completa (§5.2): remitente en una ciudad atendida, cuenta, producto, nivel de servicio y paquete por defecto.</summary>
-    public static object SettingsBody(Guid senderCityId, string senderName = "Bodega Origen") =>
+    public static object SettingsBody(
+        Guid senderCityId,
+        string senderName = "Bodega Origen",
+        string? labelFormat = null,
+        bool collectOnDelivery = false,
+        string? productCode = "0",
+        int packagingType = 0,
+        int? serviceLevel = 1) =>
         new
         {
             senderName,
@@ -79,14 +88,14 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             senderPhone = "6045551234",
             senderCityId,
             accountCode = "1",
-            productCode = "0",
-            serviceLevel = 1,
+            productCode,
+            serviceLevel,
             div = (string?)null,
             defaultPackage = new { heightCm = 10, widthCm = 20, lengthCm = 30, weightKg = 1.5m, units = 1 },
-            packagingType = 0,
+            packagingType,
             declaredValueMinimum = 0m,
-            collectOnDelivery = false,
-            labelFormat = (string?)null,
+            collectOnDelivery,
+            labelFormat,
         };
 
     /// <summary>Otra empresa en la misma base y el mismo host, lista como la del mundo (conexión, configuración y un pedido) y con la
@@ -108,6 +117,18 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         await EnsureSuccessAsync(await client.SendAsync(put, ct));
         await EnsureSuccessAsync(await client.PostAsync($"/api/v1/tenants/{tenant.TenantId}/orders/{orderId}/coordinadora-shipment", null, ct));
         return tenant.TenantId;
+    }
+
+    /// <summary>Guarda el <c>labelFormat</c> (el <c>id_rotulo</c>) de la configuración por el <c>PUT</c> real.</summary>
+    public async Task SaveLabelFormatAsync(string labelFormat)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var loaded = await Client.GetAsync(SettingsRoute, ct);
+        await EnsureSuccessAsync(loaded);
+        var cityId = await ServedCityIdAsync(ConnectionString);
+        using var put = new HttpRequestMessage(HttpMethod.Put, SettingsRoute) { Content = JsonContent.Create(SettingsBody(cityId, labelFormat: labelFormat)) };
+        put.Headers.TryAddWithoutValidation("If-Match", loaded.Headers.ETag!.Tag);
+        await EnsureSuccessAsync(await Client.SendAsync(put, ct));
     }
 
     /// <summary>Las filas de la guía del pedido, como quedaron en la base (estado y número), de la más vieja a la más nueva.</summary>
@@ -137,7 +158,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
         await Database.DisposeAsync();
     }
 
-    private static async Task<Guid> CreateOrderAsync(HttpClient client, Guid tenantId, Guid cityId)
+    private static async Task<Guid> CreateOrderAsync(HttpClient client, Guid tenantId, Guid cityId, bool cashOnDelivery = false)
     {
         var ct = TestContext.Current.CancellationToken;
         var suffix = Guid.NewGuid().ToString("N")[..6];
@@ -213,6 +234,7 @@ internal sealed class CoordinadoraShipmentWorld : IAsyncDisposable
             {
                 clientId = customer.GetProperty("id").GetGuid(),
                 paymentMethod = "Transferencia",
+                paymentMode = cashOnDelivery ? "CashOnDelivery" : "Prepaid",
                 notes = "Pedido de prueba",
                 isRetail = false,
                 billingAccount = new { companyId, bankName = "Bancolombia", accountNumber, currency = "COP" },

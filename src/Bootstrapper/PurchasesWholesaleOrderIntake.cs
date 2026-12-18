@@ -23,8 +23,9 @@ namespace Bootstrapper;
 /// <c>quotation.*</c>/<c>order.*</c> del otro tenant va sólo al log.</item>
 /// <item>Revisión del bloque B, M2: la moneda del pedido tiene que ser la de la orden. Si el mayorista la cambió, nada se crea ni
 /// se adopta: 409 <c>wholesaler_rejected</c>, y el distribuidor edita la orden para volver a preciarla.</item>
-/// <item>Cada línea vuelve como foto de la orden con el costo sin IVA (D-9); una sin línea de origen (agregada por el mayorista
-/// antes del reintento) recibe un id nuevo.</item>
+/// <item>Cada línea vuelve como foto de la orden con el costo sin IVA (D-9) y el precio con IVA del pedido; una sin línea de
+/// origen (agregada por el mayorista antes del reintento) recibe un id nuevo. Los importes de la línea salen del precio con IVA,
+/// con la cuenta del pedido (spec 2026-12-17): el costo sin IVA queda para el estado de la línea y el producto que se crea.</item>
 /// </list>
 /// </summary>
 internal sealed partial class PurchasesWholesaleOrderIntake(

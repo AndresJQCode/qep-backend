@@ -61,11 +61,36 @@ public sealed class CoordinadoraSettingsTests
     {
         var settings = NewSettings();
 
-        settings.Update(CompleteInput() with { SenderName = "  Bodega  ", Div = "   ", LabelFormat = "" });
+        settings.Update(CompleteInput() with { SenderName = "  Bodega  ", Div = "   ", LabelId = "" });
 
         Assert.Equal("Bodega", settings.SenderName);
         Assert.Null(settings.Div);
-        Assert.Null(settings.LabelFormat);
+        Assert.Null(settings.LabelId);
+    }
+
+    // CA-10: un valor guardado que no es un id_rotulo (p. ej. «PDF», del tiempo en que el campo era formato_impresion) no se reescribe: se frena
+    // al imprimir, con el 422 de configuración inválida y sin devolver el valor guardado.
+    [Theory]
+    [InlineData("58", "58")]
+    [InlineData(" 58 ", "58")]
+    [InlineData(null, null)]
+    [InlineData("PDF", null)]
+    [InlineData("58a", null)]
+    public void OnlyANumericLabelIdCanPrint(string? stored, string? expected)
+    {
+        var settings = NewSettings();
+        settings.Update(CompleteInput() with { LabelId = stored });
+
+        if (expected is not null)
+        {
+            Assert.Equal(expected, settings.LabelIdForPrinting());
+            return;
+        }
+
+        var error = Assert.Throws<CoordinadoraDomainException>(() => settings.LabelIdForPrinting());
+        Assert.Equal(CoordinadoraErrorCodes.SettingsValueInvalid, error.Code);
+        Assert.Contains("labelFormat", error.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain("PDF", error.Message, StringComparison.Ordinal);
     }
 
     [Theory]
@@ -84,11 +109,85 @@ public sealed class CoordinadoraSettingsTests
         Assert.Equal(0, settings.Version);
     }
 
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    [InlineData(21)]
+    [InlineData(99)]
+    [InlineData(100)]
+    [InlineData(-1)]
+    public void AServiceLevelOutsideTheClosedListIsRejected(int level)
+    {
+        var settings = NewSettings();
+
+        var error = Assert.Throws<CoordinadoraDomainException>(() => settings.Update(CompleteInput() with { ServiceLevel = level }));
+
+        Assert.Equal(CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed, error.Code);
+        Assert.Contains("serviceLevel", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, settings.Version);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(22)]
+    [InlineData(26)]
+    [InlineData(null)]
+    public void TheServiceLevelsOfTheClosedListAndNullAreSaved(int? level)
+    {
+        var settings = NewSettings();
+
+        settings.Update(CompleteInput() with { ServiceLevel = level });
+
+        Assert.Equal(level, settings.ServiceLevel);
+        Assert.Equal(1, settings.Version);
+    }
+
     [Fact]
     public void APackagingTypeOutsideTheTwoKnownValuesIsRejected() =>
         Assert.Equal(
             CoordinadoraErrorCodes.SettingsValueInvalid,
             Assert.Throws<CoordinadoraDomainException>(() => NewSettings().Update(CompleteInput() with { PackagingType = 2 })).Code);
+
+    [Theory]
+    [InlineData("58")]
+    [InlineData("00")]
+    [InlineData(" 7 ")]
+    public void AnAutomaticPackagingWithAProductCodeOtherThanZeroIsRejected(string productCode)
+    {
+        var settings = NewSettings();
+
+        var error = Assert.Throws<CoordinadoraDomainException>(
+            () => settings.Update(CompleteInput() with { PackagingType = CoordinadoraSettings.PackagingAutomatic, ProductCode = productCode }));
+
+        Assert.Equal(CoordinadoraErrorCodes.SettingsProductCodeMustBeZero, error.Code);
+        Assert.Contains("productCode", error.Message, StringComparison.Ordinal);
+        Assert.Equal(0, settings.Version);
+    }
+
+    [Theory]
+    [InlineData("0", "0")]
+    [InlineData(" 0 ", "0")]
+    [InlineData(null, null)]
+    [InlineData("   ", null)]
+    public void AnAutomaticPackagingAcceptsZeroOrNoProductCode(string? productCode, string? saved)
+    {
+        var settings = NewSettings();
+
+        settings.Update(CompleteInput() with { PackagingType = CoordinadoraSettings.PackagingAutomatic, ProductCode = productCode });
+
+        Assert.Equal(saved, settings.ProductCode);
+        Assert.Equal(1, settings.Version);
+    }
+
+    [Fact]
+    public void GoodsPackagingAcceptsAnyProductCode()
+    {
+        var settings = NewSettings();
+
+        settings.Update(CompleteInput() with { PackagingType = CoordinadoraSettings.PackagingGoods, ProductCode = "58" });
+
+        Assert.Equal("58", settings.ProductCode);
+    }
 
     [Fact]
     public void ADeclaredValueMinimumWithCentsOrNegativeIsRejected()
@@ -246,6 +345,33 @@ public sealed class CoordinadoraShipmentTests
         missing.ResolveMissing(At.AddHours(1));
         Assert.Equal(CoordinadoraShipmentStatus.Failed, missing.Status);
         Assert.False(missing.IsLive);
+    }
+
+    // CA-5: la regla del número de guía vive una vez; la usan el /resolve manual y el cliente (va al nombre del archivo y al Content-Disposition).
+    [Theory]
+    [InlineData("12345678901", true)]
+    [InlineData("AB-12", true)]
+    [InlineData("123456789012345678901234567890", true)]
+    [InlineData(null, false)]
+    [InlineData("", false)]
+    [InlineData("12 34", false)]
+    [InlineData("../x", false)]
+    [InlineData("guía", false)]
+    [InlineData("1234567890123456789012345678901", false)]
+    public void AGuideNumberIsLettersDigitsOrDashesUpToItsColumn(string? number, bool expected) =>
+        Assert.Equal(expected, CoordinadoraShipment.IsValidGuideNumber(number));
+
+    // El validador del /resolve usa la misma regla: en .NET `$` acepta un `\n` final, así que un Matches con regex lo dejaba pasar.
+    [Theory]
+    [InlineData("AB-12", true)]
+    [InlineData("AB-12\n", false)]
+    [InlineData("AB 12", false)]
+    public void TheResolveValidatorUsesTheSameGuideNumberRule(string number, bool valid)
+    {
+        var validator = new Modules.Coordinadora.Application.Shipments.ResolveCoordinadoraShipmentValidator();
+        var result = validator.Validate(new Modules.Coordinadora.Application.Shipments.ResolveCoordinadoraShipmentCommand(
+            Guid.NewGuid(), Guid.NewGuid(), "exists", number));
+        Assert.Equal(valid, result.IsValid);
     }
 
     [Fact]
