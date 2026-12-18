@@ -170,6 +170,18 @@ internal static class ProductImportCells
         return false;
     }
 
+    /// <summary>El estado de una fila que ya pasó <see cref="ExcelProductRowRules"/>: vacío es activo.</summary>
+    public static bool IsActive(string? text) =>
+        TryParseStatus(text, out var active)
+            ? active
+            : throw new InvalidOperationException($"The status '{text}' did not pass ExcelProductRowRules.");
+
+    /// <summary>«Maneja inventario» de una fila que ya pasó <see cref="ExcelProductRowRules"/>: <c>null</c> si viene vacío.</summary>
+    public static bool? TracksInventoryOf(string? text) =>
+        TryParseTracksInventory(text, out var tracks)
+            ? tracks
+            : throw new InvalidOperationException($"The inventory value '{text}' did not pass ExcelProductRowRules.");
+
     /// <summary>Un precio base: de cero en adelante, con a lo sumo dos decimales, y que cabe en la columna de la base.</summary>
     public static bool TryParsePrice(string? text, out decimal price) =>
         TryParseAmount(text, out price) && price is >= 0m and < MaxPrice;
