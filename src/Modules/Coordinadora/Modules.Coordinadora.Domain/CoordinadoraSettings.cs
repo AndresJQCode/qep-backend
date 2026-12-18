@@ -38,6 +38,11 @@ public sealed class CoordinadoraSettings
     /// </summary>
     public static readonly IReadOnlyList<int> AllowedServiceLevels = [1, 22, 26];
 
+    /// <summary>El mensaje del 422 por un nivel fuera de <see cref="AllowedServiceLevels"/>. Es el mismo texto en el dominio y en el validador:
+    /// la lista y su forma de mostrarse viven aquí y en ningún otro lado.</summary>
+    public static string ServiceLevelNotAllowedMessage { get; } =
+        $"'serviceLevel' must be one of {string.Join(", ", AllowedServiceLevels)}.";
+
     /// <summary><c>ubl</c>: <c>0</c> automática, <c>1</c> mercancía (spec §3).</summary>
     public const int PackagingAutomatic = 0;
     public const int PackagingGoods = 1;
@@ -132,9 +137,7 @@ public sealed class CoordinadoraSettings
         ProductCode = Text(input.ProductCode, CodeMaxLength, "productCode");
         if (!IsAllowedServiceLevel(input.ServiceLevel))
         {
-            throw new CoordinadoraDomainException(
-                CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed,
-                $"The Coordinadora setting 'serviceLevel' must be one of {string.Join(", ", AllowedServiceLevels)}.");
+            throw new CoordinadoraDomainException(CoordinadoraErrorCodes.SettingsServiceLevelNotAllowed, ServiceLevelNotAllowedMessage);
         }
 
         ServiceLevel = input.ServiceLevel;

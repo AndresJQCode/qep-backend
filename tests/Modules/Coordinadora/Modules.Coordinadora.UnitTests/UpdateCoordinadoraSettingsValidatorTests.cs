@@ -55,6 +55,12 @@ public sealed class UpdateCoordinadoraSettingsValidatorTests
     public void AServiceLevelOutsideTheClosedListFailsOnServiceLevel(int level) =>
         Assert.Equal(["ServiceLevel"], FailedProperties(CoordinadoraSettings.PackagingGoods, "58", level));
 
+    [Fact]
+    public void TheServiceLevelMessageIsTheSameOneTheDomainRaises() =>
+        Assert.Equal(
+            CoordinadoraSettings.ServiceLevelNotAllowedMessage,
+            Validator.Validate(Command(CoordinadoraSettings.PackagingGoods, "58", 2)).Errors.Single().ErrorMessage);
+
     [Theory]
     [InlineData(1)]
     [InlineData(22)]

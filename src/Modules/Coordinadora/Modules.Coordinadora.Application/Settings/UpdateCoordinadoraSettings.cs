@@ -51,7 +51,7 @@ public sealed class UpdateCoordinadoraSettingsValidator : AbstractValidator<Upda
         RuleFor(command => command.LabelId).MaximumLength(CoordinadoraSettings.LabelIdMaxLength).OverridePropertyName("labelFormat");
         RuleFor(command => command.ServiceLevel)
             .Must(CoordinadoraSettings.IsAllowedServiceLevel)
-            .WithMessage($"'serviceLevel' must be one of {string.Join(", ", CoordinadoraSettings.AllowedServiceLevels)}.");
+            .WithMessage(CoordinadoraSettings.ServiceLevelNotAllowedMessage);
         RuleFor(command => command.PackagingType)
             .Must(value => value is CoordinadoraSettings.PackagingAutomatic or CoordinadoraSettings.PackagingGoods)
             .WithMessage("'packagingType' must be 0 (automatic) or 1 (goods).");
