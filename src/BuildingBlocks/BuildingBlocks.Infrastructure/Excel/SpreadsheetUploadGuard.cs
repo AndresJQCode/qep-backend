@@ -33,6 +33,26 @@ public static class SpreadsheetUploadGuard
 {
     private const int ChunkSize = 81_920;
 
+    /// <summary>Lo que puede ocupar descomprimido el .xlsx de una importación de clientes o de productos. Un .xlsx de 1 MB comprimido
+    /// llegó a 1,5 GB al abrirse con ClosedXML; 40 MB deja un margen amplio sobre un archivo legítimo del tope de filas. La carga
+    /// inicial de WMS usa uno propio, más bajo.</summary>
+    public const int ImportMaxUncompressedBytes = 40 * 1024 * 1024;
+
+    /// <summary>Un .xlsx real trae una docena de partes; este tope frena los zips con miles de entradas vacías.</summary>
+    public const int ImportMaxEntries = 100;
+
+    /// <summary>Cuántas filas de hoja (con datos o en blanco) se admiten por cada fila con datos del tope.</summary>
+    public const int SheetRowsPerDataRow = 10;
+
+    /// <summary>
+    /// Si la hoja, contando hasta su última fila usada, pasa de lo que el tope de filas admite con sus filas en blanco: recorrerla
+    /// costaría hasta un millón de filas (una celda suelta en la fila 1.048.576) para encontrar a lo sumo <paramref name="maxRows"/>
+    /// con datos. El importador rechaza el archivo entero en vez de leerlo a medias: cortar y seguir perdería en silencio una fila con
+    /// datos que quedó más abajo.
+    /// </summary>
+    public static bool SpansTooManyRows(int lastRowUsed, int maxRows) =>
+        lastRowUsed - 1L > (long)maxRows * SheetRowsPerDataRow;
+
     /// <summary>Lee <paramref name="content"/> a memoria, hasta <paramref name="maxCompressedBytes"/> más un byte: el <c>Length</c> de la
     /// petición lo declara el cliente, así que el tope se mide sobre lo que de verdad llega.</summary>
     public static BufferedSpreadsheet Buffer(Stream content, long maxCompressedBytes, CancellationToken cancellationToken)

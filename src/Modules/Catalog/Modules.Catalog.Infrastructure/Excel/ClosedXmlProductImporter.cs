@@ -13,13 +13,6 @@ namespace Modules.Catalog.Infrastructure.Excel;
 /// </summary>
 internal sealed class ClosedXmlProductImporter : IExcelProductImporter
 {
-    /// <summary>Lo que puede ocupar el archivo descomprimido. Un .xlsx de 1 MB comprimido llegó a 1,5 GB al abrirse con ClosedXML; 40 MB
-    /// deja un margen amplio sobre un archivo legítimo del tope de filas (los mismos números que <c>ClosedXmlCustomerImporter</c>).</summary>
-    public const int MaxUncompressedBytes = 40 * 1024 * 1024;
-
-    /// <summary>Un .xlsx real trae una docena de partes; este tope frena los zips con miles de entradas vacías.</summary>
-    public const int MaxEntries = 100;
-
     public ExcelProductSheet Read(Stream content, int maxRows, CancellationToken cancellationToken)
     {
         // Antes de ClosedXML: el rechazo por tamaño es su propio 422, no un «archivo ilegible».
@@ -55,7 +48,7 @@ internal sealed class ClosedXmlProductImporter : IExcelProductImporter
         }
 
         var file = buffered.Content!;
-        switch (SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(file, MaxUncompressedBytes, MaxEntries, cancellationToken))
+        switch (SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(file, SpreadsheetUploadGuard.ImportMaxUncompressedBytes, SpreadsheetUploadGuard.ImportMaxEntries, cancellationToken))
         {
             case SpreadsheetUploadVerdict.Ok:
                 return file;
@@ -75,6 +68,15 @@ internal sealed class ClosedXmlProductImporter : IExcelProductImporter
 
         var rows = new List<ExcelProductRow>();
         var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
+
+        // Una celda suelta muy abajo costaría recorrer hasta un millón de filas: se rechaza el archivo entero con el código que ya existe.
+        if (SpreadsheetUploadGuard.SpansTooManyRows(lastRow, maxRows))
+        {
+            throw new CatalogDomainException(
+                ProductImportErrorCodes.TooManyRows,
+                $"La hoja llega hasta la fila {lastRow}: borra las filas sobrantes del final (se admiten hasta {maxRows} filas con datos).");
+        }
+
         for (var rowNumber = 2; rowNumber <= lastRow; rowNumber++)
         {
             cancellationToken.ThrowIfCancellationRequested();
