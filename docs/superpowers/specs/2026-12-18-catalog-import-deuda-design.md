@@ -33,8 +33,10 @@ igual).
 
 Prototipo: ninguno
 Necesidad: ninguna
-Evidencia: ninguna — no cambia nada que la pantalla vea ni el contrato: son refactors internos, un rechazo más temprano con un
-código que ya existe (`catalog.import.too_many_rows` / `customers.import.too_many_rows`) y un worker que deja de trabarse.
+Evidencia: el contrato HTTP no cambia (son refactores internos, un rechazo más temprano con un código que ya existe,
+`catalog.import.too_many_rows` / `customers.import.too_many_rows`, y un worker que deja de trabarse), pero **hay un cambio visible en
+Clientes**: un archivo con una celda suelta más allá de diez veces el tope antes se importaba y ahora responde 422
+`customers.import.too_many_rows`.
 
 ## 2. Diseño
 
@@ -670,6 +672,20 @@ Además de la lista base (`atajos.md` del plugin):
 - **Una prueba unitaria de la clasificación del worker** (`PostgresException` con `SqlState` `22001` es permanente, `08006` no) en
   `AuditProjectionWorkerTests`, si el implementador expone la clasificación como `internal static`: opcional, la de integración
   manda.
+
+## Desviaciones del plan (ciclo de corrección de la revisión)
+
+- **`AuditProjectionWorker.cs:91` y `:113`:** `ProcessBatchAsync` devuelve `!failed && pending.Count == BatchSize`. Motivo: con un mensaje
+  que se reintenta (falla que no es de clase 22) y un lote lleno, devolver `true` re-sondearía de inmediato y en bucle el mismo
+  mensaje. Efecto: con un mensaje que sigue fallando, el backlog baja a `BatchSize` = 50 por tick (timbre o 15 s). Lo cubre
+  `AuditRecordingTests.AMessageThatFailsAndIsRetriedKeepsTheRestFlowingAndDoesNotRepollRightAway`; para invocarlo la prueba exigió
+  `ProcessBatchAsync` `internal`, el `InternalsVisibleTo` de `Modules.Audit.IntegrationTests` y registrar el worker con
+  `AddHostedService<AuditProjectionWorker>()` (para poder apagar el del host).
+- **`ImportCustomers.cs:271-272`** (texto del `detail` del 422 `customers.import.too_many_rows`, código sin cambios) y la prueba nueva
+  `tests/Modules/Customers/Modules.Customers.UnitTests/ImportCustomersRowLimitMessageTests.cs`: consecuencia directa de CA-3, porque el
+  corte de hoja también activa `ExceedsRowLimit`. El frontend (`qep-frontend`, `customers.api.ts` ~l.1395-1398) traduce ese código a un
+  texto que dice «más filas de las que se pueden importar» y no cubre el caso de la celda suelta: queda pendiente de una tarjeta
+  `[frontend]` (la crea quien cierra la rama).
 
 Decisiones que este spec deja abiertas a propósito (para el owner, no frenan la tarjeta):
 
