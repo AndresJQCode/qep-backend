@@ -76,7 +76,8 @@ public static class PurchaseOrderPdfMapper
             hasWithholdings
                 ? [.. totals!.Withholdings!.Select(withholding => new PurchaseOrderPdfWithholding(
                     withholding.Name,
-                    $"{withholding.RatePercent.ToString("0.##", numbers)} %",
+                    // Tres decimales, como la columna (numeric(6,3)) y el PDF de cotización: 0,966 % no se redondea a 0,97 %.
+                    $"{withholding.RatePercent.ToString("0.###", numbers)} %",
                     Money(withholding.Base),
                     Money(withholding.Amount)))]
                 : null,

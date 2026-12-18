@@ -377,6 +377,26 @@ public sealed class PurchaseOrderPdfMapperTests
         Assert.Equal("$ 78.529", document.NetTotal);
     }
 
+    // La tasa guarda tres decimales (numeric(6,3)): un ReteICA del 0,966 % no puede imprimirse como 0,97 %, porque el monto
+    // no cuadraría con el rótulo. Mismo formato que el PDF de cotización ("0.###").
+    [Fact]
+    public void MapPrintsTheWithholdingRateWithItsThreeDecimals()
+    {
+        var totals = TotalsWithPhoto() with
+        {
+            Withholdings = [new PurchaseOrderWithholdingDto("ReteICA", 0.966m, 58823.53m, 568.24m)],
+        };
+
+        var document = PurchaseOrderPdfMapper.Map(
+            Detail("COP", [Line(7m, 8403.36m, 58823.53m, unitPriceWithTax: 10000m, total: 70000m)], totals),
+            Supplier,
+            "Mayorista",
+            Regional(),
+            Bogota);
+
+        Assert.Equal("0,966 %", Assert.Single(document.Withholdings!).Rate);
+    }
+
     // R4: con excedente el encabezado imprime IVA 0, la nota lo explica y no hay IVA del envío.
     [Fact]
     public void MapNotesTheVatSurplusAndPrintsNoFreightTax()
