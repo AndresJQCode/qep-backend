@@ -3,8 +3,8 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Catalog.Application;
 
-/// <summary>El Excel subido a <c>POST /catalog/products/import/preview</c>. <c>Content</c> es el stream del <c>IFormFile</c>, vivo mientras dura el request.</summary>
-public sealed record PreviewProductImportCommand(Guid TenantId, string FileName, long SizeInBytes, Stream Content)
+/// <summary>El Excel subido a <c>POST /catalog/products/import/preview</c>. El stream del <c>IFormFile</c> vive en <c>File.Content</c> (<see cref="ProductImportFile"/>) mientras dura el request.</summary>
+public sealed record PreviewProductImportCommand(Guid TenantId, ProductImportFile File)
     : ICommand<ProductImportPreviewDto>;
 
 /// <summary>
@@ -22,7 +22,7 @@ public sealed class PreviewProductImportHandler(
         CatalogAuthorization.EnsureAuthorized(executionContext, command.TenantId, CatalogPermissions.ProductManage);
 
         var analysis = await analyzer.AnalyzeAsync(
-            command.TenantId, command.FileName, command.SizeInBytes, command.Content, cancellationToken);
+            command.TenantId, command.File, cancellationToken);
 
         return new ProductImportPreviewDto(
             analysis.FileName,

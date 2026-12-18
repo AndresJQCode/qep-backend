@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using BuildingBlocks.Application;
 using Modules.Audit.Domain;
 
 namespace Modules.Audit.Infrastructure.Persistence;
@@ -53,7 +54,7 @@ public sealed class AuditDbContext(DbContextOptions<AuditDbContext> options)
             .HasMaxLength(20);
         entry.Property(value => value.Action).HasColumnName("action").HasMaxLength(150);
         entry.Property(value => value.ResourceType).HasColumnName("resource_type").HasMaxLength(100);
-        entry.Property(value => value.ResourceId).HasColumnName("resource_id").HasMaxLength(150);
+        entry.Property(value => value.ResourceId).HasColumnName("resource_id").HasMaxLength(AuditResourceIds.MaxLength);
         entry.Property(value => value.Outcome).HasColumnName("outcome").HasMaxLength(30);
         entry.Property(value => value.ChangedFieldsJson)
             .HasColumnName("changed_fields")

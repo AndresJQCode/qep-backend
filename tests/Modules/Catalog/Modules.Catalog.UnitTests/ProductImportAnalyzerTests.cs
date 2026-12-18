@@ -37,7 +37,7 @@ public sealed class ProductImportAnalyzerTests
             new ImportClock(Now.AddHours(1)));
 
     private Task<ProductImportAnalysis> AnalyzeAsync(ExcelProductSheet sheet, params TaxRate[] taxRates) =>
-        Analyzer(sheet, taxRates).AnalyzeAsync(TenantId, "productos.xlsx", 2048, Stream.Null, CancellationToken.None);
+        Analyzer(sheet, taxRates).AnalyzeAsync(TenantId, new ProductImportFile("productos.xlsx", 2048, Stream.Null), CancellationToken.None);
 
     // Un producto sin opciones con su variante por defecto.
     private Product Seed(
@@ -148,16 +148,16 @@ public sealed class ProductImportAnalyzerTests
 
         Assert.Equal(
             "catalog.import.file_required",
-            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, null, 1024, Stream.Null, ct)));
+            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, new ProductImportFile(string.Empty, 1024, Stream.Null), ct)));
         Assert.Equal(
             "catalog.import.file_required",
-            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, "productos.xlsx", 0, Stream.Null, ct)));
+            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, new ProductImportFile("productos.xlsx", 0, Stream.Null), ct)));
         Assert.Equal(
             "catalog.import.extension_invalid",
-            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, "productos.csv", 1024, Stream.Null, ct)));
+            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, new ProductImportFile("productos.csv", 1024, Stream.Null), ct)));
         Assert.Equal(
             "catalog.import.too_large",
-            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, "productos.xlsx", 10L * 1024 * 1024 + 1, Stream.Null, ct)));
+            await FileErrorAsync(() => analyzer.AnalyzeAsync(TenantId, new ProductImportFile("productos.xlsx", 10L * 1024 * 1024 + 1, Stream.Null), ct)));
 
         // Ninguno llegó a abrir el archivo.
         Assert.Equal(0, importer.Reads);
@@ -247,6 +247,50 @@ public sealed class ProductImportAnalyzerTests
             [("CAM-S", 30_000m), ("CAM-M", 33_000m), ("CAM-L", 34_000m)],
             update.Variants.Select(variant => (variant.Code, variant.Pricing.Prices["COP"])).ToArray());
         Assert.All(update.Variants, variant => Assert.True(variant.IsActive));
+    }
+
+    [Fact]
+    public async Task ChangingOnlyTheUsdPriceMarksTheUpdateAsChanged()
+    {
+        Seed("VEL-001", "Vela", 45_000m, usd: 12.5m);
+
+        var unchanged = await AnalyzeAsync(Sheet([Row(2, "VEL-001", "Vela", cop: "45000", usd: "12.5")]));
+        var changed = await AnalyzeAsync(Sheet([Row(2, "VEL-001", "Vela", cop: "45000", usd: "13")]));
+
+        Assert.False(Assert.Single(unchanged.Plan.Updates).IsChanged);
+        var update = Assert.Single(changed.Plan.Updates);
+        Assert.True(update.IsChanged);
+        Assert.Equal(13m, Assert.Single(update.Variants).Pricing.Prices["USD"]);
+    }
+
+    [Fact]
+    public async Task AnUpdateKeepsTheOwnPhotoOfEachVariant()
+    {
+        var firstPhoto = Guid.CreateVersion7();
+        var secondPhoto = Guid.CreateVersion7();
+        _products.Seed(Product.Create(
+            ProductId.New(),
+            TenantId,
+            "Vela",
+            ProductDetails.Empty,
+            [],
+            [
+                new ProductVariantInput
+                {
+                    Code = "VEL-001",
+                    Pricing = new ProductPricing { Prices = new Dictionary<string, decimal> { ["COP"] = 45_000m } },
+                    GalleryFileId = secondPhoto,
+                },
+            ],
+            [firstPhoto, secondPhoto],
+            Now));
+
+        var analysis = await AnalyzeAsync(Sheet([Row(2, "VEL-001", "Vela", cop: "50000")]));
+
+        Assert.Empty(analysis.Errors);
+        var update = Assert.Single(analysis.Plan.Updates);
+        Assert.True(update.IsChanged);
+        Assert.Equal(secondPhoto, Assert.Single(update.Variants).GalleryFileId);
     }
 
     // ---- Entre filas y contra la base ----

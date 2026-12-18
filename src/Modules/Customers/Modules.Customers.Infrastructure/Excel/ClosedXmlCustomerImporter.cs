@@ -18,13 +18,6 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
     /// cliente y acá se mide lo que de verdad llega.</summary>
     public const int MaxCompressedBytes = 10 * 1024 * 1024;
 
-    /// <summary>Lo que puede ocupar el archivo descomprimido. Un .xlsx de 1 MB comprimido llegó a 1,5 GB al abrirse con ClosedXML; 40 MB
-    /// deja un margen amplio sobre un archivo legítimo del tope de filas.</summary>
-    public const int MaxUncompressedBytes = 40 * 1024 * 1024;
-
-    /// <summary>Un .xlsx real trae una docena de partes; este tope frena los zips con miles de entradas vacías.</summary>
-    public const int MaxEntries = 100;
-
     public ExcelCustomerImportFile Parse(Stream content, int maxRows, CancellationToken cancellationToken)
     {
         // Antes de ClosedXML y fuera del try: el rechazo por tamaño es un 422 con su código, no un «archivo sin columnas».
@@ -62,7 +55,7 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
         }
 
         var file = buffered.Content!;
-        switch (SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(file, MaxUncompressedBytes, MaxEntries, cancellationToken))
+        switch (SpreadsheetUploadGuard.EnsureWithinUncompressedLimit(file, SpreadsheetUploadGuard.ImportMaxUncompressedBytes, SpreadsheetUploadGuard.ImportMaxEntries, cancellationToken))
         {
             case SpreadsheetUploadVerdict.Ok:
                 return file;
@@ -109,6 +102,13 @@ internal sealed class ClosedXmlCustomerImporter : IExcelCustomerImporter
         }
         var rows = new List<ExcelCustomerRow>();
         var lastRow = worksheet.LastRowUsed()?.RowNumber() ?? 1;
+
+        // Una celda suelta muy abajo costaría recorrer hasta un millón de filas: se marca como «demasiadas filas» sin leer ninguna.
+        if (SpreadsheetUploadGuard.SpansTooManyRows(lastRow, maxRows))
+        {
+            return new ExcelCustomerImportFile(true, [], ExceedsRowLimit: true);
+        }
+
         for (var rowNumber = 2; rowNumber <= lastRow; rowNumber++)
         {
             cancellationToken.ThrowIfCancellationRequested();

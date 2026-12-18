@@ -74,10 +74,10 @@ public sealed class ProductImportAnalyzer(
     private const string ManagedExternallyMessage = "Este dato lo administra Shopify: cámbialo allá.";
 
     public async Task<ProductImportAnalysis> AnalyzeAsync(
-        Guid tenantId, string? fileName, long sizeInBytes, Stream content, CancellationToken cancellationToken)
+        Guid tenantId, ProductImportFile file, CancellationToken cancellationToken)
     {
-        var name = EnsureAcceptableFile(fileName, sizeInBytes);
-        var sheet = importer.Read(content, ProductSheetColumns.MaxRows, cancellationToken);
+        var name = EnsureAcceptableFile(file.FileName, file.SizeInBytes);
+        var sheet = importer.Read(file.Content, ProductSheetColumns.MaxRows, cancellationToken);
         if (sheet.Rows.Count == 0)
         {
             throw new CatalogDomainException(ProductImportErrorCodes.Empty, "El archivo no tiene filas con datos.");
@@ -288,7 +288,12 @@ public sealed class ProductImportAnalyzer(
         }
         catch (CatalogDomainException exception)
         {
-            // Lo que ninguna regla de fila ve y sólo el dominio sabe: la fila queda con su error y la importación no sigue.
+            // Lo que ninguna regla de fila ve y sólo el dominio sabe: la fila queda con su error y la importación no sigue. Hoy ninguna fila
+            // llega acá: para un alta sin opciones y con una sola variante, Product.Create sólo lanza por nombre, código, código de barras o
+            // descripción vacíos o largos y por precio negativo o moneda mal formada, y todo eso lo frenan antes ExcelProductRowRules
+            // (CodeMaxLength, NameMaxLength, DescriptionMaxLength, BarcodeMaxLength, ProductImportCells.TryParsePrice) o el lector
+            // (Currencies.IsSupported). Se queda como red para una regla de dominio futura; el invalid que sí se alcanza es el de la
+            // actualización (PlanUpdate, ProductVariantReferences.EnsureValid).
             state.Error(row.RowNumber, ProductImportErrorCodes.Row.Invalid, DomainMessage(exception), null);
             return;
         }
@@ -396,7 +401,7 @@ public sealed class ProductImportAnalyzer(
                 byVariant.TryGetValue(variant.Id.Value, out var entry) && sheet.HasBarcode ? Trimmed(entry.Row.Barcode) : variant.Barcode,
                 OptionValueIds: null,
                 Pricing: null,
-                ExternalProductWriter.GalleryFileOf(product, variant.Id.Value),
+                ProductVariantChanges.GalleryFileOf(product, variant.Id.Value),
                 variantActive.GetValueOrDefault(variant.Id.Value, variant.IsActive)))
             .ToArray();
         var inputs = ProductVariantChanges.Resolve(product, product.OptionIds, requests, context.Library).ToList();
@@ -556,8 +561,7 @@ public sealed class ProductImportAnalyzer(
             var variant = saved[input.Id!.Value];
             if (!string.Equals(Trimmed(input.Barcode), variant.Barcode, StringComparison.Ordinal)
                 || input.IsActive != variant.IsActive
-                || input.Pricing.Prices.Count != variant.Prices.Count
-                || variant.Prices.Any(price => !input.Pricing.Prices.TryGetValue(price.Currency, out var amount) || amount != price.Amount)
+                || !ExternallyManagedProducts.SamePrices(input.Pricing.Prices, variant)
                 || input.Pricing.Scales.Count != variant.PriceScales.Count
                 || variant.PriceScales.Any(scale => !input.Pricing.Scales.Any(candidate =>
                     candidate.FromUnit == scale.FromUnit && candidate.ToUnit == scale.ToUnit && candidate.Discount == scale.Discount)))

@@ -1,9 +1,9 @@
 using System.Net;
 using System.Net.Http.Json;
-using ClosedXML.Excel;
 using Modules.Catalog.Application;
 using Npgsql;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using static Modules.Catalog.IntegrationTests.ProductImportFiles;
 using QepApiFactory = Modules.Catalog.IntegrationTests.CatalogApiFactory;
 
 namespace Modules.Catalog.IntegrationTests;
@@ -32,7 +32,7 @@ public sealed class ProductImportAtomicityApiTests
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', ManagePermissions));
 
         var created = await client.PostAsJsonAsync(
-            ProductsUrl, ProductBodies.Create("Vela de soja", "VEL-001", CopPricing(45_000m)), Ct);
+            ProductsUrl, ProductBodies.Create("Vela de soja", "VEL-001", ProductBodies.CopPricing(45_000m)), Ct);
         Assert.Equal(HttpStatusCode.Created, created.StatusCode);
         var seeded = (await created.Content.ReadFromJsonAsync<ProductResponse>(Ct))!;
 
@@ -71,47 +71,11 @@ public sealed class ProductImportAtomicityApiTests
 
     private static string ProductsUrl => $"/api/v1/tenants/{TenantId}/catalog/products";
 
-    private static object CopPricing(decimal cop) => new { prices = new Dictionary<string, decimal> { ["COP"] = cop } };
-
     private static async Task<IReadOnlyList<ProductListItemDto>> FindByCodeAsync(HttpClient client, string code)
     {
         var response = await client.GetAsync($"{ProductsUrl}?code={Uri.EscapeDataString(code)}", Ct);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return (await response.Content.ReadFromJsonAsync<ProductsResponse>(Ct))!.Items.ToArray();
-    }
-
-    private static byte[] Workbook(string[] headers, params string?[][] rows)
-    {
-        using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("Productos");
-        for (var column = 0; column < headers.Length; column++)
-        {
-            sheet.Cell(1, column + 1).Value = headers[column];
-        }
-
-        for (var row = 0; row < rows.Length; row++)
-        {
-            for (var column = 0; column < rows[row].Length; column++)
-            {
-                if (rows[row][column] is { } text)
-                {
-                    sheet.Cell(row + 2, column + 1).Value = text;
-                }
-            }
-        }
-
-        using var stream = new MemoryStream();
-        workbook.SaveAs(stream);
-        return stream.ToArray();
-    }
-
-    private static MultipartFormDataContent Upload(byte[] content)
-    {
-        var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(content);
-        file.Headers.ContentType = new("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
-        form.Add(file, "file", "productos.xlsx");
-        return form;
     }
 
     private static async Task ExecuteAsync(TestDatabase database, string sql)

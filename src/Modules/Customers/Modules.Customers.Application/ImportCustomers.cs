@@ -269,7 +269,7 @@ public sealed class ImportCustomersHandler(
         {
             throw new CustomersDomainException(
                 "customers.import.too_many_rows",
-                $"The file has more than {limits.MaxRows} data rows. Split it into smaller files and try again.");
+                $"The file goes over the limit of {limits.MaxRows} data rows. If it has fewer, the sheet reaches past its data: delete the leftover rows or cells at the end of the sheet. Otherwise, split it into smaller files and try again.");
         }
 
         if (parsed.Rows.Count == 0)
@@ -343,7 +343,9 @@ public sealed class ImportCustomersHandler(
                 command.TenantId,
                 executionContext.SubjectId,
                 "customers.customer.imported",
-                $"{fileName} (imported={imported.Count}, errors={errors.Count}, companyChanged={companyChanged}, tagsCreated={tagsCreated})",
+                // El nombre del archivo es texto del usuario y resource_id es varchar(150): se recorta el nombre, y los conteos se conservan.
+                AuditResourceIds.Fit(
+                    fileName, $" (imported={imported.Count}, errors={errors.Count}, companyChanged={companyChanged}, tagsCreated={tagsCreated})"),
                 "success",
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);

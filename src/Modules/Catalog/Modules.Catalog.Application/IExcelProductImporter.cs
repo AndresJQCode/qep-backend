@@ -48,7 +48,8 @@ public sealed record ExcelProductSheet(
 /// Lee el Excel de productos (adaptador ClosedXML en Infrastructure). Sólo parseo estructural: la primera hoja, las columnas por su
 /// encabezado y las filas como texto crudo; salta las filas en blanco. Un archivo que pesa de más (comprimido o descomprimido) lanza
 /// <c>catalog.import.too_large</c>, uno que no abre como libro <c>catalog.import.unreadable</c> y uno cuyos encabezados no sirven
-/// <c>catalog.import.header_mismatch</c> (todos <c>CatalogDomainException</c>).
+/// <c>catalog.import.header_mismatch</c>; una hoja cuya última fila usada queda muy por debajo del tope de filas (una celda suelta al final)
+/// <c>catalog.import.too_many_rows</c> sin recorrerla (todos <c>CatalogDomainException</c>).
 /// </summary>
 public interface IExcelProductImporter
 {

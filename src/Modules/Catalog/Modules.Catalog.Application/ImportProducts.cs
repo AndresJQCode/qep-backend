@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 namespace Modules.Catalog.Application;
 
 /// <summary>El Excel subido a <c>POST /catalog/products/import</c>.</summary>
-public sealed record ImportProductsCommand(Guid TenantId, string FileName, long SizeInBytes, Stream Content)
+public sealed record ImportProductsCommand(Guid TenantId, ProductImportFile File)
     : ICommand<ProductImportResultDto>;
 
 /// <summary>
@@ -26,17 +26,13 @@ public sealed class ImportProductsHandler(
     ICatalogAuditPublisher auditPublisher)
     : ICommandHandler<ImportProductsCommand, ProductImportResultDto>
 {
-    // audit.entries.resource_id es varchar(150) y la proyección de auditoría es compartida por todos los tenants: un nombre de archivo
-    // más largo hace fallar el INSERT (22001) y detiene la proyección de todos. 120 deja margen bajo el límite.
-    private const int MaxAuditResourceIdLength = 120;
-
     public async Task<ProductImportResultDto> HandleAsync(ImportProductsCommand command, CancellationToken cancellationToken)
     {
         // Antes de leer el archivo: quien no puede escribir en el catálogo de este tenant no llega a verlo analizado.
         CatalogAuthorization.EnsureAuthorized(executionContext, command.TenantId, CatalogPermissions.ProductManage);
 
         var analysis = await analyzer.AnalyzeAsync(
-            command.TenantId, command.FileName, command.SizeInBytes, command.Content, cancellationToken);
+            command.TenantId, command.File, cancellationToken);
         if (analysis.Errors.Count > 0)
         {
             throw new CatalogDomainException(
@@ -58,7 +54,7 @@ public sealed class ImportProductsHandler(
             command.TenantId,
             executionContext.SubjectId,
             "catalog.product.imported",
-            analysis.FileName.Length > MaxAuditResourceIdLength ? analysis.FileName[..MaxAuditResourceIdLength] : analysis.FileName,
+            AuditResourceIds.Fit(analysis.FileName),
             $"success:{analysis.TotalRows}",
             now);
 

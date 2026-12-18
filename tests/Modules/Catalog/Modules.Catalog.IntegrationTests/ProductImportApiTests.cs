@@ -11,6 +11,7 @@ using Modules.Tenancy.Infrastructure.Persistence;
 using Npgsql;
 using Qep.Testing;
 using static Modules.Catalog.IntegrationTests.CatalogTestDatabase;
+using static Modules.Catalog.IntegrationTests.ProductImportFiles;
 
 namespace Modules.Catalog.IntegrationTests;
 
@@ -29,8 +30,6 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     private static readonly string[] ManagePermissions = [CatalogPermissions.ProductRead, CatalogPermissions.ProductManage];
-
-    private const string ExcelContentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
     // Para sembrar una tasa de impuesto antes de importar.
     private static readonly string[] SetupPermissions =
@@ -88,7 +87,7 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
     {
         var factory = await sharedHost.StartTestAsync();
         using var client = Client(factory, TenantId, ManagePermissions);
-        var seeded = await CreateProductAsync(client, "Vela de soja", "VEL-001", CopPricing(45_000m));
+        var seeded = await CreateProductAsync(client, "Vela de soja", "VEL-001", ProductBodies.CopPricing(45_000m));
         var file = Workbook(
             SimpleHeaders,
             ["VEL-001", "Vela de soja", "50000"],
@@ -153,7 +152,7 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
     {
         var factory = await sharedHost.StartTestAsync();
         using var client = Client(factory, TenantId, ManagePermissions);
-        var seeded = await CreateProductAsync(client, "Vela de soja", "VEL-001", CopPricing(45_000m));
+        var seeded = await CreateProductAsync(client, "Vela de soja", "VEL-001", ProductBodies.CopPricing(45_000m));
         var file = Workbook(
             SimpleHeaders,
             ["VEL-001", "Vela de soja", "50000"],
@@ -205,7 +204,7 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
     {
         var factory = await sharedHost.StartTestAsync();
         using var client = Client(factory, TenantId, ManagePermissions);
-        var seeded = await CreateProductAsync(client, "Vela de soja", "VEL-001", CopPricing(45_000m));
+        var seeded = await CreateProductAsync(client, "Vela de soja", "VEL-001", ProductBodies.CopPricing(45_000m));
         var file = Workbook(
             SimpleHeaders,
             ["VEL-001", "Vela de soja", "50000"],
@@ -248,7 +247,7 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
     {
         var factory = await sharedHost.StartTestAsync();
         using var other = Client(factory, OtherTenantId, ManagePermissions, OtherSubjectId);
-        var foreign = await CreateProductAsync(other, "Vela ajena", "VEL-001", CopPricing(45_000m), OtherTenantId);
+        var foreign = await CreateProductAsync(other, "Vela ajena", "VEL-001", ProductBodies.CopPricing(45_000m), OtherTenantId);
         using var client = Client(factory, TenantId, ManagePermissions);
 
         var response = await client.PostAsync(ImportUrl, Upload(Workbook(SimpleHeaders, ["VEL-001", "Vela propia", "1000"])), Ct);
@@ -258,6 +257,57 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
         var untouched = await GetProductAsync(other, foreign.Id, OtherTenantId);
         Assert.Equal(("Vela ajena", 45_000m, foreign.Version), (untouched.Name, untouched.Only().Prices["COP"], untouched.Version));
         Assert.Equal("Vela propia", Assert.Single(await FindByCodeAsync(client, "VEL-001")).Name);
+    }
+
+    // La regla es del producto entero: dejar sin variante activa a uno con opciones lo rechaza el dominio, y las dos filas quedan
+    // marcadas (la unitaria lo prueba sobre el analizador; acá, por la ruta).
+    [Fact]
+    public async Task PreviewMarksAsInvalidAnUpdateTheDomainRejects()
+    {
+        var factory = await sharedHost.StartTestAsync();
+        await SeedTenantAsync(factory, TenantId);
+        using var client = Client(factory, TenantId, SetupPermissions);
+        var option = await client.PostAsJsonAsync($"/api/v1/tenants/{TenantId}/catalog/options", new { name = "Talla", values = SizeValues }, Ct);
+        option.EnsureSuccessStatusCode();
+        var size = (await option.Content.ReadFromJsonAsync<OptionResponse>(Ct))!;
+        object Variant(string code, string value) => new
+        {
+            code,
+            optionValueIds = new[] { size.Values.Single(v => v.Name == value).Id },
+            pricing = ProductBodies.CopPricing(30_000m),
+        };
+
+        var created = await client.PostAsJsonAsync(
+            ProductsUrl,
+            new { name = "Camiseta básica", optionIds = new[] { size.Id }, variants = new[] { Variant("CAM-S", "S"), Variant("CAM-M", "M") } },
+            Ct);
+        Assert.Equal(HttpStatusCode.Created, created.StatusCode);
+        var seeded = (await created.Content.ReadFromJsonAsync<ProductResponse>(Ct))!;
+
+        var file = Workbook(
+            ["Código", "Producto", "Estado", "Precio base COP"],
+            ["CAM-S", "Camiseta básica", "Inactivo", "30000"],
+            ["CAM-M", "Camiseta básica", "Inactivo", "30000"]);
+
+        var preview = await client.PostAsync($"{ImportUrl}/preview", Upload(file), Ct);
+
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        using var body = JsonDocument.Parse(await preview.Content.ReadAsStringAsync(Ct));
+        Assert.Empty(body.RootElement.GetProperty("validRows").EnumerateArray());
+        Assert.Equal(
+            [(2, "catalog.import.row.invalid"), (3, "catalog.import.row.invalid")],
+            body.RootElement.GetProperty("errors").EnumerateArray()
+                .Select(error => (error.GetProperty("rowNumber").GetInt32(), error.GetProperty("code").GetString()!))
+                .ToArray());
+
+        var import = await client.PostAsync(ImportUrl, Upload(file), Ct);
+
+        Assert.Equal(HttpStatusCode.UnprocessableEntity, import.StatusCode);
+        using var problem = JsonDocument.Parse(await import.Content.ReadAsStringAsync(Ct));
+        Assert.Equal("catalog.import.rows_invalid", problem.RootElement.GetProperty("code").GetString());
+        var after = await GetProductAsync(client, seeded.Id);
+        Assert.Equal(seeded.Version, after.Version);
+        Assert.All(after.Variants, variant => Assert.True(variant.IsActive));
     }
 
     // ---- Ida y vuelta de la exportación ----
@@ -301,7 +351,7 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
         {
             code,
             optionValueIds = new[] { size.Values.Single(v => v.Name == value).Id },
-            pricing = CopPricing(cop),
+            pricing = ProductBodies.CopPricing(cop),
             isActive,
         };
 
@@ -316,7 +366,7 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
             Ct);
         Assert.Equal(HttpStatusCode.Created, shirt.StatusCode);
 
-        var soap = await CreateProductAsync(client, "Jabón artesanal", "JAB-001", CopPricing(5_000m));
+        var soap = await CreateProductAsync(client, "Jabón artesanal", "JAB-001", ProductBodies.CopPricing(5_000m));
         var deactivated = await client.PostAsync($"{ProductsUrl}/{soap.Id}/deactivate", content: null, Ct);
         Assert.Equal(HttpStatusCode.OK, deactivated.StatusCode);
 
@@ -467,42 +517,6 @@ public sealed class ProductImportApiTests(SharedCatalogHost sharedHost) : IClass
         client.DefaultRequestHeaders.Add("X-Tenant-Id", tenantId);
         client.DefaultRequestHeaders.Add("X-Permissions", string.Join(',', permissions));
         return client;
-    }
-
-    private static object CopPricing(decimal cop) => new { prices = new Dictionary<string, decimal> { ["COP"] = cop } };
-
-    private static byte[] Workbook(string[] headers, params string?[][] rows)
-    {
-        using var workbook = new XLWorkbook();
-        var sheet = workbook.Worksheets.Add("Productos");
-        for (var column = 0; column < headers.Length; column++)
-        {
-            sheet.Cell(1, column + 1).Value = headers[column];
-        }
-
-        for (var row = 0; row < rows.Length; row++)
-        {
-            for (var column = 0; column < rows[row].Length; column++)
-            {
-                if (rows[row][column] is { } text)
-                {
-                    sheet.Cell(row + 2, column + 1).Value = text;
-                }
-            }
-        }
-
-        using var stream = new MemoryStream();
-        workbook.SaveAs(stream);
-        return stream.ToArray();
-    }
-
-    private static MultipartFormDataContent Upload(byte[] content, string fileName = "productos.xlsx")
-    {
-        var form = new MultipartFormDataContent();
-        var file = new ByteArrayContent(content);
-        file.Headers.ContentType = new(ExcelContentType);
-        form.Add(file, "file", fileName);
-        return form;
     }
 
     // Un multipart sin la parte «file»: el handler responde catalog.import.file_required y no un 400 del binding.

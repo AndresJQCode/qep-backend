@@ -14,6 +14,9 @@ internal static class ProductBodies
     public static object UsdPricing(decimal usd = 10m) =>
         new { prices = new Dictionary<string, decimal> { ["USD"] = usd } };
 
+    public static object CopPricing(decimal cop) =>
+        new { prices = new Dictionary<string, decimal> { ["COP"] = cop } };
+
     /// <summary>Un producto sin opciones: una sola variante, la por defecto.</summary>
     public static object Create(
         string name,
