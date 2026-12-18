@@ -14,12 +14,13 @@ public sealed class ValidationErrorKeyTests
 {
     private const string SnapshotFile = "ValidationErrorKeys.snapshot.txt";
 
-    // El PropertyName de estos dos sale por la fila del Excel (ImportCustomers, ServiceContractsImportAnalyzer), sin pasar por
-    // ApiExceptionHandler: la regla de redundancia no les aplica.
+    // El PropertyName de estos tres sale por la fila del Excel (ImportCustomers, ServiceContractsImportAnalyzer,
+    // ProductImportAnalyzer), sin pasar por ApiExceptionHandler: la regla de redundancia no les aplica.
     private static readonly HashSet<string> ExcelRowValidators = new(StringComparer.Ordinal)
     {
         "ExcelCustomerRowRules",
         "ExcelServiceContractsRowRules",
+        "ExcelProductRowRules",
     };
 
     // Validadores que ni el contenedor ni un validador padre alcanzan, construidos a mano.

@@ -252,6 +252,16 @@ Modules.Catalog.Application.CreateTaxRateValidator | . | country
 Modules.Catalog.Application.CreateTaxRateValidator | . | name
 Modules.Catalog.Application.CreateTaxRateValidator | . | percentage
 Modules.Catalog.Application.CreateTaxRateValidator | . | type
+Modules.Catalog.Application.ExcelProductRowRules | . | barcode
+Modules.Catalog.Application.ExcelProductRowRules | . | code
+Modules.Catalog.Application.ExcelProductRowRules | . | code
+Modules.Catalog.Application.ExcelProductRowRules | . | description
+Modules.Catalog.Application.ExcelProductRowRules | . | discounts
+Modules.Catalog.Application.ExcelProductRowRules | . | name
+Modules.Catalog.Application.ExcelProductRowRules | . | name
+Modules.Catalog.Application.ExcelProductRowRules | . | prices
+Modules.Catalog.Application.ExcelProductRowRules | . | status
+Modules.Catalog.Application.ExcelProductRowRules | . | tracksInventory
 Modules.Catalog.Application.ListPriceListOverridesValidator | . | page
 Modules.Catalog.Application.ListPriceListOverridesValidator | . | pageSize
 Modules.Catalog.Application.ListPriceListOverridesValidator | . | search
