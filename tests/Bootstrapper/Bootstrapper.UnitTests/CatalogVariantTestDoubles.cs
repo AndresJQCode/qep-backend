@@ -101,6 +101,10 @@ internal sealed class FakeProductRepository(params Product[] products) : IProduc
         Guid tenantId, IReadOnlyCollection<VariantId> variantIds, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 
+    public Task<IReadOnlyList<Product>> FindByVariantCodesForUpdateAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
+        throw new NotSupportedException();
+
     public Task<Product?> FindAsync(Guid tenantId, ProductId productId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();
 

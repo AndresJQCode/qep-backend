@@ -29,9 +29,23 @@ internal sealed class FakeProductRepository : IProductRepository
             .Where(codes.Contains)
             .ToHashSet(StringComparer.Ordinal));
 
+    // Los códigos de barras que ya tienen las variantes del tenant, como la consulta de la base.
     public Task<IReadOnlySet<string>> FindExistingBarcodesAsync(
         Guid tenantId, IReadOnlyCollection<string> barcodes, CancellationToken cancellationToken) =>
-        Task.FromResult<IReadOnlySet<string>>(new HashSet<string>(StringComparer.Ordinal));
+        Task.FromResult<IReadOnlySet<string>>(_seeded.Concat(Added)
+            .Where(product => product.TenantId == tenantId)
+            .SelectMany(product => product.Variants)
+            .Select(variant => variant.Barcode)
+            .OfType<string>()
+            .Where(barcodes.Contains)
+            .ToHashSet(StringComparer.Ordinal));
+
+    // Los productos de las variantes con esos códigos, cada uno con todas las suyas (la importación de productos).
+    public Task<IReadOnlyList<Product>> FindByVariantCodesForUpdateAsync(
+        Guid tenantId, IReadOnlyCollection<string> codes, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<Product>>(_seeded.Concat(Added)
+            .Where(product => product.TenantId == tenantId && product.Variants.Any(variant => codes.Contains(variant.Code)))
+            .ToArray());
 
     public Task<Product?> FindAsync(Guid tenantId, ProductId productId, CancellationToken cancellationToken) =>
         Task.FromResult(_seeded.Concat(Added).FirstOrDefault(product => product.TenantId == tenantId && product.Id == productId));
@@ -109,10 +123,10 @@ internal sealed class FakeProductRepository : IProductRepository
 
     public void Remove(Product product) => Removed.Add(product);
 
-    // El escritor externo anota el historial en toda actualización; ninguna prueba lo afirma acá.
-    public void AddPriceChanges(IReadOnlyList<ProductPriceChange> changes)
-    {
-    }
+    // El escritor externo anota el historial en toda actualización; la importación de productos sí lo afirma.
+    public List<ProductPriceChange> PriceChanges { get; } = [];
+
+    public void AddPriceChanges(IReadOnlyList<ProductPriceChange> changes) => PriceChanges.AddRange(changes);
 
     public Task<bool> AnyWithTaxRateAsync(Guid tenantId, TaxRateId taxRateId, CancellationToken cancellationToken) =>
         throw new NotSupportedException();

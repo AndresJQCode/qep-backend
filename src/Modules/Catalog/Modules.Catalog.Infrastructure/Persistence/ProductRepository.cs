@@ -791,6 +791,24 @@ internal sealed class ProductRepository(CatalogDbContext dbContext) : IProductRe
             .ToListAsync(cancellationToken);
     }
 
+    // Con seguimiento y el agregado entero, como FindVariantsByIdsForUpdateAsync: la importación muta lo que trae y guarda por la unidad de
+    // trabajo. Una sola consulta partida para todos los códigos del archivo.
+    public async Task<IReadOnlyList<Product>> FindByVariantCodesForUpdateAsync(
+        Guid tenantId,
+        IReadOnlyCollection<string> codes,
+        CancellationToken cancellationToken)
+    {
+        if (codes.Count == 0)
+        {
+            return [];
+        }
+
+        return await Aggregates()
+            .Where(product => product.TenantId == tenantId
+                && product.Variants.Any(variant => codes.Contains(variant.Code)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlySet<string>> FindExistingCodesAsync(
         Guid tenantId,
         IReadOnlyCollection<string> codes,

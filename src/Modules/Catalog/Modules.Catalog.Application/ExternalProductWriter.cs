@@ -532,7 +532,8 @@ public sealed class ExternalProductWriter(
         return true;
     }
 
-    private static Guid? GalleryFileOf(Product product, Guid? variantId)
+    // Compartido con la importación de productos (ProductImportAnalyzer): la foto propia de una variante guardada se conserva igual.
+    internal static Guid? GalleryFileOf(Product product, Guid? variantId)
     {
         if (variantId is not { } id
             || product.Variants.FirstOrDefault(variant => variant.Id.Value == id)?.GalleryImageId is not { } imageId)
