@@ -96,6 +96,35 @@ internal sealed class ImportExecutionContext(Guid tenantId, Guid subjectId, bool
     public bool HasPermission(string permission) => permitted && permission == CatalogPermissions.ProductManage;
 }
 
+internal sealed class ImportCurrencies(string[] inUse) : ICurrenciesInUse
+{
+    public Task<IReadOnlyList<string>> GetAsync(Guid tenantId, CancellationToken cancellationToken) =>
+        Task.FromResult<IReadOnlyList<string>>(inUse);
+}
+
+internal sealed class ImportDefaultCurrency(string currency) : ITenantDefaultCurrency
+{
+    public Task<string> GetAsync(Guid tenantId, CancellationToken cancellationToken) => Task.FromResult(currency);
+}
+
+/// <summary>El armador de la plantilla (ClosedXML, el borde): anota con qué monedas y tasas se le pidió el libro.</summary>
+internal sealed class ImportTemplateBuilder : IProductImportTemplateBuilder
+{
+    public int Builds { get; private set; }
+
+    public IReadOnlyList<string> Currencies { get; private set; } = [];
+
+    public IReadOnlyList<string> TaxRateNames { get; private set; } = [];
+
+    public byte[] Build(IReadOnlyList<string> currencies, IReadOnlyList<string> taxRateNames)
+    {
+        Builds++;
+        Currencies = currencies;
+        TaxRateNames = taxRateNames;
+        return [1, 2, 3];
+    }
+}
+
 /// <summary>Armar la hoja y las filas que el lector entregaría, sin pasar por un libro de Excel.</summary>
 internal static class ImportSheets
 {

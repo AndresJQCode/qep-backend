@@ -26,6 +26,18 @@ internal static class CatalogRegistration
         services.AddScoped<
             ICommandHandler<ExportProductsCommand, ExportProductsResult>,
             ExportProductsHandler>();
+        // Tarjeta 549: la importación de productos desde Excel. La vista previa y la confirmación comparten el analizador; el validador de
+        // fila entra con AddValidatorsFromAssemblyContaining de abajo.
+        services.AddScoped<
+            IQueryHandler<GetProductImportTemplateQuery, ProductImportTemplateFile>,
+            GetProductImportTemplateHandler>();
+        services.AddScoped<
+            ICommandHandler<PreviewProductImportCommand, ProductImportPreviewDto>,
+            PreviewProductImportHandler>();
+        services.AddScoped<
+            ICommandHandler<ImportProductsCommand, ProductImportResultDto>,
+            ImportProductsHandler>();
+        services.AddScoped<ProductImportAnalyzer>();
         services.AddScoped<
             IQueryHandler<GetCurrenciesInUseQuery, IReadOnlyList<string>>,
             GetCurrenciesInUseHandler>();
