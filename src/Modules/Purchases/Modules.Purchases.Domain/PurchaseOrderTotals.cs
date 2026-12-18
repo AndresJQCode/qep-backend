@@ -1,7 +1,39 @@
 namespace Modules.Purchases.Domain;
 
-/// <summary>Totales de una orden: subtotal sin IVA, IVA y la suma de los dos.</summary>
-public sealed record PurchaseOrderTotals(decimal Subtotal, decimal Tax, decimal Total);
+/// <summary>
+/// Totales de una orden: subtotal sin IVA, IVA y la suma de los dos.
+/// <para>Spec 2026-12-17 rama 1: la foto de envío, excedente de IVA y retenciones que llega con la aprobación del
+/// mayorista (R1/R2) también viaja acá, y <see cref="NetTotal"/> es lo que se paga después de retenciones (R5). Una orden
+/// aprobada antes del cambio la trae toda en cero (R6).</para>
+/// </summary>
+public sealed record PurchaseOrderTotals(
+    decimal Subtotal,
+    decimal Tax,
+    decimal Total,
+    decimal FreightSubtotal = 0m,
+    decimal FreightTax = 0m,
+    bool VatSurplus = false,
+    decimal RetentionAmount = 0m)
+{
+    /// <summary>Lo que se paga después de restar las retenciones: restan del neto, no del total — el total sigue siendo lo facturado (R5).</summary>
+    public decimal NetTotal => Total - RetentionAmount;
+
+    /// <summary>
+    /// Desglose de retenciones (nombre, base, %, monto) que llegó con la aprobación; vacío si la orden se aprobó antes del
+    /// cambio (R6). No participa de la igualdad: es un desglose, no una cifra.
+    /// </summary>
+    public IReadOnlyList<WholesalerWithholding> Withholdings { get; init; } = [];
+
+    // Un record compara sus propiedades por referencia: dos desgloses iguales en contenido no serían iguales. La igualdad
+    // es por cifras, como la de los totales de antes del cambio.
+    public bool Equals(PurchaseOrderTotals? other) =>
+        other is not null
+        && (Subtotal, Tax, Total, FreightSubtotal, FreightTax, VatSurplus, RetentionAmount)
+            == (other.Subtotal, other.Tax, other.Total, other.FreightSubtotal, other.FreightTax, other.VatSurplus, other.RetentionAmount);
+
+    public override int GetHashCode() =>
+        HashCode.Combine(Subtotal, Tax, Total, FreightSubtotal, FreightTax, VatSurplus, RetentionAmount);
+}
 
 /// <summary>Subtotal sin IVA e IVA de una línea, ya redondeados; <see cref="Total"/> es lo que la línea vale con IVA.</summary>
 public readonly record struct PurchaseOrderLineAmounts(decimal Subtotal, decimal Tax)

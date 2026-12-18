@@ -112,6 +112,50 @@ public sealed class WholesaleOrderEventsTests(SharedPurchasesHost host) : IClass
         Assert.Equal(before, await world.ProductRowAsync(own));
     }
 
+    // Spec 2026-12-17 rama 1 (R2/R6/R7): la migración agrega las columnas con 0 (una orden aprobada sin envío ni retenciones
+    // queda en cero y sin desglose) y el detalle lee de la tabla hija el desglose que guarda la aprobación.
+    [Fact]
+    public async Task TheApprovalPhotoColumnsDefaultToZeroAndTheWithholdingBreakdownReachesTheDetail()
+    {
+        using var world = await LinkedPurchasesHarness.NewWorldAsync(Factory);
+        var sent = await PurchasesApiHarness.TransitionAsync(
+            world.Buyer, world.BuyerTenant.TenantId, await world.CreateDraftAsync((world.VariantA, 2m)), "send");
+        await world.ApproveAsync(sent.Id);
+        await world.ProcessEventsAsync();
+
+        var zeros = await PurchasesApiHarness.ScalarAsync<string>(
+            Factory,
+            $"""
+            SELECT freight_subtotal::text || '|' || freight_tax_amount::text || '|' || vat_surplus::text || '|' || retention_amount::text AS "Value"
+            FROM purchases.purchase_orders WHERE id = {sent.Id}
+            """);
+        Assert.Equal("0.00|0.00|false|0.00", zeros);
+        var withoutPhoto = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+        Assert.Null(withoutPhoto.Totals!.NetTotal);
+        Assert.Null(withoutPhoto.Totals.Withholdings);
+
+        await PurchasesApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            UPDATE purchases.purchase_orders
+            SET freight_subtotal = 8403.36, freight_tax_amount = 1596.64, retention_amount = 1470.59
+            WHERE id = {sent.Id}
+            """);
+        await PurchasesApiHarness.ExecuteAsync(
+            Factory,
+            $"""
+            INSERT INTO purchases.purchase_order_withholdings (order_id, sequence, name, tax_rate_percent, base, amount)
+            VALUES ({sent.Id}, 0, 'Retefuente', 2.5, 58823.53, 1470.59)
+            """);
+        var withPhoto = await PurchasesApiHarness.GetOrderAsync(world.Buyer, world.BuyerTenant.TenantId, sent.Id);
+
+        var totals = withPhoto.Totals!;
+        Assert.Equal((8403.36m, 1596.64m, 1470.59m), (totals.FreightSubtotal, totals.FreightTax, totals.RetentionAmount));
+        Assert.Equal(totals.Total - 1470.59m, totals.NetTotal);
+        var withholding = Assert.Single(totals.Withholdings!);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.RatePercent, withholding.Base, withholding.Amount));
+    }
+
     // D-21: la anulación del mayorista cancela la orden salvo si ya se recibió.
     [Fact]
     public async Task WholesalerCancelAfterApprovalCancelsUnlessReceived()

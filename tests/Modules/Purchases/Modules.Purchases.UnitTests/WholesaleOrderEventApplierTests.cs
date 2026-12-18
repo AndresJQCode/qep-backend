@@ -91,6 +91,10 @@ public sealed class WholesaleOrderEventApplierTests
     private static WholesaleApproval Approval(PurchaseOrder order, params WholesaleApprovedLine[] lines) =>
         new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value, lines);
 
+    // Spec 2026-12-17 rama 1 (R2): la aprobación trae la foto de los totales del pedido del mayorista.
+    private static WholesaleApproval Approval(PurchaseOrder order, WholesalerApprovalHeader header, params WholesaleApprovedLine[] lines) =>
+        new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value, lines, null, header);
+
     private static WholesaleCancellation Cancellation(PurchaseOrder order) =>
         new(Wholesaler, PurchaseOrderTestData.LinkedOrderId, TenantId, order.Id.Value);
 
@@ -363,5 +367,42 @@ public sealed class WholesaleOrderEventApplierTests
             Approval(order, Final(order.Lines[0], 2m)) with { Currency = "cop" }, Later, Ct);
 
         Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+    }
+
+    // Spec 2026-12-17 rama 1 (R1/R2): la foto de envío, excedente de IVA y retenciones que trae la aprobación se
+    // guarda en la orden, con su desglose.
+    [Fact]
+    public async Task AnApprovalSavesTheFreightVatSurplusAndWithholdingPhoto()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+        var header = new WholesalerApprovalHeader(
+            8403.36m, 1596.64m, false, 1470.59m,
+            [new WholesalerWithholding("Retefuente", 2.5m, 58823.53m, 1470.59m)]);
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, header, Final(order.Lines[0], 7m, 10000m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(8403.36m, order.FreightSubtotal);
+        Assert.Equal(1596.64m, order.FreightTaxAmount);
+        Assert.False(order.VatSurplus);
+        Assert.Equal(1470.59m, order.RetentionAmount);
+        var withholding = Assert.Single(order.Withholdings);
+        Assert.Equal(("Retefuente", 2.5m, 58823.53m, 1470.59m), (withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount));
+    }
+
+    // R6: una aprobación sin la foto (evento publicado antes del cambio) deja envío y retenciones en 0.
+    [Fact]
+    public async Task AnApprovalWithoutThePhotoLeavesFreightAndRetentionsAtZero()
+    {
+        var order = _orders.Seed(PurchaseOrderTestData.SentLinkedOrder());
+
+        var outcome = await Applier().ApplyApprovedAsync(Approval(order, Final(order.Lines[0], 2m)), Later, Ct);
+
+        Assert.Equal(WholesaleEventOutcome.Applied, outcome);
+        Assert.Equal(0m, order.FreightSubtotal);
+        Assert.Equal(0m, order.FreightTaxAmount);
+        Assert.False(order.VatSurplus);
+        Assert.Equal(0m, order.RetentionAmount);
+        Assert.Empty(order.Withholdings);
     }
 }
