@@ -386,4 +386,92 @@ public sealed class PurchaseOrderTemplateTests
             subtotal,
             UnitPriceWithTax: unitPriceWithTax,
             Total: total);
+
+    // ------------------------------------------------------------------ envío, excedente y retenciones (spec 2026-12-17 rama 1, R7)
+
+    private static PurchaseOrderTotalsDto TotalsWithPhoto(bool vatSurplus) =>
+        new(
+            58824m, vatSurplus ? 0m : 11176m, vatSurplus ? 67227m : 80000m,
+            FreightSubtotal: 8403m, FreightTax: vatSurplus ? 0m : 1597m, VatSurplus: vatSurplus,
+            RetentionAmount: 1471m, NetTotal: vatSurplus ? 65756m : 78529m,
+            Withholdings: [new PurchaseOrderWithholdingDto("Retefuente", 2.5m, 58824m, 1471m)]);
+
+    // Los rótulos de los totales salen en mayúsculas (`rotulo`): se comparan sin distinguirlas.
+    // El caso base: 7 × 10.000 al 19 %, envío 10.000 cobrado al 19 %, Retefuente 2,5 % → total facturado 80.000 y
+    // neto a pagar 78.529, con el desglose por tasa (nombre, %, base, monto).
+    [Fact]
+    public async Task TheTemplatePrintsFreightWithholdingsAndTheNetTotal()
+    {
+        var document = Map(Detail(
+            [Line(7m, 8403.36m, 58824m, unitPriceWithTax: 10000m, total: 70000m)],
+            TotalsWithPhoto(vatSurplus: false),
+            mode: PurchaseOrderModes.Linked));
+
+        await AssertCompilesAsync(document);
+
+        var text = await RenderedTextAsync(document);
+        foreach (var expected in new[]
+        {
+            "Envío", "$ 8.403", "IVA del envío", "$ 1.597", "$ 80.000",
+            "Retefuente", "2,5 %", "$ 58.824", "$ 1.471", "Neto a pagar", "$ 78.529",
+        })
+        {
+            Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.DoesNotContain("Excedente de IVA", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task TheTemplatePrintsTheVatSurplusNoteAndNoFreightTax()
+    {
+        var document = Map(Detail(
+            [Line(7m, 8403.36m, 58824m, unitPriceWithTax: 10000m, total: 70000m)],
+            TotalsWithPhoto(vatSurplus: true),
+            mode: PurchaseOrderModes.Linked));
+
+        await AssertCompilesAsync(document);
+
+        var text = await RenderedTextAsync(document);
+        foreach (var expected in new[] { "Excedente de IVA", "$ 8.403", "$ 67.227", "Neto a pagar", "$ 65.756" })
+        {
+            Assert.Contains(expected, text, StringComparison.OrdinalIgnoreCase);
+        }
+
+        Assert.DoesNotContain("IVA del envío", text, StringComparison.OrdinalIgnoreCase);
+    }
+
+    // R6: una orden sin estos datos imprime como hoy.
+    [Fact]
+    public async Task TheTemplatePrintsNoFreightOrWithholdingsWithoutThePhoto()
+    {
+        var document = Map(Detail(
+            [Line(7m, 8403.36m, 58824m, unitPriceWithTax: 10000m, total: 70000m)],
+            new PurchaseOrderTotalsDto(58824m, 11176m, 70000m),
+            mode: PurchaseOrderModes.Linked));
+
+        await AssertCompilesAsync(document);
+
+        var text = await RenderedTextAsync(document);
+        foreach (var forbidden in new[] { "Envío", "Retención", "Retenciones", "Neto a pagar", "Excedente" })
+        {
+            Assert.DoesNotContain(forbidden, text, StringComparison.OrdinalIgnoreCase);
+        }
+    }
+
+    // Un nombre de retención con sintaxis de Typst sale literal, como los de producto.
+    [Fact]
+    public async Task TheTemplatePrintsTypstSyntaxInAWithholdingNameLiterally()
+    {
+        const string Name = "#let x = 1 *r* $a$ @ref <tag>";
+        var totals = TotalsWithPhoto(vatSurplus: false) with
+        {
+            Withholdings = [new PurchaseOrderWithholdingDto(Name, 2.5m, 58824m, 1471m)],
+        };
+        var document = Map(Detail([Line(7m, 8403.36m, 58824m, unitPriceWithTax: 10000m, total: 70000m)], totals, mode: PurchaseOrderModes.Linked));
+
+        await AssertCompilesAsync(document);
+
+        Assert.Contains(Name, await RenderedTextAsync(document), StringComparison.OrdinalIgnoreCase);
+    }
 }

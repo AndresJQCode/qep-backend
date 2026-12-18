@@ -41,7 +41,16 @@ internal sealed partial class PurchaseOrderEmailSender(IEmailChannel channel, IL
                     request.FileName,
                     request.Pdf,
                     document.ShowsAmounts,
-                    document.PricesIncludeTax)),
+                    document.PricesIncludeTax,
+                    document.Freight,
+                    document.FreightTax,
+                    document.VatSurplusNote,
+                    document.Withholdings?
+                        .Select(withholding => new PurchaseOrderEmailWithholding(
+                            withholding.Name, withholding.Rate, withholding.Base, withholding.Amount))
+                        .ToList(),
+                    document.RetentionTotal,
+                    document.NetTotal)),
                 cancellationToken);
             return PurchaseOrderEmailResult.Sent;
         }

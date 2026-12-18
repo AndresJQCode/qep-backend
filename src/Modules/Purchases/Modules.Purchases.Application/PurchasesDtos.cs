@@ -73,8 +73,28 @@ public sealed record PurchaseOrderLineDto(
     decimal? UnitPriceWithTax = null,
     decimal? Total = null);
 
-/// <summary>Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.</summary>
-public sealed record PurchaseOrderTotalsDto(decimal Subtotal, decimal Tax, decimal Total);
+/// <summary>
+/// Subtotal sin IVA, IVA y total, ya redondeados por línea (<c>PurchaseOrderMath</c>): la pantalla no suma.
+/// <para>Spec 2026-12-17 rama 1 (R7): una orden vinculada aprobada con envío, excedente de IVA o retenciones suma, como campos
+/// <b>opcionales</b>, esa foto del pedido del mayorista: <c>FreightSubtotal</c> y <c>FreightTax</c> (el IVA del envío, 0 con
+/// excedente), <c>VatSurplus</c> (el encabezado ignora el IVA: <c>Tax</c> viene en 0 y las líneas conservan el suyo),
+/// <c>RetentionAmount</c>, <c>NetTotal</c> (lo que se paga después de retenciones: <c>Total</c> sigue siendo lo facturado) y el
+/// desglose <c>Withholdings</c>. Quedan en <c>null</c> en una orden externa, en una aprobada antes del cambio y mientras la orden
+/// no tiene precios: la pantalla pinta como hasta ahora.</para>
+/// </summary>
+public sealed record PurchaseOrderTotalsDto(
+    decimal Subtotal,
+    decimal Tax,
+    decimal Total,
+    decimal? FreightSubtotal = null,
+    decimal? FreightTax = null,
+    bool? VatSurplus = null,
+    decimal? RetentionAmount = null,
+    decimal? NetTotal = null,
+    IReadOnlyList<PurchaseOrderWithholdingDto>? Withholdings = null);
+
+/// <summary>Una retención del desglose: nombre, tasa en porcentaje (<c>2.5</c>), base sin IVA ni envío y monto retenido.</summary>
+public sealed record PurchaseOrderWithholdingDto(string Name, decimal RatePercent, decimal Base, decimal Amount);
 
 /// <summary>Un paso del ciclo con el nombre del miembro ya resuelto (<c>"Sin nombre"</c> si la membresía no está).</summary>
 public sealed record PurchaseOrderHistoryDto(string Status, DateTimeOffset At, string ActorName);

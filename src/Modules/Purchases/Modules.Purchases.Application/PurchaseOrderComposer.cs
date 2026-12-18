@@ -56,7 +56,7 @@ public sealed class PurchaseOrderComposer(
             new PurchaseOrderMemberDto(order.CreatedByMemberId, NameOf(names, order.CreatedByMemberId)),
             order.CreatedAt,
             order.Lines.Select(line => ToLine(line, images)).ToList(),
-            totals is null ? null : ToTotals(totals),
+            totals is null ? null : ToDetailTotals(totals),
             order.RequestedTotals()?.Total,
             order.History
                 .OrderBy(entry => entry.Sequence)
@@ -114,6 +114,25 @@ public sealed class PurchaseOrderComposer(
 
     internal static PurchaseOrderTotalsDto ToTotals(PurchaseOrderTotals totals) =>
         new(totals.Subtotal, totals.Tax, totals.Total);
+
+    // Spec 2026-12-17 rama 1 (R6/R7): la foto del mayorista sólo viaja si la aprobación trajo algo. Una orden externa o aprobada
+    // antes del cambio no la tiene, y el detalle sale como hasta ahora (los campos opcionales, ausentes).
+    // DECISIÓN: «no trae nada» = sin envío, sin retenciones, sin desglose y sin excedente; así no hay un segundo marcador.
+    private static PurchaseOrderTotalsDto ToDetailTotals(PurchaseOrderTotals totals) =>
+        totals.FreightSubtotal == 0m && totals.FreightTax == 0m && totals.RetentionAmount == 0m
+            && !totals.VatSurplus && totals.Withholdings.Count == 0
+            ? ToTotals(totals)
+            : new PurchaseOrderTotalsDto(
+                totals.Subtotal,
+                totals.Tax,
+                totals.Total,
+                totals.FreightSubtotal,
+                totals.FreightTax,
+                totals.VatSurplus,
+                totals.RetentionAmount,
+                totals.NetTotal,
+                [.. totals.Withholdings.Select(withholding => new PurchaseOrderWithholdingDto(
+                    withholding.Name, withholding.TaxRatePercent, withholding.Base, withholding.Amount))]);
 
     /// <summary>Reenviar el correo no es una transición del dominio: se suma al final cuando la orden ya salió y no está cancelada.</summary>
     public const string ResendEmailAction = "resend_email";
