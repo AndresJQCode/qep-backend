@@ -171,7 +171,11 @@ archivo que coincide con `paths` (arriba). Las reglas generales están en [`CLAU
   final porque ningún mutador recalcula un pedido mayorista aprobado sin `EnsureEditable`** (`Order.cs`; verificado en R9): si un
   cambio futuro recalcula un pedido aprobado, la orden de compra queda con la foto vieja. Las pruebas de totales
   (`PurchaseOrderTotalsTests`) comparan contra `DocumentTotals`; la referencia de ese proyecto de pruebas a `Modules.Quotations.Domain`
-  es sólo de pruebas. La orden **externa** no trae envío ni retenciones (rama 2).
+  es sólo de pruebas. La orden **externa** los escribe a mano (spec 2026-12-18, rama 2): `freight` `{ subtotal, tax }` y
+  `withholdings[]` en `POST`/`PUT`/`preview`, guardados en las mismas columnas y tabla; **el sistema sólo suma** (no calcula IVA del
+  envío ni retención, y nunca hay excedente). Una vinculada con esos campos es 422 con `errors` (`PurchaseOrderLineBuilder`, antes de
+  tocar el catálogo del mayorista): sus datos vienen sólo de la aprobación, no los pisa el formulario. `PUT` sin ellos los borra. El
+  total pedido (`RequestedTotals`) incluye el envío escrito de una externa y no el de una vinculada, que llega con la aprobación.
 - **Los eventos de vuelta del mayorista los consume Purchases con inbox propio, y la creación de productos va en su
   transacción** (`WholesaleOrderEventsProcessor`, consumidor `purchases.wholesale-order-events`). `PurchasesCatalogWriter` enrola
   el `CatalogDbContext` en la conexión y la transacción de `PurchasesDbContext` (calca `ShopifyCatalogWriter`) y abre un punto de
