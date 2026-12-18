@@ -96,6 +96,12 @@ public sealed record PurchaseOrderTotalsDto(
 /// <summary>Una retención del desglose: nombre, tasa en porcentaje (<c>2.5</c>), base sin IVA ni envío y monto retenido.</summary>
 public sealed record PurchaseOrderWithholdingDto(string Name, decimal RatePercent, decimal Base, decimal Amount);
 
+/// <summary>
+/// Spec 2026-12-18 R6: el envío de una orden externa tal como se escribió (sin IVA y su IVA), para que el formulario de edición
+/// lo repinte sin leerlo de <c>totals</c>.
+/// </summary>
+public sealed record PurchaseOrderFreightDto(decimal Subtotal, decimal Tax);
+
 /// <summary>Un paso del ciclo con el nombre del miembro ya resuelto (<c>"Sin nombre"</c> si la membresía no está).</summary>
 public sealed record PurchaseOrderHistoryDto(string Status, DateTimeOffset At, string ActorName);
 
@@ -132,7 +138,14 @@ public sealed record PurchaseOrderDetailDto(
     PurchaseOrderEmailDto? Email = null,
     /// <summary>Spec 2026-11-19: false en una orden vinculada que nació sin precio y todavía no se aprueba (<c>order.HasPrices</c>);
     /// ausente = backend viejo = se muestran. Nada se enmascara acá: lo que no está, no está.</summary>
-    bool ShowPrices = true);
+    bool ShowPrices = true,
+    /// <summary>
+    /// Spec 2026-12-18 R6: lo que se escribió a mano en una orden externa, tal cual, para repintar el formulario. Null en una
+    /// vinculada (su envío y retenciones vienen del mayorista y van en <c>totals</c>) y en una externa sin envío o sin
+    /// retenciones. BFF: el formulario no tiene que sacarlos de las cifras de <c>totals</c>.
+    /// </summary>
+    PurchaseOrderFreightDto? Freight = null,
+    IReadOnlyList<PurchaseOrderWithholdingDto>? Withholdings = null);
 
 /// <summary>
 /// <c>Status</c> (<c>Sent</c>, <c>Failed</c> o <c>NoRecipient</c>), <c>To</c> y <c>At</c> son del último intento y llegan nulos
@@ -214,6 +227,12 @@ public sealed record PurchaseOrderPreviewDto(
 /// </summary>
 public sealed record PurchaseOrderLineInput(Guid VariantId, decimal Quantity, decimal? UnitCost);
 
+/// <summary>Spec 2026-12-18 R1: el envío de una orden externa, escrito a mano: sin IVA y su IVA. El sistema no calcula el IVA.</summary>
+public sealed record PurchaseOrderFreightInput(decimal Subtotal, decimal Tax);
+
+/// <summary>Spec 2026-12-18 R1: una retención escrita a mano: nombre, tasa en porcentaje, base y monto. El sistema no calcula el monto.</summary>
+public sealed record PurchaseOrderWithholdingInput(string Name, decimal RatePercent, decimal Base, decimal Amount);
+
 /// <summary>
 /// El cuerpo de <c>POST /</c>, <c>PUT /{id}</c> y <c>POST /preview</c>: un solo record porque el contrato dice «igual que
 /// POST». Código, nombre y tasa no viajan: los pone el backend desde el catálogo.
@@ -222,7 +241,9 @@ public sealed record PurchaseOrderWriteRequest(
     Guid SupplierId,
     string Currency,
     string? Notes,
-    IReadOnlyList<PurchaseOrderLineInput> Lines);
+    IReadOnlyList<PurchaseOrderLineInput> Lines,
+    PurchaseOrderFreightInput? Freight = null,
+    IReadOnlyList<PurchaseOrderWithholdingInput>? Withholdings = null);
 
 /// <summary>Lo que el proveedor confirmó para una línea. Cantidad 0 la rechaza; el costo va igual (D-9).</summary>
 public sealed record PurchaseOrderLineConfirmationInput(Guid LineId, decimal ConfirmedQuantity, decimal ConfirmedUnitCost);
