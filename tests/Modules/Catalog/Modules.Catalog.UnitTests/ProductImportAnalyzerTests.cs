@@ -249,6 +249,20 @@ public sealed class ProductImportAnalyzerTests
         Assert.All(update.Variants, variant => Assert.True(variant.IsActive));
     }
 
+    [Fact]
+    public async Task ChangingOnlyTheUsdPriceMarksTheUpdateAsChanged()
+    {
+        Seed("VEL-001", "Vela", 45_000m, usd: 12.5m);
+
+        var unchanged = await AnalyzeAsync(Sheet([Row(2, "VEL-001", "Vela", cop: "45000", usd: "12.5")]));
+        var changed = await AnalyzeAsync(Sheet([Row(2, "VEL-001", "Vela", cop: "45000", usd: "13")]));
+
+        Assert.False(Assert.Single(unchanged.Plan.Updates).IsChanged);
+        var update = Assert.Single(changed.Plan.Updates);
+        Assert.True(update.IsChanged);
+        Assert.Equal(13m, Assert.Single(update.Variants).Pricing.Prices["USD"]);
+    }
+
     // ---- Entre filas y contra la base ----
 
     [Fact]

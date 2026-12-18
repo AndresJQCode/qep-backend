@@ -556,8 +556,7 @@ public sealed class ProductImportAnalyzer(
             var variant = saved[input.Id!.Value];
             if (!string.Equals(Trimmed(input.Barcode), variant.Barcode, StringComparison.Ordinal)
                 || input.IsActive != variant.IsActive
-                || input.Pricing.Prices.Count != variant.Prices.Count
-                || variant.Prices.Any(price => !input.Pricing.Prices.TryGetValue(price.Currency, out var amount) || amount != price.Amount)
+                || !ExternallyManagedProducts.SamePrices(input.Pricing.Prices, variant)
                 || input.Pricing.Scales.Count != variant.PriceScales.Count
                 || variant.PriceScales.Any(scale => !input.Pricing.Scales.Any(candidate =>
                     candidate.FromUnit == scale.FromUnit && candidate.ToUnit == scale.ToUnit && candidate.Discount == scale.Discount)))
