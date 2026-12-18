@@ -288,7 +288,12 @@ public sealed class ProductImportAnalyzer(
         }
         catch (CatalogDomainException exception)
         {
-            // Lo que ninguna regla de fila ve y sólo el dominio sabe: la fila queda con su error y la importación no sigue.
+            // Lo que ninguna regla de fila ve y sólo el dominio sabe: la fila queda con su error y la importación no sigue. Hoy ninguna fila
+            // llega acá: para un alta sin opciones y con una sola variante, Product.Create sólo lanza por nombre, código, código de barras o
+            // descripción vacíos o largos y por precio negativo o moneda mal formada, y todo eso lo frenan antes ExcelProductRowRules
+            // (CodeMaxLength, NameMaxLength, DescriptionMaxLength, BarcodeMaxLength, ProductImportCells.TryParsePrice) o el lector
+            // (Currencies.IsSupported). Se queda como red para una regla de dominio futura; el invalid que sí se alcanza es el de la
+            // actualización (PlanUpdate, ProductVariantReferences.EnsureValid).
             state.Error(row.RowNumber, ProductImportErrorCodes.Row.Invalid, DomainMessage(exception), null);
             return;
         }
