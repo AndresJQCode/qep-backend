@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra externa registra envío y retenciones escritos a mano (`freight`, `withholdings[]` en alta, edición y vista previa; el sistema sólo suma); snapshot de claves de validación de `ArchitectureTests` con 24 claves nuevas.**
+  Merge `776c7f230`, rama `feature/orden-compra-externa-envio-retenciones`, tarjeta https://trello.com/c/5xPVhvaT.
 - 2026-12-18 — Mergeado a `develop`, sin push: **la orden de compra vinculada recibe del pedido del mayorista el envío, el excedente de IVA y las retenciones (desglose por tasa) y muestra total facturado y neto a pagar; decisión del owner 2026-12-17; migración aditiva.**
   Merge `2ac4fcef6`, rama `feature/orden-compra-envio-retenciones-mayorista`, tarjeta https://trello.com/c/5xPVhvaT.
 - 2026-12-17 — Mergeado a `develop`, sin push: **las pruebas de la orden de compra generan el PDF: `PurchaseOrderTemplateTests` compila `purchase-order.typ` con `typst` (vinculada, externa, sin precios, confirmada y texto con sintaxis Typst); sin cambios en `src/`.**
