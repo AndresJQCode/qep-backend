@@ -84,8 +84,57 @@ public sealed class AuditRecordingTests
         Assert.Equal(1L, await CountAuditAsync(connection, resourceId));
     }
 
-    private static async Task SeedAuditOutboxAsync(NpgsqlConnection connection, string payload)
+    // Un mensaje que reintentar no arregla no puede detener la proyección de todos los tenants (tarjeta 551): se aparta (se marca en el
+    // inbox sin escribir la entrada) y el resto sigue. Va primero en el orden de occurred_at: antes de la corrección, el primero fallaba
+    // en cada tick y los demás nunca se proyectaban.
+    [Fact]
+    public async Task AMessageThatCannotBeProjectedIsSetAsideAndTheRestKeepFlowing()
     {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString());
+        using var client = factory.CreateClient();
+
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+
+        var occurredAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        string Payload(string resourceId, bool withActor = true) => $$"""
+            {"tenantId":"{{SeededTenantId}}",{{(withActor ? $"\"actorId\":\"{AdminSubjectId}\"," : string.Empty)}}"actorType":"System","action":"tenancy.tenant.decommissioned","resourceType":"tenant","resourceId":"{{resourceId}}","outcome":"success","changedFields":[],"source":"tenancy","occurredAt":"{{occurredAt}}"}
+            """;
+
+        // (a) un resource_id de 200 caracteres: varchar(150) lo rechaza al guardar (22001).
+        var tooLong = new string('x', 200);
+        var tooLongMessage = await SeedAuditOutboxAsync(connection, Payload(tooLong));
+        // (b) sin actorId: el payload no se puede leer.
+        var unreadable = Guid.NewGuid().ToString();
+        var unreadableMessage = await SeedAuditOutboxAsync(connection, Payload(unreadable, withActor: false));
+        // (c) uno válido, sembrado después de los dos.
+        var healthy = Guid.NewGuid().ToString();
+        await SeedAuditOutboxAsync(connection, Payload(healthy));
+
+        Assert.Equal(1L, await WaitForAuditCountAsync(connection, healthy, expected: 1));
+
+        // Los dos apartados no escribieron entrada, quedaron marcados en el inbox y siguen en el outbox (se pueden reproyectar).
+        Assert.Equal(0L, await CountAuditAsync(connection, tooLong));
+        Assert.Equal(0L, await CountAuditAsync(connection, unreadable));
+        foreach (var messageId in new[] { tooLongMessage, unreadableMessage })
+        {
+            Assert.Equal(1L, await CountAsync(
+                connection, "SELECT count(*) FROM audit.inbox_messages WHERE consumer = 'audit.projection' AND message_id = @id", messageId));
+            Assert.Equal(1L, await CountAsync(connection, "SELECT count(*) FROM platform.outbox_messages WHERE id = @id", messageId));
+        }
+    }
+
+    private static async Task<long> CountAsync(NpgsqlConnection connection, string sql, Guid id)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.AddWithValue("id", id);
+        return Convert.ToInt64(await command.ExecuteScalarAsync(TestContext.Current.CancellationToken), CultureInfo.InvariantCulture);
+    }
+
+    private static async Task<Guid> SeedAuditOutboxAsync(NpgsqlConnection connection, string payload)
+    {
+        var messageId = Guid.CreateVersion7();
         await using var command = new NpgsqlCommand(
             """
             INSERT INTO platform.outbox_messages
@@ -93,12 +142,13 @@ public sealed class AuditRecordingTests
             VALUES (@id, @eventName, @payload::jsonb, @correlationId, @occurredAt, 0)
             """,
             connection);
-        command.Parameters.AddWithValue("id", Guid.CreateVersion7());
+        command.Parameters.AddWithValue("id", messageId);
         command.Parameters.AddWithValue("eventName", AuditEventName);
         command.Parameters.AddWithValue("payload", payload);
         command.Parameters.AddWithValue("correlationId", Guid.NewGuid().ToString());
         command.Parameters.AddWithValue("occurredAt", DateTimeOffset.UtcNow);
         await command.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        return messageId;
     }
 
     private static async Task<long> WaitForAuditCountAsync(
