@@ -98,6 +98,23 @@ public sealed class ImportProductsHandlerTests
     }
 
     [Fact]
+    public async Task ALongFileNameIsBoundedInTheAuditResourceIdAndAShortOneIsKept()
+    {
+        var longName = new string('a', 296) + ".xlsx";
+
+        await Import(Sheet([Row(2, "NEW-001", "Jabón", cop: "2000")]))
+            .HandleAsync(new ImportProductsCommand(TenantId, longName, 2048, Stream.Null), CancellationToken.None);
+        await Import(Sheet([Row(2, "NEW-002", "Vela", cop: "2000")]))
+            .HandleAsync(ImportCommand(), CancellationToken.None);
+
+        var summaries = _audit.Published.Where(entry => entry.Action == "catalog.product.imported").ToList();
+        Assert.Equal(2, summaries.Count);
+        Assert.InRange(summaries[0].ResourceId.Length, 1, 150);
+        Assert.StartsWith("aaaa", summaries[0].ResourceId);
+        Assert.Equal("productos.xlsx", summaries[1].ResourceId);
+    }
+
+    [Fact]
     public async Task AValidFileCreatesUpdatesRecordsPriceHistoryAndAudits()
     {
         var seeded = Seed("VEL-001", "Vela", 45_000m);
