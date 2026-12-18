@@ -280,5 +280,6 @@ validation.failed` por el `VariantId` vacío, con la clave según la ruta: `vari
   **Las rutas públicas** (`/api/v1/public/projects/{slug}/quotation/…`): el tenant sale del slug (`ProjectPublicResolver`, falla cerrado sin fila de
   módulos), toda causa de «no existe» es el mismo `404 quotation.approval.not_found` por un solo método (`EveryUnknownTokenIsTheSame404`), un
   enlace cerrado es `409 quotation.approval.closed` sin decir por qué, con `no-store` y CSRF puesto (la página es de la SPA; no hay excepción:
-  `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). El enlace y la cotización se leen en dos consultas: antes de decir «cerrado» se
-  relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).
+  `ThePublicRoutesNeedNoSessionAndIgnoreTheCookieWithRealAuth`). `regional` siempre viaja: una empresa cuya fila no existe es el mismo 404
+  (`ComposeAsync`; en la práctica `TenantClock` falla antes), no un formato inventado. El enlace y la cotización se leen en dos consultas:
+  antes de decir «cerrado» se relee una vez (`PublicProjectApprovals.FindSettledAsync`), o dos aprobaciones a la vez dan un 409 falso (`TwoPublicApprovalsAtOnceLeaveOne`).

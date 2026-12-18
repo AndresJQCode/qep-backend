@@ -26,9 +26,9 @@ namespace Modules.Quotations.IntegrationTests;
 /// </summary>
 public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHost) : IClassFixture<SharedQuotationsHost>
 {
-    private const string ApprovedEvent = "quotations.project-quotation.approved.v1";
+    internal const string ApprovedEvent = "quotations.project-quotation.approved.v1";
 
-    private static readonly string[] ForbiddenKeys =
+    internal static readonly string[] ForbiddenKeys =
     [
         "rates", "rate", "hourlyRate", "suggested", "suggestedTotal", "comments", "clientRequest", "estimatorMemberId", "estimatorName",
         "recordedBy", "recordedByName", "channel", "serviceTypeId", "serviceTypes", "allowedActions", "missing", "pricing"
@@ -94,20 +94,37 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         HttpClient client, string slug, string? token, IReadOnlyList<Guid>? phases = null, string? evidence = null) =>
         PublicPostAsync(client, slug, "approve", new { token, acceptedOptionalPhaseIds = phases ?? [] }, evidence);
 
+    // La vista previa pública: el mismo cuerpo que aprobar, sin escribir nada.
+    internal static Task<HttpResponseMessage> PublicPreviewAsync(
+        HttpClient client, string slug, string? token, IReadOnlyList<Guid>? phases = null, string? evidence = null) =>
+        PublicPostAsync(client, slug, "preview", new { token, acceptedOptionalPhaseIds = phases ?? [] }, evidence);
+
     // Un problema sin lo que cambia entre dos 404 iguales: el rastreo y la ruta (que lleva el slug).
-    private static string WithoutTrace(JsonElement problem) =>
+    internal static string WithoutTrace(JsonElement problem) =>
         JsonSerializer.Serialize(
             problem.EnumerateObject()
                 .Where(property => property.Name is not ("traceId" or "instance"))
                 .ToDictionary(property => property.Name, property => property.Value));
 
-    private static async Task<IReadOnlyList<JsonElement>> AuditEntriesOfAsync(QepApiFactory factory, Guid quotationId, string action) =>
+    internal static async Task<IReadOnlyList<JsonElement>> AuditEntriesOfAsync(QepApiFactory factory, Guid quotationId, string action) =>
         [.. (await EventsOfAsync(factory, AuditEvent, quotationId)).Where(entry => entry.GetProperty("action").GetString() == action)];
 
     private static async Task<ProjectQuotationDto> ConsoleAsync(Setup setup, Guid quotationId)
     {
         using var response = await SendAsync(setup.Manager, HttpMethod.Get, $"{QuotationsOf(setup.TenantId)}/{quotationId}");
         return await ReadAsync(response, HttpStatusCode.OK);
+    }
+
+    // `regional` nunca es nulo ni viene a medias: objeto con sus tres campos y cada uno con valor (consultar y aprobar).
+    private static void AssertRegionalHasValue(JsonElement page)
+    {
+        var regional = page.GetProperty("regional");
+        Assert.Equal(JsonValueKind.Object, regional.ValueKind);
+        Assert.Equal(
+            ["dateFormat", "numberFormat", "timeZone"],
+            regional.EnumerateObject().Select(property => property.Name).Order());
+        Assert.All(
+            regional.EnumerateObject(), property => Assert.False(string.IsNullOrWhiteSpace(property.Value.GetString())));
     }
 
     // CA-5: la página trae lo que lee el cliente y nada de lo interno.
@@ -135,6 +152,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal(("Open", "Quotations Test Org"), (page.GetProperty("state").GetString(), page.GetProperty("tenantName").GetString()));
         Assert.Equal(JsonValueKind.Null, page.GetProperty("logoUrl").ValueKind);
         Assert.Equal(JsonValueKind.Null, page.GetProperty("approval").ValueKind);
+        AssertRegionalHasValue(page);
         var view = page.GetProperty("quotation");
         Assert.Equal(sent.QuotationNumber, view.GetProperty("quotationNumber").GetString());
         Assert.Equal(sent.Version, view.GetProperty("version").GetInt64());
@@ -172,6 +190,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         var page = await JsonOfAsync(response, HttpStatusCode.OK);
         Assert.Equal("no-store", response.Headers.CacheControl?.ToString());
         Assert.Equal("Approved", page.GetProperty("state").GetString());
+        AssertRegionalHasValue(page);
         var approval = page.GetProperty("approval");
         Assert.Equal(InDays(0), approval.GetProperty("approvedOn").GetString());
         Assert.Empty(approval.GetProperty("acceptedOptionalPhaseIds").EnumerateArray());
@@ -206,6 +225,36 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         var phase = milestones[3];
         Assert.Equal(("App móvil", 9_500_000m, 0m), (phase.Name, phase.Base, phase.TaxAmount));
         Assert.Equal(78_830_000m, approved.Pricing.Totals.Total);
+    }
+
+    // Tarjeta 529, CA-8: la página no tiene sesión, así que el formato regional del tenant viaja con ella (consultar y aprobar); sin la
+    // moneda por defecto, porque la del documento ya va en quotation.currency.
+    [Fact]
+    public async Task TheLookupCarriesTheTenantRegionalFormat()
+    {
+        var setup = await SetUpAsync();
+        using var _ = setup.Manager;
+        using var __ = setup.Estimator;
+        await SetTenantRegionalFormatAsync(
+            setup.Factory,
+            setup.TenantId,
+            Modules.Tenancy.Domain.TenantDateFormats.MonthDayYear,
+            Modules.Tenancy.Domain.TenantNumberFormats.DotDecimal);
+        var sent = await SentToTheClientAsync(setup);
+        using var client = PublicClient(setup.Factory);
+
+        using var lookup = await LookupAsync(
+            client, sent.Slug, sent.Token, "projects_public_quotation_lookup_regional_format.json");
+
+        var regional = (await JsonOfAsync(lookup, HttpStatusCode.OK)).GetProperty("regional");
+        Assert.Equal(
+            ("America/Bogota", "MM/dd/yyyy", "1,234.56"),
+            (regional.GetProperty("timeZone").GetString(), regional.GetProperty("dateFormat").GetString(), regional.GetProperty("numberFormat").GetString()));
+        Assert.Equal(
+            ["timeZone", "dateFormat", "numberFormat"], regional.EnumerateObject().Select(property => property.Name));
+        using var approve = await PublicApproveAsync(client, sent.Slug, sent.Token);
+        var approvedRegional = (await JsonOfAsync(approve, HttpStatusCode.OK)).GetProperty("regional");
+        Assert.Equal(regional.GetRawText(), approvedRegional.GetRawText());
     }
 
     // CA-4: aprobar dos veces devuelve la aprobada, sin cambiar nada y aunque el cuerpo traiga otras fases.
@@ -420,7 +469,7 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         Assert.Equal("Approved", (await JsonOfAsync(lookupApproved, HttpStatusCode.OK)).GetProperty("state").GetString());
     }
 
-    private static async Task SetValidUntilAsync(Setup setup, Guid quotationId, string validUntil) =>
+    internal static async Task SetValidUntilAsync(Setup setup, Guid quotationId, string validUntil) =>
         Assert.Equal(
             1,
             await ExecuteSqlAsync(
@@ -585,6 +634,15 @@ public sealed class PublicProjectApprovalApiTests(SharedQuotationsHost sharedHos
         };
         using var noClientHeader = await withoutHeader.PostAsJsonAsync(
             PublicUrl(sent.Slug, "lookup"), new { token = sent.Token }, Ct);
+
+        // La vista previa del total (tarjeta 529) corre igual: sin sesión y con X-Qep-Client es 200; sin él, el 403 de CSRF.
+        using var preview = await PublicPreviewAsync(client, sent.Slug, sent.Token, [setup.Prototype.Mobile]);
+        using var previewWithoutHeader = await withoutHeader.PostAsJsonAsync(
+            PublicUrl(sent.Slug, "preview"), new { token = sent.Token, acceptedOptionalPhaseIds = Array.Empty<Guid>() }, Ct);
+        Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+        Assert.Equal("no-store", preview.Headers.CacheControl?.ToString());
+        Assert.Equal(HttpStatusCode.Forbidden, previewWithoutHeader.StatusCode);
+        Assert.Contains("X-Qep-Client", await previewWithoutHeader.Content.ReadAsStringAsync(Ct), StringComparison.Ordinal);
 
         Assert.Equal(HttpStatusCode.OK, plain.StatusCode);
         Assert.Equal(HttpStatusCode.OK, cookie.StatusCode);

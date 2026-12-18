@@ -2,23 +2,26 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
 
 namespace Modules.Coordinadora.IntegrationTests;
 
 /// <summary>
 /// El doble de los dos servidores de Coordinadora (spec 2026-11-21 §11), calcado de <c>FakeSiigoApi</c>. Es un
 /// <see cref="HttpMessageHandler"/> y no un doble del puerto <c>ICoordinadoraApi</c>: se instala como el handler primario del cliente
-/// nombrado <c>coordinadora</c>, así que cada prueba ejerce el cliente real (sobre SOAP, JSON-RPC, clasificación de respuestas) y sólo la
+/// nombrado <c>coordinadora</c>, así que cada prueba ejerce el cliente real (sobre JSON-RPC, clasificación de respuestas) y sólo la
 /// red es de mentira. Ninguna prueba llama a Coordinadora. Contesta por operación y anota todas las llamadas.
 /// </summary>
-internal sealed partial class FakeCoordinadoraApi
+internal sealed class FakeCoordinadoraApi
 {
-    public const string CreateGuide = "Guias_generarGuia";
+    public const string CreateGuide = "Guias.generarGuia";
+    public const string PrintLabels = "Guias.imprimirRotulos";
     public const string GuideNumber = "12345678901";
 
-    /// <summary>Un PDF mínimo: lo que el cliente reconoce como rótulo (base64 que empieza por <c>JVBERi0</c>).</summary>
+    /// <summary>Un PDF mínimo: el rótulo que el doble entrega en <c>pdf_rotulo</c> y en <c>rotulos</c>.</summary>
     public static readonly byte[] LabelPdf = Encoding.ASCII.GetBytes("%PDF-1.4 rotulo de prueba");
+
+    /// <summary>El PDF de la guía (<c>pdf_guia</c>): distinto del rótulo, para probar que no se confunden.</summary>
+    public static readonly byte[] GuidePdf = Encoding.ASCII.GetBytes("%PDF-1.4 guia de prueba");
 
     private readonly ConcurrentDictionary<string, Func<FakeCoordinadoraCall, Task<HttpResponseMessage>>> _routes = new(StringComparer.Ordinal);
     private readonly ConcurrentQueue<FakeCoordinadoraCall> _calls = new();
@@ -30,7 +33,7 @@ internal sealed partial class FakeCoordinadoraApi
 
     public IReadOnlyCollection<FakeCoordinadoraCall> Calls => _calls;
 
-    /// <summary>Cuántas veces se llamó esa operación (<c>Guias_*</c> o el método de JSON-RPC).</summary>
+    /// <summary>Cuántas veces se llamó esa operación (el método de JSON-RPC).</summary>
     public int CallsTo(string operation) => _calls.Count(call => call.Operation == operation);
 
     /// <summary>Contesta así a esa operación, hasta que se cambie. La respuesta puede esperar (para cruzar dos peticiones) o lanzar
@@ -39,22 +42,38 @@ internal sealed partial class FakeCoordinadoraApi
 
     public HttpMessageHandler CreateHandler() => new Forwarding(this);
 
-    /// <summary>La respuesta de <c>Guias_generarGuia</c> con número y rótulo, en un sobre SOAP 1.2.</summary>
-    public static HttpResponseMessage GuideCreated(string guideNumber) =>
-        Soap(
+    /// <summary>La respuesta de <c>Guias.generarGuia</c> del contrato: número, <c>pdf_guia</c> y <c>pdf_rotulo</c> (vacío si <paramref name="withLabel"/> es <c>false</c>).</summary>
+    public static HttpResponseMessage GuideCreated(string guideNumber, bool withLabel = true) =>
+        JsonRpc(
             HttpStatusCode.OK,
-            $"<ns1:Guias_generarGuiaResponse xmlns:ns1=\"urn:coordinadora-test\"><return><codigo_remision>{guideNumber}</codigo_remision>"
-            + $"<pdf_guia>{Convert.ToBase64String(LabelPdf)}</pdf_guia></return></ns1:Guias_generarGuiaResponse>");
+            new
+            {
+                jsonrpc = "2.0",
+                result = new
+                {
+                    codigo_remision = guideNumber,
+                    id_remision = 99,
+                    pdf_guia = Convert.ToBase64String(GuidePdf),
+                    pdf_rotulo = withLabel ? Convert.ToBase64String(LabelPdf) : string.Empty,
+                    referencia = "PED-1",
+                    url_terceros = string.Empty,
+                },
+                error = (object?)null,
+                id = 0,
+            });
 
-    public static HttpResponseMessage Soap(HttpStatusCode status, string body) =>
-        new(status)
-        {
-            Content = new StringContent(
-                "<?xml version=\"1.0\" encoding=\"utf-8\"?><env:Envelope xmlns:env=\"http://www.w3.org/2003/05/soap-envelope\"><env:Body>"
-                + body + "</env:Body></env:Envelope>",
-                Encoding.UTF8,
-                "application/soap+xml"),
-        };
+    /// <summary>La respuesta de <c>Guias.imprimirRotulos</c> del contrato: <c>rotulos</c> en base64.</summary>
+    public static HttpResponseMessage LabelPrinted(byte[] pdf) =>
+        JsonRpc(
+            HttpStatusCode.OK,
+            new { jsonrpc = "2.0", result = new { error = false, errorMessage = string.Empty, rotulos = Convert.ToBase64String(pdf), rotulosRd = string.Empty }, error = (object?)null, id = 12345 });
+
+    /// <summary>Un <c>error</c> de JSON-RPC, como el que Coordinadora contesta a una guía que no acepta.</summary>
+    public static HttpResponseMessage JsonRpcError(int code, string message, HttpStatusCode status = HttpStatusCode.OK) =>
+        JsonRpc(status, new { jsonrpc = "2.0", error = new { code, message }, id = 0 });
+
+    private static HttpResponseMessage JsonRpc(HttpStatusCode status, object body) =>
+        new(status) { Content = new StringContent(JsonSerializer.Serialize(body), Encoding.UTF8, "application/json") };
 
     public static HttpResponseMessage Text(HttpStatusCode status, string body) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "text/plain") };
@@ -69,15 +88,9 @@ internal sealed partial class FakeCoordinadoraApi
             : Text(HttpStatusCode.NotFound, "no stub");
     }
 
-    // SOAP: el elemento de la operación (Guias_*). JSON-RPC: el método.
+    // El método de JSON-RPC.
     private static string OperationOf(string body)
     {
-        var soap = SoapOperation().Match(body);
-        if (soap.Success)
-        {
-            return soap.Value;
-        }
-
         try
         {
             using var document = JsonDocument.Parse(body);
@@ -88,9 +101,6 @@ internal sealed partial class FakeCoordinadoraApi
             return string.Empty;
         }
     }
-
-    [GeneratedRegex("Guias_[A-Za-z]+")]
-    private static partial Regex SoapOperation();
 
     private sealed class Forwarding(FakeCoordinadoraApi fake) : HttpMessageHandler
     {

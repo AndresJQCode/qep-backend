@@ -191,6 +191,9 @@ public sealed record WholesaleApprovedLine(
 /// El evento de aprobación ya leído por el procesador del inbox: quién lo emite y a qué orden va. <c>Currency</c> es la del
 /// pedido; si no es la de la orden, la aprobación no se aplica (revisión del bloque B, M2). Nula sólo en quien arma el evento
 /// sin moneda (pruebas): no se compara.
+/// <para>Spec 2026-12-17 rama 1 (R1): <c>Totals</c> es la foto de los totales del pedido (envío, excedente de IVA,
+/// retenciones y desglose). Nula en un evento publicado antes del cambio: la orden queda con envío y retenciones en 0
+/// (R6).</para>
 /// </summary>
 public sealed record WholesaleApproval(
     Guid WholesalerTenantId,
@@ -198,7 +201,8 @@ public sealed record WholesaleApproval(
     Guid BuyerTenantId,
     Guid PurchaseOrderId,
     IReadOnlyList<WholesaleApprovedLine> Lines,
-    string? Currency = null);
+    string? Currency = null,
+    WholesalerApprovalHeader? Totals = null);
 
 /// <summary>El evento de anulación (<c>quotations.order.wholesale-cancelled.v1</c>) ya leído por el procesador del inbox.</summary>
 public sealed record WholesaleCancellation(

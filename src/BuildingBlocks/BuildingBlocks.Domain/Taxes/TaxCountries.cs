@@ -20,7 +20,7 @@ public enum TaxScope
 public sealed record TaxTypeDefinition(
     string Type, TaxBehavior Behavior, bool AllowsFraction, bool AllowsMinimumBase, TaxScope Scope);
 
-/// <summary>Una tasa que se precarga al tenant.</summary>
+/// <summary>Una tasa que se precarga al tenant. El nombre no lleva el porcentaje: el porcentaje ya es su propio campo.</summary>
 public sealed record TaxDefaultRate(string Name, decimal Percentage);
 
 /// <summary>El IVA que se precarga al tenant cuando crea una empresa que lo cobra.</summary>
@@ -63,7 +63,7 @@ public static class TaxCountries
         new(ReteIcaType, TaxBehavior.Withholds, AllowsFraction: true, AllowsMinimumBase: true, TaxScope.Municipal),
     ])
     {
-        VatDefaults = new([new("IVA 19 %", 19m), new("IVA 5 %", 5m), new("Exento", 0m)], GeneralPercentage: 19m),
+        VatDefaults = new([new("IVA general", 19m), new("IVA reducido", 5m), new("Exento", 0m)], GeneralPercentage: 19m),
     };
 
     public static readonly TaxCountryDefinition Spain = new("ES", null, "EUR",
@@ -73,7 +73,7 @@ public static class TaxCountries
     ])
     {
         VatDefaults = new(
-            [new("IVA 21 %", 21m), new("IVA 10 %", 10m), new("IVA 4 %", 4m), new("Exento", 0m)],
+            [new("IVA general", 21m), new("IVA reducido", 10m), new("IVA superreducido", 4m), new("Exento", 0m)],
             GeneralPercentage: 21m),
     };
 

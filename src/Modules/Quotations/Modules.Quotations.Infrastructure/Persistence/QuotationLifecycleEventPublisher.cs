@@ -78,7 +78,14 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
             [.. WholesaleOrderEvents.ApprovedLines(order).Select(line => new WholesaleApprovedLinePayload(
                 line.SourcePurchaseOrderLineId, line.VariantId, line.Code, line.Name, line.Quantity, line.UnitPrice,
                 line.TaxPercentage, line.LineId, line.ProductKind))],
-            order.Version, occurredAt), occurredAt);
+            order.Version, occurredAt,
+            // La foto de los totales del pedido aprobado (spec 2026-12-17 rama 1 R1): Compras la guarda y no recalcula.
+            order.FreightSubtotal, order.FreightTaxAmount, order.AppliesVatSurplus, order.TaxAmount, order.Total,
+            order.RetentionAmount, order.NetTotal,
+            // DECISIÓN: el desglose sale de lo guardado en el pedido (AppliedWithholdings), la misma foto de la que sale
+            // RetentionAmount, no de un veredicto recalculado: así el desglose suma exactamente lo que viaja como retención.
+            [.. order.AppliedWithholdings.Select(withholding => new WholesaleApprovedWithholdingPayload(
+                withholding.Name, withholding.Percentage, withholding.BaseAmount, withholding.Amount))]), occurredAt);
     }
 
     public void PublishWholesaleCancelled(Order order, bool byBuyer, DateTimeOffset occurredAt)
@@ -220,13 +227,20 @@ internal sealed class QuotationLifecycleEventPublisher(QuotationsDbContext dbCon
     private sealed record ShippingPartyChangedPayload(
         Guid tenantId, Guid orderId, string source, DateTimeOffset occurredAt);
 
+    // Los campos de totales son los del spec 2026-12-17 rama 1 R1 y se agregan al final: los lectores los toman por nombre
+    // (ContractTests los fija con su nombre exacto). Envío, excedente de IVA, retenciones con desglose y neto, ya calculados.
     private sealed record WholesaleApprovedPayload(
         Guid tenantId, Guid orderId, string orderNumber, Guid buyerTenantId, Guid purchaseOrderId, string currency,
-        DateTimeOffset approvedAt, IReadOnlyList<WholesaleApprovedLinePayload> lines, long version, DateTimeOffset occurredAt);
+        DateTimeOffset approvedAt, IReadOnlyList<WholesaleApprovedLinePayload> lines, long version, DateTimeOffset occurredAt,
+        decimal freightSubtotal, decimal freightTaxAmount, bool vatSurplus, decimal taxAmount, decimal total,
+        decimal retentionAmount, decimal netTotal, IReadOnlyList<WholesaleApprovedWithholdingPayload> withholdings);
 
     private sealed record WholesaleApprovedLinePayload(
         Guid? sourcePurchaseOrderLineId, Guid variantId, string code, string name, decimal quantity, decimal unitPrice,
         decimal taxPercentage, Guid lineId, string productKind);
+
+    // Una retención que aplicó al pedido, con la base sobre la que se calculó y su monto (spec 2026-12-17 rama 1 R1).
+    private sealed record WholesaleApprovedWithholdingPayload(string name, decimal ratePercent, decimal @base, decimal amount);
 
     // Evento para la campanita de Notifications (spec 2026-12-15 §2): el líder y quién lo pasó, por id; el nombre y el número, para
     // que el aviso se pinte sin consultar la cotización.

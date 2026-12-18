@@ -300,7 +300,11 @@ public sealed class LinkedPurchaseOrderApiTests(SharedPurchasesHost host) : ICla
         using var approved = JsonDocument.Parse(approvedJson);
         var root = approved.RootElement;
         var net = PurchaseOrderMath.NetOfVat(LinkedPurchasesHarness.ListPrice, 19m);
-        var subtotal = net * 2m;
+        // Spec 2026-12-17: los importes salen de la cuenta del pedido del mayorista (8.500 × 2 = 17.000 con IVA extraído), no
+        // del neto por la cantidad más el IVA encima (que daba 17.000,01).
+        var total = LinkedPurchasesHarness.ListPrice * 2m;
+        var tax = Math.Round(total * 19m / 119m, 2, MidpointRounding.AwayFromZero);
+        var subtotal = total - tax;
         Assert.Equal(("Confirmed", true, false), (root.GetProperty("status").GetString(), root.GetProperty("showPrices").GetBoolean(), root.GetProperty("confirmedWithChanges").GetBoolean()));
         var line = Assert.Single(root.GetProperty("lines").EnumerateArray().ToList());
         Assert.Equal(JsonValueKind.Null, line.GetProperty("unitCost").ValueKind);
@@ -309,7 +313,8 @@ public sealed class LinkedPurchaseOrderApiTests(SharedPurchasesHost host) : ICla
         Assert.Equal("Unchanged", line.GetProperty("lineStatus").GetString());
         var totals = root.GetProperty("totals");
         Assert.Equal(subtotal, totals.GetProperty("subtotal").GetDecimal());
-        Assert.Equal(PurchaseOrderMath.Tax(subtotal, 19m), totals.GetProperty("tax").GetDecimal());
+        Assert.Equal(tax, totals.GetProperty("tax").GetDecimal());
+        Assert.Equal(total, totals.GetProperty("total").GetDecimal());
         Assert.Equal(JsonValueKind.Null, root.GetProperty("requestedTotal").ValueKind);
     }
 

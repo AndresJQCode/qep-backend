@@ -28,8 +28,9 @@ public sealed class CreateCoordinadoraShipmentValidator : AbstractValidator<Crea
 /// <item><description>Ninguna viva → se arma una fila nueva: pedido, conexión y credenciales (409 si no está operativa), faltantes (422
 /// <c>not_ready</c>), fila <c>Pending</c> con la petición entera y commit.</description></item>
 /// </list>
-/// Después del commit, fuera de la transacción y sin reintentos, <c>Guias_generarGuia</c>: número de guía → <c>Created</c>; rechazo →
-/// <c>Rejected</c> (el pedido queda libre); timeout, 5xx o red → <c>Unknown</c>, que resuelve una persona.
+/// Después del commit, fuera de la transacción y sin reintentos, <c>Guias.generarGuia</c>: número de guía → <c>Created</c>; rechazo
+/// (un <c>error</c> de JSON-RPC con 2xx o 4xx) → <c>Rejected</c> (el pedido queda libre); timeout, red o cualquier 5xx (con o sin <c>error</c>: el
+/// servidor pudo fallar después de crear la guía) → <c>Unknown</c>, que resuelve una persona.
 /// </summary>
 public sealed class CreateCoordinadoraShipmentHandler(
     IExecutionContext executionContext,

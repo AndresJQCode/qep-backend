@@ -73,6 +73,35 @@ public sealed class PurchaseOrderEmailSenderTests
         Assert.DoesNotContain("Total", message.HtmlBody, StringComparison.Ordinal);
     }
 
+    // Spec 2026-12-17 rama 1 (R7): el envío, el desglose de retenciones y el neto del documento llegan al correo.
+    [Fact]
+    public async Task TheFreightWithholdingsAndNetTotalOfTheDocumentReachTheEmail()
+    {
+        var channel = new FakeChannel();
+        var sender = new PurchaseOrderEmailSender(channel, new ListLogger<PurchaseOrderEmailSender>());
+        var request = Request();
+        request = request with
+        {
+            Document = request.Document with
+            {
+                Freight = "$ 8.403",
+                FreightTax = "$ 1.597",
+                Withholdings = [new PurchaseOrderPdfWithholding("Retefuente", "2,5 %", "$ 58.824", "$ 1.471")],
+                RetentionTotal = "$ 1.471",
+                NetTotal = "$ 78.529",
+            },
+        };
+
+        var result = await sender.SendAsync(request, CancellationToken.None);
+
+        Assert.Equal(PurchaseOrderEmailResult.Sent, result);
+        var message = Assert.Single(channel.Sent);
+        foreach (var expected in new[] { "Envío: $ 8.403", "IVA del envío: $ 1.597", "Retefuente (2,5 % sobre $ 58.824): -$ 1.471", "Neto a pagar: $ 78.529" })
+        {
+            Assert.Contains(expected, message.TextBody, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     public async Task AChannelExceptionBecomesFailedAndIsLoggedWithoutTheAddress()
     {

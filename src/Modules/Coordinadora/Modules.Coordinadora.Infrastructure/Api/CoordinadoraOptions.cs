@@ -4,8 +4,7 @@ namespace Modules.Coordinadora.Infrastructure.Api;
 
 /// <summary>
 /// Spec 2026-11-21 §8: la sección <c>Coordinadora</c>. Las dos URL de los servidores (producción por defecto; el sandbox se usa cambiándolas
-/// en el ambiente, no por conexión) y el <c>xmlns</c> del cuerpo SOAP de guías (V-1; vacío = <see cref="GuidesUrl"/>, que es lo que arma el
-/// cliente PHP de referencia sin WSDL). Nada es secreto: van en el ConfigMap. La sección la lee también el probador de conexiones de
+/// en el ambiente, no por conexión). Nada es secreto: van en el ConfigMap. La sección la lee también el probador de conexiones de
 /// Integrations (<c>CoordinadoraTesterOptions</c>), que no ve este módulo.
 /// </summary>
 public sealed class CoordinadoraOptions
@@ -19,18 +18,14 @@ public sealed class CoordinadoraOptions
     /// <summary>El AGS (cotizador, recaudos, recogidas), JSON-RPC 2.0. Vacía vale la de producción.</summary>
     public string? AgsUrl { get; set; } = DefaultAgsUrl;
 
-    /// <summary>El servidor de guías, SOAP 1.2. Vacía vale la de producción.</summary>
+    /// <summary>El servidor de guías, JSON-RPC 2.0. Vacía vale la de producción.</summary>
     public string? GuidesUrl { get; set; } = DefaultGuidesUrl;
-
-    /// <summary>El espacio de nombres del elemento de la operación SOAP. Vacío: la URL de guías.</summary>
-    public string? GuidesNamespace { get; set; }
 
     // Métodos y no propiedades: ConfigurationExampleTests toma toda propiedad pública como una clave que el ejemplo debe documentar.
     public Uri AgsUri() => new(string.IsNullOrWhiteSpace(AgsUrl) ? DefaultAgsUrl : AgsUrl.Trim());
 
     public Uri GuidesUri() => new(string.IsNullOrWhiteSpace(GuidesUrl) ? DefaultGuidesUrl : GuidesUrl.Trim());
 
-    public string EffectiveGuidesNamespace() => string.IsNullOrWhiteSpace(GuidesNamespace) ? GuidesUri().ToString() : GuidesNamespace.Trim();
 }
 
 /// <summary>Spec 2026-11-21 §8: falla rápido al arrancar (<c>ValidateOnStart</c>). Las dos URL, si vienen, son absolutas y HTTPS en todo
