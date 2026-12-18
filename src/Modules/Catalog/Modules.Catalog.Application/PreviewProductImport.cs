@@ -3,7 +3,7 @@ using Modules.Tenancy.Application;
 
 namespace Modules.Catalog.Application;
 
-/// <summary>El Excel subido a <c>POST /catalog/products/import/preview</c>. <c>Content</c> es el stream del <c>IFormFile</c>, vivo mientras dura el request.</summary>
+/// <summary>El Excel subido a <c>POST /catalog/products/import/preview</c>. El stream del <c>IFormFile</c> vive en <c>File.Content</c> (<see cref="ProductImportFile"/>) mientras dura el request.</summary>
 public sealed record PreviewProductImportCommand(Guid TenantId, ProductImportFile File)
     : ICommand<ProductImportPreviewDto>;
 

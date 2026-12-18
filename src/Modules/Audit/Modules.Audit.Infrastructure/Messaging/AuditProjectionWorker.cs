@@ -73,7 +73,8 @@ internal sealed partial class AuditProjectionWorker(
             stoppingToken);
     }
 
-    private async Task<bool> ProcessBatchAsync(CancellationToken cancellationToken)
+    // internal: una prueba de integración la invoca directo (con el worker del host apagado) para afirmar el resultado.
+    internal async Task<bool> ProcessBatchAsync(CancellationToken cancellationToken)
     {
         await using var scope = scopeFactory.CreateAsyncScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<AuditDbContext>();

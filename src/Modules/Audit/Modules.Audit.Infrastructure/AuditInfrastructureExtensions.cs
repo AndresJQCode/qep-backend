@@ -31,10 +31,7 @@ public static class AuditInfrastructureExtensions
             .ValidateOnStart();
         services.AddSingleton<IValidateOptions<AuditOptions>, AuditOptionsValidator>();
 
-        services.AddHostedService(sp => new AuditProjectionWorker(
-            sp.GetRequiredService<IQueueDoorbell>(),
-            sp.GetRequiredService<IServiceScopeFactory>(),
-            sp.GetRequiredService<ILogger<AuditProjectionWorker>>()));
+        services.AddHostedService<AuditProjectionWorker>();
 
         return services;
     }

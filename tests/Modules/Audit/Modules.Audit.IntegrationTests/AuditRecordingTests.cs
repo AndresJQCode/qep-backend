@@ -4,7 +4,11 @@ using System.Net;
 using System.Net.Http.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using BuildingBlocks.Application;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging.Abstractions;
+using Modules.Audit.Infrastructure.Messaging;
 using Modules.Authorization.Application;
 using Modules.Tenancy.Domain;
 using Modules.Tenancy.Infrastructure.Persistence;
@@ -123,6 +127,80 @@ public sealed class AuditRecordingTests
                 connection, "SELECT count(*) FROM audit.inbox_messages WHERE consumer = 'audit.projection' AND message_id = @id", messageId));
             Assert.Equal(1L, await CountAsync(connection, "SELECT count(*) FROM platform.outbox_messages WHERE id = @id", messageId));
         }
+    }
+
+    // Una falla que reintentar sí puede arreglar (aquí, 40001 serialization_failure; en producción, la conexión, un timeout o el 23505 del inbox
+    // cuando otra réplica ya proyectó el mensaje) no aparta el mensaje: el lote sigue con los demás, el malo queda sin inbox para el tick
+    // siguiente y el resultado es false, para no volver a sondear de inmediato el mismo mensaje que fallaría en bucle. El lote va lleno
+    // (50 = BatchSize) para que el false lo decida el `!failed` y no un lote corto. El worker del host se apaga: la prueba lo invoca a mano.
+    [Fact]
+    public async Task AMessageThatFailsAndIsRetriedKeepsTheRestFlowingAndDoesNotRepollRightAway()
+    {
+        await using var database = await StartDatabaseAsync();
+        using var factory = new QepApiFactory(database.GetConnectionString()).WithWebHostBuilder(builder =>
+            builder.ConfigureServices(services =>
+            {
+                foreach (var descriptor in services
+                    .Where(descriptor => descriptor.ServiceType == typeof(IHostedService)
+                        && descriptor.ImplementationType == typeof(AuditProjectionWorker))
+                    .ToList())
+                {
+                    services.Remove(descriptor);
+                }
+            }));
+        using var client = factory.CreateClient();
+
+        await using var connection = new NpgsqlConnection(database.GetConnectionString());
+        await connection.OpenAsync(TestContext.Current.CancellationToken);
+
+        await using (var trigger = new NpgsqlCommand(
+            """
+            CREATE FUNCTION audit.fail_on_poison() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.resource_id = 'poison' THEN
+                    RAISE EXCEPTION 'poisoned' USING ERRCODE = '40001';
+                END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER fail_on_poison BEFORE INSERT ON audit.entries
+                FOR EACH ROW EXECUTE FUNCTION audit.fail_on_poison();
+            """,
+            connection))
+        {
+            await trigger.ExecuteNonQueryAsync(TestContext.Current.CancellationToken);
+        }
+
+        var occurredAt = DateTimeOffset.UtcNow.ToString("O", CultureInfo.InvariantCulture);
+        string Payload(string resourceId) => $$"""
+            {"tenantId":"{{SeededTenantId}}","actorId":"{{AdminSubjectId}}","actorType":"System","action":"tenancy.tenant.decommissioned","resourceType":"tenant","resourceId":"{{resourceId}}","outcome":"success","changedFields":[],"source":"tenancy","occurredAt":"{{occurredAt}}"}
+            """;
+
+        var poisonMessage = await SeedAuditOutboxAsync(connection, Payload("poison"));
+        var healthy = new List<string>();
+        for (var index = 0; index < 49; index++)
+        {
+            var resourceId = Guid.NewGuid().ToString();
+            healthy.Add(resourceId);
+            await SeedAuditOutboxAsync(connection, Payload(resourceId));
+        }
+
+        var worker = new AuditProjectionWorker(
+            factory.Services.GetRequiredService<IQueueDoorbell>(),
+            factory.Services.GetRequiredService<IServiceScopeFactory>(),
+            NullLogger<AuditProjectionWorker>.Instance);
+
+        var repoll = await worker.ProcessBatchAsync(TestContext.Current.CancellationToken);
+
+        Assert.False(repoll);
+        foreach (var resourceId in healthy)
+        {
+            Assert.Equal(1L, await CountAuditAsync(connection, resourceId));
+        }
+
+        Assert.Equal(0L, await CountAuditAsync(connection, "poison"));
+        Assert.Equal(0L, await CountAsync(
+            connection, "SELECT count(*) FROM audit.inbox_messages WHERE consumer = 'audit.projection' AND message_id = @id", poisonMessage));
+        Assert.Equal(1L, await CountAsync(connection, "SELECT count(*) FROM platform.outbox_messages WHERE id = @id", poisonMessage));
     }
 
     private static async Task<long> CountAsync(NpgsqlConnection connection, string sql, Guid id)
