@@ -238,9 +238,7 @@ public sealed class UpdateProductHandler(
     private static ProductVariantRequest KeptInactive(
         Product product, ProductVariant variant, IReadOnlyList<Guid> gallery)
     {
-        var fileId = variant.GalleryImageId is { } imageId
-            ? product.Gallery.FirstOrDefault(image => image.Id == imageId)?.FileId
-            : null;
+        var fileId = ProductVariantChanges.GalleryFileOf(product, variant.Id.Value);
 
         return new ProductVariantRequest(
             variant.Id.Value,

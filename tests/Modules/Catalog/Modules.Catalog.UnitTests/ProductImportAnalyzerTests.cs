@@ -263,6 +263,36 @@ public sealed class ProductImportAnalyzerTests
         Assert.Equal(13m, Assert.Single(update.Variants).Pricing.Prices["USD"]);
     }
 
+    [Fact]
+    public async Task AnUpdateKeepsTheOwnPhotoOfEachVariant()
+    {
+        var firstPhoto = Guid.CreateVersion7();
+        var secondPhoto = Guid.CreateVersion7();
+        _products.Seed(Product.Create(
+            ProductId.New(),
+            TenantId,
+            "Vela",
+            ProductDetails.Empty,
+            [],
+            [
+                new ProductVariantInput
+                {
+                    Code = "VEL-001",
+                    Pricing = new ProductPricing { Prices = new Dictionary<string, decimal> { ["COP"] = 45_000m } },
+                    GalleryFileId = secondPhoto,
+                },
+            ],
+            [firstPhoto, secondPhoto],
+            Now));
+
+        var analysis = await AnalyzeAsync(Sheet([Row(2, "VEL-001", "Vela", cop: "50000")]));
+
+        Assert.Empty(analysis.Errors);
+        var update = Assert.Single(analysis.Plan.Updates);
+        Assert.True(update.IsChanged);
+        Assert.Equal(secondPhoto, Assert.Single(update.Variants).GalleryFileId);
+    }
+
     // ---- Entre filas y contra la base ----
 
     [Fact]

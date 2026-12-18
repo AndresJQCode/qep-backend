@@ -151,7 +151,7 @@ public sealed class ExternalProductWriter(
                     ? new ProductPricingRequest(
                         new Dictionary<string, decimal>(StringComparer.Ordinal) { [currency] = variant.Price!.Value }, null, null)
                     : null,
-                GalleryFileOf(product, targets[index]),
+                ProductVariantChanges.GalleryFileOf(product, targets[index]),
                 IsActive: true))
             .Concat(kept.Select(variant => new ProductVariantRequest(
                 variant.Id.Value,
@@ -159,7 +159,7 @@ public sealed class ExternalProductWriter(
                 variant.Barcode,
                 OptionValueIds: null,
                 Pricing: null,
-                GalleryFileOf(product, variant.Id.Value),
+                ProductVariantChanges.GalleryFileOf(product, variant.Id.Value),
                 IsActive: false)))
             .ToArray();
 
@@ -530,18 +530,6 @@ public sealed class ExternalProductWriter(
         }
 
         return true;
-    }
-
-    // Compartido con la importación de productos (ProductImportAnalyzer): la foto propia de una variante guardada se conserva igual.
-    internal static Guid? GalleryFileOf(Product product, Guid? variantId)
-    {
-        if (variantId is not { } id
-            || product.Variants.FirstOrDefault(variant => variant.Id.Value == id)?.GalleryImageId is not { } imageId)
-        {
-            return null;
-        }
-
-        return product.Gallery.FirstOrDefault(image => image.Id == imageId)?.FileId;
     }
 
     private static Dictionary<string, decimal> WithPrice(

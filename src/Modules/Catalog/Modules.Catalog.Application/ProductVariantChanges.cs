@@ -35,6 +35,21 @@ namespace Modules.Catalog.Application;
 /// </summary>
 internal static class ProductVariantChanges
 {
+    /// <summary>
+    /// El archivo de la foto propia de una variante guardada (su <c>GalleryImageId</c> en la galería del producto), o null: es lo que
+    /// la variante hereda cuando el pedido no la menciona (el escritor de Shopify, la importación de Excel y las desactivadas del PUT).
+    /// </summary>
+    internal static Guid? GalleryFileOf(Product product, Guid? variantId)
+    {
+        if (variantId is not { } id
+            || product.Variants.FirstOrDefault(variant => variant.Id.Value == id)?.GalleryImageId is not { } imageId)
+        {
+            return null;
+        }
+
+        return product.Gallery.FirstOrDefault(image => image.Id == imageId)?.FileId;
+    }
+
     /// <param name="library">Las opciones de la biblioteca por id, al menos las de
     /// <paramref name="optionIds"/>: de ahí sale el primer valor activo de una opción nueva.</param>
     public static IReadOnlyList<ProductVariantInput> Resolve(

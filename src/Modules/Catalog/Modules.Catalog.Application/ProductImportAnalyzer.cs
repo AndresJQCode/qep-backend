@@ -396,7 +396,7 @@ public sealed class ProductImportAnalyzer(
                 byVariant.TryGetValue(variant.Id.Value, out var entry) && sheet.HasBarcode ? Trimmed(entry.Row.Barcode) : variant.Barcode,
                 OptionValueIds: null,
                 Pricing: null,
-                ExternalProductWriter.GalleryFileOf(product, variant.Id.Value),
+                ProductVariantChanges.GalleryFileOf(product, variant.Id.Value),
                 variantActive.GetValueOrDefault(variant.Id.Value, variant.IsActive)))
             .ToArray();
         var inputs = ProductVariantChanges.Resolve(product, product.OptionIds, requests, context.Library).ToList();
