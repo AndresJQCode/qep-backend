@@ -343,7 +343,9 @@ public sealed class ImportCustomersHandler(
                 command.TenantId,
                 executionContext.SubjectId,
                 "customers.customer.imported",
-                $"{fileName} (imported={imported.Count}, errors={errors.Count}, companyChanged={companyChanged}, tagsCreated={tagsCreated})",
+                // El nombre del archivo es texto del usuario y resource_id es varchar(150): se recorta el nombre, y los conteos se conservan.
+                AuditResourceIds.Fit(
+                    fileName, $" (imported={imported.Count}, errors={errors.Count}, companyChanged={companyChanged}, tagsCreated={tagsCreated})"),
                 "success",
                 now);
             await unitOfWork.SaveChangesAsync(cancellationToken);
