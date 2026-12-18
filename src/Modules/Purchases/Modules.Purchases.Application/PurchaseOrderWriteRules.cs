@@ -96,7 +96,8 @@ internal sealed class PurchaseOrderWriteRules : AbstractValidator<IPurchaseOrder
                 .GreaterThanOrEqualTo(0m)
                 .PrecisionScale(CostPrecision, Scale, ignoreTrailingZeros: true);
         }).When(command => command.Freight is not null);
-        RuleForEach(command => command.Withholdings).ChildRules(withholding =>
+        // Un elemento nulo se saltaba ChildRules y reventaba en ChargesOf (500): NotNull lo vuelve un 422 en `Withholdings[i]`.
+        RuleForEach(command => command.Withholdings).NotNull().ChildRules(withholding =>
         {
             withholding.RuleFor(input => input.Name).NotEmpty().MaximumLength(WithholdingNameMaxLength);
             withholding.RuleFor(input => input.RatePercent)

@@ -161,6 +161,16 @@ public sealed class ExternalPurchaseOrderChargesTests
         Assert.True(result.IsValid, string.Join(", ", result.Errors.Select(error => error.PropertyName)));
     }
 
+    // Un elemento nulo en la lista llegaba a ChargesOf y respondía 500 (NullReferenceException); debe ser un 422 con su ruta.
+    [Theory]
+    [MemberData(nameof(Commands))]
+    public void ANullWithholdingIsAValidationErrorNotACrash(string command)
+    {
+        var result = Validate(command, null, [null!]);
+
+        Assert.Contains(result.Errors, error => error.PropertyName == "Withholdings[0]");
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("   ")]
