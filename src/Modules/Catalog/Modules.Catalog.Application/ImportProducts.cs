@@ -5,7 +5,7 @@ using Modules.Tenancy.Application;
 namespace Modules.Catalog.Application;
 
 /// <summary>El Excel subido a <c>POST /catalog/products/import</c>.</summary>
-public sealed record ImportProductsCommand(Guid TenantId, string FileName, long SizeInBytes, Stream Content)
+public sealed record ImportProductsCommand(Guid TenantId, ProductImportFile File)
     : ICommand<ProductImportResultDto>;
 
 /// <summary>
@@ -36,7 +36,7 @@ public sealed class ImportProductsHandler(
         CatalogAuthorization.EnsureAuthorized(executionContext, command.TenantId, CatalogPermissions.ProductManage);
 
         var analysis = await analyzer.AnalyzeAsync(
-            command.TenantId, command.FileName, command.SizeInBytes, command.Content, cancellationToken);
+            command.TenantId, command.File, cancellationToken);
         if (analysis.Errors.Count > 0)
         {
             throw new CatalogDomainException(

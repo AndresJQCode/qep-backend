@@ -74,10 +74,10 @@ public sealed class ProductImportAnalyzer(
     private const string ManagedExternallyMessage = "Este dato lo administra Shopify: cámbialo allá.";
 
     public async Task<ProductImportAnalysis> AnalyzeAsync(
-        Guid tenantId, string? fileName, long sizeInBytes, Stream content, CancellationToken cancellationToken)
+        Guid tenantId, ProductImportFile file, CancellationToken cancellationToken)
     {
-        var name = EnsureAcceptableFile(fileName, sizeInBytes);
-        var sheet = importer.Read(content, ProductSheetColumns.MaxRows, cancellationToken);
+        var name = EnsureAcceptableFile(file.FileName, file.SizeInBytes);
+        var sheet = importer.Read(file.Content, ProductSheetColumns.MaxRows, cancellationToken);
         if (sheet.Rows.Count == 0)
         {
             throw new CatalogDomainException(ProductImportErrorCodes.Empty, "El archivo no tiene filas con datos.");

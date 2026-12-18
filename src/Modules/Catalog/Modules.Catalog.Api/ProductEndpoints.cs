@@ -171,7 +171,7 @@ public static class ProductEndpoints
     {
         await using var content = file?.OpenReadStream() ?? Stream.Null;
         var preview = await dispatcher.SendAsync(
-            new PreviewProductImportCommand(tenantId, file?.FileName ?? string.Empty, file?.Length ?? 0, content),
+            new PreviewProductImportCommand(tenantId, new ProductImportFile(file?.FileName ?? string.Empty, file?.Length ?? 0, content)),
             cancellationToken);
 
         return Results.Ok(preview);
@@ -182,7 +182,7 @@ public static class ProductEndpoints
     {
         await using var content = file?.OpenReadStream() ?? Stream.Null;
         var result = await dispatcher.SendAsync(
-            new ImportProductsCommand(tenantId, file?.FileName ?? string.Empty, file?.Length ?? 0, content),
+            new ImportProductsCommand(tenantId, new ProductImportFile(file?.FileName ?? string.Empty, file?.Length ?? 0, content)),
             cancellationToken);
 
         return Results.Ok(result);

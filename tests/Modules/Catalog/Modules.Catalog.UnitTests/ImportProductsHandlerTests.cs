@@ -41,9 +41,9 @@ public sealed class ImportProductsHandlerTests
     private PreviewProductImportHandler Preview(ExcelProductSheet sheet, ImportExecutionContext? context = null) =>
         new(context ?? Context(), Analyzer(new ScriptedProductImporter(sheet)));
 
-    private static ImportProductsCommand ImportCommand() => new(TenantId, "productos.xlsx", 2048, Stream.Null);
+    private static ImportProductsCommand ImportCommand() => new(TenantId, new ProductImportFile("productos.xlsx", 2048, Stream.Null));
 
-    private static PreviewProductImportCommand PreviewCommand() => new(TenantId, "productos.xlsx", 2048, Stream.Null);
+    private static PreviewProductImportCommand PreviewCommand() => new(TenantId, new ProductImportFile("productos.xlsx", 2048, Stream.Null));
 
     private Product Seed(string code, string name, decimal cop, bool active = true)
     {
@@ -103,7 +103,7 @@ public sealed class ImportProductsHandlerTests
         var longName = new string('a', 296) + ".xlsx";
 
         await Import(Sheet([Row(2, "NEW-001", "Jabón", cop: "2000")]))
-            .HandleAsync(new ImportProductsCommand(TenantId, longName, 2048, Stream.Null), CancellationToken.None);
+            .HandleAsync(new ImportProductsCommand(TenantId, new ProductImportFile(longName, 2048, Stream.Null)), CancellationToken.None);
         await Import(Sheet([Row(2, "NEW-002", "Vela", cop: "2000")]))
             .HandleAsync(ImportCommand(), CancellationToken.None);
 
