@@ -86,3 +86,33 @@ importes que consumen el detalle, el PDF y el correo de la orden de compra. Migr
 - **T2 (R2, R3, R4, R5, R6):** lector, aplicador, dominio y migración en Purchases, con pruebas contra `DocumentTotals`.
 - **T3 (R7):** DTO, composer, PDF, correo y pruebas de plantilla.
 - **T4:** README y `.claude/rules/mayorista-compras.md` (las diferencias de R7 del spec anterior quedan resueltas).
+
+## Decisiones de implementación
+
+- **R9 verificada:** ningún mutador recalcula un pedido mayorista aprobado sin pasar por `EnsureEditable`/`IsEditable`
+  (`Order.cs:442-444`); los llamadores de `RecalculateTotals` son fábricas de creación o están guardados, y `ApproveWholesale` no
+  recalcula. La foto de la aprobación es la final.
+- **Columnas `NOT NULL DEFAULT 0`, no nullable** (el spec decía «nullable»). La migración `AddWholesalerFreightAndWithholdings`
+  agrega `freight_subtotal`, `freight_tax_amount`, `retention_amount` (`numeric(14,2)`, default 0) y `vat_surplus` (`boolean`,
+  default `false`) a `purchases.purchase_orders`, y crea `purchases.purchase_order_withholdings`. Es aditiva (Postgres no reescribe
+  filas ni pierde datos) y R6 pide justo 0/`false` para las órdenes viejas, así el dominio no tiene un tercer estado «nulo».
+- **Desglose en tabla hija propia, owned por la orden** (`PurchaseOrderWithholding`, PK `order_id + sequence`, FK en cascada,
+  como el historial). Columnas planas (`name` 120, `tax_rate_percent` 6,3, `base`, `amount`): Purchases no tiene la entidad de tasa a la
+  que apuntar y lo guardado es la foto que reportó el pedido.
+- **El desglose del evento sale de `Order.AppliedWithholdings`** (lo guardado, la misma foto de `RetentionAmount`), no de
+  `WithholdingVerdicts`, que se recalcula con el estado actual del pedido.
+- **Lector tolerante:** un evento sin los campos nuevos (o con uno de tipo equivocado) se lee con la foto vacía y la orden queda en
+  0 (R6). `taxAmount`, `total` y `netTotal` viajan pero Purchases no los usa: `Totals()` suma las líneas y el envío, y las
+  pruebas los comparan contra `DocumentTotals`. Con excedente, `Totals()` pone el IVA del encabezado y el del envío en 0 aunque
+  el evento ya lo traiga en 0.
+- **`PurchaseOrderTotals` compara por cifras:** el desglose (`Withholdings`) no entra en `Equals`; sin eso, dos totales iguales
+  con listas distintas dejarían de serlo y se rompería la igualdad que usan las pruebas existentes.
+- **Detalle (`totals`):** los campos opcionales sólo se llenan si la aprobación trajo algo (envío, retención, desglose o
+  excedente). Una orden externa, una aprobada antes del cambio o una sin precios salen exactamente como hoy (campos ausentes).
+  La vista previa (`preview`) no los lleva.
+- **PDF y correo:** el envío se imprime si es mayor que 0 (y «IVA del envío» si el suyo lo es), la nota «Excedente de IVA: el IVA
+  de las líneas no se cobra en el total.» si aplica, el desglose por tasa (nombre, tasa, base, monto) con «Total retenciones» y
+  «Neto a pagar» sólo si hay retenciones; «Total» sigue siendo lo facturado.
+- **Pruebas:** `Modules.Purchases.UnitTests` referencia `Modules.Quotations.Domain` (sólo pruebas) para comparar contra
+  `DocumentTotals`; `ArchitectureTests` sigue en verde. Los alias de `using` en `PurchaseOrderTotalsTests` evitan el choque de
+  `MemberId` con el de Quotations.
