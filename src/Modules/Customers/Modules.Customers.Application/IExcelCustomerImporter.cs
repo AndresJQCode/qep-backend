@@ -148,7 +148,8 @@ public sealed record ExcelCustomerRow(
 /// <param name="WithholdingColumns">Las columnas por tipo de retención (<see cref="CustomerImportColumns.WithholdingTypes"/>) que
 /// trae la cabecera; null = todas. Es por tipo y del archivo, no de la fila: una columna ausente no es lo mismo que una
 /// celda vacía, y en una actualización conserva las tasas de ese tipo que el cliente ya tiene.</param>
-/// <param name="ExceedsRowLimit">Tarjeta gXTzsqKn: el archivo trae más filas con datos que el tope que se le pidió al importador. El
+/// <param name="ExceedsRowLimit">Tarjeta gXTzsqKn: el archivo se pasa del tope que se le pidió al importador: o trae más filas con datos que el tope, o la hoja llega
+/// hasta una fila más allá de él (una celda suelta al final, aunque las filas de en medio estén en blanco). El
 /// importador deja de leer ahí y <see cref="Rows"/> viene vacío; el handler lo rechaza con 422 <c>customers.import.too_many_rows</c>
 /// antes de validar ninguna fila.</param>
 public sealed record ExcelCustomerImportFile(
@@ -169,6 +170,6 @@ public sealed record ExcelCustomerImportFile(
 public interface IExcelCustomerImporter
 {
     /// <param name="maxRows">Las filas con datos que se leen como máximo: al pasarse, el importador deja de leer la hoja y marca
-    /// <see cref="ExcelCustomerImportFile.ExceedsRowLimit"/>. Las filas en blanco no cuentan.</param>
+    /// <see cref="ExcelCustomerImportFile.ExceedsRowLimit"/>. Las filas en blanco no cuentan, salvo que la hoja llegue hasta más allá del tope (una celda suelta al final).</param>
     ExcelCustomerImportFile Parse(Stream content, int maxRows, CancellationToken cancellationToken);
 }
