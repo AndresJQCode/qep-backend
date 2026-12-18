@@ -3,6 +3,8 @@
 Entradas del registro de [`docs/estado.md`](../estado.md) de este mes, la más reciente arriba. Lo que vale hoy está en
 `estado.md`; esto es historia y no se corrige. Las del 1 y el 2 de diciembre anteriores a ésta quedaron en `registro-2026-11.md`.
 
+- 2026-12-18 — Mergeado a `develop`, sin push (`3bb298d42`): **la importación de productos comparte un solo comparador de precios, los topes del .xlsx y un tipo de archivo subido; el worker de auditoría aparta el mensaje que no se proyecta; sin migración.**
+  Rama `feature/catalog-import-debt`, tarjeta https://trello.com/c/qOh37B7G.
 - 2026-12-18 — Mergeado a `develop`, sin push: **el catálogo importa productos desde Excel (plantilla, vista previa y confirmación todo o nada, upsert por código de variante); sin migración.**
   Rama `feature/catalog-products-excel-import`, tarjeta https://trello.com/c/qVvsSHT6.
 - 2026-12-17 — Mergeado a `develop`, sin push: **aprobar y previsualizar la aprobación de una cotización de proyecto recorren un solo `ProjectApprovalApplication`; las respuestas no cambian; sin migración.** Rama `feature/projects-approval-shared-step`, tarjeta 528.
